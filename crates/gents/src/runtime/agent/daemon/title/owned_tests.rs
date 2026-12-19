@@ -1303,7 +1303,7 @@ impl TitleFixture {
         }
     }
 
-    fn task<M>(&self, model: M, capture: bool) -> AuxiliaryTask<M>
+    fn task<M>(&self, model: M, capture: bool) -> AuxiliaryTask
     where
         M: gents_loop::provider::ProviderModel,
     {
@@ -1334,7 +1334,7 @@ impl TitleFixture {
         provider: ScriptedProvider,
         include_agents: bool,
     ) -> (
-        AgentDaemon<ScriptedProvider>,
+        AgentDaemon,
         gents_observe::triggers::request_queue::RequestQueue,
         gents_observe::triggers::request_queue::RequestReceiver,
         Arc<ActiveRuntimeSnapshot>,

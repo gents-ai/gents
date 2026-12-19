@@ -71,6 +71,7 @@ pub fn help_patch_contracts(resource: Option<&str>) -> Value {
                 "module":"string (required); one plain ES module, stored as given (no JSX or TypeScript; those compile only from a file), at most 1024 KiB. Its default export is {id, name, register(ctx)} and id equals the page ID. See [\"help\",\"page\",\"contributions\"]",
                 "css":"string|null; a stylesheet for the page's frame, at most 1024 KiB",
                 "data":"array<{surface: DatastoreToolSurface ID, tools: [tool_name]}>|null; the only datastore tools the page may run",
+                "capabilities":"array<string>|null; optional host capability grants declared by the page (supported: [\"eval\"])",
                 "enabled":"boolean; default true. false unloads the page and withdraws its data access",
                 "tags":"array<string>; default []"
             }),

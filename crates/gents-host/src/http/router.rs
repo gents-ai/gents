@@ -30,8 +30,8 @@ mod metrics;
 mod status;
 mod views;
 
-#[derive(Clone)]
-pub struct RuntimeHttpState {
+#[cfg_attr(test, derive(Clone))]
+pub struct RuntimeHttpStateInner {
     /// Address-only endpoint for public connection metadata.
     pub graphql: GraphqlEndpoint,
     /// Served principal; the node's P2P access control admits only it.
@@ -62,9 +62,30 @@ pub struct RuntimeHttpState {
     /// holds it too has started.
     pub node_identity: Option<Arc<dyn gents_store::identity::NodeIdentity>>,
     pub pack_watch_slots: Arc<nuclei::sync::Semaphore>,
+    pub eval_supervisor: Arc<crate::eval_supervisor::EvalRunSupervisor>,
+}
+
+#[derive(Clone)]
+pub struct RuntimeHttpState(Arc<RuntimeHttpStateInner>);
+
+impl std::ops::Deref for RuntimeHttpState {
+    type Target = RuntimeHttpStateInner;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 
 impl RuntimeHttpState {
+    pub fn new(inner: RuntimeHttpStateInner) -> Self {
+        Self(Arc::new(inner))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn inner_mut(&mut self) -> &mut RuntimeHttpStateInner {
+        Arc::make_mut(&mut self.0)
+    }
+
     pub(crate) fn storage_observation(
         &self,
     ) -> gents_protocol::node_readiness::RuntimeStorageObservation {
@@ -203,7 +224,12 @@ pub fn runtime_contract_router(
     } = activation;
     let operator_did = node_did.clone();
     let graphql_for_mcp = graphql.clone();
-    let state = RuntimeHttpState {
+    let eval_runs_dir = home.as_deref().map(|dir| {
+        std::path::PathBuf::from(dir)
+            .join(gents_store::local::home::EVAL_DIR_NAME)
+            .join("runs")
+    });
+    let state = RuntimeHttpState::new(RuntimeHttpStateInner {
         client_access_decisions: Arc::new(nuclei::sync::Mutex::new(())),
         p2p_graphql,
         graphql: GraphqlEndpoint::anonymous(graphql),
@@ -230,7 +256,10 @@ pub fn runtime_contract_router(
         document_acp,
         node_identity,
         pack_watch_slots: Arc::new(nuclei::sync::Semaphore::new(pack_watch_limit as usize)),
-    };
+        eval_supervisor: Arc::new(crate::eval_supervisor::EvalRunSupervisor::new(
+            eval_runs_dir,
+        )),
+    });
 
     let operator_routes = Router::new()
         .route("/metrics", get(metrics_handler))
@@ -320,6 +349,42 @@ pub fn runtime_contract_router(
             gents_protocol::file_inventory::FILE_INVENTORY_OPERATOR_PATH,
             post(crate::http::file_inventory::operator_inventory_handler),
         )
+        .route(
+            gents_protocol::operations::eval::EVAL_CATALOG_PATH,
+            get(crate::http::eval::catalog_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_CASE_DETAIL_PATH,
+            get(crate::http::eval::case_detail_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_LAUNCH_PATH,
+            post(crate::http::eval::launch_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_LAUNCH_BATCH_PATH,
+            post(crate::http::eval::launch_batch_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_CANCEL_PATH,
+            post(crate::http::eval::cancel_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_RUNS_PATH,
+            get(crate::http::eval::runs_list_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_RUN_DETAIL_PATH,
+            get(crate::http::eval::run_detail_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_RUN_STREAM_PATH,
+            get(crate::http::eval::run_stream_handler),
+        )
+        .route(
+            gents_protocol::operations::eval::EVAL_TRIAL_DETAIL_PATH,
+            get(crate::http::eval::trial_detail_handler),
+        )
         .merge(operator_routes);
 
     #[cfg(feature = "vera")]
@@ -379,7 +444,7 @@ async fn wait_for_activation(state: RuntimeHttpState) -> Response {
         )
             .into_response();
     };
-    let mut observed = state.activation_observation;
+    let mut observed = state.activation_observation.clone();
     loop {
         drop(observed.borrow_and_update());
         let expected = match runtime.document_runtime_configuration_fingerprint().await {

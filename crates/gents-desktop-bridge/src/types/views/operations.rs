@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopOperationsSnapshot {
     pub fetched_at: String,
@@ -12,7 +12,8 @@ pub struct DesktopOperationsSnapshot {
     pub stuck_diagnostics: Vec<StuckWorkDiagnosticView>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeLivenessView {
     #[serde(alias = "expired_processing_count")]
@@ -26,7 +27,8 @@ pub struct RuntimeLivenessView {
     pub active_native_executors: Vec<NativeExecutorStatusView>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ActiveRequestView {
     #[serde(alias = "request_id")]
@@ -48,7 +50,8 @@ pub struct ActiveRequestView {
     pub caused_by_trigger_kind: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ActiveToolCallView {
     #[serde(alias = "request_id")]
@@ -69,7 +72,8 @@ pub struct ActiveToolCallView {
     pub deadline_expired: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct NativeExecutorStatusView {
     pub id: i64,
@@ -83,11 +87,12 @@ pub struct NativeExecutorStatusView {
     pub age_ms: i64,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct BackgroundedToolView {
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub tool_call_doc_id: Option<String>,
     pub request_id: String,
     pub tool_call_id: String,
@@ -111,7 +116,8 @@ pub struct BackgroundedToolView {
 
 /// ts-rs mirror of `gents_protocol::wait_status::WaitStatusProjection`.
 /// Field semantics documented there; do not diverge.
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct WaitStatusProjectionView {
     pub lifecycle: String,
@@ -123,7 +129,8 @@ pub struct WaitStatusProjectionView {
     pub terminal_elapsed_seconds: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct StuckWorkDiagnosticView {
     pub request_id: String,
@@ -138,7 +145,8 @@ pub struct StuckWorkDiagnosticView {
 }
 
 /// Provenance only: no hierarchy, cascade or authority follows.
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionProvenanceView {
     pub session_id: String,
@@ -149,18 +157,19 @@ pub struct SessionProvenanceView {
     /// The request of this session that its starter's call opened it with
     /// (C7), while that request is visible.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub opening_request_id: Option<String>,
     pub senders: Vec<TurnSenderView>,
     pub calls: Vec<CausedCallView>,
     /// Exact-scope metadata read through the existing node observation access;
     /// related sessions need not be hydrated in the client's transcript cache.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub related_sessions: Option<Vec<super::SessionSummary>>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LinkedSessionView {
     pub node_did: String,
@@ -169,14 +178,16 @@ pub struct LinkedSessionView {
     pub cause_request_doc_id: String,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct TurnSenderView {
     pub request_id: String,
     pub sender: LinkedSessionView,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CausedCallView {
     pub request_id: String,
@@ -184,7 +195,8 @@ pub struct CausedCallView {
     pub caused: CausedRequestView,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CausedRequestView {
     pub request_id: String,
@@ -195,7 +207,8 @@ pub struct CausedRequestView {
     pub created_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct InterruptRequestResult {
     pub request_id: String,
@@ -204,7 +217,8 @@ pub struct InterruptRequestResult {
     pub already_interrupted: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "kebab-case")]
 pub enum BackendDisplayState {
     Available,
@@ -216,7 +230,8 @@ pub enum BackendDisplayState {
     Disabled,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct BackendHealthView {
     pub backend_id: String,
@@ -233,7 +248,8 @@ pub struct BackendHealthView {
     pub recent_calls: Vec<InferenceCallSummaryView>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct InferenceCallSummaryView {
     pub call_id: String,
@@ -256,7 +272,8 @@ pub struct InferenceCallSummaryView {
 
 /// Panel and table classify against `display_state` only, never `status`;
 /// the projection lives on `ToolServiceHealthState::project`.
-#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MCPServiceHealthView {
     pub service_id: String,
@@ -275,7 +292,8 @@ pub struct MCPServiceHealthView {
     pub updated_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct McpServiceProbeResult {
     pub service_id: String,
@@ -284,7 +302,8 @@ pub struct McpServiceProbeResult {
     pub last_error: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DerivedCancelCauseView {
     pub cause: String,

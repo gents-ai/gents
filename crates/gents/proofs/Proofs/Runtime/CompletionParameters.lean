@@ -50,6 +50,11 @@ session affinity from a request ID.
 External premises (2026-12):
 - OpenAI Responses API and xAI Responses API accept `prompt_cache_key` for
   sticky prefix-cache routing (`openai_responses_wire/params.rs` allowlists it).
+  OpenAI's `/v1/responses` (including ChatGPT Codex) rejects `prompt_cache_key`
+  strings longer than 64 characters with HTTP 400; `boundPromptCacheKey`
+  preserves keys within 64 UTF-8 bytes and collapses longer keys via a 64-byte
+  digest (`openai_responses_wire/params.rs` applies SHA-256 hex for the OpenAI
+  and Codex dialects while leaving xAI aligned with `x-grok-conv-id`).
 - OpenAI Chat Completions and vLLM Chat Completions accept `user` as a stable
   session identifier; on Responses API, `OpenAiCompatible` and `Vllm` use
   `prompt_cache_key` (vLLM ignores unknown fields or forwards to router;
@@ -57,6 +62,32 @@ External premises (2026-12):
 - xAI Chat Completions has no body cache key; stickiness comes from HTTP header
   `x-grok-conv-id` (`inferenceRoutingHeader`).
 - OpenRouter Chat documents HTTP `session_id`/`x-session-id`, not body `user`. -/
+def promptCacheKeyMaxBytes : Nat := 64
+
+def boundPromptCacheKey (digest : String → String) (key : String) : String :=
+  if key.utf8ByteSize > promptCacheKeyMaxBytes then digest key else key
+
+theorem boundPromptCacheKey_preserves_short (digest : String → String) (key : String)
+    (h : key.utf8ByteSize ≤ promptCacheKeyMaxBytes) :
+    boundPromptCacheKey digest key = key := by
+  have hnot : ¬ (key.utf8ByteSize > promptCacheKeyMaxBytes) := Nat.not_lt.mpr h
+  simp [boundPromptCacheKey, hnot]
+
+theorem boundPromptCacheKey_le_max (digest : String → String) (key : String)
+    (hdigest : ∀ s, (digest s).utf8ByteSize ≤ promptCacheKeyMaxBytes) :
+    (boundPromptCacheKey digest key).utf8ByteSize ≤ promptCacheKeyMaxBytes := by
+  unfold boundPromptCacheKey
+  split
+  · exact hdigest key
+  · rename_i h
+    exact Nat.le_of_not_lt h
+
+theorem boundPromptCacheKey_idempotent (digest : String → String) (key : String)
+    (hdigest : ∀ s, (digest s).utf8ByteSize ≤ promptCacheKeyMaxBytes) :
+    boundPromptCacheKey digest (boundPromptCacheKey digest key) =
+      boundPromptCacheKey digest key :=
+  boundPromptCacheKey_preserves_short digest _ (boundPromptCacheKey_le_max digest key hdigest)
+
 def cache (input : CacheInput) : Option String := do
   let scope ← if input.provider == "ClaudeCliSubscription" then normalized input.session
     else (normalized input.session).orElse (fun _ => normalized input.request)

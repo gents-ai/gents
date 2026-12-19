@@ -361,7 +361,7 @@ impl ExperienceTarget {
 }
 
 fn value_sha256(value: &Value) -> String {
-    format!("{:x}", Sha256::digest(value.to_string().as_bytes()))
+    gents_protocol::digest::sha256_hex(value.to_string().as_bytes())
 }
 
 pub fn change_summary(

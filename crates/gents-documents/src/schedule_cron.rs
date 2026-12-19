@@ -1,8 +1,7 @@
 use std::collections::BTreeSet;
 
 use anyhow::{anyhow, bail, Context, Result};
-use chrono::{DateTime, Datelike, Duration as ChronoDuration, Timelike, Utc};
-use chrono_tz::Tz;
+use chrono::{DateTime, Datelike, Duration as ChronoDuration, FixedOffset, Timelike, Utc};
 
 pub const DEFAULT_CRON_MISSED_RUN_POLICY: &str = "latest_only";
 
@@ -55,7 +54,7 @@ pub fn next_cron_run_after(
     let mut candidate = truncate_to_next_minute(after_utc);
 
     for _ in 0..MAX_CRON_LOOKAHEAD_MINUTES {
-        if spec.matches(candidate.with_timezone(&tz)) {
+        if spec.matches(tz.to_local(candidate)?) {
             return Ok(candidate);
         }
         candidate += ChronoDuration::minutes(1);
@@ -66,11 +65,32 @@ pub fn next_cron_run_after(
     )
 }
 
-pub fn parse_timezone(timezone: &str) -> Result<Tz> {
-    timezone
-        .trim()
-        .parse::<Tz>()
-        .with_context(|| format!("invalid IANA timezone {timezone:?}"))
+#[derive(Debug, Clone)]
+pub struct IanaTimeZone(jiff::tz::TimeZone);
+
+impl IanaTimeZone {
+    pub fn to_local(&self, utc: DateTime<Utc>) -> Result<DateTime<FixedOffset>> {
+        let timestamp = jiff::Timestamp::from_second(utc.timestamp())
+            .with_context(|| format!("UTC timestamp {utc} is outside supported range"))?;
+        let offset_seconds = self.0.to_offset(timestamp).seconds();
+        let offset = FixedOffset::east_opt(offset_seconds)
+            .ok_or_else(|| anyhow!("timezone offset {offset_seconds}s is out of range"))?;
+        Ok(utc.with_timezone(&offset))
+    }
+}
+
+pub fn parse_timezone(timezone: &str) -> Result<IanaTimeZone> {
+    let trimmed = timezone.trim();
+    if trimmed.is_empty() {
+        bail!("invalid IANA timezone {timezone:?}");
+    }
+    let tz = jiff::tz::TimeZoneDatabase::bundled()
+        .get(trimmed)
+        .with_context(|| format!("invalid IANA timezone {timezone:?}"))?;
+    if tz.is_unknown() || tz.iana_name() != Some(trimmed) {
+        bail!("invalid IANA timezone {timezone:?}");
+    }
+    Ok(IanaTimeZone(tz))
 }
 
 fn truncate_to_next_minute(after_utc: DateTime<Utc>) -> DateTime<Utc> {
@@ -371,7 +391,10 @@ mod tests {
         let next = next_cron_run_after("30 0 * * *", "America/Los_Angeles", after).unwrap();
 
         assert_eq!(next, Utc.with_ymd_and_hms(2026, 6, 1, 7, 30, 0).unwrap());
-        let local = next.with_timezone(&parse_timezone("America/Los_Angeles").unwrap());
+        let local = parse_timezone("America/Los_Angeles")
+            .unwrap()
+            .to_local(next)
+            .unwrap();
         assert_eq!(local.day(), 1);
         assert_eq!(local.hour(), 0);
         assert_eq!(local.minute(), 30);
@@ -382,7 +405,10 @@ mod tests {
         let after = Utc.with_ymd_and_hms(2024, 3, 10, 0, 0, 0).unwrap();
         let next = next_cron_run_after("30 2 * * *", "America/Los_Angeles", after).unwrap();
         assert_eq!(next, Utc.with_ymd_and_hms(2024, 3, 11, 9, 30, 0).unwrap());
-        let local = next.with_timezone(&parse_timezone("America/Los_Angeles").unwrap());
+        let local = parse_timezone("America/Los_Angeles")
+            .unwrap()
+            .to_local(next)
+            .unwrap();
         assert_eq!((local.day(), local.hour(), local.minute()), (11, 2, 30));
     }
 
@@ -393,6 +419,66 @@ mod tests {
         assert_eq!(first, Utc.with_ymd_and_hms(2024, 11, 3, 8, 30, 0).unwrap());
         let second = next_cron_run_after("30 1 * * *", "America/Los_Angeles", first).unwrap();
         assert_eq!(second, Utc.with_ymd_and_hms(2024, 11, 3, 9, 30, 0).unwrap());
+    }
+
+    #[test]
+    fn rejects_empty_traversal_noncanonical_and_unknown_timezones() {
+        for invalid in [
+            "",
+            "   ",
+            "../etc/passwd",
+            "+05:00",
+            "UTC+5",
+            "Mars/Olympus",
+            "Etc/Unknown",
+            "etc/unknown",
+            "america/los_angeles",
+            "utc",
+            "localtime",
+            "posixrules",
+        ] {
+            let error = validate_cron_schedule("0 9 * * *", invalid, None).unwrap_err();
+            assert!(
+                error.to_string().contains("invalid IANA timezone"),
+                "{invalid:?}: unexpected error {error}"
+            );
+        }
+        for valid in ["UTC", "Etc/UTC", "US/Pacific", "America/Los_Angeles"] {
+            validate_cron_schedule("0 9 * * *", valid, None)
+                .unwrap_or_else(|error| panic!("{valid:?} should be valid: {error}"));
+        }
+    }
+
+    #[test]
+    fn supports_fractional_hour_and_southern_hemisphere_timezones() {
+        let kolkata_after = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
+        let kolkata_next = next_cron_run_after("0 6 * * *", "Asia/Kolkata", kolkata_after).unwrap();
+        assert_eq!(
+            kolkata_next,
+            Utc.with_ymd_and_hms(2026, 1, 1, 0, 30, 0).unwrap()
+        );
+
+        let sydney_spring_after = Utc.with_ymd_and_hms(2024, 10, 5, 15, 0, 0).unwrap();
+        let sydney_spring =
+            next_cron_run_after("30 2 * * *", "Australia/Sydney", sydney_spring_after).unwrap();
+        assert_eq!(
+            sydney_spring,
+            Utc.with_ymd_and_hms(2024, 10, 6, 15, 30, 0).unwrap()
+        );
+
+        let sydney_fall_after = Utc.with_ymd_and_hms(2024, 4, 6, 14, 0, 0).unwrap();
+        let sydney_first =
+            next_cron_run_after("30 2 * * *", "Australia/Sydney", sydney_fall_after).unwrap();
+        assert_eq!(
+            sydney_first,
+            Utc.with_ymd_and_hms(2024, 4, 6, 15, 30, 0).unwrap()
+        );
+        let sydney_second =
+            next_cron_run_after("30 2 * * *", "Australia/Sydney", sydney_first).unwrap();
+        assert_eq!(
+            sydney_second,
+            Utc.with_ymd_and_hms(2024, 4, 6, 16, 30, 0).unwrap()
+        );
     }
 
     #[test]

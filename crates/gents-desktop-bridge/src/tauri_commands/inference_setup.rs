@@ -91,13 +91,15 @@ pub(crate) async fn desktop_inference_models_discover(
     .await
 }
 
-#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct InferenceProbeRequest {
     pub endpoint: String,
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct InferenceProbeResult {
     pub reachable: bool,
@@ -154,7 +156,8 @@ async fn probe_inference_models(base: &str) -> InferenceProbeResult {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CodexLoginRequest {
     pub node_did: String,
@@ -164,7 +167,8 @@ pub(crate) struct CodexLoginRequest {
     pub label: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CodexLoginResult {
     pub doc_id: String,
@@ -223,7 +227,8 @@ where
     Ok(CodexLoginResult::redacted(&signed))
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CodexLoginUrl {
     pub url: String,
@@ -240,7 +245,8 @@ where
     sign_in::cancel(&state, window.label(), InferenceAuthMethod::ChatGptOauth)
 }
 
-#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GrokLoginRequest {
     pub node_did: String,
@@ -250,7 +256,8 @@ pub(crate) struct GrokLoginRequest {
     pub label: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GrokLoginResult {
     pub doc_id: String,
@@ -277,7 +284,8 @@ impl GrokLoginResult {
     }
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GrokLoginUrl {
     pub url: String,
@@ -1690,7 +1698,8 @@ where
     sign_in::cancel(&state, window.label(), InferenceAuthMethod::GrokOauth)
 }
 
-#[derive(Debug, Clone, Deserialize, ts_rs::TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ClaudeLoginRequest {
     pub node_did: String,
@@ -1700,7 +1709,8 @@ pub(crate) struct ClaudeLoginRequest {
     pub label: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ClaudeLoginResult {
     pub doc_id: String,
@@ -1727,7 +1737,8 @@ impl ClaudeLoginResult {
     }
 }
 
-#[derive(Debug, Clone, Serialize, ts_rs::TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ClaudeLoginUrl {
     pub url: String,

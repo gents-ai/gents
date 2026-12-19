@@ -955,10 +955,7 @@ async fn resume_row_copies_the_chain_root_args_digest_handle_and_chain_root() {
 const PASS_PIN: &str = "module.exports = (i) => i.pin ? {effects: {}} : {effects: {pin: i.args.pin, spawn: [{slot: \"s\", attempt: 0, target: \"t-worker\", prompt: \"go\", title: \"t\"}]}};";
 
 fn digest_of(script: &str) -> String {
-    format!(
-        "{:x}",
-        <sha2::Sha256 as sha2::Digest>::digest(script.as_bytes())
-    )
+    gents_protocol::digest::sha256_hex(script.as_bytes())
 }
 
 /// `args` carrying the pin that names `script`.

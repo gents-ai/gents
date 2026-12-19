@@ -77,6 +77,7 @@ import Proofs.Session.Compaction
 import Proofs.Session.PromptAssembly
 import Proofs.Shared.RenderedCapture
 import Proofs.Session.DurableLineage
+import Proofs.Session.SourceFieldFill
 import Proofs.Session.Operations
 import Proofs.Clients.QueuedSteering
 import Proofs.Clients.SessionSnapshot
@@ -208,6 +209,7 @@ import Proofs.Clients.InstallRepair
 import Proofs.Clients.RepairBackups
 import Proofs.Clients.DesktopConnect
 import Proofs.Clients.IdentityMetadata
+import Proofs.Clients.PrintSignal
 import Proofs.Tools.ExternalImport
 import Proofs.Tools.SourceInstall
 import Proofs.Store.Identity.Tenant

@@ -2646,6 +2646,7 @@ describe("configuration panels", () => {
       name: "release-notes",
       description: "Drafts release notes",
       instructions: "## Imported\n\nFollow the imported steps.",
+      warnings: [],
     });
     renderIn(app, <SkillsPanel deployment={deployment} item="skill-a" />);
     const file = screen.getByTestId("import-text-file");
@@ -2669,18 +2670,60 @@ describe("configuration panels", () => {
       }),
     );
 
-    api.readSkillFile.mockRejectedValueOnce(
-      new Error("SKILL.md frontmatter is missing its closing --- delimiter"),
-    );
+    api.readSkillFile.mockRejectedValueOnce(new Error("the runtime is not reachable"));
     await user.upload(
       file,
       new File(["---\nname: x"], "broken.md", { type: "text/markdown" }),
     );
     expect(
       await screen.findByText(
-        "Could not import broken.md: SKILL.md frontmatter is missing its closing --- delimiter",
+        "Could not import broken.md: the runtime is not reachable",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("asks before importing a file that is not a well-formed skill", async () => {
+    const user = userEvent.setup();
+    const { api, app } = harness();
+    const warning = "Its frontmatter has no description.";
+    const notASkill = {
+      name: "notes",
+      description: null,
+      instructions: "## Loose notes",
+      warnings: [warning],
+    };
+    renderIn(app, <SkillsPanel deployment={deployment} item="skill-a" />);
+    const file = screen.getByTestId("import-text-file");
+    const upload = () =>
+      user.upload(file, new File(["notes"], "notes.md", { type: "text/markdown" }));
+
+    api.readSkillFile.mockResolvedValueOnce(notASkill);
+    await upload();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent("notes.md is not a well-formed skill");
+    expect(dialog).toHaveTextContent(warning);
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(
+      screen.queryByRole("heading", { name: "Loose notes" }),
+    ).not.toBeInTheDocument();
+
+    api.readSkillFile.mockResolvedValueOnce(notASkill);
+    await upload();
+    await user.click(await screen.findByRole("button", { name: "Import anyway" }));
+    expect(
+      await screen.findByRole("heading", { name: "Loose notes" }),
+    ).toBeInTheDocument();
+    expect(api.saveSkillConfig).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(api.saveSkillConfig).toHaveBeenCalledWith({
+        document: expect.objectContaining({
+          name: "notes",
+          instructions: "## Loose notes",
+        }),
+      }),
+    );
   });
 
   it("clears a skill's instructions, saved with the rest of the form", async () => {

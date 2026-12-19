@@ -30,7 +30,7 @@ export function PanelMenu({
   const { dock, closeTab, openSurface, closeDock, reopenDock } = useDock();
   const all = useSurfaces();
   const surfaces = all.filter(
-    (s) => s.placements.includes("dock") && inScope(s, routeName),
+    (s) => !s.ephemeral && s.placements.includes("dock") && inScope(s, routeName),
   );
   const showing = dockView(dock, routeName, all).shown;
   return (

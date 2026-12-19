@@ -1,7 +1,6 @@
 use anyhow::Result;
 
 use super::{AgentDaemon, RequestInterruptionSource};
-use gents_loop::provider::ProviderModel;
 use gents_observe::observe::runtime_trace::{
     record_current_failure_class, record_current_request_outcome,
 };
@@ -69,10 +68,7 @@ pub(super) async fn finalize_request_failure(
     }
 }
 
-impl<M> AgentDaemon<M>
-where
-    M: ProviderModel,
-{
+impl AgentDaemon {
     /// A workspace-bound automated request's failure before owned work must
     /// release its Active writer binding; only the winning terminal CAS may.
     pub(super) async fn finalize_failure_before_work(

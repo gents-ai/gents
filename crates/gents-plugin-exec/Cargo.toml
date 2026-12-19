@@ -28,7 +28,6 @@ acp.workspace = true
 schema.workspace = true
 rapidhash = { workspace = true }
 anyhow.workspace = true
-axum.workspace = true
 async-trait = "0.1"
 chrono.workspace = true
 defra-core.workspace = true
@@ -39,17 +38,13 @@ events.workspace = true
 futures = "0.3"
 identity.workspace = true
 libc = "0.2"
-p2p.workspace = true
 query.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
 edge.workspace = true
 net.workspace = true
-url.workspace = true
 tempfile = "3"
 afterburner-afb = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" }
 afterburner-core = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e" }
@@ -57,6 +52,7 @@ afterburner-core = { git = "https://github.com/afterburner-sh/afterburner.git", 
 [dev-dependencies]
 gents-fs-runner = { path = "../gents-fs-runner" }
 gents-workspace-hack = { workspace = true }
+axum.workspace = true
 base64.workspace = true
 gents-plugin-exec = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }
@@ -69,3 +65,4 @@ gents-session = { workspace = true, features = ["test-fixtures"] }
 gents-tools = { workspace = true, features = ["test-fixtures"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
+tracing-subscriber.workspace = true

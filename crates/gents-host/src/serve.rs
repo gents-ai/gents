@@ -819,6 +819,8 @@ async fn serve_foreground(
         args.pack_watch_limit,
     );
     let observation_node = runtime_routers.scrape_state.observation_node.clone();
+    let eval_supervisor = runtime_routers.scrape_state.eval_supervisor.clone();
+    eval_supervisor.set_edge(executor.clone());
     let scrape_state = runtime_routers.scrape_state;
     let owner_staged = gents_store::config_client::OwnerStagedRoute::new();
     let extra_routes = runtime_routers.contract.merge(
@@ -833,7 +835,7 @@ async fn serve_foreground(
             "identity {node_identity_did} has no exportable private key, so it cannot own the served node's access control; re-initialize the home with a file or macos-keychain identity to serve it"
         );
     }
-    let runtime = ServeRuntime::new(executor.clone());
+    let runtime = ServeRuntime::new(executor.clone()).with_eval_supervisor(eval_supervisor);
     let authority = crate::http::access::HttpAuthority::for_endpoint(&graphql_url)
         .with_advertised_endpoint(advertised_graphql_url.as_deref())
         .with_startup_gate(client_access_ready.clone(), bind_probe_path.clone());
@@ -1054,6 +1056,13 @@ async fn serve_foreground(
             }
         }
 
+        let oauth_broker = args
+            .oauth_broker_file
+            .as_deref()
+            .map(gents_inference::auth::credential::OAuthBrokerClient::from_file)
+            .transpose()
+            .context("loading --oauth-broker-file")?;
+
         let (ready_tx, mut ready_rx) = watch::channel(ProcessLifecycleState::Uninitialized);
         let (configuration_tx, mut configuration_rx) =
             watch::channel::<Option<RuntimeConfigurationObservation>>(None);
@@ -1074,6 +1083,7 @@ async fn serve_foreground(
                     ux_preview_assets: args.ux_preview_assets.clone(),
                 },
                 backend_health: Some(backend_health.clone()),
+                oauth_broker,
                 p2p_intervals: p2p_intervals(&args),
                 p2p_network_id: args.p2p_network_id.clone(),
                 system_log: args.system_log,
@@ -1211,7 +1221,8 @@ async fn serve_foreground(
                 });
 
             if applied_pack.is_some() {
-                let probe_options = gents_inference::backends::health::BackendProberOptions::default();
+                let probe_options =
+                    gents_inference::backends::health::BackendProberOptions::default();
                 let probe_client = gents_protocol::graphql::http_client_builder()
                     .and_then(net::http::ClientBuilder::build)
                     .context("building post-apply backend probe client")?;
@@ -1482,6 +1493,7 @@ struct ServeRuntime {
     shutdown_rx: Option<watch::Receiver<bool>>,
     handle: Option<edge::Task<Result<()>>>,
     device_watch: Option<edge::Task<()>>,
+    eval_supervisor: Option<Arc<crate::eval_supervisor::EvalRunSupervisor>>,
     shutdown_owner: Option<(
         Arc<gents::defra_node::Node>,
         gents_store::config_client::ConfigAccess,
@@ -1497,8 +1509,17 @@ impl ServeRuntime {
             shutdown_rx: Some(shutdown_rx),
             handle: None,
             device_watch: None,
+            eval_supervisor: None,
             shutdown_owner: None,
         }
+    }
+
+    fn with_eval_supervisor(
+        mut self,
+        supervisor: Arc<crate::eval_supervisor::EvalRunSupervisor>,
+    ) -> Self {
+        self.eval_supervisor = Some(supervisor);
+        self
     }
 
     fn start<F, Fut>(&mut self, run: F)
@@ -1555,6 +1576,9 @@ impl ServeRuntime {
     }
 
     async fn finish(&mut self, outcome: Result<()>) -> Result<()> {
+        if let Some(supervisor) = self.eval_supervisor.take() {
+            supervisor.shutdown().await;
+        }
         self.shutdown_tx.send_replace(true);
         let drained = self.join().await;
         join_device_watch(self.device_watch.take()).await;
@@ -1570,12 +1594,19 @@ impl ServeRuntime {
 
 impl Drop for ServeRuntime {
     fn drop(&mut self) {
+        let eval_supervisor = self.eval_supervisor.take();
+        if let Some(supervisor) = &eval_supervisor {
+            supervisor.cancel_all();
+        }
         self.shutdown_tx.send_replace(true);
         let handle = self.handle.take();
         let device_watch = self.device_watch.take();
         if let Some((node, access)) = self.shutdown_owner.take() {
             let executor = self.executor.clone();
             let _cleanup = self.executor.spawn(async move {
+                if let Some(supervisor) = eval_supervisor {
+                    supervisor.shutdown().await;
+                }
                 if let Some(handle) = handle {
                     match handle.within(std::time::Duration::MAX).await {
                         Ok(Ok(())) => {}

@@ -15,7 +15,7 @@ mod sharing;
 mod source;
 mod tree;
 mod usage;
-mod voice;
+pub(crate) mod voice;
 mod work;
 
 #[cfg(test)]

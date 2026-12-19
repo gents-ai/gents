@@ -6,7 +6,6 @@
 use serde::Deserialize;
 use serde_json::Value;
 use tauri::State;
-use ts_rs::TS;
 
 use crate::runtime_pack_watch::{WatchAcquireError, WatchDelivery, WatchNotice};
 use crate::state::{current_core, DesktopAppState};
@@ -22,7 +21,10 @@ fn failed(error: anyhow::Error) -> BridgeError {
 
 /// The operator's access to the agent `node_did`'s node: the principal a
 /// page's data call reads and writes as.
-fn operator_access(state: &DesktopAppState, node_did: &str) -> Result<ConfigAccess, BridgeError> {
+pub(crate) fn operator_access(
+    state: &DesktopAppState,
+    node_did: &str,
+) -> Result<ConfigAccess, BridgeError> {
     let core = current_core(state).ok_or_else(|| {
         BridgeError::new(
             BridgeErrorCode::ClientNotRunning,
@@ -89,7 +91,8 @@ pub async fn desktop_ux_plugin_source(
     serde_json::to_value(module).map_err(|error| BridgeError::untyped(error.to_string()))
 }
 
-#[derive(Debug, Clone, Deserialize, serde::Serialize, TS)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct UxDataCallRequest {
     /// The runtime listing of the calling page (`page/<page_id>`); its `data`
@@ -104,7 +107,8 @@ pub struct UxDataCallRequest {
     pub args: Value,
 }
 
-#[derive(Debug, Deserialize, serde::Serialize, TS)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum UxDataCallKind {
     Query,
@@ -112,7 +116,8 @@ pub enum UxDataCallKind {
     Upsert,
 }
 
-#[derive(Debug, Deserialize, serde::Serialize, TS)]
+#[derive(Debug, Deserialize, serde::Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct UxDataCallResult {
     pub kind: UxDataCallKind,
     pub output: Value,
@@ -122,14 +127,15 @@ pub struct UxDataCallResult {
 /// `Notice`): a snapshot makes the page live; `reconnecting` follows a failed
 /// attempt and the page keeps its last snapshot until the next one; `error`
 /// ends the watch.
-#[derive(Debug, serde::Serialize, TS)]
+#[derive(Debug, serde::Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum UxDataWatchEvent {
     Snapshot {
         value: UxDataCallResult,
     },
     Reconnecting {
-        #[ts(type = "number")]
+        #[cfg_attr(feature = "typegen", ts(type = "number"))]
         delay_ms: u64,
     },
     Error {
@@ -151,7 +157,25 @@ impl From<WatchDelivery<UxDataCallResult>> for UxDataWatchEvent {
     }
 }
 
-fn check_window_scope(
+pub(crate) fn check_window_node(
+    state: &DesktopAppState,
+    label: &str,
+    node_did: &str,
+) -> Result<(), BridgeError> {
+    let bridge = state.bridge.lock().expect("desktop bridge lock poisoned");
+    if !can_start(
+        bridge.has_window(label),
+        bridge.window_selects_node(label, node_did),
+    ) {
+        return Err(BridgeError::new(
+            BridgeErrorCode::InvalidArgument,
+            "the selected node changed",
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn check_window_scope(
     state: &DesktopAppState,
     label: &str,
     ux: &str,
@@ -163,14 +187,7 @@ fn check_window_scope(
             format!("expected a page document id (page/<id>), got {ux:?}"),
         ));
     }
-    let bridge = state.bridge.lock().expect("desktop bridge lock poisoned");
-    if !can_start(
-        bridge.has_window(label),
-        bridge.window_selects_node(label, node_did),
-    ) {
-        return Err(BridgeError::untyped("the selected node changed"));
-    }
-    Ok(())
+    check_window_node(state, label, node_did)
 }
 
 /// One declared datastore tool, run as the operator on the agent's node;
@@ -200,7 +217,8 @@ where
     .map_err(failed)
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct UxDataSurfacesRequest {
     pub ux: String,
@@ -279,19 +297,24 @@ where
     Ok(id)
 }
 
-fn acquire_failed(error: WatchAcquireError) -> BridgeError {
+pub(crate) fn acquire_failed(error: WatchAcquireError) -> BridgeError {
     match error {
         WatchAcquireError::ClientRestarting => {
             BridgeError::new(BridgeErrorCode::ClientNotRunning, error.to_string())
         }
-        WatchAcquireError::Access(_) => failed(error.into()),
+        WatchAcquireError::Access(access_err) => {
+            BridgeError::new(BridgeErrorCode::EndpointUnreachable, access_err.to_string())
+        }
     }
 }
 
 /// The User's current endpoint on the selected node's runtime (local or paired
 /// remote). A missing core is the client restarting; everything else is the
 /// core's typed refusal.
-fn acquire(state: &DesktopAppState, node_did: &str) -> Result<GraphqlEndpoint, WatchAcquireError> {
+pub(crate) fn acquire(
+    state: &DesktopAppState,
+    node_did: &str,
+) -> Result<GraphqlEndpoint, WatchAcquireError> {
     let core = current_core(state).ok_or(WatchAcquireError::ClientRestarting)?;
     Ok(core.operator_watch_endpoint(node_did)?)
 }

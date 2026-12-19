@@ -153,6 +153,26 @@ import type {
   UxPluginInventory,
   UxPluginSource,
 } from "../types/uxPlugins.js";
+import type {
+  EvalBatchLaunchBridgeRequest,
+  EvalBatchLaunchReceipt,
+  EvalCancelBridgeRequest,
+  EvalCancelReceipt,
+  EvalCaseDetailBridgeRequest,
+  EvalCaseDetailResponse,
+  EvalCatalogBridgeRequest,
+  EvalCatalogResponse,
+  EvalLaunchBridgeRequest,
+  EvalLaunchReceipt,
+  EvalRunDetailBridgeRequest,
+  EvalRunDetailResponse,
+  EvalRunWatchBridgeRequest,
+  EvalRunWatchEvent,
+  EvalRunsListBridgeRequest,
+  EvalRunsListResponse,
+  EvalTrialDetailBridgeRequest,
+  EvalTrialDetailResponse,
+} from "../types/eval.js";
 
 export type ManagedServerAuthorityInput = {
   toolCeiling: ManagedServerToolCeiling;
@@ -571,6 +591,26 @@ export type DesktopApiAdapter = {
   listUxDataSurfaces: (
     request: UxDataSurfacesRequest,
   ) => Promise<{ surfaces: unknown[] }>;
+  evalCatalog?: (request: EvalCatalogBridgeRequest) => Promise<EvalCatalogResponse>;
+  evalCaseDetail?: (
+    request: EvalCaseDetailBridgeRequest,
+  ) => Promise<EvalCaseDetailResponse>;
+  evalLaunch?: (request: EvalLaunchBridgeRequest) => Promise<EvalLaunchReceipt>;
+  evalLaunchBatch?: (
+    request: EvalBatchLaunchBridgeRequest,
+  ) => Promise<EvalBatchLaunchReceipt>;
+  evalCancel?: (request: EvalCancelBridgeRequest) => Promise<EvalCancelReceipt>;
+  evalListRuns?: (request: EvalRunsListBridgeRequest) => Promise<EvalRunsListResponse>;
+  evalRunDetail?: (
+    request: EvalRunDetailBridgeRequest,
+  ) => Promise<EvalRunDetailResponse>;
+  evalTrialDetail?: (
+    request: EvalTrialDetailBridgeRequest,
+  ) => Promise<EvalTrialDetailResponse>;
+  watchEvalRun?: (
+    request: EvalRunWatchBridgeRequest,
+    listener: (event: EvalRunWatchEvent) => void,
+  ) => Promise<() => void>;
 };
 
 export type PackCommand =
@@ -613,6 +653,16 @@ export type UxPluginCommand =
   | "readUxPluginSource"
   | "callUxData"
   | "listUxDataSurfaces";
+
+export type EvalCommand =
+  | "evalCatalog"
+  | "evalCaseDetail"
+  | "evalLaunch"
+  | "evalLaunchBatch"
+  | "evalCancel"
+  | "evalListRuns"
+  | "evalRunDetail"
+  | "evalTrialDetail";
 
 export type {
   HomeResetDisposition,

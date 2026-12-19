@@ -216,6 +216,11 @@ struct Bearer {
     subscriber: Option<String>,
 }
 
+/// Remaining lifetime of a JWT bearer from its `exp` claim, when present.
+pub(crate) fn bearer_remaining_ttl(headers: &HeaderMap) -> Option<std::time::Duration> {
+    bearer_claims(headers).map(|bearer| bearer.expires_in)
+}
+
 /// The bearer's `exp` and `iss` claims. DefraDB has verified the bearer by
 /// the time the stream exists, so only the claims are read here; a header
 /// that is not a JWT bearer sets no bound.

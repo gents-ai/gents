@@ -64,6 +64,29 @@ export function createHostActions({ api }: { api: DesktopApiAdapter }) {
     },
     listUxDataSurfaces: (request: UxDataSurfacesRequest) =>
       api.listUxDataSurfaces(request),
+    ...(() => {
+      const requireEval =
+        <Args extends unknown[], Result>(
+          fn: ((...args: Args) => Promise<Result>) | undefined,
+          message = "Eval operations are unavailable.",
+        ) =>
+        (...args: Args): Promise<Result> =>
+          fn ? fn(...args) : Promise.reject(new Error(message));
+      return {
+        evalCatalog: requireEval(api.evalCatalog?.bind(api)),
+        evalCaseDetail: requireEval(api.evalCaseDetail?.bind(api)),
+        evalLaunch: requireEval(api.evalLaunch?.bind(api)),
+        evalLaunchBatch: requireEval(api.evalLaunchBatch?.bind(api)),
+        evalCancel: requireEval(api.evalCancel?.bind(api)),
+        evalListRuns: requireEval(api.evalListRuns?.bind(api)),
+        evalRunDetail: requireEval(api.evalRunDetail?.bind(api)),
+        evalTrialDetail: requireEval(api.evalTrialDetail?.bind(api)),
+        watchEvalRun: requireEval(
+          api.watchEvalRun?.bind(api),
+          "Eval stream updates are unavailable.",
+        ),
+      };
+    })(),
     async openExternalUrl(url: string) {
       if (inNativeShell() && api.openExternalUrl) {
         try {

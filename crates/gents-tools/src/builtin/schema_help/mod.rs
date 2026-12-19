@@ -4,7 +4,6 @@ use gents_protocol::tool_names::DB_TOOL_NAME;
 use gents_store::config_client::ConfigAccess;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -776,7 +775,7 @@ impl SchemaTool {
         if let Some(migration) = &migration {
             bound["migration"] = migration.seen();
         }
-        let digest = format!("sha256:{:x}", Sha256::digest(serde_json::to_vec(&bound)?));
+        let digest = gents_protocol::digest::sha256_digest(serde_json::to_vec(&bound)?);
         if command.preview {
             let mut preview = json!({"committed":false,"digest":digest,"command":args.argv,"target_id":args.target_id,"before":before,
                 "effect":help::effect(&words),

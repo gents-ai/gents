@@ -56,6 +56,9 @@ pub struct UxListing {
     /// The datastore surfaces and tools the page declares (`ux_data`).
     #[serde(default)]
     pub data: Vec<UxDataSurface>,
+    /// The host capabilities the page declares (e.g. `["eval"]`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub capabilities: Vec<String>,
     /// `sha256:<hex>` of the page document's content.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub digest: Option<String>,
@@ -73,7 +76,7 @@ pub struct UxModule {
 }
 
 pub fn digest_of(source: &str) -> String {
-    format!("sha256:{:x}", Sha256::digest(source.as_bytes()))
+    gents_protocol::digest::sha256_digest(source.as_bytes())
 }
 
 /// The `page_id` a listing id names, when it is a document listing.
@@ -98,19 +101,24 @@ pub fn listing_id(page_id: &str) -> String {
 }
 
 /// What the desktop compares to learn a page changed: the module, the
-/// stylesheet and the data grants.
+/// stylesheet, the data grants, and the capabilities.
 fn content_digest(page: &PageDocument) -> Result<String> {
     let grants = serde_json::to_vec(page.data())?;
+    let capabilities = serde_json::to_vec(&page.capabilities)?;
     let mut hasher = Sha256::new();
     for part in [
         page.module.as_bytes(),
         page.css.as_deref().unwrap_or_default().as_bytes(),
         grants.as_slice(),
+        capabilities.as_slice(),
     ] {
         hasher.update((part.len() as u64).to_be_bytes());
         hasher.update(part);
     }
-    Ok(format!("sha256:{:x}", hasher.finalize()))
+    Ok(format!(
+        "sha256:{}",
+        gents_protocol::digest::lower_hex(hasher.finalize())
+    ))
 }
 
 /// The listing of one page document. `default_enabled` carries the
@@ -132,6 +140,7 @@ pub fn listing(page: &PageDocument) -> Result<UxListing> {
         contributes: Some(contributes()),
         default_enabled: Some(page.enabled),
         data: page.data().to_vec(),
+        capabilities: page.capabilities.clone(),
         digest: Some(content_digest(page)?),
     })
 }

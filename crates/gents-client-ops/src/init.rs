@@ -17,9 +17,9 @@ use gents_documents::{
     read_desired_state_record_in_txn, DesiredStateApplyDocument, DesiredStateApplyPlan,
 };
 use gents_documents::{
-    Agent, AgentContext, AgentTargetDocument, AgentTools, BackendAuth, BashTools, BuiltInTools,
+    Agent, AgentContext, AgentTargetDocument, BackendAuth, BashTools, BuiltInTools,
     DatastoreToolSurfaceDocument, DatastoreTools, FileTools, HostTools, InferenceBackend,
-    InferenceExecution, InferenceSampling, SurfaceToolDecl, Tools,
+    InferenceExecution, InferenceSampling, Tools,
 };
 use gents_pack::pack::core_packs::StarterBundle;
 use gents_session::command_policy::CommandExecutionMode;
@@ -119,8 +119,6 @@ Work like a strong command-line operator:
 You have write-capable local tools. When the user asks you to make a change, you may edit files and use write-capable shell actions deliberately. Read the relevant state first, make the smallest effective change, and report the concrete outcome.
 
 For long-running commands such as builds, test suites, installs, servers, and log tails, prefer `process` (`argv: ["spawn", "bash"]`, `options: {"arguments": {...}}`) instead of shell backgrounding with "&". Use `process` verbs `list`, `read`, `wait`, or `cancel` to inspect, finish, or stop backgrounded work."#;
-
-const ENGINEER_TARGET_ID: &str = "engineer";
 
 const YOLO_WARNING: &str = "\
 WARNING: --yolo bootstraps UNRESTRICTED tools. The agent can run any command\n\
@@ -504,55 +502,14 @@ pub async fn init_home_with_core_packs(
             .await?;
     }
     stage("store_key_initialized");
-    let mut node_builder = gents_store::local::store_key::persistent_builder(
+    let (node_arc, graphql_url, owner_staged) = start_init_node(
         &data_dir,
         &store_key,
-        gents_store::local::storage_backend::StoreMemory::SERVER,
-    )?;
-    let ceiling = gents_host::tool_ceiling::host_tool_ceiling(
-        stored.tool_ceiling,
-        stored.tool_root.as_deref().map(Path::new),
-    )?;
-    node_builder = node_builder
-        .with_document_projector(gents_store::local::document_projector(
-            initialized_identity.identity.clone(),
-            std::sync::Arc::new(ceiling),
-            gents_store::local::document_acp::recorded_policy_ids(&data_dir)?,
-        )?)
-        .with_node_identity_did(initialized_identity.node_identity_did.clone())
-        .with_node_acp_enabled();
-    let shared_home = gents_shared_home::lifecycle();
-    node_builder = gents_store::local::document_acp::configure_with_hooks(
-        node_builder,
-        &data_dir,
-        &store_key,
+        &stored,
+        &initialized_identity,
         document_acp,
-        &initialized_identity.identity,
-        Some(shared_home.as_ref()),
     )
-    .await
-    .map_err(gents_store::local::backend_protection::BackendProtectionError::from)?;
-    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-    let graphql_url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
-    // Init publishes through this loopback endpoint as the client, so its
-    // owner-staged changes are decided by the node's own route.
-    let owner_staged = gents_store::config_client::OwnerStagedRoute::new();
-    let fence_route = owner_staged.clone();
-    node_builder = node_builder.with_http(
-        gents::defra_node::HttpConfig::with_listener(listener)?
-            .with_extra_routes(owner_staged.router())
-            .with_router_transform(Arc::new(move |router| {
-                fence_route.wrap_relationship_fence(router)
-            })),
-    );
-    let node_arc = gents_store::local::backend_protection::build_configured_with_hooks(
-        node_builder,
-        &data_dir,
-        document_acp,
-        Some(shared_home.as_ref()),
-    )
-    .await
-    .context("building embedded DefraDB node for init")?;
+    .await?;
     stage("embedded_node_built");
     let held_store_access = ConfigAccess::claimed_local_as(
         node_arc,
@@ -1067,6 +1024,89 @@ impl InitClientIdentity {
             recorded: Some(paths.root().to_string_lossy().into_owned()),
             paths,
         })
+    }
+}
+
+/// The node init publishes through, its loopback GraphQL URL, and the route
+/// that decides its owner-staged changes. A start refused the shared home's
+/// kept port starts once more on a port the system picks
+/// (`HomeReach.restartsFresh`).
+async fn start_init_node(
+    data_dir: &Path,
+    store_key: &gents_store::local::store_key::StoreKey,
+    stored: &StoredInitConfig,
+    initialized_identity: &HomeIdentity,
+    document_acp: gents_store::local::document_acp::DocumentAcp,
+) -> Result<(
+    Arc<gents::defra_node::Node>,
+    String,
+    gents_store::config_client::OwnerStagedRoute,
+)> {
+    use gents_store::local::backend_protection::{
+        build_configured_with_hooks, restarts_fresh, BackendProtectionError,
+    };
+    use gents_store::local::document_acp::ListenAsk;
+    let shared_home = gents_shared_home::lifecycle();
+    let mut listen = ListenAsk::Kept;
+    loop {
+        let ceiling = gents_host::tool_ceiling::host_tool_ceiling(
+            stored.tool_ceiling,
+            stored.tool_root.as_deref().map(Path::new),
+        )?;
+        let node_builder = gents_store::local::store_key::persistent_builder(
+            data_dir,
+            store_key,
+            gents_store::local::storage_backend::StoreMemory::SERVER,
+        )?
+        .with_document_projector(gents_store::local::document_projector(
+            initialized_identity.identity.clone(),
+            Arc::new(ceiling),
+            gents_store::local::document_acp::recorded_policy_ids(data_dir)?,
+        )?)
+        .with_node_identity_did(initialized_identity.node_identity_did.clone())
+        .with_node_acp_enabled();
+        let node_builder = gents_store::local::document_acp::configure_with_hooks(
+            node_builder,
+            data_dir,
+            store_key,
+            document_acp,
+            &initialized_identity.identity,
+            Some(shared_home.as_ref()),
+            listen,
+        )
+        .await
+        .map_err(BackendProtectionError::from)?;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let graphql_url = format!("http://{}/api/v0/graphql", listener.local_addr()?);
+        // Init publishes through this loopback endpoint as the client, so its
+        // owner-staged changes are decided by the node's own route.
+        let owner_staged = gents_store::config_client::OwnerStagedRoute::new();
+        let fence_route = owner_staged.clone();
+        let node_builder = node_builder.with_http(
+            gents::defra_node::HttpConfig::with_listener(listener)?
+                .with_extra_routes(owner_staged.router())
+                .with_router_transform(Arc::new(move |router| {
+                    fence_route.wrap_relationship_fence(router)
+                })),
+        );
+        match build_configured_with_hooks(
+            node_builder,
+            data_dir,
+            document_acp,
+            Some(shared_home.as_ref()),
+        )
+        .await
+        {
+            Ok(node) => return Ok((node, graphql_url, owner_staged)),
+            Err(error) => {
+                let own = initialized_identity.node_identity_did.as_str();
+                if !restarts_fresh(&error, Some(shared_home.as_ref()), data_dir, own, listen)? {
+                    return Err(anyhow::Error::from(error)
+                        .context("building embedded DefraDB node for init"));
+                }
+                listen = ListenAsk::Fresh;
+            }
+        }
     }
 }
 
@@ -1755,6 +1795,26 @@ pub fn default_agent_documents(
     ids: &DefaultAgentIds<'_>,
     pinned_tool_root: Option<PathBuf>,
 ) -> DefaultAgentDocuments {
+    if args.engineer && tool_package == ToolPackageArg::Write {
+        let defaults =
+            gents_tools::builtin::self_config::engineer_defaults::default_engineer_documents_with_options(
+                ids.node_did,
+                ids.agent_did,
+                ids.tools_id,
+                ids.context_id,
+                pinned_tool_root,
+                !args.disable_defra_query,
+                args.defra_query_collections.clone(),
+            );
+        return DefaultAgentDocuments {
+            tools: defaults.tools,
+            context: defaults.context,
+            display_name: defaults.display_name,
+            description: Some(defaults.description),
+            tags: defaults.tags,
+            engineer: Some((defaults.surface, defaults.own_target)),
+        };
+    }
     let mut tools = tools_for_package(
         ids.node_did,
         ids.tools_id,
@@ -1769,7 +1829,7 @@ pub fn default_agent_documents(
     );
     tools.self_config = Some(engineer_self_config());
     let engineer = args.engineer.then(|| {
-        engineer_tools(
+        gents_tools::builtin::self_config::engineer_defaults::engineer_tools(
             &mut tools,
             ids.node_did,
             ids.agent_did,
@@ -1777,7 +1837,7 @@ pub fn default_agent_documents(
         )
     });
     let display_name = if args.engineer {
-        "The Engineer"
+        gents_tools::builtin::self_config::engineer_defaults::ENGINEER_DISPLAY_NAME
     } else {
         "Default"
     };
@@ -1802,7 +1862,7 @@ pub fn default_agent_documents(
         context,
         display_name: display_name.to_owned(),
         description: args.engineer.then(|| {
-            "Builds what you need on this node: apps, automations and teams of agents.".to_owned()
+            gents_tools::builtin::self_config::engineer_defaults::ENGINEER_DESCRIPTION.to_owned()
         }),
         tags: if args.engineer {
             vec![gents_tools::builtin::self_config::ENGINEER_AGENT_TAG.to_string()]
@@ -1917,69 +1977,11 @@ fn tools_for_package(
 }
 
 pub fn wide_open_tools_document(node_did: &str) -> Tools {
-    Tools {
-        tools_id: wide_open_tools_id_for_node(node_did),
-        node_did: node_did.to_string(),
-        display_name: Some("Database queries and context budget".to_string()),
-        built_ins: Some(BuiltInTools {
-            enable_context_budget: Some(true),
-            ..Default::default()
-        }),
-        datastore: Some(DatastoreTools {
-            enable_defra_query: Some(true),
-            ..Default::default()
-        }),
-        ..Default::default()
-    }
-}
-
-fn engineer_tools(
-    tools: &mut Tools,
-    node_did: &str,
-    agent_did: &str,
-    enable_defra_query: bool,
-) -> (DatastoreToolSurfaceDocument, AgentTargetDocument) {
-    let surface_id = "engineer-mailbox".to_string();
-    let own_target = AgentTargetDocument {
-        target_id: ENGINEER_TARGET_ID.to_string(),
-        node_did: node_did.to_string(),
-        target_node_did: node_did.to_string(),
-        agent_did: agent_did.to_string(),
-        name: ENGINEER_TARGET_ID.to_string(),
-        description: Some(
-            "Spawn an Engineer subagent in its own session for a focused standalone subtask (research, plugin, page, verification) and return its result."
-                .to_string(),
-        ),
-        tags: Vec::new(),
-    };
-    tools.agents = Some(AgentTools {
-        target_ids: vec![own_target.target_id.clone()],
-        enabled: Some(true),
-    });
-    let built_ins = tools.built_ins.get_or_insert_with(Default::default);
-    built_ins.enable_session_history_tool = Some(true);
-    built_ins.enable_schema_tool = Some(true);
-    built_ins.enable_p2p_tool = Some(true);
-    built_ins.enable_p2p_mutations = Some(true);
-    let datastore = tools.datastore.get_or_insert_with(Default::default);
-    datastore.enable_defra_query = Some(enable_defra_query);
-    datastore.datastore_tool_surface_ids = Some(vec![surface_id.clone()]);
-    let surface = DatastoreToolSurfaceDocument {
-        surface_id,
-        node_did: node_did.to_string(),
-        display_name: Some("Engineer escalations".to_string()),
-        enabled: true,
-        entries: Some(vec![SurfaceToolDecl::Create(
-            gents_documents::mailbox_write_decl::canonical_mailbox_write_decl(),
-        )]),
-        created_at: None,
-        tags: Vec::new(),
-    };
-    (surface, own_target)
+    gents_tools::builtin::self_config::engineer_defaults::wide_open_tools_document(node_did)
 }
 
 fn wide_open_tools_id_for_node(node_did: &str) -> String {
-    format!("{node_did}:wide-open")
+    gents_tools::builtin::self_config::engineer_defaults::wide_open_tools_id_for_node(node_did)
 }
 
 fn backend_auth_for_init(backend: &ResolvedBackendConfig) -> Result<BackendAuth> {
@@ -2298,7 +2300,12 @@ mod tests {
                 "package {package:?} must resolve enable_memory_tool=true"
             );
             let (mailbox_surface, own_target) =
-                engineer_tools(&mut tools, "did:key:node", "did:key:agent", false);
+                gents_tools::builtin::self_config::engineer_defaults::engineer_tools(
+                    &mut tools,
+                    "did:key:node",
+                    "did:key:agent",
+                    false,
+                );
             assert_eq!(
                 tools.built_ins.as_ref().and_then(|b| b.enable_memory_tool),
                 None,

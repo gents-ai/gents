@@ -62,11 +62,11 @@ pub use contract::{
     TurnReductionCommit, TurnSelectionRefresh,
 };
 pub use invalid_tool_progress::DEFAULT_MAX_INVALID_TOOL_CALLS;
+pub(crate) use one_shot::run_loop_to_typed_dyn;
 pub use one_shot::{
-    run_loop_to_text, run_loop_to_typed, AuxiliaryPersistenceFailure, OneShotError,
-    OneShotNoVisibleOutput, OneShotProviderFailure,
+    run_loop_to_text, run_loop_to_text_dyn, run_loop_to_typed, AuxiliaryPersistenceFailure,
+    OneShotError, OneShotNoVisibleOutput, OneShotProviderFailure,
 };
-pub(crate) use one_shot::{run_loop_to_text_dyn, run_loop_to_typed_dyn};
 pub use repeated_tool_failure::{
     DEFAULT_REPEATED_TOOL_FAILURE_LIMIT, REPEATED_TOOL_FAILURE_PREFIX, REPEATED_TOOL_SUCCESS_PREFIX,
 };
@@ -144,14 +144,27 @@ where
     M: ProviderModel,
     H: SessionHook + 'static,
 {
-    let model: Arc<dyn DynProviderModel> = Arc::new(model);
+    run_loop_stream_dyn(Arc::new(model), hook, prompt, history, tools, config)
+}
+
+pub fn run_loop_stream_dyn<H>(
+    model: Arc<dyn DynProviderModel>,
+    hook: Option<H>,
+    prompt: TaggedMessage,
+    history: Vec<TaggedMessage>,
+    tools: Arc<Vec<Box<dyn ToolDyn>>>,
+    config: LoopConfig,
+) -> impl Stream<Item = Result<LoopStreamItem, LoopStreamError>>
+where
+    H: SessionHook + 'static,
+{
     let hook: Option<Arc<dyn DynSessionHook>> =
         hook.map(|hook| Arc::new(hook) as Arc<dyn DynSessionHook>);
-    run_loop_stream_dyn(model, hook, prompt, history, tools, config)
+    run_loop_stream_erased(model, hook, prompt, history, tools, config)
 }
 
 #[inline(never)]
-pub(crate) fn run_loop_stream_dyn(
+pub(crate) fn run_loop_stream_erased(
     model: Arc<dyn DynProviderModel>,
     hook: Option<Arc<dyn DynSessionHook>>,
     prompt: TaggedMessage,

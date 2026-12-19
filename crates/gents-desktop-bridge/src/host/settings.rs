@@ -4,9 +4,9 @@ use gents_documents::patch::{SelfConfigTarget, ALL_SELF_CONFIG_TARGETS};
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use serde::Serialize;
-use ts_rs::TS;
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigEditorEntry {
     pub collection: String,

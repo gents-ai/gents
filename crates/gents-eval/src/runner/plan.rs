@@ -1,7 +1,5 @@
 use std::collections::BTreeMap;
 
-use sha2::{Digest, Sha256};
-
 use crate::{
     classify, EvidenceClass, OutcomeKind, ProviderReason, RunOrigin, TrialCompletion, TrialRecord,
 };
@@ -25,7 +23,7 @@ pub fn trial_id_for(
     attempt: u32,
 ) -> String {
     let material = format!("{run_id}\n{cell_id}\n{case_id}\n{trial_index}\n{attempt}");
-    format!("{:x}", Sha256::digest(material.as_bytes()))
+    gents_protocol::digest::sha256_hex(material.as_bytes())
 }
 
 pub fn attempt_retryable(completion: &TrialCompletion) -> bool {

@@ -118,6 +118,9 @@ pub enum Event {
     /// The answer was not about the offer: it is a new user turn.
     #[serde(rename = "new_turn")]
     NewTurn,
+    /// A typed turn was already submitted for this conversation.
+    #[serde(rename = "typed_turn")]
+    TypedTurn,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +181,13 @@ pub fn step(phase: Phase, event: Event) -> Transition {
         (P::Interjecting, E::Words) => (P::Thinking, &[Hush, Interrupt, Send]),
         (P::Interjecting, E::Noise) => (P::Thinking, &[Release]),
         (P::Interjecting, E::Sentence) => (P::Interjecting, &[Hold]),
+        (P::Listening, E::TypedTurn) => (P::Thinking, &[]),
+        (P::Hearing, E::TypedTurn) => (P::Thinking, &[]),
+        (P::Thinking, E::TypedTurn) => (P::Thinking, &[Hush, Interrupt]),
+        (P::Speaking, E::TypedTurn) => (P::Thinking, &[Hush, Interrupt]),
+        (P::Asking, E::TypedTurn) => (P::Thinking, &[Hush, Interrupt]),
+        (P::Answering, E::TypedTurn) => (P::Thinking, &[Hush, Interrupt]),
+        (P::Interjecting, E::TypedTurn) => (P::Thinking, &[Hush, Interrupt]),
         (phase, _) => (phase, &[]),
     };
     Transition { phase, actions }

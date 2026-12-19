@@ -23,10 +23,16 @@ struct Params {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RegexParam {
+    matches: String,
+}
+
+#[derive(Deserialize)]
 #[serde(untagged)]
 enum PatternParam {
     Substring(String),
-    Regex { matches: String },
+    Regex(RegexParam),
 }
 
 enum Pattern {
@@ -38,7 +44,7 @@ impl Pattern {
     fn parse(param: PatternParam) -> Result<Self, String> {
         match param {
             PatternParam::Substring(text) => Ok(Self::Substring(text)),
-            PatternParam::Regex { matches } => Regex::new(&matches)
+            PatternParam::Regex(RegexParam { matches }) => Regex::new(&matches)
                 .map(Self::Regex)
                 .map_err(|error| error.to_string()),
         }

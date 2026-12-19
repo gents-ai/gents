@@ -138,10 +138,6 @@ pub struct SessionInputEdit {
     pub signature: Vec<u8>,
 }
 
-fn hex(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
 impl SessionInputEdit {
     pub fn signing_payload(&self) -> Vec<u8> {
         let mut fields = vec![
@@ -186,8 +182,8 @@ impl SessionInputEdit {
                 match &message.authored_input {
                     Some(authored) => {
                         fields.push("some".into());
-                        fields.push(hex(
-                            &serde_json::to_vec(authored).expect("authored input serializes")
+                        fields.push(crate::digest::lower_hex(
+                            serde_json::to_vec(authored).expect("authored input serializes"),
                         ));
                     }
                     None => fields.push("none".into()),
@@ -196,13 +192,13 @@ impl SessionInputEdit {
         }
         fields.push(self.replacements.len().to_string());
         for replacement in &self.replacements {
-            fields.push(hex(&replacement.signing_payload()));
-            fields.push(hex(&replacement.admission.signature));
+            fields.push(crate::digest::lower_hex(replacement.signing_payload()));
+            fields.push(crate::digest::lower_hex(&replacement.admission.signature));
         }
         fields.push(self.replacement_evidence.len().to_string());
         for evidence in &self.replacement_evidence {
-            fields.push(hex(
-                &serde_json::to_vec(evidence).expect("native evidence serializes")
+            fields.push(crate::digest::lower_hex(
+                serde_json::to_vec(evidence).expect("native evidence serializes"),
             ));
         }
         fields.push(self.replacement_credentials.len().to_string());
@@ -221,11 +217,14 @@ impl SessionInputEdit {
         let mut hash = Sha256::new();
         hash.update(canonical_domain_payload(
             "gents-session-input-edit-digest-v1",
-            [hex(&self.signing_payload()), hex(&self.signature)]
-                .iter()
-                .map(String::as_str),
+            [
+                crate::digest::lower_hex(self.signing_payload()),
+                crate::digest::lower_hex(&self.signature),
+            ]
+            .iter()
+            .map(String::as_str),
         ));
-        format!("sha256:{}", hex(&hash.finalize()))
+        format!("sha256:{}", crate::digest::lower_hex(hash.finalize()))
     }
 
     pub fn validate_shape(&self) -> Result<()> {

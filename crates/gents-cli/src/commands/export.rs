@@ -161,7 +161,7 @@ pub(super) async fn stage_export(
         }
         writer.flush()?;
         let bytes = writer.bytes;
-        let sha256 = format!("{:x}", writer.hash.clone().finalize());
+        let sha256 = gents_protocol::digest::lower_hex(writer.hash.clone().finalize());
         drop(writer);
         files.push(ExportFile {
             collection: collection.clone(),
@@ -517,7 +517,7 @@ mod tests {
         let mut file = NamedTempFile::new_in(output.path()).unwrap();
         let contents = "{\"body\":\"full value\"}\n";
         file.write_all(contents.as_bytes()).unwrap();
-        let digest = format!("{:x}", Sha256::digest(contents.as_bytes()));
+        let digest = gents_protocol::digest::sha256_hex(contents.as_bytes());
         let item = ExportFile {
             collection: "Record".into(),
             rows: 1,

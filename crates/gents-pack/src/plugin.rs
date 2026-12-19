@@ -535,10 +535,7 @@ impl PluginRunner {
 
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn artifact_digest(&self) -> String {
-        format!(
-            "sha256:{:x}",
-            <sha2::Sha256 as sha2::Digest>::digest(&self.afb_bytes)
-        )
+        gents_protocol::digest::sha256_digest(&self.afb_bytes)
     }
 }
 

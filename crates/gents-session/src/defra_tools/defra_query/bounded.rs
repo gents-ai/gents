@@ -1,4 +1,4 @@
-use anyhow::{anyhow, bail, ensure, Result};
+use anyhow::{anyhow, bail, ensure, Context, Result};
 use serde_json::{json, Map, Value};
 
 use gents_documents::{QueryToolDecl, SIGNER_FIELD};
@@ -125,13 +125,30 @@ impl BoundedQueryTool {
         gents_documents::reject_protected_collection_name(&self.decl.collection)
     }
 
-    async fn filter_parameters(&self) -> Result<Map<String, Value>> {
+    async fn collection_schema(&self) -> Result<::schema::CollectionVersion> {
         let version = self
             .access
             .collection_version(&self.decl.collection)
             .await?
             .ok_or_else(|| anyhow!("collection `{}` is not available", self.decl.collection))?;
-        let schema: ::schema::CollectionVersion = serde_json::from_value(version)?;
+        Ok(serde_json::from_value(version)?)
+    }
+
+    fn schema_field_type<'a>(
+        &self,
+        schema: &'a ::schema::CollectionVersion,
+        name: &str,
+    ) -> Result<&'a str> {
+        schema
+            .fields
+            .iter()
+            .find(|field| field.name == name)
+            .map(|field| field.kind.graphql_type_name())
+            .ok_or_else(|| anyhow!("field `{name}` is absent from `{}`", self.decl.collection))
+    }
+
+    async fn filter_parameters(&self) -> Result<Map<String, Value>> {
+        let schema = self.collection_schema().await?;
         self.model_filter_fields()
             .map(|field| {
                 if field.name == SIGNER_FIELD {
@@ -140,20 +157,10 @@ impl BoundedQueryTool {
                         json!("Keep only documents this DID signed every version of.");
                     return Ok((field.name.clone(), shape));
                 }
-                let native = schema
-                    .fields
-                    .iter()
-                    .find(|native| native.name == field.name)
-                    .ok_or_else(|| {
-                        anyhow!(
-                            "field `{}` is absent from `{}`",
-                            field.name,
-                            self.decl.collection
-                        )
-                    })?;
+                let graphql_type = self.schema_field_type(&schema, &field.name)?;
                 let parameter_type = format!(
                     "{}{}",
-                    native.kind.graphql_type_name().trim_end_matches('!'),
+                    graphql_type.trim_end_matches('!'),
                     if field.required { "!" } else { "" }
                 );
                 let mut shape =
@@ -310,10 +317,40 @@ impl BoundedQueryTool {
         Ok(Some(order.clone()))
     }
 
+    async fn filled_filter_field_types(
+        &self,
+    ) -> Result<std::collections::BTreeMap<String, String>> {
+        let filled_names: Vec<&str> = self
+            .filled_filter_fields()
+            .filter(|field| {
+                matches!(
+                    field.fill,
+                    Some(gents_documents::WriteToolFieldFill::SourceField(_))
+                ) && field.name != SIGNER_FIELD
+                    && field.name != "_docID"
+            })
+            .map(|field| field.name.as_str())
+            .collect();
+        if filled_names.is_empty() {
+            return Ok(std::collections::BTreeMap::new());
+        }
+        let schema = self.collection_schema().await?;
+        filled_names
+            .into_iter()
+            .map(|name| {
+                Ok((
+                    name.to_owned(),
+                    self.schema_field_type(&schema, name)?.to_owned(),
+                ))
+            })
+            .collect()
+    }
+
     fn resolve_filter(
         &self,
         call: &gents_loop::tool::ToolCallEnvelope,
         args: &Map<String, Value>,
+        filled_types: &std::collections::BTreeMap<String, String>,
     ) -> Result<Option<Value>> {
         for key in args.keys() {
             if matches!(
@@ -358,7 +395,25 @@ impl BoundedQueryTool {
         let mut filter = Map::new();
         for field in &self.decl.filter_fields {
             let value = if let Some(fill) = &field.fill {
-                Some(Value::String(fill.resolve(call, &field.name)?))
+                let text = fill.resolve(call, &field.name)?;
+                let typed = match fill {
+                    gents_documents::WriteToolFieldFill::Correlation => Value::String(text),
+                    gents_documents::WriteToolFieldFill::SourceField(_) => {
+                        match filled_types.get(&field.name) {
+                            Some(schema) => {
+                                crate::defra_tools::defra_write::filled_value(schema, text)
+                                    .with_context(|| {
+                                        format!(
+                                            "invalid filter `{}` for tool `{}`",
+                                            field.name, self.decl.tool_name
+                                        )
+                                    })?
+                            }
+                            None => Value::String(text),
+                        }
+                    }
+                };
+                Some(typed)
             } else {
                 args.get(&field.name).cloned()
             };
@@ -373,6 +428,13 @@ impl BoundedQueryTool {
                     }
                 }
                 Some(Value::String(text)) if text.trim().is_empty() => {
+                    if field.fill.is_some() {
+                        bail!(
+                            "runtime-filled filter `{}` for tool `{}` must be non-empty",
+                            field.name,
+                            self.decl.tool_name
+                        );
+                    }
                     if field.required {
                         bail!(
                             "required filter `{}` missing for tool `{}`",
@@ -497,7 +559,8 @@ impl Tool for BoundedQueryTool {
     ) -> Result<Self::Output, Self::Error> {
         self.ensure_well_formed()?;
         let mut fields = self.resolve_projection(&args.0)?;
-        let mut filter = self.resolve_filter(call, &args.0)?;
+        let filled_types = self.filled_filter_field_types().await?;
+        let mut filter = self.resolve_filter(call, &args.0, &filled_types)?;
         let limit = self.resolve_limit(&args.0)?;
         let offset = self.resolve_offset(&args.0)?;
         let order = self.resolve_order(&args.0)?;

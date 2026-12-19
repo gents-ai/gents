@@ -92,7 +92,7 @@ pub(super) async fn p2p_probe_get(
 ) -> Value {
     let response = match p2p_http_client() {
         Ok(client) => {
-            gents_host::http_client::endpoint_get_json::<Value, _>(graphql, |graphql| {
+            gents_host::http_client::endpoint_get_json::<Value>(graphql, &|graphql| {
                 graphql.authorize(client.get(url))
             })
             .await

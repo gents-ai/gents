@@ -20,6 +20,7 @@ use syn::{Expr, ExprCall, ExprMethodCall, ItemFn, ItemImpl};
 #[rustfmt::skip]
 const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-cli/src/commands/chat/mod.rs", &["wait_stopped_exit_code"]),
+    ("crates/gents-cli/src/commands/chat/signal.rs", &["signal_exit_code"]),
     ("crates/gents-client-host/src/editor_store.rs", &["HistoryUnlockRequired::occurs_in"]),
     ("crates/gents-desktop-bridge/src/client_runtime/authored_delivery.rs", &["SavedForDelivery::in_error"]),
     ("crates/gents-store/src/client_error.rs", &["BridgeError::carried_by", "BridgeError::classify_transport_error"]),
@@ -50,7 +51,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-protocol/src/database_error.rs", &["is_storage_full"]),
     ("crates/gents-protocol/src/error_chain.rs", &["exactly"]),
     ("crates/gents-protocol/src/graphql/transport.rs", &["graphql_error_is_retryable"]),
-    ("crates/gents-protocol/src/mcp.rs", &["McpAuthRefusal::in_chain"]),
+    ("crates/gents-protocol/src/mcp/mod.rs", &["McpAuthRefusal::in_chain"]),
     ("crates/gents-protocol/src/operations/install_repair.rs", &["IncompatibleStore::of"]),
     ("crates/gents-protocol/src/output.rs", &["ReconstructionError::in_chain"]),
     ("crates/gents-protocol/src/output/recovery.rs", &["RecoveryPlanError::in_chain"]),

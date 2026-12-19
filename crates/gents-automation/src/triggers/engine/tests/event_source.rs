@@ -2143,3 +2143,139 @@ async fn generated_event_source_convergence_reaches_fixed_point() {
         ));
     }
 }
+
+#[nuclei::test]
+async fn event_source_captures_float_and_scalar_fields_into_trigger_context() {
+    let db = configured_event_node().await;
+    let node = &db.node;
+    add_webhook_collection(
+        node,
+        "DetectorPacket",
+        "packet_id: String ambient: Float delta: Float zero: Float count: Int calibrated: Boolean note: String",
+    )
+    .await;
+
+    let task = ResolvedTask {
+        emit_outcome: false,
+        task_id: "task-score-new-packets".to_string(),
+        ..resolved_task("score packet {{ doc.packet_id }}")
+    };
+    let trigger = resolved_event_trigger("score-new-packets", "DetectorPacket", task);
+    let base_snapshot = configured_event_snapshot(
+        node,
+        1,
+        RapidHashMap::from_iter([("score-new-packets".to_string(), trigger)]),
+    )
+    .await;
+
+    let agent_did = base_snapshot.default_agent_did.clone();
+    let surface_config = AgentToolSurfaceConfig::from_selection(
+        "detector",
+        gents_session::surface_root::ResolvedToolSelection {
+            plugin_tools: vec![gents_documents::PluginToolRef {
+                tool_calls: false,
+                plugin: "rail/axle_scorer".into(),
+                digest: None,
+                input_fields: [
+                    "packet_id",
+                    "ambient",
+                    "delta",
+                    "zero",
+                    "count",
+                    "calibrated",
+                    "note",
+                ]
+                .into_iter()
+                .map(|field| gents_documents::WriteToolField {
+                    name: field.into(),
+                    required: false,
+                    fill: Some(gents_documents::WriteToolFieldFill::SourceField(
+                        field.into(),
+                    )),
+                })
+                .collect(),
+                job: None,
+            }],
+            ..Default::default()
+        },
+        &gents_tools::surface::ToolCeiling::meta_only(),
+        Vec::new(),
+    )
+    .unwrap();
+    let tool_surface = Arc::new(
+        surface_config.resolve_with_agent_tools_for_runtime_availability(
+            gents_tools::surface::RuntimeToolAvailability::for_mcp_presence(false),
+            gents_documents::AgentToolConfig::default(),
+        ),
+    );
+    let mut snapshot = (*base_snapshot).clone();
+    snapshot.tool_surfaces.insert(agent_did, tool_surface);
+    let snapshot = Arc::new(snapshot);
+
+    let (_tx, rx) = watch::channel(snapshot.clone());
+    let cancel = CancellationToken::new();
+    let (mut source, mut listen_rx) =
+        event_source_with_listen_signal(rx, node.clone(), cancel.clone());
+    source.reconcile_subscriptions(snapshot.as_ref()).await;
+
+    let writer_node = node.clone();
+    let writer = nuclei::spawn(async move {
+        listen_rx.wait_for(|&c| c >= 1).await.unwrap();
+        gents_store::config_client::ConfigAccess::write_local(
+            &writer_node,
+            "test.detector_packet.create",
+            r#"mutation {
+                create_DetectorPacket(input: {
+                    packet_id: "pkt-1",
+                    ambient: 12.5,
+                    delta: -4.25,
+                    zero: 0.0,
+                    count: 42,
+                    calibrated: true
+                }) { _docID }
+            }"#,
+        )
+        .await
+    });
+
+    let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
+        .await
+        .unwrap()
+        .unwrap();
+    writer.await.unwrap();
+    assert_eq!(intent.trigger_id.as_deref(), Some("score-new-packets"));
+    let context = gents_session::request::lifecycle::TriggerExecutionContext::parse(
+        intent.trigger_context.as_deref(),
+    )
+    .unwrap();
+    assert_eq!(
+        context.source_fields.get("packet_id").map(String::as_str),
+        Some("pkt-1")
+    );
+    assert_eq!(
+        context.source_fields.get("ambient").map(String::as_str),
+        Some("12.5")
+    );
+    assert_eq!(
+        context.source_fields.get("delta").map(String::as_str),
+        Some("-4.25")
+    );
+    assert_eq!(
+        context.source_fields.get("zero").map(String::as_str),
+        Some("0")
+    );
+    assert_eq!(
+        context.source_fields.get("count").map(String::as_str),
+        Some("42")
+    );
+    assert_eq!(
+        context.source_fields.get("calibrated").map(String::as_str),
+        Some("true")
+    );
+    assert!(
+        !context.source_fields.contains_key("note"),
+        "null optional field must stay unset: {:?}",
+        context.source_fields
+    );
+    cancel.cancel();
+}

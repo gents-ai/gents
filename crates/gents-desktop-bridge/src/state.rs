@@ -32,6 +32,7 @@ pub struct DesktopAppState {
     pub managed_server: nuclei::sync::Mutex<ManagedServerState>,
     pub pending_oauth_credentials: Arc<PendingOAuthCredentials>,
     pub(crate) ux_watches: crate::ux_watch::UxWatchRegistry,
+    pub(crate) eval_http_client: Mutex<Option<net::http::Client>>,
 }
 
 pub use crate::accounts::{CredentialSave, IssuedOAuthCredential, PendingOAuthCredentials};
@@ -172,7 +173,23 @@ impl DesktopAppState {
             managed_server: nuclei::sync::Mutex::new(ManagedServerState::default()),
             pending_oauth_credentials: Arc::default(),
             ux_watches: Default::default(),
+            eval_http_client: Mutex::new(None),
         }
+    }
+
+    pub(crate) fn eval_http_client(
+        &self,
+    ) -> Result<net::http::Client, crate::eval_client::EvalClientError> {
+        let mut slot = self
+            .eval_http_client
+            .lock()
+            .expect("eval http client lock poisoned");
+        if let Some(client) = slot.as_ref() {
+            return Ok(client.clone());
+        }
+        let client = crate::eval_client::build_http_client()?;
+        *slot = Some(client.clone());
+        Ok(client)
     }
 
     /// [`DesktopBridge::window_command_node`] under the bridge lock.

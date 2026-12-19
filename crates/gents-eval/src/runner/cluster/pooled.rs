@@ -345,6 +345,7 @@ impl PooledServerGeneration {
         );
         config.denied_read_paths =
             wave_denied_read_paths(runs_dir, &home_dir, &workspace_dir, &spec.trials);
+        config.oauth_broker_file = wave_oauth_broker_file(&spec.trials)?;
         let control = ChildProcessNodeControl::spawn(config).await?;
         let graphql_url = control.graphql_url();
         let endpoint = GraphqlEndpoint::anonymous(graphql_url.clone());
@@ -469,7 +470,12 @@ impl PooledServerGeneration {
         }
 
         let (ready_tx, ready_rx) = watch::channel(None);
-        let mut options = runtime_options.clone();
+        let oauth_broker = wave_oauth_broker_file(&spec.trials)?
+            .as_deref()
+            .map(gents_inference::auth::credential::OAuthBrokerClient::from_file)
+            .transpose()
+            .context("loading pooled wave OAuth broker config")?;
+        let mut options = runtime_options.clone().with_oauth_broker(oauth_broker);
         options.plugin_home = Some(home.path().to_path_buf());
         options.runtime_snapshot_observer = Some(Arc::new(EventSourcesReadyObserver(ready_tx)));
         options.tool_ceiling = gents_tools::surface::ToolCeiling::readwrite(&workspace_dir)
@@ -717,6 +723,23 @@ impl Drop for PooledServerGeneration {
             cleanup_wave_dirs(&self.home_dir, &self.workspace_dir);
         }
     }
+}
+
+fn wave_oauth_broker_file(trials: &[TrialSpec]) -> Result<Option<PathBuf>> {
+    let mut expected: Option<Option<&Path>> = None;
+    for trial in trials {
+        let current = trial.oauth_broker_file.as_deref();
+        match expected {
+            None => expected = Some(current),
+            Some(prior) if prior == current => {}
+            Some(prior) => {
+                anyhow::bail!(
+                    "pooled wave mixes incompatible OAuth broker scopes ({prior:?} vs {current:?})"
+                );
+            }
+        }
+    }
+    Ok(expected.flatten().map(Path::to_path_buf))
 }
 
 fn cleanup_wave_dirs(home_dir: &Path, workspace_dir: &Path) {

@@ -70,6 +70,49 @@ impl LiveToolOutputWriter {
             .await
     }
 
+    pub async fn append_and_prepare_tail_presentation(
+        &self,
+        stream: LiveOutputStream,
+        expected_text: &str,
+    ) -> Result<()> {
+        let Some(binding) = &self.canonical else {
+            return Err(LiveOutputError::CanonicalWriterRequired);
+        };
+        self.flush_pending().await;
+        let source_range = if expected_text.is_empty() {
+            None
+        } else {
+            let _serial = self.append_gate.lock().await;
+            match binding.append(expected_text).await {
+                Ok(source) => {
+                    if let Err(error) = self
+                        .registry
+                        .record_receipt(&self.tool_call_id, stream, source.clone())
+                        .await
+                    {
+                        tracing::error!(
+                            tool_call_doc_id = %self.tool_call_id,
+                            error = %ErrorChain(&error),
+                            "canonical tool receipt recording failed"
+                        );
+                    }
+                    Some(source)
+                }
+                Err(error) => {
+                    tracing::error!(
+                        tool_call_doc_id = %self.tool_call_id,
+                        error = %ErrorChain(&error),
+                        "canonical tool output append failed"
+                    );
+                    None
+                }
+            }
+        };
+        self.registry
+            .prepare_tail_presentation(&self.tool_call_id, expected_text, source_range)
+            .await
+    }
+
     pub async fn append(&self, stream: LiveOutputStream, bytes: &[u8]) {
         if let Some(binding) = &self.canonical {
             let _serial = self.append_gate.lock().await;

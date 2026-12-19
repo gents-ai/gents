@@ -145,10 +145,7 @@ mod tests {
         let afb = afterburner_cloud::Afb::from_bytes(&afb_bytes).unwrap();
         let dir = tempfile::tempdir().unwrap();
         let (bytes, _) = super::super::plugin_pack(dir.path(), &afb, &afb_bytes).unwrap();
-        let digest = {
-            use sha2::Digest;
-            format!("{:x}", sha2::Sha256::digest(&bytes))
-        };
+        let digest = gents_protocol::digest::sha256_hex(&bytes);
         (bytes, digest)
     }
 

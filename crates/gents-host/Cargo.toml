@@ -8,12 +8,13 @@ description = "The runtime host: serving, runtime preparation and the runtime's 
 
 [features]
 default = ["memory-embed"]
-memory-embed = ["gents/memory-embed", "gents-tools/memory-embed"]
+memory-embed = ["gents/memory-embed", "gents-tools/memory-embed", "gents-eval/memory-embed"]
 vera = ["gents/vera", "gents-shared-home/vera"]
 test-fixtures = ["gents-session/test-fixtures", "gents-service/test-home-guard"]
 
 [dependencies]
 gents-observe = { workspace = true }
+gents-eval = { path = "../gents-eval", default-features = false }
 gents = { path = "../gents", default-features = false, features = ["runtime-core"] }
 gents-store = { workspace = true, features = ["p2p"] }
 gents-documents = { workspace = true }
@@ -44,7 +45,6 @@ flate2 = "1"
 futures-util = "0.3"
 hostname.workspace = true
 identity.workspace = true
-include_dir = "0.7"
 p2p.workspace = true
 rapidhash = { workspace = true }
 edge.workspace = true
@@ -63,6 +63,9 @@ uuid.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+[build-dependencies]
+flate2 = "1"
 
 [dev-dependencies]
 gents-host = { path = ".", features = ["test-fixtures"] }

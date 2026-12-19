@@ -1,6 +1,5 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::path::Path;
 
 use super::{
@@ -24,7 +23,7 @@ pub fn command_grant(binding: &Binding) -> Result<RememberedCommandGrant> {
     );
     Ok(RememberedCommandGrant {
         revision: binding.scope.revision,
-        action_digest: format!("{:x}", Sha256::digest(serde_json::to_vec(&binding.action)?)),
+        action_digest: gents_protocol::digest::sha256_hex(serde_json::to_vec(&binding.action)?),
     })
 }
 

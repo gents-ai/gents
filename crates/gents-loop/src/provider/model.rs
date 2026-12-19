@@ -31,7 +31,7 @@ pub trait ProviderClient {
     fn completion_model(&self, model: &str) -> Self::CompletionModel;
 }
 
-pub(crate) trait DynProviderModel: Send + Sync {
+pub trait DynProviderModel: Send + Sync {
     fn completion_stream<'a>(
         &'a self,
         request: &'a CompletionRequest,

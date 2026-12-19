@@ -90,7 +90,6 @@ fn complete(home: &Path) {
 /// Every entry under `root`: its path, kind, mode, length, modification time
 /// and content digest.
 fn checksum(root: &Path) -> Vec<String> {
-    use sha2::Digest as _;
     use std::os::unix::fs::PermissionsExt as _;
     let mut entries = Vec::new();
     let mut pending = vec![root.to_path_buf()];
@@ -99,7 +98,7 @@ fn checksum(root: &Path) -> Vec<String> {
             let path = entry.unwrap().path();
             let metadata = fs::symlink_metadata(&path).unwrap();
             let digest = if metadata.is_file() {
-                format!("{:x}", sha2::Sha256::digest(fs::read(&path).unwrap()))
+                gents_protocol::digest::sha256_hex(fs::read(&path).unwrap())
             } else {
                 String::new()
             };

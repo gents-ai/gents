@@ -185,17 +185,16 @@ pub async fn execute(edge: &edge::Edge, request: DesktopOpRequest) -> DesktopOpR
             )
         }
         DesktopOpRequest::SkillFileRead { contents } => {
-            let view = gents_documents::skills::parse_skill_md(&contents).and_then(
-                |(frontmatter, instructions)| {
-                    serde_json::to_value(SkillFileView {
-                        name: frontmatter.name,
-                        description: frontmatter.description,
-                        instructions,
-                    })
-                    .map_err(anyhow::Error::from)
-                },
-            );
-            from_anyhow(view)
+            let reading = gents_documents::skills::read_skill_file(&contents);
+            from_anyhow(
+                serde_json::to_value(SkillFileView {
+                    name: reading.frontmatter.name,
+                    description: reading.frontmatter.description,
+                    instructions: reading.instructions,
+                    warnings: reading.problems.iter().map(ToString::to_string).collect(),
+                })
+                .map_err(anyhow::Error::from),
+            )
         }
         DesktopOpRequest::PackInstalled {
             home,
@@ -473,19 +472,27 @@ mod tests {
                 name: Some("release-notes".into()),
                 description: Some("Drafts release notes".into()),
                 instructions: "## Steps\n\nRead the log.".into(),
+                warnings: Vec::new(),
             }
         );
 
+        let malformed = "---\nname: release-notes\n\n## Steps\n";
         let response = execute(
             &edge,
             DesktopOpRequest::SkillFileRead {
-                contents: "---\nname: release-notes\n\n## Steps\n".into(),
+                contents: malformed.into(),
             },
         )
         .await;
+        let DesktopOpResponse::Ok { value } = response else {
+            panic!("expected Ok from SkillFileRead, got {response:?}");
+        };
+        let view = serde_json::from_value::<SkillFileView>(value).unwrap();
+        assert_eq!(view.instructions, malformed.trim());
+        assert_eq!(view.name, None);
         assert!(
-            matches!(response, DesktopOpResponse::Error { .. }),
-            "unclosed frontmatter must be refused, got {response:?}"
+            !view.warnings.is_empty(),
+            "malformed frontmatter must report warnings, got {view:?}"
         );
     }
 

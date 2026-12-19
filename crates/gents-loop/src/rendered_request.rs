@@ -5,7 +5,6 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 pub mod scope;
 pub mod transport;
@@ -263,8 +262,9 @@ pub fn canonical_json_string(value: &Value) -> Result<String> {
 }
 
 pub fn sha256_canonical_json(value: &Value) -> Result<String> {
-    let digest = Sha256::digest(canonical_json_string(value)?.as_bytes());
-    Ok(format!("{digest:x}"))
+    Ok(gents_protocol::digest::sha256_hex(canonical_json_string(
+        value,
+    )?))
 }
 
 #[cfg(test)]

@@ -25,7 +25,7 @@ ts-rs = { version = "10.1", optional = true, default-features = false, features 
 anyhow.workspace = true
 async-trait = "0.1"
 chrono.workspace = true
-chrono-tz.workspace = true
+jiff.workspace = true
 defra-core.workspace = true
 gents-loop.workspace = true
 gents-protocol.workspace = true
@@ -43,7 +43,6 @@ sha2.workspace = true
 thiserror.workspace = true
 nuclei.workspace = true
 tracing.workspace = true
-tracing-subscriber.workspace = true
 uuid.workspace = true
 edge.workspace = true
 net.workspace = true
@@ -63,3 +62,4 @@ gents-workspace-hack = { workspace = true }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-lean-vocab.workspace = true
 lens.workspace = true
+tracing-subscriber.workspace = true

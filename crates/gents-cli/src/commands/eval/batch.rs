@@ -30,6 +30,7 @@ struct RunParser {
 
 const BATCH_OWNED_ARGS: &[&str] = &[
     "allow_host_bash",
+    "allow_node_oauth",
     "trial_workspace",
     "container_spec",
     "executor",
@@ -65,6 +66,14 @@ fn parse_plan(bytes: &[u8]) -> Result<Vec<EvalRunArgs>> {
                     .iter()
                     .any(|arg| arg.split('=').next() == Some("--allow-host-bash")),
                 "batch run {} must use the batch's --allow-host-bash",
+                index + 1
+            );
+            anyhow::ensure!(
+                !entry
+                    .args
+                    .iter()
+                    .any(|arg| arg.split('=').next() == Some("--allow-node-oauth")),
+                "batch run {} must use the batch's --allow-node-oauth",
                 index + 1
             );
             anyhow::ensure!(
@@ -325,6 +334,7 @@ mod tests {
             concurrency: 2,
             json: true,
             host_bash: Default::default(),
+            oauth: Default::default(),
             scope: Default::default(),
         }
     }
@@ -511,5 +521,22 @@ mod tests {
             .unwrap();
         assert_eq!(executor.waves_started.lock().unwrap().len(), 1);
         assert_eq!(executor.executed_trials.lock().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn plan_rejects_allow_node_oauth_inside_a_batch_entry() {
+        let bytes = serde_json::to_vec(&json!({
+            "runs": [{
+                "args": ["definition", "--cell", "base=/pack", "--allow-node-oauth"]
+            }]
+        }))
+        .unwrap();
+        let error = parse_plan(&bytes)
+            .err()
+            .expect("batch entry with --allow-node-oauth must be rejected");
+        assert!(
+            error.to_string().contains("--allow-node-oauth"),
+            "{error:#}"
+        );
     }
 }

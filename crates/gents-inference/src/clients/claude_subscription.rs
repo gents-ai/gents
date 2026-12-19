@@ -22,8 +22,10 @@ use gents_loop::provider_limit::{mark_account_rotated, ProviderLimitHeaders};
 
 use crate::auth::claude::{CLAUDE_OAUTH_PRODUCT, CLAUDE_OAUTH_PROVIDER};
 use crate::auth::credential::{
-    BearerSource, DbCredentialBearer, OAuthCredential, OAuthRefreshKind,
+    node_oauth_broker, BearerSource, BrokeredAccount, OAuthBrokerClient, OAuthCredential,
+    OAuthRefreshKind, RuntimeBearer,
 };
+use crate::backends::provider::BackendProviderOauthExt;
 use crate::clients::claude_messages::{
     non_success_message, open_messages_at, ClaudeRoute, MessagesAccount, MESSAGES_URI,
 };
@@ -55,13 +57,29 @@ impl AccountIdentity {
     /// A subscription sign-in: the install id derives from the node and the credential, and
     /// the account UUID is the account part of the credential's `organization:account` key.
     pub(crate) fn of_credential(credential: &OAuthCredential) -> Self {
+        Self::of_subscription(
+            &credential.node_did,
+            &credential.credential_id,
+            credential.provider_account_key.as_deref(),
+        )
+    }
+
+    pub(crate) fn of_brokered(account: &BrokeredAccount) -> Self {
+        Self::of_subscription(
+            &account.node_did,
+            &account.credential_id,
+            account.provider_account_key.as_deref(),
+        )
+    }
+
+    fn of_subscription(
+        node_did: &str,
+        credential_id: &str,
+        provider_account_key: Option<&str>,
+    ) -> Self {
         Self {
-            device_id: device_id(
-                format!("{}\n{}", credential.node_did, credential.credential_id).as_bytes(),
-            ),
-            account_uuid: credential
-                .provider_account_key
-                .as_deref()
+            device_id: device_id(format!("{node_did}\n{credential_id}").as_bytes()),
+            account_uuid: provider_account_key
                 .and_then(|key| key.split_once(':'))
                 .map(|(_, account)| account.to_owned())
                 .unwrap_or_default(),
@@ -121,7 +139,7 @@ pub(crate) struct Rotation {
     pub(crate) credential_ids: Arc<[String]>,
 }
 
-pub struct ClaudeSubscriptionClient<S = DbCredentialBearer>
+pub struct ClaudeSubscriptionClient<S = RuntimeBearer>
 where
     S: BearerSource,
 {
@@ -131,6 +149,15 @@ where
     pub(crate) rotation: Option<Rotation>,
     /// Where the requests go; the first-party API unless the backend is a Claude platform.
     pub(crate) route: ClaudeRoute,
+}
+
+impl<S> ClaudeSubscriptionClient<S>
+where
+    S: BearerSource,
+{
+    pub fn account_count(&self) -> usize {
+        self.accounts.len()
+    }
 }
 
 impl<S> Clone for ClaudeSubscriptionClient<S>
@@ -156,14 +183,37 @@ where
     }
 }
 
-impl ClaudeSubscriptionClient<DbCredentialBearer> {
+impl ClaudeSubscriptionClient<RuntimeBearer> {
     pub async fn build(
         cache: Arc<UsageCache>,
         node: Arc<EmbeddedNode>,
         node_did: &str,
         account_ref: Option<&str>,
     ) -> Result<Self> {
-        let account = Self::bootstrap_account(&cache, &node, node_did, account_ref).await?;
+        let canonical_endpoint =
+            crate::backends::provider::BackendProviderKind::ClaudeCliSubscription
+                .canonical_oauth_endpoint("");
+        let resolved = crate::auth::http::resolve_runtime_oauth_bearer(
+            &node,
+            node_did,
+            CLAUDE_OAUTH_PROVIDER,
+            &canonical_endpoint,
+            OAuthRefreshKind::Claude,
+            CLAUDE_OAUTH_PRODUCT,
+            account_ref,
+        )
+        .await?;
+        let identity = AccountIdentity::of_subscription(
+            &resolved.owner_node_did,
+            &resolved.credential_id,
+            resolved.provider_account_key.as_deref(),
+        );
+        let account = ClaudeAccount {
+            credential_id: resolved.credential_id,
+            identity,
+            bearer: resolved.bearer,
+            usage: Some(UsageReporter::new(cache, node, resolved.usage)),
+        };
         Ok(Self {
             accounts: Arc::from([account]),
             rotation: None,
@@ -178,6 +228,42 @@ impl ClaudeSubscriptionClient<DbCredentialBearer> {
         node_did: &str,
         allow_overage: bool,
     ) -> Result<Self> {
+        if let Some(broker) = node_oauth_broker(&node) {
+            let canonical_endpoint =
+                crate::backends::provider::BackendProviderKind::ClaudeCliSubscription
+                    .canonical_oauth_endpoint("");
+            let resolved = broker
+                .resolve_pool(CLAUDE_OAUTH_PROVIDER, &canonical_endpoint)
+                .await?;
+            anyhow::ensure!(
+                !resolved.is_empty(),
+                "no enabled Claude account on the launching node"
+            );
+            let accounts: Vec<_> = resolved
+                .into_iter()
+                .map(|account| {
+                    Self::brokered_account(
+                        &cache,
+                        &node,
+                        node_did,
+                        &broker,
+                        &canonical_endpoint,
+                        account,
+                    )
+                })
+                .collect();
+            let credential_ids: Arc<[String]> =
+                accounts.iter().map(|a| a.credential_id.clone()).collect();
+            return Ok(Self {
+                accounts: accounts.into(),
+                rotation: Some(Rotation {
+                    policy: gents_claude::rotation::Policy { allow_overage },
+                    cache,
+                    credential_ids,
+                }),
+                route: ClaudeRoute::first_party(MESSAGES_URI),
+            });
+        }
         let access = gents_store::config_client::ConfigAccess::local(node.clone());
         let rows =
             crate::auth::credential::resolve_oauth_pool(&access, node_did, CLAUDE_OAUTH_PROVIDER)
@@ -226,12 +312,34 @@ impl ClaudeSubscriptionClient<DbCredentialBearer> {
         })
     }
 
+    fn brokered_account(
+        cache: &Arc<UsageCache>,
+        node: &Arc<EmbeddedNode>,
+        node_did: &str,
+        broker: &OAuthBrokerClient,
+        canonical_endpoint: &str,
+        account: crate::auth::credential::BrokeredAccount,
+    ) -> ClaudeAccount<RuntimeBearer> {
+        ClaudeAccount {
+            credential_id: account.credential_id.clone(),
+            identity: AccountIdentity::of_brokered(&account),
+            bearer: Arc::new(RuntimeBearer::Brokered(
+                broker.bearer_for(&account, canonical_endpoint),
+            )),
+            usage: Some(UsageReporter::new(
+                cache.clone(),
+                node.clone(),
+                UsageAccount::for_brokered(node_did, &account),
+            )),
+        }
+    }
+
     async fn bootstrap_account(
         cache: &Arc<UsageCache>,
         node: &Arc<EmbeddedNode>,
         node_did: &str,
         account_ref: Option<&str>,
-    ) -> Result<ClaudeAccount<DbCredentialBearer>> {
+    ) -> Result<ClaudeAccount<RuntimeBearer>> {
         let (bearer, credential) = crate::auth::http::bootstrap_oauth_client(
             node.clone(),
             node_did,
@@ -244,7 +352,7 @@ impl ClaudeSubscriptionClient<DbCredentialBearer> {
         Ok(ClaudeAccount {
             credential_id: credential.credential_id.clone(),
             identity: AccountIdentity::of_credential(&credential),
-            bearer,
+            bearer: Arc::new(RuntimeBearer::Local(bearer)),
             usage: Some(UsageReporter::new(
                 cache.clone(),
                 node.clone(),
@@ -307,7 +415,7 @@ where
     }
 }
 
-pub struct ClaudeSubscriptionModel<S = DbCredentialBearer>
+pub struct ClaudeSubscriptionModel<S = RuntimeBearer>
 where
     S: BearerSource,
 {
@@ -576,7 +684,7 @@ enum StaticCredential {
     Key(String),
     Google(crate::clients::claude_messages::GoogleTokenSource),
     /// A node OAuth sign-in (a Claude gateway's), refreshed by its credential owner.
-    Account(Arc<DbCredentialBearer>),
+    Account(Arc<RuntimeBearer>),
 }
 
 impl ApiKeyBearer {
@@ -590,7 +698,7 @@ impl ApiKeyBearer {
     }
 
     /// A node OAuth account's tokens, refreshed and replayed on a 401.
-    pub(crate) fn account(bearer: Arc<DbCredentialBearer>) -> Self {
+    pub(crate) fn account(bearer: Arc<RuntimeBearer>) -> Self {
         Self(StaticCredential::Account(bearer))
     }
 }
@@ -610,6 +718,14 @@ impl BearerSource for ApiKeyBearer {
             StaticCredential::Key(_) => {}
             StaticCredential::Google(source) => source.invalidate(),
             StaticCredential::Account(bearer) => bearer.invalidate().await,
+        }
+    }
+
+    async fn invalidate_token(&self, rejected_token: &str) {
+        match &self.0 {
+            StaticCredential::Key(_) => {}
+            StaticCredential::Google(source) => source.invalidate(),
+            StaticCredential::Account(bearer) => bearer.invalidate_token(rejected_token).await,
         }
     }
 

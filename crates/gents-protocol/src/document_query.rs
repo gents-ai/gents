@@ -4,6 +4,7 @@
 //! interpolate, and a field can only be compared with or assigned a value of
 //! its declared kind. Rendering is pure; the store layer executes the result.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 use std::marker::PhantomData;
 
@@ -119,7 +120,7 @@ enum Expr {
     Compare {
         field: &'static str,
         operator: &'static str,
-        variable_type: String,
+        variable_type: Cow<'static, str>,
         value: Value,
     },
     Null {
@@ -139,6 +140,165 @@ enum Expr {
         members: Vec<Expr>,
     },
     Not(Box<Expr>),
+}
+
+impl Expr {
+    fn compare(
+        field: &'static str,
+        operator: &'static str,
+        variable_type: &'static str,
+        value: Value,
+    ) -> Self {
+        Self::Compare {
+            field,
+            operator,
+            variable_type: Cow::Borrowed(variable_type),
+            value,
+        }
+    }
+
+    #[inline(never)]
+    fn json_compare(
+        field: &'static str,
+        path: &'static [&'static str],
+        operator: &'static str,
+        variable_type: &'static str,
+        value: Value,
+    ) -> Self {
+        for name in path {
+            crate::graphql::validate_graphql_name(name)
+                .expect("JSON path keys are declared GraphQL names");
+        }
+        let (leaf, parents) = path.split_last().expect("JSON path has a leaf");
+        let mut expr = Self::Compare {
+            field: leaf,
+            operator,
+            variable_type: Cow::Borrowed(variable_type),
+            value,
+        };
+        for parent in parents.iter().rev() {
+            expr = Self::Nested {
+                field: parent,
+                inner: Box::new(expr),
+            };
+        }
+        Self::Nested {
+            field,
+            inner: Box::new(expr),
+        }
+    }
+
+    fn null(field: &'static str, operator: &'static str) -> Self {
+        Self::Null { field, operator }
+    }
+
+    fn contains(field: &'static str, value: Value) -> Self {
+        Self::Contains { field, value }
+    }
+
+    #[inline(never)]
+    fn any_of(field: &'static str, variable_type: &'static str, mut values: Vec<Value>) -> Self {
+        /* one value is compared with `_eq`: the store answers `_eq` on a
+        document id by direct lookup but scans the whole collection for `_in`,
+        even with a single value */
+        if values.len() == 1 {
+            return Self::Compare {
+                field,
+                operator: "_eq",
+                variable_type: Cow::Borrowed(variable_type),
+                value: values.remove(0),
+            };
+        }
+        Self::Compare {
+            field,
+            operator: "_in",
+            variable_type: Cow::Owned(format!("[{variable_type}!]")),
+            value: Value::Array(values),
+        }
+    }
+
+    #[inline(never)]
+    fn none_of(field: &'static str, variable_type: &'static str, values: Vec<Value>) -> Self {
+        Self::Compare {
+            field,
+            operator: "_nin",
+            variable_type: Cow::Owned(format!("[{variable_type}!]")),
+            value: Value::Array(values),
+        }
+    }
+
+    fn group(operator: &'static str, members: Vec<Expr>) -> Self {
+        Self::Group { operator, members }
+    }
+
+    #[inline(never)]
+    fn and(self, other: Expr) -> Self {
+        match self {
+            Self::Group {
+                operator: "_and",
+                mut members,
+            } => {
+                members.push(other);
+                Self::Group {
+                    operator: "_and",
+                    members,
+                }
+            }
+            expr => Self::Group {
+                operator: "_and",
+                members: vec![expr, other],
+            },
+        }
+    }
+
+    fn and_opt(existing: Option<Expr>, other: Expr) -> Self {
+        match existing {
+            Some(existing) => existing.and(other),
+            None => other,
+        }
+    }
+
+    fn negate(self) -> Self {
+        Self::Not(Box::new(self))
+    }
+
+    #[inline(never)]
+    fn session_scope(
+        node_field: &'static str,
+        session_field: &'static str,
+        requester_field: &'static str,
+        node_did: &str,
+        session_id: &str,
+        requester_did: Option<&str>,
+    ) -> Self {
+        let requester = match requester_did {
+            Some(did) => Self::compare(
+                requester_field,
+                "_eq",
+                kind::Str::GRAPHQL,
+                Value::String(did.to_owned()),
+            ),
+            None => Self::null(requester_field, "_eq"),
+        };
+        Self::Group {
+            operator: "_and",
+            members: vec![
+                Self::compare(
+                    node_field,
+                    "_eq",
+                    kind::Str::GRAPHQL,
+                    Value::String(node_did.to_owned()),
+                ),
+                Self::compare(
+                    session_field,
+                    "_eq",
+                    kind::Str::GRAPHQL,
+                    Value::String(session_id.to_owned()),
+                ),
+                requester,
+            ],
+        }
+    }
 }
 
 pub struct JsonPath<C, K> {
@@ -174,6 +334,7 @@ pub struct Filter<C> {
 }
 
 impl<C> Filter<C> {
+    #[inline(always)]
     fn wrap(expr: Expr) -> Self {
         Self {
             expr,
@@ -181,139 +342,148 @@ impl<C> Filter<C> {
         }
     }
 
-    fn compare<K, V>(field: Field<C, K>, operator: &'static str, value: V) -> Self
-    where
-        K: Kind,
-        V: Scalar<K>,
-    {
-        Self::wrap(Expr::Compare {
-            field: field.name(),
-            operator,
-            variable_type: K::GRAPHQL.to_owned(),
-            value: value.into_json(),
-        })
-    }
-
+    #[inline(always)]
     pub fn eq<K, V>(field: Field<C, K>, value: V) -> Self
     where
         K: Kind,
         V: Scalar<K>,
     {
-        Self::compare(field, "_eq", value)
+        Self::wrap(Expr::compare(
+            field.name(),
+            "_eq",
+            K::GRAPHQL,
+            value.into_json(),
+        ))
     }
 
-    fn json_compare<K, V>(path: JsonPath<C, K>, operator: &'static str, value: V) -> Self
-    where
-        K: Kind,
-        V: Scalar<K>,
-    {
-        for name in path.path {
-            crate::graphql::validate_graphql_name(name)
-                .expect("JSON path keys are declared GraphQL names");
-        }
-        let (leaf, parents) = path.path.split_last().expect("JSON path has a leaf");
-        let mut expr = Expr::Compare {
-            field: leaf,
-            operator,
-            variable_type: K::GRAPHQL.to_owned(),
-            value: value.into_json(),
-        };
-        for field in parents.iter().rev() {
-            expr = Expr::Nested {
-                field,
-                inner: Box::new(expr),
-            };
-        }
-        Self::wrap(Expr::Nested {
-            field: path.field.name(),
-            inner: Box::new(expr),
-        })
-    }
-
+    #[inline(always)]
     pub fn json_eq<K, V>(path: JsonPath<C, K>, value: V) -> Self
     where
         K: Kind,
         V: Scalar<K>,
     {
-        Self::json_compare(path, "_eq", value)
+        Self::wrap(Expr::json_compare(
+            path.field.name(),
+            path.path,
+            "_eq",
+            K::GRAPHQL,
+            value.into_json(),
+        ))
     }
 
+    #[inline(always)]
     pub fn json_like<V>(path: JsonPath<C, kind::Str>, pattern: V) -> Self
     where
         V: Scalar<kind::Str>,
     {
-        Self::json_compare(path, "_like", pattern)
+        Self::wrap(Expr::json_compare(
+            path.field.name(),
+            path.path,
+            "_like",
+            kind::Str::GRAPHQL,
+            pattern.into_json(),
+        ))
     }
 
+    #[inline(always)]
     pub fn ne<K, V>(field: Field<C, K>, value: V) -> Self
     where
         K: Kind,
         V: Scalar<K>,
     {
-        Self::compare(field, "_ne", value)
+        Self::wrap(Expr::compare(
+            field.name(),
+            "_ne",
+            K::GRAPHQL,
+            value.into_json(),
+        ))
     }
 
+    #[inline(always)]
     pub fn gt<K, V>(field: Field<C, K>, value: V) -> Self
     where
         K: Kind + Ordered,
         V: Scalar<K>,
     {
-        Self::compare(field, "_gt", value)
+        Self::wrap(Expr::compare(
+            field.name(),
+            "_gt",
+            K::GRAPHQL,
+            value.into_json(),
+        ))
     }
 
+    #[inline(always)]
     pub fn ge<K, V>(field: Field<C, K>, value: V) -> Self
     where
         K: Kind + Ordered,
         V: Scalar<K>,
     {
-        Self::compare(field, "_ge", value)
+        Self::wrap(Expr::compare(
+            field.name(),
+            "_ge",
+            K::GRAPHQL,
+            value.into_json(),
+        ))
     }
 
+    #[inline(always)]
     pub fn lt<K, V>(field: Field<C, K>, value: V) -> Self
     where
         K: Kind + Ordered,
         V: Scalar<K>,
     {
-        Self::compare(field, "_lt", value)
+        Self::wrap(Expr::compare(
+            field.name(),
+            "_lt",
+            K::GRAPHQL,
+            value.into_json(),
+        ))
     }
 
+    #[inline(always)]
     pub fn le<K, V>(field: Field<C, K>, value: V) -> Self
     where
         K: Kind + Ordered,
         V: Scalar<K>,
     {
-        Self::compare(field, "_le", value)
+        Self::wrap(Expr::compare(
+            field.name(),
+            "_le",
+            K::GRAPHQL,
+            value.into_json(),
+        ))
     }
 
+    #[inline(always)]
     pub fn like<V>(field: Field<C, kind::Str>, pattern: V) -> Self
     where
         V: Scalar<kind::Str>,
     {
-        Self::compare(field, "_like", pattern)
+        Self::wrap(Expr::compare(
+            field.name(),
+            "_like",
+            kind::Str::GRAPHQL,
+            pattern.into_json(),
+        ))
     }
 
+    #[inline(always)]
     pub fn is_null<K>(field: Field<C, K>) -> Self {
-        Self::wrap(Expr::Null {
-            field: field.name(),
-            operator: "_eq",
-        })
+        Self::wrap(Expr::null(field.name(), "_eq"))
     }
 
+    #[inline(always)]
     pub fn not_null<K>(field: Field<C, K>) -> Self {
-        Self::wrap(Expr::Null {
-            field: field.name(),
-            operator: "_ne",
-        })
+        Self::wrap(Expr::null(field.name(), "_ne"))
     }
 
+    #[inline(always)]
     pub fn contains<V>(field: Field<C, kind::StrList>, value: V) -> Self
     where
         V: Scalar<kind::Str>,
     {
-        Self::wrap(Expr::Contains {
-            field: field.name(),
-            value: value.into_json(),
-        })
+        Self::wrap(Expr::contains(field.name(), value.into_json()))
     }
 
     /// Matches when the field equals any of `values`. An empty set matches no
@@ -324,27 +494,11 @@ impl<C> Filter<C> {
         V: Scalar<K>,
         I: IntoIterator<Item = V>,
     {
-        let mut values = values
-            .into_iter()
-            .map(Scalar::into_json)
-            .collect::<Vec<_>>();
-        /* one value is compared with `_eq`: the store answers `_eq` on a
-        document id by direct lookup but scans the whole collection for `_in`,
-        even with a single value */
-        if values.len() == 1 {
-            return Self::wrap(Expr::Compare {
-                field: field.name(),
-                operator: "_eq",
-                variable_type: K::GRAPHQL.to_string(),
-                value: values.remove(0),
-            });
-        }
-        Self::wrap(Expr::Compare {
-            field: field.name(),
-            operator: "_in",
-            variable_type: format!("[{}!]", K::GRAPHQL),
-            value: Value::Array(values),
-        })
+        Self::wrap(Expr::any_of(
+            field.name(),
+            K::GRAPHQL,
+            values.into_iter().map(Scalar::into_json).collect(),
+        ))
     }
 
     pub fn none_of<K, V, I>(field: Field<C, K>, values: I) -> Self
@@ -353,67 +507,59 @@ impl<C> Filter<C> {
         V: Scalar<K>,
         I: IntoIterator<Item = V>,
     {
-        Self::wrap(Expr::Compare {
-            field: field.name(),
-            operator: "_nin",
-            variable_type: format!("[{}!]", K::GRAPHQL),
-            value: Value::Array(values.into_iter().map(Scalar::into_json).collect()),
-        })
+        Self::wrap(Expr::none_of(
+            field.name(),
+            K::GRAPHQL,
+            values.into_iter().map(Scalar::into_json).collect(),
+        ))
     }
 
     pub fn all<I>(filters: I) -> Self
     where
         I: IntoIterator<Item = Filter<C>>,
     {
-        Self::wrap(Expr::Group {
-            operator: "_and",
-            members: filters.into_iter().map(|filter| filter.expr).collect(),
-        })
+        Self::wrap(Expr::group(
+            "_and",
+            filters.into_iter().map(|filter| filter.expr).collect(),
+        ))
     }
 
     pub fn any<I>(filters: I) -> Self
     where
         I: IntoIterator<Item = Filter<C>>,
     {
-        Self::wrap(Expr::Group {
-            operator: "_or",
-            members: filters.into_iter().map(|filter| filter.expr).collect(),
-        })
+        Self::wrap(Expr::group(
+            "_or",
+            filters.into_iter().map(|filter| filter.expr).collect(),
+        ))
     }
 
+    #[inline(always)]
     pub fn and(self, other: Filter<C>) -> Self {
-        let mut members = match self.expr {
-            Expr::Group {
-                operator: "_and",
-                members,
-            } => members,
-            expr => vec![expr],
-        };
-        members.push(other.expr);
-        Self::wrap(Expr::Group {
-            operator: "_and",
-            members,
-        })
+        Self::wrap(self.expr.and(other.expr))
     }
 
+    #[inline(always)]
     pub fn negate(self) -> Self {
-        Self::wrap(Expr::Not(Box::new(self.expr)))
+        Self::wrap(self.expr.negate())
     }
 }
 
 /// The filter every session-owned collection shares: its node, session and
 /// requester. A null requester matches documents written without one.
+#[inline(always)]
 pub fn session_scope<C>(node_did: &str, session_id: &str, requester_did: Option<&str>) -> Filter<C>
 where
     C: gents_schemas::SessionScoped,
 {
-    let requester = match requester_did {
-        Some(did) => Filter::eq(C::REQUESTER_DID, did),
-        None => Filter::is_null(C::REQUESTER_DID),
-    };
-    Filter::eq(C::NODE_DID, node_did)
-        .and(Filter::eq(C::SESSION_ID, session_id))
-        .and(requester)
+    Filter::wrap(Expr::session_scope(
+        C::NODE_DID.name(),
+        C::SESSION_ID.name(),
+        C::REQUESTER_DID.name(),
+        node_did,
+        session_id,
+        requester_did,
+    ))
 }
 
 /// Variables accumulated while rendering one document.
@@ -538,15 +684,66 @@ impl Direction {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct RawSelection {
+    body: String,
+}
+
+impl RawSelection {
+    fn new() -> Self {
+        Self {
+            body: String::new(),
+        }
+    }
+
+    fn doc_id() -> Self {
+        Self::owned("_docID")
+    }
+
+    #[inline(never)]
+    fn owned(body: &'static str) -> Self {
+        Self {
+            body: body.trim().to_owned(),
+        }
+    }
+
+    #[inline(never)]
+    fn field(mut self, name: &'static str) -> Self {
+        if !self.body.is_empty() {
+            self.body.push(' ');
+        }
+        self.body.push_str(name);
+        self
+    }
+
+    #[inline(never)]
+    fn nested(mut self, name: &'static str, selection: RawSelection) -> Self {
+        if !self.body.is_empty() {
+            self.body.push(' ');
+        }
+        write!(self.body, "{name} {{ {} }}", selection.body).expect("write to string");
+        self
+    }
+}
+
 /// The fields an operation returns. Field lists come from generated constants
 /// or from a selection constant an owner already publishes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selection<C> {
-    body: String,
+    raw: RawSelection,
     collection: PhantomData<fn() -> C>,
 }
 
 impl<C> Selection<C> {
+    #[inline(always)]
+    fn wrap(raw: RawSelection) -> Self {
+        Self {
+            raw,
+            collection: PhantomData,
+        }
+    }
+
+    #[inline(always)]
     pub fn all() -> Self
     where
         C: gents_schemas::SelectFields,
@@ -554,53 +751,46 @@ impl<C> Selection<C> {
         C::select_fields(Self::new())
     }
 
+    #[inline(always)]
     pub fn doc_id() -> Self {
-        Self::owned("_docID")
+        Self::wrap(RawSelection::doc_id())
     }
 
     /// A selection text an owner publishes as a constant, such as
     /// `AGENT_REQUEST_FIELDS`. It is never built from runtime values.
+    #[inline(always)]
     pub fn owned(body: &'static str) -> Self {
-        Self {
-            body: body.trim().to_owned(),
-            collection: PhantomData,
-        }
+        Self::wrap(RawSelection::owned(body))
     }
 
-    pub fn field<K>(mut self, field: Field<C, K>) -> Self {
-        if !self.body.is_empty() {
-            self.body.push(' ');
-        }
-        self.body.push_str(field.name());
-        self
+    #[inline(always)]
+    pub fn field<K>(self, field: Field<C, K>) -> Self {
+        Self::wrap(self.raw.field(field.name()))
     }
 
-    pub fn nested<T>(mut self, field: Field<C, kind::Relation<T>>, selection: Selection<T>) -> Self
+    #[inline(always)]
+    pub fn nested<T>(self, field: Field<C, kind::Relation<T>>, selection: Selection<T>) -> Self
     where
         T: Collection,
     {
-        if !self.body.is_empty() {
-            self.body.push(' ');
-        }
-        write!(self.body, "{} {{ {} }}", field.name(), selection.body).expect("write to string");
-        self
+        Self::wrap(self.raw.nested(field.name(), selection.raw))
     }
 
+    #[inline(always)]
     pub fn new() -> Self {
-        Self {
-            body: String::new(),
-            collection: PhantomData,
-        }
+        Self::wrap(RawSelection::new())
     }
 }
 
 impl<C> Default for Selection<C> {
+    #[inline(always)]
     fn default() -> Self {
         Self::new()
     }
 }
 
 impl<C> gents_schemas::FieldSelection<C> for Selection<C> {
+    #[inline(always)]
     fn field<K>(self, field: Field<C, K>) -> Self {
         Selection::field(self, field)
     }
@@ -645,23 +835,19 @@ fn split_doc_ids(expr: &Expr) -> Option<(Value, Option<Expr>)> {
     }
 }
 
-/// A read of collection `C`.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Query<C> {
+struct RawQuery {
     filter: Option<Expr>,
     doc_id: Option<String>,
     order: Vec<(&'static str, Direction)>,
     limit: Option<u64>,
     offset: Option<u64>,
-    selection: Selection<C>,
+    selection: RawSelection,
     count: bool,
 }
 
-impl<C> Query<C>
-where
-    C: Collection,
-{
-    pub fn select(selection: Selection<C>) -> Self {
+impl RawQuery {
+    fn select(selection: RawSelection) -> Self {
         Self {
             filter: None,
             doc_id: None,
@@ -673,67 +859,75 @@ where
         }
     }
 
-    pub fn count() -> Self {
-        Self::select(Selection::new()).counted()
+    fn count() -> Self {
+        Self::select(RawSelection::new()).counted()
     }
 
-    pub fn select_fields(mut self, selection: Selection<C>) -> Self {
+    fn select_fields(mut self, selection: RawSelection) -> Self {
         self.selection = selection;
         self.count = false;
         self
     }
 
-    pub fn counted(mut self) -> Self {
+    #[inline(never)]
+    fn counted(mut self) -> Self {
         self.order.clear();
         self.limit = None;
         self.offset = None;
-        self.selection = Selection::new();
+        self.selection = RawSelection::new();
         self.count = true;
         self
     }
 
-    pub fn is_count(&self) -> bool {
+    fn is_count(&self) -> bool {
         self.count
     }
 
-    pub fn filter(mut self, filter: Filter<C>) -> Self {
-        self.filter = Some(match self.filter.take() {
-            Some(existing) => Filter::<C>::wrap(existing).and(filter).expr,
-            None => filter.expr,
-        });
+    #[inline(never)]
+    fn filter(mut self, filter: Expr) -> Self {
+        self.filter = Some(Expr::and_opt(self.filter.take(), filter));
         self
     }
 
-    pub fn doc_id(mut self, doc_id: impl Into<String>) -> Self {
-        self.doc_id = Some(doc_id.into());
+    fn doc_id(mut self, doc_id: String) -> Self {
+        self.doc_id = Some(doc_id);
         self
     }
 
-    pub fn order_by<K>(mut self, field: Field<C, K>, direction: Direction) -> Self {
-        self.order.push((field.name(), direction));
+    #[inline(never)]
+    fn order_by(mut self, field: &'static str, direction: Direction) -> Self {
+        self.order.push((field, direction));
         self
     }
 
-    pub fn limit(mut self, limit: u64) -> Self {
+    fn limit(mut self, limit: u64) -> Self {
         self.limit = Some(limit);
         self
     }
 
-    pub fn offset(mut self, offset: u64) -> Self {
+    fn offset(mut self, offset: u64) -> Self {
         self.offset = Some(offset);
         self
     }
 
-    fn render_root(&self, alias: Option<&str>, variables: &mut Variables) -> String {
-        self.render_root_paged(alias, variables, None)
+    fn render_root(
+        &self,
+        collection: &'static str,
+        alias: Option<&str>,
+        variables: &mut Variables,
+    ) -> String {
+        self.render_root_paged(collection, alias, variables, None)
     }
 
+    #[inline(never)]
     fn render_root_paged(
         &self,
+        collection: &'static str,
         alias: Option<&str>,
         variables: &mut Variables,
         cursor: Option<(u64, Option<&str>)>,
     ) -> String {
+        let is_count = self.count && cursor.is_none();
         let mut arguments = Vec::new();
         if let Some((first, after)) = cursor {
             let reference = variables.bind("Int", Value::from(first));
@@ -743,14 +937,14 @@ where
                 arguments.push(format!("after: {reference}"));
             }
         }
-        if let Some(doc_id) = self.doc_id.as_ref().filter(|_| !self.count) {
+        if let Some(doc_id) = self.doc_id.as_ref().filter(|_| !is_count) {
             let reference = variables.bind_doc_id(doc_id);
             arguments.push(format!("docID: {reference}"));
         }
         /* the store answers a `docID` list by direct lookups but scans the
         collection for `_docID: {_in: [...]}`, so a top-level `_in` on the
         document id becomes the argument */
-        let hoisted = (self.doc_id.is_none() && !self.count)
+        let hoisted = (self.doc_id.is_none() && !is_count)
             .then(|| self.filter.as_ref().and_then(split_doc_ids))
             .flatten();
         let remaining_filter;
@@ -763,17 +957,19 @@ where
             }
             None => self.filter.as_ref(),
         };
-        let count_filter = self.doc_id.as_ref().filter(|_| self.count).map(|doc_id| {
-            let doc_filter = Filter::eq(Field::<C, kind::DocId>::new("_docID"), doc_id);
+        let count_filter = self.doc_id.as_ref().filter(|_| is_count).map(|doc_id| {
+            let doc_filter = Expr::compare(
+                "_docID",
+                "_eq",
+                kind::DocId::GRAPHQL,
+                Value::String(doc_id.clone()),
+            );
             match &self.filter {
-                Some(filter) => Filter::<C>::wrap(filter.clone()).and(doc_filter),
+                Some(filter) => filter.clone().and(doc_filter),
                 None => doc_filter,
             }
         });
-        let filter = count_filter
-            .as_ref()
-            .map(|filter| &filter.expr)
-            .or(own_filter);
+        let filter = count_filter.as_ref().or(own_filter);
         if let Some(filter) = filter {
             arguments.push(format!("filter: {}", render_filter(filter, variables)));
         }
@@ -788,19 +984,20 @@ where
                 several => format!("order: [{}]", several.join(", ")),
             });
         }
-        if let Some(limit) = self.limit {
-            let reference = variables.bind("Int", Value::from(limit));
-            arguments.push(format!("limit: {reference}"));
+        if cursor.is_none() {
+            if let Some(limit) = self.limit {
+                let reference = variables.bind("Int", Value::from(limit));
+                arguments.push(format!("limit: {reference}"));
+            }
+            if let Some(offset) = self.offset {
+                let reference = variables.bind("Int", Value::from(offset));
+                arguments.push(format!("offset: {reference}"));
+            }
         }
-        if let Some(offset) = self.offset {
-            let reference = variables.bind("Int", Value::from(offset));
-            arguments.push(format!("offset: {reference}"));
-        }
-        if self.count {
+        if is_count {
             return format!(
-                "{}: COUNT({}: {{{}}})",
-                alias.unwrap_or(C::NAME),
-                C::NAME,
+                "{}: COUNT({collection}: {{{}}})",
+                alias.unwrap_or(collection),
                 arguments.join(", ")
             );
         }
@@ -811,40 +1008,25 @@ where
         };
         let alias = alias.map(|alias| format!("{alias}: ")).unwrap_or_default();
         format!(
-            "{alias}{}{arguments} {{ {} }}",
-            C::NAME,
+            "{alias}{collection}{arguments} {{ {} }}",
             self.selection.body
         )
     }
 
-    pub fn render(&self) -> Rendered {
+    #[inline(never)]
+    fn render(&self, collection: &'static str) -> Rendered {
         let mut variables = Variables::default();
-        let root = self.render_root(None, &mut variables);
+        let root = self.render_root(collection, None, &mut variables);
         Rendered {
             document: format!("query{} {{ {root} }}", variables.header()),
             variables: Value::Object(variables.values),
         }
     }
 
-    /// One page of a DefraDB `_cursor` read: `first` rows after the `after`
-    /// token, with `_pageInfo { hasNext endCursor }`. The order must be one
-    /// DefraDB can seek, `_docID` or an indexed field; `limit` and `offset`
-    /// do not apply to a cursor and are left out.
-    pub fn render_cursor(&self, first: u64, after: Option<&str>) -> Rendered {
+    #[inline(never)]
+    fn render_cursor(&self, collection: &'static str, first: u64, after: Option<&str>) -> Rendered {
         let mut variables = Variables::default();
-        let page: Query<C> = Query {
-            filter: self.filter.clone(),
-            doc_id: self.doc_id.clone(),
-            order: self.order.clone(),
-            limit: None,
-            offset: None,
-            selection: Selection {
-                body: self.selection.body.clone(),
-                collection: PhantomData,
-            },
-            count: false,
-        };
-        let root = page.render_root_paged(None, &mut variables, Some((first, after)));
+        let root = self.render_root_paged(collection, None, &mut variables, Some((first, after)));
         Rendered {
             document: format!(
                 "query{} {{ _cursor {{ {root} _pageInfo {{ hasNext endCursor }} }} }}",
@@ -852,6 +1034,90 @@ where
             ),
             variables: Value::Object(variables.values),
         }
+    }
+}
+
+/// A read of collection `C`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Query<C> {
+    raw: RawQuery,
+    collection: PhantomData<fn() -> C>,
+}
+
+impl<C> Query<C>
+where
+    C: Collection,
+{
+    #[inline(always)]
+    fn wrap(raw: RawQuery) -> Self {
+        Self {
+            raw,
+            collection: PhantomData,
+        }
+    }
+
+    #[inline(always)]
+    pub fn select(selection: Selection<C>) -> Self {
+        Self::wrap(RawQuery::select(selection.raw))
+    }
+
+    #[inline(always)]
+    pub fn count() -> Self {
+        Self::wrap(RawQuery::count())
+    }
+
+    #[inline(always)]
+    pub fn select_fields(self, selection: Selection<C>) -> Self {
+        Self::wrap(self.raw.select_fields(selection.raw))
+    }
+
+    #[inline(always)]
+    pub fn counted(self) -> Self {
+        Self::wrap(self.raw.counted())
+    }
+
+    #[inline(always)]
+    pub fn is_count(&self) -> bool {
+        self.raw.is_count()
+    }
+
+    #[inline(always)]
+    pub fn filter(self, filter: Filter<C>) -> Self {
+        Self::wrap(self.raw.filter(filter.expr))
+    }
+
+    #[inline(always)]
+    pub fn doc_id(self, doc_id: impl Into<String>) -> Self {
+        Self::wrap(self.raw.doc_id(doc_id.into()))
+    }
+
+    #[inline(always)]
+    pub fn order_by<K>(self, field: Field<C, K>, direction: Direction) -> Self {
+        Self::wrap(self.raw.order_by(field.name(), direction))
+    }
+
+    #[inline(always)]
+    pub fn limit(self, limit: u64) -> Self {
+        Self::wrap(self.raw.limit(limit))
+    }
+
+    #[inline(always)]
+    pub fn offset(self, offset: u64) -> Self {
+        Self::wrap(self.raw.offset(offset))
+    }
+
+    #[inline(always)]
+    pub fn render(&self) -> Rendered {
+        self.raw.render(C::NAME)
+    }
+
+    /// One page of a DefraDB `_cursor` read: `first` rows after the `after`
+    /// token, with `_pageInfo { hasNext endCursor }`. The order must be one
+    /// DefraDB can seek, `_docID` or an indexed field; `limit` and `offset`
+    /// do not apply to a cursor and are left out.
+    #[inline(always)]
+    pub fn render_cursor(&self, first: u64, after: Option<&str>) -> Rendered {
+        self.raw.render_cursor(C::NAME, first, after)
     }
 }
 
@@ -868,32 +1134,43 @@ impl QuerySet {
         Self::default()
     }
 
+    #[inline(never)]
+    fn push_root(&mut self, collection: &'static str, alias: Option<&str>, query: &RawQuery) {
+        let root = query.render_root(collection, alias, &mut self.variables);
+        self.roots.push(root);
+    }
+
+    #[inline(never)]
+    fn push_indexed(&mut self, collection: &'static str, index: usize, query: &RawQuery) {
+        let alias = format!("view_{index}");
+        self.push_root(collection, Some(&alias), query);
+    }
+
+    #[inline(always)]
     pub fn root<C>(mut self, alias: &'static str, query: &Query<C>) -> Self
     where
         C: Collection,
     {
-        let root = query.render_root(Some(alias), &mut self.variables);
-        self.roots.push(root);
+        self.push_root(C::NAME, Some(alias), &query.raw);
         self
     }
 
+    #[inline(always)]
     pub fn indexed<C>(mut self, index: usize, query: &Query<C>) -> Self
     where
         C: Collection,
     {
-        let alias = format!("view_{index}");
-        let root = query.render_root(Some(&alias), &mut self.variables);
-        self.roots.push(root);
+        self.push_indexed(C::NAME, index, &query.raw);
         self
     }
 
     /// A root answered under its collection name.
+    #[inline(always)]
     pub fn plain<C>(mut self, query: &Query<C>) -> Self
     where
         C: Collection,
     {
-        let root = query.render_root(None, &mut self.variables);
-        self.roots.push(root);
+        self.push_root(C::NAME, None, &query.raw);
         self
     }
 
@@ -923,129 +1200,268 @@ where
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+struct RawInput {
+    fields: Map<String, Value>,
+}
+
+impl RawInput {
+    fn new() -> Self {
+        Self { fields: Map::new() }
+    }
+
+    #[inline(never)]
+    fn set(mut self, field: &'static str, value: Value) -> Self {
+        self.fields.insert(field.to_owned(), value);
+        self
+    }
+
+    #[inline(never)]
+    fn set_list(mut self, field: &'static str, values: Vec<Value>) -> Self {
+        let value = if values.is_empty() {
+            Value::Null
+        } else {
+            Value::Array(values)
+        };
+        self.fields.insert(field.to_owned(), value);
+        self
+    }
+
+    fn is_empty(&self) -> bool {
+        self.fields.is_empty()
+    }
+
+    #[inline(never)]
+    fn from_serialized(row: Value) -> Self {
+        Self {
+            fields: match row {
+                Value::Object(fields) => fields,
+                _ => Map::new(),
+            },
+        }
+    }
+}
+
 /// The fields a create or update writes to collection `C`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Input<C> {
-    fields: Map<String, Value>,
+    raw: RawInput,
     collection: PhantomData<fn() -> C>,
 }
 
 impl<C> Default for Input<C> {
+    #[inline(always)]
     fn default() -> Self {
         Self::new()
     }
 }
 
 impl<C> Input<C> {
-    pub fn new() -> Self {
+    #[inline(always)]
+    fn wrap(raw: RawInput) -> Self {
         Self {
-            fields: Map::new(),
+            raw,
             collection: PhantomData,
         }
     }
 
-    pub fn set<K, V>(mut self, field: Field<C, K>, value: V) -> Self
+    #[inline(always)]
+    pub fn new() -> Self {
+        Self::wrap(RawInput::new())
+    }
+
+    #[inline(always)]
+    pub fn set<K, V>(self, field: Field<C, K>, value: V) -> Self
     where
         V: Assign<K>,
     {
-        self.fields
-            .insert(field.name().to_owned(), value.into_json());
-        self
+        Self::wrap(self.raw.set(field.name(), value.into_json()))
     }
 
     /// Assigns the value when present and writes an explicit null otherwise.
-    pub fn set_optional<K, V>(mut self, field: Field<C, K>, value: Option<V>) -> Self
+    #[inline(always)]
+    pub fn set_optional<K, V>(self, field: Field<C, K>, value: Option<V>) -> Self
     where
         V: Assign<K>,
     {
-        self.fields.insert(
-            field.name().to_owned(),
+        Self::wrap(self.raw.set(
+            field.name(),
             value.map(Assign::into_json).unwrap_or(Value::Null),
-        );
-        self
+        ))
     }
 
-    pub fn set_null<K>(mut self, field: Field<C, K>) -> Self {
-        self.fields.insert(field.name().to_owned(), Value::Null);
-        self
+    #[inline(always)]
+    pub fn set_null<K>(self, field: Field<C, K>) -> Self {
+        Self::wrap(self.raw.set(field.name(), Value::Null))
     }
 
     /// DefraDB rejects an empty list literal for a nillable list field, so an
     /// empty list is written as null.
-    pub fn set_list<V, I>(mut self, field: Field<C, kind::StrList>, values: I) -> Self
+    pub fn set_list<V, I>(self, field: Field<C, kind::StrList>, values: I) -> Self
     where
         V: Into<String>,
         I: IntoIterator<Item = V>,
     {
-        let values: Vec<Value> = values
-            .into_iter()
-            .map(|value| Value::String(value.into()))
-            .collect();
-        let value = if values.is_empty() {
-            Value::Null
-        } else {
-            Value::Array(values)
-        };
-        self.fields.insert(field.name().to_owned(), value);
-        self
+        Self::wrap(
+            self.raw.set_list(
+                field.name(),
+                values
+                    .into_iter()
+                    .map(|value| Value::String(value.into()))
+                    .collect(),
+            ),
+        )
     }
 
+    #[inline(always)]
     pub fn is_empty(&self) -> bool {
-        self.fields.is_empty()
+        self.raw.is_empty()
     }
 
     /// An input a canonical row type already serializes field for field. The
     /// row type owns the names; a serialized value that is not an object
     /// writes nothing.
+    #[inline(always)]
     pub fn from_serialized(row: Value) -> Self {
-        Self {
-            fields: match row {
-                Value::Object(fields) => fields,
-                _ => Map::new(),
-            },
-            collection: PhantomData,
-        }
+        Self::wrap(RawInput::from_serialized(row))
     }
 }
 
-fn input_type<C>() -> String
-where
-    C: Collection,
-{
-    format!("{}MutationInputArg!", C::NAME)
+fn input_type(collection: &'static str) -> String {
+    format!("{collection}MutationInputArg!")
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct RawCreate {
+    input: RawInput,
+    selection: RawSelection,
+}
+
+impl RawCreate {
+    fn new(input: RawInput) -> Self {
+        Self {
+            input,
+            selection: RawSelection::doc_id(),
+        }
+    }
+
+    fn returning(mut self, selection: RawSelection) -> Self {
+        self.selection = selection;
+        self
+    }
+
+    #[inline(never)]
+    fn render(&self, collection: &'static str) -> Rendered {
+        let mut variables = Variables::default();
+        let input = variables.bind(
+            &input_type(collection),
+            Value::Object(self.input.fields.clone()),
+        );
+        Rendered {
+            document: format!(
+                "mutation{} {{ create_{collection}(input: {input}) {{ {} }} }}",
+                variables.header(),
+                self.selection.body
+            ),
+            variables: Value::Object(variables.values),
+        }
+    }
 }
 
 /// Creates one document in collection `C`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Create<C> {
-    input: Input<C>,
-    selection: Selection<C>,
+    raw: RawCreate,
+    collection: PhantomData<fn() -> C>,
 }
 
 impl<C> Create<C>
 where
     C: Collection,
 {
-    pub fn new(input: Input<C>) -> Self {
+    #[inline(always)]
+    fn wrap(raw: RawCreate) -> Self {
         Self {
-            input,
-            selection: Selection::doc_id(),
+            raw,
+            collection: PhantomData,
         }
     }
 
-    pub fn returning(mut self, selection: Selection<C>) -> Self {
+    #[inline(always)]
+    pub fn new(input: Input<C>) -> Self {
+        Self::wrap(RawCreate::new(input.raw))
+    }
+
+    #[inline(always)]
+    pub fn returning(self, selection: Selection<C>) -> Self {
+        Self::wrap(self.raw.returning(selection.raw))
+    }
+
+    #[inline(always)]
+    pub fn render(&self) -> Rendered {
+        self.raw.render(C::NAME)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct RawUpdate {
+    doc_id: Option<String>,
+    filter: Option<Expr>,
+    input: RawInput,
+    selection: RawSelection,
+}
+
+impl RawUpdate {
+    fn doc(doc_id: String, input: RawInput) -> Self {
+        Self {
+            doc_id: Some(doc_id),
+            filter: None,
+            input,
+            selection: RawSelection::doc_id(),
+        }
+    }
+
+    fn matching(filter: Expr, input: RawInput) -> Self {
+        Self {
+            doc_id: None,
+            filter: Some(filter),
+            input,
+            selection: RawSelection::doc_id(),
+        }
+    }
+
+    #[inline(never)]
+    fn filter(mut self, filter: Expr) -> Self {
+        self.filter = Some(Expr::and_opt(self.filter.take(), filter));
+        self
+    }
+
+    fn returning(mut self, selection: RawSelection) -> Self {
         self.selection = selection;
         self
     }
 
-    pub fn render(&self) -> Rendered {
+    #[inline(never)]
+    fn render(&self, collection: &'static str) -> Rendered {
         let mut variables = Variables::default();
-        let input = variables.bind(&input_type::<C>(), Value::Object(self.input.fields.clone()));
+        let mut arguments = Vec::new();
+        if let Some(doc_id) = &self.doc_id {
+            let reference = variables.bind_doc_id(doc_id);
+            arguments.push(format!("docID: {reference}"));
+        }
+        if let Some(filter) = &self.filter {
+            arguments.push(format!("filter: {}", render_filter(filter, &mut variables)));
+        }
+        let input = variables.bind(
+            &input_type(collection),
+            Value::Object(self.input.fields.clone()),
+        );
+        arguments.push(format!("input: {input}"));
         Rendered {
             document: format!(
-                "mutation{} {{ create_{}(input: {input}) {{ {} }} }}",
+                "mutation{} {{ update_{collection}({}) {{ {} }} }}",
                 variables.header(),
-                C::NAME,
+                arguments.join(", "),
                 self.selection.body
             ),
             variables: Value::Object(variables.values),
@@ -1058,48 +1474,77 @@ where
 /// matches nothing returns no rows and writes nothing.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Update<C> {
-    doc_id: Option<String>,
-    filter: Option<Expr>,
-    input: Input<C>,
-    selection: Selection<C>,
+    raw: RawUpdate,
+    collection: PhantomData<fn() -> C>,
 }
 
 impl<C> Update<C>
 where
     C: Collection,
 {
-    pub fn doc(doc_id: impl Into<String>, input: Input<C>) -> Self {
+    #[inline(always)]
+    fn wrap(raw: RawUpdate) -> Self {
         Self {
-            doc_id: Some(doc_id.into()),
-            filter: None,
-            input,
-            selection: Selection::doc_id(),
+            raw,
+            collection: PhantomData,
         }
     }
 
+    #[inline(always)]
+    pub fn doc(doc_id: impl Into<String>, input: Input<C>) -> Self {
+        Self::wrap(RawUpdate::doc(doc_id.into(), input.raw))
+    }
+
+    #[inline(always)]
     pub fn matching(filter: Filter<C>, input: Input<C>) -> Self {
+        Self::wrap(RawUpdate::matching(filter.expr, input.raw))
+    }
+
+    #[inline(always)]
+    pub fn filter(self, filter: Filter<C>) -> Self {
+        Self::wrap(self.raw.filter(filter.expr))
+    }
+
+    #[inline(always)]
+    pub fn returning(self, selection: Selection<C>) -> Self {
+        Self::wrap(self.raw.returning(selection.raw))
+    }
+
+    #[inline(always)]
+    pub fn render(&self) -> Rendered {
+        self.raw.render(C::NAME)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct RawDelete {
+    doc_id: Option<String>,
+    filter: Option<Expr>,
+}
+
+impl RawDelete {
+    fn doc(doc_id: String) -> Self {
+        Self {
+            doc_id: Some(doc_id),
+            filter: None,
+        }
+    }
+
+    fn matching(filter: Expr) -> Self {
         Self {
             doc_id: None,
-            filter: Some(filter.expr),
-            input,
-            selection: Selection::doc_id(),
+            filter: Some(filter),
         }
     }
 
-    pub fn filter(mut self, filter: Filter<C>) -> Self {
-        self.filter = Some(match self.filter.take() {
-            Some(existing) => Filter::<C>::wrap(existing).and(filter).expr,
-            None => filter.expr,
-        });
+    #[inline(never)]
+    fn filter(mut self, filter: Expr) -> Self {
+        self.filter = Some(Expr::and_opt(self.filter.take(), filter));
         self
     }
 
-    pub fn returning(mut self, selection: Selection<C>) -> Self {
-        self.selection = selection;
-        self
-    }
-
-    pub fn render(&self) -> Rendered {
+    #[inline(never)]
+    fn render(&self, collection: &'static str) -> Rendered {
         let mut variables = Variables::default();
         let mut arguments = Vec::new();
         if let Some(doc_id) = &self.doc_id {
@@ -1109,15 +1554,11 @@ where
         if let Some(filter) = &self.filter {
             arguments.push(format!("filter: {}", render_filter(filter, &mut variables)));
         }
-        let input = variables.bind(&input_type::<C>(), Value::Object(self.input.fields.clone()));
-        arguments.push(format!("input: {input}"));
         Rendered {
             document: format!(
-                "mutation{} {{ update_{}({}) {{ {} }} }}",
+                "mutation{} {{ delete_{collection}({}) {{ _docID }} }}",
                 variables.header(),
-                C::NAME,
-                arguments.join(", "),
-                self.selection.body
+                arguments.join(", ")
             ),
             variables: Value::Object(variables.values),
         }
@@ -1128,8 +1569,7 @@ where
 /// select.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Delete<C> {
-    doc_id: Option<String>,
-    filter: Option<Expr>,
+    raw: RawDelete,
     collection: PhantomData<fn() -> C>,
 }
 
@@ -1137,49 +1577,32 @@ impl<C> Delete<C>
 where
     C: Collection,
 {
+    #[inline(always)]
+    fn wrap(raw: RawDelete) -> Self {
+        Self {
+            raw,
+            collection: PhantomData,
+        }
+    }
+
+    #[inline(always)]
     pub fn doc(doc_id: impl Into<String>) -> Self {
-        Self {
-            doc_id: Some(doc_id.into()),
-            filter: None,
-            collection: PhantomData,
-        }
+        Self::wrap(RawDelete::doc(doc_id.into()))
     }
 
+    #[inline(always)]
     pub fn matching(filter: Filter<C>) -> Self {
-        Self {
-            doc_id: None,
-            filter: Some(filter.expr),
-            collection: PhantomData,
-        }
+        Self::wrap(RawDelete::matching(filter.expr))
     }
 
-    pub fn filter(mut self, filter: Filter<C>) -> Self {
-        self.filter = Some(match self.filter.take() {
-            Some(existing) => Filter::<C>::wrap(existing).and(filter).expr,
-            None => filter.expr,
-        });
-        self
+    #[inline(always)]
+    pub fn filter(self, filter: Filter<C>) -> Self {
+        Self::wrap(self.raw.filter(filter.expr))
     }
 
+    #[inline(always)]
     pub fn render(&self) -> Rendered {
-        let mut variables = Variables::default();
-        let mut arguments = Vec::new();
-        if let Some(doc_id) = &self.doc_id {
-            let reference = variables.bind_doc_id(doc_id);
-            arguments.push(format!("docID: {reference}"));
-        }
-        if let Some(filter) = &self.filter {
-            arguments.push(format!("filter: {}", render_filter(filter, &mut variables)));
-        }
-        Rendered {
-            document: format!(
-                "mutation{} {{ delete_{}({}) {{ _docID }} }}",
-                variables.header(),
-                C::NAME,
-                arguments.join(", ")
-            ),
-            variables: Value::Object(variables.values),
-        }
+        self.raw.render(C::NAME)
     }
 }
 
@@ -1241,6 +1664,7 @@ impl Decode for kind::StrList {
 
 /// Reads `field` from a row an operation on collection `C` returned. Absent,
 /// null and wrongly typed values all read as `None`.
+#[inline(always)]
 pub fn get<'a, C, K>(row: &'a Value, field: Field<C, K>) -> Option<K::Output<'a>>
 where
     K: Decode,
@@ -1488,5 +1912,46 @@ mod tests {
             filled.document,
             "mutation($v0: ToolsMutationInputArg!) { create_Tools(input: $v0) { _docID } }"
         );
+    }
+
+    #[test]
+    fn render_cursor_omits_limit_offset_and_count() {
+        let paged = Query::select(Selection::new().field(request::REQUEST_ID))
+            .filter(Filter::eq(request::NODE_DID, "node"))
+            .order_by(request::DOC_ID, Direction::Asc)
+            .limit(10)
+            .offset(20)
+            .render_cursor(25, Some("tok-1"));
+        assert_eq!(
+            paged.document,
+            "query($v0: Int, $v1: String, $v2: String) { _cursor { AgentRequest(first: $v0, after: $v1, filter: {node_did: {_eq: $v2}}, order: {_docID: ASC}) { request_id } _pageInfo { hasNext endCursor } } }"
+        );
+        assert_eq!(
+            paged.variables,
+            json!({"v0": 25, "v1": "tok-1", "v2": "node"})
+        );
+
+        let from_counted = Query::select(Selection::doc_id())
+            .filter(Filter::eq(request::NODE_DID, "node"))
+            .counted()
+            .render_cursor(5, None);
+        assert_eq!(
+            from_counted.document,
+            "query($v0: Int, $v1: String) { _cursor { AgentRequest(first: $v0, filter: {node_did: {_eq: $v1}}) {  } _pageInfo { hasNext endCursor } } }"
+        );
+        assert_eq!(from_counted.variables, json!({"v0": 5, "v1": "node"}));
+    }
+
+    #[test]
+    fn count_with_doc_id_merges_into_filter() {
+        let rendered = Query::count()
+            .filter(Filter::eq(request::NODE_DID, "node"))
+            .doc_id("bae-1")
+            .render();
+        assert_eq!(
+            rendered.document,
+            "query($v0: String, $v1: ID) { AgentRequest: COUNT(AgentRequest: {filter: {node_did: {_eq: $v0}, _docID: {_eq: $v1}}}) }"
+        );
+        assert_eq!(rendered.variables, json!({"v0": "node", "v1": "bae-1"}));
     }
 }

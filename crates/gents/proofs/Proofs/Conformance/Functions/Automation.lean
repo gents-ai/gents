@@ -6,6 +6,7 @@ import Proofs.Automation.Triggers.CommandRun
 import Proofs.Automation.GoalAutomation.ReadinessGate
 import Proofs.Automation.GoalAutomation.Operations
 import Proofs.Automation.Triggers.MaterializedLineage
+import Proofs.Automation.Triggers.SourceFieldCapture
 import Proofs.Automation.EventDelivery.ReadAccess
 import Proofs.Automation.Process
 import Proofs.Conformance.Family
@@ -32,6 +33,10 @@ namespace Triggers.CommandRun
 deriving instance Lean.ToJson for Admission, ManualRunState, ManualTaskState, ManualClaimDecision,
   BootRecoveryDecision
 end Triggers.CommandRun
+
+namespace Triggers.SourceFieldCapture
+deriving instance Lean.ToJson for FieldRole, ValueKind, CaptureOutcome
+end Triggers.SourceFieldCapture
 
 namespace RuntimeState
 deriving instance Lean.ToJson for ConfigurationAdmission, StaleRefusalAdmission
@@ -78,6 +83,7 @@ attribute [conformance_function]
   Triggers.CommandRun.deliveryAllowed
   Triggers.CommandRun.manualClaimDecision
   Triggers.CommandRun.bootRecoveryDecision
+  Triggers.SourceFieldCapture.capture
   GoalAutomation.ReadinessGate.publishes
   GoalAutomation.Operations.startDecision
   GoalAutomation.Operations.setDecision

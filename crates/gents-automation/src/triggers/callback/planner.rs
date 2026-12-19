@@ -40,7 +40,10 @@ pub fn compute_module_id(wasm: &[u8], args: &Value, abi_version: i64) -> Result<
     hasher.update((args_json.len() as u64).to_be_bytes());
     hasher.update(args_json.as_bytes());
     hasher.update((abi_version as u64).to_be_bytes());
-    Ok(format!("sha256:{:x}", hasher.finalize()))
+    Ok(format!(
+        "sha256:{}",
+        gents_protocol::digest::lower_hex(hasher.finalize())
+    ))
 }
 
 pub fn decode_artifact_bytes(base64_text: &str) -> Result<Vec<u8>, String> {

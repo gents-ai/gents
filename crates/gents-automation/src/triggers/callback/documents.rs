@@ -7,7 +7,6 @@ use anyhow::{anyhow, Context, Result};
 use defra_node::Node as EmbeddedNode;
 use serde::Deserialize;
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use gents_documents::callback::validate_callback_binding;
 use gents_store::graphql::{
@@ -76,7 +75,7 @@ pub(super) fn configuration_generation(
     ids: &CallbackConfigDocIds,
 ) -> Result<String> {
     let bytes = serde_json::to_vec(&(binding, source, callback, ids))?;
-    Ok(format!("{:x}", Sha256::digest(bytes)))
+    Ok(gents_protocol::digest::sha256_hex(bytes))
 }
 
 const CALLBACK_INPUT_ENVELOPE_VERSION: &str = "_gents_callback_input_version";

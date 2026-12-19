@@ -536,11 +536,7 @@ fn workflow_language(language: Option<&str>) -> Result<&'static str> {
 
 /// `sha256("<name> 0.1.0")`: what the skeleton's pin names as the workflow's source.
 fn workflow_digest(names: &Names) -> String {
-    use sha2::Digest;
-    format!(
-        "{:x}",
-        sha2::Sha256::digest(format!("{} 0.1.0", names.name))
-    )
+    gents_protocol::digest::sha256_hex(format!("{} 0.1.0", names.name))
 }
 
 /// The workflow plugin's source in `language`: the step skeleton (a Rust crate over the

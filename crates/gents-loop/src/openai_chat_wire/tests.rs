@@ -499,6 +499,12 @@ mod request {
             ),
             (
                 Compatible,
+                "gpt-6.3-astra",
+                "max_tokens",
+                "max_completion_tokens",
+            ),
+            (
+                Compatible,
                 "vendor/o3-mini",
                 "max_tokens",
                 "max_completion_tokens",
@@ -507,6 +513,18 @@ mod request {
             (
                 HostedOpenAi,
                 "gpt-4.1",
+                "max_tokens",
+                "max_completion_tokens",
+            ),
+            (
+                HostedOpenAi,
+                "gpt-4o",
+                "max_tokens",
+                "max_completion_tokens",
+            ),
+            (
+                HostedOpenAi,
+                "gpt-oss-120b",
                 "max_tokens",
                 "max_completion_tokens",
             ),
@@ -521,6 +539,36 @@ mod request {
                 "gpt-5.2",
                 "max_completion_tokens",
                 "max_tokens",
+            ),
+            (
+                HostedOpenAi,
+                "gpt-6.3-astra",
+                "max_completion_tokens",
+                "max_tokens",
+            ),
+            (
+                HostedOpenAi,
+                "gpt-10",
+                "max_completion_tokens",
+                "max_tokens",
+            ),
+            (
+                HostedOpenAi,
+                "ft:gpt-6.3-astra:org::id",
+                "max_completion_tokens",
+                "max_tokens",
+            ),
+            (
+                HostedOpenAi,
+                "ft:o3-mini:org::id",
+                "max_completion_tokens",
+                "max_tokens",
+            ),
+            (
+                HostedOpenAi,
+                "ft:gpt-4.1:org::id",
+                "max_tokens",
+                "max_completion_tokens",
             ),
         ] {
             let body = request_body(model, &request, None, destination).unwrap();
@@ -566,6 +614,14 @@ mod request {
                 100,
                 "max_tokens",
             ),
+            (
+                HostedOpenAi,
+                "gpt-6.3-astra",
+                json!({ "max_tokens": 100 }),
+                "max_completion_tokens",
+                100,
+                "max_tokens",
+            ),
         ] {
             let mut request = CompletionRequest::prompt("hi");
             request.additional_params = Some(params);
@@ -585,6 +641,8 @@ mod request {
         for (base_url, expected) in [
             ("https://api.openai.com/v1", HostedOpenAi),
             (" https://api.openai.com/v1/ ", HostedOpenAi),
+            ("HTTPS://API.OPENAI.COM/v1", HostedOpenAi),
+            ("https://api.openai.com:443/v1", HostedOpenAi),
             ("http://localhost:8000/v1", Compatible),
             ("https://api.openai.com.proxy.test/v1", Compatible),
             ("https://gateway.test/api.openai.com/v1", Compatible),

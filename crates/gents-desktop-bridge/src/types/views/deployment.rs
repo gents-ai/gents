@@ -1,13 +1,13 @@
 pub use gents_observe::client_inference::{AgentView, InferenceBackendView, NodeView};
 
 use serde::Serialize;
-use ts_rs::TS;
 
 use gents_protocol::row::MailboxItemRow;
 
 use super::bootstrap::DesktopBootstrapSummary;
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq, TS)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SyncHealthView {
     pub state: String,
@@ -17,7 +17,8 @@ pub struct SyncHealthView {
     pub connected_runtime_count: usize,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeView {
     pub reconcile_phase: Option<String>,
@@ -28,7 +29,8 @@ pub struct RuntimeView {
     pub agent_executor_queue_depth: Option<i64>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, TS)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum AgentUnavailableReasonView {
     AgentDisabled,
@@ -47,7 +49,8 @@ pub enum AgentUnavailableReasonView {
     ExecutorStartFailed,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, TS)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum AgentReadinessUnknownReasonView {
     ReadinessMissing,
@@ -62,7 +65,8 @@ pub enum AgentReadinessUnknownReasonView {
     RouterFailed,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq, TS)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(
     tag = "state",
     rename_all = "snake_case",
@@ -82,7 +86,8 @@ pub enum AgentReadinessStatusView {
     },
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq, TS)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(tag = "state", rename_all = "snake_case")]
 pub enum NodeReadinessSourceView {
     Current,
@@ -91,7 +96,8 @@ pub enum NodeReadinessSourceView {
     },
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq, TS)]
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct NodeReadinessView {
     pub source: NodeReadinessSourceView,
@@ -115,7 +121,8 @@ impl Default for NodeReadinessView {
     }
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AgentEnvironmentView {
     pub agent_did: String,
@@ -140,7 +147,8 @@ pub use gents_documents::{
     ToolServiceRegistry, Tools, Trigger,
 };
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct TaskView {
     pub emit_outcome: bool,
@@ -160,7 +168,8 @@ pub struct TaskView {
     pub run_history: Vec<TaskRunSummaryView>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct TaskRecentRunsView {
     pub total_fires: u64,
@@ -171,7 +180,8 @@ pub struct TaskRecentRunsView {
     pub event_count: usize,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct TaskRunSummaryView {
     pub request_id: String,
@@ -187,7 +197,8 @@ pub struct TaskRunSummaryView {
     pub created_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SkillView {
     pub skill_id: String,
@@ -204,7 +215,8 @@ pub struct SkillView {
     pub tags: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct TriggerView {
     pub config: Trigger,
@@ -216,7 +228,8 @@ pub struct TriggerView {
     pub fire_count: Option<i64>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct TaskOriginView {
     pub node_did: String,
@@ -224,7 +237,8 @@ pub struct TaskOriginView {
     pub task_name: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionSummary {
     pub started_by: Option<super::LinkedSessionView>,
@@ -242,7 +256,7 @@ pub struct SessionSummary {
     /// The first visible line of the session's latest assistant reply, as its
     /// node recorded it.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub reply_preview: Option<String>,
     pub status: Option<String>,
     pub agent_did: Option<String>,
@@ -250,7 +264,7 @@ pub struct SessionSummary {
     pub task_id: Option<String>,
     pub task_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub task_origin: Option<TaskOriginView>,
     pub trigger_id: Option<String>,
     pub trigger_kind: Option<String>,
@@ -262,20 +276,21 @@ pub struct SessionSummary {
     pub tool_call_count: Option<usize>,
     /// Why this client cannot read the session, when it cannot.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub unreadable_reason: Option<String>,
     /// Why a send from this client into the session would be refused, when it would.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub unsendable_reason: Option<String>,
     /// The folder the session's latest request ran with, as its node recorded
     /// it: a path on that node's computer, absent when the request named none.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub cwd: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MailboxItemView {
     pub item_id: String,
@@ -289,7 +304,7 @@ pub struct MailboxItemView {
     pub summary: Option<String>,
     pub payload: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub question_hash: Option<String>,
     pub source_kind: String,
     pub source_id: String,
@@ -305,7 +320,8 @@ pub struct MailboxItemView {
 }
 
 /// An exact native item read; absence from the open mailbox is not closure.
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MailboxItemObservation {
     pub item: MailboxItemView,
@@ -361,7 +377,8 @@ impl From<&MailboxItemRow> for MailboxItemView {
 
 /// Why the native chat write fence refuses this deployment, with the next
 /// action that reopens it (`ClientChatReadiness.Cause` and `nextAction`).
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ChatRefusalView {
     pub cause: String,
@@ -379,7 +396,8 @@ impl From<gents_protocol::runtime_connection::ConnectionRefusalCause> for ChatRe
     }
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DeploymentView {
     pub local: bool,
@@ -416,7 +434,8 @@ pub struct DeploymentView {
     pub mailbox_items: Vec<MailboxItemView>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopRuntimeSnapshot {
     pub client_did: String,
@@ -425,14 +444,15 @@ pub struct DesktopRuntimeSnapshot {
     pub row_count: usize,
     pub approx_serialized_bytes: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub operator_config_authoritative_node_dids: Option<Vec<String>>,
     pub deployments: Vec<DeploymentView>,
     pub unkept_changes: Vec<UnkeptChangeView>,
 }
 
 /// A change a home did not keep; `message` is what the person reads.
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct UnkeptChangeView {
     pub node_did: String,
@@ -441,21 +461,23 @@ pub struct UnkeptChangeView {
     pub message: String,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopClientSnapshot {
     pub bootstrap: DesktopBootstrapSummary,
     pub client: Option<DesktopRuntimeSnapshot>,
     /// What this client start set aside before opening, for the repair banner.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub repair_note: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub warnings: Option<Vec<String>>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeRemoveResponse {
     #[serde(flatten)]
@@ -463,7 +485,8 @@ pub struct RuntimeRemoveResponse {
     pub removed: bool,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ClientAccessRequestView {
     pub request_id: String,
