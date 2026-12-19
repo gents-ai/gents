@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::Result;
-use gents_loop::provider::ProviderClient;
+use gents_loop::provider::DynProviderModel;
 use nuclei::sync::{watch, Mutex};
 
 use super::slot_tools::{ActiveSnapshots, SlotTools};
@@ -184,31 +184,32 @@ impl RuntimeContext {
             tools,
         };
 
-        gents_inference::llm::backend_client::with_backend_client!(client, |client| {
-            Box::pin(self.run_agent_with_client(
-                worker,
-                request_rx,
-                capacity,
-                slot_generation,
-                shutdown,
-                client,
-            ))
-            .await
-        })
+        let model = build_admitted_model(
+            client,
+            self.admission_registry.clone(),
+            worker.agent_config.as_ref(),
+        );
+
+        Box::pin(self.run_agent_with_model(
+            worker,
+            request_rx,
+            capacity,
+            slot_generation,
+            shutdown,
+            model,
+        ))
+        .await
     }
 
-    async fn run_agent_with_client<C>(
+    async fn run_agent_with_model(
         &self,
         worker: ResolvedWorker,
         request_rx: Arc<Mutex<RequestReceiver>>,
         capacity: Arc<crate::runtime::agent::worker_capacity::WorkerCapacity>,
         slot_generation: u64,
         shutdown: watch::Receiver<bool>,
-        client: C,
-    ) -> Result<()>
-    where
-        C: ProviderClient,
-    {
+        model: Arc<dyn DynProviderModel>,
+    ) -> Result<()> {
         let ResolvedWorker {
             agent_config,
             tool_config,
@@ -228,11 +229,6 @@ impl RuntimeContext {
                     agent_targets,
                 },
         } = worker;
-        let model = Arc::new(build_admitted_model(
-            client,
-            self.admission_registry.clone(),
-            agent_config.as_ref(),
-        ));
         let request_admission =
             gents_session::request::admission::AgentRequestAdmissionVerifier::new(
                 self.node.clone(),

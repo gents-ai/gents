@@ -14,6 +14,7 @@
     "core:webview:allow-set-webview-zoom",
     "opener:default",
     "dialog:allow-open",
+    "dialog:allow-message",
     "notification:default",
     "gents-desktop-bridge:core",
     "gents-desktop-bridge:allow-desktop-client-start",
@@ -23,6 +24,8 @@
     "gents-desktop-bridge:external-links",
     "gents-desktop-bridge:ux-plugins-read",
     "gents-desktop-bridge:ux-plugins-call",
+    "gents-desktop-bridge:eval-read",
+    "gents-desktop-bridge:eval-control",
     "plugin-window-navigate"
   ]
 }

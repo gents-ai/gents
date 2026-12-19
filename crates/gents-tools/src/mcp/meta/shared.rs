@@ -97,12 +97,12 @@ pub struct MetaToolError(MetaToolErrorKind);
 #[derive(Debug)]
 enum MetaToolErrorKind {
     Other(anyhow::Error),
-    Structured(StructuredToolError),
+    Structured(Box<StructuredToolError>),
 }
 
 impl MetaToolError {
     pub(super) fn structured(error: StructuredToolError) -> Self {
-        Self(MetaToolErrorKind::Structured(error))
+        Self(MetaToolErrorKind::Structured(Box::new(error)))
     }
 
     pub(super) fn into_dispatch_error(self) -> gents_loop::tool::ToolError {
@@ -170,7 +170,13 @@ impl StructuredToolError {
             | "tool_not_found"
             | "resource_not_found"
             | "service_schema_drift" => FailureClass::ServiceUnavailable,
-            "tool_timeout" | "deadline_or_inference_failure" => FailureClass::External,
+            "tool_timeout"
+            | "deadline_or_inference_failure"
+            | "mcp_input_required_unsupported"
+            | "mcp_unsolicited_task"
+            | "mcp_task_invalid_result"
+            | "mcp_task_id_mismatch"
+            | "mcp_task_unexpected_status" => FailureClass::External,
             _ => FailureClass::ToolReturnedError,
         }
     }
@@ -280,6 +286,26 @@ impl StructuredToolError {
             requested_tool_name: Some(requested_tool_name.to_string()),
             available_tools: None,
             allowed_mcp_service_ids: Some(allowed_mcp_service_ids),
+        }
+    }
+
+    pub(super) fn unsupported_protocol_response(
+        service_id: &str,
+        tool_name: &str,
+        failure_class: &'static str,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            ok: false,
+            failure_class,
+            path: "/resultType".to_string(),
+            message: message.into(),
+            retryable: false,
+            service_id: service_id.to_string(),
+            tool_name: tool_name.to_string(),
+            requested_tool_name: None,
+            available_tools: None,
+            allowed_mcp_service_ids: None,
         }
     }
 

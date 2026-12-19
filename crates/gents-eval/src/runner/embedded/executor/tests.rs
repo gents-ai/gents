@@ -153,7 +153,7 @@ fn a_trial_ceiling_grants_bash_only_when_the_definition_asks_for_it() {
     let trial_dir = Path::new("/eval/home/eval/runs/r/trials/t");
     let workspace = Path::new("/eval/home/eval/runs/r/trials/t/workspace");
     for isolation in [Isolation::Embedded, Isolation::Contained] {
-        let without = trial_tool_ceiling(workspace, runs_dir, trial_dir, false, isolation);
+        let without = trial_tool_ceiling(workspace, runs_dir, trial_dir, false, isolation, None);
         assert_eq!(
             (without.file_tools(), without.bash(), without.root()),
             (FileToolMode::ReadWrite, BashMode::Off, Some(workspace)),
@@ -183,7 +183,14 @@ fn a_trial_ceiling_grants_bash_only_when_the_definition_asks_for_it() {
             );
         }
     }
-    let with = trial_tool_ceiling(workspace, runs_dir, trial_dir, true, Isolation::Embedded);
+    let with = trial_tool_ceiling(
+        workspace,
+        runs_dir,
+        trial_dir,
+        true,
+        Isolation::Embedded,
+        None,
+    );
     assert_eq!(
         (with.file_tools(), with.bash(), with.root()),
         (
@@ -246,7 +253,14 @@ async fn only_a_contained_trial_runs_the_bash_its_definition_asks_for_unsandboxe
     let runs_dir = Path::new("/runs");
     let trial_dir = Path::new("/runs/r/trials/t");
     let workspace = Path::new("/runs/r/trials/t/workspace");
-    let contained = trial_tool_ceiling(workspace, runs_dir, trial_dir, true, Isolation::Contained);
+    let contained = trial_tool_ceiling(
+        workspace,
+        runs_dir,
+        trial_dir,
+        true,
+        Isolation::Contained,
+        None,
+    );
     assert_eq!(
         (contained.bash(), contained.root()),
         (BashMode::Unrestricted, Some(workspace))

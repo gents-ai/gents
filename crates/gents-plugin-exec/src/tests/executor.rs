@@ -1300,7 +1300,6 @@ async fn generated_plugin_invocation_retry_revalidates_current_installation() {
 #[nuclei::test]
 async fn execution_receipt_hashes_canonical_values_and_keeps_tool_output_native() {
     use gents_protocol::plugin::{PluginExecutionVerdict, PluginFilesystemGrant};
-    use sha2::{Digest, Sha256};
     let (home, record) = installed_echo();
     let executor = Arc::new(PluginExecutor::new(Some(home.path().to_owned())));
     let input = serde_json::json!({"z":2,"a":1});
@@ -1317,7 +1316,7 @@ async fn execution_receipt_hashes_canonical_values_and_keeps_tool_output_native(
         )
         .await;
     assert_eq!(call.unwrap().outcome.output, input);
-    let digest = format!("sha256:{:x}", Sha256::digest(br#"{"a":1,"z":2}"#));
+    let digest = gents_protocol::digest::sha256_digest(br#"{"a":1,"z":2}"#);
     assert_eq!(receipt.input_digest, digest);
     assert_eq!(receipt.output_digest.as_deref(), Some(digest.as_str()));
     assert_eq!(receipt.artifact_digest, record.digest);
@@ -1704,7 +1703,6 @@ mod data_calls {
     async fn offered_host_services_shape_the_guest_input_as_the_lean_model() {
         use afterburner_core::manifold::NetAccess;
         use gents_lean_vocab::families::plugin_host_calls_prepared::{GuestField, PreparedOutput};
-        use sha2::{Digest, Sha256};
         let node = node_with(&[]).await;
         let caller_input = json!({
             "state": "caller",
@@ -1752,7 +1750,7 @@ mod data_calls {
                 gents_session::workspace::canonical_json_string(&call.outcome.output).unwrap();
             assert_eq!(
                 call.receipt.input_digest,
-                format!("sha256:{:x}", Sha256::digest(canonical.as_bytes())),
+                gents_protocol::digest::sha256_digest(canonical.as_bytes()),
                 "{:?}",
                 case.input
             );

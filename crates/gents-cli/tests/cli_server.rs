@@ -2835,6 +2835,10 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
     let mcp = StreamableHttpClient::connect_on(gents_store::test_support::test_edge(), config)
         .await
         .context("MCP client handshake with /mcp")?;
+    assert_eq!(
+        mcp.protocol_version(),
+        gents_protocol::mcp::PROTOCOL_VERSION
+    );
 
     let _identity = identity_from_init(&init)?;
     let bearer = gents_store::identity::defradb_bearer_authorization(
@@ -2868,7 +2872,9 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
     assert!(
         match unsigned_fields {
             Err(_) => true,
-            Ok(result) => result.is_error == Some(true),
+            Ok(response) => response
+                .as_complete()
+                .is_some_and(|result| result.is_error == Some(true)),
         },
         "anonymous MCP query must fail"
     );
@@ -2883,7 +2889,9 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
     let protected = mcp.call_tool(params).await;
     let protected_text = match protected {
         Err(error) => error.to_string(),
-        Ok(result) => result
+        Ok(response) => response
+            .into_complete()
+            .expect("expected complete query response")
             .content
             .iter()
             .filter_map(|content| content.as_text())
@@ -2908,7 +2916,9 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
             CallToolRequestParams::new("query")
                 .with_arguments(protected_args.as_object().unwrap().clone()),
         )
-        .await?;
+        .await?
+        .into_complete()
+        .context("expected complete query result")?;
     let allowed_text = allowed
         .content
         .iter()
@@ -2922,7 +2932,7 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
     let denied = authenticated.call_tool(denied_params).await;
     let blocked = match denied {
         Err(_) => true,
-        Ok(result) => {
+        Ok(response) => response.as_complete().is_some_and(|result| {
             result.is_error == Some(true)
                 || result.content.iter().any(|content| {
                     content
@@ -2930,7 +2940,7 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
                         .map(|t| t.contains("restricted"))
                         .unwrap_or(false)
                 })
-        }
+        }),
     };
     assert!(
         blocked,
@@ -2948,7 +2958,9 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
     assert!(
         match unsigned {
             Err(_) => true,
-            Ok(result) => result.is_error == Some(true),
+            Ok(response) => response
+                .as_complete()
+                .is_some_and(|result| result.is_error == Some(true)),
         },
         "anonymous MCP write must fail"
     );
@@ -2971,7 +2983,9 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
             CallToolRequestParams::new("query").with_arguments(fields.as_object().unwrap().clone()),
         )
         .await
-        .context("call_tool defra_query fields")?;
+        .context("call_tool defra_query fields")?
+        .into_complete()
+        .context("expected complete fields result")?;
     let text = result
         .content
         .iter()
@@ -2995,7 +3009,9 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
                 CallToolRequestParams::new("write")
                     .with_arguments(command.as_object().unwrap().clone()),
             )
-            .await?;
+            .await?
+            .into_complete()
+            .context("expected complete write preview result")?;
         assert_ne!(result.is_error, Some(true), "{result:?}");
         let text = result
             .content
@@ -3009,7 +3025,9 @@ async fn mcp_endpoint_serves_defra_query() -> Result<()> {
                 CallToolRequestParams::new("write")
                     .with_arguments(preview["next_call"]["args"].as_object().unwrap().clone()),
             )
-            .await?;
+            .await?
+            .into_complete()
+            .context("expected complete write apply result")?;
         assert_ne!(applied.is_error, Some(true), "{applied:?}");
     }
     assert_eq!(

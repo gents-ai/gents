@@ -298,7 +298,18 @@ impl DefraSessionHook {
         let process_tool = gents_session::command_policy::is_bash_tool_name(target_name);
         let process_recorder =
             executions.process_recorder(&execution_call_id, &execution_tool_doc_id);
-        let envelope = crate::call::spawned_envelope::background_envelope(
+        let mcp_task_cleanup = if self.is_mcp_tool_call(target_name, &target_args) {
+            prepare_mcp_background_binding(
+                &lifecycle,
+                &execution_tool_doc_id,
+                &execution_request_id,
+                &execution_session_id,
+                &cancellation_token,
+            )
+        } else {
+            None
+        };
+        let mut envelope = crate::call::spawned_envelope::background_envelope(
             context,
             crate::call::spawned_envelope::BackgroundAdmission {
                 request_id: execution_request_id.clone(),
@@ -311,6 +322,20 @@ impl DefraSessionHook {
             dispatcher.clone(),
             process_tool,
         );
+        let (mcp_cleanup_signal, mcp_attention, mcp_terminal_outcome) =
+            if let Some(prepared) = mcp_task_cleanup {
+                envelope = gents_tools::mcp::meta::with_mcp_task_background_binding(
+                    envelope,
+                    prepared.binding,
+                );
+                (
+                    Some((prepared.cancel_token, prepared.active)),
+                    Some(prepared.attention),
+                    Some(prepared.terminal_outcome),
+                )
+            } else {
+                (None, None, None)
+            };
         nuclei::spawn(async move {
             let execution = AssertUnwindSafe(async {
                 if process_tool {
@@ -336,6 +361,25 @@ impl DefraSessionHook {
                         },
                     )
                     .await
+                } else if let Some((mcp_cancel_token, mcp_active)) = mcp_cleanup_signal {
+                    gents_loop::tool_call_lifecycle::runtime::call_tool_managed_with_cleanup(
+                        target_tool.as_ref(),
+                        target_args,
+                        &envelope,
+                        move |outcome| {
+                            if matches!(
+                                outcome,
+                                Some(
+                                    gents_loop::tool_call_lifecycle::ToolOutcome::Cancelled
+                                        | gents_loop::tool_call_lifecycle::ToolOutcome::TimedOut { .. }
+                                )
+                            ) {
+                                mcp_cancel_token.cancel();
+                            }
+                            mcp_active.load(std::sync::atomic::Ordering::Acquire)
+                        },
+                    )
+                    .await
                 } else {
                     gents_loop::tool_call_lifecycle::runtime::call_tool_managed(
                         target_tool.as_ref(),
@@ -347,6 +391,28 @@ impl DefraSessionHook {
             })
             .catch_unwind()
             .await;
+
+            if let Some(ctx) = mcp_attention.as_ref() {
+                gents_tools::mcp::meta::dismiss_open_mcp_attention(ctx).await;
+            }
+            let execution = match execution {
+                Ok(outcome) => {
+                    let exact = mcp_terminal_outcome.as_ref().and_then(|slot| {
+                        slot.lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
+                            .take()
+                    });
+                    if matches!(
+                        outcome,
+                        gents_loop::tool_call_lifecycle::ToolOutcome::Failed { .. }
+                    ) {
+                        Ok(exact.unwrap_or(outcome))
+                    } else {
+                        Ok(outcome)
+                    }
+                }
+                Err(panic) => Err(panic),
+            };
 
             // Cancellation, lifetime expiry and a guest failure all drop the
             // in-flight child call, so its row is settled here, before the
@@ -440,6 +506,53 @@ impl DefraSessionHook {
             gents_session::tool_call::query::result::render_tool_result(&message)?,
         ))
     }
+}
+
+struct PreparedMcpBackgroundBinding {
+    binding: gents_tools::mcp::meta::McpTaskBackgroundBinding,
+    cancel_token: nuclei::sync::CancellationToken,
+    active: Arc<std::sync::atomic::AtomicBool>,
+    attention: gents_tools::mcp::meta::McpTaskAttentionContext,
+    terminal_outcome: Arc<std::sync::Mutex<Option<gents_loop::tool_call_lifecycle::ToolOutcome>>>,
+}
+
+fn prepare_mcp_background_binding(
+    lifecycle: &ToolCallLifecycle,
+    tool_call_doc_id: &str,
+    request_id: &str,
+    session_id: &str,
+    cancellation_token: &nuclei::sync::CancellationToken,
+) -> Option<PreparedMcpBackgroundBinding> {
+    let (Ok(access), Some(request_doc_id)) = (
+        lifecycle.access(),
+        lifecycle.request_doc_id().map(str::to_owned),
+    ) else {
+        return None;
+    };
+    let active = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let cancel_token = cancellation_token.child_token();
+    let terminal_outcome = Arc::new(std::sync::Mutex::new(None));
+    let attention = gents_tools::mcp::meta::McpTaskAttentionContext {
+        access,
+        tool_call_doc_id: tool_call_doc_id.to_owned(),
+        request_doc_id,
+        request_id: request_id.to_owned(),
+        session_id: session_id.to_owned(),
+        open_mailbox_doc_id: Arc::new(std::sync::Mutex::new(None)),
+    };
+    let binding = gents_tools::mcp::meta::McpTaskBackgroundBinding {
+        attention: attention.clone(),
+        cancel_token: cancel_token.clone(),
+        active: Arc::clone(&active),
+        terminal_outcome: Arc::clone(&terminal_outcome),
+    };
+    Some(PreparedMcpBackgroundBinding {
+        binding,
+        cancel_token,
+        active,
+        attention,
+        terminal_outcome,
+    })
 }
 
 #[cfg(test)]

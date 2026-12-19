@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use ts_rs::TS;
 
 use crate::types::{
     ChatSendRequest, DesktopInterruptRequest, PendingMessageSteerRequest, PendingQueueEditRequest,
@@ -19,7 +18,8 @@ pub const EDITOR_STORE_BOOTSTRAP_VERSION: u32 = 2;
 pub const MAX_FRAME_BYTES: usize = 8 * 1024 * 1024;
 pub const MAX_PENDING_CALLS: usize = 32;
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub enum ClientMessage {
@@ -42,7 +42,8 @@ pub enum ClientMessage {
     },
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(tag = "name", content = "args")]
 #[serde(deny_unknown_fields)]
 pub enum ClientCommand {
@@ -160,7 +161,7 @@ pub enum ClientCommand {
         #[serde(rename = "sessionId")]
         session_id: String,
         #[serde(default)]
-        #[ts(optional)]
+        #[cfg_attr(feature = "typegen", ts(optional))]
         action: Option<gents_protocol::file_inventory::FileInventoryReadAction>,
     },
     #[serde(rename = "desktop_inventory_file_change")]
@@ -171,7 +172,7 @@ pub enum ClientCommand {
         session_id: String,
         reference: gents_protocol::file_inventory::FileInventoryImageReference,
         #[serde(rename = "retryId", default)]
-        #[ts(optional)]
+        #[cfg_attr(feature = "typegen", ts(optional))]
         retry_id: Option<String>,
     },
     #[serde(rename = "desktop_tool_file_changes")]
@@ -185,7 +186,7 @@ pub enum ClientCommand {
         #[serde(rename = "toolCallDocId")]
         tool_call_doc_id: String,
         #[serde(rename = "retryId", default)]
-        #[ts(optional)]
+        #[cfg_attr(feature = "typegen", ts(optional))]
         retry_id: Option<String>,
     },
     #[serde(rename = "desktop_request_output")]
@@ -206,10 +207,10 @@ pub enum ClientCommand {
         #[serde(rename = "requestId")]
         request_id: String,
         #[serde(rename = "messageKey", default)]
-        #[ts(optional)]
+        #[cfg_attr(feature = "typegen", ts(optional))]
         message_key: Option<String>,
         #[serde(default)]
-        #[ts(optional)]
+        #[cfg_attr(feature = "typegen", ts(optional))]
         index: Option<u32>,
     },
     #[serde(rename = "client_connect_local")]
@@ -441,36 +442,40 @@ impl ClientCommand {
     }
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub struct SessionSnapshotArgs {
     pub session_id: String,
     pub node_did: String,
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub request_id: Option<String>,
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub timeline_limit: Option<usize>,
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SessionRowsArgs {
     pub session_id: String,
     pub node_did: String,
     pub window: crate::types::SessionRowsWindow,
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub limit: Option<usize>,
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SessionGoalArgs {
     pub node_did: String,
     pub session_id: String,
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 #[serde(deny_unknown_fields)]
 pub struct SessionLiveDeltaArgs {
@@ -499,7 +504,8 @@ impl From<SessionLiveDeltaArgs> for crate::types::SessionLiveDeltaRequest {
     }
 }
 
-#[derive(Debug, Serialize, TS)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum HostMessage {
     Hello {
@@ -521,7 +527,7 @@ pub enum HostMessage {
         error: Option<BridgeError>,
     },
     Updated {
-        #[ts(type = "number")]
+        #[cfg_attr(feature = "typegen", ts(type = "number"))]
         sequence: u64,
         payload: crate::types::ClientUpdateEvent,
     },

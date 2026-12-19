@@ -24,7 +24,7 @@ import { Button } from "@gents/ui/components/button";
 import { Switch } from "@gents/ui/components/switch";
 import { Pencil } from "lucide-react";
 import { Fragment, useState } from "react";
-import { SKILL_FILE_TYPES, useReadSkillFile } from "./skillFile";
+import { SKILL_FILE_TYPES, useSkillFileImport } from "./skillFile";
 
 export function SkillEditor({
   deployment,
@@ -84,7 +84,12 @@ export function SkillEditor({
   );
   const id = (f: string) => `${skill.skillId}-${f}`;
   const [editing, setEditing] = useState(draft !== undefined);
-  const readSkillFile = useReadSkillFile();
+  const skillFile = useSkillFileImport((file) => {
+    d.set("instructions", file.instructions);
+    if (file.name) d.set("name", file.name);
+    if (file.description) d.set("description", file.description);
+    if (file.name || file.description) setEditing(true);
+  });
   const users = skillUsers(deployment, skill.skillId);
   const pack = preview?.pack ?? packOrigin(skill.tags);
   const title = d.draft.displayName.trim() || d.draft.name.trim() || skill.skillId;
@@ -198,16 +203,11 @@ export function SkillEditor({
           clearable
           importFile={{
             accept: SKILL_FILE_TYPES,
-            onLoad: async (text) => {
-              const file = await readSkillFile(text);
-              d.set("instructions", file.instructions);
-              if (file.name) d.set("name", file.name);
-              if (file.description) d.set("description", file.description);
-              if (file.name || file.description) setEditing(true);
-            },
+            onLoad: skillFile.onLoad,
           }}
         />
       </Group>
+      {skillFile.confirm}
       <Group title="Details">
         <FactRow label="Skill ID" description="Cannot be renamed after creation." mono>
           {skill.skillId}

@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::ServeLifecycle;
 use crate::enrollment::{
@@ -74,10 +73,10 @@ pub struct RuntimeControlCommand {
 
 impl RuntimeControlCommand {
     pub fn digest(&self) -> Result<String> {
-        Ok(format!(
-            "{:x}",
-            Sha256::digest(payload("gents-runtime-control-request-v1", self)?)
-        ))
+        Ok(crate::digest::sha256_hex(payload(
+            "gents-runtime-control-request-v1",
+            self,
+        )?))
     }
 
     pub fn validate_at(&self, now: DateTime<Utc>) -> Result<()> {

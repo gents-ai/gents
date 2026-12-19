@@ -114,7 +114,7 @@ pub use loader::{
     decode_node_export_config, decode_pack_config, load_pack_config, pin_callback_plugins,
     pin_pack_plugins, DependencyVariableResolver,
 };
-pub use manifest_validation::{validate_manifest, validate_pack_manifest};
+pub use manifest_validation::{is_valid_pack_version, validate_manifest, validate_pack_manifest};
 pub(crate) use plugin::BindAccess;
 pub use plugin::{
     admit_actor_declaration, is_valid_actor_protocol, tool_instructions, ActorAdmissionInput,
@@ -368,7 +368,10 @@ impl PackDigester {
     }
 
     pub fn finish(self) -> String {
-        format!("sha256:{:x}", sha2::Digest::finalize(self.0))
+        format!(
+            "sha256:{}",
+            gents_protocol::digest::lower_hex(sha2::Digest::finalize(self.0))
+        )
     }
 }
 

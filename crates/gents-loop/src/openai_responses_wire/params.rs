@@ -1,7 +1,10 @@
 use serde_json::{json, Map, Value};
 
+use super::request::ResponsesDialect;
 use crate::provider::wire::{self, WireError};
 use crate::provider_patches::ENCRYPTED_REASONING_INCLUDE;
+
+const MAX_PROMPT_CACHE_KEY_LEN: usize = 64;
 
 /// The request parameters the Responses API reads, in the order they are
 /// sent. Any other additional parameter belongs to another wire and stays off
@@ -69,6 +72,7 @@ pub(super) fn write(
     body: &mut Map<String, Value>,
     mut params: Map<String, Value>,
     output_schema: Option<&Value>,
+    dialect: ResponsesDialect,
 ) {
     params.retain(|_, value| !value.is_null());
     if params
@@ -102,9 +106,28 @@ pub(super) fn write(
         format.extend(wire::strict_json_schema(schema));
         params.insert("text".into(), json!({"format": format}));
     }
+    if matches!(
+        dialect,
+        ResponsesDialect::OpenAi | ResponsesDialect::ChatGptCodex
+    ) {
+        if let Some(Value::String(key)) = params.get_mut("prompt_cache_key") {
+            bound_prompt_cache_key(key);
+        }
+    }
     for name in SENT {
         if let Some(value) = params.remove(name) {
             body.insert(name.into(), value);
         }
+    }
+}
+
+/// External premise: OpenAI's `/v1/responses` API (including Codex) rejects
+/// `prompt_cache_key` strings longer than 64 characters with HTTP 400
+/// (`Runtime.CompletionParameters.boundPromptCacheKey`). Keys within 64 UTF-8
+/// bytes pass through unchanged; longer keys collapse deterministically to
+/// their 64-character lowercase SHA-256 hex digest.
+fn bound_prompt_cache_key(key: &mut String) {
+    if key.len() > MAX_PROMPT_CACHE_KEY_LEN {
+        *key = gents_protocol::digest::sha256_hex(key.as_bytes());
     }
 }

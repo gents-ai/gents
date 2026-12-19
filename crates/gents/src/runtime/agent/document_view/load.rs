@@ -103,6 +103,8 @@ pub(crate) async fn load_document_runtime_view_as(
                     backend_observations: RapidHashMap::new(),
                     unknown_kind_backends: decode.unknown_kind_backends,
                     oauth_accounts: gents_inference::auth::credential::NodeOAuthAccounts::default(),
+                    has_oauth_broker: gents_inference::auth::credential::node_oauth_broker(node)
+                        .is_some(),
                     placement_floors: gents_store::config_client::assignment_receiver::parse_placement_floors_response(&response)?,
                     placement_bodies: Default::default(),
                 };

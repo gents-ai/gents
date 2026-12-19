@@ -9,7 +9,6 @@ use anyhow::{bail, Context, Result};
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::job::{JobEffects, JobScratch, JobSpawn};
 use gents_protocol::request_admission::AgentRequestCreate;
-use sha2::{Digest, Sha256};
 
 use crate::background::job::admit::{StepChild, StepContext, StepRow};
 use gents_protocol::job::keys::{job_message_key, job_session_id, job_spawn_key};
@@ -488,7 +487,7 @@ fn body_digest(content: &str) -> String {
         .strip_prefix("[message ")
         .and_then(|rest| rest.split_once("]\n\n"))
         .map_or(content, |(_, body)| body);
-    format!("{:x}", Sha256::digest(body.as_bytes()))
+    gents_protocol::digest::sha256_hex(body.as_bytes())
 }
 
 #[cfg(test)]

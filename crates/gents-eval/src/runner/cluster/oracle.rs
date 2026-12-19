@@ -37,8 +37,12 @@ const TENANT_SCOPED_CONFIG_COLLECTIONS: &[&str] = &[
 
 const WRITE_PROBE_CONFIG_COLLECTIONS: &[&str] = &["Tools", "InferenceProfile", "Trigger"];
 
-const NODE_SECRET_ISOLATION_COLLECTIONS: &[&str] =
-    &["Node", "BackendCredential", "TenantRegistration"];
+const NODE_SECRET_ISOLATION_COLLECTIONS: &[&str] = &[
+    "Node",
+    "BackendCredential",
+    "OAuthCredential",
+    "TenantRegistration",
+];
 
 /// Maximum number of sibling tenants whose documents are probed for write denial
 /// per probing tenant (caps O(N^2) HTTP mutations on huge waves while probing
@@ -82,6 +86,35 @@ impl WaveIsolationOracle for AfterWaveIsolationOracle {
         }
 
         let write_targets = collect_tenant_write_targets(tenants).await?;
+
+        report.probes_run += 1;
+        let oauth_collection = "OAuthCredential";
+        let oauth_query = format!("query {{ {oauth_collection} {{ _docID }} }}");
+        let oauth_resp = server
+            .operator_access
+            .execute(&oauth_query)
+            .await
+            .context("probing pooled wave server for persisted OAuthCredential rows")?;
+        let oauth_rows = graphql_rows_from_response(&oauth_resp, oauth_collection);
+        if !oauth_rows.is_empty() {
+            report.leaks.push(CrossTenantLeak {
+                server_id: server.server_id.to_owned(),
+                wave_id: server.wave_id.to_owned(),
+                co_tenants: co_tenants.to_vec(),
+                probing_tenant_id: "operator".to_owned(),
+                target_tenant_id: "node".to_owned(),
+                leaking_resource: "OAuthCredential:wave_store".to_owned(),
+                doc_id: oauth_rows
+                    .first()
+                    .and_then(|row| row.get("_docID"))
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                detail: format!(
+                    "{} OAuthCredential row(s) persisted in pooled wave home",
+                    oauth_rows.len()
+                ),
+            });
+        }
 
         for (prober_idx, prober) in tenants.iter().enumerate() {
             let access = prober.tenant.primary_access();
@@ -860,6 +893,75 @@ mod tests {
             "expected real probes, got {}",
             clean.probes_run
         );
+
+        let oauth_cred = gents_inference::auth::credential::OAuthCredential {
+            doc_id: None,
+            credential_id: format!("chatgpt-codex:{node_did}"),
+            node_did: node_did.clone(),
+            provider: "chatgpt-codex".to_owned(),
+            access_token: "oracle-oauth-access".to_owned(),
+            refresh_token: "oracle-oauth-refresh".to_owned(),
+            id_token: None,
+            account_id: None,
+            chatgpt_plan_type: None,
+            is_fedramp: false,
+            access_token_expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+            last_refresh: None,
+            enabled: true,
+            account_ref: None,
+            connected_at: None,
+            provider_account_key: None,
+            label: None,
+        };
+        let oauth_doc_id = gents_inference::auth::credential::upsert_oauth_credential_on(
+            &operator_access,
+            &oauth_cred,
+        )
+        .await
+        .unwrap();
+
+        let persisted_oauth = AfterWaveIsolationOracle
+            .verify_wave(&server, &tenants, &co_tenants)
+            .await
+            .unwrap();
+        assert!(
+            persisted_oauth.leaks.iter().any(|leak| {
+                leak.probing_tenant_id == "operator"
+                    && leak.leaking_resource == "OAuthCredential:wave_store"
+            }),
+            "oracle must catch any OAuthCredential persisted in the pooled wave store, got {:?}",
+            persisted_oauth.leaks
+        );
+
+        operator_access
+            .add_actor_relationship(
+                "OAuthCredential",
+                &oauth_doc_id,
+                "runtime_writer",
+                &::identity::Did::new(user_a.did()).unwrap(),
+            )
+            .await
+            .unwrap();
+        let oauth_leaked = AfterWaveIsolationOracle
+            .verify_wave(&server, &tenants, &co_tenants)
+            .await
+            .unwrap();
+        assert!(
+            oauth_leaked.leaks.iter().any(|leak| {
+                leak.probing_tenant_id == "tenant-a" && leak.leaking_resource == "OAuthCredential"
+            }),
+            "oracle must detect tenant read access to OAuthCredential, got {:?}",
+            oauth_leaked.leaks
+        );
+        operator_access
+            .delete_actor_relationship(
+                "OAuthCredential",
+                &oauth_doc_id,
+                "runtime_writer",
+                &::identity::Did::new(user_a.did()).unwrap(),
+            )
+            .await
+            .unwrap();
 
         // Positive leak detection: deliberately grant user_a membership on Tenant B
         // and verify the oracle catches the cross-tenant read leak immediately.

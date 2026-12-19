@@ -411,7 +411,6 @@ mod tests {
     async fn receipt_records_effective_tool_service_and_exact_first_guest_input() {
         use gents_loop::tool::ToolDyn;
         use gents_pack::plugin::test_fixtures::installed_echo;
-        use sha2::{Digest, Sha256};
 
         let (home, record) = installed_echo();
         let executor = Arc::new(crate::executor::PluginExecutor::new(Some(
@@ -445,7 +444,7 @@ mod tests {
             let canonical = gents_session::workspace::canonical_json_string(&observed).unwrap();
             assert_eq!(
                 receipt.input_digest,
-                format!("sha256:{:x}", Sha256::digest(canonical.as_bytes()))
+                gents_protocol::digest::sha256_digest(canonical.as_bytes())
             );
         }
         let parent = gents_loop::tool::ToolCallEnvelope::default()

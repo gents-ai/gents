@@ -132,7 +132,7 @@ async fn foreground_handoff_after_parent_completion(
             parent_for_task,
         )
         .call();
-        task_hook.run_backgroundable_foreground("bash", "handoff-command", Box::new(move |envelope: gents_loop::tool::ToolCallEnvelope, _cleanup| Box::pin(async move {
+        task_hook.run_backgroundable_foreground("bash", "handoff-command", "{}", Box::new(move |envelope: gents_loop::tool::ToolCallEnvelope, _cleanup| Box::pin(async move {
                 let token = envelope.runtime().map(|runtime| runtime.cancellation_token).unwrap_or_default();
                 let result = gents_session::exec::run_managed_exec(gents_session::exec::ManagedExecRequest {
                     argv: vec!["/bin/sh".into(), "-c".into(), "printf '%s' $$ > \"$1\"; read value < \"$2\"; printf 'finished:%s' \"$value\"".into(), "sh".into(), pid_arg, gate_arg],
@@ -365,6 +365,7 @@ async fn cancellation_winning_handoff_clears_the_request_and_cancels_the_same_ex
             .run_backgroundable_foreground(
                 "bash",
                 "handoff-cancel-command",
+                "{}",
                 Box::new(
                     move |envelope: gents_loop::tool::ToolCallEnvelope, _cleanup| {
                         Box::pin(async move {
@@ -452,6 +453,7 @@ async fn refused_foreground_handoff_can_be_retried() {
             .run_backgroundable_foreground(
                 "bash",
                 "retry-command",
+                "{}",
                 Box::new(move |_, _cleanup| {
                     Box::pin(async move {
                         let _ = started.send(());
@@ -696,6 +698,7 @@ async fn recover_unverified_foreground(
             .run_backgroundable_foreground(
                 "bash",
                 "unverified-foreground",
+                "{}",
                 Box::new(
                     move |envelope: gents_loop::tool::ToolCallEnvelope, _cleanup| {
                         Box::pin(async move {

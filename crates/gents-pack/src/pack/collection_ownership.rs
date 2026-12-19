@@ -7,7 +7,6 @@ use gents_store::config_client::{
     collection_schema_contract_digest, ConfigAccess, SchemaInstallError,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::archive::PackArchive;
 
@@ -631,7 +630,7 @@ pub async fn plan_pack_graph_schemas(
                     coordinate: pack.coordinate.clone(),
                     path: path.clone(),
                     sdl: sdl.clone(),
-                    artifact_digest: format!("sha256:{:x}", Sha256::digest(sdl.as_bytes())),
+                    artifact_digest: gents_protocol::digest::sha256_digest(sdl.as_bytes()),
                     collections: file_missing,
                     has_patches,
                 });

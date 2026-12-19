@@ -330,7 +330,8 @@ pub async fn desktop_node_reconnect(
     .map(|status| status.as_str().to_owned()))
 }
 
-#[derive(serde::Serialize, ts_rs::TS)]
+#[derive(serde::Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct DesktopObserverMetrics {
     pub events_received: u64,
     pub docs_fetched: u64,

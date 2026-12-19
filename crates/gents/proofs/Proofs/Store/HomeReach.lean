@@ -54,6 +54,34 @@ theorem only_a_held_port_others_dial_is_awaited (kept free dialed : Bool) :
     listenPort kept free dialed = .awaited ↔ kept = true ∧ free = false ∧ dialed = true := by
   cases kept <;> cases free <;> cases dialed <;> simp [listenPort]
 
+/-- Decision: a start whose listener could not bind the port it asked for,
+because another program held it, starts once more on a port the system picks
+when it asked for the kept port and nobody dials the device there. The refused
+bind is the observation that the port is not free (`listenPort` with
+`free := false`), made by the bind itself: a device nobody dials asks for its
+kept port without looking first, since a look leaves the port free for any
+program to take before the node binds it (#4978). A dialed device looks and
+waits for its port before it starts (`waitDelayMs`), and a bind refused after
+that ends the open with the listener named; its next open waits again. A start
+that asked for a port the system picks is not started again. External premise:
+a listener bound to port 0 is refused only when the system has no port to
+give. -/
+def restartsFresh (asked : Port) (dialed : Bool) : Bool :=
+  asked == .kept && !dialed
+
+theorem a_refused_kept_port_restarts_as_a_held_one_is_decided (dialed : Bool) :
+    restartsFresh .kept dialed = true ↔ listenPort true false dialed = .fresh := by
+  cases dialed <;> simp [restartsFresh, listenPort]
+
+theorem a_dialed_device_never_restarts_on_another_port (asked : Port) :
+    restartsFresh asked true = false := by
+  cases asked <;> rfl
+
+/-- The restart asks for a port the system picks, which is never restarted:
+an open starts its node at most twice. -/
+theorem a_restart_is_not_restarted (dialed : Bool) :
+    restartsFresh .fresh dialed = false := rfl
+
 def waitBaseMs : Nat := 250
 def waitRepeats : Nat := 4
 

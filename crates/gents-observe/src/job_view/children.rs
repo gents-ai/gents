@@ -34,10 +34,11 @@ pub fn split_address(address: &str) -> Option<(String, String)> {
         .map(|(session, call)| (session.to_owned(), call.to_owned()))
 }
 
-pub async fn read_record<R>(reader: &R, row_doc_id: &str, field: &str) -> Result<Option<Value>>
-where
-    R: ConfigRead,
-{
+pub async fn read_record(
+    reader: &dyn ConfigRead,
+    row_doc_id: &str,
+    field: &str,
+) -> Result<Option<Value>> {
     let query = format!(
         r#"{{ AgentToolCall(filter: {{ _docID: {{ _eq: "{}" }} }}) {{ {field} }} }}"#,
         escape_graphql_string(row_doc_id)
@@ -53,10 +54,7 @@ where
     Ok(row.get(field).filter(|value| !value.is_null()).cloned())
 }
 
-pub async fn read_pin<R>(reader: &R, row_doc_id: &str) -> Result<Option<JobPin>>
-where
-    R: ConfigRead,
-{
+pub async fn read_pin(reader: &dyn ConfigRead, row_doc_id: &str) -> Result<Option<JobPin>> {
     read_record(reader, row_doc_id, "job_pin")
         .await?
         .map(|value| serde_json::from_value(value).context("decoding job_pin"))
@@ -64,10 +62,11 @@ where
 }
 
 /// `row_doc_id` and the rows its pin resumes, oldest first.
-pub async fn chain_of<R>(reader: &R, row_doc_id: &str, pin: Option<&JobPin>) -> Result<Vec<String>>
-where
-    R: ConfigRead,
-{
+pub async fn chain_of(
+    reader: &dyn ConfigRead,
+    row_doc_id: &str,
+    pin: Option<&JobPin>,
+) -> Result<Vec<String>> {
     let mut chain = vec![row_doc_id.to_owned()];
     let mut next = pin.and_then(|pin| pin.resume_of.clone());
     while let Some(prior) = next.take().filter(|prior| !chain.contains(prior)) {
@@ -436,10 +435,10 @@ fn stamp(value: Option<&str>) -> Option<i64> {
         .map(|value| value.timestamp_millis())
 }
 
-async fn usage_by_request<R>(reader: &R, request_ids: &[String]) -> Result<UsageByRequest>
-where
-    R: ConfigRead,
-{
+async fn usage_by_request(
+    reader: &dyn ConfigRead,
+    request_ids: &[String],
+) -> Result<UsageByRequest> {
     let mut grouped: UsageByRequest = RapidHashMap::new();
     if request_ids.is_empty() {
         return Ok(grouped);
@@ -469,7 +468,7 @@ where
     Ok(grouped)
 }
 
-async fn read<T>(reader: &impl ConfigRead, document: &str, collection: &str) -> Result<Vec<T>>
+async fn read<T>(reader: &dyn ConfigRead, document: &str, collection: &str) -> Result<Vec<T>>
 where
     T: serde::de::DeserializeOwned,
 {

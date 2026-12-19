@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-desktop-eval-case-detail"
+description = "Enables the desktop_eval_case_detail command without any pre-configured scope."
+commands.allow = ["desktop_eval_case_detail"]
+
+[[permission]]
+identifier = "deny-desktop-eval-case-detail"
+description = "Denies the desktop_eval_case_detail command without any pre-configured scope."
+commands.deny = ["desktop_eval_case_detail"]

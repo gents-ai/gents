@@ -14,4 +14,4 @@ module: string, css?: string | null,
  * The datastore tools the page may run, by surface: the host refuses any
  * (surface, tool) pair not named here (`crate::observe::ux_data`).
  */
-data?: Array<{ surface: string, tools: Array<string> }>, enabled?: boolean | null, created_at?: string | null, tags?: Array<string> | null, };
+data?: Array<{ surface: string, tools: Array<string> }>, capabilities?: Array<string> | null, enabled?: boolean | null, created_at?: string | null, tags?: Array<string> | null, };

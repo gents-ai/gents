@@ -63,6 +63,7 @@ pub struct ChildProcessConfig {
     pub p2p_enabled: bool,
     pub ready_timeout: Duration,
     pub container: Option<ContainerSpec>,
+    pub oauth_broker_file: Option<PathBuf>,
 }
 
 impl ChildProcessConfig {
@@ -83,6 +84,7 @@ impl ChildProcessConfig {
             p2p_enabled: false,
             ready_timeout: RUNTIME_READY_TIMEOUT,
             container: None,
+            oauth_broker_file: None,
         }
     }
 }
@@ -520,6 +522,9 @@ impl ChildProcessNodeControl {
             .arg("desktop");
         for denied in &self.config.denied_read_paths {
             cmd.arg("--deny-read-path").arg(denied);
+        }
+        if let Some(broker_file) = &self.config.oauth_broker_file {
+            cmd.arg("--oauth-broker-file").arg(broker_file);
         }
         if let Some(p2p_port) = self.pinned_p2p_port {
             cmd.args([

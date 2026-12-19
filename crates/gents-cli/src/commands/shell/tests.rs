@@ -1165,6 +1165,14 @@ fn you(text: &str, item: &str, request: &str) -> ChatLine {
     }
 }
 
+/// The session's reply line for `request`.
+fn reply(text: &str, item: &str, request: &str) -> ChatLine {
+    ChatLine {
+        request: Some(request.to_string()),
+        ..line(text, Tone::Reply, item)
+    }
+}
+
 fn send(tab: u64, session: Option<&str>, agent: &str, text: &str) -> Intent {
     Intent::Send {
         tab,
@@ -1701,7 +1709,7 @@ async fn opening_a_session_sends_its_transcript_and_running_turn() {
         lines: vec![
             you("hello", "m0", "t1"),
             blank(),
-            line("hi", Tone::Reply, "m1"),
+            reply("hi", "m1", "t1"),
             blank(),
             you("and now?", "m2", "t2"),
             blank(),
@@ -1718,7 +1726,7 @@ async fn opening_a_session_sends_its_transcript_and_running_turn() {
 
     node.text(&running, 3, MessageRole::Assistant, "still going")
         .await;
-    let still = item("s1", line("still going", Tone::Reply, "m3"));
+    let still = item("s1", reply("still going", "m3", "t2"));
     let read = shell.until(is_item).await;
     assert_eq!(read.last(), Some(&still));
 }
@@ -2138,7 +2146,7 @@ async fn opening_a_subagent_shows_it_and_streams_it() {
     node.flush(&working, 0, "found").await;
     let delta = Update::Item {
         session: "c1".to_string(),
-        line: line("found", Tone::Reply, "m1"),
+        line: reply("found", "m1", "c1-r2"),
     };
     let read = shell.until(is_item).await;
     assert_eq!(read.last(), Some(&delta));
@@ -2282,7 +2290,7 @@ async fn a_reply_streams_as_deltas() {
     shell.until(is_item).await;
 
     node.flush(&request, 0, "Hel").await;
-    let first = item(&session, line("Hel", Tone::Reply, "m1"));
+    let first = item(&session, reply("Hel", "m1", &request.request_id));
     assert_eq!(shell.until(is_item).await.last(), Some(&first));
     node.flush(&request, 1, "lo").await;
     let delta = |update: &Update| matches!(update, Update::Delta { .. });
@@ -2541,7 +2549,7 @@ async fn a_sent_turn_shows_its_lines_without_a_node_read() {
 
     fake.node.flush(&request, 0, "Hel").await;
     fake.chat_changed("AgentOutputSegment");
-    let first = item(&session, line("Hel", Tone::Reply, "m1"));
+    let first = item(&session, reply("Hel", "m1", &request.request_id));
     assert_eq!(shell.until(is_item).await.last(), Some(&first));
 
     let completed = r#"lifecycle_state: "completed""#;
@@ -3090,6 +3098,123 @@ async fn yolo_shell_sends_unrestricted_run_only_for_its_engineer_agent() {
     }
     shell.close().await;
     node._node.shutdown().await.expect("node shutdown");
+}
+
+/// Drives an image drop, pasted or typed, through the source and checks the attachment sent.
+async fn a_dropped_image_path_is_attached(pasted: &str, typed: bool, name: &str) {
+    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    let node = ChatNode::new().await;
+    let shell = open_shell(node.work());
+    let (mut app, intended) = connected_app();
+    let ready = |update: &Update| matches!(update, Update::Background { .. });
+    shell.apply_through(&mut app, ready).await;
+
+    let png = [
+        0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', 0, 0, 0, 13,
+    ];
+    match typed {
+        true => {
+            for c in pasted.chars() {
+                let modifiers = if c.is_uppercase() {
+                    KeyModifiers::SHIFT
+                } else {
+                    KeyModifiers::NONE
+                };
+                app.handle(Event::Key(KeyEvent::new(KeyCode::Char(c), modifiers)));
+            }
+        }
+        false => app.handle(Event::Paste(pasted.to_string())),
+    }
+    let read = loop {
+        let intent = intended.recv_timeout(WAIT).expect("the app's intent");
+        if matches!(intent, Intent::ReadImage { .. }) {
+            break intent;
+        }
+    };
+    assert!(
+        matches!(&read, Intent::ReadImage { path: Some(path), .. } if path.ends_with(name)),
+        "{read:?}"
+    );
+    shell.intend(read);
+    shell
+        .apply_through(&mut app, |update| {
+            matches!(update, Update::ImageRead { .. })
+        })
+        .await;
+    assert_eq!(app.tabs[0].input.text(), "[Image #1]");
+
+    app.handle(Event::Key(KeyEvent::new(
+        KeyCode::Enter,
+        KeyModifiers::NONE,
+    )));
+    let send = loop {
+        let intent = intended.recv_timeout(WAIT).expect("the app's intent");
+        if matches!(intent, Intent::Send { .. }) {
+            break intent;
+        }
+    };
+    shell.intend(send);
+    shell
+        .apply_through(&mut app, |update| matches!(update, Update::Turn { .. }))
+        .await;
+    assert_eq!(
+        app.tabs[0].lines[0].text, "[Image #1]",
+        "the sent message shows the badge, not the dropped path"
+    );
+    let session = app.tabs[0].session.clone().expect("the new session");
+    let request = sent_in(&node, &session).await;
+    assert_eq!(request.content.as_deref(), Some("[Image #1]"));
+    let input = request.input.expect("the request input");
+    let sent = gents_protocol::request_input::RequestAttachment::from_bytes(name, &png);
+    let sent = sent.unwrap().freeze().unwrap();
+    assert_eq!(input.attachments, [sent.reference().clone()]);
+    shell.close().await;
+    node._node.shutdown().await.expect("node shutdown");
+}
+
+#[nuclei::test]
+async fn a_herdr_dropped_image_path_is_sent_as_the_requests_attachment() {
+    let folder = tempfile::tempdir().unwrap();
+    let drops = folder.path().join("herdr-drops");
+    std::fs::create_dir_all(&drops).unwrap();
+    let name = "1797563781057-Screenshot 2026-12-17 at 10.16.19 PM.png";
+    let path = drops.join(name);
+    let png = [
+        0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', 0, 0, 0, 13,
+    ];
+    std::fs::write(&path, png).unwrap();
+    let pasted = format!("'{}' ", path.display());
+    a_dropped_image_path_is_attached(&pasted, false, name).await;
+}
+
+#[nuclei::test]
+async fn a_backslash_escaped_dropped_image_path_is_sent_as_the_requests_attachment() {
+    let folder = tempfile::tempdir().unwrap();
+    let drops = folder.path().join("herdr-drops");
+    std::fs::create_dir_all(&drops).unwrap();
+    let name = "1797563781057-Screenshot 2026-12-17 at 10.16.19 PM.png";
+    let path = drops.join(name);
+    let png = [
+        0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', 0, 0, 0, 13,
+    ];
+    std::fs::write(&path, png).unwrap();
+    let pasted = format!("{} ", path.display().to_string().replace(' ', "\\ "));
+    a_dropped_image_path_is_attached(&pasted, false, name).await;
+}
+
+#[nuclei::test]
+async fn a_typed_dropped_image_path_is_sent_as_the_requests_attachment() {
+    let folder = tempfile::tempdir().unwrap();
+    let drops = folder.path().join("herdr-drops");
+    std::fs::create_dir_all(&drops).unwrap();
+    let name = "1797563781057-Screenshot 2026-12-17 at 10.16.19 PM.png";
+    let path = drops.join(name);
+    let png = [
+        0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1A, b'\n', 0, 0, 0, 13,
+    ];
+    std::fs::write(&path, png).unwrap();
+    let pasted = format!("'{}' ", path.display());
+    a_dropped_image_path_is_attached(&pasted, true, name).await;
 }
 
 #[nuclei::test]

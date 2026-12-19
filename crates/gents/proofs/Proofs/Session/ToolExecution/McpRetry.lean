@@ -487,5 +487,132 @@ theorem no_eviction_without_safe_metadata
     evictsConnection metadata failure maxRetries = false := by
   simp [evictsConnection, no_retry_without_safe_metadata metadata failure 0 maxRetries h_unsafe]
 
+/-- Dispatch phase of an MCP `tools/call` invocation under MCP `2026-07-28`.
+
+Only an initial round-0 `tools/call` may be replayed on a transient transport
+drop when the tool's annotations certify replay safety. Under SEP-2322 Multi
+Round-Trip Requests (`input_required` continuations carrying `requestState` or
+`inputResponses`), servers enforce single-use continuation state, so replaying
+a continuation attempt on transport drop is forbidden even for `readOnly` or
+`idempotent` tools. -/
+inductive CallPhase where
+  | initialCall
+  | inputRequiredContinuation
+  deriving DecidableEq, Repr
+
+namespace CallPhase
+
+def all : List CallPhase :=
+  [ .initialCall, .inputRequiredContinuation ]
+
+def allowsInitialReplay : CallPhase → Bool
+  | .initialCall => true
+  | .inputRequiredContinuation => false
+
+theorem all_complete (phase : CallPhase) : phase ∈ all := by
+  cases phase <;> simp [all]
+
+end CallPhase
+
+/-- Pure single-attempt retry step for an MCP `tools/call` invocation across
+MCP `2026-07-28` dispatch phases. -/
+def decideMcpCallRetryStep
+    (phase : CallPhase)
+    (metadata : RetryMetadata)
+    (failure : CallFailure)
+    (budgetAvailable : Bool) : McpCallRetryDecision :=
+  if phase.allowsInitialReplay && metadata.allowsReplay &&
+      failure.isTransientTransport && budgetAvailable then
+    .evictAndRetry
+  else
+    .failFinal
+
+/-- Pure phase-aware retry decision for a failed MCP `tools/call` attempt. -/
+def decideMcpCallRetryInPhase
+    (phase : CallPhase)
+    (metadata : RetryMetadata)
+    (failure : CallFailure)
+    (retriesUsed : Nat)
+    (maxRetries : Nat) : McpCallRetryDecision :=
+  decideMcpCallRetryStep phase metadata failure
+    (decide (retriesUsed < effectiveBudget maxRetries))
+
+theorem decideMcpCallRetryInPhase_initialCall
+    (metadata : RetryMetadata)
+    (failure : CallFailure)
+    (retriesUsed maxRetries : Nat) :
+    decideMcpCallRetryInPhase .initialCall metadata failure retriesUsed maxRetries =
+      decideMcpCallRetry metadata failure retriesUsed maxRetries := by
+  simp [decideMcpCallRetryInPhase, decideMcpCallRetryStep, CallPhase.allowsInitialReplay,
+    decideMcpCallRetry]
+
+theorem mrtr_continuation_never_retries
+    (metadata : RetryMetadata)
+    (failure : CallFailure)
+    (retriesUsed maxRetries : Nat) :
+    decideMcpCallRetryInPhase .inputRequiredContinuation metadata failure retriesUsed maxRetries =
+      .failFinal := by
+  simp [decideMcpCallRetryInPhase, decideMcpCallRetryStep, CallPhase.allowsInitialReplay]
+
+theorem phase_retry_requires_initial_call
+    (phase : CallPhase)
+    (metadata : RetryMetadata)
+    (failure : CallFailure)
+    (retriesUsed maxRetries : Nat)
+    (h_retry : decideMcpCallRetryInPhase phase metadata failure retriesUsed maxRetries =
+      .evictAndRetry) :
+    phase = .initialCall ∧
+    metadata.allowsReplay = true ∧
+    failure.isTransientTransport = true ∧
+    retriesUsed < effectiveBudget maxRetries := by
+  cases phase with
+  | initialCall =>
+      rw [decideMcpCallRetryInPhase_initialCall] at h_retry
+      exact ⟨rfl, retry_implies_safe_transient_and_within_budget metadata failure retriesUsed maxRetries h_retry⟩
+  | inputRequiredContinuation =>
+      rw [mrtr_continuation_never_retries] at h_retry
+      cases h_retry
+
+/-- SEP-2663 task control operations over Streamable HTTP MCP.
+
+External replay premises (SEP-2663 `io.modelcontextprotocol/tasks`):
+- `tasks/get` is a pure status/result read with no external side effects (`.readOnly`).
+- `tasks/cancel` is idempotent: repeating a cancel on an already-cancelled or
+  terminal task produces no duplicate side effects (`.idempotent`). -/
+inductive McpTaskOperation where
+  | tasksGet
+  | tasksCancel
+  deriving DecidableEq, Repr
+
+def taskOperationRetryMetadata : McpTaskOperation → RetryMetadata
+  | .tasksGet => .readOnly
+  | .tasksCancel => .idempotent
+
+def decideMcpTaskOperationRetry
+    (operation : McpTaskOperation)
+    (failure : CallFailure)
+    (budgetAvailable : Bool) : McpCallRetryDecision :=
+  decideMcpCallRetryStep .initialCall (taskOperationRetryMetadata operation) failure budgetAvailable
+
+theorem tasks_get_is_read_only_retry_safe :
+    (taskOperationRetryMetadata .tasksGet).allowsReplay = true := rfl
+
+theorem tasks_cancel_is_idempotent_retry_safe :
+    (taskOperationRetryMetadata .tasksCancel).allowsReplay = true := rfl
+
+theorem task_operation_transient_transport_retries (operation : McpTaskOperation) :
+    decideMcpTaskOperationRetry operation .transportDropped true = .evictAndRetry := by
+  cases operation <;> rfl
+
+theorem task_operation_non_transient_fails_final
+    (operation : McpTaskOperation)
+    (failure : CallFailure)
+    (budgetAvailable : Bool)
+    (h_non_transient : failure.isTransientTransport = false) :
+    decideMcpTaskOperationRetry operation failure budgetAvailable = .failFinal := by
+  cases operation <;>
+    simp [decideMcpTaskOperationRetry, decideMcpCallRetryStep, taskOperationRetryMetadata,
+      CallPhase.allowsInitialReplay, RetryMetadata.allowsReplay, h_non_transient]
+
 end McpRetry
 end ToolExecution

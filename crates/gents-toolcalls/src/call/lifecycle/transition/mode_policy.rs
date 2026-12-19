@@ -44,6 +44,20 @@ impl ToolCallLifecycle {
     pub async fn background_with_receipt(&mut self, receipt: &str) -> Result<()> {
         self.background_with_receipt_slot(
             receipt,
+            self.deadline_at,
+            crate::call::hook::persistence::BackgroundSlot::Occupied,
+        )
+        .await
+    }
+
+    pub async fn background_with_receipt_at_deadline(
+        &mut self,
+        receipt: &str,
+        deadline_at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<()> {
+        self.background_with_receipt_slot(
+            receipt,
+            deadline_at,
             crate::call::hook::persistence::BackgroundSlot::Occupied,
         )
         .await
@@ -52,6 +66,7 @@ impl ToolCallLifecycle {
     pub(crate) async fn background_with_recovery_receipt(&mut self, receipt: &str) -> Result<()> {
         self.background_with_receipt_slot(
             receipt,
+            self.deadline_at,
             crate::call::hook::persistence::BackgroundSlot::Recovery,
         )
         .await
@@ -60,6 +75,7 @@ impl ToolCallLifecycle {
     async fn background_with_receipt_slot(
         &mut self,
         receipt: &str,
+        deadline_at: chrono::DateTime<chrono::Utc>,
         slot: crate::call::hook::persistence::BackgroundSlot,
     ) -> Result<()> {
         self.ensure_state(&[ToolCallState::Running], "background")?;
@@ -91,7 +107,7 @@ impl ToolCallLifecycle {
                     let receipt = receipt.clone();
                     Box::pin(async move {
                         if original
-                            .background_in_txn(txn, original.deadline_at, slot, admission)
+                            .background_in_txn(txn, deadline_at, slot, admission)
                             .await?
                             .is_none()
                         {
@@ -130,6 +146,7 @@ impl ToolCallLifecycle {
             )
             .await?;
         self.await_mode = AwaitMode::Background;
+        self.deadline_at = deadline_at;
         gents_store::config_client::session_children::publish_session_children_with_access(
             &self.access()?,
             &self.node_did,

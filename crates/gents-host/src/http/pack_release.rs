@@ -240,7 +240,7 @@ pub async fn release_remote(
     })
     .await?;
     let spec = ReleasedPackSpec::from(report);
-    crate::http_client::endpoint_get_json(endpoint, |endpoint| {
+    crate::http_client::endpoint_get_json(endpoint, &|endpoint| {
         endpoint.authorize(client.post(url.clone()).json(&spec))
     })
     .await

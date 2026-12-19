@@ -2,17 +2,13 @@ use tracing::Instrument;
 
 use super::{request_failure_reason, AgentDaemon, AgentRequest, RequestGuard};
 use crate::runtime::agent::worker_capacity::WorkerTicket;
-use gents_loop::provider::ProviderModel;
 use gents_observe::observe::runtime_trace::{
     record_current_claim_outcome, record_current_failure_class, record_current_request_outcome,
 };
 use gents_session::request::lifecycle::ClaimOutcome;
 use gents_session::{request::lifecycle::RequestLifecycle, request::streaming::DefraStreamWriter};
 
-impl<M> AgentDaemon<M>
-where
-    M: ProviderModel,
-{
+impl AgentDaemon {
     pub(super) async fn claim_request(
         &mut self,
         request: &AgentRequest,

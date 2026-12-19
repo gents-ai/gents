@@ -1,12 +1,12 @@
 use axum::extract::Path;
-use axum::http::{header, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::get;
 use axum::Router;
-use include_dir::{include_dir, Dir};
 
-static EXPLORER_DIST: Dir<'_> =
-    include_dir!("$CARGO_MANIFEST_DIR/../../third_party/defradb-explorer/dist");
+use crate::http::gzip_requests::{accepts_gzip, inflate_bytes};
+
+include!(concat!(env!("OUT_DIR"), "/explorer_dist.rs"));
 
 pub fn explorer_router() -> Router {
     Router::new()
@@ -14,15 +14,27 @@ pub fn explorer_router() -> Router {
             "/explorer",
             get(|| async { Redirect::permanent("/explorer/") }),
         )
-        .route("/explorer/", get(|| async { serve_file("index.html") }))
+        .route(
+            "/explorer/",
+            get(|headers: HeaderMap| async move { serve_file("index.html", &headers).await }),
+        )
         .route(
             "/explorer/{*path}",
-            get(|Path(path): Path<String>| async move { serve_file(&path) }),
+            get(|Path(path): Path<String>, headers: HeaderMap| async move {
+                serve_file(&path, &headers).await
+            }),
         )
 }
 
-fn serve_file(path: &str) -> Response {
-    let Some(file) = EXPLORER_DIST.get_file(path) else {
+fn lookup_file(path: &str) -> Option<&'static [u8]> {
+    EXPLORER_FILES
+        .binary_search_by_key(&path, |(name, _)| *name)
+        .ok()
+        .map(|index| EXPLORER_FILES[index].1)
+}
+
+async fn serve_file(path: &str, headers: &HeaderMap) -> Response {
+    let Some(gzipped) = lookup_file(path) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let content_type = match path.rsplit('.').next().unwrap_or_default() {
@@ -41,6 +53,24 @@ fn serve_file(path: &str) -> Response {
     } else {
         "no-cache"
     };
+    if accepts_gzip(headers) {
+        return (
+            [
+                (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
+                (
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static(cache_control),
+                ),
+                (header::CONTENT_ENCODING, HeaderValue::from_static("gzip")),
+                (header::VARY, HeaderValue::from_static("Accept-Encoding")),
+            ],
+            gzipped,
+        )
+            .into_response();
+    }
+    let Ok(decoded) = nuclei::task::spawn_blocking(move || inflate_bytes(gzipped)).await else {
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    };
     (
         [
             (header::CONTENT_TYPE, HeaderValue::from_static(content_type)),
@@ -48,8 +78,9 @@ fn serve_file(path: &str) -> Response {
                 header::CACHE_CONTROL,
                 HeaderValue::from_static(cache_control),
             ),
+            (header::VARY, HeaderValue::from_static("Accept-Encoding")),
         ],
-        file.contents(),
+        decoded,
     )
         .into_response()
 }
@@ -119,13 +150,15 @@ mod tests {
 
     #[nuclei::test]
     async fn explorer_serves_hashed_assets_with_types_and_caching() -> anyhow::Result<()> {
-        let assets = super::EXPLORER_DIST
-            .get_dir("assets")
-            .expect("vendored dist has an assets directory");
+        let assets: Vec<&str> = super::EXPLORER_FILES
+            .iter()
+            .map(|(path, _)| *path)
+            .filter(|path| path.starts_with("assets/"))
+            .collect();
+        assert!(!assets.is_empty(), "vendored dist has an assets directory");
         let (addr, _server) = spawn(explorer_router()).await?;
         let http = client();
-        for file in assets.files() {
-            let path = file.path().to_str().expect("utf-8 asset path");
+        for path in assets {
             let response = http
                 .get(format!("http://{addr}/explorer/{path}"))
                 .send()
@@ -153,8 +186,126 @@ mod tests {
                 cache_control.contains("immutable"),
                 "hashed asset {path} should be cacheable, got {cache_control:?}"
             );
+            assert_eq!(
+                response
+                    .headers()
+                    .get(net::http::header::VARY)
+                    .and_then(|value| value.to_str().ok()),
+                Some("Accept-Encoding"),
+                "asset {path}"
+            );
         }
         Ok(())
+    }
+
+    #[nuclei::test]
+    async fn explorer_serves_gzip_when_accepted_and_plain_otherwise() -> anyhow::Result<()> {
+        let dist_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../third_party/defradb-explorer/dist");
+        let expected_index = std::fs::read(dist_root.join("index.html"))?;
+
+        let (addr, _server) = spawn(explorer_router()).await?;
+        let http = client();
+
+        let gzip_response = http
+            .get(format!("http://{addr}/explorer/"))
+            .header(net::http::header::ACCEPT_ENCODING, "gzip, deflate")
+            .send()
+            .await?;
+        assert_eq!(gzip_response.status(), net::http::StatusCode::OK);
+        assert_eq!(
+            gzip_response
+                .headers()
+                .get(net::http::header::CONTENT_ENCODING)
+                .and_then(|value| value.to_str().ok()),
+            Some("gzip")
+        );
+        assert_eq!(
+            gzip_response
+                .headers()
+                .get(net::http::header::VARY)
+                .and_then(|value| value.to_str().ok()),
+            Some("Accept-Encoding")
+        );
+        assert_eq!(
+            gzip_response
+                .headers()
+                .get(net::http::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
+            Some("text/html; charset=utf-8")
+        );
+        let compressed_bytes = gzip_response.bytes().await?;
+        let decompressed = inflate_bytes(&compressed_bytes).unwrap();
+        assert_eq!(decompressed, expected_index);
+
+        let plain_response = http
+            .get(format!("http://{addr}/explorer/"))
+            .header(
+                net::http::header::ACCEPT_ENCODING,
+                "identity;q=1, gzip;q=0.1",
+            )
+            .send()
+            .await?;
+        assert_eq!(plain_response.status(), net::http::StatusCode::OK);
+        assert!(plain_response
+            .headers()
+            .get(net::http::header::CONTENT_ENCODING)
+            .is_none());
+        assert_eq!(
+            plain_response
+                .headers()
+                .get(net::http::header::VARY)
+                .and_then(|value| value.to_str().ok()),
+            Some("Accept-Encoding")
+        );
+        assert_eq!(
+            plain_response
+                .headers()
+                .get(net::http::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok()),
+            Some("text/html; charset=utf-8")
+        );
+        let plain_bytes = plain_response.bytes().await?;
+        assert_eq!(plain_bytes.as_ref(), expected_index.as_slice());
+
+        let no_header_response = http.get(format!("http://{addr}/explorer/")).send().await?;
+        assert_eq!(no_header_response.status(), net::http::StatusCode::OK);
+        assert!(no_header_response
+            .headers()
+            .get(net::http::header::CONTENT_ENCODING)
+            .is_none());
+        assert_eq!(
+            no_header_response
+                .headers()
+                .get(net::http::header::VARY)
+                .and_then(|value| value.to_str().ok()),
+            Some("Accept-Encoding")
+        );
+        let no_header_bytes = no_header_response.bytes().await?;
+        assert_eq!(no_header_bytes.as_ref(), expected_index.as_slice());
+        Ok(())
+    }
+
+    #[nuclei::test(threads = 0)]
+    async fn explorer_plain_decompression_leaves_runtime_thread_free() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let js_asset = super::EXPLORER_FILES
+            .iter()
+            .map(|(path, _)| *path)
+            .find(|path| path.ends_with(".js"))
+            .expect("vendored dist has a js bundle");
+        let free = AtomicBool::new(false);
+        let headers = HeaderMap::new();
+        let ((response, free_while_inflating), ()) = nuclei::join!(
+            biased;
+            async { (serve_file(js_asset, &headers).await, free.load(Ordering::SeqCst)) },
+            async { free.store(true, Ordering::SeqCst) },
+        );
+        assert!(
+            free_while_inflating,
+            "inflating explorer bundle held the runtime thread"
+        );
+        assert_eq!(response.status(), StatusCode::OK);
     }
 
     #[nuclei::test]

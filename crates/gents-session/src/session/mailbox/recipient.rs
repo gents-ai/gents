@@ -133,6 +133,32 @@ pub fn resolve_tenant_mailbox_recipient(
     }
 }
 
+async fn automated_trigger_owner(
+    node: &Arc<EmbeddedNode>,
+    access: &ConfigAccess,
+    node_did: &str,
+    agent_did: &str,
+) -> Result<Option<String>> {
+    let tier = gents_store::identity::resolve_agent_tier(node, node_did, agent_did).await?;
+    if let Some(tenant_id) = tier.tenant_id.as_deref() {
+        let (active, designated, owners) =
+            gents_store::identity::observe_tenant_mailbox_candidates(
+                node, node_did, tenant_id, access,
+            )
+            .await?;
+        Ok(resolve_tenant_mailbox_recipient(
+            active,
+            &designated,
+            &owners,
+            None,
+        ))
+    } else if tier.is_tenant_bounded() {
+        Ok(None)
+    } else {
+        node_owner(node, node_did).await
+    }
+}
+
 /// The recipient of an item the claimed `request` files.
 pub(crate) async fn observed_recipient(
     node: &Arc<EmbeddedNode>,
@@ -149,31 +175,39 @@ pub(crate) async fn observed_recipient(
     let lineage = lineage(access, &request.request_doc_id).await?;
     let owner = match lineage_root(&lineage) {
         LineageRoot::AutomatedTrigger => {
-            let tier = gents_store::identity::resolve_agent_tier(
-                node,
-                &request.node_did,
-                &request.agent_did,
-            )
-            .await?;
-            if let Some(tenant_id) = tier.tenant_id.as_deref() {
-                let (active, designated, owners) =
-                    gents_store::identity::observe_tenant_mailbox_candidates(
-                        node,
-                        &request.node_did,
-                        tenant_id,
-                        access,
-                    )
-                    .await?;
-                resolve_tenant_mailbox_recipient(active, &designated, &owners, None)
-            } else if tier.is_tenant_bounded() {
-                None
-            } else {
-                node_owner(node, &request.node_did).await?
-            }
+            automated_trigger_owner(node, access, &request.node_did, &request.agent_did).await?
         }
         LineageRoot::Signed(_) | LineageRoot::Other => None,
     };
     Ok(filing_recipient(None, &lineage, owner.as_deref()))
+}
+
+/// The recipient of an item filed on behalf of `request_doc_id` outside a
+/// live foreground `ToolRequestContext` (for example, a backgrounded MCP task
+/// entering `input_required`), evaluated solely through
+/// `Identity.MailboxAccess.filingRecipient`.
+pub(crate) async fn observed_recipient_for_request_doc(
+    node: &Arc<EmbeddedNode>,
+    access: &ConfigAccess,
+    request_doc_id: &str,
+    node_did: &str,
+    agent_did: &str,
+) -> Result<Option<String>> {
+    let lineage = lineage(access, request_doc_id).await?;
+    let claimed_signer = match lineage.first() {
+        Some(Hop {
+            admission: Admission::Client,
+            signer,
+        }) if !signer.is_empty() => Some(signer.as_str()),
+        _ => None,
+    };
+    let owner = match (claimed_signer, lineage_root(&lineage)) {
+        (None, LineageRoot::AutomatedTrigger) => {
+            automated_trigger_owner(node, access, node_did, agent_did).await?
+        }
+        _ => None,
+    };
+    Ok(filing_recipient(claimed_signer, &lineage, owner.as_deref()))
 }
 
 /// The filing request's admission, then each parent's while the request

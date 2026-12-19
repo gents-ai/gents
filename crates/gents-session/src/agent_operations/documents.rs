@@ -186,11 +186,10 @@ pub async fn shared_receipt(
     if agents.len() <= 1 {
         return Ok(None);
     }
-    use sha2::{Digest, Sha256};
     let bytes = canonical_json_bytes(&Value::Object(merged.clone()))?;
     Ok(Some(json!({
         "agents": agents,
-        "sha256": format!("{:x}", Sha256::digest(&bytes)),
+        "sha256": gents_protocol::digest::sha256_hex(&bytes),
     })))
 }
 
@@ -262,8 +261,7 @@ pub fn summarized(target: SelfConfigTarget, mut deltas: Vec<FieldDelta>) -> Vec<
                 .as_str()
                 .filter(|text| text.len() > RECEIPT_TEXT_LIMIT)
             {
-                use sha2::{Digest, Sha256};
-                *value = json!({"chars": text.chars().count(), "sha256": format!("{:x}", Sha256::digest(text))});
+                *value = json!({"chars": text.chars().count(), "sha256": gents_protocol::digest::sha256_hex(text)});
             }
         }
     }
@@ -271,8 +269,7 @@ pub fn summarized(target: SelfConfigTarget, mut deltas: Vec<FieldDelta>) -> Vec<
         if delta.to.is_object() || delta.to.is_array() {
             let echoed = delta.to.to_string();
             if echoed.len() > RECEIPT_ECHO_LIMIT {
-                use sha2::{Digest, Sha256};
-                delta.to = json!({"chars": echoed.chars().count(), "sha256": format!("{:x}", Sha256::digest(&echoed))});
+                delta.to = json!({"chars": echoed.chars().count(), "sha256": gents_protocol::digest::sha256_hex(&echoed)});
             }
         }
     }

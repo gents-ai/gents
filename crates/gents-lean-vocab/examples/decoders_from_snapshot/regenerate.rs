@@ -58,7 +58,7 @@ fn inputs_digest(repo: &Path) -> String {
         hash.update((bytes.len() as u64).to_le_bytes());
         hash.update(&bytes);
     }
-    format!("{:x}", hash.finalize())
+    gents_protocol::digest::lower_hex(hash.finalize())
 }
 
 /// Drops the snapshot root's fields that Lean no longer emits, with their

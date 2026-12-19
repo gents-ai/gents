@@ -87,7 +87,7 @@ pub async fn served_plan(
     })
     .await?;
     let served: gents_pack::plugin::store::InstalledPlugin =
-        crate::http_client::endpoint_get_json(endpoint, |endpoint| {
+        crate::http_client::endpoint_get_json(endpoint, &|endpoint| {
             endpoint.authorize(
                 client
                     .get(url.clone())

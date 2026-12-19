@@ -41,10 +41,10 @@ pub(super) struct InferencePreparation<'a> {
         Option<&'a std::sync::Arc<crate::runtime::agent::worker_capacity::WorkerLease>>,
 }
 
-pub(super) struct PreparedInference<M> {
+pub(super) struct PreparedInference {
     pub(super) hook: DefraSessionHook,
     pub(super) persistence_hook: DefraSessionHook,
-    pub(super) model: M,
+    pub(super) model: Arc<dyn gents_loop::provider::DynProviderModel>,
     pub(super) loop_config: LoopConfig,
     pub(super) loop_history: Vec<TaggedMessage>,
     pub(super) loop_prompt: TaggedMessage,
@@ -319,16 +319,13 @@ fn compact_turn(
     })
 }
 
-impl<M> AgentDaemon<M>
-where
-    M: gents_loop::provider::ProviderModel,
-{
+impl AgentDaemon {
     pub(super) async fn prepare_inference(
         &self,
         preparation: InferencePreparation<'_>,
         mut replay: LoopReplayInput,
         aggregate_token_budget: Option<AggregateTokenBudget>,
-    ) -> Result<PreparedInference<M>> {
+    ) -> Result<PreparedInference> {
         let InferencePreparation {
             request,
             lifecycle,
@@ -344,7 +341,7 @@ where
         let (hook, output_obligation_gate) = self.session_hook(preparation).await?;
         let persistence_hook = hook.clone();
 
-        let model = (*self.model).clone();
+        let model = Arc::clone(&self.model);
         let mut loop_config = crate::turn::completion_factory::loop_config_for_request(
             &self.agent_config,
             self.preamble.clone(),

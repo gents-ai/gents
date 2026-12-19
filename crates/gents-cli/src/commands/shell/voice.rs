@@ -1,4 +1,8 @@
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use gents_documents::{CompiledScript, VoiceDictionary, VoiceProfile, VoiceScript};
 use gents_shell::app::transcript::ChatLine;
@@ -12,6 +16,8 @@ use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
 pub(super) enum VoiceCall {
     Send {
         text: String,
+        /// The number of followings attached when the conversation asked for this send.
+        turns: u64,
         reply: oneshot::Sender<Result<Turn, VoiceError>>,
     },
     Interrupt {
@@ -27,13 +33,38 @@ pub(super) enum VoiceCall {
 
 pub(super) struct ShellAgent {
     pub(super) calls: mpsc::UnboundedSender<VoiceCall>,
+    pub(super) turns: Turns,
+}
+
+/// Numbers the followings a voice conversation attaches, so a spoken send that finishes
+/// after a newer typed turn was attached does not replace that typed turn's following.
+#[derive(Clone, Default)]
+pub(super) struct Turns(Arc<AtomicU64>);
+
+impl Turns {
+    pub(super) fn current(&self) -> u64 {
+        self.0.load(Ordering::SeqCst)
+    }
+
+    pub(super) fn attach(&self) -> u64 {
+        self.0.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    /// Whether a following was attached after the one numbered `at_call` was asked for.
+    pub(super) fn superseded(&self, at_call: u64) -> bool {
+        self.current() > at_call
+    }
 }
 
 impl Agent for ShellAgent {
     async fn send(&self, text: String) -> Result<Turn, VoiceError> {
         let (reply, answer) = oneshot::channel();
         self.calls
-            .send(VoiceCall::Send { text, reply })
+            .send(VoiceCall::Send {
+                text,
+                turns: self.turns.current(),
+                reply,
+            })
             .map_err(|_| closed())?;
         answer.await.map_err(|_| closed())?
     }
@@ -61,6 +92,22 @@ fn closed() -> VoiceError {
     VoiceError::Agent("The shell closed.".into())
 }
 
+/// The running conversation, as the source drives it.
+pub(crate) trait Conversation: Send {
+    fn follow_turn(&self, turn: Turn) -> Result<(), VoiceError>;
+    fn stop(self: Box<Self>) -> Pin<Box<dyn Future<Output = Result<(), VoiceError>> + Send>>;
+}
+
+impl Conversation for gents_voice::Voice {
+    fn follow_turn(&self, turn: Turn) -> Result<(), VoiceError> {
+        gents_voice::Voice::follow_turn(self, turn)
+    }
+
+    fn stop(self: Box<Self>) -> Pin<Box<dyn Future<Output = Result<(), VoiceError>> + Send>> {
+        Box::pin((*self).stop())
+    }
+}
+
 /// The running conversation and the agent turn it follows.
 pub(super) struct Speaking {
     /// Tells this conversation's end from an earlier one's.
@@ -68,7 +115,7 @@ pub(super) struct Speaking {
     pub(super) tab: u64,
     pub(super) session: Option<String>,
     pub(super) agent: String,
-    pub(super) voice: gents_voice::Voice,
+    pub(super) voice: Box<dyn Conversation>,
     pub(super) turn: Option<Following>,
 }
 
@@ -95,6 +142,19 @@ impl Following {
             sent: RapidHashMap::new(),
             approval: None,
         }
+    }
+
+    /// The following of a new turn replacing `previous`: an approval already passed on
+    /// stays known, so an unchanged queued question is not asked again for the new turn.
+    pub(super) fn after(
+        previous: Option<&Following>,
+        request: String,
+        events: mpsc::Sender<TurnEvent>,
+        shown: &RapidHashMap<String, ChatLine>,
+    ) -> Self {
+        let mut following = Self::new(request, events, shown);
+        following.approval = previous.and_then(|previous| previous.approval.clone());
+        following
     }
 }
 
@@ -135,15 +195,47 @@ pub(super) fn approval_changed(
     }
 }
 
+/// Whether a typed turn sent in `tab` to `agent` in `session` belongs to the
+/// conversation, which follows only its own tab and agent and its bound
+/// session (or any session before one is bound). A message that steered into the
+/// active turn (`steer` with an active request to queue after) joins that turn
+/// and is not followed separately; a steer with no active request is a new turn.
+pub(super) fn follows(
+    speaking: Option<(u64, &str, Option<&str>)>,
+    tab: u64,
+    agent: &str,
+    session: &str,
+    steer: bool,
+    queued_after: bool,
+) -> bool {
+    if steer && queued_after {
+        return false;
+    }
+    let Some((my_tab, my_agent, my_session)) = speaking else {
+        return false;
+    };
+    my_tab == tab && my_agent == agent && my_session.is_none_or(|mine| mine == session)
+}
+
 /// Passes on what a reply line added since it was last passed on.
 pub(super) fn tap(speaking: &mut Option<Speaking>, session: &str, line: &ChatLine) {
     let Some(speaking) = speaking else { return };
-    if speaking.session.as_deref() != Some(session) || line.tone != Tone::Reply {
+    if speaking.session.as_deref() != Some(session) {
         return;
     }
     let Some(following) = &mut speaking.turn else {
         return;
     };
+    tap_following(following, line);
+}
+
+fn tap_following(following: &mut Following, line: &ChatLine) {
+    if line.tone != Tone::Reply {
+        return;
+    }
+    if line.request.as_deref() != Some(following.request.as_str()) {
+        return;
+    }
     let Some(item) = &line.item else { return };
     if following.before.contains(item) {
         return;
@@ -303,5 +395,142 @@ mod tests {
     fn a_profile_with_no_dictionaries_is_refused() {
         let error = script(&profile(&[]), Vec::new()).expect_err("nothing to resolve");
         assert!(error.contains("no dictionaries"), "{error}");
+    }
+
+    #[test]
+    fn a_typed_turn_is_followed_only_for_the_conversations_tab_agent_and_session() {
+        let mine = Some((1, "a", Some("s1")));
+        assert!(follows(mine, 1, "a", "s1", false, false));
+        assert!(!follows(mine, 2, "a", "s1", false, false), "another tab");
+        assert!(!follows(mine, 1, "b", "s1", false, false), "another agent");
+        assert!(
+            !follows(mine, 1, "a", "s2", false, false),
+            "another session"
+        );
+        assert!(
+            !follows(mine, 1, "a", "s1", true, true),
+            "a message steered into the active turn"
+        );
+        assert!(
+            follows(mine, 1, "a", "s1", true, false),
+            "a steer with no active request is a new turn"
+        );
+        let unbound = Some((1, "a", None));
+        assert!(
+            follows(unbound, 1, "a", "s9", false, false),
+            "binds the tab's session"
+        );
+        assert!(
+            !follows(None, 1, "a", "s1", false, false),
+            "voice is not running"
+        );
+    }
+
+    #[test]
+    fn a_reply_line_after_the_snapshot_reaches_the_turn_events() {
+        let shown = RapidHashMap::new();
+        let (events, mut received) = mpsc::channel(8);
+        let mut following = Following::new("request".into(), events, &shown);
+        let reply = |text: &str| ChatLine {
+            text: text.into(),
+            tone: Tone::Reply,
+            item: Some("m1".into()),
+            change: None,
+            under: None,
+            tool: None,
+            request: Some("request".into()),
+        };
+        tap_following(&mut following, &reply("Hel"));
+        tap_following(&mut following, &reply("Hello"));
+        assert!(matches!(received.try_recv(), Ok(TurnEvent::Text(text)) if text == "Hel"));
+        assert!(matches!(received.try_recv(), Ok(TurnEvent::Text(text)) if text == "lo"));
+    }
+
+    #[test]
+    fn a_reply_line_for_another_request_is_not_spoken() {
+        let shown = RapidHashMap::new();
+        let (events, mut received) = mpsc::channel(8);
+        let mut following = Following::new("new".into(), events, &shown);
+        let reply = |request: &str| ChatLine {
+            text: "text".into(),
+            tone: Tone::Reply,
+            item: Some("m1".into()),
+            change: None,
+            under: None,
+            tool: None,
+            request: Some(request.into()),
+        };
+        tap_following(&mut following, &reply("old"));
+        assert!(
+            received.try_recv().is_err(),
+            "another request's reply line must not be spoken"
+        );
+        tap_following(&mut following, &reply("new"));
+        assert!(matches!(received.try_recv(), Ok(TurnEvent::Text(text)) if text == "text"));
+        let untagged = ChatLine {
+            request: None,
+            ..reply("new")
+        };
+        tap_following(&mut following, &untagged);
+        assert!(
+            received.try_recv().is_err(),
+            "a reply line with no request must not be spoken"
+        );
+    }
+
+    #[test]
+    fn replacing_a_following_keeps_an_unchanged_approval_from_being_asked_again() {
+        let shown = RapidHashMap::new();
+        let (events, _) = mpsc::channel(8);
+        let mut first = Following::new("old".into(), events, &shown);
+        let waiting = super::super::approvals::ApprovalAsk {
+            id: "approval-1".into(),
+            question: "Can I write notes.txt?".into(),
+        };
+        assert_eq!(
+            approval_changed(&mut first, Some(&waiting)).len(),
+            1,
+            "the first following asks the waiting approval"
+        );
+        let (events, mut received) = mpsc::channel(8);
+        let mut second = Following::after(Some(&first), "new".into(), events, &shown);
+        assert!(
+            approval_changed(&mut second, Some(&waiting)).is_empty(),
+            "the new turn must not ask the old turn's approval again"
+        );
+        assert!(received.try_recv().is_err());
+        let next = super::super::approvals::ApprovalAsk {
+            id: "approval-2".into(),
+            question: "Can I write other.txt?".into(),
+        };
+        let told = approval_changed(&mut second, Some(&next));
+        assert!(
+            matches!(
+                told.as_slice(),
+                [
+                    TurnEvent::Settled { id: first },
+                    TurnEvent::Approval { id: second, .. }
+                ] if first == "approval-1" && second == "approval-2"
+            ),
+            "a replaced approval settles before the new one is asked"
+        );
+    }
+
+    #[test]
+    fn a_spoken_send_finishing_after_a_typed_turn_attached_does_not_replace_it() {
+        let turns = Turns::default();
+        let spoken = turns.current();
+        assert!(!turns.superseded(spoken), "nothing attached since the send");
+        let typed = turns.attach();
+        assert!(
+            turns.superseded(spoken),
+            "a typed following attached after the spoken send supersedes it"
+        );
+        let spoken_after = turns.current();
+        assert!(
+            !turns.superseded(spoken_after),
+            "a spoken send asked for after the typed turn still installs its following"
+        );
+        assert!(typed > spoken);
     }
 }

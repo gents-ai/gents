@@ -399,12 +399,9 @@ fn pin_mismatch(ctx: &StepContext, job: &StepRow, out: &JobStepOutput) -> bool {
 /// The host fact behind `StepContext::script_digest`: the sha256 (hex) of a
 /// non-empty `script`, `None` otherwise. Whitespace is source.
 pub fn script_digest_of(script: Option<&str>) -> Option<String> {
-    script.filter(|script| !script.is_empty()).map(|script| {
-        format!(
-            "{:x}",
-            <sha2::Sha256 as sha2::Digest>::digest(script.as_bytes())
-        )
-    })
+    script
+        .filter(|script| !script.is_empty())
+        .map(|script| gents_protocol::digest::sha256_hex(script.as_bytes()))
 }
 
 /// Lean `Ceiling.empty`: an absent job block.

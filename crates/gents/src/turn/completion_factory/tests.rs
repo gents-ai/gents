@@ -120,6 +120,54 @@ fn generated_responses_storage_cases_drive_loop_config() {
 }
 
 #[test]
+fn openai_responses_with_reasoning_sets_store_false_encrypted_include_and_bounded_cache_key() {
+    use gents_documents::inference_defaults::ReasoningEffort;
+
+    let mut agent = agent_with_retry(Default::default());
+    agent.backend_provider_kind = BackendProviderKind::OpenAiCompatible;
+    agent.openai_wire_api = gents_loop::openai_wire::OpenAiWireApi::Responses;
+    agent.backend_endpoint = gents_inference::backends::setup::OPENAI_ENDPOINT.to_string();
+    agent.model_name = "gpt-6.3-astra".to_string();
+    agent.sampling.reasoning_effort = Some(ReasoningEffort::High);
+
+    let mut req = request();
+    req.session_id = format!(
+        "trigger-session:56:did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH:schedule:{}",
+        "x".repeat(110)
+    );
+    let config = loop_config_for_request(&agent, "preamble".to_string(), &req, None, 0, 0)
+        .expect("loop config");
+    let completion = gents_loop::provider::completion::CompletionRequest {
+        chat_history: vec![
+            gents_protocol::message::Message::system("preamble"),
+            gents_protocol::message::Message::user("hi"),
+        ],
+        tools: Vec::new(),
+        temperature: None,
+        max_tokens: None,
+        tool_choice: None,
+        additional_params: config.additional_params.clone(),
+        output_schema: None,
+    };
+    let body = config
+        .provider_input_counter
+        .project_body(&completion)
+        .expect("project body");
+    assert_eq!(body["store"], false, "{body}");
+    assert_eq!(body["reasoning"]["effort"], "high", "{body}");
+    assert!(
+        body["include"]
+            .as_array()
+            .is_some_and(|items| items.contains(&serde_json::json!(
+                gents_loop::provider_patches::ENCRYPTED_REASONING_INCLUDE
+            ))),
+        "{body}"
+    );
+    let cache_key = body["prompt_cache_key"].as_str().expect("prompt_cache_key");
+    assert_eq!(cache_key.len(), 64, "{body}");
+}
+
+#[test]
 fn generated_responses_effort_cases_drive_loop_config() {
     use gents_documents::inference_defaults::ReasoningEffort;
 

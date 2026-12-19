@@ -589,5 +589,5 @@ pub fn config_digest(
             hasher.update(timings.to_string().as_bytes());
         }
     }
-    format!("{:x}", hasher.finalize())
+    gents_protocol::digest::lower_hex(hasher.finalize())
 }

@@ -354,10 +354,7 @@ fn own_plugin(
         })?;
     let bytes = read_asset(&declared.artifact)
         .with_context(|| format!("reading plugin artifact {}", declared.artifact))?;
-    let pinned = format!(
-        "sha256:{:x}",
-        <sha2::Sha256 as sha2::Digest>::digest(&bytes)
-    );
+    let pinned = gents_protocol::digest::sha256_digest(&bytes);
     if let Some(authored) = authored {
         anyhow::ensure!(
             authored == pinned,

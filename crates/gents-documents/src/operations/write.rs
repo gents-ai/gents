@@ -25,6 +25,14 @@ pub fn decide_write(mode: WriteMode, stored: bool) -> WriteOutcome {
     }
 }
 
+fn whole_document_patch_from_value(target: SelfConfigTarget, value: &Value) -> SelfConfigPatch {
+    target
+        .writable_fields()
+        .into_iter()
+        .map(|field| (field.to_owned(), value.get(field).cloned()))
+        .collect()
+}
+
 /// The patch a client holding the whole typed document stands for: every
 /// writable field set to the document's value, an empty one cleared.
 pub fn whole_document_patch<T>(
@@ -35,11 +43,7 @@ where
     T: serde::Serialize,
 {
     let value = serde_json::to_value(document)?;
-    Ok(target
-        .writable_fields()
-        .into_iter()
-        .map(|field| (field.to_owned(), value.get(field).cloned()))
-        .collect())
+    Ok(whole_document_patch_from_value(target, &value))
 }
 
 pub struct DocumentWrite<'a> {
@@ -215,6 +219,20 @@ where
             error,
         ))
     })?;
+    save_whole_value(access, operation, target, value, policy, |merged| {
+        crate::decode_desired_state_document::<T>(merged).map(|_| ())
+    })
+    .await
+}
+
+async fn save_whole_value(
+    access: &ConfigAccess,
+    operation: &'static str,
+    target: SelfConfigTarget,
+    value: Value,
+    policy: &dyn AdvertisedProfilePolicy,
+    validate: fn(&Value) -> Result<(), serde_json::Error>,
+) -> Result<DocumentReceipt, DocumentOperationError> {
     let field = |name: &str| {
         value
             .get(name)
@@ -229,9 +247,7 @@ where
             source: "node_did is required".into(),
         });
     }
-    let patch = whole_document_patch(target, document).map_err(|error| {
-        DocumentOperationError::Passthrough(gents_protocol::error_chain::PassedThrough::new(error))
-    })?;
+    let patch = whole_document_patch_from_value(target, &value);
     let write = &DocumentWrite {
         target,
         owner: &owner,
@@ -255,13 +271,12 @@ where
                         }
                     }
                 }
-                crate::decode_desired_state_document::<T>(&Value::Object(candidate.merged.clone()))
-                    .map_err(|error| {
-                        OperationFailure::Operation(DocumentOperationError::Invalid {
-                            collection: target.collection_name(),
-                            source: error.into(),
-                        })
-                    })?;
+                validate(&Value::Object(candidate.merged.clone())).map_err(|error| {
+                    OperationFailure::Operation(DocumentOperationError::Invalid {
+                        collection: target.collection_name(),
+                        source: error.into(),
+                    })
+                })?;
                 publish_in_txn(txn, write, &candidate, policy, true).await
             })
         })

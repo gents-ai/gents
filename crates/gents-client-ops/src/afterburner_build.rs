@@ -460,7 +460,6 @@ mod tests {
         use gents_protocol::job::{
             JobCeiling, JobOrigin, JobPinSummary, JobScope, JobState, JobView,
         };
-        use sha2::{Digest, Sha256};
         let script = r#"module.exports = (i) => i.pin ? {effects:{}} : {effects:{spawn:[{slot:"a",attempt:0,target:"wf-read-only",prompt:"p",title:"a"}]}};"#;
         let run = gents_toolcalls::background::job::promote::DynamicRun {
             view: JobView {
@@ -478,7 +477,7 @@ mod tests {
                 state: JobState::Completed,
                 outcome: None,
                 pin: JobPinSummary {
-                    script_id: format!("{:x}", Sha256::digest(script.as_bytes())),
+                    script_id: gents_protocol::digest::sha256_hex(script.as_bytes()),
                     origin: JobOrigin::Dynamic,
                     engine_digest: "engine".into(),
                     plugin_ref: "gents/dynamic_workflows".into(),

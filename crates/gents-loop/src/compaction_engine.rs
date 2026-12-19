@@ -1,4 +1,3 @@
-use std::marker::PhantomData;
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
@@ -22,7 +21,6 @@ use super::{
     MAX_COMPACTION_SUMMARY_FILE_LIST_MAX, MAX_COMPACTION_SUMMARY_MAX_OUTPUT_TOKENS,
 };
 use crate::provider::model::DynProviderModel;
-use crate::provider::ProviderModel;
 use crate::provider_input::budget::{
     compaction_retention_target, configured_output_ceiling, summary_output_ceiling,
 };
@@ -50,7 +48,7 @@ pub trait ReductionEngine: Send + Sync {
 }
 
 #[derive(Clone)]
-struct ProviderReductionEngineInner {
+pub struct ProviderReductionEngine {
     model: Arc<dyn DynProviderModel>,
     config: crate::loop_stream::LoopConfig,
     source_input_counter: Option<Arc<crate::provider_input::ProviderInputCounter>>,
@@ -58,71 +56,11 @@ struct ProviderReductionEngineInner {
     now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
 }
 
-#[derive(Clone)]
-pub struct ProviderReductionEngine<M>
-where
-    M: ProviderModel,
-{
-    inner: ProviderReductionEngineInner,
-    _model: PhantomData<M>,
-}
-
-impl<M> ProviderReductionEngine<M>
-where
-    M: ProviderModel,
-{
-    pub fn new(model: Arc<M>, config: crate::loop_stream::LoopConfig) -> Self {
-        Self {
-            inner: ProviderReductionEngineInner::new(model as Arc<dyn DynProviderModel>, config),
-            _model: PhantomData,
-        }
-    }
-
-    pub fn with_summary_output_limit(mut self, limit: usize) -> Self {
-        self.inner.summary_output_limit = Some(limit);
-        self
-    }
-
-    pub fn with_source_input_counter(
-        mut self,
-        counter: Arc<crate::provider_input::ProviderInputCounter>,
+impl ProviderReductionEngine {
+    pub fn new(
+        model: Arc<dyn DynProviderModel>,
+        mut config: crate::loop_stream::LoopConfig,
     ) -> Self {
-        self.inner.source_input_counter = Some(counter);
-        self
-    }
-
-    /// The checkpoint's reserve is the summary call's output cap, in output
-    /// tokens. Counted as estimator units it is conservative: replayed as
-    /// input, a summary of that many provider tokens estimates at most that
-    /// many (the ratio is at least one).
-    pub fn retention_target(
-        &self,
-        configured_keep_recent: usize,
-        compactable_messages: &[Message],
-        admission: ReductionAdmission,
-        options: &ReductionOptions,
-        context_window: usize,
-    ) -> Result<usize, CompactionError> {
-        self.inner.retention_target(
-            configured_keep_recent,
-            compactable_messages,
-            admission,
-            options,
-            context_window,
-        )
-    }
-
-    pub fn with_now(
-        mut self,
-        now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
-    ) -> Self {
-        self.inner.now = now;
-        self
-    }
-}
-
-impl ProviderReductionEngineInner {
-    fn new(model: Arc<dyn DynProviderModel>, mut config: crate::loop_stream::LoopConfig) -> Self {
         config.retry_policy = crate::completion_retry::CompletionRetryPolicy {
             max_rate_limit_wait: config.retry_policy.max_rate_limit_wait,
             ..crate::completion_retry::CompletionRetryPolicy::internal_immediate()
@@ -134,6 +72,27 @@ impl ProviderReductionEngineInner {
             config,
             now: Arc::new(chrono::Utc::now),
         }
+    }
+
+    pub fn with_summary_output_limit(mut self, limit: usize) -> Self {
+        self.summary_output_limit = Some(limit);
+        self
+    }
+
+    pub fn with_source_input_counter(
+        mut self,
+        counter: Arc<crate::provider_input::ProviderInputCounter>,
+    ) -> Self {
+        self.source_input_counter = Some(counter);
+        self
+    }
+
+    pub fn with_now(
+        mut self,
+        now: Arc<dyn Fn() -> chrono::DateTime<chrono::Utc> + Send + Sync>,
+    ) -> Self {
+        self.now = now;
+        self
     }
 
     /// The context window summary requests are sized against: this engine's
@@ -161,7 +120,11 @@ impl ProviderReductionEngineInner {
         )
     }
 
-    fn retention_target(
+    /// The checkpoint's reserve is the summary call's output cap, in output
+    /// tokens. Counted as estimator units it is conservative: replayed as
+    /// input, a summary of that many provider tokens estimates at most that
+    /// many (the ratio is at least one).
+    pub fn retention_target(
         &self,
         configured_keep_recent: usize,
         compactable_messages: &[Message],
@@ -192,8 +155,27 @@ impl ProviderReductionEngineInner {
                 && source.model() == self.config.provider_input_counter.model()
         })
     }
+}
 
-    #[inline(never)]
+impl ReductionEngine for ProviderReductionEngine {
+    fn retention_target(
+        &self,
+        configured: usize,
+        messages: &[Message],
+        admission: ReductionAdmission,
+        options: &ReductionOptions,
+        context_window: usize,
+    ) -> Result<usize> {
+        Self::retention_target(
+            self,
+            configured,
+            messages,
+            admission,
+            options,
+            context_window,
+        )
+    }
+
     fn reduce<'a>(
         &'a self,
         messages: Vec<Message>,
@@ -544,33 +526,5 @@ impl ProviderReductionEngineInner {
                 commands_run,
             })
         })
-    }
-}
-
-impl<M> ReductionEngine for ProviderReductionEngine<M>
-where
-    M: ProviderModel,
-{
-    fn retention_target(
-        &self,
-        configured: usize,
-        messages: &[Message],
-        admission: ReductionAdmission,
-        options: &ReductionOptions,
-        context_window: usize,
-    ) -> Result<usize> {
-        self.inner
-            .retention_target(configured, messages, admission, options, context_window)
-    }
-
-    fn reduce<'a>(
-        &'a self,
-        messages: Vec<Message>,
-        source_context_window: usize,
-        options: &'a ReductionOptions,
-        admission: ReductionAdmission,
-    ) -> BoxFuture<'a, Result<ReductionResult>> {
-        self.inner
-            .reduce(messages, source_context_window, options, admission)
     }
 }

@@ -1,19 +1,20 @@
 use serde::Serialize;
-use ts_rs::TS;
 
 use super::operations::DerivedCancelCauseView;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct QuestionReplyView {
     pub source_doc_id: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub answer: Option<gents_protocol::mailbox_question::MailboxQuestionAnswer>,
 }
 
 /// Observed physical request ownership; absent lifecycle facts remain unknown.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RequestTurnView {
     pub request_doc_id: String,
@@ -21,17 +22,18 @@ pub struct RequestTurnView {
     pub settled: Option<bool>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MessageView {
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub question_reply: Option<QuestionReplyView>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub started_goal_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub request_turn: Option<RequestTurnView>,
     pub message_key: String,
     pub request_id: Option<String>,
@@ -41,16 +43,16 @@ pub struct MessageView {
     pub display_role: Option<String>,
     pub display_content: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub captured_context: Option<Vec<gents_protocol::request_input::CapturedContext>>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub attachments: Option<Vec<gents_protocol::request_input::AttachmentReference>>,
     /// The skills its request selected, which gents takes from the opening
     /// `/name` lines and strips from the text; shown so a sent message still
     /// says which skills shaped the reply.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub selected_skill_ids: Option<Vec<String>>,
     pub reasoning: Option<String>,
     pub has_tool_calls: bool,
@@ -58,27 +60,28 @@ pub struct MessageView {
     /// Durable even while an immutable dependency is still replicating.
     pub reconstruction_state: ReconstructionState,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub reconstruction_error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub denied_dependency_doc_id: Option<String>,
     pub runtime_control: bool,
     /// The request whose input this entry publishes; for a folded entry, the
     /// folded request.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub input_request_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub origin: Option<RequestOriginView>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub input_text: Option<String>,
     pub timestamp: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct GoalRetryPresentationView {
     pub cause: String,
@@ -86,22 +89,24 @@ pub struct GoalRetryPresentationView {
     pub max: i64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CompletionResultRangeView {
-    #[ts(type = "number")]
+    #[cfg_attr(feature = "typegen", ts(type = "number"))]
     pub start_byte: u64,
-    #[ts(type = "number")]
+    #[cfg_attr(feature = "typegen", ts(type = "number"))]
     pub end_byte: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum RequestOriginView {
     #[serde(rename_all = "camelCase")]
     SessionMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
+        #[cfg_attr(feature = "typegen", ts(optional))]
         display_body: Option<String>,
         sender_node_did: Option<String>,
         sender_session_id: Option<String>,
@@ -119,7 +124,7 @@ pub enum RequestOriginView {
         goal_id: Option<String>,
         sequence: Option<i64>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
+        #[cfg_attr(feature = "typegen", ts(optional))]
         wrapup: Option<bool>,
     },
     #[serde(rename_all = "camelCase")]
@@ -129,18 +134,19 @@ pub enum RequestOriginView {
         reason: Option<String>,
         result_range: Option<CompletionResultRangeView>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
+        #[cfg_attr(feature = "typegen", ts(optional))]
         tool_call_doc_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
+        #[cfg_attr(feature = "typegen", ts(optional))]
         tool_name: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
+        #[cfg_attr(feature = "typegen", ts(optional))]
         status_kind: Option<String>,
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "snake_case")]
 pub enum ReconstructionState {
     Ready,
@@ -149,33 +155,35 @@ pub enum ReconstructionState {
     Invalid,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MessageReconstructionView {
     pub state: ReconstructionState,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub denied_dependency_doc_id: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ToolCallView {
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub node_did: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub request_turn: Option<RequestTurnView>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub background_available: Option<bool>,
     pub tool_call_key: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub tool_call_doc_id: Option<String>,
     pub request_id: Option<String>,
     pub message_sequence: Option<i64>,
@@ -192,32 +200,33 @@ pub struct ToolCallView {
     pub deadline_at: Option<String>,
     pub completed_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub denial: Option<CommandDenialView>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub cancel_cause: Option<DerivedCancelCauseView>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub job_progress: Option<gents_protocol::job::JobProgress>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub job_handle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub job_state: Option<gents_protocol::job::JobState>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub job_origin: Option<gents_protocol::job::JobOrigin>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub job_outcome: Option<gents_protocol::job::JobOutcome>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
-    #[ts(as = "Option<Vec<String>>", optional)]
+    #[cfg_attr(feature = "typegen", ts(as = "Option<Vec<String>>", optional))]
     pub job_next_calls: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CommandDenialView {
     pub category: String,
@@ -225,29 +234,31 @@ pub struct CommandDenialView {
     pub rule_id: String,
     pub reason_line: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub denied_command: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub denied_argument: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub denied_subcommand: Option<String>,
     pub diagnostic: String,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ToolDiffLineView {
     pub kind: ToolDiffLineKind,
     pub text: String,
     /// Line in the tool's reported excerpt, not a location inferred from arguments.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub line_number: Option<u64>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub enum ToolDiffLineKind {
     Added,
@@ -255,7 +266,8 @@ pub enum ToolDiffLineKind {
     Context,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum ToolPresentationView {
     #[serde(rename_all = "camelCase")]
@@ -288,10 +300,10 @@ pub enum ToolPresentationView {
         path: Option<String>,
         /// Only a successful, non-preview native file result confirms a mutation.
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         applied: Option<bool>,
         /// Execution-node path; reveal only when that node is local.
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         reveal_path: Option<String>,
         created: Option<bool>,
         replacements_applied: Option<i64>,
@@ -328,112 +340,115 @@ pub enum ToolPresentationView {
     },
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RenderedToolCallView {
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub node_did: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub request_turn: Option<RequestTurnView>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub background_available: Option<bool>,
     pub item_key: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub tool_call_doc_id: Option<String>,
     pub tool_name: String,
     pub status_kind: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub request_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub tool_call_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub await_mode: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub started_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub deadline_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub completed_at: Option<String>,
     pub presentation: ToolPresentationView,
     pub reconstruction: MessageReconstructionView,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub partial_output_tail: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub denial: Option<CommandDenialView>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub cancel_cause: Option<DerivedCancelCauseView>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub job_progress: Option<gents_protocol::job::JobProgress>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub job_handle: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub job_state: Option<gents_protocol::job::JobState>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub job_origin: Option<gents_protocol::job::JobOrigin>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub job_outcome: Option<gents_protocol::job::JobOutcome>,
     #[serde(skip_serializing_if = "Vec::is_empty", default)]
-    #[ts(as = "Option<Vec<String>>", optional)]
+    #[cfg_attr(feature = "typegen", ts(as = "Option<Vec<String>>", optional))]
     pub job_next_calls: Vec<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PendingQueueEntryView {
     pub request_doc_id: String,
     pub request_id: String,
     pub content: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub selected_skill_ids: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub captured_context: Option<Vec<gents_protocol::request_input::CapturedContext>>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub attachments: Option<Vec<gents_protocol::request_input::AttachmentReference>>,
     pub editable: bool,
     pub steerable: bool,
     pub edit_group: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PendingTurnView {
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub question_reply: Option<QuestionReplyView>,
     pub request_id: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub started_goal_id: Option<String>,
     #[serde(skip)]
-    #[ts(skip)]
+    #[cfg_attr(feature = "typegen", ts(skip))]
     pub(crate) request_doc_id: Option<String>,
     pub content: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub captured_context: Option<Vec<gents_protocol::request_input::CapturedContext>>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub attachments: Option<Vec<gents_protocol::request_input::AttachmentReference>>,
     pub selected_skill_ids: Vec<String>,
     pub lifecycle_state: Option<gents_protocol::request_lifecycle::RequestLifecycleState>,
@@ -444,7 +459,8 @@ pub struct PendingTurnView {
     pub created_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct FoldedInputView {
     pub request_id: String,
@@ -453,50 +469,52 @@ pub struct FoldedInputView {
 
 /// Read-only presentation of the latest request's terminal facts; the
 /// request remains the owner.
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RequestOutcomeView {
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub stopped_before_running: Option<bool>,
     pub failure_reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub cancel_cause: Option<DerivedCancelCauseView>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum RenderedTimelineItem {
     #[serde(rename_all = "camelCase")]
     UserMessage {
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         question_reply: Option<QuestionReplyView>,
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         started_goal_id: Option<String>,
         item_key: String,
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         request_id: Option<String>,
         owns_turn: bool,
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         input_request_id: Option<String>,
         sequence: Option<i64>,
         content: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         captured_context: Option<Vec<gents_protocol::request_input::CapturedContext>>,
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         attachments: Option<Vec<gents_protocol::request_input::AttachmentReference>>,
         /// The skills its request selected, which gents takes from the opening
         /// `/name` lines and strips from the text; shown so a sent message still
         /// says which skills shaped the reply.
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         selected_skill_ids: Option<Vec<String>>,
         timestamp: Option<String>,
         reconstruction: MessageReconstructionView,
@@ -504,11 +522,11 @@ pub enum RenderedTimelineItem {
     #[serde(rename_all = "camelCase")]
     AssistantMessage {
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         request_turn: Option<RequestTurnView>,
         item_key: String,
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         request_id: Option<String>,
         sequence: Option<i64>,
         content: Option<String>,
@@ -545,33 +563,33 @@ pub enum RenderedTimelineItem {
         /// What the model reads in place of the compacted messages, so the
         /// person can see what the agent still knows of them.
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         summary: Option<String>,
         /// The files the compacted messages read and modified, as the
         /// compaction kept them for the model.
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         files_read: Option<Vec<String>>,
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         files_modified: Option<Vec<String>>,
     },
     #[serde(rename_all = "camelCase")]
     PendingUserTurn {
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         question_reply: Option<QuestionReplyView>,
         item_key: String,
         request_id: String,
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         started_goal_id: Option<String>,
         content: String,
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         captured_context: Option<Vec<gents_protocol::request_input::CapturedContext>>,
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         attachments: Option<Vec<gents_protocol::request_input::AttachmentReference>>,
         selected_skill_ids: Vec<String>,
         lifecycle_state: Option<gents_protocol::request_lifecycle::RequestLifecycleState>,
@@ -583,10 +601,10 @@ pub enum RenderedTimelineItem {
     AutomatedInput {
         item_key: String,
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         request_id: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none", default)]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         input_request_id: Option<String>,
         sequence: Option<i64>,
         origin: RequestOriginView,
@@ -602,14 +620,16 @@ pub enum RenderedTimelineItem {
     },
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RetryEligibilityView {
     pub eligible: bool,
     pub denial_reason: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionCompactionView {
     pub compaction_key: String,
@@ -621,14 +641,15 @@ pub struct SessionCompactionView {
     /// The transcript row that marks this compaction, and the message it is
     /// drawn after, so a list of compactions can open the session there.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub item_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub message_sequence: Option<i64>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionContextComponentsView {
     pub messages: i64,
@@ -638,7 +659,8 @@ pub struct SessionContextComponentsView {
     pub output_schema: i64,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionRequestContextView {
     pub request_id: String,
@@ -659,13 +681,14 @@ pub struct SessionRequestContextView {
 
 /// Observable context pressure for the session; `last_request` is exact,
 /// prompt-free accounting at the most recent provider boundary.
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionContextView {
     /// True when durable rows were read to exhaustion; false means only the
     /// bounded page.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub transcript_totals_exact: Option<bool>,
     pub estimated_durable_tokens: i64,
     pub estimated_conversation_tokens: i64,
@@ -673,7 +696,7 @@ pub struct SessionContextView {
     /// Why the configured window is not usable; `context_window` is the
     /// runtime default only.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub context_window_error: Option<String>,
     pub compaction_threshold: f64,
     pub compaction_threshold_tokens: i64,
@@ -687,12 +710,13 @@ pub struct SessionContextView {
     pub last_request: Option<SessionRequestContextView>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionTimelinePageView {
     pub total_items: i64,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub total_items_exact: Option<bool>,
     pub page_items: i64,
     pub has_older: bool,
@@ -700,22 +724,23 @@ pub struct SessionTimelinePageView {
     pub oldest_item_key: Option<String>,
     pub newest_item_key: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub query_count: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub queried_rows: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub message_query_limit: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub tool_call_query_limit: Option<i64>,
 }
 
 /// Where a transcript rows read starts: the newest rows, or the rows before,
 /// after or around a message number.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", tag = "kind")]
 pub enum SessionRowsWindow {
     Tip,
@@ -729,7 +754,8 @@ pub enum SessionRowsWindow {
 /// row is empty, not unread; `coveredThrough: null` reaches the newest
 /// message. `complete` is false when the read came from this computer's copy
 /// of a session still arriving, so a later read can add rows inside the span.
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionRowsView {
     pub session_id: String,
@@ -745,14 +771,16 @@ pub struct SessionRowsView {
     pub query_count: i64,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionProjectionRevisionView {
     pub store_version: u64,
     pub provenance_version: u64,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionLiveTextPatchView {
     pub mode: String,
@@ -760,34 +788,36 @@ pub struct SessionLiveTextPatchView {
     pub byte_len: usize,
     pub hash: String,
 }
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionLiveDeltaView {
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub live_cursor: Option<String>,
     pub outcome: String,
     pub revision: SessionProjectionRevisionView,
     pub request_id: String,
     pub turn_state: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub inference_activity: Option<String>,
     /// The model the provider refused, while `inference_activity` is
     /// `credits_required`.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub inference_refused_model: Option<String>,
     pub status: Option<String>,
     pub content: Option<SessionLiveTextPatchView>,
     pub reasoning: Option<SessionLiveTextPatchView>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopSessionSnapshot {
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub live_cursor: Option<String>,
     pub session_id: String,
     pub node_did: Option<String>,
@@ -804,12 +834,12 @@ pub struct DesktopSessionSnapshot {
     pub goal: Option<crate::types::SessionGoalState>,
     pub turn_state: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub inference_activity: Option<String>,
     /// The model the provider refused, while `inference_activity` is
     /// `credits_required`.
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub inference_refused_model: Option<String>,
     pub latest_request_id: Option<String>,
     pub retry_eligibility: RetryEligibilityView,
@@ -817,21 +847,21 @@ pub struct DesktopSessionSnapshot {
     pub pending_turn: Option<PendingTurnView>,
     pub queued_turns: Vec<PendingTurnView>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub pending_queue: Option<Vec<PendingQueueEntryView>>,
     pub folded_inputs: Vec<FoldedInputView>,
     pub context: SessionContextView,
     pub timeline_items: Vec<RenderedTimelineItem>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub timeline_page: Option<SessionTimelinePageView>,
     #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub projection_revision: Option<SessionProjectionRevisionView>,
     #[serde(skip_serializing)]
-    #[ts(skip)]
+    #[cfg_attr(feature = "typegen", ts(skip))]
     pub messages: Vec<MessageView>,
     #[serde(skip_serializing)]
-    #[ts(skip)]
+    #[cfg_attr(feature = "typegen", ts(skip))]
     pub tool_calls: Vec<ToolCallView>,
 }

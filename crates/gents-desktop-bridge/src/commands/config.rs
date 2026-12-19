@@ -31,13 +31,14 @@ pub async fn save_skill_config(core: &ClientRuntime, request: SkillSaveRequest) 
     core.save_skill(&request.document).await
 }
 
-pub fn read_skill_file(request: &SkillFileReadRequest) -> Result<SkillFileView> {
-    let (frontmatter, instructions) = gents_documents::skills::parse_skill_md(&request.contents)?;
-    Ok(SkillFileView {
-        name: frontmatter.name,
-        description: frontmatter.description,
-        instructions,
-    })
+pub fn read_skill_file(request: &SkillFileReadRequest) -> SkillFileView {
+    let reading = gents_documents::skills::read_skill_file(&request.contents);
+    SkillFileView {
+        name: reading.frontmatter.name,
+        description: reading.frontmatter.description,
+        instructions: reading.instructions,
+        warnings: reading.problems.iter().map(ToString::to_string).collect(),
+    }
 }
 
 pub async fn delete_skill_config(core: &ClientRuntime, request: SkillDeleteRequest) -> Result<()> {

@@ -141,6 +141,7 @@ pub struct Voice {
     frames_heard: watch::Receiver<u64>,
     notices: Option<mpsc::UnboundedReceiver<String>>,
     stop: Option<oneshot::Sender<()>>,
+    follow: mpsc::UnboundedSender<Turn>,
     /// Detached on drop, so the conversation hushes and closes the media
     /// host after its stop.
     task: Option<Task<Result<(), VoiceError>>>,
@@ -155,6 +156,14 @@ impl Voice {
     /// so far; empty while no turn is open and once it is sent.
     pub fn heard(&self) -> watch::Receiver<String> {
         self.heard.clone()
+    }
+
+    /// Follows a turn that was already submitted for this conversation,
+    /// without sending it again.
+    pub fn follow_turn(&self, turn: Turn) -> Result<(), VoiceError> {
+        self.follow
+            .send(turn)
+            .map_err(|_| VoiceError::Agent("The conversation ended.".into()))
     }
 
     #[cfg(test)]
@@ -256,6 +265,7 @@ where
     #[cfg(test)]
     let (frames_heard_sender, frames_heard) = watch::channel(0u64);
     let (stop, stopped) = oneshot::channel();
+    let (follow, adopted) = mpsc::unbounded_channel();
     let levels = Levels {
         voiced: script.numbers().voiced(),
         loud_rms: script.numbers().loud_rms(),
@@ -287,12 +297,14 @@ where
         pending_words: None,
         pending_sentence: None,
         held: Vec::new(),
+        adopted,
         transcribing: None,
         transcript: None,
         transcripts: mpsc::channel(4),
         turn: None,
         reply,
         turn_done: false,
+        turn_closed: false,
         utterances: RapidHashMap::default(),
         said_order: Vec::new(),
         next_utterance: 0,
@@ -316,6 +328,7 @@ where
         frames_heard,
         notices: Some(noticed),
         stop: Some(stop),
+        follow,
         task: Some(task),
     })
 }
@@ -442,6 +455,11 @@ struct Conversation<A> {
     /// Sentences of the reply that arrived while the user spoke over it.
     held: Vec<String>,
     turn_done: bool,
+    /// The followed turn's sender went away without a Done: it was superseded or
+    /// abandoned, and is not finished as a completed turn. The turn stays until a
+    /// newer one interrupts it (or the conversation stops).
+    turn_closed: bool,
+    adopted: mpsc::UnboundedReceiver<Turn>,
     utterances: RapidHashMap<String, Utterance>,
     said_order: Vec<String>,
     next_utterance: u64,
@@ -471,7 +489,13 @@ where
 {
     async fn run(mut self, mut stopped: oneshot::Receiver<()>) -> Result<(), VoiceError> {
         let outcome = loop {
+            if let Ok(turn) = self.adopted.try_recv() {
+                self.follow_turn(turn).await?;
+                continue;
+            }
             nuclei::select! {
+                biased;
+                Some(turn) = self.adopted.recv() => self.follow_turn(turn).await?,
                 _ = &mut stopped => break Ok(()),
                 message = self.media_heard.recv() => match message {
                     Some(Ok(Heard::Frame(samples))) => {
@@ -486,12 +510,45 @@ where
                 Some(report) = self.said.recv() => self.said(report).await?,
                 Some((runs, result)) = self.transcripts.1.recv() => self.transcribed(runs, result).await?,
                 Some((turn, issue, result)) = self.live.results.1.recv() => self.lived(turn, issue, result),
-                event = next_turn_event(&mut self.turn) => self.turn_event(event).await?,
+                event = next_turn_event(&mut self.turn, self.turn_closed) => self.turn_event(event).await?,
             }
         };
         let _ = self.speaker.hush(&self.media).await;
         let _ = self.media.close().await;
         outcome
+    }
+
+    async fn follow_turn(&mut self, turn: Turn) -> Result<(), VoiceError> {
+        // The typed turn is already sent, so a cut-off note the interrupt makes
+        // has no spoken turn to open and is dropped. A note the conversation
+        // already held (the opening note, or one restored after a failed send)
+        // stays for the next spoken turn.
+        let held_note = self.note.is_some();
+        self.apply(Event::TypedTurn).await?;
+        if !held_note {
+            self.note = None;
+        }
+        self.reply.reset();
+        self.pending_words = None;
+        self.pending_sentence = None;
+        self.held.clear();
+        self.turn_done = false;
+        self.utterances.clear();
+        self.said_order.clear();
+        self.approval = None;
+        self.prompt_utterance = None;
+        self.asked = false;
+        self.deferred.clear();
+        self.chunk = 0;
+        self.asking = None;
+        self.timing = Timing::default();
+        self.listener.close_turn();
+        self.transcript = None;
+        self.transcribing = None;
+        self.show(String::new());
+        self.turn = Some(turn);
+        self.turn_closed = false;
+        Ok(())
     }
 
     fn numbers(&self) -> &VoiceNumbers {
@@ -963,6 +1020,7 @@ where
     }
 
     fn interrupt(&mut self) {
+        self.turn_closed = false;
         if let Some(turn) = self.turn.take() {
             if self.note.is_none() {
                 self.note = Some(self.script.say().cut_off(&[]));
@@ -1035,6 +1093,7 @@ where
         match self.agent.send(text).await {
             Ok(turn) => {
                 self.turn = Some(turn);
+                self.turn_closed = false;
                 None
             }
             Err(error) => {
@@ -1262,7 +1321,16 @@ where
     }
 
     async fn turn_event(&mut self, event: Option<TurnEvent>) -> Result<(), VoiceError> {
-        match event.unwrap_or(TurnEvent::Done) {
+        let Some(event) = event else {
+            // The followed turn's sender was dropped without a Done: the shell
+            // stopped following it because a newer turn superseded it or the
+            // conversation is stopping. Keep the turn waiting for that newer
+            // turn to interrupt it, rather than finishing it as a completed
+            // turn and skipping the hush and interrupt.
+            self.turn_closed = true;
+            return Ok(());
+        };
+        match event {
             TurnEvent::Text(delta) => {
                 if let Some(millis) = self.timing.first(|timing| &mut timing.text) {
                     self.log.line(format_args!(
@@ -1353,6 +1421,7 @@ where
             self.next_sentence(sentence).await?;
         }
         self.turn = None;
+        self.turn_closed = false;
         self.turn_done = true;
         if !self.deferred.is_empty() {
             if self.approval.is_some() {
@@ -1399,7 +1468,10 @@ where
     }
 }
 
-async fn next_turn_event(turn: &mut Option<Turn>) -> Option<TurnEvent> {
+async fn next_turn_event(turn: &mut Option<Turn>, closed: bool) -> Option<TurnEvent> {
+    if closed {
+        return std::future::pending().await;
+    }
     match turn {
         Some(turn) => turn.events.recv().await,
         None => std::future::pending().await,

@@ -18,17 +18,19 @@ async fn http_send_bytes(request: net::http::RequestBuilder) -> Result<(url::Url
     successful_body(response).await
 }
 
+pub type EndpointRequestBuilder<'a> = &'a (dyn Fn(
+    &gents_store::config_client::GraphqlEndpoint,
+) -> Result<net::http::RequestBuilder, gents_store::config_client::ConfigClientError>
+         + Sync);
+
 /// [`http_get_json`] for the request `build` makes on `endpoint`, sent again
 /// once when its credential is refused and the home's status recovers it.
-pub async fn endpoint_get_json<T, F>(
+pub async fn endpoint_get_json<T>(
     endpoint: &gents_store::config_client::GraphqlEndpoint,
-    build: F,
+    build: EndpointRequestBuilder<'_>,
 ) -> Result<T>
 where
     T: DeserializeOwned,
-    F: Fn(
-        &gents_store::config_client::GraphqlEndpoint,
-    ) -> Result<net::http::RequestBuilder, gents_store::config_client::ConfigClientError>,
 {
     let (url, body) = endpoint_send_bytes(endpoint, build).await?;
     serde_json::from_slice(&body).with_context(|| format!("decoding JSON response from {url}"))
@@ -36,27 +38,17 @@ where
 
 /// [`http_send`] for the request `build` makes on `endpoint`, as
 /// [`endpoint_get_json`] sends it.
-pub async fn endpoint_send<F>(
+pub async fn endpoint_send(
     endpoint: &gents_store::config_client::GraphqlEndpoint,
-    build: F,
-) -> Result<()>
-where
-    F: Fn(
-        &gents_store::config_client::GraphqlEndpoint,
-    ) -> Result<net::http::RequestBuilder, gents_store::config_client::ConfigClientError>,
-{
+    build: EndpointRequestBuilder<'_>,
+) -> Result<()> {
     endpoint_send_bytes(endpoint, build).await.map(|_| ())
 }
 
-async fn endpoint_send_bytes<F>(
+async fn endpoint_send_bytes(
     endpoint: &gents_store::config_client::GraphqlEndpoint,
-    build: F,
-) -> Result<(url::Url, Vec<u8>)>
-where
-    F: Fn(
-        &gents_store::config_client::GraphqlEndpoint,
-    ) -> Result<net::http::RequestBuilder, gents_store::config_client::ConfigClientError>,
-{
+    build: EndpointRequestBuilder<'_>,
+) -> Result<(url::Url, Vec<u8>)> {
     let response = endpoint
         .send_resolving(build)
         .await?

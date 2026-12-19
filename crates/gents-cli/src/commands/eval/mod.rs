@@ -168,6 +168,11 @@ pub(crate) async fn dispatch(command: EvalCommand, runtime: edge::Edge) -> Resul
         let mut out = stdout.lock();
         return verify_suites::run(args, &mut out).await;
     }
+    if let EvalCommand::PackageSuites(args) = &command {
+        let stdout = std::io::stdout();
+        let mut out = stdout.lock();
+        return package_suites::run(args, &mut out);
+    }
     if let EvalCommand::Init(args) = &command {
         init::preflight(args).await?;
     }
@@ -223,6 +228,7 @@ pub(crate) async fn dispatch(command: EvalCommand, runtime: edge::Edge) -> Resul
             scope: command.placement_scope().into_scope_selection(),
             max_wave_size: command.max_wave_size(),
             trial_timeout_secs: command.trial_timeout_secs(),
+            allow_node_oauth: command.allows_node_oauth(),
             ..RunOptions::default()
         },
         proposer: None,
@@ -265,6 +271,7 @@ pub(crate) async fn execute(
         EvalCommand::Checks(args) => checks::checks(deps.registry, &args, out),
         EvalCommand::Subject(args) => subject::write(&args, out),
         EvalCommand::VerifySuites(args) => verify_suites::run(&args, out).await,
+        EvalCommand::PackageSuites(args) => package_suites::run(&args, out),
         EvalCommand::Init(args) => init::run(ctx, &args, deps, out).await,
     };
     result.map_err(surface_refusal)
@@ -481,6 +488,7 @@ pub(crate) use frame::terminal_size;
 pub(crate) mod init;
 mod inspect;
 pub(crate) mod manage;
+mod package_suites;
 pub(crate) mod render;
 mod run;
 pub(crate) mod subject;

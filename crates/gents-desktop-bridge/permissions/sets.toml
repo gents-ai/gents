@@ -127,6 +127,28 @@ description = "A page calling a datastore tool its data grants declare"
 permissions = ["allow-desktop-ux-data-call"]
 
 [[set]]
+identifier = "eval-read"
+description = "Eval catalog, case criteria, run history, live SSE stream, and trial detail reads on the connected node"
+permissions = [
+  "allow-desktop-eval-catalog",
+  "allow-desktop-eval-case-detail",
+  "allow-desktop-eval-runs-list",
+  "allow-desktop-eval-run-detail",
+  "allow-desktop-eval-trial-detail",
+  "allow-desktop-eval-run-watch",
+  "allow-desktop-eval-run-unwatch",
+]
+
+[[set]]
+identifier = "eval-control"
+description = "Eval launch, batch launch, and cancel on the connected node"
+permissions = [
+  "allow-desktop-eval-launch",
+  "allow-desktop-eval-launch-batch",
+  "allow-desktop-eval-cancel",
+]
+
+[[set]]
 identifier = "packs-admin"
 description = "Install, update and remove packs, wire a plugin to an agent, approve the Engineer's default packs, bind a plugin to an inference profile, and sign in to the registry"
 permissions = ["allow-desktop-pack-install", "allow-desktop-pack-update", "allow-desktop-pack-remove", "allow-desktop-pack-login", "allow-desktop-pack-logout", "allow-desktop-pack-plugin-bind", "allow-desktop-pack-wire", "allow-desktop-default-packs-approve", "allow-desktop-workflow-promote"]
@@ -298,6 +320,8 @@ permissions = [
   "packs-admin",
   "ux-plugins-read",
   "ux-plugins-call",
+  "eval-read",
+  "eval-control",
   "allowed-dirs-read",
   "allowed-dirs-admin",
 ]

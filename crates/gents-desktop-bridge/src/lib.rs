@@ -14,6 +14,7 @@ pub mod commands;
 pub mod config;
 pub mod contract;
 pub mod error;
+pub mod eval_client;
 pub mod host;
 pub mod host_browser;
 pub mod inference_setup;
@@ -61,5 +62,5 @@ pub use state::resolve_policy;
 
 #[cfg(test)]
 mod tests;
-#[cfg(any(feature = "typegen", all(test, feature = "tauri-host")))]
+#[cfg(feature = "typegen")]
 pub mod typegen;

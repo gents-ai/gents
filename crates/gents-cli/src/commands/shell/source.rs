@@ -50,7 +50,7 @@ use serde_json::Value;
 use super::approvals::{self, ApprovalAsk, Approvals};
 use super::sections::{self, new_id};
 use super::tree::git_changes;
-use super::voice::{self, Following, ShellAgent, Speaking, VoiceCall};
+use super::voice::{self, Following, ShellAgent, Speaking, Turns, VoiceCall};
 use super::work::{self, Work};
 use super::{
     bang, forms, git, image, items, menus, nodes, packs, prefs, queue, setup, sharing, usage,
@@ -790,6 +790,7 @@ async fn read_session(
         false => None,
     };
     let running = observed.derive_turn_for_node(&session, node);
+    let live_request = observed.turn_request_id_for_session_for_node(&session, node);
     let live = match running.is_some_and(|state| !state.is_terminal()) {
         true => load_session_live_text_on(access, observed, &session, node).await,
         false => Ok(None),
@@ -798,7 +799,7 @@ async fn read_session(
         let shown = live.as_ref().map(
             |CanonicalLiveText {
                  reasoning, content, ..
-             }| { items::live(next, reasoning, content) },
+             }| { items::live(next, reasoning, content, live_request.as_deref()) },
         );
         shown.unwrap_or_default()
     });
@@ -895,6 +896,14 @@ struct Chat {
     queue: Option<PendingQueueSnapshot>,
     /// What its tab was last told of the queue, none before the first.
     queued: Option<Vec<Queued>>,
+}
+
+/// One message the source submitted successfully.
+struct Sent {
+    session: String,
+    request: String,
+    /// The message was queued behind another request in the session.
+    queued: bool,
 }
 
 struct Source {
@@ -1000,6 +1009,8 @@ struct Source {
     approvals: Option<Approvals>,
     /// Numbers each conversation started.
     voice_runs: u64,
+    /// Numbers the followings attached to the running conversation.
+    turns: Turns,
     voice_calls: mpsc::UnboundedSender<VoiceCall>,
     /// Each `!` command started, by its id, until it is stopped or the source ends.
     shells: RapidHashMap<u64, CancellationToken>,
@@ -1073,6 +1084,7 @@ impl Source {
             speaking: None,
             approvals: None,
             voice_runs: 0,
+            turns: Turns::default(),
             voice_calls: mpsc::unbounded_channel().0,
             shells: RapidHashMap::new(),
             groups: bang::Groups::default(),
@@ -1266,8 +1278,19 @@ impl Source {
                 steer,
             } => {
                 let input = (attached(images), DeliveryChoice::steer_when(steer));
-                self.send(tab, session, &agent, text, input, Some(request))
-                    .await;
+                if let Some(sent) = self
+                    .send(tab, session, &agent, text, input, Some(request))
+                    .await
+                {
+                    self.follow_typed_turn(
+                        tab,
+                        &agent,
+                        sent.session,
+                        sent.request,
+                        steer,
+                        sent.queued,
+                    );
+                }
             }
             Intent::ChangeQueued {
                 tab,
@@ -1298,7 +1321,16 @@ impl Source {
                     ..attached(images)
                 };
                 let input = (input, DeliveryChoice::Unspecified);
-                self.send(tab, session, &agent, text, input, None).await;
+                if let Some(sent) = self.send(tab, session, &agent, text, input, None).await {
+                    self.follow_typed_turn(
+                        tab,
+                        &agent,
+                        sent.session,
+                        sent.request,
+                        false,
+                        sent.queued,
+                    );
+                }
             }
             Intent::SetGoal {
                 tab,
@@ -2922,7 +2954,7 @@ impl Source {
         text: String,
         (input, delivery): (RequestInput<RequestAttachment>, DeliveryChoice),
         request: Option<String>,
-    ) -> Option<(String, String)> {
+    ) -> Option<Sent> {
         let work = match self.work.clone() {
             Ok(work) => work,
             Err(message) => {
@@ -2985,7 +3017,11 @@ impl Source {
                 if resent {
                     self.reread_chat(stale(&self.principal, "AgentRequest", None));
                 }
-                Some((session, submitted.request_id))
+                Some(Sent {
+                    session,
+                    request: submitted.request_id,
+                    queued,
+                })
             }
             Err(error) => {
                 self.tell(Update::StartFailed {
@@ -3037,7 +3073,10 @@ impl Source {
         };
         let calls = self.voice_calls.clone();
         let mut voice = match gents_voice::start(
-            ShellAgent { calls },
+            ShellAgent {
+                calls,
+                turns: self.turns.clone(),
+            },
             profile,
             script,
             &host,
@@ -3053,6 +3092,7 @@ impl Source {
         let mut phase = voice.phase();
         let mut heard = voice.heard();
         let mut notices = voice.notices();
+        let voice: Box<dyn voice::Conversation> = Box::new(voice);
         let updates = self.updates.clone();
         let watching = self.watching.clone();
         self.spawn(async move {
@@ -3133,13 +3173,13 @@ impl Source {
 
     async fn voice_call(&mut self, call: VoiceCall) {
         match call {
-            VoiceCall::Send { text, reply } => {
+            VoiceCall::Send { text, turns, reply } => {
                 let Some(speaking) = &self.speaking else {
                     return;
                 };
                 let (tab, session) = (speaking.tab, speaking.session.clone());
                 let agent = speaking.agent.clone();
-                let Some((session, request)) = self
+                let Some(sent) = self
                     .send(
                         tab,
                         session,
@@ -3154,23 +3194,9 @@ impl Source {
                     let _ = reply.send(Err(refused));
                     return;
                 };
-                let (events, received) = mpsc::channel(256);
-                let empty = RapidHashMap::new();
-                let shown = self.chats.get(&session).map_or(&empty, |chat| &chat.lines);
-                let following = Following::new(request.clone(), events, shown);
-                if let Some(speaking) = &mut self.speaking {
-                    speaking.session = Some(session.clone());
-                    speaking.turn = Some(following);
-                }
-                if let Some(approvals) = &self.approvals {
-                    approvals.set_session(Some(session));
-                }
-                self.follow_approvals();
-                let turn = gents_voice::Turn {
-                    id: request,
-                    events: received,
-                };
+                let (turn, old) = self.spoken_following(turns, sent.session, sent.request);
                 let _ = reply.send(Ok(turn));
+                drop(old);
             }
             VoiceCall::Interrupt { turn } => {
                 let Some(speaking) = &mut self.speaking else {
@@ -3205,6 +3231,101 @@ impl Source {
                 );
             }
         }
+    }
+
+    /// Attaches the following of a spoken turn the conversation asked for when
+    /// `turns` was current. A typed turn attached while the spoken turn was
+    /// being sent supersedes it: the typed following stays, and the engine is
+    /// handed a closed turn for the spoken request so its adopted typed turn
+    /// interrupts it.
+    fn spoken_following(
+        &mut self,
+        turns: u64,
+        session: String,
+        request: String,
+    ) -> (gents_voice::Turn, Option<Following>) {
+        if self.turns.superseded(turns) {
+            let (events, received) = mpsc::channel(1);
+            drop(events);
+            return (
+                gents_voice::Turn {
+                    id: request,
+                    events: received,
+                },
+                None,
+            );
+        }
+        self.attach_following(session, request)
+    }
+
+    /// Starts following `request` in `session` as the conversation's current
+    /// turn, and returns the turn events the conversation reads.
+    fn attach_following(
+        &mut self,
+        session: String,
+        request: String,
+    ) -> (gents_voice::Turn, Option<Following>) {
+        let (events, received) = mpsc::channel(256);
+        let empty = RapidHashMap::new();
+        let shown = self.chats.get(&session).map_or(&empty, |chat| &chat.lines);
+        let Some(speaking) = &mut self.speaking else {
+            drop(events);
+            return (
+                gents_voice::Turn {
+                    id: request,
+                    events: received,
+                },
+                None,
+            );
+        };
+        let following = Following::after(speaking.turn.as_ref(), request.clone(), events, shown);
+        speaking.session = Some(session.clone());
+        let old = speaking.turn.replace(following);
+        self.turns.attach();
+        if let Some(approvals) = &self.approvals {
+            approvals.set_session(Some(session));
+        }
+        self.follow_approvals();
+        (
+            gents_voice::Turn {
+                id: request,
+                events: received,
+            },
+            old,
+        )
+    }
+
+    /// Follows a typed turn already sent for the conversation's tab and agent
+    /// when it belongs to the conversation's session. A steered message joins
+    /// the active turn and is not followed separately.
+    fn follow_typed_turn(
+        &mut self,
+        tab: u64,
+        agent: &str,
+        session: String,
+        request: String,
+        steer: bool,
+        queued: bool,
+    ) {
+        let speaking = self.speaking.as_ref().map(|speaking| {
+            (
+                speaking.tab,
+                speaking.agent.as_str(),
+                speaking.session.as_deref(),
+            )
+        });
+        if !voice::follows(speaking, tab, agent, &session, steer, queued) {
+            return;
+        }
+        let (turn, old) = self.attach_following(session, request);
+        if let Some(speaking) = &self.speaking {
+            if let Err(error) = speaking.voice.follow_turn(turn) {
+                tracing::warn!("voice follow: {error}");
+            }
+        }
+        // The old following's sender goes only after the adopted turn is enqueued, so the
+        // engine never sees the old turn close first and finish it as done.
+        drop(old);
     }
 
     /// Tells the followed turn what its plugin approval queue shows: a
@@ -4040,6 +4161,224 @@ mod tests {
             .await;
         assert_eq!(next(&told).await, Update::Notice(closed(None)));
         drop(running);
+    }
+
+    fn voice_source(
+        tab: u64,
+        session: &str,
+        agent: &str,
+    ) -> (Source, crate::test_support::RecordingConversation) {
+        let (mut source, _told, _watched) = idle_source();
+        let recording = crate::test_support::RecordingConversation::new();
+        source.speaking = Some(Speaking {
+            id: 1,
+            tab,
+            session: Some(session.to_string()),
+            agent: agent.to_string(),
+            voice: Box::new(recording.clone()),
+            turn: None,
+        });
+        (source, recording)
+    }
+
+    #[nuclei::test]
+    async fn a_typed_turn_follows_only_when_it_belongs_and_is_not_joined_to_the_active_turn() {
+        let (mut source, recording) = voice_source(7, "s1", "a");
+        source.speaking.as_mut().unwrap().session = None;
+        source.follow_typed_turn(7, "a", "s1".into(), "r1".into(), false, false);
+        assert_eq!(
+            source
+                .speaking
+                .as_ref()
+                .and_then(|speaking| speaking.session.as_deref()),
+            Some("s1"),
+            "following a typed turn binds the conversation to its session"
+        );
+        source.follow_typed_turn(8, "a", "s1".into(), "r2".into(), false, false);
+        source.follow_typed_turn(7, "b", "s1".into(), "r3".into(), false, false);
+        source.follow_typed_turn(7, "a", "s2".into(), "r4".into(), false, false);
+        source.follow_typed_turn(7, "a", "s1".into(), "r5".into(), true, true);
+        source.follow_typed_turn(7, "a", "s1".into(), "r6".into(), true, false);
+        source.follow_typed_turn(7, "a", "s1".into(), "r7".into(), false, true);
+        assert_eq!(recording.followed(), ["r1", "r6", "r7"]);
+        assert!(
+            recording.closed_before_next().is_empty(),
+            "the old following closes only after the new turn is handed over"
+        );
+        assert_eq!(
+            source
+                .speaking
+                .as_ref()
+                .and_then(|speaking| speaking.turn.as_ref())
+                .map(|following| following.request.as_str()),
+            Some("r7")
+        );
+    }
+
+    #[nuclei::test]
+    async fn a_spoken_send_finishing_after_a_newer_typed_turn_keeps_the_typed_following() {
+        let (mut source, recording) = voice_source(7, "s1", "a");
+        let requested = source.turns.current();
+        source.follow_typed_turn(7, "a", "s1".into(), "typed".into(), false, false);
+        let (turn, old) = source.spoken_following(requested, "s1".into(), "spoken".into());
+        assert!(old.is_none(), "the typed following is not replaced");
+        assert_eq!(turn.id, "spoken");
+        let mut events = turn.events;
+        assert!(
+            matches!(
+                events.try_recv(),
+                Err(nuclei::sync::mpsc::error::TryRecvError::Disconnected)
+            ),
+            "the superseded spoken turn is handed over closed"
+        );
+        assert_eq!(
+            source
+                .speaking
+                .as_ref()
+                .and_then(|speaking| speaking.turn.as_ref())
+                .map(|following| following.request.as_str()),
+            Some("typed")
+        );
+        assert_eq!(recording.followed(), ["typed"]);
+
+        let after = source.turns.current();
+        let (turn, old) = source.spoken_following(after, "s1".into(), "spoken-2".into());
+        assert!(
+            old.is_some(),
+            "a spoken send no typed turn superseded replaces it"
+        );
+        assert_eq!(turn.id, "spoken-2");
+        assert_eq!(
+            source
+                .speaking
+                .as_ref()
+                .and_then(|speaking| speaking.turn.as_ref())
+                .map(|following| following.request.as_str()),
+            Some("spoken-2")
+        );
+    }
+
+    #[nuclei::test]
+    async fn a_replacing_following_keeps_the_approval_the_old_one_saw() {
+        let (mut source, _recording) = voice_source(7, "s1", "a");
+        source.follow_typed_turn(7, "a", "s1".into(), "old".into(), false, false);
+        source
+            .speaking
+            .as_mut()
+            .and_then(|speaking| speaking.turn.as_mut())
+            .unwrap()
+            .approval = Some("approval-1".into());
+        source.follow_typed_turn(7, "a", "s1".into(), "new".into(), false, false);
+        assert_eq!(
+            source
+                .speaking
+                .as_ref()
+                .and_then(|speaking| speaking.turn.as_ref())
+                .and_then(|following| following.approval.as_deref()),
+            Some("approval-1"),
+            "an unchanged queued approval must not be asked again for the new turn"
+        );
+    }
+
+    /// Only reply lines naming the followed request, and only those past the
+    /// snapshot, reach the turn's events.
+    #[nuclei::test]
+    async fn a_typed_turn_speaks_only_replies_of_its_own_request() {
+        use gents_shell::sample::Tone;
+        let (mut source, recording) = voice_source(7, "s1", "a");
+        let mut lines = RapidHashMap::new();
+        let line = |item: &str, text: &str, request: Option<&str>| ChatLine {
+            text: text.into(),
+            tone: Tone::Reply,
+            item: Some(item.into()),
+            change: None,
+            under: None,
+            tool: None,
+            request: request.map(str::to_string),
+        };
+        lines.insert("m0".to_string(), line("m0", "earlier", Some("new")));
+        source.chats.entry("s1".to_string()).or_default().lines = lines;
+        source.follow_typed_turn(7, "a", "s1".into(), "new".into(), false, false);
+        source.tell_lines(
+            "s1",
+            vec![
+                line("m1", "old reply", Some("old")),
+                line("m2", "live reply", Some("new")),
+                line("m3", "untagged reply", None),
+                line("m0", "new text for an old item", Some("new")),
+            ],
+        );
+        let told: Vec<_> = recording
+            .drain_last()
+            .into_iter()
+            .filter_map(|event| match event {
+                gents_voice::TurnEvent::Text(text) => Some(text),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(told, ["live reply"]);
+    }
+
+    #[nuclei::test]
+    async fn a_matching_typed_send_installs_its_following_and_a_foreign_tab_s_does_not() {
+        use super::super::tests::{did, ChatNode, OWNER};
+        let node = ChatNode::new().await;
+        let (updates, told) = std::sync::mpsc::channel();
+        let (watching, _watched) = mpsc::unbounded_channel();
+        let mut source = Source::new(
+            updates,
+            Ok(node.work()),
+            PathBuf::new(),
+            gents_store::test_support::test_edge(),
+            watching,
+            OWNER.to_string(),
+        );
+        let agent = did("a");
+        source.shown_agents.push(agent.clone());
+        let recording = {
+            let (mut source_for_voice, recording) = voice_source(1, "s1", &agent);
+            std::mem::swap(&mut source.speaking, &mut source_for_voice.speaking);
+            recording
+        };
+        let request = || uuid::Uuid::new_v4().to_string();
+        let send = |tab: u64, request: &str| Intent::Send {
+            tab,
+            session: Some("s1".to_string()),
+            agent: agent.clone(),
+            text: "hi".to_string(),
+            request: request.to_string(),
+            images: Vec::new(),
+            steer: false,
+        };
+        let matching = request();
+        source.handle(send(1, &matching)).await;
+        let told_so_far: Vec<_> = told.try_iter().collect();
+        let ids = recording.followed();
+        assert_eq!(ids.len(), 1, "{told_so_far:?}");
+        assert_eq!(ids[0], matching, "{told_so_far:?}");
+        assert_eq!(
+            source
+                .speaking
+                .as_ref()
+                .and_then(|speaking| speaking.turn.as_ref())
+                .map(|following| following.request.as_str()),
+            Some(matching.as_str())
+        );
+        assert!(
+            told_so_far.iter().any(|input| matches!(
+                input,
+                Input::Runtime(Update::Turn { .. } | Update::Accepted { .. })
+            )),
+            "the matching send was submitted to the runtime: {told_so_far:?}"
+        );
+        let foreign = request();
+        source.handle(send(2, &foreign)).await;
+        assert_eq!(
+            recording.followed().len(),
+            1,
+            "a typed send from another tab must not replace the following"
+        );
+        assert!(recording.closed_before_next().is_empty());
     }
 
     #[nuclei::test]

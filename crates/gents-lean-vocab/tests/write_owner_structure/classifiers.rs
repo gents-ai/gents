@@ -51,7 +51,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-protocol/src/database_error.rs", &["is_storage_full"]),
     ("crates/gents-protocol/src/error_chain.rs", &["exactly"]),
     ("crates/gents-protocol/src/graphql/transport.rs", &["graphql_error_is_retryable"]),
-    ("crates/gents-protocol/src/mcp.rs", &["McpAuthRefusal::in_chain"]),
+    ("crates/gents-protocol/src/mcp/mod.rs", &["McpAuthRefusal::in_chain"]),
     ("crates/gents-protocol/src/operations/install_repair.rs", &["IncompatibleStore::of"]),
     ("crates/gents-protocol/src/output.rs", &["ReconstructionError::in_chain"]),
     ("crates/gents-protocol/src/output/recovery.rs", &["RecoveryPlanError::in_chain"]),

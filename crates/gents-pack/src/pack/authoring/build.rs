@@ -353,7 +353,12 @@ pub fn build_plugin(
     if let (Ok(recorded), Ok(artifact)) =
         (staged.read_to_string(&stamp), dir.read(&plugin.artifact))
     {
-        if recorded == format!("{source_digest} {}", sha256_hex(&artifact)) {
+        if recorded
+            == format!(
+                "{source_digest} {}",
+                gents_protocol::digest::sha256_hex(&artifact)
+            )
+        {
             return Ok(());
         }
     }
@@ -367,7 +372,13 @@ pub fn build_plugin(
         .with_context(|| format!("reading {}", staged.path().join(&built).display()))?;
     publish(dir, &plugin.artifact, &artifact)?;
     staged
-        .write(&stamp, format!("{source_digest} {}", sha256_hex(&artifact)))
+        .write(
+            &stamp,
+            format!(
+                "{source_digest} {}",
+                gents_protocol::digest::sha256_hex(&artifact)
+            ),
+        )
         .with_context(|| format!("writing {}", staged.path().join(&stamp).display()))
 }
 
@@ -397,12 +408,7 @@ fn tree_digest(dir: &RootDir) -> Result<String> {
         hasher.update((bytes.len() as u64).to_be_bytes());
         hasher.update(&bytes);
     }
-    Ok(format!("{:x}", hasher.finalize()))
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::Digest;
-    format!("{:x}", sha2::Sha256::digest(bytes))
+    Ok(gents_protocol::digest::lower_hex(hasher.finalize()))
 }
 
 pub fn plugin_entry(language: &str) -> Option<&'static str> {
@@ -858,7 +864,10 @@ mod tests {
         std::fs::create_dir_all(staged.join("target")).unwrap();
         std::fs::write(
             staged.join("target/gents-build.stamp"),
-            format!("{source_digest} {}", sha256_hex(&artifact)),
+            format!(
+                "{source_digest} {}",
+                gents_protocol::digest::sha256_hex(&artifact)
+            ),
         )
         .unwrap();
 

@@ -1,7 +1,6 @@
 use anyhow::{ensure, Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use super::MAX_FIELD_STRING_BYTES;
 
@@ -84,7 +83,7 @@ pub fn utf8_page<'a>(
     if offset > 0 && expected_hash.is_none() {
         return Err(Utf8PageError::MissingHash);
     }
-    let hash = format!("sha256:{:x}", Sha256::digest(text.as_bytes()));
+    let hash = gents_protocol::digest::sha256_digest(text.as_bytes());
     if expected_hash.is_some_and(|expected| expected != hash) {
         return Err(Utf8PageError::Changed);
     }
@@ -131,7 +130,7 @@ mod tests {
                     _ => panic!(),
                 })
                 .collect();
-            let hash = format!("sha256:{:x}", Sha256::digest(text.as_bytes()));
+            let hash = gents_protocol::digest::sha256_digest(text.as_bytes());
             let page = FieldPage {
                 doc_id: "doc".into(),
                 field: "value".into(),

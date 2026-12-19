@@ -2,14 +2,21 @@ namespace PromptAssembly.ResponsesStorage
 
 /-!
 Stateless Responses storage: which provider requests ask the server not to
-store them (`store: false`) and, because a stateless server keeps no
-reasoning items, ask for encrypted reasoning so it can replay
-(`ClaudeMap.replayableReasoning .responses`).
+store them (`store: false`) and which also ask for encrypted reasoning even
+when reasoning is unset (`ClaudeMap.replayableReasoning .responses`).
 
 Premise for `storage`/`cases`: the request is built with reasoning unset.
 Outside it the runtime may differ without contradicting this model: the
-Responses codec adds the encrypted include on its own whenever reasoning is
-set. The model does not claim that case.
+Responses codec adds `reasoning.encrypted_content` on its own whenever
+`reasoning` is set. OpenAI's `/v1/responses` endpoint accepts `store: false`
+for every model (avoiding server-side state and server-side item/reasoning
+lookups) but rejects `include: ["reasoning.encrypted_content"]` for
+non-reasoning models (such as `gpt-4o` and `gpt-4.1`), so OpenAI requests
+`store: false` with empty `includes` when reasoning is unset, while xAI and
+ChatGPT Codex request both. Note: a reasoning model on OpenAI whose profile
+leaves reasoning effort unset runs stateless without `reasoning.encrypted_content`
+and therefore strips non-encrypted reasoning on subsequent turns rather than
+replaying it.
 
 The ChatGPT Codex request (`codexRequest`/`codexCases`). External premise: the
 Codex backend refuses a system item in `input`, a request without
@@ -44,16 +51,36 @@ inductive Wire where
 
 def xaiApiEndpoint : String := "https://api.x.ai/v1"
 
+def openAiApiEndpoint : String := "https://api.openai.com/v1"
+
+def openAiApiHost : String := "api.openai.com"
+
 def encryptedReasoningInclude : String := "reasoning.encrypted_content"
 
 def atXaiApi (endpoint : String) : Bool :=
   (endpoint.dropRightWhile (· == '/')).toLower == xaiApiEndpoint
 
-def stateless : Family → Wire → String → Bool
+/-- Host-based check matching `ChatDestination::for_base_url`: extracts the
+authority host after `://` (ignoring surrounding whitespace, port and path). -/
+def atOpenAiApi (endpoint : String) : Bool :=
+  let trimmed := endpoint.trim.toLower
+  match trimmed.splitOn "://" with
+  | [scheme, rest] =>
+      !scheme.isEmpty &&
+      let authority := (rest.splitOn "/").headD ""
+      let host := (authority.splitOn ":").headD ""
+      host == openAiApiHost
+  | _ => false
+
+def requestsEncryptedWithoutReasoning : Family → Wire → String → Bool
   | .xaiGrokOAuth, .responses, _ => true
   | .chatGptCodex, _, _ => true
   | .openAiCompatible, .responses, endpoint => atXaiApi endpoint
   | _, _, _ => false
+
+def stateless (family : Family) (wire : Wire) (endpoint : String) : Bool :=
+  requestsEncryptedWithoutReasoning family wire endpoint ||
+    (family == .openAiCompatible && wire == .responses && atOpenAiApi endpoint)
 
 structure Storage where
   store : Option Bool
@@ -61,16 +88,20 @@ structure Storage where
   deriving DecidableEq, Repr
 
 def storage (family : Family) (wire : Wire) (endpoint : String) : Storage :=
-  if stateless family wire endpoint then
-    { store := some false, includes := [encryptedReasoningInclude] }
-  else
-    { store := none, includes := [] }
+  { store := if stateless family wire endpoint then some false else none
+    includes :=
+      if requestsEncryptedWithoutReasoning family wire endpoint then
+        [encryptedReasoningInclude]
+      else [] }
 
-theorem stateless_requests_encrypted_reasoning (family : Family) (wire : Wire)
-    (endpoint : String) (h : (storage family wire endpoint).store = some false) :
-    encryptedReasoningInclude ∈ (storage family wire endpoint).includes := by
-  unfold storage at *
-  split <;> simp_all
+theorem encrypted_include_requires_stateless (family : Family) (wire : Wire)
+    (endpoint : String)
+    (h : encryptedReasoningInclude ∈ (storage family wire endpoint).includes) :
+    (storage family wire endpoint).store = some false := by
+  unfold storage at h ⊢
+  by_cases hr : requestsEncryptedWithoutReasoning family wire endpoint = true
+  · simp [stateless, hr]
+  · simp [hr] at h
 
 theorem xai_api_key_responses_is_stateless :
     storage .openAiCompatible .responses "https://api.x.ai/v1/" =
@@ -79,8 +110,21 @@ theorem xai_api_key_responses_is_stateless :
         { store := some false, includes := [encryptedReasoningInclude] } := by
   native_decide
 
-theorem openai_api_key_stays_stored :
+theorem openai_api_key_responses_is_stateless_without_include :
     storage .openAiCompatible .responses "https://api.openai.com/v1" =
+        { store := some false, includes := [] } ∧
+      storage .openAiCompatible .responses "https://api.openai.com/v1/" =
+        { store := some false, includes := [] } ∧
+      storage .openAiCompatible .responses "https://api.openai.com:443/v1" =
+        { store := some false, includes := [] } := by
+  native_decide
+
+theorem openai_proxy_host_stays_stored :
+    storage .openAiCompatible .responses "https://api.openai.com.proxy.test/v1" =
+      { store := none, includes := [] } := by native_decide
+
+theorem openai_chat_completions_is_unchanged :
+    storage .openAiCompatible .chatCompletions openAiApiEndpoint =
       { store := none, includes := [] } := by native_decide
 
 theorem xai_chat_completions_is_unchanged :
@@ -116,6 +160,16 @@ def cases : List Case :=
   , case "xai_api_key_responses_upper_case" .openAiCompatible .responses
       "HTTPS://API.X.AI/v1"
   , case "openai_api_key_responses" .openAiCompatible .responses
+      "https://api.openai.com/v1"
+  , case "openai_api_key_responses_trailing_slash" .openAiCompatible .responses
+      "https://api.openai.com/v1/"
+  , case "openai_api_key_responses_upper_case" .openAiCompatible .responses
+      "HTTPS://API.OPENAI.COM/v1"
+  , case "openai_api_key_responses_explicit_port" .openAiCompatible .responses
+      "https://api.openai.com:443/v1"
+  , case "openai_proxy_responses" .openAiCompatible .responses
+      "https://api.openai.com.proxy.test/v1"
+  , case "openai_api_key_chat_completions" .openAiCompatible .chatCompletions
       "https://api.openai.com/v1"
   , case "local_responses" .openAiCompatible .responses
       "http://127.0.0.1:11434/v1"
@@ -161,7 +215,7 @@ theorem codex_transport_fields_ignore_instructions (instructions : Option String
     let request := codexRequest instructions input params
     request.storage = { store := some false, includes := [encryptedReasoningInclude] } ∧
       request.stream = true ∧ request.strictTools = false := by
-  simp [codexRequest, storage, stateless]
+  simp [codexRequest, storage, stateless, requestsEncryptedWithoutReasoning]
 
 theorem codex_input_keeps_no_system_item (instructions : Option String)
     (input : List Item) (params : List String) (item : Item)

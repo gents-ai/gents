@@ -15,7 +15,6 @@ use gents_toolcalls::background::job::job::{
     JobView, PluginJobSettings,
 };
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::support::accepted_turn::{
     boot_prepared_accepted_turn, prepare_managed_accepted_turn, AcceptedTurnRuntime,
@@ -64,7 +63,7 @@ pub(crate) fn guest_pin(handle: &str) -> JobGuestPin {
         std::fs::read(fixture_dir().join("fixture_assets/a.txt")).expect("read the fixture asset");
     JobGuestPin {
         script_id: "fixture".into(),
-        source_digest: format!("sha256:{:x}", Sha256::digest(&asset)),
+        source_digest: gents_protocol::digest::sha256_digest(&asset),
         agent_budget: 8,
         handle: handle.into(),
     }

@@ -89,7 +89,7 @@ fn canonical_hash_sorts_object_keys_and_digests_exact_bytes() {
     assert_eq!(bytes, r#"{"a":"x","b":[3,{"a":2,"z":1}]}"#);
     assert_eq!(
         sha256_canonical_json(&value).unwrap(),
-        format!("{:x}", Sha256::digest(bytes.as_bytes()))
+        gents_protocol::digest::sha256_hex(bytes.as_bytes())
     );
 }
 

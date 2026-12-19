@@ -1,5 +1,4 @@
 use anyhow::Result;
-use sha2::{Digest, Sha256};
 
 use gents_documents::Task;
 
@@ -16,7 +15,7 @@ impl ReviewTaskSelection {
     pub fn for_task(task: &Task) -> Self {
         Self {
             task_id: task.task_id.clone(),
-            policy_digest: format!("{:x}", Sha256::digest(task.prompt_template.as_bytes())),
+            policy_digest: gents_protocol::digest::sha256_hex(task.prompt_template.as_bytes()),
         }
     }
 }

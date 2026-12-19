@@ -6,6 +6,17 @@
    effect taken through the context is tracked and torn down on
    disable/reload/uninstall; a bare global is the author's leak. After
    hermes-agent's contrib/plugin.ts. */
+import type {
+  EvalBatchLaunchReceipt,
+  EvalCancelReceipt,
+  EvalCaseDetailResponse,
+  EvalCatalogResponse,
+  EvalLaunchReceipt,
+  EvalRunDetailResponse,
+  EvalRunWatchEvent,
+  EvalRunsListResponse,
+  EvalTrialDetailResponse,
+} from "@source-inc/gents-desktop-client";
 import type { Route } from "@/lib/router";
 import type { NodeView } from "../../hooks/fleetStore";
 import { onUxEvent, type UxEventListener } from "./events";
@@ -13,12 +24,24 @@ import { registry } from "./registry";
 import { TRANSCRIPT_DIRECTIVE_AREA, type Contribution } from "./types";
 import type { UxDeclaredContributions } from "./plugins-store";
 import type {
+  UxEval,
+  UxEvalLaunchBatchInput,
+  UxEvalLaunchInput,
+  UxEvalOpenTrialTabRequest,
   UxNotificationKind,
   UxNotifyOutcome,
   UxNotifyRequest,
 } from "@/sandbox/contract";
 
-export type { UxNotificationKind, UxNotifyOutcome, UxNotifyRequest };
+export type {
+  UxEval,
+  UxEvalLaunchBatchInput,
+  UxEvalLaunchInput,
+  UxEvalOpenTrialTabRequest,
+  UxNotificationKind,
+  UxNotifyOutcome,
+  UxNotifyRequest,
+};
 
 /** a contribution as an author writes it: provenance and id scoping are the
     host's job, so those fields are off limits */
@@ -121,6 +144,60 @@ export interface UxHost {
   };
   os: UxOs;
 
+  /** capability-gated eval operations (`Page.capabilities: ["eval"]`) */
+  eval?: {
+    catalog: (listing: string, nodeDid: string) => Promise<EvalCatalogResponse>;
+    caseDetail: (
+      listing: string,
+      nodeDid: string,
+      definitionId: string,
+      caseId: string,
+    ) => Promise<EvalCaseDetailResponse>;
+    launch: (
+      listing: string,
+      nodeDid: string,
+      request: UxEvalLaunchInput,
+    ) => Promise<EvalLaunchReceipt>;
+    launchBatch: (
+      listing: string,
+      nodeDid: string,
+      request: UxEvalLaunchBatchInput,
+    ) => Promise<EvalBatchLaunchReceipt>;
+    cancel: (
+      listing: string,
+      nodeDid: string,
+      runId: string,
+    ) => Promise<EvalCancelReceipt>;
+    listRuns: (listing: string, nodeDid: string) => Promise<EvalRunsListResponse>;
+    runDetail: (
+      listing: string,
+      nodeDid: string,
+      runId: string,
+    ) => Promise<EvalRunDetailResponse>;
+    streamRun: (
+      listing: string,
+      nodeDid: string,
+      runId: string,
+      listener: (event: EvalRunWatchEvent) => void,
+    ) => Promise<() => void>;
+    trialDetail: (
+      listing: string,
+      nodeDid: string,
+      runId: string,
+      trialId: string,
+    ) => Promise<EvalTrialDetailResponse>;
+    openTrialTab: (
+      listing: string,
+      nodeDid: string,
+      trial: UxEvalOpenTrialTabRequest,
+    ) => Promise<void>;
+    openTrialTabs: (
+      listing: string,
+      nodeDid: string,
+      trials: UxEvalOpenTrialTabRequest[],
+    ) => Promise<{ opened: number }>;
+  };
+
   notify?: (caller: UxNotifyCaller, request: unknown) => Promise<UxNotifyOutcome>;
   /** a change of the route, the selection or the fleet: what a frame's
       mirror of the shell follows */
@@ -175,6 +252,8 @@ export interface UxContext {
       listener: (event: UxDataWatchEvent) => void,
     ) => Promise<() => void>;
   };
+  /** capability-gated eval port, present only when the page declares `"eval"` */
+  eval?: UxEval;
 }
 
 export interface GentsUxPlugin {
@@ -355,6 +434,8 @@ export interface CreateContextOptions {
       the pack; absent for a plugin outside a pack */
   listing?: string;
   dataNodeDid?: string | null;
+  /** host capabilities declared on the page document (e.g. `["eval"]`) */
+  capabilities?: readonly string[];
   /** the display name the send confirmation shows; the id when absent */
   name?: string;
   /** what the person's notification switches for it are kept under */
@@ -485,6 +566,55 @@ export function createUxContext(
         return h.data.surfaces(options.listing, nodeDid);
       },
     },
+    ...(options.capabilities?.includes("eval")
+      ? (() => {
+          const withEval = <T>(
+            run: (
+              evalHost: NonNullable<UxHost["eval"]>,
+              listing: string,
+              nodeDid: string,
+            ) => Promise<T>,
+          ): Promise<T> => {
+            const h = host();
+            const nodeDid = dataNodeDid(h);
+            if (!options.listing || !h.eval) {
+              return Promise.reject(new Error(`${pluginId}: ctx.eval is unavailable`));
+            }
+            if (!nodeDid) {
+              return Promise.reject(
+                new Error(`${pluginId}: no node is selected for eval operations`),
+              );
+            }
+            return run(h.eval, options.listing, nodeDid);
+          };
+          return {
+            eval: {
+              get nodeDid() {
+                return dataNodeDid(host());
+              },
+              catalog: () => withEval((e, l, n) => e.catalog(l, n)),
+              caseDetail: (definitionId, caseId) =>
+                withEval((e, l, n) => e.caseDetail(l, n, definitionId, caseId)),
+              launch: (request) => withEval((e, l, n) => e.launch(l, n, request)),
+              launchBatch: (request) =>
+                withEval((e, l, n) => e.launchBatch(l, n, request)),
+              cancel: (runId) => withEval((e, l, n) => e.cancel(l, n, runId)),
+              listRuns: () => withEval((e, l, n) => e.listRuns(l, n)),
+              runDetail: (runId) => withEval((e, l, n) => e.runDetail(l, n, runId)),
+              streamRun: async (runId, listener) =>
+                trackLifetime(
+                  await withEval((e, l, n) => e.streamRun(l, n, runId, listener)),
+                ),
+              trialDetail: (runId, trialId) =>
+                withEval((e, l, n) => e.trialDetail(l, n, runId, trialId)),
+              openTrialTab: (trial) =>
+                withEval((e, l, n) => e.openTrialTab(l, n, trial)),
+              openTrialTabs: (trials) =>
+                withEval((e, l, n) => e.openTrialTabs(l, n, trials)),
+            } satisfies UxEval,
+          };
+        })()
+      : {}),
   };
 }
 

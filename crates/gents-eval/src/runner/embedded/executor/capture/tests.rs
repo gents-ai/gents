@@ -7,7 +7,6 @@ use gents_documents::DesiredStateApplyPlan;
 use gents_store::{collection::Collection, config_client::ConfigAccess};
 
 use serde_json::json;
-use sha2::{Digest, Sha256};
 
 #[nuclei::test]
 async fn schema_capture_reads_active_indexes_and_records_absent_collections() {
@@ -409,7 +408,7 @@ fn file_capture_keeps_text_only_for_named_utf8_files_within_the_limit() {
     );
     assert_eq!(
         files[3].sha256,
-        format!("{:x}", Sha256::digest("x".repeat(limit + 1))),
+        gents_protocol::digest::sha256_hex("x".repeat(limit + 1)),
         "a file whose text is not kept is still graded by its digest"
     );
 }

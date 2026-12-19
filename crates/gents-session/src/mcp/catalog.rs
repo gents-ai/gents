@@ -3,9 +3,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use gents_protocol::mcp::ListToolsResult;
+use gents_protocol::mcp::{ListToolsResult, Tool};
 use nuclei::sync::Mutex;
 use nuclei::time::Instant;
+use rapidhash::RapidHashMap;
 
 struct Snapshot {
     sequence: u64,
@@ -14,11 +15,24 @@ struct Snapshot {
     tools: Arc<ListToolsResult>,
 }
 
+impl Snapshot {
+    fn is_fresh(&self) -> bool {
+        let ttl = self
+            .tools
+            .ttl_ms
+            .map(Duration::from_millis)
+            .map(|hint| hint.min(CATALOG_TTL))
+            .unwrap_or(CATALOG_TTL);
+        !ttl.is_zero() && self.listed.elapsed() < ttl
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Catalog {
     revision: AtomicU64,
     sequence: AtomicU64,
     snapshot: Mutex<Option<Snapshot>>,
+    known_tools: Mutex<RapidHashMap<String, Tool>>,
 }
 
 fn reusable(current: bool, fresh: bool) -> bool {
@@ -55,9 +69,31 @@ impl Catalog {
         let snapshot = guard.as_ref()?;
         reusable(
             snapshot.revision == self.revision.load(Ordering::Acquire),
-            snapshot.listed.elapsed() < CATALOG_TTL,
+            snapshot.is_fresh(),
         )
         .then(|| Arc::clone(&snapshot.tools))
+    }
+
+    pub(super) async fn record_tools(&self, tools: &[Tool]) {
+        let mut known = self.known_tools.lock().await;
+        known.clear();
+        for tool in tools {
+            known.insert(tool.name.clone(), tool.clone());
+        }
+    }
+
+    pub(super) async fn latest_tool(&self, name: &str) -> Option<Tool> {
+        if let Some(tool) = self
+            .snapshot
+            .lock()
+            .await
+            .as_ref()
+            .and_then(|snapshot| snapshot.tools.tools.iter().find(|tool| tool.name == name))
+            .cloned()
+        {
+            return Some(tool);
+        }
+        self.known_tools.lock().await.get(name).cloned()
     }
 
     pub(super) async fn list<F, Fut>(&self, mut fetch: F) -> anyhow::Result<ListToolsResult>
@@ -85,10 +121,7 @@ impl Catalog {
                 return Ok(tools);
             }
             if let Some(snapshot) = guard.as_ref().filter(|snapshot| {
-                reusable(
-                    snapshot.revision == current_revision,
-                    snapshot.listed.elapsed() < CATALOG_TTL,
-                )
+                reusable(snapshot.revision == current_revision, snapshot.is_fresh())
             }) {
                 return Ok((*snapshot.tools).clone());
             }

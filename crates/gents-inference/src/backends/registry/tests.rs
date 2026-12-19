@@ -930,3 +930,66 @@ fn generated_first_probe_cases_hold_without_provider_admission() {
         family::WaitingOutput { waiting }
     });
 }
+
+#[nuclei::test]
+async fn backend_endpoint_answers_probes_node_oauth_endpoints_without_credentials() -> Result<()> {
+    let scripted = crate::test_support::scripted_backend::ScriptedBackend::builder("gpt-5-codex")
+        .require_bearer(Some("required-secret-token"))
+        .start()?;
+    let mut codex = base_backend();
+    codex.provider_kind = BackendProviderKind::ChatGptCodex;
+    codex.endpoint = scripted.endpoint().to_owned();
+    codex.auth = BackendAuth::NodeOAuth { account_ref: None };
+    assert!(
+        backend_endpoint_answers(&codex).await,
+        "401 from an authenticated OAuth endpoint proves the provider answers"
+    );
+
+    let mut claude = base_backend();
+    claude.provider_kind = BackendProviderKind::ClaudeCliSubscription;
+    claude.endpoint = scripted.endpoint().to_owned();
+    claude.auth = BackendAuth::NodeOAuth { account_ref: None };
+    assert!(
+        backend_endpoint_answers(&claude).await,
+        "401 from a Claude subscription endpoint proves the provider answers"
+    );
+
+    let requests = scripted.recorded_requests();
+    assert!(
+        requests
+            .iter()
+            .all(|req| !req.headers.contains_key("authorization")),
+        "reachability probes must not send credentials: {requests:#?}"
+    );
+
+    let rate_limited = crate::clients::provider_http::tests::one_shot_server(
+        "429 Too Many Requests",
+        &[],
+        r#"{"error":"rate_limited"}"#,
+    )
+    .await;
+    codex.endpoint = rate_limited;
+    assert!(
+        !backend_endpoint_answers(&codex).await,
+        "429 from an OAuth endpoint must not report healthy"
+    );
+
+    let unavailable = crate::clients::provider_http::tests::one_shot_server(
+        "503 Service Unavailable",
+        &[],
+        r#"{"error":"overloaded"}"#,
+    )
+    .await;
+    codex.endpoint = unavailable;
+    assert!(
+        !backend_endpoint_answers(&codex).await,
+        "5xx from an OAuth endpoint must report unreachable"
+    );
+
+    codex.endpoint = "http://127.0.0.1:1/v1".into();
+    assert!(
+        !backend_endpoint_answers(&codex).await,
+        "connection refusal must report unreachable"
+    );
+    Ok(())
+}
