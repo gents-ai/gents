@@ -1002,6 +1002,19 @@ struct InitClientIdentity {
     recorded: Option<String>,
 }
 
+fn same_identity_dir(left: &Path, right: &Path) -> bool {
+    if left == right {
+        return true;
+    }
+    if let (Ok(left), Ok(right)) = (fs::canonicalize(left), fs::canonicalize(right)) {
+        return left == right;
+    }
+    absolutize(left.to_path_buf())
+        .ok()
+        .zip(absolutize(right.to_path_buf()).ok())
+        .is_some_and(|(left, right)| left == right)
+}
+
 impl InitClientIdentity {
     fn choose(
         home: &Path,
@@ -1020,10 +1033,20 @@ impl InitClientIdentity {
         let paths = match entry {
             default_packs::InitEntryPoint::Desktop => desktop,
             default_packs::InitEntryPoint::Cli | default_packs::InitEntryPoint::Start => {
-                desktop.cli_client()
+                if recorded
+                    .as_deref()
+                    .is_some_and(|recorded| same_identity_dir(recorded, desktop.root()))
+                {
+                    desktop
+                } else {
+                    desktop.cli_client()
+                }
             }
         };
-        if let Some(recorded) = recorded.filter(|recorded| recorded != paths.root()) {
+        if let Some(recorded) = recorded
+            .as_deref()
+            .filter(|recorded| !same_identity_dir(recorded, paths.root()))
+        {
             anyhow::bail!(
                 "{} is administered by the client identity in {}, not {}; pass the --desktop-home it was set up with, or none. Nothing was changed.",
                 home.display(),
@@ -3790,5 +3813,45 @@ mod tests {
             registry: None,
             desktop_home: None,
         }
+    }
+
+    #[test]
+    fn cli_reinit_with_matching_desktop_home_accepts_desktop_owned_home() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let desktop = temp.path().join("desktop");
+        let other = temp.path().join("other-desktop");
+        fs::create_dir_all(&home).unwrap();
+        fs::create_dir_all(&desktop).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        let desktop_canonical = fs::canonicalize(&desktop).unwrap();
+        fs::write(
+            gents_service::home_state::init_config_path(&home),
+            serde_json::json!({
+                "client_identity": desktop_canonical,
+            })
+            .to_string(),
+        )
+        .unwrap();
+
+        for entry in [
+            default_packs::InitEntryPoint::Cli,
+            default_packs::InitEntryPoint::Start,
+            default_packs::InitEntryPoint::Desktop,
+        ] {
+            let chosen =
+                InitClientIdentity::choose(&home, Some(desktop.clone()), entry).expect("matching");
+            assert!(same_identity_dir(chosen.paths.root(), &desktop_canonical));
+        }
+
+        let err =
+            InitClientIdentity::choose(&home, Some(other), default_packs::InitEntryPoint::Cli)
+                .err()
+                .expect("different --desktop-home must still be refused");
+        assert!(
+            err.to_string()
+                .contains("is administered by the client identity"),
+            "{err:#}"
+        );
     }
 }

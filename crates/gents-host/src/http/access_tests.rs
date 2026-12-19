@@ -839,7 +839,7 @@ async fn hosted_status_reader_uses_the_home_admin_independently_of_saved_access_
 
     // Fresh home: no desktop key yet, nothing enrolled.
     assert!(!desktop.identity_key_path().exists());
-    let fresh = hosted_status_signer(&desktop, None)
+    let fresh = hosted_status_signer(None, &desktop, None)
         .await
         .expect("the provisioned CLI admin signs the fresh-home read");
     assert_eq!(fresh.did(), f.admin.did());
@@ -853,7 +853,7 @@ async fn hosted_status_reader_uses_the_home_admin_independently_of_saved_access_
     // never completed, so the desktop key is not this home's admin yet.
     let desktop_user = PrincipalIdentity::load_or_create(&desktop).await.unwrap();
     let running = desktop_user.client_signing_capability().unwrap();
-    let unpaired = hosted_status_signer(&desktop, Some(running.clone()))
+    let unpaired = hosted_status_signer(None, &desktop, Some(running.clone()))
         .await
         .unwrap();
     assert_eq!(unpaired.did(), f.admin.did());
@@ -863,15 +863,15 @@ async fn hosted_status_reader_uses_the_home_admin_independently_of_saved_access_
         .unwrap();
     assert_eq!(private["tool_root"], "/private/operator/workspace");
 
-    let other_node = hosted_status_signer(&desktop, Some(running.clone()))
+    let other_node = hosted_status_signer(None, &desktop, Some(running.clone()))
         .await
         .unwrap();
     assert_eq!(other_node.did(), f.admin.did(), "enrollment is per Node");
-    let chosen = hosted_status_signer(&desktop, Some(running.clone()))
+    let chosen = hosted_status_signer(None, &desktop, Some(running.clone()))
         .await
         .unwrap();
     assert_eq!(chosen.did(), f.admin.did());
-    let stored = hosted_status_signer(&desktop, None).await.unwrap();
+    let stored = hosted_status_signer(None, &desktop, None).await.unwrap();
     assert_eq!(stored.did(), f.admin.did());
     let private = fetch_hosted_runtime_status(&record, Some(&chosen))
         .await
@@ -881,13 +881,54 @@ async fn hosted_status_reader_uses_the_home_admin_independently_of_saved_access_
     assert_eq!(private["tool_root"], "/private/operator/workspace");
     assert_eq!(private["home"], "/private/operator/home");
 
+    // Recorded client_identity: a home that records Desktop's root picks Desktop's
+    // principal (reusing `running` only when its DID matches on-disk) and never
+    // falls back to a stale desktop/cli key when the recorded key is missing.
+    let desktop_home = f._temp.path().join("desktop-owned-home");
+    std::fs::create_dir_all(&desktop_home).unwrap();
+    std::fs::write(
+        desktop_home.join("init.json"),
+        serde_json::json!({ "client_identity": desktop.root() }).to_string(),
+    )
+    .unwrap();
+    let matched_running =
+        hosted_status_signer(Some(&desktop_home), &desktop, Some(running.clone()))
+            .await
+            .unwrap();
+    assert_eq!(matched_running.did(), desktop_user.did());
+    let wrong_running = f.other.client_signing_capability().unwrap();
+    let replaced = hosted_status_signer(Some(&desktop_home), &desktop, Some(wrong_running))
+        .await
+        .unwrap();
+    assert_eq!(
+        replaced.did(),
+        desktop_user.did(),
+        "running signer is reused only when its DID matches the recorded on-disk principal"
+    );
+    let missing_home = f._temp.path().join("missing-recorded-home");
+    std::fs::create_dir_all(&missing_home).unwrap();
+    std::fs::write(
+        missing_home.join("init.json"),
+        serde_json::json!({ "client_identity": f._temp.path().join("deleted-desktop") })
+            .to_string(),
+    )
+    .unwrap();
+    assert!(
+        hosted_status_signer(Some(&missing_home), &desktop, Some(running.clone()))
+            .await
+            .is_none(),
+        "missing recorded key must return None rather than falling back to stale desktop/cli"
+    );
+
     let orphan = DesktopPaths::from_root(f._temp.path().join("orphan"));
     orphan.ensure_root_dirs().await.unwrap();
     let orphan_user = PrincipalIdentity::load_or_create(&orphan).await.unwrap();
     assert!(!orphan.cli_client().identity_key_path().exists());
-    let orphan_running = hosted_status_signer(&orphan, Some(running)).await.unwrap();
+    let orphan_running = hosted_status_signer(None, &orphan, Some(running))
+        .await
+        .unwrap();
     assert_eq!(orphan_running.did(), desktop_user.did());
-    let fallback = hosted_status_signer(&orphan, None).await.unwrap();
+    let fallback = hosted_status_signer(None, &orphan, None).await.unwrap();
     assert_eq!(fallback.did(), orphan_user.did());
     let public = fetch_hosted_runtime_status(&record, Some(&fallback))
         .await

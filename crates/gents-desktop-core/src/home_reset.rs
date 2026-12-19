@@ -708,19 +708,6 @@ fn plan_reset(
         let preference = desktop_root.join(MANAGED_SERVER_CONFIG);
         ownership_records.extend(decoded_desktop_records(&canonical, &preference));
         desktop_owned |= !ownership_records.is_empty();
-        if full_reset {
-            let cli = canonical.cli_client();
-            reject_symlink_if_present(cli.root(), "desktop CLI client state")?;
-            if gents_store::client_journal::principal_identity::PrincipalIdentity::recorded_did(
-                cli.principal_metadata_path(),
-            )
-            .is_some()
-            {
-                ownership_records.push(cli.root().to_path_buf());
-                desktop_owned = true;
-                client_entries.push(cli.root().to_path_buf());
-            }
-        }
         let entries = if full_reset {
             canonical.client_state_entries()
         } else {
@@ -2187,63 +2174,5 @@ mod tests {
         after
             .check_confirmation(&before.confirmation, HomeResetDisposition::Archive)
             .unwrap();
-    }
-
-    #[test]
-    fn full_reset_retires_cli_client_identity_and_partial_reset_preserves_it() {
-        for disposition in [HomeResetDisposition::Archive, HomeResetDisposition::Delete] {
-            let temp = tempfile::tempdir().unwrap();
-            let user = temp.path().canonicalize().unwrap();
-            let (home, desktop, service) = fixture(&user);
-            let cli = desktop.cli_client();
-            write(
-                cli.principal_metadata_path(),
-                r#"{"did":"did:key:z6MkCli","public_key_bytes":[4,5,6]}"#,
-            );
-            write(cli.identity_key_path(), "cli user key");
-
-            let partial = plan_home_reset(
-                None,
-                None,
-                None,
-                &desktop,
-                &user,
-                ClientBinding::Orphaned,
-                false,
-            )
-            .unwrap();
-            assert!(
-                !partial.client_entries.contains(&cli.root().to_path_buf()),
-                "non-full reset must preserve desktop/cli"
-            );
-
-            let full = plan_full_reset(Some(&home), &desktop, &user, &service).unwrap();
-            assert!(
-                full.client_entries.contains(&cli.root().to_path_buf()),
-                "full reset must include desktop/cli"
-            );
-            let backup = full.backup_path("cli-reset").unwrap();
-            full.retire(
-                disposition,
-                (disposition == HomeResetDisposition::Archive).then_some(backup.as_path()),
-            )
-            .unwrap();
-            assert!(!cli.root().exists());
-            assert!(!desktop.principal_metadata_path().exists());
-            if disposition == HomeResetDisposition::Archive {
-                assert!(backup.join("desktop/cli/principal.json").is_file());
-                assert!(backup.join("desktop/cli/principal.ed25519.key").is_file());
-            }
-        }
-
-        // An unrelated `cli/` folder without a valid Gents principal record is never touched.
-        let temp = tempfile::tempdir().unwrap();
-        let user = temp.path().canonicalize().unwrap();
-        let (home, desktop, service) = fixture(&user);
-        let unrelated_cli = desktop.root().join("cli/notes.txt");
-        write(&unrelated_cli, "keep");
-        let full = plan_full_reset(Some(&home), &desktop, &user, &service).unwrap();
-        full.retire(HomeResetDisposition::Delete, None).unwrap();
-        assert!(unrelated_cli.is_file());
     }
 }
