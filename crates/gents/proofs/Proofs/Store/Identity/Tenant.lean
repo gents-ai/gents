@@ -4705,9 +4705,8 @@ theorem no_interactive_actor_bypasses_dac
   cases r <;> simp [TenantRecipient.isInteractive] at hInter
   all_goals
     refine ⟨by decide, by decide, by decide, by decide, ?_⟩
-    intro p hp
-    simp only [withheldFromNode, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    simp only [withheldFromNode, List.forall_mem_cons, List.forall_mem_nil]
+    decide
 
 /-- **Tier-1 `AdminUser` & `AdminEngineer` Repair Capability Preserved
 (`admin_tier_retains_node_and_schema_repair_authority`):**
@@ -4970,9 +4969,8 @@ theorem reactivate_tenant_nac_never_introduces_bypass_dac
       have hRNoWithheld : ∀ p ∈ withheldFromNode, (recipientHolder r).held.contains p = false := by
         cases r <;> simp [TenantRecipient.isTenantScoped] at hTenant
         all_goals
-          intro p hp
-          simp only [withheldFromNode, List.mem_cons, List.not_mem_nil, or_false] at hp
-          rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+          simp only [withheldFromNode, List.forall_mem_cons, List.forall_mem_nil]
+          decide
       refine ⟨hNoAdmin, ?_⟩
       intro p hp
       have hOld := hNoWithheld p hp

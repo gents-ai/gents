@@ -186,11 +186,10 @@ theorem tenant_derived_never_contains_administrator_role (t : TenantId)
 theorem tenant_derived_never_contains_withheld (t : TenantId) (role : UserEnrollmentRole)
     (p : String) (hp : p ∈ withheldFromNode) :
     ScopedTuple.nacPermission p ∉ derivedTuples (.tenant t role) := by
-  simp only [withheldFromNode, List.mem_cons, List.not_mem_nil, or_false] at hp
+  revert p
   cases role <;>
-    rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-    simp [derivedTuples, tenantOwnerNacPermissions, tenantMemberNacPermissions,
-      GrantSet.permissions]
+    simp [withheldFromNode, derivedTuples, tenantOwnerNacPermissions,
+      tenantMemberNacPermissions, GrantSet.permissions]
 
 theorem tenant_enrollment_never_grants_node_admin (s : EnrollmentState) (request : String)
     (member a : DID) (t : TenantId) (role : UserEnrollmentRole) (nodeId : String)
