@@ -214,6 +214,11 @@ pub(crate) enum EvalCommand {
                       non-zero when anything fails."
     )]
     VerifySuites(EvalVerifySuitesArgs),
+    #[command(
+        name = "package-suites",
+        about = "Package eval suite directories into a self-contained, held-out-free Gents pack"
+    )]
+    PackageSuites(EvalPackageSuitesArgs),
 }
 
 impl EvalCommand {
@@ -280,7 +285,9 @@ impl EvalCommand {
             Self::Watch(args) => &args.scope,
             Self::Gc(args) => &args.scope,
             Self::Init(args) => &args.scope,
-            Self::Checks(_) | Self::Subject(_) | Self::VerifySuites(_) => &NO_SCOPE,
+            Self::Checks(_) | Self::Subject(_) | Self::VerifySuites(_) | Self::PackageSuites(_) => {
+                &NO_SCOPE
+            }
         }
     }
 }
@@ -488,6 +495,42 @@ pub(crate) struct EvalVerifySuitesArgs {
     /// each suite's own `vectors/` directory.
     #[arg(long, value_name = "DIR")]
     pub(crate) vectors_dir: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) json: bool,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct EvalPackageSuitesArgs {
+    /// Directory containing one suite (`suite.json`) or multiple suite subdirectories.
+    #[arg(value_name = "SUITES_DIR")]
+    pub(crate) suites_dir: PathBuf,
+    /// Target directory where the packaged Gents pack is written.
+    #[arg(long, value_name = "DIR")]
+    pub(crate) out: PathBuf,
+    /// Suite id to include; repeatable (includes all suites when omitted).
+    #[arg(long = "suite", value_name = "ID")]
+    pub(crate) suites: Vec<String>,
+    /// Case split to include; repeatable (defaults to `validation`; `held_out` is always refused).
+    #[arg(long = "split", value_name = "SPLIT", value_parser = parse_split)]
+    pub(crate) splits: Vec<gents_documents::EvalSplit>,
+    /// Output pack name (`snake_case`); derived from `SUITES_DIR` when omitted.
+    #[arg(long, value_name = "NAME")]
+    pub(crate) pack_name: Option<String>,
+    /// Output pack semver version.
+    #[arg(long, value_name = "VER", default_value = gents_eval::package_suites::DEFAULT_VERSION)]
+    pub(crate) version: String,
+    /// Optional pack description.
+    #[arg(long)]
+    pub(crate) description: Option<String>,
+    /// Extra tag merged onto every packaged definition and the pack manifest; repeatable.
+    #[arg(long = "tag", value_name = "TAG")]
+    pub(crate) tags: Vec<String>,
+    /// Also write a `.pack` archive file to this path.
+    #[arg(long, value_name = "FILE")]
+    pub(crate) archive: Option<PathBuf>,
+    /// Replace an existing non-empty `--out` directory or existing `--archive` file.
+    #[arg(long)]
+    pub(crate) force: bool,
     #[arg(long)]
     pub(crate) json: bool,
 }

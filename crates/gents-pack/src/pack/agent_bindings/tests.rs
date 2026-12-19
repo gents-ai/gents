@@ -584,3 +584,33 @@ fn an_agent_binding_is_never_read_from_the_process_environment() {
     .unwrap();
     assert_eq!(value(&given, &variable).as_deref(), Some("did:key:given"));
 }
+
+#[test]
+fn root_eval_definitions_preserve_subject_slot_references_while_other_collections_reject_unknowns()
+{
+    let bindings = PackAgentBindings::new();
+    let mut valid = json!({
+        "eval_definitions": [{
+            "definition_id": "bench",
+            "subject": {
+                "subject_fixtures": [{
+                    "documents": {
+                        "agent_targets": [{ "agent_did": "gents:agent-slot:engineer" }]
+                    }
+                }]
+            }
+        }]
+    });
+    validate_slot_references(&valid, &[], &[], None).unwrap();
+    rewrite_references(&mut valid, &bindings).unwrap();
+    assert_eq!(
+        valid["eval_definitions"][0]["subject"]["subject_fixtures"][0]["documents"]
+            ["agent_targets"][0]["agent_did"],
+        "gents:agent-slot:engineer"
+    );
+
+    let mut invalid = valid;
+    invalid["agent_targets"] = json!([{ "agent_did": "gents:agent-slot:engineer" }]);
+    assert!(validate_slot_references(&invalid, &[], &[], None).is_err());
+    assert!(rewrite_references(&mut invalid, &bindings).is_err());
+}

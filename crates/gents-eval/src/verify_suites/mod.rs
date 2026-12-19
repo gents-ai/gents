@@ -2,7 +2,7 @@
 
 mod definition;
 mod invariants;
-mod load;
+pub(crate) mod load;
 mod report;
 mod rules;
 mod staged;
@@ -60,7 +60,7 @@ pub enum VerifySuitesError {
 }
 
 #[derive(Default)]
-struct Problems(BTreeSet<Problem>);
+pub(crate) struct Problems(pub(crate) BTreeSet<Problem>);
 
 impl Problems {
     fn add(&mut self, area: Area, at: impl Into<String>, detail: impl Into<String>) {

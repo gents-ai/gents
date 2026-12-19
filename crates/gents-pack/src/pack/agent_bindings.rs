@@ -167,9 +167,22 @@ pub(super) fn authored_slots(value: &Value) -> Result<Vec<String>> {
 }
 
 pub fn rewrite_references(value: &mut Value, bindings: &PackAgentBindings) -> Result<()> {
+    rewrite_references_in(value, bindings, true)
+}
+
+fn rewrite_references_in(
+    value: &mut Value,
+    bindings: &PackAgentBindings,
+    is_root: bool,
+) -> Result<()> {
     match value {
         Value::Object(object) => {
             for (field, value) in object {
+                // `eval_definitions` carries subject fixtures for future trials, not agent
+                // slots of the installing pack.
+                if is_root && field == "eval_definitions" {
+                    continue;
+                }
                 if matches!(
                     field.as_str(),
                     "agent_did" | "default_agent_did" | "writer_agent_did" | "integrator_agent_did"
@@ -191,12 +204,12 @@ pub fn rewrite_references(value: &mut Value, bindings: &PackAgentBindings) -> Re
                 {
                     anyhow::bail!("agent slot reference is not permitted in {field:?}");
                 }
-                rewrite_references(value, bindings)?;
+                rewrite_references_in(value, bindings, false)?;
             }
         }
         Value::Array(values) => {
             for value in values {
-                rewrite_references(value, bindings)?;
+                rewrite_references_in(value, bindings, false)?;
             }
         }
         _ => {}
@@ -795,8 +808,11 @@ fn validate_slot_references(
 ) -> Result<()> {
     match value {
         Value::Object(object) => {
-            for (field, value) in object {
-                validate_slot_references(value, slots, declared, Some(field))?;
+            for (key, value) in object {
+                if field.is_none() && key == "eval_definitions" {
+                    continue;
+                }
+                validate_slot_references(value, slots, declared, Some(key))?;
             }
         }
         Value::Array(values) => {
