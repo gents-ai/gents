@@ -213,6 +213,98 @@ pub(super) fn subagent(child: &CausedSession, agents: &[AgentView], listed: &[Ag
     }
 }
 
+/// The child's newest running tool call in the shell's row wording, or none
+/// while it waits between calls or after it has finished.
+pub(super) fn activity(page: &SessionTranscriptQueryPage, session: &str) -> Option<String> {
+    let view = page.store.transcript(session);
+    let tools: RapidHashMap<&str, &AgentToolCallRow> = view
+        .tool_calls
+        .iter()
+        .filter_map(|tool| Some((tool.doc_id.as_deref()?, *tool)))
+        .collect();
+    let mut latest = None;
+    for row in view.messages.iter().copied() {
+        for block in &row.message.blocks {
+            let MessageBlock::ToolCall {
+                tool_call_doc_id,
+                id,
+                name,
+                ..
+            } = block
+            else {
+                continue;
+            };
+            let Some(tool) = tools.get(tool_call_doc_id.as_str()).copied() else {
+                continue;
+            };
+            if matches!(
+                state(tool),
+                Some(ToolCallState::Pending | ToolCallState::Running)
+            ) {
+                latest = Some((row, tool, id.clone(), name.clone()));
+            }
+        }
+    }
+    let (row, tool, call, name) = latest?;
+    let dependencies = &page.canonical_dependencies;
+    let segments: Vec<_> = view
+        .output_segments
+        .iter()
+        .map(|row| (*row).clone())
+        .chain(dependencies.output_segments.iter().cloned())
+        .collect();
+    let arguments = match project_canonical_message(
+        row,
+        &segments,
+        &dependencies.denied_segment_doc_ids,
+        &dependencies.dependency_denials,
+    ) {
+        CanonicalMessageProjection::Ready(message) => tool_arguments(&message, &call),
+        _ => Value::Null,
+    };
+    Some(tool_activity(&name, tool, &arguments))
+}
+
+fn tool_activity(name: &str, tool: &AgentToolCallRow, arguments: &Value) -> String {
+    let short = name.rsplit_once('.').map_or(name, |(_, short)| short);
+    let with = |verb: &str, subject: &str| match subject.trim().is_empty() {
+        true => verb.to_string(),
+        false => format!("{verb} {}", clean(subject)),
+    };
+    if is_session_message_call(name, arguments) {
+        return with("working on", &first_prompt_line(name, arguments));
+    }
+    if is_process_spawn_call(name, arguments) {
+        if let Some(subject) = subject(name, Some(tool), arguments) {
+            return with("running", &subject);
+        }
+    }
+    let text = |key: &str| arguments[key].as_str().unwrap_or_default();
+    match short {
+        "read" => with("reading", text("path")),
+        "write" | "edit" => with("editing", text("path")),
+        "list_files" => with("listing", text("path")),
+        "glob" => with("finding", text("pattern")),
+        "grep" => with("searching", text("pattern")),
+        "bash" | "gents_exec" | "exec_command" => with("running", &command(name, arguments)),
+        _ => {
+            let service = tool
+                .selected_service_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or("gents");
+            let called = tool
+                .selected_tool_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or(short);
+            with("running", &format!("{service} {called}"))
+        }
+    }
+}
+
 /// `done`, and how long the request ran from its creation to its end when both are known.
 fn done(request: &AgentRequestRow) -> String {
     let at = |stamp: Option<&String>| DateTime::parse_from_rfc3339(stamp?).ok();
@@ -1232,6 +1324,56 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_child_activity_tracks_its_latest_running_tool_and_clears_when_idle() {
+        let mut page = Page::default();
+        page.text(0, MessageRole::User, "inspect the shell");
+        page.tool(
+            1,
+            "read-1",
+            "read",
+            json!({ "path": "crates/gents-cli" }),
+            "running",
+        );
+        let page = page.page();
+        assert_eq!(
+            activity(&page, "s1").as_deref(),
+            Some("reading crates/gents-cli")
+        );
+
+        let mut page = Page::default();
+        page.tool(
+            0,
+            "read-1",
+            "read",
+            json!({ "path": "crates/gents-cli" }),
+            "completed",
+        );
+        page.tool(
+            2,
+            "bash-1",
+            "bash",
+            json!({ "command": "cargo", "args": ["test", "-p", "gents-cli"] }),
+            "running",
+        );
+        let page = page.page();
+        assert_eq!(
+            activity(&page, "s1").as_deref(),
+            Some("running cargo test -p gents-cli")
+        );
+
+        let mut page = Page::default();
+        page.tool(
+            0,
+            "read-1",
+            "read",
+            json!({ "path": "crates/gents-cli" }),
+            "completed",
+        );
+        let page = page.page();
+        assert_eq!(activity(&page, "s1"), None);
+    }
+
     fn at() -> At {
         At {
             node: "n".to_string(),
@@ -1464,8 +1606,8 @@ mod tests {
             self.requests.push(row);
         }
 
-        fn read(self, compactions: &[CompactionEntryRow], edits: &Edits) -> Transcript {
-            let page = SessionTranscriptQueryPage {
+        fn page(self) -> SessionTranscriptQueryPage {
+            SessionTranscriptQueryPage {
                 store: ClientStore::from_rows(self.rows),
                 canonical_dependencies: Default::default(),
                 query_count: 0,
@@ -1477,7 +1619,11 @@ mod tests {
                 covered: Default::default(),
                 requests: self.requests,
                 result_messages: Vec::new(),
-            };
+            }
+        }
+
+        fn read(self, compactions: &[CompactionEntryRow], edits: &Edits) -> Transcript {
+            let page = self.page();
             transcript(&page, compactions, "s1", edits)
         }
     }
