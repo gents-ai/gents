@@ -20,6 +20,8 @@ inductive EnvKey where
   | lcCtype
   | logname
   | user
+  | cargoBuildJobs
+  | rayonNumThreads
   | pager
   | gitPager
   | noColor
@@ -48,6 +50,8 @@ def toContract : EnvKey → String
   | .lcCtype => "lcCtype"
   | .logname => "logname"
   | .user => "user"
+  | .cargoBuildJobs => "cargoBuildJobs"
+  | .rayonNumThreads => "rayonNumThreads"
   | .pager => "pager"
   | .gitPager => "gitPager"
   | .noColor => "noColor"
@@ -73,6 +77,8 @@ def sampleName : EnvKey → String
   | .lcCtype => "LC_CTYPE"
   | .logname => "LOGNAME"
   | .user => "USER"
+  | .cargoBuildJobs => "CARGO_BUILD_JOBS"
+  | .rayonNumThreads => "RAYON_NUM_THREADS"
   | .pager => "PAGER"
   | .gitPager => "GIT_PAGER"
   | .noColor => "NO_COLOR"
@@ -135,6 +141,8 @@ def coreEnvKey : EnvKey → Bool
   | .lcCtype => true
   | .logname => true
   | .user => true
+  | .cargoBuildJobs => true
+  | .rayonNumThreads => true
   | _ => false
 
 def forcedEnvValue : EnvKey → Option EnvValue
