@@ -59,17 +59,9 @@ mod tests {
             root,
             "desk/manifest.json",
             &json!({
-                "manifest_version": 1,
-                "name": "desk",
-                "version": "0.1.0",
-                "description": "Synthetic CLI suite.",
-                "authors": ["tests"],
-                "assets": [
-                    "README.md",
-                    "pack_config.json",
-                    "cases/val_one.json",
-                    "cases/held_one.json"
-                ],
+                "manifest_version": 1, "name": "desk", "version": "0.1.0",
+                "description": "Synthetic CLI suite.", "authors": ["tests"],
+                "assets": ["README.md", "pack_config.json", "cases/val_one.json", "cases/held_one.json"],
                 "config": "pack_config.json",
             }),
         );
@@ -77,14 +69,11 @@ mod tests {
         write_json(
             root,
             "desk/pack_config.json",
-            &json!({
-                "eval_definitions": [{
-                    "definition_id": "desk",
-                    "comparability_version": 1,
-                    "subject": { "kind": "agent", "inference_slots": ["engineer"] },
-                    "cases": ["./cases/val_one.json", "./cases/held_one.json"],
-                }]
-            }),
+            &json!({ "eval_definitions": [{
+                "definition_id": "desk", "comparability_version": 1,
+                "subject": { "kind": "agent", "inference_slots": ["engineer"] },
+                "cases": ["./cases/val_one.json", "./cases/held_one.json"],
+            }] }),
         );
         for (file, id, split) in [
             ("cases/val_one.json", "val-one", "validation"),
@@ -94,17 +83,8 @@ mod tests {
                 root,
                 &format!("desk/{file}"),
                 &json!({
-                    "case_id": id,
-                    "split": split,
-                    "stages": [{
-                        "stage_id": "ask",
-                        "prompt": "Reply ok.",
-                        "checks": [{
-                            "check": "final_message_matches",
-                            "tier": "acceptance",
-                            "params": { "all": [{ "matches": "(?i)ok" }] }
-                        }]
-                    }]
+                    "case_id": id, "split": split,
+                    "stages": [{ "stage_id": "ask", "prompt": "Reply ok.", "checks": [{ "check": "final_message_matches", "tier": "acceptance", "params": { "all": [{ "matches": "(?i)ok" }] } }] }]
                 }),
             );
         }
@@ -127,9 +107,9 @@ mod tests {
     #[test]
     fn cli_packages_suites_as_json_and_refuses_held_out() {
         let suites = synthetic_suites();
-        let workspace = tempfile::tempdir().unwrap();
-        let out_dir = workspace.path().join("pack");
-        let archive = workspace.path().join("bench.pack");
+        let ws = tempfile::tempdir().unwrap();
+        let out_dir = ws.path().join("pack");
+        let archive = ws.path().join("bench.pack");
 
         let mut stdout = Vec::new();
         run(
@@ -172,7 +152,7 @@ mod tests {
                 "package-suites",
                 suites.path().to_str().unwrap(),
                 "--out",
-                workspace.path().join("refused").to_str().unwrap(),
+                ws.path().join("refused").to_str().unwrap(),
                 "--split",
                 "held_out",
             ]),

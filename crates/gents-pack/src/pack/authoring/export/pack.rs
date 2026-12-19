@@ -76,8 +76,7 @@ pub async fn export_pack(
     Names::new(&name, namespace)?;
     if let Some(version) = version {
         anyhow::ensure!(
-            gents_documents::pack_spec::is_valid_index_version(version)
-                && semver::Version::parse(version).is_ok(),
+            crate::pack::is_valid_pack_version(version),
             "pack version must be a valid semver string (e.g. \"1.0.0\"), not {version:?}"
         );
     }
