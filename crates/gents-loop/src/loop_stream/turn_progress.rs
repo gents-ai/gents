@@ -152,7 +152,7 @@ mod tests {
                     progress.record(
                         calls,
                         turn.committed,
-                        Duration::from_millis(turn.millis as u64),
+                        Duration::from_millis(turn.millis),
                     );
                     let (reminded, nudged) = (progress.reminded, progress.nudged);
                     Step {
