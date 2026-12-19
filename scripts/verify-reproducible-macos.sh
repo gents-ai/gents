@@ -14,14 +14,18 @@ Options:
   --features LIST          Cargo features for gents-cli (default: vera)
   --provenance PATH        Read git_sha/git_ref/git_tag/git_dirty/source_date_epoch/
                            macosx_deployment_target from a published build-provenance.json
-  --approved PATH          Compare the freshly built CLI binary against a signed
-                           `gents` CLI binary or CLI build-rule JSON using
-                           scripts/macos_code_directory.py
-  --entitlements PATH      Entitlements plist used when ad-hoc signing the local
-                           candidate for --approved comparison
+  --approved PATH          Compare the freshly built binary against a signed
+                           `GentsRuntime.app`, CLI binary, or build-rule JSON
+                           using scripts/macos_code_directory.py
+  --entitlements PATH      Base entitlements plist used when packaging/signing
+                           the local candidate for --approved comparison
                            (default: release/entitlements.plist)
   --allow-adhoc-flag       Pass --allow-adhoc-flag to macos_code_directory.py
                            when comparing an ad-hoc local build to a signed release
+  --expect-unprovisioned   When --approved is an .app, expect an unprovisioned
+                           dry-run bundle (no embedded.provisionprofile / CDhash)
+  --expect-keychain-group  When --approved is an .app, expect a provisioned
+                           keychain-access-groups entitlement
   --core-packs-dir PATH    Optional GENTS_CORE_PACKS_DIR to embed (resolved to an
                            absolute path)
   --require-core-packs     Set GENTS_REQUIRE_CORE_PACKS=1
@@ -34,6 +38,8 @@ provenance_path=""
 approved_path=""
 entitlements_path=""
 allow_adhoc_flag="false"
+expect_unprovisioned="false"
+expect_keychain_group="false"
 core_packs_dir=""
 require_core_packs="false"
 keep_temp="false"
@@ -62,6 +68,14 @@ while [[ $# -gt 0 ]]; do
       ;;
     --allow-adhoc-flag)
       allow_adhoc_flag="true"
+      shift
+      ;;
+    --expect-unprovisioned)
+      expect_unprovisioned="true"
+      shift
+      ;;
+    --expect-keychain-group)
+      expect_keychain_group="true"
       shift
       ;;
     --core-packs-dir)
@@ -102,6 +116,25 @@ resolve_abs_file() {
   python3 -c 'import pathlib, sys; print(pathlib.Path(sys.argv[1]).resolve())' "${raw}"
 }
 
+resolve_abs_path() {
+  local raw="$1"
+  [[ -e "${raw}" ]] || { echo "error: path not found: ${raw}" >&2; exit 1; }
+  python3 - "${raw}" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1]).resolve()
+# If the user passed an extracted archive's `gents` symlink, resolve up to its enclosing .app bundle.
+if (
+    p.is_file()
+    and p.parent.name == "MacOS"
+    and p.parent.parent.name == "Contents"
+    and p.parent.parent.parent.suffix == ".app"
+    and (p.parent.parent / "Info.plist").is_file()
+):
+    p = p.parent.parent.parent
+print(p)
+PY
+}
+
 resolve_abs_dir() {
   local raw="$1"
   [[ -d "${raw}" ]] || { echo "error: directory not found: ${raw}" >&2; exit 1; }
@@ -112,7 +145,7 @@ if [[ -n "${provenance_path}" ]]; then
   provenance_path="$(resolve_abs_file "${provenance_path}")"
 fi
 if [[ -n "${approved_path}" ]]; then
-  approved_path="$(resolve_abs_file "${approved_path}")"
+  approved_path="$(resolve_abs_path "${approved_path}")"
 fi
 if [[ -n "${entitlements_path}" ]]; then
   entitlements_path="$(resolve_abs_file "${entitlements_path}")"
@@ -257,11 +290,54 @@ python3 "${repo_root}/scripts/macos_code_directory.py" compare \
   "${signed_b}"
 
 if [[ -n "${approved_path}" ]]; then
+  approved_kind="$(python3 - "${repo_root}" "${approved_path}" <<'PY'
+import pathlib, sys
+sys.path.insert(0, str(pathlib.Path(sys.argv[1]) / "scripts"))
+import macos_code_directory as mcd
+rule = mcd.load_rule_or_extract(pathlib.Path(sys.argv[2]))
+print(rule["bundle_kind"])
+PY
+)"
+
+  candidate_for_compare="${signed_a}"
+  if [[ "${approved_kind}" == "app" ]]; then
+    workspace_version="$(awk '
+      /^\[workspace\.package\]$/ { in_ws = 1; next }
+      /^\[/ { in_ws = 0 }
+      in_ws && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
+    ' "${repo_root}/Cargo.toml")"
+    local_app="${work_root}/GentsRuntime.app"
+    pkg_args=(
+      bash "${repo_root}/scripts/package-macos-runtime-app.sh"
+      --binary "${work_root}/target-alpha/release/gents"
+      --output "${local_app}"
+      --version "${workspace_version}"
+      --bundle-id "org.local-verify.gents.runtime"
+      --sign-identity "-"
+      --timestamp none
+      --base-entitlements "${entitlements_path}"
+    )
+    if [[ "${expect_unprovisioned}" != "true" ]]; then
+      dummy_profile="${work_root}/local-verify.provisionprofile"
+      printf 'local-verify-profile-placeholder' > "${dummy_profile}"
+      pkg_args+=(
+        --team-id "LOCALVERIF"
+        --provision-profile "${dummy_profile}"
+        --skip-profile-cms-verify
+      )
+      if [[ "${expect_keychain_group}" == "true" ]]; then
+        pkg_args+=(--keychain-access-group "LOCALVERIF.org.local-verify.gents")
+      fi
+    fi
+    "${pkg_args[@]}"
+    candidate_for_compare="${local_app}"
+  fi
+
   compare_args=(
     python3 "${repo_root}/scripts/macos_code_directory.py" compare
     --ignore-uuid
     "${approved_path}"
-    "${signed_a}"
+    "${candidate_for_compare}"
   )
   if [[ "${allow_adhoc_flag}" == "true" ]]; then
     compare_args+=(--allow-adhoc-flag)
