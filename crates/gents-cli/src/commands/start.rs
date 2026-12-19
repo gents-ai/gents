@@ -145,7 +145,7 @@ fn resolve_agent_handle(agents: &[AgentView], node_did: &str, requested: &str) -
         many if many.len() > 1 => {
             anyhow::bail!(
                 "agent name {requested:?} is ambiguous on node {node_did}; matching agents: {}. Pass `--agent` with a DID or run `gents config agent list`.",
-                agent_list(&many)
+                agent_list(many)
             )
         }
         _ => {}
