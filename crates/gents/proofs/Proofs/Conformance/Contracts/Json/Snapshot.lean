@@ -51,6 +51,7 @@ import Proofs.Conformance.ReceiptStubIds
 import Proofs.Conformance.AgentReadTarget
 import Proofs.Conformance.Identity.PackIdentity
 import Proofs.Conformance.SandboxDbBudget
+import Proofs.Conformance.BindLiveness
 import Proofs.Conformance.SourceWorkspace.DataModel
 import Proofs.Conformance.SourceWorkspace.Plugin
 import Proofs.Conformance.SourceWorkspace.Lens
