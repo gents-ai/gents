@@ -1250,6 +1250,7 @@ async fn shared_pairing_cli_initializes_a_fresh_backup_through_signed_messages()
     let mut candidate = spawn(
         joining_root.path(),
         &[
+            "runtime",
             "p2p",
             "enrollment",
             "join-shared",
@@ -1274,6 +1275,7 @@ async fn shared_pairing_cli_initializes_a_fresh_backup_through_signed_messages()
     let mut active = spawn(
         active_root.path(),
         &[
+            "runtime",
             "p2p",
             "enrollment",
             "pair-shared",
