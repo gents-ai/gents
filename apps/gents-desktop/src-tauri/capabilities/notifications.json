@@ -1,6 +1,6 @@
 {
   "identifier": "notifications",
-  "description": "The views that post notifications hear about their clicks.",
+  "description": "The views that post notifications hear about their clicks and withdraw them once seen.",
   "windows": ["main", "gents-view-*", "gents-plugin-*"],
   "platforms": ["macOS"],
   "permissions": ["post-notifications"]

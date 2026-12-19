@@ -1,12 +1,9 @@
-import {
-  parseMailboxQuestion,
-  type MailboxItemView,
-  type SessionSummary,
-} from "@source-inc/gents-desktop-client";
+import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
 import type { FleetState } from "../../../hooks/fleetStore";
-import { sessionKeyOf } from "../../../hooks/fleetStore";
+import { isSessionQuestion, sessionKeyOf } from "../../../hooks/fleetStore";
 import type { Route } from "../router";
 import { stateOf } from "../live";
+import type { About } from "./withdraw";
 
 /** The kinds of thing the app tells the person about, each switched on or
     off on this device. */
@@ -25,6 +22,8 @@ export type NotifyEvent = {
   worker: boolean;
   /** where clicking it leads */
   to: Route;
+  /** what is seen once the person has seen what it told */
+  about: About;
 };
 
 const titled = (session: SessionSummary) => session.title ?? "Untitled session";
@@ -61,6 +60,13 @@ export function changesBetween(
     /* a worker that finished is its starter's business; one that failed
        may need the person */
     if (worker && !failed) continue;
+    /* a worker's failure shows in the session that started it, so it is
+       seen there, by a look after it is posted: the starter's mark may be
+       from before the failure */
+    const starter = session.startedBy
+      ? next.sessions[sessionKeyOf(session.startedBy)]
+      : undefined;
+    const seenIn = starter?.latestRequestId ? starter : session;
     events.push({
       kind: failed ? "failed" : "finished",
       key: `${sessionKeyOf(session)}\u0000${session.latestRequestId}`,
@@ -68,6 +74,11 @@ export function changesBetween(
       session: { nodeDid: session.nodeDid, sessionId: session.sessionId },
       worker,
       to: sessionRoute(session),
+      about: {
+        session: sessionKeyOf(seenIn),
+        request: seenIn.latestRequestId ?? session.latestRequestId,
+        ...(seenIn !== session && { after: true }),
+      },
     });
   }
   const known = new Set(
@@ -88,7 +99,7 @@ function itemEvent(
   item: MailboxItemView,
   fleet: Pick<FleetState, "sessions">,
 ): NotifyEvent {
-  const question = item.kind === "ask" && parseMailboxQuestion(item) !== null;
+  const question = isSessionQuestion(item);
   const session =
     item.sessionId !== null
       ? { nodeDid: item.targetNodeDid ?? item.nodeDid, sessionId: item.sessionId }
@@ -105,5 +116,7 @@ function itemEvent(
     session,
     worker: false,
     to: question && session ? sessionRoute(session) : { name: "mailbox" },
+    /* under the node that holds it, as opened items are kept */
+    about: { item: { nodeDid: item.nodeDid, itemId: item.itemId } },
   };
 }

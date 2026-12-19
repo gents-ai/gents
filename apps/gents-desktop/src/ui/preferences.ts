@@ -12,6 +12,7 @@ import {
 } from "./motion";
 import { stepZoom, ZOOM_STEPS, type ZoomAction } from "./lib/zoom";
 import type { NotifyKind } from "./lib/notify/events";
+import { NOTIFY_MINIMUMS, type NotifyMinimum } from "./lib/notify/length";
 
 export type NavMode = "hover" | "expanded" | "collapsed";
 /** How the sidebar shows: one of the nav's modes, or hidden altogether
@@ -62,6 +63,9 @@ export type Preferences = {
   hiddenAgents: string[];
   /** which kinds of thing the app's notifications tell this device about */
   notify: Record<NotifyKind, boolean>;
+  /** the shortest finished turn told on this device, in seconds; 0 tells
+      every one */
+  notifyMinSeconds: NotifyMinimum;
   /** whether this device offered once to turn the system's notifications
       on; it never offers again by itself, Settings still does */
   notifyOffered: boolean;
@@ -137,6 +141,7 @@ const initial = (): Preferences => ({
   hiddenNodes: [],
   hiddenAgents: [],
   notify: { ...NOTIFY_ALL },
+  notifyMinSeconds: 0,
   notifyOffered: false,
   pluginNotify: [],
   starterPacksDismissed: [],
@@ -236,6 +241,11 @@ export function restorePreferences(
       ? storedStrings(saved.hiddenAgents)
       : defaults.hiddenAgents,
     notify: restoreNotify(saved.notify, defaults.notify),
+    notifyMinSeconds: (NOTIFY_MINIMUMS as readonly unknown[]).includes(
+      saved.notifyMinSeconds,
+    )
+      ? (saved.notifyMinSeconds as NotifyMinimum)
+      : defaults.notifyMinSeconds,
     notifyOffered:
       typeof saved.notifyOffered === "boolean"
         ? saved.notifyOffered
@@ -345,6 +355,9 @@ export const preferences = {
   },
   setNotify(kind: NotifyKind, on: boolean) {
     store.setState({ notify: { ...store.getState().notify, [kind]: on } });
+  },
+  setNotifyMinSeconds(seconds: NotifyMinimum) {
+    store.setState({ notifyMinSeconds: seconds });
   },
   markNotifyOffered() {
     store.setState({ notifyOffered: true });
@@ -459,6 +472,9 @@ export const useHiddenAgents = () => usePreferences((p) => p.hiddenAgents);
 export const useNotifyKinds = () => usePreferences((p) => p.notify);
 /** the kinds this device is told about, for the notification owner */
 export const notifyKinds = () => store.getState().notify;
+export const useNotifyMinSeconds = () => usePreferences((p) => p.notifyMinSeconds);
+/** the shortest finished turn told, for the notification owner */
+export const notifyMinSeconds = () => store.getState().notifyMinSeconds;
 export const notifyOffered = () => store.getState().notifyOffered;
 export const usePluginNotify = () => usePreferences((p) => p.pluginNotify);
 /** whether the person turned this plugin's kind on, on this device */

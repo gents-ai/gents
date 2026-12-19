@@ -368,6 +368,13 @@ export function postClickableNotification(options: {
   return invoke("desktop_post_notification", options);
 }
 
+/** Removes this view's notifications posted under `ids` from the system's
+    notification centre, delivered or still pending, on macOS; the system
+    doesn't confirm it. */
+export function withdrawNotifications(ids: string[]): Promise<void> {
+  return invoke<void>("desktop_withdraw_notifications", { ids });
+}
+
 /** What the menu bar icon and its menu show: how many things wait on the
     person, which also marks the icon, and how many sessions are working. */
 export type MenuBarStatus = { waiting: number; working: number };
