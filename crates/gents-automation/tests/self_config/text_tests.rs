@@ -1986,10 +1986,9 @@ async fn receipts_summarize_long_text_by_length_and_sha256() {
     let change = &receipt["changed"][0];
     assert_eq!(change["field"], "system_prompt");
     assert_eq!(change["to"]["chars"], prompt.chars().count());
-    use sha2::{Digest, Sha256};
     assert_eq!(
         change["to"]["sha256"],
-        format!("{:x}", Sha256::digest(&prompt))
+        gents_protocol::digest::sha256_hex(&prompt)
     );
     assert!(!receipt.to_string().contains(&prompt[..200]));
     let read = ok(

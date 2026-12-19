@@ -36,7 +36,7 @@ fn repository_id(path: &Path, node_did: &str) -> String {
     hasher.update(node_did.as_bytes());
     hasher.update([0]);
     hasher.update(path.as_os_str().as_encoded_bytes());
-    let digest = format!("{:x}", hasher.finalize());
+    let digest = gents_protocol::digest::lower_hex(hasher.finalize());
     format!("local-repository-{}", &digest[..24])
 }
 

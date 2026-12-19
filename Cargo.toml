@@ -107,7 +107,7 @@ crdt = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52a
 cursor = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf" }
 chrono = { version = "0.4", features = ["serde"] }
 jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"] }
-clap = { version = "4", features = ["derive", "env"] }
+clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "color", "derive", "env"] }
 # Current DefraDB runs over the PINC transport: upgrade clients and
 # runtimes together. Keep its iterative parent-DAG replay for deep iOS history,
 # retire connections after request timeouts, and let the database own durable
@@ -197,7 +197,7 @@ serde = { version = "1", features = ["derive"] }
 # finite-float round trips without relying on transitive feature unification.
 serde_json = { version = "1", features = ["raw_value", "float_roundtrip"] }
 serde_yaml = "0.9"
-sha2 = "0.10"
+sha2 = "0.11"
 hmac = "0.13"
 hkdf = "0.13"
 zeroize = "1.9"

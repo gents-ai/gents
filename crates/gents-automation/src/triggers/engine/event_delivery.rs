@@ -4,7 +4,6 @@ use gents_protocol::event_delivery::{EventConsumer, EventGroupState};
 #[cfg(test)]
 use gents_store::node_scope::ContextCalls as _;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use super::event_source::SourceSchemaCache;
 use gents_documents::automation::{ResolvedEventTrigger, MAX_EVENT_TRIGGER_GROUP_DOCS};
@@ -197,9 +196,8 @@ impl Delivery<'_> {
     }
 }
 fn digest(value: &Value) -> String {
-    format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(value).expect("JSON value is serializable"))
+    gents_protocol::digest::sha256_hex(
+        serde_json::to_vec(value).expect("JSON value is serializable"),
     )
 }
 

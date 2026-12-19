@@ -6,7 +6,6 @@ use gents_store::schema::catalog::is_runtime_collection;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::runner::executor::{Capture, FixtureDocument, TrialSpec};
 
@@ -169,7 +168,10 @@ pub fn canonical_backend_compatibility_key(backend: &Value) -> String {
     }
     let canonical = canonical_json(normalized);
     let bytes = serde_json::to_vec(&canonical).unwrap_or_default();
-    format!("backend:sha256:{:x}", Sha256::digest(bytes))
+    format!(
+        "backend:sha256:{}",
+        gents_protocol::digest::sha256_hex(bytes)
+    )
 }
 
 fn canonical_json(value: Value) -> Value {

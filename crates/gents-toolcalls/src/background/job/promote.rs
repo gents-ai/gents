@@ -9,7 +9,6 @@ use anyhow::{Context, Result};
 use gents_protocol::job::{JobCeiling, JobGuestPin, JobOrigin, JobState, JobView};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use gents_observe::job_view::view::{load_job_view, JobKey};
 use gents_pack::pack::authoring::scaffold::{scaffold, ScaffoldInput};
@@ -103,7 +102,7 @@ impl std::error::Error for PromoteRefusal {}
 
 /// The run's `script_id`: sha256 of the exact script bytes the executor runs.
 pub fn script_digest(script: &str) -> String {
-    format!("{:x}", Sha256::digest(script.as_bytes()))
+    gents_protocol::digest::sha256_hex(script.as_bytes())
 }
 
 /// Reads the run at `key` as the node's operator and refuses one that is not a
@@ -341,7 +340,7 @@ pub fn generate_pack(dir: &Path, name: &str, run: &DynamicRun) -> Result<Generat
     )?;
     let plugin = format!("{NAMESPACE}/{name}");
     let plugin_dir = format!("plugins/{name}");
-    let script_id = format!("{:x}", Sha256::digest(run.script.as_bytes()));
+    let script_id = gents_protocol::digest::sha256_hex(run.script.as_bytes());
     let main = wrap_script(
         &run.script,
         &JobGuestPin {
@@ -631,7 +630,7 @@ mod tests {
     }
 
     fn sha(text: &str) -> String {
-        format!("{:x}", Sha256::digest(text.as_bytes()))
+        gents_protocol::digest::sha256_hex(text.as_bytes())
     }
 
     fn run(owners: Vec<String>) -> DynamicRun {

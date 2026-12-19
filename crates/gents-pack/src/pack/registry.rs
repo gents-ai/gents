@@ -218,7 +218,7 @@ impl RegistryClient {
             out.write_all(&chunk)
                 .with_context(|| format!("saving {namespace}/{name}@{version}"))?;
         }
-        Ok(format!("{:x}", hasher.finalize()))
+        Ok(gents_protocol::digest::lower_hex(hasher.finalize()))
     }
 
     /// The registry settles its per-address rate-limit write before returning
@@ -347,13 +347,8 @@ pub struct RegistryCoordinate {
     pub artifact_digest: String,
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!("{:x}", Sha256::digest(bytes))
-}
-
 pub fn verify_digest(bytes: &[u8], advertised: &str, coordinate: &str) -> Result<()> {
-    let computed = sha256_hex(bytes);
+    let computed = gents_protocol::digest::sha256_hex(bytes);
     anyhow::ensure!(
         computed == advertised,
         "the registry advertised digest {advertised} for {coordinate} but the bytes hash to {computed}; refusing to install a pack that does not match what the registry described"
@@ -730,10 +725,7 @@ mod tests {
     async fn a_by_download_cache_hit_fills_in_a_missing_name_index_entry() {
         let (bytes, header) =
             crate::pack::store::test_pack_named("registry_cache_hit_fixture", "1.0.0");
-        let artifact_digest = {
-            use sha2::Digest;
-            format!("{:x}", sha2::Sha256::digest(&bytes))
-        };
+        let artifact_digest = gents_protocol::digest::sha256_hex(&bytes);
         let (registry_url, _server) = serve_one_pack(
             "gents",
             "registry_cache_hit_fixture",
@@ -803,10 +795,7 @@ mod tests {
     async fn a_stale_by_download_entry_after_release_is_treated_as_a_miss() {
         let (bytes, header) =
             crate::pack::store::test_pack_named("registry_stale_fixture", "1.0.0");
-        let artifact_digest = {
-            use sha2::Digest;
-            format!("{:x}", sha2::Sha256::digest(&bytes))
-        };
+        let artifact_digest = gents_protocol::digest::sha256_hex(&bytes);
         let (registry_url, _server) = serve_one_pack(
             "gents",
             "registry_stale_fixture",

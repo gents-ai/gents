@@ -2621,10 +2621,7 @@ async fn edit_file_success_reports_strategy_hashes_and_diff() {
     let root = temp_root("gents-edit-success");
     let file = root.join("profile.json");
     std::fs::write(&file, "{\n  \"max_turns\": 20\n}\n").unwrap();
-    let pre_hash = {
-        use sha2::{Digest, Sha256};
-        format!("sha256:{:x}", Sha256::digest(std::fs::read(&file).unwrap()))
-    };
+    let pre_hash = gents_protocol::digest::sha256_digest(std::fs::read(&file).unwrap());
     let tool = EditFileTool::new(ToolContext::new(root, false).unwrap());
     let mut args = edit_args(
         "profile.json",

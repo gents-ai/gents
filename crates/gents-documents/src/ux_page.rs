@@ -76,7 +76,7 @@ pub struct UxModule {
 }
 
 pub fn digest_of(source: &str) -> String {
-    format!("sha256:{:x}", Sha256::digest(source.as_bytes()))
+    gents_protocol::digest::sha256_digest(source.as_bytes())
 }
 
 /// The `page_id` a listing id names, when it is a document listing.
@@ -115,7 +115,10 @@ fn content_digest(page: &PageDocument) -> Result<String> {
         hasher.update((part.len() as u64).to_be_bytes());
         hasher.update(part);
     }
-    Ok(format!("sha256:{:x}", hasher.finalize()))
+    Ok(format!(
+        "sha256:{}",
+        gents_protocol::digest::lower_hex(hasher.finalize())
+    ))
 }
 
 /// The listing of one page document. `default_enabled` carries the

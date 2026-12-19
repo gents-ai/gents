@@ -6,7 +6,6 @@ use serde::{
     Serialize,
 };
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 #[derive(Default)]
 struct RootFields(Option<&'static [&'static str]>);
@@ -214,10 +213,9 @@ pub fn desired_state_document_digest(value: &Value) -> Result<String> {
         .context("desired commitment must be a document object")?;
     root.remove("updated_at");
     root.retain(|_, value| !value.is_null() && !value.as_array().is_some_and(Vec::is_empty));
-    Ok(format!(
-        "sha256:{:x}",
-        Sha256::digest(serde_json::to_vec(&value)?)
-    ))
+    Ok(gents_protocol::digest::sha256_digest(serde_json::to_vec(
+        &value,
+    )?))
 }
 
 pub(super) fn reference_filter(collection: Collection, owner: &str, id: &str) -> Result<String> {

@@ -7,19 +7,12 @@ pub const FILE_CHANGES_VERSION: u32 = 1;
 
 /// `sha256:` and the lowercase hex of the SHA-256 of `bytes`.
 pub fn content_hash(bytes: &[u8]) -> String {
-    use sha2::{Digest, Sha256};
-    format!("sha256:{:x}", Sha256::digest(bytes))
+    crate::digest::sha256_digest(bytes)
 }
 
 /// The lowercase hex a `Blob` field stores for `bytes`.
 pub fn blob_hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes
-        .iter()
-        .fold(String::with_capacity(bytes.len() * 2), |mut hex, byte| {
-            write!(hex, "{byte:02x}").expect("write to string");
-            hex
-        })
+    crate::digest::lower_hex(bytes)
 }
 
 /// The bytes a stored `Blob` field holds, or nothing when it is not hex.

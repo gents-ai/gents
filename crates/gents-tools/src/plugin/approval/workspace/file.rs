@@ -2,7 +2,6 @@ use std::path::Path;
 
 use anyhow::Result;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 
 use super::{context, ActionConsent, BindingAction};
 
@@ -26,7 +25,7 @@ pub(crate) async fn authorize_file_mutation(
         || {
             Ok(BindingAction::FileMutation {
                 tool: tool.to_owned(),
-                input_digest: format!("{:x}", Sha256::digest(serde_json::to_vec(input)?)),
+                input_digest: gents_protocol::digest::sha256_hex(serde_json::to_vec(input)?),
                 path: path.to_owned(),
                 root: root.to_owned(),
                 existed: path.try_exists()?,

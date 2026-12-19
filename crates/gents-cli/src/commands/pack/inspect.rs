@@ -26,12 +26,11 @@ pub(super) async fn show(args: PackShowArgs) -> Result<()> {
     let files = gents_pack::pack::declared_paths(manifest)
         .into_iter()
         .map(|path| {
-            use sha2::Digest;
             let bytes = pack.asset(&path)?;
             Ok(json!({
                 "path": path,
                 "size_bytes": bytes.len(),
-                "sha256": format!("{:x}", sha2::Sha256::digest(bytes)),
+                "sha256": gents_protocol::digest::sha256_hex(bytes),
             }))
         })
         .collect::<Result<Vec<_>>>()?;
@@ -84,11 +83,10 @@ pub(super) fn pack_diff(a: &ResolvedPack, b: &ResolvedPack) -> Result<serde_json
 }
 
 fn file_digests(pack: &ResolvedPack) -> Result<std::collections::BTreeMap<String, String>> {
-    use sha2::Digest;
     gents_pack::pack::declared_paths(pack.manifest())
         .into_iter()
         .map(|path| {
-            let digest = format!("{:x}", sha2::Sha256::digest(pack.asset(&path)?));
+            let digest = gents_protocol::digest::sha256_hex(pack.asset(&path)?);
             Ok((path, digest))
         })
         .collect()

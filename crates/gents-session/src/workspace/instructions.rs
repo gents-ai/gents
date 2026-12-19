@@ -2,7 +2,6 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 pub const DEFAULT_INSTRUCTION_PATHS: &[&str] = &["AGENTS.override.md", "AGENTS.md"];
 
@@ -64,8 +63,7 @@ impl InstructionFile {
     }
 
     fn from_bytes(path: &str, bytes: &[u8], budget: usize) -> Self {
-        let digest = Sha256::digest(bytes);
-        let sha256 = format!("{digest:x}");
+        let sha256 = gents_protocol::digest::sha256_hex(bytes);
         let (text, truncated) = bound_instruction_text_to(bytes, budget);
         Self {
             path: path.to_string(),

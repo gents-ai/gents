@@ -1,5 +1,3 @@
-use sha2::{Digest, Sha256};
-
 use crate::runner::{TrialEvidence, VerdictRow};
 use crate::{OutcomeKind, StageCompletion, TrialCompletion, VerdictDraft};
 use gents_documents::{EvalCase, EvalSplit};
@@ -38,7 +36,7 @@ fn verdict_id(trial_id: &str, stage_id: &str, check: &str, index: usize) -> Stri
 {check}
 {index}"
     );
-    format!("{:x}", Sha256::digest(material.as_bytes()))
+    gents_protocol::digest::sha256_hex(material.as_bytes())
 }
 
 pub(super) fn completion(case: &EvalCase, evidence: &TrialEvidence) -> TrialCompletion {

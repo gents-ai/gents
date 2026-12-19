@@ -507,10 +507,7 @@ async fn update_returns_the_edited_refusal_for_one_package() {
     edit_demo_tools(home.path()).await;
     let newer = documents_pack_dir("1.1.0");
     let (bytes, _) = gents_pack::pack::archive::pack_dir(newer.path()).unwrap();
-    let digest = {
-        use sha2::Digest;
-        format!("{:x}", sha2::Sha256::digest(&bytes))
-    };
+    let digest = gents_protocol::digest::sha256_hex(&bytes);
     let (registry, _state) =
         gents_client_ops::test_support::serve_fake_pack("demo_pack", "1.1.0", bytes, digest).await;
     let update = |edited| {

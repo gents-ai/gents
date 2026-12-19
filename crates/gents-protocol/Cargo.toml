@@ -41,7 +41,7 @@ schemars = "1"
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 semver = { version = "1", features = ["serde"] }
-sha2 = "0.10"
+sha2 = { workspace = true }
 thiserror = { workspace = true }
 nuclei = { workspace = true, optional = true }
 tracing = { workspace = true }

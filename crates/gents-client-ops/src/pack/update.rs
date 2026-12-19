@@ -396,10 +396,7 @@ mod tests {
         )
         .unwrap();
         let (bytes, _) = gents_pack::pack::archive::pack_dir(&root).unwrap();
-        let digest = {
-            use sha2::Digest;
-            format!("{:x}", sha2::Sha256::digest(&bytes))
-        };
+        let digest = gents_protocol::digest::sha256_hex(&bytes);
         (bytes, digest)
     }
 
@@ -540,10 +537,7 @@ mod tests {
             std::fs::write(directory.path().join("README.md"), "Pin migration fixture").unwrap();
             std::fs::write(directory.path().join("plugins/echo.afb"), artifact).unwrap();
             let (bytes, _) = gents_pack::pack::archive::pack_dir(directory.path()).unwrap();
-            let registry_digest = {
-                use sha2::Digest;
-                format!("{:x}", sha2::Sha256::digest(&bytes))
-            };
+            let registry_digest = gents_protocol::digest::sha256_hex(&bytes);
             (bytes, registry_digest, plugin_digest)
         };
         let (old, old_archive_digest, old_pin) = build("1.0.0", br#"{"version":1}"#);
@@ -933,10 +927,7 @@ mod tests {
                 let (bytes, _) =
                     gents_pack::pack::archive::format::pack_dir_for_any_interface(newer.path())
                         .unwrap();
-                let digest = {
-                    use sha2::Digest;
-                    format!("{:x}", sha2::Sha256::digest(&bytes))
-                };
+                let digest = gents_protocol::digest::sha256_hex(&bytes);
                 let (registry, state) = crate::test_support::serve_fake_pack_built_for(
                     "assets_fixture",
                     "1.1.0",

@@ -12,5 +12,5 @@ pub fn flat_tool_name(service: &str, tool: &str) -> String {
     hash.update((service.len() as u64).to_be_bytes());
     hash.update(service.as_bytes());
     hash.update(tool.as_bytes());
-    format!("mcp_{:x}", hash.finalize())[..64].to_string()
+    format!("mcp_{}", gents_protocol::digest::lower_hex(hash.finalize()))[..64].to_string()
 }

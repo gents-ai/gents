@@ -419,7 +419,7 @@ pub struct FileRef {
 impl FileRef {
     pub fn new(path: String, bytes: Vec<u8>, keep_text: bool) -> Self {
         let size = bytes.len() as u64;
-        let sha256 = format!("{:x}", Sha256::digest(&bytes));
+        let sha256 = gents_protocol::digest::sha256_hex(&bytes);
         let text = keep_text.then(|| {
             if size > FILE_TEXT_LIMIT_BYTES {
                 FileText::OverLimit
@@ -469,7 +469,7 @@ impl FileRef {
                 }
             }
         }
-        let sha256 = format!("{:x}", hasher.finalize());
+        let sha256 = gents_protocol::digest::lower_hex(hasher.finalize());
         let text = keep_text.then(|| {
             if over_text_limit {
                 FileText::OverLimit
@@ -561,7 +561,7 @@ impl TrialEvidence {
             );
             Vec::new()
         });
-        format!("{:x}", Sha256::digest(bytes))
+        gents_protocol::digest::sha256_hex(bytes)
     }
 
     pub fn new(

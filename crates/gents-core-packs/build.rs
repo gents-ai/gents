@@ -143,7 +143,10 @@ fn check_archives_source(
     let stamp = std::fs::read_to_string(&source)
         .unwrap_or_else(|error| panic!("reading {}: {error}", source.display()));
     let built = stamp.trim().split('+').next().unwrap_or_default();
-    let current = format!("{:x}", Sha256::digest(manifest_bytes));
+    let current = Sha256::digest(manifest_bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
     assert!(
         built == current,
         "GENTS_REQUIRE_CORE_PACKS=1 but the core packs in {} were built from a starter bundle manifest with SHA-256 {built}, not {} ({current}); run `make core-packs`",

@@ -368,7 +368,10 @@ impl PackDigester {
     }
 
     pub fn finish(self) -> String {
-        format!("sha256:{:x}", sha2::Digest::finalize(self.0))
+        format!(
+            "sha256:{}",
+            gents_protocol::digest::lower_hex(sha2::Digest::finalize(self.0))
+        )
     }
 }
 

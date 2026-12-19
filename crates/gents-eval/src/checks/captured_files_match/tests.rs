@@ -9,7 +9,7 @@ const STATUS: &str = r#"{"state": "running", "pid": 4242, "ports": [8080]}"#;
 const LOG: &str = "starting\nlistening on 8080\n";
 
 fn digest(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
+    gents_protocol::digest::sha256_hex(bytes)
 }
 
 fn file(path: &str, contents: &[u8]) -> FileRef {

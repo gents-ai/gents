@@ -5,7 +5,6 @@ use gents_documents::{
 };
 use gents_store::{collection::Collection, identity::NodeIdentity};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 use crate::support::agent_requests::submit_user_request;
 use crate::support::fixtures::configure_agent_tools_as;
@@ -63,7 +62,7 @@ async fn writer_recovers_complete_large_task_contract_through_live_tool_calls() 
         ("instructions", &instructions),
         ("owned_files", &owned_files),
     ] {
-        let hash = format!("sha256:{:x}", Sha256::digest(text.as_bytes()));
+        let hash = gents_protocol::digest::sha256_digest(text.as_bytes());
         for offset in (0..text.len()).step_by(2000) {
             let mut page = json!({"doc_id":doc,"field":field,"offset_bytes":offset});
             if offset > 0 {

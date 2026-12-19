@@ -1,7 +1,6 @@
 use anyhow::{bail, ensure, Context, Result};
 use caseless::Caseless;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use unicode_normalization::UnicodeNormalization;
@@ -102,7 +101,7 @@ impl WorkspacePathCapability {
     }
 
     pub fn digest(&self) -> String {
-        format!("{:x}", Sha256::digest(self.canonical_json().as_bytes()))
+        gents_protocol::digest::sha256_hex(self.canonical_json().as_bytes())
     }
 
     pub fn authorizes(&self, path: &str) -> bool {

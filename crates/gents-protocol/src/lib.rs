@@ -16,6 +16,7 @@ pub mod client_protocol;
 pub mod database_error;
 pub mod delegation_audience;
 pub mod desktop_op;
+pub mod digest;
 pub mod document_query;
 pub mod enrollment;
 pub mod error_chain;

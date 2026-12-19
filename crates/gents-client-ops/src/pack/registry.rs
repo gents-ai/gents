@@ -436,10 +436,7 @@ pub(crate) mod tests {
         )
         .unwrap();
         let (bytes, _) = gents_pack::pack::archive::pack_dir(&root).unwrap();
-        let digest = {
-            use sha2::Digest;
-            format!("{:x}", sha2::Sha256::digest(&bytes))
-        };
+        let digest = gents_protocol::digest::sha256_hex(&bytes);
         (bytes, digest)
     }
 

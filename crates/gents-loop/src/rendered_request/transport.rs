@@ -107,7 +107,7 @@ pub fn provider_route_path_sha256(path: &str, query: Option<&str>) -> String {
         digest.update(b"?");
         digest.update(query.as_bytes());
     }
-    format!("{:x}", digest.finalize())
+    gents_protocol::digest::lower_hex(digest.finalize())
 }
 
 /// The path of a route with a Bedrock or Vertex model segment masked.
@@ -457,7 +457,7 @@ mod tests {
         );
         assert_eq!(
             provider_route_path_sha256("/v1/responses", None),
-            format!("{:x}", Sha256::digest(b"/v1/responses"))
+            gents_protocol::digest::sha256_hex(b"/v1/responses")
         );
         let plain = provider_route_path_sha256("/v1/responses", None);
         let tenant_a = provider_route_path_sha256("/v1/responses", Some("tenant=a"));

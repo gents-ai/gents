@@ -60,7 +60,7 @@ pub(super) fn digest(path: &Path) -> Result<String> {
         }
         hash.update(&buffer[..count]);
     }
-    Ok(format!("{:x}", hash.finalize()))
+    Ok(gents_protocol::digest::lower_hex(hash.finalize()))
 }
 /// Creates only the last component: a missing parent (a deleted home) is an
 /// error, never recreated.

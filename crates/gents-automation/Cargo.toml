@@ -35,14 +35,12 @@ document.workspace = true
 rapidhash = { workspace = true }
 ts-rs = { version = "10.1", optional = true, default-features = false, features = ["serde-compat", "no-serde-warnings"] }
 anyhow.workspace = true
-axum.workspace = true
 base64.workspace = true
 chrono.workspace = true
 crypto.workspace = true
 defra-core.workspace = true
 edge.workspace = true
 net.workspace = true
-url.workspace = true
 gents-loop.workspace = true
 gents-protocol.workspace = true
 defra-node.workspace = true
@@ -60,6 +58,7 @@ tempfile = "3"
 
 [dev-dependencies]
 gents-workspace-hack = { workspace = true }
+axum.workspace = true
 tracing-subscriber.workspace = true
 gents-automation = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }

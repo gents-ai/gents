@@ -398,7 +398,7 @@ async fn background_completion_transaction_attempt(
         scope_hasher.update((component.len() as u64).to_be_bytes());
         scope_hasher.update(component.as_bytes());
     }
-    let queue_scope = format!("{:x}", scope_hasher.finalize());
+    let queue_scope = gents_protocol::digest::lower_hex(scope_hasher.finalize());
     let retry_key_prefix = format!("background-completion:{queue_scope}:");
     let escaped_retry_key_min = escape_graphql_string(&retry_key_prefix);
     let escaped_retry_key_max = escape_graphql_string(&format!("{retry_key_prefix};"));

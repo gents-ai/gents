@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use nuclei::sync::CancellationToken;
-use sha2::{Digest, Sha256};
 
 use crate::checks::CheckRegistry;
 use crate::optimization::evidence::{
@@ -675,7 +674,10 @@ pub(crate) fn seen_digests(
 }
 
 pub(crate) fn text_only_digest(text: &str) -> String {
-    format!("text-sha256:{:x}", Sha256::digest(text.as_bytes()))
+    format!(
+        "text-sha256:{}",
+        gents_protocol::digest::sha256_hex(text.as_bytes())
+    )
 }
 
 pub(crate) fn wants_rerun(decision: &Decision, attempt: u32, max_reruns: u32) -> bool {
