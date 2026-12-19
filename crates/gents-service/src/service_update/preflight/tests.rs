@@ -94,7 +94,7 @@ fn preflight_admission_and_registration_match_lean() {
             },
         )
         .ok();
-        let Some((_copy, phase)) = admitted else {
+        let Some((_copy, phase, _staged_rel)) = admitted else {
             assert_eq!(staged_copies(&root), 0, "{i:?}");
             return gents_lean_vocab::families::update_handoff_preflight::PreflightVerdict {
                 admitted: None,
