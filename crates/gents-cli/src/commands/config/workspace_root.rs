@@ -9,7 +9,6 @@ use serde_json::json;
 use crate::cli::output_format::OutputFormat;
 use crate::cli::*;
 use crate::commands::refusal::Refusal;
-use crate::config_writes::ConfigAccess;
 use crate::request_helpers::resolve_dual_id;
 use crate::{print_json, resolve_config_access};
 
@@ -27,14 +26,6 @@ fn path_text(path: &std::path::Path) -> Result<&str> {
             path.display()
         )
     })
-}
-
-async fn operator_access(graphql: &str) -> Result<ConfigAccess> {
-    Ok(ConfigAccess::Graphql(
-        gents_service::home_state::resolve_graphql_endpoint(Some(graphql), None)
-            .await?
-            .with_client_signed_agent_creates(),
-    ))
 }
 
 pub(super) async fn workspace_root_list(args: ConfigListArgs) -> Result<()> {
@@ -114,12 +105,11 @@ pub(super) async fn workspace_root_set(args: WorkspaceRootUpsertArgs) -> Result<
         },
         reader_agents: args.reader_agents,
     };
-    let receipt = gents_session::surface_root::root_publication::publish_workspace_root(
-        &operator_access(&args.graphql).await?,
-        &input,
-    )
-    .await
-    .map_err(refused(WorkspaceRootVerb::Publish))?;
+    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+    let receipt =
+        gents_session::surface_root::root_publication::publish_workspace_root(&access, &input)
+            .await
+            .map_err(refused(WorkspaceRootVerb::Publish))?;
     print_json(&json!({
         "doc_id": receipt.doc_id,
         "root_path": receipt.root_path,
@@ -174,4 +164,82 @@ pub(super) async fn workspace_root_rm(args: ConfigShowArgs) -> Result<()> {
             .await
             .map_err(refused(WorkspaceRootVerb::Remove))?;
     print_json(&json!({ "deleted": 1, "root_path": removed.root_path }))
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+
+    use crate::cli::{Cli, Command, ConfigCommand, WorkspaceRootCommand};
+
+    #[test]
+    fn workspace_root_set_accepts_home_with_optional_graphql() {
+        let cli = Cli::try_parse_from([
+            "gents",
+            "config",
+            "workspace-root",
+            "set",
+            "--home",
+            "/tmp/scratch-home",
+            "--node-did",
+            "did:key:z6MkTest",
+            "--path",
+            "/tmp/workspace",
+        ])
+        .expect("workspace-root set should parse --home without --graphql");
+
+        let Some(Command::Config {
+            command:
+                ConfigCommand::WorkspaceRoot {
+                    command: WorkspaceRootCommand::Set(args),
+                },
+        }) = cli.command
+        else {
+            panic!("expected Config::WorkspaceRoot::Set");
+        };
+        assert_eq!(
+            args.home.as_deref(),
+            Some(std::path::Path::new("/tmp/scratch-home"))
+        );
+        assert_eq!(args.graphql, None);
+        assert_eq!(args.node_did, "did:key:z6MkTest");
+        assert_eq!(args.path, std::path::Path::new("/tmp/workspace"));
+    }
+
+    #[test]
+    fn workspace_root_set_accepts_home_and_explicit_graphql() {
+        let cli = Cli::try_parse_from([
+            "gents",
+            "config",
+            "workspace-root",
+            "set",
+            "--home",
+            "/tmp/scratch-home",
+            "--graphql",
+            "http://127.0.0.1:9181/api/v0/graphql",
+            "--node-did",
+            "did:key:z6MkTest",
+            "--path",
+            "/tmp/workspace",
+        ])
+        .expect("workspace-root set should parse --home with --graphql");
+
+        let Some(Command::Config {
+            command:
+                ConfigCommand::WorkspaceRoot {
+                    command: WorkspaceRootCommand::Set(args),
+                },
+        }) = cli.command
+        else {
+            panic!("expected Config::WorkspaceRoot::Set");
+        };
+        assert_eq!(
+            args.home.as_deref(),
+            Some(std::path::Path::new("/tmp/scratch-home"))
+        );
+        assert_eq!(
+            args.graphql.as_deref(),
+            Some("http://127.0.0.1:9181/api/v0/graphql")
+        );
+    }
 }
