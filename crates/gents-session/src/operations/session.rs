@@ -98,6 +98,7 @@ pub async fn list(
                 turns_used: turn_report.used,
                 end_reason: turn_report.end_reason,
                 outstanding_background_work: Vec::new(),
+                turn_targets: Vec::new(),
                 session,
             }
         })
@@ -302,6 +303,13 @@ pub async fn get(
     let mut entry = exactly_one(list(access, &selector(reference)).await?, reference)?;
     entry.outstanding_background_work =
         load_outstanding_background_work(access, &entry.session).await?;
+    entry.turn_targets = gents_inference::served_target::load_session_turn_targets(
+        access,
+        &entry.session.node_did,
+        &entry.session.session_id,
+    )
+    .await
+    .map_err(SessionOperationError::passthrough_error)?;
     Ok(entry)
 }
 

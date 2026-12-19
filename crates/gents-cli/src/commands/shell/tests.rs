@@ -1742,7 +1742,8 @@ async fn accounted_call(
     let call = json!({
         "call_id": call, "request_id": request.request_id, "request_doc_id": request.doc_id,
         "call_seq": seq, "session_id": request.session_id, "node_did": OWNER,
-        "agent_did": did("a"), "call_kind": "inference", "queued_at": node.next_at(),
+        "agent_did": did("a"), "call_kind": "inference", "call_state": "completed",
+        "queued_at": node.next_at(),
         "context_accounting_json": accounting(used),
     });
     let mutation = "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }";

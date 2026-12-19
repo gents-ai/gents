@@ -76,16 +76,25 @@ describe("rows held beyond the newest page", () => {
       itemKey: "request-context-reduction:r1",
       sequence: 11,
     } as RenderedTimelineItem;
+    const target = {
+      kind: "turnTarget",
+      itemKey: "turn-target:r1",
+      requestId: "r1",
+      sequence: 11,
+      backendId: "backend-a",
+      modelName: "model-a",
+    } as RenderedTimelineItem;
     const held = apply(
       noRows("s"),
       { kind: "before", sequence: 20 },
-      read([reduction, compaction, tools(11), reply(11), user(12)], 11, 19),
+      read([target, reduction, compaction, tools(11), reply(11), user(12)], 11, 19),
     );
     expect(keys(held.rows)).toEqual([
       "a11",
       "tools-11",
       "session-compaction:c1",
       "request-context-reduction:r1",
+      "turn-target:r1",
       "u12",
     ]);
   });

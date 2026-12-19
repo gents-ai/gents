@@ -344,6 +344,24 @@ function ModelInputReduction({
   );
 }
 
+function TurnTarget({
+  item,
+}: {
+  item: Extract<RenderedTimelineItem, { kind: "turnTarget" }>;
+}) {
+  return (
+    <div
+      className={cn(
+        "text-xs leading-5",
+        item.notice ? "text-foreground/75" : "text-muted-foreground",
+      )}
+      data-testid="turn-target"
+    >
+      {item.notice ?? `via ${item.backendId} / ${item.modelName}`}
+    </div>
+  );
+}
+
 const TranscriptItem = memo(function TranscriptItem({
   item,
   worked,
@@ -445,6 +463,8 @@ const TranscriptItem = memo(function TranscriptItem({
       return <ModelInputReduction item={item} />;
     case "sessionCompaction":
       return <CompactionMarker item={item} />;
+    case "turnTarget":
+      return <TurnTarget item={item} />;
   }
 });
 

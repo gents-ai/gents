@@ -196,4 +196,29 @@ describe("SessionScreen transcript render boundary", () => {
     view.rerender(<TranscriptPanel {...props} session={session("changed markdown")} />);
     expect(markdownRender).toHaveBeenCalledTimes(2);
   });
+
+  it("shows the target that served a turn and its switch notice", () => {
+    const base = session("stable markdown");
+    const props = { ...UNRELATED, inFlight: false, scroller: null, content: null };
+    const target = {
+      kind: "turnTarget" as const,
+      itemKey: "turn-target-request-1",
+      requestId: "request-1",
+      sequence: 1,
+      backendId: "opencode-go",
+      modelName: "kimi-k3.1-pro",
+      notice:
+        "Switched to opencode-go / kimi-k3.1-pro: zai-glm usage limit, resets 18:00.",
+    };
+    renderIn(
+      testApp(),
+      <TranscriptPanel
+        {...props}
+        session={{ ...base, timelineItems: [...base.timelineItems, target] }}
+      />,
+    );
+    expect(screen.getByTestId("turn-target")).toHaveTextContent(
+      "Switched to opencode-go / kimi-k3.1-pro: zai-glm usage limit, resets 18:00.",
+    );
+  });
 });

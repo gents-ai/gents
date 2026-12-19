@@ -101,6 +101,15 @@ function timelineItemUnchanged(
           next.filesModified ?? undefined,
         )
       );
+    case "turnTarget":
+      return (
+        next.kind === "turnTarget" &&
+        previous.requestId === next.requestId &&
+        previous.sequence === next.sequence &&
+        previous.backendId === next.backendId &&
+        previous.modelName === next.modelName &&
+        previous.notice === next.notice
+      );
     case "pendingUserTurn":
       return (
         next.kind === "pendingUserTurn" &&
@@ -159,6 +168,7 @@ function hasDurableSequence(item: RenderedTimelineItem): boolean {
     case "assistantMessage":
     case "requestContextReductionSummary":
     case "sessionCompaction":
+    case "turnTarget":
     case "automatedInput":
       return item.sequence != null;
     case "toolGroup":

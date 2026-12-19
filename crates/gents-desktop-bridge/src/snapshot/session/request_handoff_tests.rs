@@ -100,6 +100,7 @@ fn project(
             context_totals_exact: false,
             pending_owner_known: false,
             include_live_tail: live,
+            turn_targets: &[],
         },
         Some("did:test:amy"),
         "session-1",

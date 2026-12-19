@@ -10,7 +10,7 @@ export function useAssistantReveal(
     itemKey: string;
     kind: RenderedTimelineItem["kind"];
   } | null>(null);
-  const tail = items[items.length - 1];
+  const tail = [...items].reverse().find((item) => item.kind !== "turnTarget");
   const tailKey = tail?.itemKey;
   const tailKind = tail?.kind;
   const [revealAssistantItemKey, setRevealAssistantItemKey] = useState<

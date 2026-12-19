@@ -18,6 +18,7 @@ import Proofs.Conformance.RenderedCaptureBlockTurns
 import Proofs.Conformance.RootCandidates
 import Proofs.Conformance.SchemaObligations
 import Proofs.Conformance.TitleAdmission
+import Proofs.Conformance.TurnTargets
 
 namespace Conformance.Contracts.Shards.S22
 

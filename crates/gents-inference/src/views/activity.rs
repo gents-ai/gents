@@ -7,15 +7,20 @@ use serde::{Deserialize, Serialize};
 pub struct InferenceCallRow {
     pub call_id: String,
     pub call_seq: Option<i64>,
+    pub attempt: Option<i64>,
     pub node_did: String,
     pub agent_did: Option<String>,
+    pub session_id: Option<String>,
     pub request_id: Option<String>,
     pub request_doc_id: Option<String>,
     pub backend_id: Option<String>,
+    pub profile_id: Option<String>,
     pub call_state: String,
     pub call_kind: Option<String>,
     pub model_name: Option<String>,
     pub failure_reason: Option<String>,
+    pub provider_limit: Option<String>,
+    pub provider_limit_resets_at: Option<String>,
     pub queued_at: Option<String>,
     pub queue_depth_at_enqueue: Option<i64>,
     pub context_accounting_json: Option<String>,
@@ -42,6 +47,7 @@ enum CallFilter {
     Backend(String),
     Contexts(Vec<String>),
     ContextCall(String),
+    Session(String),
 }
 
 pub struct InferenceCalls {
@@ -102,6 +108,11 @@ impl InferenceCalls {
         self
     }
 
+    pub fn session(mut self, session_id: impl Into<String>) -> Self {
+        self.filter = CallFilter::Session(session_id.into());
+        self
+    }
+
     pub fn call_id(mut self, call_id: impl Into<String>) -> Self {
         self.call_id = Some(call_id.into());
         self
@@ -126,15 +137,20 @@ impl View for InferenceCalls {
         let mut selection = Selection::new()
             .field(inference_call::CALL_ID)
             .field(inference_call::CALL_SEQ)
+            .field(inference_call::ATTEMPT)
             .field(inference_call::NODE_DID)
             .field(inference_call::AGENT_DID)
+            .field(inference_call::SESSION_ID)
             .field(inference_call::REQUEST_ID)
             .field(inference_call::REQUEST_DOC_ID)
             .field(inference_call::BACKEND_ID)
+            .field(inference_call::PROFILE_ID)
             .field(inference_call::CALL_STATE)
             .field(inference_call::CALL_KIND)
             .field(inference_call::MODEL_NAME)
             .field(inference_call::FAILURE_REASON)
+            .field(inference_call::PROVIDER_LIMIT)
+            .field(inference_call::PROVIDER_LIMIT_RESETS_AT)
             .field(inference_call::QUEUED_AT)
             .field(inference_call::QUEUE_DEPTH_AT_ENQUEUE)
             .field(inference_call::STARTED_AT)
@@ -205,6 +221,12 @@ impl View for InferenceCalls {
             CallFilter::ContextCall(request_id) => query
                 .filter(Filter::eq(inference_call::CALL_KIND, "inference"))
                 .filter(Filter::eq(inference_call::REQUEST_ID, request_id))
+                .order_by(inference_call::CALL_ID, Direction::Asc),
+            CallFilter::Session(session_id) => query
+                .filter(Filter::eq(inference_call::SESSION_ID, session_id))
+                .filter(Filter::eq(inference_call::CALL_KIND, "inference"))
+                .order_by(inference_call::QUEUED_AT, Direction::Asc)
+                .order_by(inference_call::CALL_SEQ, Direction::Asc)
                 .order_by(inference_call::CALL_ID, Direction::Asc),
         };
         if let Some(call_id) = &self.call_id {
