@@ -69,6 +69,9 @@ def call (collection : String) (fields : List Field) (supplied : List String)
     .refusedRuntimeFilled
   else if !admitted fields supplied then .refusedInvalid
   else if fields.any (·.fill == .correlation) && !request.correlation then .refusedUncorrelated
+  else if fields.any (fun f =>
+      f.fill == .sourceField && f.required && !request.captured.contains f.name) then
+    .refusedUncorrelated
   else .written
 
 def stored (supplied : List String) (request : Request) (f : Field) : Stored :=
@@ -107,5 +110,24 @@ theorem uncaptured_optional_source_fill_is_omitted_from_the_write (supplied : Li
     (uncaptured : request.captured.contains f.name = false) :
     stored supplied request f = .absent := by
   simp only [stored, source, uncaptured, Bool.false_eq_true, ↓reduceIte]
+
+theorem uncaptured_required_source_fill_is_refused (collection : String)
+    (fields : List Field) (supplied : List String) (request : Request)
+    (f : Field) (mem : f ∈ fields) (source : f.fill = .sourceField) (req : f.required = true)
+    (uncaptured : request.captured.contains f.name = false)
+    (wf : wellFormed collection = true)
+    (noRuntimeSupplied : fields.any (fun g => g.fill != .caller && supplied.contains g.name) = false)
+    (adm : admitted fields supplied = true)
+    (corrOk : (fields.any (·.fill == .correlation) && !request.correlation) = false) :
+    call collection fields supplied request = .refusedUncorrelated ∧
+      written collection fields supplied request = none := by
+  have hmissing :
+      fields.any (fun g => g.fill == .sourceField && g.required && !request.captured.contains g.name) = true := by
+    rw [List.any_eq_true]
+    exact ⟨f, mem, by rw [source, req, uncaptured]; decide⟩
+  have hcall : call collection fields supplied request = .refusedUncorrelated := by
+    simp only [call, wf, noRuntimeSupplied, adm, corrOk, hmissing,
+      Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  exact ⟨hcall, by simp only [written, hcall, ↓reduceIte, reduceCtorEq]⟩
 
 end DatastoreWrite

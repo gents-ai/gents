@@ -36,6 +36,9 @@ private def stamped : List Field :=
 private def sourced : List Field :=
   [⟨"summary", true, .caller⟩, ⟨"expected_total", false, .sourceField⟩]
 
+private def requiredSourced : List Field :=
+  [⟨"summary", true, .caller⟩, ⟨"expected_total", true, .sourceField⟩]
+
 @[conformance_family]
 def toolCall : Family Input Output where
   inputs :=
@@ -49,7 +52,9 @@ def toolCall : Family Input Output where
     , ⟨"ActionRequest", stamped, ["summary"], none, false, ["expected_total"]⟩
     , ⟨"ActionRequest", stamped, [], none, true, ["expected_total"]⟩
     , ⟨"ActionRequest", sourced, ["summary"], none, true, []⟩
-    , ⟨"ActionRequest", sourced, ["summary"], none, true, ["expected_total"]⟩ ]
+    , ⟨"ActionRequest", sourced, ["summary"], none, true, ["expected_total"]⟩
+    , ⟨"ActionRequest", requiredSourced, ["summary"], none, true, []⟩
+    , ⟨"ActionRequest", requiredSourced, ["summary"], none, true, ["expected_total"]⟩ ]
   model := fun i =>
     let request : Request := ⟨i.correlation, i.captured⟩
     { wellFormed := wellFormed i.collection
