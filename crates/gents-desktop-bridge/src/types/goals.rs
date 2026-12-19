@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionGoalView {
     pub node_did: String,
@@ -10,7 +10,7 @@ pub struct SessionGoalView {
     pub observed_at: String,
     pub goal: Option<GoalControlView>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub waiting_question_ids: Option<Vec<String>>,
 }
 
@@ -21,7 +21,8 @@ pub use gents_observe::goal::SessionGoalNextAction;
 /// `gents::goal` owner (Lean `SessionObservation.State`, `next`, `refusal`);
 /// this DTO only carries them. Only `observed` carries a verified Goal or a
 /// verified absence.
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SessionGoalState {
     Observed {
@@ -41,7 +42,8 @@ pub enum SessionGoalState {
 
 /// Decimal strings preserve the runtime's signed 64-bit budgets and counters
 /// through JavaScript display and form editing.
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct GoalControlView {
     pub goal_id: String,
@@ -61,7 +63,8 @@ pub struct GoalControlView {
     pub completion_evidence: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "snake_case")]
 #[serde(deny_unknown_fields)]
 pub enum GoalControlAction {
@@ -80,14 +83,15 @@ pub enum GoalControlAction {
     Stop {},
 }
 
-#[derive(Debug, Clone, Deserialize, TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GoalControlRequest {
     #[serde(default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub client_did: Option<String>,
     #[serde(default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub command_id: Option<String>,
     pub node_did: String,
     pub session_id: Option<String>,
@@ -97,14 +101,15 @@ pub struct GoalControlRequest {
     pub action: GoalControlAction,
     pub cwd: Option<String>,
     #[serde(default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub captured_context: Option<Vec<gents_protocol::request_input::CapturedContext>>,
     #[serde(default)]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub attachments: Option<Vec<gents_protocol::request_input::RequestAttachment>>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct GoalControlResult {
     pub goal_id: String,
@@ -113,14 +118,15 @@ pub struct GoalControlResult {
     /// Present only after the runtime confirms the signed opening assignment.
     /// A resumed request is a continuation, even when it has a new request ID.
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub started_goal_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub submission_receipt: Option<GoalSubmissionReceipt>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, TS)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GoalSubmissionQuery {
     pub client_did: String,
@@ -128,7 +134,8 @@ pub struct GoalSubmissionQuery {
     pub command_id: String,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, TS)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GoalSubmissionReceipt {
     pub client_did: String,
@@ -137,14 +144,16 @@ pub struct GoalSubmissionReceipt {
     pub reference: gents_protocol::goal_control::GoalSubmissionReference,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum GoalSubmissionOutcome {
     Applied { result: Box<GoalControlResult> },
     Rejected { reason: String },
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -157,7 +166,7 @@ pub enum GoalSubmissionRecovery {
         session_id: String,
         /// Why the connected runtime cannot take it now, as a live refusal says.
         #[serde(skip_serializing_if = "Option::is_none")]
-        #[ts(optional = nullable)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
         refusal: Option<String>,
     },
     Unconfirmed {
@@ -175,7 +184,8 @@ pub enum GoalSubmissionRecovery {
 
 /// Names a saved message by its request identity, or a saved Goal by its
 /// command identity.
-#[derive(Debug, Clone, Deserialize, TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SubmissionWithdrawRequest {
     pub client_did: String,

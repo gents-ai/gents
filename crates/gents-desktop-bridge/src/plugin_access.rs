@@ -2,22 +2,24 @@ use gents_documents::plugin_allowed as allowed;
 use gents_protocol::operations::pack::BindAccess;
 use gents_session::plugin_approval as approval;
 use serde::Serialize;
-use ts_rs::TS;
 
 use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;
 
-#[derive(Debug, Serialize, TS)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct AllowedFoldersView {
     pub dirs: Vec<allowed::AllowedDir>,
 }
 
-#[derive(Debug, Serialize, TS)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 pub struct PluginApprovalsView {
     pub requests: Vec<PluginApprovalView>,
 }
 
-#[derive(Debug, Serialize, TS)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PluginApprovalView {
     pub id: String,
@@ -25,11 +27,12 @@ pub struct PluginApprovalView {
     pub subject: ApprovalSubjectView,
     pub answers: Vec<approval::Answer>,
     pub session_id: Option<String>,
-    #[ts(type = "number")]
+    #[cfg_attr(feature = "typegen", ts(type = "number"))]
     pub expires_at_ms: u64,
 }
 
-#[derive(Debug, Serialize, TS)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ApprovalSubjectView {
     Filesystem {

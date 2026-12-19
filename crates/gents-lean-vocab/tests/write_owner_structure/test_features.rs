@@ -507,3 +507,212 @@ fn test_only_fence_follows_production_dependencies_and_features() {
         );
     }
 }
+
+const TS_RS_CRATE: &str = "ts-rs";
+const TYPEGEN_FEATURES: &[&str] = &["typescript", "typegen"];
+
+/// Production builds never link `ts-rs` or compile `TS` derives: `ts-rs` stays
+/// `optional = true` in `[dependencies]` (never unconditional in normal, build,
+/// or workspace dependencies), no normal/build/workspace dependency enables a
+/// `typescript`/`typegen` feature, and no feature other than `typescript` or
+/// `typegen` enables `ts-rs` or forwards `typescript`/`typegen`.
+fn typescript_and_ts_rs_leaks(manifest: &toml::Table) -> Vec<String> {
+    let mut tables = vec![(
+        "workspace.dependencies",
+        manifest
+            .get("workspace")
+            .and_then(|workspace| workspace.get("dependencies")),
+    )];
+    for kind in ["dependencies", "build-dependencies"] {
+        tables.push((kind, manifest.get(kind)));
+        if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
+            tables.extend(targets.values().map(|target| (kind, target.get(kind))));
+        }
+    }
+    let mut ts_rs_keys = BTreeSet::from([TS_RS_CRATE.to_owned()]);
+    let mut leaks = Vec::new();
+    for (kind, table) in tables {
+        for (key, specification) in table.and_then(toml::Value::as_table).into_iter().flatten() {
+            let package = specification
+                .get("package")
+                .and_then(toml::Value::as_str)
+                .unwrap_or(key.as_str());
+            if package == TS_RS_CRATE {
+                ts_rs_keys.insert(key.clone());
+                let optional = specification
+                    .get("optional")
+                    .and_then(toml::Value::as_bool)
+                    .unwrap_or(false);
+                if kind != "dependencies" || !optional {
+                    leaks.push(format!("[{kind}] {key}"));
+                }
+            }
+            if specification
+                .get("features")
+                .and_then(toml::Value::as_array)
+                .is_some_and(|features| {
+                    features.iter().any(|feature| {
+                        feature
+                            .as_str()
+                            .is_some_and(|name| TYPEGEN_FEATURES.contains(&name))
+                    })
+                })
+            {
+                leaks.push(format!("[{kind}] {key}"));
+            }
+        }
+    }
+    for (feature, enabled) in manifest
+        .get("features")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flatten()
+    {
+        if TYPEGEN_FEATURES.contains(&feature.as_str()) {
+            continue;
+        }
+        let leaks_ts = enabled
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(toml::Value::as_str)
+            .any(|entry| {
+                let enables_ts_rs = ts_rs_keys.iter().any(|key| {
+                    entry == key
+                        || entry.strip_prefix("dep:") == Some(key.as_str())
+                        || entry
+                            .strip_prefix(key.as_str())
+                            .is_some_and(|rest| rest.starts_with('/') || rest.starts_with("?/"))
+                });
+                let enables_typegen = entry
+                    .rsplit('/')
+                    .next()
+                    .is_some_and(|name| TYPEGEN_FEATURES.contains(&name));
+                enables_ts_rs || enables_typegen
+            });
+        if leaks_ts {
+            leaks.push(format!("[features] {feature}"));
+        }
+    }
+    leaks
+}
+
+#[test]
+fn typescript_and_ts_rs_stay_feature_gated() {
+    let root = repo_root();
+    let workspace = toml_file(&root.join("Cargo.toml"));
+    let mut leaks = typescript_and_ts_rs_leaks(&workspace)
+        .into_iter()
+        .map(|site| format!("Cargo.toml {site}"))
+        .collect::<Vec<_>>();
+    for member in workspace["workspace"]["members"]
+        .as_array()
+        .expect("workspace members")
+    {
+        let member = member.as_str().expect("member path");
+        if member == "crates/gents-workspace-hack" {
+            continue;
+        }
+        let manifest = toml_file(&root.join(member).join("Cargo.toml"));
+        leaks.extend(
+            typescript_and_ts_rs_leaks(&manifest)
+                .into_iter()
+                .map(|site| format!("{member}/Cargo.toml {site}")),
+        );
+    }
+    assert!(
+        leaks.is_empty(),
+        "`ts-rs` and `typescript`/`typegen` features must stay gated behind `[dev-dependencies]` or a crate's own `typescript`/`typegen` feature:\n{}",
+        leaks.join("\n")
+    );
+}
+
+#[test]
+fn typescript_and_ts_rs_fence_flags_unconditional_and_non_typegen_enablement() {
+    let leaks =
+        |manifest: &str| typescript_and_ts_rs_leaks(&manifest.parse().expect("parse manifest"));
+    for (manifest, expected) in [
+        (
+            r#"[dependencies]
+            ts-rs = "10.1""#,
+            "[dependencies] ts-rs",
+        ),
+        (
+            r#"[dependencies]
+            ts = { package = "ts-rs", version = "10.1" }"#,
+            "[dependencies] ts",
+        ),
+        (
+            r#"[target.'cfg(unix)'.dependencies]
+            ts-rs = "10.1""#,
+            "[dependencies] ts-rs",
+        ),
+        (
+            r#"[build-dependencies]
+            ts-rs = { version = "10.1", optional = true }"#,
+            "[build-dependencies] ts-rs",
+        ),
+        (
+            r#"[workspace.dependencies]
+            ts-rs = "10.1""#,
+            "[workspace.dependencies] ts-rs",
+        ),
+        (
+            r#"[dependencies]
+            gents-protocol = { path = "../gents-protocol", features = ["typescript"] }"#,
+            "[dependencies] gents-protocol",
+        ),
+        (
+            r#"[dependencies]
+            gents-desktop-bridge = { path = "../gents-desktop-bridge", features = ["typegen"] }"#,
+            "[dependencies] gents-desktop-bridge",
+        ),
+        (
+            r#"[features]
+            default = ["typescript"]
+            typescript = ["dep:ts-rs"]"#,
+            "[features] default",
+        ),
+        (
+            r#"[features]
+            default = ["typegen"]
+            typegen = ["dep:ts-rs"]"#,
+            "[features] default",
+        ),
+        (
+            r#"[dependencies]
+            ts = { package = "ts-rs", version = "10.1", optional = true }
+            [features]
+            extra = ["dep:ts"]"#,
+            "[features] extra",
+        ),
+        (
+            r#"[features]
+            extra = ["ts-rs/serde-compat"]"#,
+            "[features] extra",
+        ),
+        (
+            r#"[features]
+            extra = ["gents-store?/typescript"]"#,
+            "[features] extra",
+        ),
+    ] {
+        assert_eq!(leaks(manifest), [expected], "{manifest}");
+    }
+    for manifest in [
+        r#"[dependencies]
+        ts-rs = { version = "10.1", optional = true }
+        [features]
+        typescript = ["dep:ts-rs", "gents-protocol/typescript"]"#,
+        r#"[dependencies]
+        ts-rs = { version = "10.1", optional = true }
+        [features]
+        typegen = ["dep:ts-rs", "gents-store/typescript"]"#,
+        r#"[dev-dependencies]
+        ts-rs = "10.1"
+        gents-desktop-bridge = { path = ".", features = ["test-fixtures", "typegen"] }
+        gents-protocol = { path = "../gents-protocol", features = ["typescript"] }"#,
+    ] {
+        assert!(leaks(manifest).is_empty(), "{manifest}");
+    }
+}

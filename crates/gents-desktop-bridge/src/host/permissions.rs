@@ -1,23 +1,24 @@
 use crate::client_runtime::ClientRuntime;
 use gents_session::plugin_approval::workspace::{self, Mode, Support, WorkspaceKey};
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;
 
-#[derive(Debug, Clone, Deserialize, TS)]
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkspacePermissionsRequest {
     pub node_did: String,
     pub agent_did: String,
     pub workspace_path: String,
     #[serde(default)]
-    #[ts(optional)]
+    #[cfg_attr(feature = "typegen", ts(optional))]
     pub session_id: Option<String>,
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkspacePermissionsSaveRequest {
     pub scope: WorkspacePermissionsRequest,
@@ -26,7 +27,8 @@ pub struct WorkspacePermissionsSaveRequest {
     pub mode: Mode,
 }
 
-#[derive(Debug, Deserialize, TS)]
+#[derive(Debug, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkspacePermissionsForgetCommandsRequest {
     pub scope: WorkspacePermissionsRequest,
@@ -34,7 +36,8 @@ pub struct WorkspacePermissionsForgetCommandsRequest {
     pub expected_workspace_path: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
@@ -45,7 +48,8 @@ pub enum WorkspacePermissionScope {
     Session { session_id: String },
 }
 
-#[derive(Debug, Serialize, TS)]
+#[derive(Debug, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",

@@ -1,9 +1,9 @@
 use serde::{Deserialize, Serialize};
-use ts_rs::TS;
 
 use crate::types::ManagedServerToolCeiling;
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SavedRuntimeView {
     pub node_did: String,
@@ -12,7 +12,8 @@ pub struct SavedRuntimeView {
     pub local: bool,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedServerRepairResult {
     pub repaired: Vec<String>,
@@ -25,9 +26,10 @@ pub struct ManagedServerRepairResult {
     pub local_node_lost: bool,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-#[ts(rename_all = "camelCase")]
+#[cfg_attr(feature = "typegen", ts(rename_all = "camelCase"))]
 pub enum ManagedServerRepairOutcome {
     NoLocalNode,
     Ready,
@@ -35,14 +37,15 @@ pub enum ManagedServerRepairOutcome {
     Blocked,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopBootstrapSummary {
     pub default_node_home: String,
     pub init_node_name: Option<String>,
     pub init_node_did: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub init_config_status: Option<InitConfigStatus>,
     pub init_tool_ceiling: Option<String>,
     pub init_tool_root: Option<String>,
@@ -56,18 +59,20 @@ pub struct DesktopBootstrapSummary {
     pub saved_runtimes: Vec<SavedRuntimeView>,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq, TS)]
+#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
-#[ts(rename_all = "lowercase")]
+#[cfg_attr(feature = "typegen", ts(rename_all = "lowercase"))]
 pub enum InitConfigStatus {
     Absent,
     Configured,
     Unreadable,
 }
 
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, TS)]
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
-#[ts(rename_all = "lowercase")]
+#[cfg_attr(feature = "typegen", ts(rename_all = "lowercase"))]
 pub enum ManagedServerState {
     Disabled,
     Starting,
@@ -77,7 +82,8 @@ pub enum ManagedServerState {
     Failed,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedServerStatus {
     pub state: ManagedServerState,
@@ -94,15 +100,16 @@ pub struct ManagedServerStatus {
     /// waited on without a bound and never restarted for taking long.
     pub runtime_booting: bool,
     pub error: Option<String>,
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub error_code: Option<gents_store::client_error::BridgeErrorCode>,
     /// The local node's folder, once its node stopped because the folder was
     /// deleted; kept until a new setup writes the folder's `init.json`.
-    #[ts(optional = nullable)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub deleted_home: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, TS)]
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ManagedServerRootValidation {
     pub canonical_path: String,
