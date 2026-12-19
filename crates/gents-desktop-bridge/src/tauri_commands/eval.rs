@@ -223,20 +223,24 @@ async fn enforce_page_read_gate(
     evaluate_page_eval_read(page.has_capability(PAGE_CAPABILITY_EVAL), page.enabled)
 }
 
+struct PageMutationGate<'a> {
+    window_label: &'a str,
+    node_did: &'a str,
+    client: &'a net::http::Client,
+    endpoint: &'a GraphqlEndpoint,
+    page_context: Option<&'a EvalPageGateContext>,
+    profile_ids: &'a [&'a str],
+    allow_node_oauth: bool,
+}
+
 async fn enforce_page_mutation_gate(
     state: &DesktopAppState,
-    window_label: &str,
-    node_did: &str,
-    client: &net::http::Client,
-    endpoint: &GraphqlEndpoint,
-    page_context: Option<&EvalPageGateContext>,
-    profile_ids: &[&str],
-    allow_node_oauth: bool,
+    gate: PageMutationGate<'_>,
 ) -> Result<(), BridgeError> {
-    let Some(ctx) = require_page_context_for_window(window_label, page_context)? else {
-        return check_window_node(state, window_label, node_did);
+    let Some(ctx) = require_page_context_for_window(gate.window_label, gate.page_context)? else {
+        return check_window_node(state, gate.window_label, gate.node_did);
     };
-    let page = load_page_for_gate(state, window_label, node_did, ctx).await?;
+    let page = load_page_for_gate(state, gate.window_label, gate.node_did, ctx).await?;
     let declared = page.has_capability(PAGE_CAPABILITY_EVAL);
     let enabled = page.enabled;
     // Fail fast before fetching catalog if capability/enabled/gesture already fail.
@@ -247,12 +251,12 @@ async fn enforce_page_mutation_gate(
         ctx.confirmed_oauth,
         false,
     )?;
-    let mut uses_node_oauth = allow_node_oauth;
-    if !uses_node_oauth && !profile_ids.is_empty() {
-        let catalog = eval_client::fetch_catalog(client, endpoint)
+    let mut uses_node_oauth = gate.allow_node_oauth;
+    if !uses_node_oauth && !gate.profile_ids.is_empty() {
+        let catalog = eval_client::fetch_catalog(gate.client, gate.endpoint)
             .await
             .map_err(eval_client::EvalClientError::into_bridge_error)?;
-        let wanted: BTreeSet<&str> = profile_ids.iter().copied().collect();
+        let wanted: BTreeSet<&str> = gate.profile_ids.iter().copied().collect();
         uses_node_oauth = catalog
             .profiles
             .iter()
@@ -344,13 +348,15 @@ where
         .collect();
     enforce_page_mutation_gate(
         &state,
-        window.label(),
-        &request.node_did,
-        &client,
-        &endpoint,
-        request.page_context.as_ref(),
-        &profile_ids,
-        request.payload.allow_node_oauth,
+        PageMutationGate {
+            window_label: window.label(),
+            node_did: &request.node_did,
+            client: &client,
+            endpoint: &endpoint,
+            page_context: request.page_context.as_ref(),
+            profile_ids: &profile_ids,
+            allow_node_oauth: request.payload.allow_node_oauth,
+        },
     )
     .await?;
     eval_client::launch_eval(&client, &endpoint, &request.payload)
@@ -392,13 +398,15 @@ where
     let any_allow_oauth = request.payload.runs.iter().any(|run| run.allow_node_oauth);
     enforce_page_mutation_gate(
         &state,
-        window.label(),
-        &request.node_did,
-        &client,
-        &endpoint,
-        request.page_context.as_ref(),
-        &profile_ids,
-        any_allow_oauth,
+        PageMutationGate {
+            window_label: window.label(),
+            node_did: &request.node_did,
+            client: &client,
+            endpoint: &endpoint,
+            page_context: request.page_context.as_ref(),
+            profile_ids: &profile_ids,
+            allow_node_oauth: any_allow_oauth,
+        },
     )
     .await?;
     eval_client::launch_eval_batch(&client, &endpoint, &request.payload)
@@ -421,13 +429,15 @@ where
     let endpoint = acquire(&state, &request.node_did).map_err(acquire_failed)?;
     enforce_page_mutation_gate(
         &state,
-        window.label(),
-        &request.node_did,
-        &client,
-        &endpoint,
-        request.page_context.as_ref(),
-        &[],
-        false,
+        PageMutationGate {
+            window_label: window.label(),
+            node_did: &request.node_did,
+            client: &client,
+            endpoint: &endpoint,
+            page_context: request.page_context.as_ref(),
+            profile_ids: &[],
+            allow_node_oauth: false,
+        },
     )
     .await?;
     eval_client::cancel_eval(
