@@ -16,7 +16,7 @@ mod backup_conformance;
 #[cfg(all(test, target_os = "linux"))]
 mod copy_executable_tests;
 mod execute;
-mod files;
+pub(crate) mod files;
 pub(crate) mod preflight;
 mod recovery;
 mod repair_backups;
@@ -110,7 +110,7 @@ impl Receipt {
     }
 }
 
-fn job_config(plan: &Plan) -> Result<NativeServiceConfig> {
+fn management_config(plan: &Plan) -> Result<NativeServiceConfig> {
     let mut config = NativeServiceConfig::new(
         plan.home.clone(),
         operation_dir(&plan.home, plan.id).join("gents"),
@@ -121,8 +121,11 @@ fn job_config(plan: &Plan) -> Result<NativeServiceConfig> {
 }
 
 fn service_config(plan: &Plan) -> Result<NativeServiceConfig> {
-    let mut config = job_config(plan)?;
-    if !plan.intent.executable_update {
+    let mut config = management_config(plan)?;
+    if plan.intent.executable_update {
+        let directory = operation_dir(&plan.home, plan.id);
+        config.executable = files::staged_executable_path(&directory, "gents")?;
+    } else {
         config.executable = NativeServiceManager::new(config.clone())?
             .definition_executable(&plan.prior_definition)?;
     }
@@ -423,7 +426,7 @@ pub async fn run(home: PathBuf, id: uuid::Uuid) -> Result<()> {
         plan.version == 1 && plan.id == id && plan.home == nuclei::fs::canonicalize(&home).await?,
         "update plan does not match helper invocation"
     );
-    let guarded = job_config(&plan)?;
+    let guarded = management_config(&plan)?;
     nuclei::task::spawn_blocking(move || -> Result<()> {
         Ok(crate::lifecycle::refuse_update_from_its_runtime(
             &NativeServiceManager::new(guarded)?,
@@ -474,9 +477,7 @@ async fn cleanup_helper(plan: &Plan) -> Result<()> {
     let Ok(platform) = crate::native_service::NativeServicePlatform::current() else {
         return Ok(());
     };
-    let mut config = NativeServiceConfig::new(plan.home.clone(), directory.join("helper"))?;
-    config.service_config_dir = plan.service_config_dir.clone();
-    config.user_home = plan.user_home.clone();
+    let config = management_config(plan)?;
     let registered = match platform {
         crate::native_service::NativeServicePlatform::Macos => directory.join("updater.plist"),
         crate::native_service::NativeServicePlatform::Linux => {
@@ -865,6 +866,50 @@ pub(crate) async fn replace_for_repair(home: &Path, executable: &Path) -> Result
 #[error("could not stage the repair executable: {0}")]
 pub struct ExecutableStageError(#[source] anyhow::Error);
 
+fn stage_repair_app_bundle(
+    source_app: &Path,
+    exec_name: &str,
+    digest: &str,
+    directory: &Path,
+) -> Result<PathBuf> {
+    let _lock = files::submission_lock(&directory.join(".stage.lock"))?;
+    let target_bundle = directory.join("gents.app");
+    if let Ok(existing) = files::verify_staged_bundle(&target_bundle, Some(exec_name), false) {
+        if files::digest(&existing).is_ok_and(|found| found == digest)
+            && files::validate_native_executable(&existing).is_ok()
+        {
+            return Ok(existing);
+        }
+    }
+    let staging = tempfile::Builder::new()
+        .prefix(".staging-")
+        .tempdir_in(directory)?;
+    let staged = files::stage_bundle(source_app, exec_name, staging.path(), "gents")?;
+    anyhow::ensure!(
+        files::digest(&staged)? == digest,
+        "repair source changed while staging"
+    );
+    files::validate_native_executable(&staged)?;
+    let staged_bundle = staging.path().join("gents.app");
+    let target = target_bundle.join("Contents").join("MacOS").join(exec_name);
+    if std::fs::symlink_metadata(&target_bundle).is_ok() {
+        let stale = tempfile::Builder::new()
+            .prefix(".stale-")
+            .tempdir_in(directory)?;
+        let stale_bundle = stale.path().join("gents.app");
+        std::fs::rename(&target_bundle, &stale_bundle)?;
+        if let Err(error) = std::fs::rename(&staged_bundle, &target_bundle) {
+            let _ = std::fs::rename(&stale_bundle, &target_bundle);
+            return Err(error.into());
+        }
+    } else {
+        std::fs::rename(&staged_bundle, &target_bundle)?;
+    }
+    #[cfg(unix)]
+    std::fs::File::open(directory)?.sync_all()?;
+    Ok(target)
+}
+
 pub fn stage_repair_executable(
     source: &Path,
     desktop_root: &Path,
@@ -875,6 +920,9 @@ pub fn stage_repair_executable(
         std::fs::create_dir_all(&root)?;
         let directory = root.join(format!("repair-{digest}"));
         std::fs::create_dir_all(&directory)?;
+        if let Some((source_app, exec_name)) = files::enclosing_macos_app(source) {
+            return stage_repair_app_bundle(&source_app, &exec_name, &digest, &directory);
+        }
         let target = directory.join("gents");
         if target.exists() && files::digest(&target)? == digest {
             return Ok(target);

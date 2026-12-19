@@ -40,12 +40,25 @@ where
             return Ok(false);
         };
         let mut components = relative.components();
-        Ok(components
+        let valid_uuid = components
             .next()
             .and_then(|c| c.as_os_str().to_str())
-            .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok())
-            && components.next().is_some_and(|c| c.as_os_str() == "gents")
-            && components.next().is_none())
+            .is_some_and(|s| uuid::Uuid::parse_str(s).is_ok());
+        if !valid_uuid {
+            return Ok(false);
+        }
+        let rest: Vec<_> = components.map(|c| c.as_os_str()).collect();
+        let is_managed_bundle = matches!(
+            rest.as_slice(),
+            [bundle, contents, macos, exec]
+                if *bundle == std::ffi::OsStr::new("gents.app")
+                    && *contents == std::ffi::OsStr::new("Contents")
+                    && *macos == std::ffi::OsStr::new("MacOS")
+                    && exec
+                        .to_str()
+                        .is_some_and(crate::service_update::files::is_safe_bundle_executable_name)
+        );
+        Ok(rest.as_slice() == [std::ffi::OsStr::new("gents")] || is_managed_bundle)
     }
 
     /// Automatic desktop mutations must yield while a native handoff owns its
@@ -267,7 +280,7 @@ where
 
     pub fn register_updater(&self, directory: &Path, id: uuid::Uuid) -> Result<()> {
         let label = format!("{SERVICE_LABEL}.update-{id}");
-        let helper = directory.join("helper");
+        let helper = crate::service_update::files::staged_executable_path(directory, "helper")?;
         let home = self.config.home.to_str().context("home UTF-8")?;
         match self.platform {
             NativeServicePlatform::Macos => {
@@ -380,6 +393,29 @@ mod tests {
             )
             .unwrap();
             assert!(manager.has_managed_executable().unwrap());
+            if platform == NativeServicePlatform::Macos {
+                for exec_name in ["gents", "gents-runtime"] {
+                    let mut bundled = config.clone();
+                    bundled.executable =
+                        operation.join(format!("gents.app/Contents/MacOS/{exec_name}"));
+                    let bundled_manager = NativeServiceManager::with_runner(
+                        bundled.clone(),
+                        platform,
+                        Runner::default(),
+                    );
+                    fs::write(
+                        bundled.definition_path(platform),
+                        render(platform, &bundled).unwrap(),
+                    )
+                    .unwrap();
+                    assert!(bundled_manager.has_managed_executable().unwrap());
+                }
+                fs::write(
+                    config.definition_path(platform),
+                    render(platform, &config).unwrap(),
+                )
+                .unwrap();
+            }
             fs::write(operation.join("receipt.json"), r#"{"phase":"accepted"}"#).unwrap();
             assert_eq!(manager.pending_update().unwrap(), Some(id));
             fs::write(operation.join("receipt.json"), r#"{"phase":"healthy"}"#).unwrap();
@@ -499,6 +535,42 @@ mod tests {
             assert!(!text.contains("/bin/sh"));
             assert!(!text.contains("PartOf="));
         }
+    }
+
+    #[test]
+    fn register_updater_uses_staged_helper_app_bundle_executable() {
+        let dir = tempfile::tempdir().unwrap();
+        let helper_macos = dir.path().join("helper.app/Contents/MacOS");
+        fs::create_dir_all(&helper_macos).unwrap();
+        fs::write(
+            dir.path().join("helper.app/Contents/Info.plist"),
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleExecutable</key><string>gents</string>
+</dict></plist>"#,
+        )
+        .unwrap();
+        fs::write(helper_macos.join("gents"), b"fixture").unwrap();
+        let manager = NativeServiceManager::with_runner(
+            config(dir.path()),
+            NativeServicePlatform::Macos,
+            Runner::default(),
+        );
+        let id = uuid::Uuid::new_v4();
+        manager.register_updater(dir.path(), id).unwrap();
+        let plist = plist::Value::from_file(dir.path().join("updater.plist")).unwrap();
+        let args = plist
+            .as_dictionary()
+            .unwrap()
+            .get("ProgramArguments")
+            .unwrap()
+            .as_array()
+            .unwrap();
+        assert_eq!(
+            args[0].as_string().unwrap(),
+            helper_macos.join("gents").to_string_lossy()
+        );
     }
     #[test]
     fn registration_failure_never_stops_or_replaces_the_runtime() {
