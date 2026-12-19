@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::runtime::agent::loop_stream::{AggregateTokenBudget, LoopConfig};
 use gents_documents::inference_defaults::ReasoningEffort;
-use gents_inference::admission::{AdmissionRegistry, AdmittedCompletionModel};
+use gents_inference::admission::AdmissionRegistry;
 use gents_inference::backends::provider::BackendProviderKind;
 use gents_inference::backends::registry::backend_fields;
 use gents_inference::connection_fingerprint::agent_connection_fingerprint;
@@ -26,26 +26,27 @@ pub(crate) fn effective_max_tokens(
     sampling_max_tokens.or_else(|| u64::try_from(max_output_tokens).ok())
 }
 
-pub(crate) fn build_admitted_model<C>(
-    client: C,
+pub(crate) fn build_admitted_model(
+    client: gents_inference::llm::backend_client::BackendClient,
     admission: AdmissionRegistry,
     agent_config: &ResolvedAgent,
-) -> AdmittedCompletionModel<C::CompletionModel>
-where
-    C: gents_loop::provider::ProviderClient,
-{
-    gents_inference::llm::admitted::admitted_model(
-        client,
-        admission,
-        agent_connection_fingerprint(agent_config),
-        agent_config,
-        agent_config.openai_wire_api == OpenAiWireApi::ChatCompletions
-            && (agent_config.backend_provider_kind == BackendProviderKind::XaiGrokOAuth
-                || (agent_config.backend_provider_kind == BackendProviderKind::OpenAiCompatible
-                    && gents_inference::backends::setup::is_xai_api_endpoint(
-                        &agent_config.backend_endpoint,
-                    ))),
-    )
+) -> std::sync::Arc<dyn gents_loop::provider::DynProviderModel> {
+    let fingerprint = agent_connection_fingerprint(agent_config);
+    let strip_xai_chat_params = agent_config.openai_wire_api == OpenAiWireApi::ChatCompletions
+        && (agent_config.backend_provider_kind == BackendProviderKind::XaiGrokOAuth
+            || (agent_config.backend_provider_kind == BackendProviderKind::OpenAiCompatible
+                && gents_inference::backends::setup::is_xai_api_endpoint(
+                    &agent_config.backend_endpoint,
+                )));
+    gents_inference::llm::backend_client::with_backend_client!(client, |client| {
+        std::sync::Arc::new(gents_inference::llm::admitted::admitted_model(
+            client,
+            admission,
+            fingerprint,
+            agent_config,
+            strip_xai_chat_params,
+        ))
+    })
 }
 
 pub(crate) fn adopted_turn_settings(
@@ -675,9 +676,11 @@ pub(crate) fn params_disable_reasoning(params: Option<&serde_json::Value>) -> bo
         })
 }
 
-/// xAI retains Responses requests by default, so an API-key backend at its
-/// endpoint asks for `store: false` plus encrypted reasoning to keep reasoning
-/// replayable without server state (`PromptAssembly.ResponsesStorage.storage`).
+/// xAI and OpenAI retain Responses requests by default, so API-key backends at
+/// those endpoints ask for `store: false` (`PromptAssembly.ResponsesStorage.storage`).
+/// xAI also requests encrypted reasoning unconditionally; OpenAI rejects that
+/// include on non-reasoning models, so the Responses codec adds it only when
+/// `reasoning` is set.
 fn provider_additional_params(
     kind: BackendProviderKind,
     wire: gents_loop::openai_wire::OpenAiWireApi,
@@ -691,6 +694,14 @@ fn provider_additional_params(
             Some(serde_json::json!({
                 "store": false,
                 "include": [gents_loop::provider_patches::ENCRYPTED_REASONING_INCLUDE],
+            }))
+        }
+        BackendProviderKind::OpenAiCompatible
+            if wire == gents_loop::openai_wire::OpenAiWireApi::Responses
+                && gents_inference::backends::setup::is_openai_api_endpoint(endpoint) =>
+        {
+            Some(serde_json::json!({
+                "store": false,
             }))
         }
         BackendProviderKind::OpenAiCompatible | BackendProviderKind::Vllm => None,
@@ -965,16 +976,14 @@ pub(crate) async fn build_compaction_engine(
     );
     let config = loop_config(&summary, String::new(), 0, CaptureScopeKind::Compaction);
     let backend_id = inference.backend.backend_id.clone();
-    let engine = gents_inference::llm::backend_client::with_backend_client!(client, |client| {
-        let model = std::sync::Arc::new(build_admitted_model(client, admission, &summary));
-        gents_inference::compaction::backend_scoped_reduction_engine(
-            std::sync::Arc::new(
-                gents_inference::compaction::ProviderReductionEngine::new(model, config)
-                    .with_source_input_counter(source_counter)
-                    .with_summary_output_limit(inference.max_output_tokens()?),
-            ),
-            backend_id,
-        ) as std::sync::Arc<dyn gents_inference::compaction::ReductionEngine>
-    });
+    let model = build_admitted_model(client, admission, &summary);
+    let engine = gents_inference::compaction::backend_scoped_reduction_engine(
+        std::sync::Arc::new(
+            gents_inference::compaction::ProviderReductionEngine::new(model, config)
+                .with_source_input_counter(source_counter)
+                .with_summary_output_limit(inference.max_output_tokens()?),
+        ),
+        backend_id,
+    );
     Ok(Some((engine, provider_family)))
 }

@@ -164,7 +164,7 @@ pub(crate) struct Cli {
     /// Agent to open or message instead of the node's default. See `gents config agent list`.
     #[arg(long, value_name = "AGENT_DID", value_parser = parse_agent_did)]
     pub(crate) agent: Option<String>,
-    /// Send MESSAGE and print the reply. Exit 4 means the message was sent but the wait stopped. Follow the printed request ID to avoid sending it twice.
+    /// Send MESSAGE and print the reply. SIGINT or SIGTERM interrupts the request and waits for acknowledgement unless `--detach` is set. Exit 4 means the message was sent but the wait stopped. Follow the printed request ID to avoid sending it twice.
     #[arg(short = 'p', long = "print", value_name = "MESSAGE", value_parser = parse_message)]
     pub(crate) print: Option<String>,
     /// Turns this run may take. Lower than the agent's ceiling; a higher value is clamped to it.
@@ -173,6 +173,9 @@ pub(crate) struct Cli {
     /// Steer the running turn instead of queueing after it
     #[arg(long, requires = "print")]
     pub(crate) steer: bool,
+    /// On SIGINT or SIGTERM, detach from the running request instead of interrupting it
+    #[arg(long, requires = "print")]
+    pub(crate) detach: bool,
     /// Run The Engineer without approvals or command sandboxing for this run.
     #[arg(long, conflicts_with = "agent")]
     pub(crate) yolo: bool,

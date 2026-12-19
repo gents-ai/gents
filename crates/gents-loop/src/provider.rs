@@ -15,4 +15,4 @@ pub mod streaming;
 pub mod usage;
 pub mod wire;
 
-pub use model::{ProviderClient, ProviderModel};
+pub use model::{DynProviderModel, ProviderClient, ProviderModel};

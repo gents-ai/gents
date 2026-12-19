@@ -41,17 +41,20 @@ pub use executor::{
     Capture, CaptureResult, FileRef, FixtureDocument, FixtureFile, InferenceBinding, Isolation,
     StageEvidence, StageSpec, TrialEvidence, TrialExecutor, TrialFixtures, TrialLocator, TrialSpec,
 };
+pub use freeze::documents::{check_node_oauth_backend, definition_ref, load_definition};
 pub use freeze::snapshot::{read_frozen_definition, DEFINITION_FILE};
+pub use freeze::validate::directory_name as validate_directory_name;
 pub use freeze::{
-    freeze, freeze_refused, CellRequest, CellSource, FreezeRefused, FrozenCell, FrozenRun,
-    RunRequest,
+    check_batch_node_oauth_isolation, freeze, freeze_refused, freeze_with_definition, CellRequest,
+    CellSource, FreezeRefused, FrozenCell, FrozenRun, RunRequest,
 };
 pub use goal::{case_goal, GoalEntry, SCHEMAS_GOAL};
 pub use grade::{grade, trial_score, VerdictRow};
 pub use liveness::{
-    request_cancel, run_dir, run_finished, running_elsewhere, slots_owed, CANCEL_MARKER,
-    STALE_WINDOW,
+    clear_cancel, refuse_if_held, request_cancel, run_dir, run_finished, running_elsewhere,
+    slots_owed, CANCEL_MARKER, STALE_WINDOW,
 };
+pub use oauth_broker::BrokerSession;
 pub use plan::{
     abandonment_bounded_slots, attempt_retryable, not_evidence_slots, plan, trial_id_for,
     PlannedTrial, MAX_ABANDONED_ATTEMPTS,
@@ -78,7 +81,7 @@ use nuclei::sync::CancellationToken;
 
 use crate::checks::CheckRegistry;
 use crate::runner::freeze::{freeze_with_archives, thaw_with_archives, FreezeEnv};
-use crate::runner::liveness::{cancel_requested, clear_cancel, marker_poll, refuse_if_held};
+use crate::runner::liveness::{cancel_requested, marker_poll};
 use crate::runner::outage::{breaker_step, ProviderGate};
 use crate::runner::progress::ProgressWriter;
 use crate::runner::trial::{execute_trial, Slot, TrialContext, ViewWriter};
@@ -156,7 +159,7 @@ pub fn trial_ceiling(requested: usize, isolation: Isolation) -> usize {
 }
 
 #[derive(Clone, Debug)]
-pub struct TrialBudget(Arc<nuclei::sync::Semaphore>);
+pub struct TrialBudget(pub(crate) Arc<nuclei::sync::Semaphore>, usize);
 
 impl TrialBudget {
     pub fn new(limit: usize) -> Result<Self> {
@@ -165,7 +168,18 @@ impl TrialBudget {
             "trial concurrency must be between 1 and {}",
             nuclei::sync::Semaphore::MAX_PERMITS
         );
-        Ok(Self(Arc::new(nuclei::sync::Semaphore::new(limit))))
+        Ok(Self(Arc::new(nuclei::sync::Semaphore::new(limit)), limit))
+    }
+
+    pub(crate) async fn acquire_many(
+        &self,
+        count: usize,
+    ) -> Result<nuclei::sync::OwnedSemaphorePermit> {
+        let needed = count.clamp(1, self.1) as u32;
+        Arc::clone(&self.0)
+            .acquire_many_owned(needed)
+            .await
+            .map_err(|_| anyhow::anyhow!("trial budget closed"))
     }
 }
 
@@ -175,6 +189,37 @@ impl PartialEq for TrialBudget {
     }
 }
 impl Eq for TrialBudget {}
+
+type RunFinishedCallback = dyn Fn(&str, &Result<RunOutcome>) + Send + Sync;
+
+#[derive(Clone)]
+pub struct RunFinishedHook(Arc<RunFinishedCallback>);
+
+impl RunFinishedHook {
+    pub fn new<F>(callback: F) -> Self
+    where
+        F: Fn(&str, &Result<RunOutcome>) + Send + Sync + 'static,
+    {
+        Self(Arc::new(callback))
+    }
+
+    pub(crate) fn notify(&self, run_id: &str, result: &Result<RunOutcome>) {
+        (self.0)(run_id, result);
+    }
+}
+
+impl std::fmt::Debug for RunFinishedHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RunFinishedHook(..)")
+    }
+}
+
+impl PartialEq for RunFinishedHook {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+impl Eq for RunFinishedHook {}
 
 /// Default per-wave co-tenant cap for pooled wave packing (`8` co-tenants per
 /// shared server -> ~`16` servers for `C=128`, well within the 16-sibling
@@ -281,6 +326,9 @@ pub struct RunOptions {
     /// Absent, a trial runs until its stages finish or the run is cancelled.
     pub trial_timeout_secs: Option<u64>,
     pub allow_node_oauth: bool,
+    /// Optional per-run terminal callback invoked immediately when each run in
+    /// a batch finalizes, before slower siblings complete.
+    pub on_run_finished: Option<RunFinishedHook>,
 }
 
 impl Default for RunOptions {
@@ -296,6 +344,7 @@ impl Default for RunOptions {
             provider_probe_gap: Duration::from_secs(10),
             trial_timeout_secs: None,
             allow_node_oauth: false,
+            on_run_finished: None,
         }
     }
 }

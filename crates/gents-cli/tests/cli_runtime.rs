@@ -10,6 +10,8 @@ mod cli_init;
 mod cli_job;
 #[path = "suites/cli_mailbox.rs"]
 mod cli_mailbox;
+#[path = "suites/cli_print_signal.rs"]
+mod cli_print_signal;
 #[path = "suites/cli_reconciliation.rs"]
 mod cli_reconciliation;
 #[path = "suites/cli_request.rs"]

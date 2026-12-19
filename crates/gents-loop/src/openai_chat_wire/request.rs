@@ -48,10 +48,10 @@ pub enum ChatDestination {
 impl ChatDestination {
     /// External premise: OpenAI serves its API from `api.openai.com` alone.
     pub fn for_base_url(base_url: &str) -> Self {
-        let hosted = base_url
-            .trim()
-            .parse::<http::Uri>()
-            .is_ok_and(|uri| uri.host() == Some("api.openai.com"));
+        let hosted = base_url.trim().parse::<http::Uri>().is_ok_and(|uri| {
+            uri.host()
+                .is_some_and(|host| host.eq_ignore_ascii_case("api.openai.com"))
+        });
         if hosted {
             Self::HostedOpenAi
         } else {
@@ -136,15 +136,24 @@ pub(crate) fn body(
     Ok(body)
 }
 
-/// External premise: OpenAI's reasoning models (the o-series and GPT-5) refuse
-/// `max_tokens` on Chat Completions and read `max_completion_tokens`; every
-/// other Chat Completions server reads `max_tokens`, whatever its models are
-/// named.
+/// External premise: OpenAI's reasoning and GPT-5+ models (the o-series,
+/// `gpt-5*`, `gpt-6*`, ..., including `ft:` fine-tunes) refuse `max_tokens` on
+/// Chat Completions and read `max_completion_tokens`; every other Chat
+/// Completions server reads `max_tokens`, whatever its models are named.
 fn output_cap(model: &str, destination: ChatDestination) -> &'static str {
-    let o_series = model
+    let base = model.strip_prefix("ft:").unwrap_or(model);
+    let o_series = base
         .strip_prefix('o')
         .is_some_and(|rest| rest.starts_with(|next: char| next.is_ascii_digit()));
-    if destination == ChatDestination::HostedOpenAi && (o_series || model.starts_with("gpt-5")) {
+    let gpt_5_plus = base.strip_prefix("gpt-").is_some_and(|rest| {
+        let digits = rest
+            .as_bytes()
+            .iter()
+            .take_while(|byte| byte.is_ascii_digit())
+            .count();
+        rest[..digits].parse::<u32>().is_ok_and(|major| major >= 5)
+    });
+    if destination == ChatDestination::HostedOpenAi && (o_series || gpt_5_plus) {
         "max_completion_tokens"
     } else {
         "max_tokens"

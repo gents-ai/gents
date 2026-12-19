@@ -219,15 +219,12 @@ impl Drop for OAuthBrokerServer {
     }
 }
 
-pub(crate) struct BrokerSession {
+pub struct BrokerSession {
     servers: Vec<OAuthBrokerServer>,
 }
 
 impl BrokerSession {
-    pub(crate) async fn start_for_runs(
-        access: &ConfigAccess,
-        runs: &mut [FrozenRun],
-    ) -> Result<Self> {
+    pub async fn start_for_runs(access: &ConfigAccess, runs: &mut [FrozenRun]) -> Result<Self> {
         let mut servers_by_owner: BTreeMap<String, OAuthBrokerServer> = BTreeMap::new();
         for frozen in runs {
             if !frozen.uses_node_oauth() {
@@ -257,7 +254,7 @@ impl BrokerSession {
         })
     }
 
-    pub(crate) async fn shutdown(self) {
+    pub async fn shutdown(self) {
         for server in self.servers {
             server.shutdown().await;
         }

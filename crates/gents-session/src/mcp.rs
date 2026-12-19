@@ -3,6 +3,7 @@ pub mod client;
 pub mod health;
 pub mod pool;
 pub mod probe;
+pub mod protocol;
 pub mod registry;
 
 pub fn flat_tool_name(service: &str, tool: &str) -> String {

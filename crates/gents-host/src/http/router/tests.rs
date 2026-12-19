@@ -1,3 +1,4 @@
+mod eval_seam;
 #[cfg(unix)]
 mod process_control_acceptance;
 
@@ -65,6 +66,7 @@ pub(crate) fn state() -> RuntimeHttpState {
         document_acp: Default::default(),
         node_identity: None,
         pack_watch_slots: std::sync::Arc::new(nuclei::sync::Semaphore::new(16)),
+        eval_supervisor: std::sync::Arc::new(crate::eval_supervisor::EvalRunSupervisor::new(None)),
     }
 }
 

@@ -1,4 +1,5 @@
 import Proofs.Clients.AuthoredOutbox
+import Proofs.Clients.PrintSignal
 import Proofs.Clients.RuntimeAccess
 import Proofs.Clients.ClientShell.ChatReadiness
 import Proofs.Clients.ClientShell.ObservationOrdering
@@ -93,3 +94,12 @@ deriving instance Lean.ToJson for RequestAdmission
 attribute [conformance_function] admitRequest useRecorded
 
 end ClientRuntimeAccess
+
+namespace PrintSignal
+
+deriving instance Lean.ToJson for Phase, SignalAction, SendOutcome, PostSendAction,
+  TargetObservation, TargetAction
+
+attribute [conformance_function] signalAction postSendAction targetAction
+
+end PrintSignal

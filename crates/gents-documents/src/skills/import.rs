@@ -20,32 +20,149 @@ pub struct SkillFrontmatter {
     pub allowed_tools: Option<String>,
 }
 
-pub fn parse_skill_md(contents: &str) -> anyhow::Result<(SkillFrontmatter, String)> {
+const MAX_NAME_CHARS: usize = 64;
+const MAX_DESCRIPTION_CHARS: usize = 1024;
+
+/// Where a file departs from the Agent Skills `SKILL.md` format
+/// (<https://agentskills.io/specification>). External premise: a skill's
+/// frontmatter gives a `name` of 1-64 lowercase letters, digits and single
+/// inner hyphens, and a non-empty `description` of at most 1024 characters.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum SkillFileProblem {
+    #[error("It has no frontmatter, so it gives no name or description.")]
+    NoFrontmatter,
+    #[error(
+        "Its frontmatter has no closing --- line, so the whole file is taken as instructions."
+    )]
+    UnclosedFrontmatter,
+    #[error(
+        "Its frontmatter could not be read ({0}), so the whole file is taken as instructions."
+    )]
+    InvalidFrontmatter(String),
+    #[error("Its frontmatter has no name.")]
+    MissingName,
+    #[error(
+        "Its name `{0}` is not 1-{MAX_NAME_CHARS} lowercase letters, digits and single hyphens \
+         that neither start nor end it."
+    )]
+    InvalidName(String),
+    #[error("Its frontmatter has no description.")]
+    MissingDescription,
+    #[error("Its description is longer than {MAX_DESCRIPTION_CHARS} characters.")]
+    DescriptionTooLong,
+    #[error("It has no instructions after its frontmatter.")]
+    NoInstructions,
+}
+
+/// A file read as a skill however far it departs from the format: unreadable
+/// frontmatter leaves the whole file as its instructions.
+#[derive(Default)]
+pub struct SkillFileReading {
+    pub frontmatter: SkillFrontmatter,
+    pub instructions: String,
+    pub problems: Vec<SkillFileProblem>,
+}
+
+enum Split<'a> {
+    Plain,
+    Unclosed,
+    Fenced { yaml: String, body: Vec<&'a str> },
+}
+
+fn split_frontmatter(contents: &str) -> Split<'_> {
     let mut lines = contents.lines();
-    if lines.next().map(str::trim) == Some("---") {
-        let mut yaml = String::new();
-        let mut closed = false;
-        let mut body = Vec::new();
-        for line in lines {
-            if !closed {
-                if line.trim() == "---" {
-                    closed = true;
-                    continue;
-                }
-                yaml.push_str(line);
-                yaml.push('\n');
-            } else {
-                body.push(line);
-            }
+    if lines.next().map(str::trim) != Some("---") {
+        return Split::Plain;
+    }
+    let mut yaml = String::new();
+    for line in lines.by_ref() {
+        if line.trim() == "---" {
+            return Split::Fenced {
+                yaml,
+                body: lines.collect(),
+            };
         }
-        if closed {
+        yaml.push_str(line);
+        yaml.push('\n');
+    }
+    Split::Unclosed
+}
+
+pub fn parse_skill_md(contents: &str) -> anyhow::Result<(SkillFrontmatter, String)> {
+    match split_frontmatter(contents) {
+        Split::Plain => Ok((SkillFrontmatter::default(), contents.trim().to_string())),
+        Split::Unclosed => {
+            anyhow::bail!("SKILL.md frontmatter is missing its closing --- delimiter")
+        }
+        Split::Fenced { yaml, body } => {
             let frontmatter = serde_yaml::from_str(&yaml)
                 .map_err(|error| anyhow::anyhow!("invalid SKILL.md frontmatter: {error}"))?;
-            return Ok((frontmatter, body.join("\n").trim().to_string()));
+            Ok((frontmatter, body.join("\n").trim().to_string()))
         }
-        anyhow::bail!("SKILL.md frontmatter is missing its closing --- delimiter");
     }
-    Ok((SkillFrontmatter::default(), contents.trim().to_string()))
+}
+
+pub fn read_skill_file(contents: &str) -> SkillFileReading {
+    let whole = || contents.trim().to_string();
+    let (frontmatter, instructions) = match split_frontmatter(contents) {
+        Split::Plain => {
+            return SkillFileReading {
+                instructions: whole(),
+                problems: vec![SkillFileProblem::NoFrontmatter],
+                ..SkillFileReading::default()
+            }
+        }
+        Split::Unclosed => {
+            return SkillFileReading {
+                instructions: whole(),
+                problems: vec![SkillFileProblem::UnclosedFrontmatter],
+                ..SkillFileReading::default()
+            }
+        }
+        Split::Fenced { yaml, body } => match serde_yaml::from_str::<SkillFrontmatter>(&yaml) {
+            Ok(frontmatter) => (frontmatter, body.join("\n").trim().to_string()),
+            Err(error) => {
+                return SkillFileReading {
+                    instructions: whole(),
+                    problems: vec![SkillFileProblem::InvalidFrontmatter(error.to_string())],
+                    ..SkillFileReading::default()
+                }
+            }
+        },
+    };
+    let mut problems = Vec::new();
+    match frontmatter.name.as_deref().map(str::trim) {
+        None | Some("") => problems.push(SkillFileProblem::MissingName),
+        Some(name) if !is_skill_name(name) => {
+            problems.push(SkillFileProblem::InvalidName(name.to_owned()))
+        }
+        Some(_) => {}
+    }
+    match frontmatter.description.as_deref().map(str::trim) {
+        None | Some("") => problems.push(SkillFileProblem::MissingDescription),
+        Some(description) if description.chars().count() > MAX_DESCRIPTION_CHARS => {
+            problems.push(SkillFileProblem::DescriptionTooLong)
+        }
+        Some(_) => {}
+    }
+    if instructions.is_empty() {
+        problems.push(SkillFileProblem::NoInstructions);
+    }
+    SkillFileReading {
+        frontmatter,
+        instructions,
+        problems,
+    }
+}
+
+fn is_skill_name(name: &str) -> bool {
+    (1..=MAX_NAME_CHARS).contains(&name.len())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && !name.contains("--")
 }
 
 #[derive(Default, serde::Deserialize)]
@@ -249,6 +366,68 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("1 MiB"));
+    }
+
+    #[test]
+    fn a_skill_file_names_where_it_departs_from_the_format() {
+        use SkillFileProblem::*;
+        let long = "d".repeat(MAX_DESCRIPTION_CHARS + 1);
+        let cases: [(String, &[SkillFileProblem]); 10] = [
+            (
+                "---\nname: release-notes\ndescription: Drafts notes\n---\nRead the log.".into(),
+                &[],
+            ),
+            ("Read the log.".into(), &[NoFrontmatter]),
+            (
+                "---\nname: release-notes\nRead the log.".into(),
+                &[UnclosedFrontmatter],
+            ),
+            (
+                "---\ndescription: Drafts notes\n---\nRead the log.".into(),
+                &[MissingName],
+            ),
+            (
+                "---\nname: release-notes\n---\nRead the log.".into(),
+                &[MissingDescription],
+            ),
+            (
+                "---\nname: Release Notes\ndescription: Drafts notes\n---\nRead the log.".into(),
+                &[InvalidName("Release Notes".into())],
+            ),
+            (
+                "---\nname: release--notes-\ndescription: Drafts notes\n---\nRead the log.".into(),
+                &[InvalidName("release--notes-".into())],
+            ),
+            (
+                format!("---\nname: release-notes\ndescription: {long}\n---\nRead the log."),
+                &[DescriptionTooLong],
+            ),
+            (
+                "---\nname: release-notes\ndescription: Drafts notes\n---\n".into(),
+                &[NoInstructions],
+            ),
+            (
+                format!("---\nname: {}\n---\n", "n".repeat(MAX_NAME_CHARS + 1)),
+                &[
+                    InvalidName("n".repeat(MAX_NAME_CHARS + 1)),
+                    MissingDescription,
+                    NoInstructions,
+                ],
+            ),
+        ];
+        for (contents, expected) in cases {
+            assert_eq!(read_skill_file(&contents).problems, expected, "{contents}");
+        }
+    }
+
+    #[test]
+    fn a_file_whose_frontmatter_cannot_be_read_keeps_all_its_text() {
+        for contents in ["---\nname: [\n---\nBody", "---\nname: broken\nBody"] {
+            let reading = read_skill_file(contents);
+            assert_eq!(reading.instructions, contents);
+            assert!(reading.frontmatter.name.is_none());
+            assert_eq!(reading.problems.len(), 1);
+        }
     }
 
     #[cfg(unix)]

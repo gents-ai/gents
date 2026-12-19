@@ -737,6 +737,7 @@ async fn external_configure_never_creates_embedded_node_dir_and_reopens_with_fai
         DocumentAcp::Vera,
         &node_key,
         None,
+        super::super::ListenAsk::Kept,
     )
     .await
     .unwrap();

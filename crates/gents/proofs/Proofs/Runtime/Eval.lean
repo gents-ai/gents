@@ -1088,4 +1088,82 @@ theorem non_oauth_backend_never_uses_broker
       hasMatchingCredentials = .allowWithoutOauth := by
   rfl
 
+/-- Decision for an HTTP `/eval/*` request handled by `gents-host`.
+Only the served Node or an identity NAC reports as its owner/admin may invoke
+`/eval/*`, the target `node_did` (when supplied) must match the served node,
+the runtime must be ready, and `allowHostBash` is unconditionally refused over
+HTTP (host bash requires explicit CLI containment). -/
+inductive EvalHostActionDecision where
+  | allow
+  | refuseUnauthorized
+  | refuseNodeMismatch
+  | refuseRuntimeNotReady
+  | refuseHostBash
+  deriving DecidableEq, Repr
+
+def evalHostActionDecision
+    (callerIsOwnerOrAdmin nodeMatches runtimeReady allowHostBash : Bool) :
+    EvalHostActionDecision :=
+  if !callerIsOwnerOrAdmin then .refuseUnauthorized
+  else if !nodeMatches then .refuseNodeMismatch
+  else if !runtimeReady then .refuseRuntimeNotReady
+  else if allowHostBash then .refuseHostBash
+  else .allow
+
+theorem eval_host_action_requires_owner_or_admin
+    (nodeMatches runtimeReady allowHostBash : Bool) :
+    evalHostActionDecision false nodeMatches runtimeReady allowHostBash = .refuseUnauthorized := by
+  simp [evalHostActionDecision]
+
+theorem eval_host_action_unconditionally_refuses_host_bash
+    (callerIsOwnerOrAdmin nodeMatches runtimeReady : Bool) :
+    evalHostActionDecision callerIsOwnerOrAdmin nodeMatches runtimeReady true ≠ .allow := by
+  cases callerIsOwnerOrAdmin <;> cases nodeMatches <;> cases runtimeReady <;> decide
+
+theorem eval_host_action_allows_only_owner_matching_ready_without_bash
+    (callerIsOwnerOrAdmin nodeMatches runtimeReady allowHostBash : Bool)
+    (h : evalHostActionDecision callerIsOwnerOrAdmin nodeMatches runtimeReady allowHostBash = .allow) :
+    callerIsOwnerOrAdmin = true ∧ nodeMatches = true ∧ runtimeReady = true ∧
+      allowHostBash = false := by
+  cases callerIsOwnerOrAdmin <;> cases nodeMatches <;> cases runtimeReady <;>
+    cases allowHostBash <;> simp [evalHostActionDecision] at h ⊢
+
+/-- Slot admission decision when `EvalRunSupervisor` admits a new eval run.
+A `run_id` that is already active is refused idempotently before checking capacity;
+otherwise admission succeeds only while `activeRuns < maxActiveRuns`. -/
+inductive EvalRunLaunchSlotDecision where
+  | admit
+  | refuseDuplicateRunId
+  | refuseAtCapacity
+  deriving DecidableEq, Repr
+
+def evalRunLaunchSlotDecision (activeRuns maxActiveRuns : Nat) (alreadyHeld : Bool) :
+    EvalRunLaunchSlotDecision :=
+  if alreadyHeld then .refuseDuplicateRunId
+  else if activeRuns < maxActiveRuns then .admit
+  else .refuseAtCapacity
+
+theorem eval_launch_slot_refuses_duplicate_run_id (activeRuns maxActiveRuns : Nat) :
+    evalRunLaunchSlotDecision activeRuns maxActiveRuns true = .refuseDuplicateRunId := by
+  simp [evalRunLaunchSlotDecision]
+
+theorem eval_launch_slot_bounds_concurrent_runs (activeRuns maxActiveRuns : Nat)
+    (alreadyHeld : Bool)
+    (h : evalRunLaunchSlotDecision activeRuns maxActiveRuns alreadyHeld = .admit) :
+    alreadyHeld = false ∧ activeRuns < maxActiveRuns := by
+  cases alreadyHeld with
+  | true => simp [evalRunLaunchSlotDecision] at h
+  | false =>
+    simp only [evalRunLaunchSlotDecision, Bool.false_eq_true, ↓reduceIte] at h
+    split at h
+    · exact ⟨rfl, ‹activeRuns < maxActiveRuns›⟩
+    · simp at h
+
+theorem eval_launch_slot_refuses_at_or_above_capacity (activeRuns maxActiveRuns : Nat)
+    (h : maxActiveRuns ≤ activeRuns) :
+    evalRunLaunchSlotDecision activeRuns maxActiveRuns false = .refuseAtCapacity := by
+  unfold evalRunLaunchSlotDecision
+  have hnot : ¬ (activeRuns < maxActiveRuns) := Nat.not_lt.mpr h
+  simp [hnot]
+
 end Eval

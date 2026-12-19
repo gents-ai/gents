@@ -123,7 +123,8 @@ pub use desired_state::{
 pub use eval_definition::{
     eval_capture_kind_schema, eval_stage_field_schema, EvalCapture, EvalCase, EvalCheckRef,
     EvalContinuation, EvalDefinition, EvalFixtureDocument, EvalFixtureFile, EvalFixtures,
-    EvalReducer, EvalSplit, EvalStage, EvalSubject, EvalSubjectKind, EvalTier, LLM_JUDGE_CHECK,
+    EvalReducer, EvalSplit, EvalStage, EvalSubject, EvalSubjectFixture, EvalSubjectKind, EvalTier,
+    LLM_JUDGE_CHECK, SUBJECT_FIXTURE_DOCUMENT_IDS,
 };
 pub use installation::{
     ProjectionAcpBinding, ProjectionAcpObservation, RepositoryPlacement, ToolServiceRegistry,
@@ -201,8 +202,9 @@ pub use agent_tool_config::AgentToolConfig;
 pub use datastore_tool_surface::{list_datastore_tool_surfaces, DatastoreToolSurfaceDocument};
 pub use page::{
     is_snake_case_name, is_valid_ux_data_tool_name, list_pages, suggest_snake_case_name,
-    validate_ux_data, PageDocument, UxDataSurface, MAX_PAGE_SOURCE_BYTES,
-    MAX_UX_DATA_SURFACE_ID_LEN, PAGE_AREAS,
+    validate_page_capabilities, validate_ux_data, PageDocument, UxDataSurface,
+    MAX_PAGE_SOURCE_BYTES, MAX_UX_DATA_SURFACE_ID_LEN, PAGE_AREAS, PAGE_CAPABILITIES,
+    PAGE_CAPABILITY_EVAL,
 };
 pub use skill::{SkillDocument, SKILL_FIELDS};
 pub use voice_dictionary::{

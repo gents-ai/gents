@@ -10,6 +10,7 @@ type Page @policy(id: "$household", resource: "configuration") @index(fields: ["
     module: String
     css: String
     data: JSON
+    capabilities: [String]
     enabled: Boolean @index
     created_at: String
     updated_at: DateTime @index(direction: DESC)

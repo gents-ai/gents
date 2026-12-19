@@ -43,7 +43,7 @@ pub(super) fn cancel_requested(run_dir: &Path, cancel: &CancellationToken) -> bo
     false
 }
 
-pub(super) fn clear_cancel(run_dir: &Path) -> Result<()> {
+pub fn clear_cancel(run_dir: &Path) -> Result<()> {
     refuse_if_held(run_dir)?;
     let marker = run_dir.join(CANCEL_MARKER);
     match std::fs::remove_file(&marker) {
@@ -59,7 +59,7 @@ pub(super) fn clear_cancel(run_dir: &Path) -> Result<()> {
     }
 }
 
-pub(super) fn refuse_if_held(run_dir: &Path) -> Result<()> {
+pub fn refuse_if_held(run_dir: &Path) -> Result<()> {
     if running_elsewhere(run_dir) {
         return Err(anyhow::Error::from(FreezeRefused(format!(
             "run {} is still running in another process",

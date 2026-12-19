@@ -5,7 +5,7 @@ namespace HomeReach
 
 deriving instance Lean.ToJson for Port, Host, Reach, Kept
 
-attribute [conformance_function] listenPort reach
+attribute [conformance_function] listenPort restartsFresh reach
 
 end HomeReach
 

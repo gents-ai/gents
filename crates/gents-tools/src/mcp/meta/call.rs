@@ -5,8 +5,12 @@ use serde::Deserialize;
 use serde_json::{Map, Value};
 
 use crate::mcp::health::HealthStatus;
-use crate::mcp::pool::{McpCallOptions, McpCallRetryPolicy, McpToolRetryMetadata};
+use crate::mcp::pool::{
+    decide_mcp_call_response, McpCallOptions, McpCallResponseAction, McpCallResponseKind,
+    McpCallRetryPolicy, McpToolRetryMetadata,
+};
 use gents_loop::truncation::{truncate_text, TruncationLimits, TruncationMode};
+use gents_protocol::mcp::{CallToolResponse, CallToolResult, TASKS_EXTENSION_ID};
 
 use super::shared::{
     enforce_health_gate, extract_text, lookup_service, MetaToolContext, MetaToolError,
@@ -157,7 +161,7 @@ impl Tool for CallToolTool {
         if current != service {
             return Err(anyhow!("MCP service route changed after argument preflight").into());
         }
-        let result = nuclei::time::timeout(
+        let response = nuclei::time::timeout(
             call_timeout,
             self.ctx.mcp_pool.call_tool_with_options(
                 &args.service_id,
@@ -180,6 +184,11 @@ impl Tool for CallToolTool {
             )
         })?
         .context("MCP call_tool")?;
+
+        let result = match unwrap_complete_response(&args.service_id, &args.tool_name, response) {
+            Ok(result) => result,
+            Err(error) => return Err(MetaToolError::structured(*error)),
+        };
 
         if result.is_error == Some(true) {
             let error_text = extract_text(&result);
@@ -259,6 +268,60 @@ impl CallToolTool {
         Ok(McpToolRetryMetadata::from_annotations(
             tool.annotations.as_ref(),
         ))
+    }
+}
+
+fn unwrap_complete_response(
+    service_id: &str,
+    tool_name: &str,
+    response: CallToolResponse,
+) -> Result<CallToolResult, Box<StructuredToolError>> {
+    match (
+        decide_mcp_call_response(McpCallResponseKind::of(&response)),
+        response,
+    ) {
+        (McpCallResponseAction::DeliverResult, CallToolResponse::Complete(result)) => Ok(result),
+        (
+            McpCallResponseAction::RejectInputRequiredUnsupported,
+            CallToolResponse::InputRequired(input_required),
+        ) => {
+            let mut request_keys: Vec<&str> = input_required
+                .input_requests
+                .as_ref()
+                .map(|requests| requests.keys().map(String::as_str).collect())
+                .unwrap_or_default();
+            request_keys.sort_unstable();
+            let detail = if request_keys.is_empty() {
+                String::new()
+            } else {
+                format!(" (requested inputs: {})", request_keys.join(", "))
+            };
+            Err(Box::new(
+                StructuredToolError::unsupported_protocol_response(
+                    service_id,
+                    tool_name,
+                    "mcp_input_required_unsupported",
+                    format!(
+                        "tool '{tool_name}' on service '{service_id}' returned MCP input_required{detail}, which this runtime does not yet support"
+                    ),
+                ),
+            ))
+        }
+        (McpCallResponseAction::RejectUnsolicitedTask, CallToolResponse::Task(task)) => Err(
+            Box::new(StructuredToolError::unsupported_protocol_response(
+                service_id,
+                tool_name,
+                "mcp_unsolicited_task",
+                format!(
+                    "tool '{tool_name}' on service '{service_id}' returned unsolicited MCP task '{}' without client opt-in for '{TASKS_EXTENSION_ID}'",
+                    task.task_id
+                ),
+            )),
+        ),
+        (action, response) => unreachable!(
+            "decide_mcp_call_response returned {action:?} for {:?}",
+            McpCallResponseKind::of(&response)
+        ),
     }
 }
 
@@ -642,6 +705,62 @@ mod tests {
         assert!(
             capped.contains("bytes total"),
             "total byte count must be reported: {capped}"
+        );
+    }
+
+    #[test]
+    fn unwrap_complete_response_fails_closed_for_input_required_and_unsolicited_task() {
+        use gents_protocol::mcp::{CreateTaskResult, InputRequiredResult, TaskStatus};
+
+        let mut input_requests = Map::new();
+        input_requests.insert(
+            "confirm".to_owned(),
+            json!({ "method": "elicitation/create" }),
+        );
+        let mrtr_err = unwrap_complete_response(
+            "wrasse",
+            "approve_deploy",
+            CallToolResponse::InputRequired(InputRequiredResult {
+                result_type: "input_required".to_owned(),
+                input_requests: Some(input_requests),
+                request_state: Some("secret-opaque-state-token".to_owned()),
+                meta: None,
+            }),
+        )
+        .expect_err("input_required must fail closed");
+        assert_eq!(mrtr_err.failure_class, "mcp_input_required_unsupported");
+        assert!(mrtr_err.message.contains("confirm"), "{}", mrtr_err.message);
+        assert!(
+            !mrtr_err.message.contains("secret-opaque-state-token"),
+            "opaque requestState must not be echoed to the model: {}",
+            mrtr_err.message
+        );
+
+        let task_err = unwrap_complete_response(
+            "wrasse",
+            "approve_deploy",
+            CallToolResponse::Task(CreateTaskResult {
+                result_type: "task".to_owned(),
+                task_id: "task-77".to_owned(),
+                status: TaskStatus::Working,
+                status_message: None,
+                created_at: "2026-07-28T10:00:00Z".to_owned(),
+                last_updated_at: "2026-07-28T10:00:00Z".to_owned(),
+                ttl_ms: None,
+                poll_interval_ms: Some(1000),
+                input_requests: None,
+                result: None,
+                error: None,
+                meta: None,
+            }),
+        )
+        .expect_err("unsolicited task must fail closed");
+        assert_eq!(task_err.failure_class, "mcp_unsolicited_task");
+        assert!(task_err.message.contains("task-77"), "{}", task_err.message);
+        assert!(
+            task_err.message.contains(TASKS_EXTENSION_ID),
+            "{}",
+            task_err.message
         );
     }
 }

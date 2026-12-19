@@ -1741,18 +1741,27 @@ def routingAffinityCases : List RoutingAffinityCase :=
 structure ProviderToolIdentityCase where
   name : String
   responses : Bool
+  hasReasoning : Bool := false
+  messageId : Option String := none
   input : List PromptAssembly.ToolCallIdentity.Identity
 
 def providerToolIdentityCases : List ProviderToolIdentityCase :=
-  [ ⟨"foreign_tool_use_ids", true, [⟨"toolu_first", none⟩, ⟨"toolu_second", none⟩]⟩
-  , ⟨"chat_completion_call_id", true, [⟨"call_chat", none⟩]⟩
-  , ⟨"explicit_responses_ids", true, [⟨"fc_native", some "call_native"⟩]⟩
-  , ⟨"foreign_item_explicit_call_id", true, [⟨"toolu_explicit", some "call_stable"⟩]⟩
-  , ⟨"mixed_provider_history", true,
+  [ ⟨"foreign_tool_use_ids", true, false, none, [⟨"toolu_first", none⟩, ⟨"toolu_second", none⟩]⟩
+  , ⟨"chat_completion_call_id", true, false, none, [⟨"call_chat", none⟩]⟩
+  , ⟨"explicit_responses_ids_without_reasoning", true, false, some "msg_native",
+      [⟨"fc_native", some "call_native"⟩]⟩
+  , ⟨"explicit_responses_ids_with_reasoning", true, true, some "msg_native",
+      [⟨"fc_native", some "call_native"⟩]⟩
+  , ⟨"empty_message_id_with_reasoning", true, true, some "",
+      [⟨"fc_native", some "call_native"⟩]⟩
+  , ⟨"foreign_item_explicit_call_id", true, false, none, [⟨"toolu_explicit", some "call_stable"⟩]⟩
+  , ⟨"mixed_provider_history_without_reasoning", true, false, some "msg_mixed",
       [⟨"toolu_first", none⟩, ⟨"fc_native", some "call_native"⟩, ⟨"call_chat", none⟩]⟩
-  , ⟨"other_wires_preserve_absence", false,
+  , ⟨"mixed_provider_history_with_reasoning", true, true, some "msg_mixed",
+      [⟨"toolu_first", none⟩, ⟨"fc_native", some "call_native"⟩, ⟨"call_chat", none⟩]⟩
+  , ⟨"other_wires_preserve_absence", false, false, none,
       [⟨"toolu_first", none⟩, ⟨"fc_native", some "call_native"⟩]⟩
-  , ⟨"no_tools", true, []⟩ ]
+  , ⟨"no_tools", true, false, none, []⟩ ]
 
 structure DiscoveryGuidanceCase where
   name : String

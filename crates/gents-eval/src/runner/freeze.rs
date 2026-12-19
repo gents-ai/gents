@@ -147,9 +147,42 @@ pub async fn freeze(
     .await
 }
 
+/// Freeze `request` against an already-loaded and validated `definition`
+/// snapshot so caller validation and freeze cannot observe different versions.
+pub async fn freeze_with_definition(
+    access: &ConfigAccess,
+    request: &RunRequest,
+    definition: EvalDefinition,
+    isolation: Isolation,
+    allow_node_oauth: bool,
+) -> Result<FrozenRun> {
+    freeze_definition_with_archives(
+        access,
+        request,
+        definition,
+        FreezeEnv {
+            isolation,
+            archives: gents_core_packs::archives(),
+            allow_node_oauth,
+            containerized: false,
+        },
+    )
+    .await
+}
+
 pub(crate) async fn freeze_with_archives(
     access: &ConfigAccess,
     request: &RunRequest,
+    env: FreezeEnv<'_>,
+) -> Result<FrozenRun> {
+    let definition = load_definition(access, &request.owner, &request.definition_id).await?;
+    freeze_definition_with_archives(access, request, definition, env).await
+}
+
+async fn freeze_definition_with_archives(
+    access: &ConfigAccess,
+    request: &RunRequest,
+    definition: EvalDefinition,
     env: FreezeEnv<'_>,
 ) -> Result<FrozenRun> {
     let FreezeEnv {
@@ -162,7 +195,18 @@ pub(crate) async fn freeze_with_archives(
     validate_evaluator(&request.evaluator_did)?;
     validate_cell_identity(request)?;
     validate_seed_range(request)?;
-    let definition = load_definition(access, &request.owner, &request.definition_id).await?;
+    if definition.definition_id != request.definition_id {
+        return Err(refused(format!(
+            "definition snapshot {:?} does not match requested {:?}",
+            definition.definition_id, request.definition_id
+        )));
+    }
+    definition.validate().map_err(|error| {
+        refused(format!(
+            "eval definition {:?}: {error:#}",
+            definition.definition_id
+        ))
+    })?;
     validate_core_packs(&definition, archives)?;
     validate_harness(&definition)?;
     let case_ids = select_cases(request, &definition)?;
@@ -456,7 +500,7 @@ impl FrozenRun {
     }
 }
 
-pub(crate) fn check_batch_node_oauth_isolation(runs: &[FrozenRun]) -> Result<()> {
+pub fn check_batch_node_oauth_isolation(runs: &[FrozenRun]) -> Result<()> {
     if runs.iter().any(FrozenRun::uses_node_oauth) && runs.iter().any(FrozenRun::allows_host_bash) {
         return Err(refused(
             "eval batch mixes a node_oauth run with a host-bash run; brokered subscription \

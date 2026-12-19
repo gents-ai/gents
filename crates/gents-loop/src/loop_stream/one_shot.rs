@@ -287,7 +287,7 @@ where
 }
 
 #[inline(never)]
-pub(crate) async fn run_loop_to_text_dyn(
+pub async fn run_loop_to_text_dyn(
     model: Arc<dyn crate::provider::model::DynProviderModel>,
     prompt: Message,
     history: Vec<Message>,
@@ -313,7 +313,7 @@ async fn run_loop_to_text_inner(
     let provider_profile = config.provider_input_counter.profile();
     let capture = config.provider_call.capture.clone();
     let capture = capture.as_ref();
-    let mut stream = Box::pin(run_loop_stream_dyn(
+    let mut stream = Box::pin(run_loop_stream_erased(
         model,
         None,
         TaggedMessage::unassociated(prompt),

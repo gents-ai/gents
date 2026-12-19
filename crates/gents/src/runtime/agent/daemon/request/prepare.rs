@@ -87,10 +87,7 @@ pub(super) struct LoadedAdmission {
     pub(super) last_call_seq: u64,
 }
 
-impl<M> AgentDaemon<M>
-where
-    M: gents_loop::provider::ProviderModel,
-{
+impl AgentDaemon {
     pub(super) async fn load_admission(
         &self,
         request: &AgentRequest,

@@ -162,7 +162,7 @@ async fn oneshot_renews_while_silent_then_preserves_partial_output_on_eof() {
                 background_tool_registry: BackgroundToolRegistry::default(),
                 lsp_pool: gents_tools::native::lsp::LspPool::new(),
             },
-            model.clone(),
+            Arc::new(model.clone()),
             config,
         )
         .await;
@@ -436,7 +436,7 @@ async fn oneshot_configured_output_gate_requires_real_write_and_respects_trigger
                 background_tool_registry: BackgroundToolRegistry::default(),
                 lsp_pool: runtime.lsp_pool.clone(),
             },
-            calls.clone(),
+            Arc::new(calls.clone()),
             config,
         )
         .await
@@ -561,7 +561,7 @@ async fn oneshot_bash_uses_owned_request_context() {
             background_tool_registry: BackgroundToolRegistry::default(),
             lsp_pool: runtime.lsp_pool.clone(),
         },
-        calls.clone(),
+        Arc::new(calls.clone()),
         config,
     )
     .await

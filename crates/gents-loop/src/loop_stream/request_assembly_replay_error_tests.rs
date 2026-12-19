@@ -261,9 +261,15 @@ async fn cross_provider_tool_identity_reaches_dispatch_and_rebuilt_history() {
             .input
             .input
             .iter()
-            .map(|wire| (wire.id.clone(), wire.call_id.clone()))
+            .map(|wire| {
+                (
+                    wire.id.clone(),
+                    wire.call_id.clone(),
+                    wire.message_id.clone(),
+                )
+            })
             .collect::<Vec<_>>();
-        let original = messages(&identities);
+        let original = messages(&identities, case.input.has_reasoning);
         let prompt = original.last().unwrap().clone();
         let history = &original[..original.len() - 1];
         let mut bodies = Vec::new();
@@ -323,16 +329,19 @@ async fn cross_provider_tool_identity_reaches_dispatch_and_rebuilt_history() {
                 body_identities(&dispatched),
                 "{provider:?}"
             );
-            assert_eq!(original, messages(&identities));
+            assert_eq!(original, messages(&identities, case.input.has_reasoning));
             bodies.push(dispatched);
         }
         case.check(
             observed_identities(&bodies[0], &bodies[1], &bodies[2])
                 .into_iter()
-                .map(|observed| IdentityWire {
+                .zip(&identities)
+                .map(|(observed, (_, _, message_id))| IdentityWire {
                     id: observed.id,
                     call_id: observed.call_id,
                     openai_item_id: observed.openai_item_id,
+                    message_id: message_id.clone(),
+                    openai_message_id: observed.openai_message_id,
                 })
                 .collect(),
         );
@@ -1450,13 +1459,92 @@ async fn responses_reasoning_returns_only_to_its_issuer_whatever_the_prefix_beca
         Some(issuer),
     )
     .await;
-    for body in [other_backend, chat] {
+    for body in [&other_backend, &chat] {
         let text = body.to_string();
         assert!(
             !text.contains("sealed-1") && !text.contains("rs_1") && text.contains("visible"),
             "{text}"
         );
     }
+    assert_eq!(
+        other_backend["input"][1]["id"],
+        serde_json::json!("msg_gents_1"),
+        "stripped reasoning must not leave an orphaned provider msg_ id: {other_backend}"
+    );
+
+    let mut compaction_config = replay_assembly_config();
+    compaction_config.provider_input_counter =
+        Arc::new(crate::provider_input::ProviderInputCounter::new(
+            BackendProviderKind::OpenAiCompatible,
+            OpenAiWireApi::Responses,
+            "gpt-6.3-astra",
+        ));
+    let mut compaction_history = vec![
+        TaggedMessage::unassociated(Message::user("prompt")),
+        TaggedMessage::unassociated(Message::Assistant {
+            request_id: None,
+            id: Some("msg_0801".into()),
+            content: vec![
+                AssistantContent::Reasoning(Reasoning {
+                    id: Some("rs_0801".into()),
+                    content: vec![ReasoningContent::Encrypted("sealed-compaction".into())],
+                }),
+                AssistantContent::Text(Text {
+                    text: "running tool".into(),
+                }),
+                AssistantContent::ToolCall(gents_protocol::message::ToolCall {
+                    id: "fc_011d".into(),
+                    call_id: Some("call_011d".into()),
+                    raw_arguments: None,
+                    function: gents_protocol::message::ToolFunction::new(
+                        "echo".into(),
+                        serde_json::json!({}),
+                    ),
+                    signature: None,
+                    additional_params: None,
+                }),
+            ],
+        }),
+        TaggedMessage::unassociated(Message::User {
+            content: vec![gents_protocol::message::UserContent::ToolResult(
+                gents_protocol::message::ToolResult {
+                    id: "fc_011d".into(),
+                    call_id: Some("call_011d".into()),
+                    content: vec![gents_protocol::message::ToolResultContent::text("ok")],
+                },
+            )],
+        }),
+    ];
+    let mut compaction_prompt = vec![TaggedMessage::unassociated(Message::user("summarize"))];
+    let compaction_request = assemble_provider_request(
+        &mut compaction_history,
+        &mut compaction_prompt,
+        &[],
+        &compaction_config,
+        &LoopReplayInput::default(),
+    )
+    .await
+    .unwrap();
+    let compaction_body = compaction_config
+        .provider_input_counter
+        .project_body(&compaction_request)
+        .unwrap();
+    let compaction_text = compaction_body.to_string();
+    assert!(
+        !compaction_text.contains("rs_0801")
+            && !compaction_text.contains("msg_0801")
+            && !compaction_text.contains("fc_011d"),
+        "compaction replay without reasoning must omit rs_/msg_/fc_ handles: {compaction_body}"
+    );
+    assert_eq!(
+        compaction_body["input"][1]["id"],
+        serde_json::json!("msg_gents_1")
+    );
+    assert!(compaction_body["input"][2].get("id").is_none());
+    assert_eq!(
+        compaction_body["input"][2]["call_id"],
+        serde_json::json!("call_011d")
+    );
 }
 
 #[test]

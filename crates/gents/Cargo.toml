@@ -75,7 +75,6 @@ futures = "0.3"
 hostname.workspace = true
 identity.workspace = true
 libc = "0.2"
-p2p.workspace = true
 query.workspace = true
 rand.workspace = true
 serde.workspace = true
@@ -116,6 +115,7 @@ oxc_ast_visit = "=0.127.0"
 oxc_parser = "=0.127.0"
 oxc_span = "=0.127.0"
 defra-node.workspace = true
+p2p.workspace = true
 proptest = "1"
 regex = "1"
 shlex = "1.3"

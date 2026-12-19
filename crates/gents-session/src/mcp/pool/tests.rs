@@ -34,6 +34,7 @@ async fn list_tools_after_transport_failure(
                 let attempt = connect_attempts.fetch_add(1, Ordering::SeqCst) + 1;
                 Ok(McpConnection {
                     catalog: Default::default(),
+                    is_modern: false,
                     endpoint,
                     node_did_header,
                     trace_context_headers: trace_headers,
@@ -49,7 +50,7 @@ async fn list_tools_after_transport_failure(
                             Ok(ListToolsResult::default())
                         })
                     }),
-                    call_tool_fn: Box::new(|_params| {
+                    call_tool_fn: Box::new(|_params, _param_headers| {
                         Box::pin(async {
                             Err(McpCallFailure::new(
                                 McpCallFailureClass::ProtocolOrToolError,
@@ -101,13 +102,14 @@ async fn call_tool_after_transport_failure(
             super::ParkKey::new(&service_id, endpoint, None),
             Arc::new(McpConnection {
                 catalog: Default::default(),
+                is_modern: false,
                 endpoint: endpoint.to_string(),
                 node_did_header: None,
                 trace_context_headers: RapidHashMap::new(),
                 last_used: super::fresh_last_used(),
                 resume_policy: SessionResumePolicy::detached(&service_id),
                 list_tools_fn: Box::new(|| Box::pin(async { Ok(ListToolsResult::default()) })),
-                call_tool_fn: Box::new(move |_params| {
+                call_tool_fn: Box::new(move |_params, _param_headers| {
                     let calls = Arc::clone(&calls_for_fn);
                     Box::pin(async move {
                         calls.fetch_add(1, Ordering::SeqCst);
@@ -536,6 +538,16 @@ struct ParsedMcpHttpRequest {
     traceparent_header: Option<String>,
     http_method: String,
     session_id_header: Option<String>,
+    headers: RapidHashMap<String, String>,
+    body: serde_json::Value,
+}
+
+impl ParsedMcpHttpRequest {
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .get(&name.to_ascii_lowercase())
+            .map(String::as_str)
+    }
 }
 
 async fn read_mcp_http_request(stream: &mut TcpStream) -> std::io::Result<ParsedMcpHttpRequest> {
@@ -552,37 +564,26 @@ async fn read_mcp_http_request(stream: &mut TcpStream) -> std::io::Result<Parsed
         }
     };
 
-    let headers = String::from_utf8_lossy(&buf[..header_end]);
-    let http_method = headers
+    let header_block = String::from_utf8_lossy(&buf[..header_end]);
+    let http_method = header_block
         .lines()
         .next()
         .and_then(|line| line.split_whitespace().next())
         .unwrap_or_default()
         .to_string();
-    let session_id_header = headers.lines().find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        name.eq_ignore_ascii_case("mcp-session-id")
-            .then(|| value.trim().to_string())
-    });
+    let mut headers = RapidHashMap::new();
+    for line in header_block.lines().skip(1) {
+        if let Some((name, value)) = line.split_once(':') {
+            headers.insert(name.trim().to_ascii_lowercase(), value.trim().to_string());
+        }
+    }
+    let session_id_header = headers.get("mcp-session-id").cloned();
     let content_length = headers
-        .lines()
-        .find_map(|line| {
-            let (name, value) = line.split_once(':')?;
-            name.eq_ignore_ascii_case("content-length")
-                .then(|| value.trim().parse::<usize>().ok())
-                .flatten()
-        })
+        .get("content-length")
+        .and_then(|value| value.parse::<usize>().ok())
         .unwrap_or(0);
-    let node_did_header = headers.lines().find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        name.eq_ignore_ascii_case(NODE_DID_HEADER)
-            .then(|| value.trim().to_string())
-    });
-    let traceparent_header = headers.lines().find_map(|line| {
-        let (name, value) = line.split_once(':')?;
-        name.eq_ignore_ascii_case("traceparent")
-            .then(|| value.trim().to_string())
-    });
+    let node_did_header = headers.get(NODE_DID_HEADER).cloned();
+    let traceparent_header = headers.get("traceparent").cloned();
 
     let body_start = header_end + b"\r\n\r\n".len();
     while buf.len() < body_start + content_length {
@@ -609,6 +610,8 @@ async fn read_mcp_http_request(stream: &mut TcpStream) -> std::io::Result<Parsed
         traceparent_header,
         http_method,
         session_id_header,
+        headers,
+        body,
     })
 }
 
@@ -722,11 +725,12 @@ async fn hung_connect_does_not_wedge_other_services() {
             }
             Ok(McpConnection {
                 catalog: Default::default(),
+                is_modern: false,
                 endpoint,
                 node_did_header: node_did,
                 trace_context_headers: trace_headers,
                 list_tools_fn: Box::new(|| Box::pin(async { Ok(ListToolsResult::default()) })),
-                call_tool_fn: Box::new(|_params| {
+                call_tool_fn: Box::new(|_params, _param_headers| {
                     Box::pin(async {
                         Err(McpCallFailure::new(
                             McpCallFailureClass::ProtocolOrToolError,
@@ -786,13 +790,14 @@ fn counting_pool(
                 .push(Arc::clone(&resume_policy));
             Ok(McpConnection {
                 catalog: Default::default(),
+                is_modern: false,
                 endpoint,
                 node_did_header: node_did,
                 trace_context_headers: trace_headers,
                 last_used: super::fresh_last_used(),
                 resume_policy,
                 list_tools_fn: Box::new(|| Box::pin(async { Ok(ListToolsResult::default()) })),
-                call_tool_fn: Box::new(|_params| {
+                call_tool_fn: Box::new(|_params, _param_headers| {
                     Box::pin(async {
                         Err(McpCallFailure::new(
                             McpCallFailureClass::ProtocolOrToolError,
@@ -986,13 +991,14 @@ async fn healthy_service_concurrent_cold_connects_stay_benign() {
             barrier.wait().await;
             Ok(McpConnection {
                 catalog: Default::default(),
+                is_modern: false,
                 endpoint,
                 node_did_header: node_did,
                 trace_context_headers: trace_headers,
                 last_used: super::fresh_last_used(),
                 resume_policy: SessionResumePolicy::detached(&service_id),
                 list_tools_fn: Box::new(|| Box::pin(async { Ok(ListToolsResult::default()) })),
-                call_tool_fn: Box::new(|_params| {
+                call_tool_fn: Box::new(|_params, _param_headers| {
                     Box::pin(async {
                         Err(McpCallFailure::new(
                             McpCallFailureClass::ProtocolOrToolError,
@@ -1045,6 +1051,7 @@ async fn poison_recovery_preserves_list_tools_safe_read_retry() {
                 .push(Arc::clone(&resume_policy));
             Ok(McpConnection {
                 catalog: Default::default(),
+                is_modern: false,
                 endpoint,
                 node_did_header: node_did,
                 trace_context_headers: trace_headers,
@@ -1058,7 +1065,7 @@ async fn poison_recovery_preserves_list_tools_safe_read_retry() {
                         Ok(ListToolsResult::default())
                     })
                 }),
-                call_tool_fn: Box::new(|_params| {
+                call_tool_fn: Box::new(|_params, _param_headers| {
                     Box::pin(async {
                         Err(McpCallFailure::new(
                             McpCallFailureClass::ProtocolOrToolError,
@@ -1294,18 +1301,21 @@ async fn pinned_connection_cannot_be_rebound_between_admission_and_dispatch() {
         let result = header.clone().unwrap_or_default();
         Ok(McpConnection {
             catalog: Default::default(),
+            is_modern: false,
             endpoint,
             node_did_header: header,
             trace_context_headers: trace,
             last_used: fresh_last_used(),
             resume_policy: SessionResumePolicy::detached(&service),
             list_tools_fn: Box::new(|| Box::pin(async { Ok(ListToolsResult::default()) })),
-            call_tool_fn: Box::new(move |_| {
+            call_tool_fn: Box::new(move |_, _| {
                 let result = result.clone();
                 Box::pin(async move {
-                    Ok(CallToolResult::success(vec![
-                        gents_protocol::mcp::Content::text(result),
-                    ]))
+                    Ok(CallToolResponse::Complete(
+                        gents_protocol::mcp::CallToolResult::success(vec![
+                            gents_protocol::mcp::Content::text(result),
+                        ]),
+                    ))
                 })
             }),
         })
@@ -1330,8 +1340,14 @@ async fn pinned_connection_cannot_be_rebound_between_admission_and_dispatch() {
     .await
     .unwrap();
     let result = pool
-        .call_tool_once(&first, build_call_tool_params("run", serde_json::json!({})))
+        .call_tool_once(
+            &first,
+            build_call_tool_params("run", serde_json::json!({})),
+            None,
+        )
         .await
+        .unwrap()
+        .into_complete()
         .unwrap();
     assert_eq!(result.content[0].as_text().unwrap(), "did:test:first");
 }
@@ -1479,6 +1495,7 @@ async fn mcp_call_tool_retry_matches_lean_contract() {
                     }
                     Ok(McpConnection {
                         catalog: Default::default(),
+                        is_modern: false,
                         endpoint,
                         node_did_header,
                         trace_context_headers: trace_headers,
@@ -1487,7 +1504,7 @@ async fn mcp_call_tool_retry_matches_lean_contract() {
                         list_tools_fn: Box::new(|| {
                             Box::pin(async { Ok(ListToolsResult::default()) })
                         }),
-                        call_tool_fn: Box::new(move |params| {
+                        call_tool_fn: Box::new(move |params, _param_headers| {
                             let call_attempts = Arc::clone(&call_attempts);
                             let seen_params = Arc::clone(&seen_params);
                             Box::pin(async move {
@@ -1701,7 +1718,9 @@ async fn streamable_http_idempotent_call_recovers_after_dropped_connection_while
             },
         )
         .await
-        .expect("idempotent tool call must recover on fresh session after TCP drop");
+        .expect("idempotent tool call must recover on fresh session after TCP drop")
+        .into_complete()
+        .expect("expected complete tool result");
     assert_eq!(result.content[0].as_text().unwrap(), "recovered-ok");
     assert_eq!(idempotent_calls.load(Ordering::SeqCst), 2);
     assert_eq!(idempotent_inits.load(Ordering::SeqCst), 2);
@@ -1719,4 +1738,605 @@ async fn streamable_http_idempotent_call_recovers_after_dropped_connection_while
     let _ = error;
     assert_eq!(default_calls.load(Ordering::SeqCst), 1);
     assert_eq!(default_inits.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn mcp_call_retry_step_matches_lean() {
+    gents_lean_vocab::families::tool_execution_mcp_retry_decide_mcp_call_retry_step::replay::<
+        McpCallFailureClass,
+        McpCallPhase,
+        McpCallRetryDecision,
+        McpToolRetryMetadata,
+    >(|input| {
+        decide_mcp_call_retry_step(
+            input.phase,
+            input.metadata,
+            input.failure,
+            input.budget_available,
+        )
+    });
+}
+
+async fn spawn_parsed_mcp_http_server<F>(handler: F) -> String
+where
+    F: Fn(ParsedMcpHttpRequest) -> Option<String> + Send + Sync + 'static,
+{
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind parsed MCP server");
+    let addr = listener.local_addr().expect("parsed MCP server address");
+    let handler = Arc::new(handler);
+
+    nuclei::spawn(async move {
+        loop {
+            let Ok((mut stream, _)) = listener.accept().await else {
+                break;
+            };
+            let handler = Arc::clone(&handler);
+            nuclei::spawn(async move {
+                let Ok(request) = read_mcp_http_request(&mut stream).await else {
+                    return;
+                };
+                if let Some(response) = handler(request) {
+                    let _ = stream.write_all(response.as_bytes()).await;
+                }
+            })
+            .detach();
+        }
+    })
+    .detach();
+
+    format!("http://{addr}/mcp")
+}
+
+fn json_http_response(status_line: &str, body: serde_json::Value) -> String {
+    let encoded = body.to_string();
+    format!(
+        "HTTP/1.1 {status_line}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        encoded.len(),
+        encoded
+    )
+}
+
+#[nuclei::test]
+async fn mrtr_continuation_does_not_retry_even_for_read_only_tools_on_2026_server() {
+    use gents_protocol::mcp::PROTOCOL_VERSION;
+
+    let discover_count = Arc::new(AtomicUsize::new(0));
+    let call_count = Arc::new(AtomicUsize::new(0));
+    let discover_for_srv = Arc::clone(&discover_count);
+    let call_for_srv = Arc::clone(&call_count);
+
+    let endpoint = spawn_parsed_mcp_http_server(move |request| match request.method.as_str() {
+        "server/discover" => {
+            discover_for_srv.fetch_add(1, Ordering::SeqCst);
+            Some(json_http_response(
+                "200 OK",
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": request.id,
+                    "result": {
+                        "resultType": "complete",
+                        "supportedVersions": [PROTOCOL_VERSION],
+                        "capabilities": { "tools": {} },
+                        "ttlMs": 0,
+                        "cacheScope": "private"
+                    }
+                }),
+            ))
+        }
+        "tools/call" => {
+            call_for_srv.fetch_add(1, Ordering::SeqCst);
+            None
+        }
+        _ => Some(json_http_response(
+            "404 Not Found",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": request.id,
+                "error": { "code": -32601, "message": "not found" }
+            }),
+        )),
+    })
+    .await;
+
+    let pool = McpPool::new();
+    let params =
+        CallToolRequestParams::new("fetch_item").with_request_state("opaque-continuation-token");
+    let error = pool
+        .call_tool_params_with_options(
+            "mrtr-http-svc",
+            &endpoint,
+            params,
+            McpCallOptions {
+                node_did: None,
+                connect_timeout: MCP_CONNECT_TIMEOUT,
+                retry_policy: McpCallRetryPolicy::for_metadata(McpToolRetryMetadata::ReadOnly),
+            },
+        )
+        .await
+        .expect_err("MRTR continuation must never replay call_tool on TCP drop");
+    assert!(
+        error.to_string().contains("call_tool:"),
+        "expected transport failure error from call_tool, got: {error}"
+    );
+    assert_eq!(call_count.load(Ordering::SeqCst), 1);
+    assert_eq!(discover_count.load(Ordering::SeqCst), 1);
+}
+
+#[nuclei::test]
+async fn streamable_http_connects_to_2026_only_server_and_enforces_headers_and_result_decoding() {
+    use gents_protocol::mcp::{
+        decode_mcp_header_value, encode_mcp_header_value, CallToolResponse, TaskStatus,
+        MCP_METHOD_HEADER, MCP_NAME_HEADER, MCP_PROTOCOL_VERSION_HEADER,
+        META_CLIENT_CAPABILITIES_KEY, META_PROTOCOL_VERSION_KEY, PROTOCOL_VERSION,
+        TASKS_EXTENSION_ID,
+    };
+
+    type RecordedRequest = (
+        String,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<serde_json::Value>,
+    );
+    let recorded = Arc::new(Mutex::new(Vec::<RecordedRequest>::new()));
+    let recorded_for_srv = Arc::clone(&recorded);
+
+    let endpoint = spawn_parsed_mcp_http_server(move |request| {
+        recorded_for_srv.lock().expect("recorded").push((
+            request.http_method.clone(),
+            request.method.clone(),
+            request
+                .header(MCP_PROTOCOL_VERSION_HEADER)
+                .map(str::to_owned),
+            request.header(MCP_METHOD_HEADER).map(str::to_owned),
+            request.header(MCP_NAME_HEADER).map(str::to_owned),
+            request.header("mcp-param-region").map(str::to_owned),
+            request.body.pointer("/params/_meta").cloned(),
+        ));
+        if request.method == "initialize" || request.http_method == "DELETE" {
+            return Some(json_http_response(
+                "400 Bad Request",
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": request.id,
+                    "error": { "code": -32020, "message": "modern-only 2026 server" }
+                }),
+            ));
+        }
+        let result = match request.method.as_str() {
+            "server/discover" => serde_json::json!({
+                "resultType": "complete",
+                "supportedVersions": [PROTOCOL_VERSION],
+                "capabilities": { "tools": {} },
+                "ttlMs": 0,
+                "cacheScope": "private",
+                "_meta": {
+                    "io.modelcontextprotocol/serverInfo": { "name": "stateless-2026", "version": "1.0" }
+                }
+            }),
+            "tools/list" => serde_json::json!({
+                "resultType": "complete",
+                "ttlMs": 0,
+                "cacheScope": "private",
+                "tools": [
+                    {
+                        "name": "deploy_🚀",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "region": { "type": "string", "x-mcp-header": "Region" }
+                            }
+                        }
+                    },
+                    {
+                        "name": "invalid_header_tool",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "ratio": { "type": "number", "x-mcp-header": "Ratio" }
+                            }
+                        }
+                    }
+                ]
+            }),
+            "tools/call" => match request
+                .body
+                .pointer("/params/name")
+                .and_then(serde_json::Value::as_str)
+            {
+                Some("needs_approval") => serde_json::json!({
+                    "resultType": "input_required",
+                    "inputRequests": {
+                        "confirm": { "method": "elicitation/create", "params": { "message": "Proceed?" } }
+                    },
+                    "requestState": "sealed-state-1",
+                    "_meta": { "trace": "mrtr-meta" }
+                }),
+                Some("starts_task") => serde_json::json!({
+                    "resultType": "task",
+                    "taskId": "task-99",
+                    "status": "working",
+                    "createdAt": "2026-07-28T10:00:00Z",
+                    "lastUpdatedAt": "2026-07-28T10:00:00Z",
+                    "ttlMs": null,
+                    "pollIntervalMs": 1500,
+                    "_meta": { "trace": "task-meta" }
+                }),
+                _ => serde_json::json!({
+                    "resultType": "complete",
+                    "content": [{ "type": "text", "text": "done" }],
+                    "isError": false
+                }),
+            },
+            _ => {
+                return Some(json_http_response(
+                    "404 Not Found",
+                    serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": request.id,
+                        "error": { "code": -32601, "message": "method not found" }
+                    }),
+                ));
+            }
+        };
+        Some(json_http_response(
+            "200 OK",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": request.id,
+                "result": result
+            }),
+        ))
+    })
+    .await;
+
+    let client = StreamableHttpClient::connect_on(
+        gents_store::test_support::test_edge(),
+        StreamableHttpClientConfig::with_uri(endpoint),
+    )
+    .await
+    .expect("2026-only server must connect via server/discover without initialize");
+    assert_eq!(client.protocol_version(), PROTOCOL_VERSION);
+    assert_eq!(client.server_info().server_info.name, "stateless-2026");
+
+    let listed = client.list_tools().await.expect("tools/list");
+    assert_eq!(
+        listed
+            .tools
+            .iter()
+            .map(|t| t.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["deploy_🚀"],
+        "invalid x-mcp-header tool must be filtered out"
+    );
+
+    let mut args = serde_json::Map::new();
+    args.insert("region".to_owned(), serde_json::json!("us-west1"));
+    let mut caller_meta = serde_json::Map::new();
+    caller_meta.insert(
+        META_PROTOCOL_VERSION_KEY.to_owned(),
+        serde_json::json!("1999-01-01"),
+    );
+    caller_meta.insert("caller_tag".to_owned(), serde_json::json!("keep"));
+    let mut deploy_params = CallToolRequestParams::new("deploy_🚀").with_arguments(args);
+    deploy_params.meta = Some(caller_meta);
+    let called = client
+        .call_tool(deploy_params)
+        .await
+        .expect("non-ASCII tool call with x-mcp-header must succeed");
+    assert_eq!(
+        called.into_complete().unwrap().content[0].as_text(),
+        Some("done")
+    );
+
+    let mrtr = client
+        .call_tool(CallToolRequestParams::new("needs_approval"))
+        .await
+        .expect("input_required call should decode");
+    match mrtr {
+        CallToolResponse::InputRequired(result) => {
+            assert_eq!(result.request_state.as_deref(), Some("sealed-state-1"));
+            assert_eq!(
+                result
+                    .meta
+                    .as_ref()
+                    .and_then(|meta| meta.get("trace"))
+                    .and_then(serde_json::Value::as_str),
+                Some("mrtr-meta")
+            );
+        }
+        other => panic!("expected InputRequired, got {other:?}"),
+    }
+
+    let task = client
+        .call_tool(CallToolRequestParams::new("starts_task"))
+        .await
+        .expect("task call should decode");
+    match task {
+        CallToolResponse::Task(result) => {
+            assert_eq!(result.task_id, "task-99");
+            assert_eq!(result.status, TaskStatus::Working);
+            assert_eq!(result.poll_interval_ms, Some(1500));
+            assert_eq!(
+                result
+                    .meta
+                    .as_ref()
+                    .and_then(|meta| meta.get("trace"))
+                    .and_then(serde_json::Value::as_str),
+                Some("task-meta")
+            );
+        }
+        other => panic!("expected Task, got {other:?}"),
+    }
+
+    client.close().await;
+
+    let recorded = recorded.lock().expect("recorded");
+    assert!(
+        recorded.iter().all(|(http_method, rpc_method, ..)| {
+            http_method == "POST"
+                && rpc_method != "initialize"
+                && rpc_method != "notifications/initialized"
+        }),
+        "modern 2026 client must never send initialize, notifications/initialized, or DELETE: {recorded:?}"
+    );
+    let deploy_call = recorded
+        .iter()
+        .find(|(_, method, _, _, name, ..)| {
+            method == "tools/call"
+                && name.as_deref() == Some(encode_mcp_header_value("deploy_🚀").as_str())
+        })
+        .expect("expected encoded Mcp-Name header for deploy_🚀");
+    assert_eq!(
+        decode_mcp_header_value(deploy_call.4.as_deref().unwrap()).unwrap(),
+        "deploy_🚀"
+    );
+    assert_eq!(deploy_call.5.as_deref(), Some("us-west1"));
+    assert_eq!(
+        deploy_call
+            .6
+            .as_ref()
+            .and_then(|meta| meta.get("caller_tag"))
+            .and_then(serde_json::Value::as_str),
+        Some("keep")
+    );
+
+    for (_, method, version, mcp_method, _, _, meta) in recorded.iter() {
+        assert_eq!(version.as_deref(), Some(PROTOCOL_VERSION));
+        assert_eq!(mcp_method.as_deref(), Some(method.as_str()));
+        let meta = meta.as_ref().expect("2026 request must carry _meta");
+        assert_eq!(
+            meta.get(META_PROTOCOL_VERSION_KEY)
+                .and_then(serde_json::Value::as_str),
+            Some(PROTOCOL_VERSION)
+        );
+        let caps = meta
+            .get(META_CLIENT_CAPABILITIES_KEY)
+            .expect("2026 request must carry clientCapabilities");
+        assert!(
+            caps.get("extensions")
+                .and_then(|ext| ext.get(TASKS_EXTENSION_ID))
+                .is_none(),
+            "PR 1 must not advertise io.modelcontextprotocol/tasks: {caps}"
+        );
+    }
+}
+
+#[nuclei::test]
+async fn streamable_http_modern_400_error_does_not_fall_back_while_legacy_400_falls_back() {
+    use gents_protocol::mcp::{
+        JSONRPC_UNSUPPORTED_PROTOCOL_VERSION_CODE, LEGACY_PROTOCOL_VERSION_2025_06_18,
+        LEGACY_PROTOCOL_VERSION_2025_11_25,
+    };
+
+    let modern_methods = Arc::new(Mutex::new(Vec::<String>::new()));
+    let modern_methods_srv = Arc::clone(&modern_methods);
+    let modern_400_endpoint = spawn_parsed_mcp_http_server(move |request| {
+        modern_methods_srv
+            .lock()
+            .expect("modern_methods")
+            .push(request.method.clone());
+        Some(json_http_response(
+            "400 Bad Request",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": request.id,
+                "error": {
+                    "code": JSONRPC_UNSUPPORTED_PROTOCOL_VERSION_CODE,
+                    "message": "Unsupported protocol version",
+                    "data": { "supported": ["2099-01-01"], "requested": "2026-07-28" }
+                }
+            }),
+        ))
+    })
+    .await;
+
+    let err = match StreamableHttpClient::connect_on(
+        gents_store::test_support::test_edge(),
+        StreamableHttpClientConfig::with_uri(modern_400_endpoint),
+    )
+    .await
+    {
+        Ok(_) => panic!("modern 400 -32022 must fail"),
+        Err(err) => err,
+    };
+    assert!(
+        matches!(err, McpClientError::Rpc(ref rpc) if rpc.code == JSONRPC_UNSUPPORTED_PROTOCOL_VERSION_CODE),
+        "expected typed -32022 Rpc error, got {err:?}"
+    );
+    assert_eq!(
+        *modern_methods.lock().expect("modern_methods"),
+        vec!["server/discover".to_owned()],
+        "modern 400 -32022 must NOT fall back to legacy initialize"
+    );
+
+    let legacy_init_versions = Arc::new(Mutex::new(Vec::<String>::new()));
+    let legacy_init_srv = Arc::clone(&legacy_init_versions);
+    let legacy_400_endpoint = spawn_parsed_mcp_http_server(move |request| {
+        match request.method.as_str() {
+            "server/discover" => Some(
+                "HTTP/1.1 400 Bad Request\r\nContent-Length: 11\r\nConnection: close\r\n\r\nbad request"
+                    .to_owned(),
+            ),
+            "initialize" => {
+                if let Some(version) = request
+                    .body
+                    .pointer("/params/protocolVersion")
+                    .and_then(serde_json::Value::as_str)
+                {
+                    legacy_init_srv
+                        .lock()
+                        .expect("legacy_init")
+                        .push(version.to_owned());
+                }
+                Some(json_http_response(
+                    "200 OK",
+                    serde_json::json!({
+                        "jsonrpc": "2.0",
+                        "id": request.id,
+                        "result": {
+                            "protocolVersion": LEGACY_PROTOCOL_VERSION_2025_06_18,
+                            "capabilities": { "tools": {} },
+                            "serverInfo": { "name": "legacy-2025", "version": "1.0" }
+                        }
+                    }),
+                ))
+            }
+            "notifications/initialized" => Some(
+                "HTTP/1.1 202 Accepted\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    .to_owned(),
+            ),
+            _ => None,
+        }
+    })
+    .await;
+
+    let legacy_client = StreamableHttpClient::connect_on(
+        gents_store::test_support::test_edge(),
+        StreamableHttpClientConfig::with_uri(legacy_400_endpoint),
+    )
+    .await
+    .expect("legacy 400 non-modern error must fall back to initialize");
+    assert_eq!(
+        legacy_client.protocol_version(),
+        LEGACY_PROTOCOL_VERSION_2025_06_18
+    );
+    assert_eq!(
+        *legacy_init_versions.lock().expect("legacy_init"),
+        vec![LEGACY_PROTOCOL_VERSION_2025_11_25.to_owned()],
+        "legacy fallback must request highest legacy version, never 2026-07-28"
+    );
+}
+
+#[nuclei::test]
+async fn streamable_http_2026_retry_preserves_mcp_param_headers_across_reconnect() {
+    use gents_protocol::mcp::PROTOCOL_VERSION;
+
+    let discover_count = Arc::new(AtomicUsize::new(0));
+    let call_count = Arc::new(AtomicUsize::new(0));
+    let seen_region_headers = Arc::new(Mutex::new(Vec::<Option<String>>::new()));
+    let discover_for_srv = Arc::clone(&discover_count);
+    let call_for_srv = Arc::clone(&call_count);
+    let headers_for_srv = Arc::clone(&seen_region_headers);
+
+    let endpoint = spawn_parsed_mcp_http_server(move |request| match request.method.as_str() {
+        "server/discover" => {
+            discover_for_srv.fetch_add(1, Ordering::SeqCst);
+            Some(json_http_response(
+                "200 OK",
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": request.id,
+                    "result": {
+                        "resultType": "complete",
+                        "supportedVersions": [PROTOCOL_VERSION],
+                        "capabilities": { "tools": {} },
+                        "ttlMs": 0,
+                        "cacheScope": "private"
+                    }
+                }),
+            ))
+        }
+        "tools/list" => Some(json_http_response(
+            "200 OK",
+            serde_json::json!({
+                "jsonrpc": "2.0",
+                "id": request.id,
+                "result": {
+                    "resultType": "complete",
+                    "ttlMs": 60_000,
+                    "cacheScope": "private",
+                    "tools": [{
+                        "name": "lookup_region",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {
+                                "region": { "type": "string", "x-mcp-header": "Region" }
+                            }
+                        },
+                        "annotations": { "readOnlyHint": true }
+                    }]
+                }
+            }),
+        )),
+        "tools/call" => {
+            let attempt = call_for_srv.fetch_add(1, Ordering::SeqCst) + 1;
+            headers_for_srv
+                .lock()
+                .expect("headers lock")
+                .push(request.header("mcp-param-region").map(str::to_owned));
+            if attempt == 1 {
+                return None;
+            }
+            Some(json_http_response(
+                "200 OK",
+                serde_json::json!({
+                    "jsonrpc": "2.0",
+                    "id": request.id,
+                    "result": {
+                        "resultType": "complete",
+                        "content": [{ "type": "text", "text": "recovered-with-header" }],
+                        "isError": false
+                    }
+                }),
+            ))
+        }
+        _ => None,
+    })
+    .await;
+
+    let pool = McpPool::new();
+    pool.list_tools("retry-headers-svc", &endpoint)
+        .await
+        .expect("initial tools/list");
+
+    let result = pool
+        .call_tool_with_options(
+            "retry-headers-svc",
+            &endpoint,
+            "lookup_region",
+            serde_json::json!({ "region": "us-west1" }),
+            McpCallOptions {
+                node_did: None,
+                connect_timeout: MCP_CONNECT_TIMEOUT,
+                retry_policy: McpCallRetryPolicy::for_metadata(McpToolRetryMetadata::ReadOnly),
+            },
+        )
+        .await
+        .expect("retry-safe call must recover on fresh 2026 connection")
+        .into_complete()
+        .expect("complete result");
+
+    assert_eq!(result.content[0].as_text(), Some("recovered-with-header"));
+    assert_eq!(discover_count.load(Ordering::SeqCst), 2);
+    assert_eq!(call_count.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        *seen_region_headers.lock().expect("headers lock"),
+        vec![Some("us-west1".to_owned()), Some("us-west1".to_owned())],
+        "reconnect retry must preserve Mcp-Param-* headers even when the new client catalog is empty"
+    );
 }

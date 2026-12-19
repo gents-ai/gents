@@ -134,22 +134,51 @@ impl McpCallFailure {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum McpCallPhase {
+    InitialCall,
+    InputRequiredContinuation,
+}
+
+impl McpCallPhase {
+    pub const fn allows_initial_replay(self) -> bool {
+        matches!(self, Self::InitialCall)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum McpCallRetryDecision {
     FailFinal,
     EvictAndRetry,
 }
 
-pub const fn decide_mcp_call_retry(
-    policy: McpCallRetryPolicy,
+pub const fn decide_mcp_call_retry_step(
+    phase: McpCallPhase,
+    metadata: McpToolRetryMetadata,
     failure: McpCallFailureClass,
-    retries_used: usize,
+    budget_available: bool,
 ) -> McpCallRetryDecision {
-    if policy.metadata.allows_replay()
+    if phase.allows_initial_replay()
+        && metadata.allows_replay()
         && failure.is_transient_transport()
-        && retries_used < policy.effective_budget()
+        && budget_available
     {
         McpCallRetryDecision::EvictAndRetry
     } else {
         McpCallRetryDecision::FailFinal
     }
+}
+
+pub const fn decide_mcp_call_retry_in_phase(
+    phase: McpCallPhase,
+    policy: McpCallRetryPolicy,
+    failure: McpCallFailureClass,
+    retries_used: usize,
+) -> McpCallRetryDecision {
+    decide_mcp_call_retry_step(
+        phase,
+        policy.metadata,
+        failure,
+        retries_used < policy.effective_budget(),
+    )
 }
