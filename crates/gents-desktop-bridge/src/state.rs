@@ -32,6 +32,7 @@ pub struct DesktopAppState {
     pub managed_server: nuclei::sync::Mutex<ManagedServerState>,
     pub pending_oauth_credentials: Arc<PendingOAuthCredentials>,
     pub(crate) ux_watches: crate::ux_watch::UxWatchRegistry,
+    pub(crate) pack_services_recycled_on_launch: std::sync::atomic::AtomicBool,
 }
 
 pub use crate::accounts::{CredentialSave, IssuedOAuthCredential, PendingOAuthCredentials};
@@ -172,6 +173,7 @@ impl DesktopAppState {
             managed_server: nuclei::sync::Mutex::new(ManagedServerState::default()),
             pending_oauth_credentials: Arc::default(),
             ux_watches: Default::default(),
+            pack_services_recycled_on_launch: std::sync::atomic::AtomicBool::new(false),
         }
     }
 

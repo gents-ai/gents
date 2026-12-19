@@ -12,6 +12,8 @@ use crate::enrollment::{
 pub const RUNTIME_CONTROL_VERSION: u8 = 1;
 /// Native server startup takes the reservation before reopening its store.
 pub const NATIVE_STARTUP_FENCE_CAPABILITY: &str = "native_startup_fence";
+/// Runtime control supports deterministic pack-owned service recycling.
+pub const PACK_SERVICE_LIFECYCLE_CAPABILITY: &str = "pack_service_lifecycle";
 pub const RUNTIME_CONTROL_PATH: &str = "/runtime/operator/control";
 
 #[derive(Debug, thiserror::Error)]
@@ -24,6 +26,8 @@ pub enum RuntimeControlError {
     InvalidNonce,
     #[error("invalid observed runtime build")]
     InvalidObservedBuild,
+    #[error("invalid pack plugin coordinate")]
+    InvalidPluginCoordinate,
     #[error("runtime receipt differs from the requested node or command")]
     ReceiptMismatch,
     #[error("invalid runtime receipt build")]
@@ -56,7 +60,13 @@ fn ensure(condition: bool, error: RuntimeControlError) -> Result<()> {
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum RuntimeOperation {
     Observe,
-    Retire { expected_build: String },
+    Retire {
+        expected_build: String,
+    },
+    RecyclePackServices {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        plugin: Option<String>,
+    },
 }
 
 /// The challenge binds a fresh observation to its caller; it is not a durable
@@ -104,6 +114,15 @@ impl RuntimeControlCommand {
                 RuntimeControlError::InvalidObservedBuild,
             )?;
         }
+        if let RuntimeOperation::RecyclePackServices {
+            plugin: Some(plugin),
+        } = &self.operation
+        {
+            ensure(
+                crate::plugin::parse_plugin_coordinate(plugin).is_some(),
+                RuntimeControlError::InvalidPluginCoordinate,
+            )?;
+        }
         Ok(())
     }
 }
@@ -113,6 +132,7 @@ impl RuntimeControlCommand {
 pub enum RuntimeControlDisposition {
     Observed,
     Retiring,
+    Recycled,
     Busy,
     BuildChanged,
     Starting,
@@ -173,6 +193,9 @@ impl RuntimeControlReceipt {
                 RuntimeControlDisposition::BuildChanged,
             ) => expected_build != &self.build,
             (RuntimeOperation::Retire { .. }, RuntimeControlDisposition::Busy) => !self.retiring,
+            (RuntimeOperation::RecyclePackServices { .. }, RuntimeControlDisposition::Recycled) => {
+                !self.retiring && self.lifecycle == ServeLifecycle::Ready
+            }
             (_, RuntimeControlDisposition::Starting) => self.lifecycle == ServeLifecycle::Starting,
             (_, RuntimeControlDisposition::Stopping) => self.retiring,
             _ => false,
@@ -189,6 +212,7 @@ pub fn current_capabilities() -> BTreeMap<String, u64> {
     [
         ("runtime_control", u64::from(RUNTIME_CONTROL_VERSION)),
         (NATIVE_STARTUP_FENCE_CAPABILITY, 1),
+        (PACK_SERVICE_LIFECYCLE_CAPABILITY, 1),
         (
             "mailbox_question",
             u64::from(crate::mailbox_question::MAILBOX_QUESTION_VERSION),
@@ -304,5 +328,34 @@ mod tests {
         assert!(receipt
             .validate_for(&retire, now + Duration::seconds(61))
             .is_err());
+
+        let recycle_all = command(RuntimeOperation::RecyclePackServices { plugin: None }, now);
+        recycle_all.validate_at(now).unwrap();
+        let recycle_one = command(
+            RuntimeOperation::RecyclePackServices {
+                plugin: Some("gents/darwin".into()),
+            },
+            now,
+        );
+        recycle_one.validate_at(now).unwrap();
+        for invalid in ["invalid", "gents/..", "gents/foo.bar", "gents/*"] {
+            let bad_recycle = command(
+                RuntimeOperation::RecyclePackServices {
+                    plugin: Some(invalid.into()),
+                },
+                now,
+            );
+            assert!(bad_recycle.validate_at(now).is_err(), "{invalid}");
+        }
+        let mut recycled = RuntimeControlReceipt {
+            command_digest: recycle_one.digest().unwrap(),
+            lifecycle: ServeLifecycle::Ready,
+            retiring: false,
+            disposition: RuntimeControlDisposition::Recycled,
+            ..receipt.clone()
+        };
+        recycled.validate_for(&recycle_one, now).unwrap();
+        recycled.retiring = true;
+        assert!(recycled.validate_for(&recycle_one, now).is_err());
     }
 }
