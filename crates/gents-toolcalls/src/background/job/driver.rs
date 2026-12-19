@@ -246,7 +246,7 @@ impl JobDriver {
             service_admission,
             this: this.clone(),
             in_flight: Mutex::new(RapidHashMap::new()),
-            permits: Semaphore::new(4),
+            permits: Semaphore::new(gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT),
             failures: Mutex::new(RapidHashMap::new()),
             #[cfg(test)]
             kicked: Mutex::new(Vec::new()),
