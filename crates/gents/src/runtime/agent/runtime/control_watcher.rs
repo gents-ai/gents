@@ -98,6 +98,7 @@ pub(super) struct ControlWatcherInputs {
     /// Changes when the supervisor's placement fence asks for a fresh view.
     pub(super) placement_resolves: nuclei::sync::watch::Receiver<u64>,
     pub(super) shutdown: watch::Receiver<bool>,
+    pub(super) surface_failures: super::startup::surface_failure_log::SurfaceFailureLog,
 }
 
 /// `ControlDebounce.due`: `delay` after the latest wake, but no later than
@@ -143,6 +144,7 @@ pub(super) async fn run_control_watcher_with_timing(
         mut health_events_rx,
         mut placement_resolves,
         mut shutdown,
+        mut surface_failures,
     } = inputs;
     backend_admission.validate(&node).await?;
     let mut document_view = document_view::load_document_runtime_view_as(
@@ -292,6 +294,7 @@ pub(super) async fn run_control_watcher_with_timing(
                         &tool_runtime,
                         &mut snapshot,
                         nuclei::time::Instant::from_std(deadline.into_std()),
+                        &mut surface_failures,
                     )
                     .await?;
                     anyhow::Ok(snapshot)
