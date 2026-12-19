@@ -367,6 +367,9 @@ async function loadListing(entry: Scanned): Promise<void> {
       pack: entry.pack ?? undefined,
       listing: carriesGrants(entry) ? entry.id : undefined,
       dataNodeDid: carriesGrants(entry) ? entry.node : undefined,
+      capabilities: carriesGrants(entry)
+        ? (entry.capabilities ?? undefined)
+        : undefined,
       declared: entry.contributes ?? undefined,
       defaultEnabled: listingDefaultEnabled(entry),
       scope: scopeOf(entry),

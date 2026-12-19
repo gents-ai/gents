@@ -619,6 +619,126 @@
           "markdownDescription": "Denies the desktop_default_packs_approve command without any pre-configured scope."
         },
         {
+          "description": "Enables the desktop_eval_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-eval-cancel",
+          "markdownDescription": "Enables the desktop_eval_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_eval_cancel command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-eval-cancel",
+          "markdownDescription": "Denies the desktop_eval_cancel command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_eval_case_detail command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-eval-case-detail",
+          "markdownDescription": "Enables the desktop_eval_case_detail command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_eval_case_detail command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-eval-case-detail",
+          "markdownDescription": "Denies the desktop_eval_case_detail command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_eval_catalog command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-eval-catalog",
+          "markdownDescription": "Enables the desktop_eval_catalog command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_eval_catalog command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-eval-catalog",
+          "markdownDescription": "Denies the desktop_eval_catalog command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_eval_launch command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-eval-launch",
+          "markdownDescription": "Enables the desktop_eval_launch command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_eval_launch command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-eval-launch",
+          "markdownDescription": "Denies the desktop_eval_launch command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_eval_launch_batch command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-eval-launch-batch",
+          "markdownDescription": "Enables the desktop_eval_launch_batch command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_eval_launch_batch command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-eval-launch-batch",
+          "markdownDescription": "Denies the desktop_eval_launch_batch command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_eval_run_detail command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-eval-run-detail",
+          "markdownDescription": "Enables the desktop_eval_run_detail command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_eval_run_detail command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-eval-run-detail",
+          "markdownDescription": "Denies the desktop_eval_run_detail command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_eval_run_unwatch command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-eval-run-unwatch",
+          "markdownDescription": "Enables the desktop_eval_run_unwatch command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_eval_run_unwatch command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-eval-run-unwatch",
+          "markdownDescription": "Denies the desktop_eval_run_unwatch command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_eval_run_watch command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-eval-run-watch",
+          "markdownDescription": "Enables the desktop_eval_run_watch command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_eval_run_watch command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-eval-run-watch",
+          "markdownDescription": "Denies the desktop_eval_run_watch command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_eval_runs_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-eval-runs-list",
+          "markdownDescription": "Enables the desktop_eval_runs_list command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_eval_runs_list command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-eval-runs-list",
+          "markdownDescription": "Denies the desktop_eval_runs_list command without any pre-configured scope."
+        },
+        {
+          "description": "Enables the desktop_eval_trial_detail command without any pre-configured scope.",
+          "type": "string",
+          "const": "allow-desktop-eval-trial-detail",
+          "markdownDescription": "Enables the desktop_eval_trial_detail command without any pre-configured scope."
+        },
+        {
+          "description": "Denies the desktop_eval_trial_detail command without any pre-configured scope.",
+          "type": "string",
+          "const": "deny-desktop-eval-trial-detail",
+          "markdownDescription": "Denies the desktop_eval_trial_detail command without any pre-configured scope."
+        },
+        {
           "description": "Enables the desktop_event_source_delete command without any pre-configured scope.",
           "type": "string",
           "const": "allow-desktop-event-source-delete",
@@ -2245,6 +2365,18 @@
           "markdownDescription": "A page calling a datastore tool its data grants declare\n#### This permission set includes:\n\n- `allow-desktop-ux-data-call`"
         },
         {
+          "description": "Eval catalog, case criteria, run history, live SSE stream, and trial detail reads on the connected node\n#### This permission set includes:\n\n- `allow-desktop-eval-catalog`\n- `allow-desktop-eval-case-detail`\n- `allow-desktop-eval-runs-list`\n- `allow-desktop-eval-run-detail`\n- `allow-desktop-eval-trial-detail`\n- `allow-desktop-eval-run-watch`\n- `allow-desktop-eval-run-unwatch`",
+          "type": "string",
+          "const": "eval-read",
+          "markdownDescription": "Eval catalog, case criteria, run history, live SSE stream, and trial detail reads on the connected node\n#### This permission set includes:\n\n- `allow-desktop-eval-catalog`\n- `allow-desktop-eval-case-detail`\n- `allow-desktop-eval-runs-list`\n- `allow-desktop-eval-run-detail`\n- `allow-desktop-eval-trial-detail`\n- `allow-desktop-eval-run-watch`\n- `allow-desktop-eval-run-unwatch`"
+        },
+        {
+          "description": "Eval launch, batch launch, and cancel on the connected node\n#### This permission set includes:\n\n- `allow-desktop-eval-launch`\n- `allow-desktop-eval-launch-batch`\n- `allow-desktop-eval-cancel`",
+          "type": "string",
+          "const": "eval-control",
+          "markdownDescription": "Eval launch, batch launch, and cancel on the connected node\n#### This permission set includes:\n\n- `allow-desktop-eval-launch`\n- `allow-desktop-eval-launch-batch`\n- `allow-desktop-eval-cancel`"
+        },
+        {
           "description": "Install, update and remove packs, wire a plugin to an agent, approve the Engineer's default packs, bind a plugin to an inference profile, and sign in to the registry\n#### This permission set includes:\n\n- `allow-desktop-pack-install`\n- `allow-desktop-pack-update`\n- `allow-desktop-pack-remove`\n- `allow-desktop-pack-login`\n- `allow-desktop-pack-logout`\n- `allow-desktop-pack-plugin-bind`\n- `allow-desktop-pack-wire`\n- `allow-desktop-default-packs-approve`\n- `allow-desktop-workflow-promote`",
           "type": "string",
           "const": "packs-admin",
@@ -2311,10 +2443,10 @@
           "markdownDescription": "Debug-only native E2E commands\n#### This permission set includes:\n\n- `allow-desktop-native-e2e-config`\n- `allow-desktop-native-e2e-status`"
         },
         {
-          "description": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`",
+          "description": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `eval-read`\n- `eval-control`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`",
           "type": "string",
           "const": "full",
-          "markdownDescription": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`"
+          "markdownDescription": "Full Gents Desktop production surface (excludes native-e2e)\n#### This permission set includes:\n\n- `default`\n- `session-read`\n- `session-control`\n- `review-control`\n- `trace-read`\n- `chat-write`\n- `mailbox-read`\n- `mailbox-control`\n- `resend-control`\n- `fleet-read`\n- `workspace-read`\n- `fleet-admin`\n- `operations-read`\n- `interrupt-control`\n- `config-write`\n- `provider-accounts-read`\n- `tasks`\n- `external-links`\n- `packs-read`\n- `packs-admin`\n- `ux-plugins-read`\n- `ux-plugins-call`\n- `eval-read`\n- `eval-control`\n- `allowed-dirs-read`\n- `allowed-dirs-admin`"
         }
       ]
     }

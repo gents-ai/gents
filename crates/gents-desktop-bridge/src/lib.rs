@@ -14,6 +14,7 @@ pub mod commands;
 pub mod config;
 pub mod contract;
 pub mod error;
+pub mod eval_client;
 pub mod host;
 pub mod host_browser;
 pub mod inference_setup;

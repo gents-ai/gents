@@ -14,6 +14,17 @@ import { createRoot, type Root } from "react-dom/client";
 import type { ReactNode } from "react";
 
 import type {
+  EvalBatchLaunchReceipt,
+  EvalCancelReceipt,
+  EvalCaseDetailResponse,
+  EvalCatalogResponse,
+  EvalLaunchReceipt,
+  EvalRunDetailResponse,
+  EvalRunWatchEvent,
+  EvalRunsListResponse,
+  EvalTrialDetailResponse,
+} from "@source-inc/gents-desktop-client";
+import type {
   GentsUxPlugin,
   UxContext,
   UxContribution,
@@ -21,6 +32,10 @@ import type {
   UxDataWatchEvent,
   UxDataSurfaceDecl,
   UxDeployment,
+  UxEval,
+  UxEvalLaunchBatchInput,
+  UxEvalLaunchInput,
+  UxEvalOpenTrialTabRequest,
   UxNotifyOutcome,
 } from "./contract";
 import { isGentsUxPlugin } from "./contract";
@@ -186,11 +201,14 @@ export function createSandboxRuntime(
   };
   /* the node the page last heard of as the selection */
   let dataNodeDid: string | null | undefined;
+  let capabilities: string[] = [];
   let announcedNode: string | null = null;
   let storage: Record<string, unknown> = {};
   const callbacks = new Map<string, (...args: unknown[]) => unknown>();
   const dataWatches = new Map<string, (event: UxDataWatchEvent) => void>();
   const dataWatchStops = new Map<string, () => void>();
+  const evalWatches = new Map<string, (event: EvalRunWatchEvent) => void>();
+  const evalWatchStops = new Map<string, (notifyHost?: boolean) => void>();
   const surfaces = new Map<string, SurfaceRender>();
   const surfaceOwner = new Map<string, string>();
   const eventListeners = new Map<
@@ -203,6 +221,27 @@ export function createSandboxRuntime(
     { resolve: (v: unknown) => void; reject: (e: Error) => void }
   >();
   let nextId = 1;
+  let gestureSeq = 0;
+  let activeGesture: number | undefined;
+  let clearGestureTimer: ReturnType<typeof setTimeout> | null = null;
+  if (doc) {
+    const markGesture = (event: Event) => {
+      if (!event.isTrusted) return;
+      activeGesture = ++gestureSeq;
+      if (clearGestureTimer !== null) clearTimeout(clearGestureTimer);
+      clearGestureTimer = setTimeout(() => {
+        activeGesture = undefined;
+        clearGestureTimer = null;
+      }, 0);
+    };
+    for (const type of ["pointerdown", "click", "keydown"] as const) {
+      doc.addEventListener(type, markGesture, true);
+      disposers.push(() => doc.removeEventListener(type, markGesture, true));
+    }
+    disposers.push(() => {
+      if (clearGestureTimer !== null) clearTimeout(clearGestureTimer);
+    });
+  }
   let shown: Shown[] = [];
   let root: Root | null = null;
   let renderScheduled = false;
@@ -215,7 +254,11 @@ export function createSandboxRuntime(
     new Promise((resolve, reject) => {
       const id = nextId++;
       pending.set(id, { resolve, reject });
-      port.post({ t: "call", id, verb, args });
+      port.post(
+        activeGesture !== undefined
+          ? { t: "call", id, verb, args, gesture: activeGesture }
+          : { t: "call", id, verb, args },
+      );
     });
 
   /* the callback handles minted while wiring one contribution, so a
@@ -503,6 +546,69 @@ export function createSandboxRuntime(
 
         surfaces: () => rpc("data.surfaces") as Promise<UxDataSurfaceDecl[]>,
       },
+      ...(capabilities.includes("eval")
+        ? {
+            eval: {
+              get nodeDid() {
+                return dataNodeDid === undefined
+                  ? ((shell.selectedDeployment as UxDeployment | null)?.nodeDid ?? null)
+                  : dataNodeDid;
+              },
+              catalog: () => rpc("eval.catalog") as Promise<EvalCatalogResponse>,
+              caseDetail: (definitionId: string, caseId: string) =>
+                rpc(
+                  "eval.caseDetail",
+                  definitionId,
+                  caseId,
+                ) as Promise<EvalCaseDetailResponse>,
+              launch: (request: UxEvalLaunchInput) =>
+                rpc("eval.launch", request) as Promise<EvalLaunchReceipt>,
+              launchBatch: (request: UxEvalLaunchBatchInput) =>
+                rpc("eval.launchBatch", request) as Promise<EvalBatchLaunchReceipt>,
+              cancel: (runId: string) =>
+                rpc("eval.cancel", runId) as Promise<EvalCancelReceipt>,
+              listRuns: () => rpc("eval.listRuns") as Promise<EvalRunsListResponse>,
+              runDetail: (runId: string) =>
+                rpc("eval.runDetail", runId) as Promise<EvalRunDetailResponse>,
+              streamRun: async (
+                runId: string,
+                listener: (event: EvalRunWatchEvent) => void,
+              ) => {
+                const watchId = `evalwatch${nextId++}`;
+                evalWatches.set(watchId, listener);
+                let stopped = false;
+                const stop = (notifyHost = true) => {
+                  if (stopped) return;
+                  stopped = true;
+                  evalWatches.delete(watchId);
+                  evalWatchStops.delete(watchId);
+                  const index = disposers.indexOf(stop);
+                  if (index !== -1) disposers.splice(index, 1);
+                  if (notifyHost) void rpc("eval.unstreamRun", watchId).catch(() => {});
+                };
+                evalWatchStops.set(watchId, stop);
+                disposers.push(stop);
+                try {
+                  await rpc("eval.streamRun", watchId, runId);
+                  return () => stop(true);
+                } catch (error) {
+                  stop(true);
+                  throw error;
+                }
+              },
+              trialDetail: (runId: string, trialId: string) =>
+                rpc(
+                  "eval.trialDetail",
+                  runId,
+                  trialId,
+                ) as Promise<EvalTrialDetailResponse>,
+              openTrialTab: (trial: UxEvalOpenTrialTabRequest) =>
+                rpc("eval.openTrialTab", trial).then(() => undefined),
+              openTrialTabs: (trials: UxEvalOpenTrialTabRequest[]) =>
+                rpc("eval.openTrialTabs", trials) as Promise<{ opened: number }>,
+            } satisfies UxEval,
+          }
+        : {}),
     };
   };
 
@@ -519,6 +625,9 @@ export function createSandboxRuntime(
         storage = message.storage;
         shell = message.shell;
         dataNodeDid = message.dataNodeDid;
+        capabilities = Array.isArray(message.capabilities)
+          ? [...message.capabilities]
+          : [];
         announcedNode =
           (shell.selectedDeployment as UxDeployment | null)?.nodeDid ?? null;
         applyAppearance(message.appearance);
@@ -613,6 +722,29 @@ export function createSandboxRuntime(
             listener({ kind: "error", message: message.reason });
           } catch (error) {
             log("error", `data watch listener threw: ${String(error)}`);
+          }
+        }
+        return;
+      }
+      case "eval-watch": {
+        const listener = evalWatches.get(message.id);
+        if (listener) {
+          try {
+            listener(message.value as EvalRunWatchEvent);
+          } catch (error) {
+            log("error", `eval watch listener threw: ${String(error)}`);
+          }
+        }
+        return;
+      }
+      case "eval-watch-closed": {
+        const listener = evalWatches.get(message.id);
+        evalWatchStops.get(message.id)?.(false);
+        if (listener && message.reason) {
+          try {
+            listener({ kind: "error", message: message.reason });
+          } catch (error) {
+            log("error", `eval watch listener threw: ${String(error)}`);
           }
         }
         return;

@@ -4,6 +4,7 @@ import { createDesktopInvoker } from "./invoke.js";
 import { createJoinRequestCommands } from "./joinRequests.js";
 import { createManagedServerCommands } from "./managedServer.js";
 import { createPackCommands } from "./packs.js";
+import { createEvalCommands } from "./eval.js";
 import { createUxPluginCommands } from "./uxPlugins.js";
 import { createProviderAccountCommands } from "./providerAccounts.js";
 import type { DesktopApiAdapter } from "./types.js";
@@ -19,6 +20,7 @@ export function createDesktopApiAdapter(
 
   return {
     watchUxData: transport.watchUxData?.bind(transport),
+    watchEvalRun: transport.watchEvalRun?.bind(transport),
     readAttachment: (path) =>
       invokeDesktop("desktop_attachment_read", { path }),
     requestAttachments: (nodeDid, sessionId, requestId, messageKey, index) =>
@@ -253,6 +255,7 @@ export function createDesktopApiAdapter(
     ...createPackCommands(invokeDesktop),
     ...createHostAccessCommands(invokeDesktop),
     ...createUxPluginCommands(invokeDesktop),
+    ...createEvalCommands(invokeDesktop),
     saveInferenceProfileConfig: (request) =>
       invokeDesktop("desktop_inference_profile_save", {
         request,

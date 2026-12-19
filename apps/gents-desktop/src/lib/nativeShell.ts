@@ -207,6 +207,93 @@ export async function confirmPluginMessage(
   });
 }
 
+export interface EvalOAuthConfirmProfile {
+  profileId: string;
+  displayName?: string | null;
+  providerKind?: string | null;
+  modelName: string;
+  authKind?: string | null;
+  oauthAccountsReady: number;
+}
+
+export interface EvalOAuthConfirmRunSummary {
+  definitionId: string;
+  split: string;
+  caseCount: number | null;
+  cellCount: number;
+  trialsPerCase: number;
+  concurrency: number;
+  plannedSlots: number | null;
+}
+
+export interface EvalOAuthConfirmDetail {
+  /** Trusted verified page listing (`page/<id>`). */
+  pageListing: string;
+  nodeLabel: string;
+  nodeDid: string;
+  profiles: readonly EvalOAuthConfirmProfile[];
+  runs: readonly EvalOAuthConfirmRunSummary[];
+  totalPlannedSlots: number | null;
+}
+
+function sanitizeDialogLabel(value: string, maxLength = 80): string {
+  const cleaned = value.replace(/[\p{Cc}\p{Cf}]+/gu, " ").trim();
+  if (!cleaned) return "unknown";
+  return cleaned.length > maxLength ? `${cleaned.slice(0, maxLength - 1)}…` : cleaned;
+}
+
+export async function confirmEvalOAuthLaunch(
+  detail: EvalOAuthConfirmDetail,
+): Promise<boolean> {
+  const profileLines = detail.profiles.map((profile) => {
+    const label = sanitizeDialogLabel(profile.displayName || profile.profileId);
+    const provider = profile.providerKind
+      ? `${sanitizeDialogLabel(profile.providerKind, 32)} · `
+      : "";
+    const model = sanitizeDialogLabel(profile.modelName, 64);
+    const accounts =
+      profile.oauthAccountsReady === 1
+        ? "1 OAuth account"
+        : `${profile.oauthAccountsReady} OAuth accounts`;
+    return `• ${label} (${provider}${model}, ${accounts})`;
+  });
+  const runLines = detail.runs.map((run) => {
+    const def = sanitizeDialogLabel(run.definitionId, 64);
+    const cases =
+      run.caseCount !== null
+        ? `${run.caseCount} case${run.caseCount === 1 ? "" : "s"}`
+        : `${run.split} split`;
+    const slots =
+      run.plannedSlots !== null ? ` · ${run.plannedSlots} planned slots` : "";
+    return `• ${def} (${cases} × ${run.cellCount} cell${run.cellCount === 1 ? "" : "s"} × ${run.trialsPerCase} trial${run.trialsPerCase === 1 ? "" : "s"}, concurrency ${run.concurrency}${slots})`;
+  });
+  const runPhrase =
+    detail.runs.length === 1
+      ? "an evaluation run"
+      : `${detail.runs.length} evaluation runs`;
+  const totalSlotsLine =
+    detail.totalPlannedSlots !== null
+      ? `Total planned trial slots: ${detail.totalPlannedSlots}\n\n`
+      : "";
+  const page = sanitizeDialogLabel(detail.pageListing, 80);
+  const nodeLabel = sanitizeDialogLabel(detail.nodeLabel, 64);
+  const nodeDid = sanitizeDialogLabel(detail.nodeDid, 64);
+  const nodeDisplay = nodeLabel === nodeDid ? nodeDid : `${nodeLabel} (${nodeDid})`;
+  const message =
+    `Page ${page} wants to launch ${runPhrase} on ${nodeDisplay} using subscription OAuth credentials:\n\n` +
+    `Runs:\n${runLines.join("\n")}\n\n` +
+    totalSlotsLine +
+    `OAuth profiles:\n${profileLines.join("\n")}\n\n` +
+    `This will spend usage from those signed-in provider accounts. Continue?`;
+  if (!inNativeShell()) return window.confirm(message);
+  const { confirm } = await import("@tauri-apps/plugin-dialog");
+  return confirm(message, {
+    title: "Confirm OAuth eval launch",
+    okLabel: "Launch eval",
+    cancelLabel: "Cancel",
+  });
+}
+
 export async function pickDirectory(options: {
   defaultPath?: string | null;
   title?: string;

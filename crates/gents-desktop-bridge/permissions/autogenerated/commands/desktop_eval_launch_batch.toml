@@ -1,0 +1,13 @@
+# Automatically generated - DO NOT EDIT!
+
+"$schema" = "../../schemas/schema.json"
+
+[[permission]]
+identifier = "allow-desktop-eval-launch-batch"
+description = "Enables the desktop_eval_launch_batch command without any pre-configured scope."
+commands.allow = ["desktop_eval_launch_batch"]
+
+[[permission]]
+identifier = "deny-desktop-eval-launch-batch"
+description = "Denies the desktop_eval_launch_batch command without any pre-configured scope."
+commands.deny = ["desktop_eval_launch_batch"]

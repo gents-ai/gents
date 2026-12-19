@@ -5,6 +5,7 @@ pub mod config;
 pub mod db_explorer;
 mod desktop_op;
 pub mod e2e;
+pub mod eval;
 pub mod external_url;
 pub mod inference_setup;
 pub mod join_requests;

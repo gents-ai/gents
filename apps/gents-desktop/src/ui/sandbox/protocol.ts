@@ -53,6 +53,7 @@ export type HostToFrame =
       storage: Record<string, unknown>;
       shell: ShellSnapshot;
       dataNodeDid?: string | null;
+      capabilities?: string[];
       appearance: Appearance;
     }
   | { t: "activate" }
@@ -61,6 +62,8 @@ export type HostToFrame =
   | { t: "event"; type: string; payload: unknown }
   | { t: "data-watch"; id: string; value: unknown }
   | { t: "data-watch-closed"; id: string; reason?: string }
+  | { t: "eval-watch"; id: string; value: unknown }
+  | { t: "eval-watch-closed"; id: string; reason?: string }
   | { t: "shell"; shell: ShellSnapshot }
   | { t: "appearance"; appearance: Appearance }
   | { t: "invoke"; callback: string; args: unknown[] }
@@ -74,7 +77,7 @@ export type FrameToHost =
   | { t: "unregister"; handles: string[] }
   | { t: "registered"; ok: true }
   | { t: "registered"; ok: false; error: string }
-  | { t: "call"; id: number; verb: string; args: unknown[] }
+  | { t: "call"; id: number; verb: string; args: unknown[]; gesture?: number }
   | { t: "render-error"; surface: string; error: string }
   | { t: "log"; level: "error" | "warn"; message: string };
 
@@ -94,6 +97,18 @@ export const RPC_VERBS = [
   "data.surfaces",
   "data.watch",
   "data.unwatch",
+  "eval.catalog",
+  "eval.caseDetail",
+  "eval.launch",
+  "eval.launchBatch",
+  "eval.cancel",
+  "eval.listRuns",
+  "eval.runDetail",
+  "eval.streamRun",
+  "eval.unstreamRun",
+  "eval.trialDetail",
+  "eval.openTrialTab",
+  "eval.openTrialTabs",
 ] as const;
 export type RpcVerb = (typeof RPC_VERBS)[number];
 

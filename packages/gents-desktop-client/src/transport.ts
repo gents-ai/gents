@@ -1,7 +1,10 @@
 import type { ClientUpdateEvent as GeneratedClientUpdateEvent } from "./generated/ClientUpdateEvent.js";
+import type { EvalRunWatchBridgeRequest } from "./generated/EvalRunWatchBridgeRequest.js";
+import type { EvalRunWatchEvent } from "./generated/EvalRunWatchEvent.js";
 import type { UxDataWatchEvent } from "./generated/UxDataWatchEvent.js";
 import type { UxDataCallRequest } from "./types/uxPlugins.js";
 
+export type { EvalRunWatchEvent } from "./generated/EvalRunWatchEvent.js";
 export type { UxDataWatchEvent } from "./generated/UxDataWatchEvent.js";
 
 export type ClientUpdateEvent = Partial<GeneratedClientUpdateEvent>;
@@ -28,6 +31,10 @@ export interface DesktopTransport {
   watchUxData?(
     request: UxDataCallRequest,
     listener: (event: UxDataWatchEvent) => void,
+  ): Promise<Unlisten>;
+  watchEvalRun?(
+    request: EvalRunWatchBridgeRequest,
+    listener: (event: EvalRunWatchEvent) => void,
   ): Promise<Unlisten>;
 }
 
@@ -56,6 +63,24 @@ export function tauriTransport(): DesktopTransport {
         active = false;
         channel.onmessage = () => {};
         void invoke(bridgeCommand("desktop_ux_data_unwatch"), { id }).catch(
+          () => {},
+        );
+      };
+    },
+    async watchEvalRun(request, listener) {
+      const { Channel, invoke } = await import("@tauri-apps/api/core");
+      const channel = new Channel<EvalRunWatchEvent>();
+      channel.onmessage = listener;
+      const id = await invoke<string>(bridgeCommand("desktop_eval_run_watch"), {
+        request,
+        channel,
+      });
+      let active = true;
+      return () => {
+        if (!active) return;
+        active = false;
+        channel.onmessage = () => {};
+        void invoke(bridgeCommand("desktop_eval_run_unwatch"), { id }).catch(
           () => {},
         );
       };

@@ -203,7 +203,7 @@ pub(crate) enum Frame {
     ServerError,
 }
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) enum FrameError {
     TooLarge,
     NotUtf8,
@@ -211,13 +211,19 @@ pub(crate) enum FrameError {
     Unexpected,
 }
 
-/// Takes the next complete event from `buffer`. `scanned` is how much of the
-/// buffer earlier calls already searched for a delimiter, so a large event
-/// arriving in many chunks is searched once.
-pub(crate) fn take_event(
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct RawSseEvent {
+    pub event: Option<String>,
+    pub data: String,
+}
+
+/// Takes the next complete bounded SSE frame from `buffer`. `scanned` is how
+/// much of the buffer earlier calls already searched for a delimiter, so a
+/// large event arriving in many chunks is searched once.
+pub(crate) fn take_raw_sse_event(
     buffer: &mut Vec<u8>,
     scanned: &mut usize,
-) -> Result<Option<Frame>, FrameError> {
+) -> Result<Option<RawSseEvent>, FrameError> {
     let from = scanned.saturating_sub(3).min(buffer.len());
     let delimiter = [
         buffer[from..]
@@ -245,17 +251,33 @@ pub(crate) fn take_event(
     *scanned = 0;
     let bytes: Vec<_> = buffer.drain(..end + width).collect();
     let text = std::str::from_utf8(&bytes[..end]).map_err(|_| FrameError::NotUtf8)?;
-    let mut kind = "message";
+    let mut event = None;
     let mut data = Vec::new();
     for line in text.lines() {
+        if line.starts_with(':') || line.is_empty() {
+            continue;
+        }
         if let Some(value) = line.strip_prefix("event:") {
-            kind = value.trim();
+            event = Some(value.trim().to_owned());
         } else if let Some(value) = line.strip_prefix("data:") {
             data.push(value.strip_prefix(' ').unwrap_or(value));
         }
     }
-    match kind {
-        "next" => serde_json::from_str(&data.join("\n"))
+    Ok(Some(RawSseEvent {
+        event,
+        data: data.join("\n"),
+    }))
+}
+
+pub(crate) fn take_event(
+    buffer: &mut Vec<u8>,
+    scanned: &mut usize,
+) -> Result<Option<Frame>, FrameError> {
+    let Some(raw) = take_raw_sse_event(buffer, scanned)? else {
+        return Ok(None);
+    };
+    match raw.event.as_deref().unwrap_or("message") {
+        "next" => serde_json::from_str(&raw.data)
             .map(|value| Some(Frame::Next(value)))
             .map_err(|_| FrameError::Json),
         "error" => Ok(Some(Frame::ServerError)),
