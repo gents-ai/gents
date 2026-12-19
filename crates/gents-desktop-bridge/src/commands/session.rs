@@ -220,6 +220,7 @@ pub async fn session_snapshot(
             context_totals_exact: false,
             include_live_tail: true,
             request_projection: fresh_requests.as_deref(),
+            turn_targets: &transcript_page.turn_targets,
         },
         live,
     )

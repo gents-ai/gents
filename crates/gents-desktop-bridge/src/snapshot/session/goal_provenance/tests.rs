@@ -291,6 +291,7 @@ pub(crate) async fn assert_copied_opening(
                     context_totals_exact: true,
                     pending_owner_known: true,
                     include_live_tail: false,
+                    turn_targets: &[],
                 },
                 Some(&child.node_did),
                 "child",

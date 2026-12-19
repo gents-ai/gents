@@ -4,6 +4,7 @@ use std::error::Error;
 use serde::Serialize;
 
 use super::NextCall;
+use crate::served_target::ServedTurn;
 use crate::session::{AgentSession, SessionRowError};
 
 pub type SessionOrderKey = (
@@ -101,6 +102,8 @@ pub struct SessionEntry {
     pub end_reason: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub outstanding_background_work: Vec<OutstandingBackgroundWork>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub turn_targets: Vec<ServedTurn>,
 }
 
 /// The turn a session's latest request is reported with. `budget` is the

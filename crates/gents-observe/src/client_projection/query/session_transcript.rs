@@ -1,4 +1,6 @@
 use super::*;
+use gents_inference::views::activity::InferenceCalls;
+use gents_inference::views::profiles::ProfileList;
 use gents_protocol::document_query::Direction;
 use gents_protocol::output::rows::{OutputSegmentRow, TranscriptMessageRow};
 use gents_protocol::output::MessagePublication;
@@ -786,9 +788,18 @@ async fn load_session_transcript_window_with_access(
     tool_view.sequence = sequence;
     tool_view.direction = direction;
     tool_view.limit = Some(tool_call_query_limit as u64);
+    let node_did = node_did.context("session read requires a node DID")?;
+    let calls_view = InferenceCalls::new(node_did).session(session_id);
+    let profiles_view = ProfileList::new(node_did);
     let started = std::time::Instant::now();
-    let (queried_messages, queried_tool_calls) =
-        access.read_views(&(message_view, tool_view)).await?;
+    let (queried_messages, queried_tool_calls, calls, profiles) = access
+        .read_views(&(message_view, tool_view, calls_view, profiles_view))
+        .await?;
+    let profiles = profiles
+        .into_iter()
+        .map(|row| row.profile)
+        .collect::<Vec<_>>();
+    let turn_targets = gents_inference::served_target::project_served_turns(&calls, &profiles);
     let queried_messages = queried_messages
         .into_iter()
         .map(|row| row.into_canonical())
@@ -943,7 +954,7 @@ async fn load_session_transcript_window_with_access(
     } else {
         read_request_documents(
             access,
-            node_did.context("session read requires a node DID")?,
+            node_did,
             &request_doc_ids,
             "session transcript requests",
         )
@@ -961,6 +972,8 @@ async fn load_session_transcript_window_with_access(
     let queried_rows = queried_messages
         .len()
         .saturating_add(queried_tool_calls.len())
+        .saturating_add(calls.len())
+        .saturating_add(profiles.len())
         .saturating_add(dependency_rows)
         .saturating_add(requests.len())
         .saturating_add(question_sources.len())
@@ -1030,6 +1043,7 @@ async fn load_session_transcript_window_with_access(
         }),
         requests,
         result_messages,
+        turn_targets,
         canonical_dependencies,
         query_count,
         queried_rows,

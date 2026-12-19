@@ -110,6 +110,42 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
     ] {
         graphql_query(&graphql, &mutation).await?;
     }
+    for (index, (backend, model)) in [("zai-glm", "glm-5.3"), ("opencode-go", "kimi-k3.1-pro")]
+        .into_iter()
+        .enumerate()
+    {
+        let request_id = format!(
+            "{session_id}-request-{}",
+            if index == 0 { "a" } else { "b" }
+        );
+        graphql_query(
+            &graphql,
+            &format!(
+                r#"mutation {{
+                    create_InferenceCall(input: {{
+                        call_id: "{}", request_id: "{}", session_id: "{}",
+                        node_did: "{}", agent_did: "{}", backend_id: "{}",
+                        model_name: "{}", call_seq: 1, attempt: 1,
+                        call_kind: "inference", call_state: "completed",
+                        queued_at: "2026-06-12T10:0{}:00Z",
+                        started_at: "2026-06-12T10:0{}:01Z",
+                        ended_at: "2026-06-12T10:0{}:02Z"
+                    }}) {{ _docID }}
+                }}"#,
+                escape_graphql_string(&format!("{session_id}-call-{index}")),
+                escape_graphql_string(&request_id),
+                escape_graphql_string(&session_id),
+                escape_graphql_string(&node_did),
+                escape_graphql_string(&agent_did),
+                escape_graphql_string(backend),
+                escape_graphql_string(model),
+                index + 1,
+                index + 1,
+                index + 1,
+            ),
+        )
+        .await?;
+    }
 
     let implicit = run_cli_json(&home_dir, &["sessions", "list", "--output", "json"])?;
     let table = run_cli_text(&home_dir, &["sessions", "list"])?;
@@ -156,6 +192,32 @@ async fn session_list_and_show_include_request_count() -> Result<()> {
         Some(session_id.as_str())
     );
     assert_eq!(show.get("request_count").and_then(Value::as_u64), Some(2));
+    let turn_targets = show
+        .get("turn_targets")
+        .and_then(Value::as_array)
+        .context("missing turn_targets")?;
+    assert_eq!(turn_targets.len(), 2, "{show}");
+    assert_eq!(
+        turn_targets[0].get("backend_id").and_then(Value::as_str),
+        Some("zai-glm")
+    );
+    assert_eq!(
+        turn_targets[1].get("backend_id").and_then(Value::as_str),
+        Some("opencode-go")
+    );
+    assert_eq!(
+        turn_targets[1].get("notice").and_then(Value::as_str),
+        Some(
+            "Switched to opencode-go / kimi-k3.1-pro from zai-glm / glm-5.3: configured target changed."
+        )
+    );
+    assert_eq!(
+        turn_targets
+            .iter()
+            .filter(|target| target.get("notice").is_some())
+            .count(),
+        1
+    );
 
     let show_by_flag = run_cli_json(
         &home_dir,
