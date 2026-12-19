@@ -28,6 +28,7 @@ const pending = (overrides: Partial<JoinRequestView> = {}): JoinRequestView => (
   networkId: "network-1",
   candidateDid: LAPTOP,
   candidatePeer: "peer-1",
+  candidateName: null,
   ownerNodeDid: OWN,
   expiresAt: "2026-11-05T12:00:00Z",
   profile: "client",
