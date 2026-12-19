@@ -1,5 +1,4 @@
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use crate::{
     enrollment::canonical_domain_payload, goal::GoalSnapshot, request_admission::AgentRequestCreate,
@@ -218,7 +217,7 @@ impl SessionGoalControl {
 
     pub fn computed_digest(&self) -> Result<String> {
         let payload = signed_payload("gents-session-goal-control-digest-v1", self)?;
-        Ok(format!("sha256:{:x}", Sha256::digest(payload)))
+        Ok(crate::digest::sha256_digest(payload))
     }
 
     pub fn validate_shape(&self) -> Result<()> {

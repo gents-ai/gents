@@ -318,11 +318,30 @@ impl CompactionStrategy {
 pub struct FileActivity {
     pub files_read: Vec<String>,
     pub files_modified: Vec<String>,
+    #[serde(default)]
+    pub commands_run: Vec<String>,
+}
+
+/// Lean `Compaction.WorkingState.commandLimit`.
+pub const COMMAND_LIMIT: usize = 40;
+
+/// Lean `Compaction.WorkingState.boundCommands`: each command once, at its
+/// newest position, and only the newest `COMMAND_LIMIT`.
+pub fn bound_commands(commands: Vec<String>) -> Vec<String> {
+    let mut seen = rapidhash::RapidHashSet::default();
+    let mut newest: Vec<String> = commands
+        .into_iter()
+        .rev()
+        .filter(|command| seen.insert(command.clone()))
+        .collect();
+    newest.truncate(COMMAND_LIMIT);
+    newest.reverse();
+    newest
 }
 
 impl FileActivity {
     pub fn is_empty(&self) -> bool {
-        self.files_read.is_empty() && self.files_modified.is_empty()
+        self.files_read.is_empty() && self.files_modified.is_empty() && self.commands_run.is_empty()
     }
 
     /// Lean `Compaction.WorkingState.mergeFileActivity`.
@@ -333,9 +352,12 @@ impl FileActivity {
         let mut files_modified = prior.files_modified;
         files_modified.extend(current.files_modified);
         super::summary::dedupe_paths(&mut files_modified);
+        let mut commands_run = prior.commands_run;
+        commands_run.extend(current.commands_run);
         Self {
             files_read,
             files_modified,
+            commands_run: bound_commands(commands_run),
         }
     }
 }
@@ -347,6 +369,7 @@ pub struct ReductionResult {
     pub compacted_token_estimate: usize,
     pub files_read: Vec<String>,
     pub files_modified: Vec<String>,
+    pub commands_run: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -594,15 +617,18 @@ mod conformance {
                 FileActivity {
                     files_read: i.prior.files_read.clone(),
                     files_modified: i.prior.files_modified.clone(),
+                    commands_run: i.prior.commands_run.clone(),
                 },
                 FileActivity {
                     files_read: i.current.files_read.clone(),
                     files_modified: i.current.files_modified.clone(),
+                    commands_run: i.current.commands_run.clone(),
                 },
             );
             family::FileActivity {
                 files_read: merged.files_read,
                 files_modified: merged.files_modified,
+                commands_run: merged.commands_run,
             }
         });
     }

@@ -66,6 +66,19 @@ pub enum SkillImportOutcome {
     RefusedExists,
 }
 
+/// What a `SKILL.md` file says about a skill: its frontmatter, its body, and
+/// where it departs from the skill format.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SkillFileView {
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub instructions: String,
+    #[serde(default)]
+    pub warnings: Vec<String>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SkillOperationError {
     #[error("skill {skill_id:?} already exists; importing over it replaces its instructions and tool references, so it takes an explicit overwrite")]

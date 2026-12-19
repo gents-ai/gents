@@ -113,9 +113,7 @@ pub fn inputs_digest<G>(shown: &G) -> Result<String, serde_json::Error>
 where
     G: serde::Serialize,
 {
-    use sha2::{Digest, Sha256};
-    Ok(format!(
-        "sha256:{:x}",
-        Sha256::digest(serde_json::to_vec(shown)?)
-    ))
+    Ok(gents_protocol::digest::sha256_digest(serde_json::to_vec(
+        shown,
+    )?))
 }

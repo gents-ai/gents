@@ -432,10 +432,7 @@ fn plugin_pack_dir(
 async fn a_plugins_pack_retires_on_uninitialized_home_and_refuses_when_node_is_unobserved() {
     let home = tempfile::tempdir().unwrap();
     let afb = build_shared_plugin(b"{}");
-    let digest_hex = {
-        use sha2::Digest;
-        format!("{:x}", sha2::Sha256::digest(&afb))
-    };
+    let digest_hex = gents_protocol::digest::sha256_hex(&afb);
 
     let acme = plugin_pack_dir("acme", "tools", "shared", &afb);
     let zeta = plugin_pack_dir("zeta", "tools", "shared", &afb);

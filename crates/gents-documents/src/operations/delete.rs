@@ -7,7 +7,6 @@ use gents_protocol::operations::document::{
 use gents_store::collection::Collection;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use serde_json::json;
-use sha2::{Digest, Sha256};
 
 use super::OperationFailure;
 use crate::inference_backend::AdvertisedProfilePolicy;
@@ -71,13 +70,12 @@ fn removal_plan(
 }
 
 fn plan_digest(owner: &str, targets: &[DeletedDocument]) -> Result<String, serde_json::Error> {
-    Ok(format!(
-        "sha256:{:x}",
-        Sha256::digest(serde_json::to_vec(&json!({
+    Ok(gents_protocol::digest::sha256_digest(serde_json::to_vec(
+        &json!({
             "owner": owner,
             "targets": targets,
-        }))?)
-    ))
+        }),
+    )?))
 }
 
 #[derive(Clone, Copy)]

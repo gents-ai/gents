@@ -94,8 +94,7 @@ async fn remote_pack_install_update_and_diagnose_keep_plugin_failures_isolated()
     );
     assert_eq!(graphql_query(&graphql, query).await?, before);
 
-    use sha2::Digest;
-    let digest = format!("{:x}", sha2::Sha256::digest(&bytes));
+    let digest = gents_protocol::digest::sha256_hex(&bytes);
     let registry = Router::new()
         .route(
             "/api/v1/packs/{ns}/{name}",

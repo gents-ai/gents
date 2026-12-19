@@ -223,7 +223,7 @@ async fn prose_only_replies_under_unmet_output_obligation_hit_no_progress_stop()
             break;
         }
     }
-    let error = terminal_error.expect("three prose-only turns must stop as no_progress");
+    let error = terminal_error.expect("six prose-only turns must stop as no_progress");
     assert_eq!(
         error.loop_verdict().map(|(verdict, _)| verdict),
         Some(gents_loop::error::LoopVerdict::NoProgress),
@@ -231,7 +231,7 @@ async fn prose_only_replies_under_unmet_output_obligation_hit_no_progress_stop()
     );
     assert_eq!(
         model.histories().len(),
-        3,
+        6,
         "prose-only replies must stop at the no-progress limit rather than burning max_turns"
     );
     node.shutdown().await.expect("node shutdown");

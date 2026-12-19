@@ -5,48 +5,71 @@ namespace Conformance.TurnProgress
 
 open Lean
 
-/-- One turn of the streak: the prints the previous turn made, the prints this
-turn makes, and whether it committed to the request's state. -/
+/-- A run of provider turns: the calls each turn made and whether it committed
+to the request's state. -/
 structure Turn where
-  previous : List Runtime.TurnProgress.Print := []
   calls : List Runtime.TurnProgress.Print := []
   committed : Bool := false
+  millis : Nat := 0
   deriving ToJson
 
-private def read (arguments result : String) : Runtime.TurnProgress.Print :=
-  ⟨"read", arguments, result⟩
+/-- What the loop acts on after a turn: the streak, whether a reminder or a
+nudge is due, and whether the request ends. -/
+structure Step where
+  without : Nat
+  reminded : Bool
+  nudged : Bool
+  stopped : Bool
+  deriving ToJson
 
-private def firstRead : List Runtime.TurnProgress.Print := [read "{\"path\":\"a\"}" "1"]
+private def call (tool arguments result : String) : Runtime.TurnProgress.Print :=
+  { tool := tool, arguments := arguments, result := result }
 
-private def progressedTurn : Turn :=
-  { previous := firstRead, calls := [read "{\"path\":\"a\"}" "2"] }
+private def read (name : String) (result : String := "1") : List Runtime.TurnProgress.Print :=
+  [call "read" s!"\{\"path\":\"{name}\"}" result]
 
-private def repeatedTurn : Turn := { previous := firstRead, calls := firstRead }
+private def reads (names : List String) : List Turn :=
+  names.map fun name => { calls := read name }
 
-/-- The turns whose progress decision the family pins: a fresh call, a repeat of
-the previous turn's call as it returned then, the same call after the tool's
-result changed, a repeat the turn committed beside, a new argument, a batch with
-one new call, and a turn that called nothing. -/
-private def turns : List Turn :=
-  [{ calls := firstRead },
-   repeatedTurn,
-   progressedTurn,
-   { repeatedTurn with committed := true },
-   { previous := firstRead, calls := [read "{\"path\":\"b\"}" "1"] },
-   { previous := firstRead, calls := firstRead ++ [read "{\"path\":\"b\"}" "1"] },
-   { previous := firstRead }]
+private def write : Turn :=
+  { calls := [{ call "edit" "{}" "ok" with writes := true }] }
 
-/-- The streak's progress rule on those turns: what a turn must do for the loop
-to count it as progress rather than as one more turn without any. -/
+private def waiting (millis : Nat) : Turn :=
+  { calls := [call "bash" "sleep" "done"], millis := millis }
+
+private def silent (count : Nat) : List Turn := List.replicate count { calls := [] }
+
+private def many (count : Nat) : Turn :=
+  { calls := (List.range count).map fun index => call "read" (toString index) "x" }
+
+/-- Runs of turns whose decisions the family pins: an identical call repeated,
+an alternation, a call whose result changed, a write and a commit in the middle
+of a run, a layout-only difference, long waits under and past the cap, turns
+that called nothing, and enough calls without a write to be nudged. -/
+private def runs : List (List Turn) :=
+  [reads ["a", "a", "a", "a", "a", "a", "a"],
+   reads ["a", "b", "a", "b", "a", "b", "a", "b"],
+   reads ["a", "b", "c", "a", "b", "c", "a", "b", "c"],
+   [{ calls := read "a" "1" }, { calls := read "a" "2" }, { calls := read "a" "3" }],
+   reads ["a", "a", "a", "a"] ++ [write] ++ reads ["a", "a", "a"],
+   reads ["a", "a", "a"] ++ [{ committed := true }] ++ reads ["a", "a"],
+   [{ calls := read "a" "x  y\n z" }, { calls := read "a" "x y z" },
+    { calls := read "a" " x y z " }, { calls := read "a" "x y z" }],
+   [{ calls := read "a" }] ++ List.replicate 4 (waiting 60000),
+   [{ calls := [call "bash" "sleep" "done"] }] ++ List.replicate 4 (waiting 59999),
+   [waiting 900000, waiting 900000, waiting 900000, waiting 900000, waiting 900000],
+   silent 7,
+   [many 149, many 1, many 150, many 1]]
+
+/-- The streak's decisions after every turn of those runs: what the loop does
+with a turn that repeats, waits, writes or runs on without a write. -/
 @[conformance_family]
-def streak : Conformance.Family Turn Bool where
-  inputs := turns
-  model := fun turn => Runtime.TurnProgress.progressed turn.previous turn.calls turn.committed
-
-/-- A turn that committed to the request's state made progress whatever its
-calls returned, so the changed-result rule only ever adds progress and never
-takes a committing turn for one without any. -/
-theorem committed_turns_always_progress (previous calls : List Runtime.TurnProgress.Print) :
-    Runtime.TurnProgress.progressed previous calls true = true := rfl
+def streak : Conformance.Family (List Turn) (List Step) where
+  inputs := runs
+  model := fun turns =>
+    (turns.foldl (fun (acc : Runtime.TurnProgress.Streak × List Step) turn =>
+      let next := acc.1.record turn.calls turn.committed turn.millis
+      (next, acc.2 ++ [⟨next.without, next.reminded, next.nudged, next.stopped⟩]))
+      (Runtime.TurnProgress.Streak.start, [])).2
 
 end Conformance.TurnProgress

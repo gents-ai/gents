@@ -11,6 +11,7 @@ use gents_protocol::operations::pack::hosted::HostedInstallFailure;
 use gents_protocol::operations::pack::{
     PackInstallRefusal, PackInstallRefusalClass, PackOperationError,
 };
+use gents_protocol::operations::skill::SkillFileView;
 use gents_service::args::ToolCeilingArg;
 use gents_store::local::store_key::StoreKeyCustodyChoice;
 use serde_json::{json, Value};
@@ -181,6 +182,18 @@ pub async fn execute(edge: &edge::Edge, request: DesktopOpRequest) -> DesktopOpR
                 )
                 .await
                 .map(|()| Value::Null),
+            )
+        }
+        DesktopOpRequest::SkillFileRead { contents } => {
+            let reading = gents_documents::skills::read_skill_file(&contents);
+            from_anyhow(
+                serde_json::to_value(SkillFileView {
+                    name: reading.frontmatter.name,
+                    description: reading.frontmatter.description,
+                    instructions: reading.instructions,
+                    warnings: reading.problems.iter().map(ToString::to_string).collect(),
+                })
+                .map_err(anyhow::Error::from),
             )
         }
         DesktopOpRequest::PackInstalled {
@@ -436,6 +449,50 @@ mod tests {
         assert_eq!(
             digest.unwrap().class,
             PackInstallRefusalClass::DigestChanged
+        );
+    }
+
+    #[nuclei::test]
+    async fn skill_file_read_parses_frontmatter_and_body() {
+        let edge = gents_store::test_support::test_edge();
+        let response = execute(
+            &edge,
+            DesktopOpRequest::SkillFileRead {
+                contents: "---\nname: release-notes\ndescription: Drafts release notes\n---\n\n## Steps\n\nRead the log.\n"
+                    .into(),
+            },
+        )
+        .await;
+        let DesktopOpResponse::Ok { value } = response else {
+            panic!("expected Ok from SkillFileRead, got {response:?}");
+        };
+        assert_eq!(
+            serde_json::from_value::<SkillFileView>(value).unwrap(),
+            SkillFileView {
+                name: Some("release-notes".into()),
+                description: Some("Drafts release notes".into()),
+                instructions: "## Steps\n\nRead the log.".into(),
+                warnings: Vec::new(),
+            }
+        );
+
+        let malformed = "---\nname: release-notes\n\n## Steps\n";
+        let response = execute(
+            &edge,
+            DesktopOpRequest::SkillFileRead {
+                contents: malformed.into(),
+            },
+        )
+        .await;
+        let DesktopOpResponse::Ok { value } = response else {
+            panic!("expected Ok from SkillFileRead, got {response:?}");
+        };
+        let view = serde_json::from_value::<SkillFileView>(value).unwrap();
+        assert_eq!(view.instructions, malformed.trim());
+        assert_eq!(view.name, None);
+        assert!(
+            !view.warnings.is_empty(),
+            "malformed frontmatter must report warnings, got {view:?}"
         );
     }
 

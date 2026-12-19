@@ -80,7 +80,7 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
     (
         "sha2",
         2,
-        "gents / defradb.rs / afterburner use sha2 0.10 while vera/ed25519-dalek 3/k256 0.14 use sha2 0.11",
+        "afterburner / cranelift-codegen / wasmtime / sourcenetwork-acp pull sha2 0.10 while gents / defradb.rs / vera use sha2 0.11",
     ),
     (
         "sha3",
@@ -255,6 +255,104 @@ fn single_tls_crypto_provider() {
     );
 }
 
+fn sha2_version_is_modern(version: &str) -> bool {
+    let trimmed = version.trim().trim_start_matches(['^', '~', '=']).trim();
+    let mut parts = trimmed.split('.');
+    let Some(major) = parts.next().and_then(|part| part.parse::<u64>().ok()) else {
+        return false;
+    };
+    if major >= 1 {
+        return true;
+    }
+    parts
+        .next()
+        .and_then(|part| part.parse::<u64>().ok())
+        .is_some_and(|minor| minor >= 11)
+}
+
+fn workspace_sha2_violations(workspace: &Workspace, root_manifest: &toml::Table) -> Vec<String> {
+    let mut violations = Vec::new();
+    let check_table = |owner: &str,
+                       table: &toml::Table,
+                       allow_workspace: bool,
+                       out: &mut Vec<String>| {
+        for (key, spec) in table {
+            if package_name(key, spec, &workspace.inherited) != "sha2" {
+                continue;
+            }
+            let is_workspace = spec.get("workspace").and_then(toml::Value::as_bool) == Some(true);
+            if allow_workspace && is_workspace {
+                continue;
+            }
+            let version = spec
+                .as_str()
+                .or_else(|| spec.get("version").and_then(toml::Value::as_str));
+            match version {
+                Some(version) if sha2_version_is_modern(version) => {}
+                Some(version) => out.push(format!(
+                    "{owner}: pins sha2 to {version:?}; use sha2.workspace = true (>= 0.11)"
+                )),
+                None => out.push(format!(
+                    "{owner}: declares sha2 without a modern version; use sha2.workspace = true (>= 0.11)"
+                )),
+            }
+        }
+    };
+    if let Some(table) = root_manifest
+        .get("workspace")
+        .and_then(|ws| ws.get("dependencies"))
+        .and_then(toml::Value::as_table)
+    {
+        check_table(
+            "Cargo.toml [workspace.dependencies]",
+            table,
+            false,
+            &mut violations,
+        );
+    }
+    for (name, (member, manifest)) in &workspace.members {
+        if name == "gents-workspace-hack" {
+            continue;
+        }
+        for kind in ["dependencies", "build-dependencies", "dev-dependencies"] {
+            if let Some(table) = manifest.get(kind).and_then(toml::Value::as_table) {
+                check_table(
+                    &format!("{member}/Cargo.toml [{kind}]"),
+                    table,
+                    true,
+                    &mut violations,
+                );
+            }
+            if let Some(targets) = manifest.get("target").and_then(toml::Value::as_table) {
+                for (cfg, target) in targets {
+                    if let Some(table) = target.get(kind).and_then(toml::Value::as_table) {
+                        check_table(
+                            &format!("{member}/Cargo.toml [target.{cfg}.{kind}]"),
+                            table,
+                            true,
+                            &mut violations,
+                        );
+                    }
+                }
+            }
+        }
+    }
+    violations
+}
+
+#[test]
+fn workspace_sha2_stays_unified_on_0_11() {
+    let root = repo_root();
+    let root_manifest = toml_file(&root.join("Cargo.toml"));
+    let workspace = Workspace::load(&root);
+    let violations = workspace_sha2_violations(&workspace, &root_manifest);
+    assert!(
+        violations.is_empty(),
+        "workspace_sha2_stays_unified_on_0_11 failed:\n{}",
+        violations.join("\n")
+    );
+}
+
 #[test]
 fn crypto_major_versions_only_shrink() {
     let lock = toml_file(&repo_root().join("Cargo.lock"));
@@ -352,6 +450,58 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
     };
     let violations = workspace_ring_violations(&workspace, &root_manifest);
     assert_eq!(violations.len(), 3, "{violations:?}");
+
+    let legacy_sha2_root: toml::Table = r#"
+        [workspace.dependencies]
+        sha2 = "0.10"
+    "#
+    .parse()
+    .expect("parse synthetic sha2 root");
+    let legacy_sha2_member: toml::Table = r#"
+        [package]
+        name = "example"
+        [dependencies]
+        sha2 = "0.10"
+        [dev-dependencies]
+        sha2_alias = { package = "sha2", version = "^0.10.9" }
+    "#
+    .parse()
+    .expect("parse synthetic sha2 member");
+    let modern_sha2_member: toml::Table = r#"
+        [package]
+        name = "modern"
+        [dependencies]
+        sha2 = { workspace = true }
+    "#
+    .parse()
+    .expect("parse synthetic modern member");
+    let hack_member: toml::Table = r#"
+        [package]
+        name = "gents-workspace-hack"
+        [dependencies]
+        sha2 = { version = "0.10" }
+    "#
+    .parse()
+    .expect("parse synthetic hakari member");
+    let sha2_workspace = Workspace {
+        inherited: toml::Table::new(),
+        members: BTreeMap::from([
+            (
+                "example".to_owned(),
+                ("crates/example".to_owned(), legacy_sha2_member),
+            ),
+            (
+                "modern".to_owned(),
+                ("crates/modern".to_owned(), modern_sha2_member),
+            ),
+            (
+                "gents-workspace-hack".to_owned(),
+                ("crates/gents-workspace-hack".to_owned(), hack_member),
+            ),
+        ]),
+    };
+    let sha2_violations = workspace_sha2_violations(&sha2_workspace, &legacy_sha2_root);
+    assert_eq!(sha2_violations.len(), 3, "{sha2_violations:?}");
 }
 
 const DESKTOP_TRANSITIVE_BANNED_CRATES: &[&str] = &[

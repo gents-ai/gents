@@ -1,5 +1,4 @@
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 
 use super::request::ResponsesDialect;
 use crate::provider::wire::{self, WireError};
@@ -129,6 +128,6 @@ pub(super) fn write(
 /// their 64-character lowercase SHA-256 hex digest.
 fn bound_prompt_cache_key(key: &mut String) {
     if key.len() > MAX_PROMPT_CACHE_KEY_LEN {
-        *key = format!("{:x}", Sha256::digest(key.as_bytes()));
+        *key = gents_protocol::digest::sha256_hex(key.as_bytes());
     }
 }

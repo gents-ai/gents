@@ -53,7 +53,7 @@ pub fn frame_enrollment_field(value: &str) -> Vec<u8> {
 pub fn canonical_enrollment_digest<'a>(fields: impl IntoIterator<Item = &'a str>) -> String {
     format!(
         "{ENROLLMENT_DIGEST_PREFIX}{}",
-        lower_hex(&canonical_enrollment_payload(fields))
+        crate::digest::lower_hex(canonical_enrollment_payload(fields))
     )
 }
 
@@ -91,7 +91,7 @@ pub fn enrollment_schema_fingerprint() -> String {
             ROUTE_RECEIPT_SIGNATURE_DOMAIN,
         ],
     ));
-    format!("sha256:{}", lower_hex(&hash.finalize()))
+    format!("sha256:{}", crate::digest::lower_hex(hash.finalize()))
 }
 
 pub(super) fn validate_exact_field(name: &'static str, value: &str) -> Result<()> {
@@ -126,14 +126,4 @@ fn encode_wire_length(length: usize) -> Vec<u8> {
     let mut encoded = vec![0; length];
     encoded.push(0xff);
     encoded
-}
-
-fn lower_hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut rendered = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        rendered.push(DIGITS[(byte >> 4) as usize] as char);
-        rendered.push(DIGITS[(byte & 0x0f) as usize] as char);
-    }
-    rendered
 }

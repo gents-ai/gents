@@ -162,11 +162,9 @@ pub fn question_source_hash(
     payload: &str,
     request_id: Option<&str>,
 ) -> Result<String, MailboxQuestionReplyError> {
-    use sha2::{Digest, Sha256};
-    Ok(format!(
-        "sha256:{:x}",
-        Sha256::digest(serde_json::to_vec(&(title, summary, payload, request_id))?)
-    ))
+    Ok(crate::digest::sha256_digest(serde_json::to_vec(&(
+        title, summary, payload, request_id,
+    ))?))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

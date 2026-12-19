@@ -110,7 +110,6 @@ toml_parser = { version = "1", default-features = false, features = ["std"] }
 tracing = { version = "0.1", features = ["log"] }
 tracing-core = { version = "0.1" }
 ts-rs = { version = "10", default-features = false, features = ["chrono-impl", "no-serde-warnings", "serde-compat", "serde-json-impl"] }
-typenum = { version = "1", default-features = false, features = ["const-generics"] }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4", "v5"] }
 zeroize = { version = "1", features = ["derive"] }
@@ -127,7 +126,6 @@ data-encoding = { version = "2", default-features = false, features = ["alloc"] 
 deranged = { version = "0.5", features = ["powerfmt"] }
 derive_more = { version = "2", features = ["add", "add_assign"] }
 derive_more-impl = { version = "2", features = ["add", "add_assign", "as_ref", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
-digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["std"] }
 digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "oid"] }
 either = { version = "1", default-features = false, features = ["use_std"] }
 foldhash = { version = "0.2" }
@@ -153,7 +151,6 @@ semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["alloc", "derive"] }
 serde_core = { version = "1", features = ["alloc"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order", "raw_value", "unbounded_depth"] }
-sha2 = { version = "0.10" }
 simd-adler32 = { version = "0.3" }
 smallvec = { version = "1", default-features = false, features = ["const_generics"] }
 stable_deref_trait = { version = "1" }
@@ -164,7 +161,6 @@ time = { version = "0.3", features = ["formatting", "parsing"] }
 time-macros = { version = "0.2", default-features = false, features = ["formatting", "parsing", "serde"] }
 toml_datetime = { version = "1", features = ["serde"] }
 toml_parser = { version = "1" }
-typenum = { version = "1", default-features = false, features = ["const-generics"] }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 winnow-dff4ba8e3ae991db = { package = "winnow", version = "1" }

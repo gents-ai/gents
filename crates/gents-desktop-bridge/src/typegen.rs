@@ -338,7 +338,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
         ManagedServerState,
         ManagedServerStatus,
         ManagedServerRootValidation,
-        SkillFileView,
+        gents_protocol::operations::skill::SkillFileView,
         ManagedServerResetResult,
         ManagedServerRepairResult,
         ManagedServerRepairOutcome,

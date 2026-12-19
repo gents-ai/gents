@@ -836,6 +836,18 @@ async fn admission_refused_tool_calls_record_turn_progress_prints() {
             RawStreamingChoice::FinalResponse(Default::default()),
         ],
         vec![
+            scripted_echo_call("call_5", "same"),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
+            scripted_echo_call("call_6", "same"),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
+            scripted_echo_call("call_7", "same"),
+            RawStreamingChoice::FinalResponse(Default::default()),
+        ],
+        vec![
             RawStreamingChoice::Message("unreachable".into()),
             RawStreamingChoice::FinalResponse(Default::default()),
         ],
@@ -864,5 +876,5 @@ async fn admission_refused_tool_calls_record_turn_progress_prints() {
         ),
         "unexpected error: {error}"
     );
-    assert_eq!(repeated.requests().len(), 4);
+    assert_eq!(repeated.requests().len(), 7);
 }

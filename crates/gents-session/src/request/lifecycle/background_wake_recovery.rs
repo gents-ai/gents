@@ -328,6 +328,7 @@ struct ActorWakes {
     pending: Vec<AgentRequestRow>,
 }
 
+#[cfg(feature = "embedded-node")]
 async fn load_candidates(
     node_did: &str,
     accesses: &std::collections::BTreeMap<String, gents_store::config_client::ConfigAccess>,
@@ -374,6 +375,7 @@ async fn load_candidates(
     Ok((failed, successors, pending))
 }
 
+#[cfg(feature = "embedded-node")]
 async fn scan_actor_wakes(
     node_did: &str,
     actor: &str,
@@ -527,6 +529,7 @@ async fn candidate_pin(
 /// surviving candidates issue one query per actor rather than one per row.
 /// Maps each candidate whose Agent's pins were read to its pin (`None` when it
 /// holds none); a candidate left out waits for a later tick.
+#[cfg(feature = "embedded-node")]
 async fn load_candidate_pins(
     accesses: &std::collections::BTreeMap<String, gents_store::config_client::ConfigAccess>,
     candidates: &[(AgentRequestRow, String)],
@@ -585,6 +588,7 @@ struct CandidateEligibility {
     explicitly_resumed: bool,
 }
 
+#[cfg(feature = "embedded-node")]
 async fn load_candidate_eligibility(
     accesses: &std::collections::BTreeMap<String, gents_store::config_client::ConfigAccess>,
     candidates: &[(AgentRequestRow, String, Option<i64>)],
@@ -670,6 +674,7 @@ async fn load_candidate_eligibility(
         .collect())
 }
 
+#[cfg(feature = "embedded-node")]
 async fn evaluate_candidate_eligibility_in_txn(
     txn: &ConfigApplyTxn<'_>,
     doc_id: &str,
@@ -775,6 +780,7 @@ fn retry_is_due(candidate: &AgentRequestRow, now: chrono::DateTime<chrono::Utc>)
     .is_none_or(|next_retry_at| next_retry_at <= now))
 }
 
+#[cfg(feature = "embedded-node")]
 async fn redrive_one(
     access: &gents_store::config_client::ConfigAccess,
     signer: &dyn gents_store::identity::NodeIdentity,
@@ -796,6 +802,7 @@ async fn redrive_one(
         .await
 }
 
+#[cfg(feature = "embedded-node")]
 async fn redrive_in_transaction(
     txn: &ConfigApplyTxn<'_>,
     signer: &dyn gents_store::identity::NodeIdentity,

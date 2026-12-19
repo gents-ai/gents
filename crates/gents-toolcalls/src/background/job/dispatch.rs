@@ -16,7 +16,6 @@ use gents_protocol::job::{
 use gents_protocol::plugin::PluginExecutionReceipt;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 
 pub use super::admit::host_pin;
 use super::admit::{
@@ -544,7 +543,7 @@ fn args_digest(input: &JobStepInput) -> String {
         "script": input.script,
         "agent_budget": input.agent_budget,
     });
-    format!("sha256:{:x}", Sha256::digest(call.to_string()))
+    gents_protocol::digest::sha256_digest(call.to_string())
 }
 
 #[derive(Clone, Copy)]

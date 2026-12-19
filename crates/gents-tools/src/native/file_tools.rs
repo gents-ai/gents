@@ -75,7 +75,10 @@ pub(crate) fn file_content_hash(context: &ToolContext, path: &Path) -> Result<Op
         }
         hash.update(&buffer[..read]);
     }
-    Ok(Some(format!("sha256:{:x}", hash.finalize())))
+    Ok(Some(format!(
+        "sha256:{}",
+        gents_protocol::digest::lower_hex(hash.finalize())
+    )))
 }
 
 /// Per-path serialization for file mutators (edit read → hash-check →

@@ -5,9 +5,8 @@ use super::super::types::{
     AgentDeleteRequest, AgentSaveRequest, BackendDeleteRequest, BackendRotationSetRequest,
     BackendSaveRequest, ContextDeleteRequest, DefaultAgentSetRequest,
     InferenceProfileDeleteRequest, InferenceProfileSaveRequest, NodeConfigSaveRequest,
-    ScheduleDeleteRequest, SkillDeleteRequest, SkillFileReadRequest, SkillFileView,
-    SkillSaveRequest, TaskDeleteRequest, ToolServiceDeleteRequest, ToolsDeleteRequest,
-    ToolsSaveRequest, TriggerDeleteRequest,
+    ScheduleDeleteRequest, SkillDeleteRequest, SkillSaveRequest, TaskDeleteRequest,
+    ToolServiceDeleteRequest, ToolsDeleteRequest, ToolsSaveRequest, TriggerDeleteRequest,
 };
 
 pub async fn save_node_config(core: &ClientRuntime, request: NodeConfigSaveRequest) -> Result<()> {
@@ -29,16 +28,6 @@ pub async fn save_agent_config(core: &ClientRuntime, request: AgentSaveRequest) 
 
 pub async fn save_skill_config(core: &ClientRuntime, request: SkillSaveRequest) -> Result<()> {
     core.save_skill(&request.document).await
-}
-
-pub fn read_skill_file(request: &SkillFileReadRequest) -> SkillFileView {
-    let reading = gents_documents::skills::read_skill_file(&request.contents);
-    SkillFileView {
-        name: reading.frontmatter.name,
-        description: reading.frontmatter.description,
-        instructions: reading.instructions,
-        warnings: reading.problems.iter().map(ToString::to_string).collect(),
-    }
 }
 
 pub async fn delete_skill_config(core: &ClientRuntime, request: SkillDeleteRequest) -> Result<()> {

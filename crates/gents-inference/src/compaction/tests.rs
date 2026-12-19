@@ -1786,8 +1786,13 @@ fn format_summary_puts_continuation_state_before_file_lists() {
         next_actions: vec!["Run the package suite".to_string()],
         critical_context: vec!["Preserve the recent tail".to_string()],
     };
-    let out =
-        super::summary::format_summary(&checkpoint, &["/r".to_string()], &["/m".to_string()], 100);
+    let out = super::summary::format_summary(
+        &checkpoint,
+        &["/r".to_string()],
+        &["/m".to_string()],
+        &[],
+        100,
+    );
     let goal = out.find("## Goal").unwrap();
     let progress = out.find("## Progress").unwrap();
     let current = out.find("## Current work").unwrap();
@@ -1810,7 +1815,7 @@ fn format_summary_caps_file_lists_with_neutral_marker() {
         goal: "Continue".to_string(),
         ..Default::default()
     };
-    let out = super::summary::format_summary(&checkpoint, &files, &[], 100);
+    let out = super::summary::format_summary(&checkpoint, &files, &[], &[], 100);
     assert_eq!(out.matches("\n- /").count(), 100);
     assert!(out.contains("… and 50 more (omitted from this summary)"));
 }
@@ -1823,7 +1828,7 @@ fn format_summary_bounds_and_sanitizes_single_items() {
         goal: "Continue".to_string(),
         ..Default::default()
     };
-    let out = super::summary::format_summary(&checkpoint, &[huge_path, sneaky_path], &[], 100);
+    let out = super::summary::format_summary(&checkpoint, &[huge_path, sneaky_path], &[], &[], 100);
     assert!(out.len() < 4_096, "rendered summary is {} bytes", out.len());
     let huge_line = out
         .lines()
@@ -2742,6 +2747,7 @@ async fn repeated_compaction_preserves_prior_checkpoint_file_activity() {
                 prior_file_activity: FileActivity {
                     files_read: first.files_read,
                     files_modified: first.files_modified,
+                    commands_run: first.commands_run,
                 },
                 ..Default::default()
             },

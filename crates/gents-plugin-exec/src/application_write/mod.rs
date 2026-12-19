@@ -1,7 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
 use gents_loop::tool::{Tool, ToolDefinition};
@@ -657,12 +656,9 @@ impl WriteTool {
         let mut intent = args.clone();
         intent.options.remove("digest");
         intent.argv = vec![operation.into()];
-        let digest = format!(
-            "sha256:{:x}",
-            Sha256::digest(
-                serde_json::to_vec(&json!({"intent":intent,"schema":schema,"before":before}))
-                    .map_err(anyhow::Error::from)?
-            )
+        let digest = gents_protocol::digest::sha256_digest(
+            serde_json::to_vec(&json!({"intent":intent,"schema":schema,"before":before}))
+                .map_err(anyhow::Error::from)?,
         );
         let observation = Observation {
             operation: operation.into(),

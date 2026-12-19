@@ -242,8 +242,7 @@ pub(crate) mod testing {
     }
 
     pub(crate) fn digest_of(bytes: &[u8]) -> String {
-        use sha2::{Digest, Sha256};
-        format!("{:x}", Sha256::digest(bytes))
+        gents_protocol::digest::sha256_hex(bytes)
     }
 
     pub(crate) fn build_bind_plugin_fixture() -> tempfile::TempDir {
@@ -397,10 +396,7 @@ mod tests {
         let afb = gents_pack::plugin::test_fixtures::build_plugin_afb(
             &gents_pack::plugin::test_fixtures::constant_output_wat(br#"{"standalone":true}"#),
         );
-        let digest_hex = {
-            use sha2::Digest;
-            format!("{:x}", sha2::Sha256::digest(&afb))
-        };
+        let digest_hex = gents_protocol::digest::sha256_hex(&afb);
         let (mut plugin, _) = gents_pack::plugin::test_fixtures::build_plugin_pack(
             "orphan",
             &gents_pack::plugin::test_fixtures::constant_output_wat(br#"{"standalone":true}"#),
