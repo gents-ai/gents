@@ -134,6 +134,7 @@ where
 
 /// Schema for a field these deserializers also accept `null` for: the
 /// field's own schema, or null.
+#[cfg(feature = "schema-gen")]
 pub fn accepts_null(schema: &mut schemars::Schema) {
     let Some(object) = schema.as_object_mut() else {
         return;
@@ -160,9 +161,11 @@ pub fn accepts_null(schema: &mut schemars::Schema) {
 
 /// The annotation on a schema member that accepts another spelling of the
 /// canonical values: one sentence the reference shows instead of the member.
+#[cfg(feature = "schema-gen")]
 const SCHEMA_NOTE: &str = "x-gents-note";
 
 /// `member` annotated with `note` under [`SCHEMA_NOTE`].
+#[cfg(feature = "schema-gen")]
 pub fn noted(mut member: Value, note: &str) -> Value {
     if let Some(object) = member.as_object_mut() {
         object.insert(SCHEMA_NOTE.into(), note.into());
@@ -172,6 +175,7 @@ pub fn noted(mut member: Value, note: &str) -> Value {
 
 /// Makes `schema` accept `alternative` as well, keeping its annotations on
 /// the outside so readers still see them.
+#[cfg(feature = "schema-gen")]
 pub fn widen_schema(schema: &mut serde_json::Map<String, Value>, alternative: Value) {
     const ANNOTATIONS: [&str; 7] = [
         "title",
@@ -196,6 +200,7 @@ pub fn widen_schema(schema: &mut serde_json::Map<String, Value>, alternative: Va
 
 /// Schema for [`deserialize_optional_string_vec`] and
 /// [`deserialize_string_vec_or_null`]: a string list, one string, or null.
+#[cfg(feature = "schema-gen")]
 pub(crate) fn string_list_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
     schemars::json_schema!({
         "anyOf": [

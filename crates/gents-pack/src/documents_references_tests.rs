@@ -191,8 +191,7 @@ fn every_canonical_reference_field_reaches_reference_consumers() {
     }
     let mut declared = BTreeSet::new();
     for collection in Collection::ALL {
-        let schema =
-            serde_json::to_value(crate::pack::authored_document_schema(collection)).unwrap();
+        let schema = crate::pack::authored_document_schema(collection);
         let definitions = schema
             .get("$defs")
             .and_then(Value::as_object)

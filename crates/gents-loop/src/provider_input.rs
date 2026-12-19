@@ -187,11 +187,10 @@ pub fn stand_in(
     Cow::Owned(message)
 }
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub enum ServiceTier {
     Default,
     Fast,

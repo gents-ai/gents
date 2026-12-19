@@ -14,6 +14,7 @@ path = "tests/integration.rs"
 [features]
 default = ["defra-node/http", "defra-node/p2p", "defra-node/wasmtime-runtime", "gents-store/p2p"]
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript", "gents-inference/typescript"]
+schema-gen = ["dep:schemars", "gents-loop/schema-gen", "gents-protocol/schema-gen", "gents-documents/schema-gen"]
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e", "gents-inference/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard", "gents-inference/test-home-guard"]
 test-fixtures = ["test-home-guard", "dep:axum", "gents-store/test-fixtures", "gents-documents/test-fixtures", "gents-inference/test-fixtures"]
@@ -54,7 +55,7 @@ oxc_ast = "=0.127.0"
 oxc_ast_visit = "=0.127.0"
 oxc_parser = "=0.127.0"
 oxc_span = "=0.127.0"
-schemars = "1"
+schemars = { version = "1", optional = true }
 sha2.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
@@ -85,8 +86,11 @@ nuclei.workspace = true
 wasmtime = { version = "51", default-features = false, features = ["runtime"] }
 wasmparser = "0.263"
 
+[build-dependencies]
+flate2 = "1"
+
 [dev-dependencies]
-gents-pack = { path = ".", features = ["test-fixtures", "typescript"] }
+gents-pack = { path = ".", features = ["test-fixtures", "typescript", "schema-gen"] }
 gents-workspace-hack = { workspace = true }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-documents = { workspace = true, features = ["test-fixtures"] }

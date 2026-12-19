@@ -597,6 +597,7 @@ async fn run_loop_to_text_inner(
     final_text.ok_or_else(|| missing_final_failure(last_attempt_error))
 }
 
+#[cfg(feature = "schema-gen")]
 pub async fn run_loop_to_typed<M, T>(
     model: M,
     prompt: Message,
@@ -608,7 +609,15 @@ where
     M: crate::provider::ProviderModel,
     T: DeserializeOwned + schemars::JsonSchema + 'static,
 {
-    run_loop_to_typed_dyn(Arc::new(model), prompt, history, tools, config).await
+    run_loop_to_typed_dyn(
+        Arc::new(model),
+        prompt,
+        history,
+        tools,
+        config,
+        schemars::schema_for!(T).to_value(),
+    )
+    .await
 }
 
 pub(crate) async fn run_loop_to_typed_dyn<T>(
@@ -617,12 +626,13 @@ pub(crate) async fn run_loop_to_typed_dyn<T>(
     history: Vec<Message>,
     tools: Arc<Vec<Box<dyn ToolDyn>>>,
     mut config: LoopConfig,
+    schema: serde_json::Value,
 ) -> Result<T, OneShotError>
 where
-    T: DeserializeOwned + schemars::JsonSchema + 'static,
+    T: DeserializeOwned + 'static,
 {
     // The decoded type fixes the schema; the caller's retry cap carries over.
-    let mut structured_output = StructuredOutputConfig::for_type::<T>();
+    let mut structured_output = StructuredOutputConfig::with_schema::<T>(schema);
     structured_output.max_invalid_retries = config
         .structured_output
         .as_ref()

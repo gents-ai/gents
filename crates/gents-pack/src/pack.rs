@@ -109,10 +109,12 @@ pub use installation::{
     HostedPackStageError, HostedRejection,
 };
 pub(crate) use installation::{InstalledPack, PackSource};
+#[cfg(feature = "schema-gen")]
+pub use loader::live_prebaked_schemas;
 pub use loader::{
     authored_document_schema, authored_node_export_config_schema, authored_pack_config_schema,
-    decode_node_export_config, decode_pack_config, load_pack_config, pin_callback_plugins,
-    pin_pack_plugins, DependencyVariableResolver,
+    decode_node_export_config, decode_pack_config, document_id, load_pack_config,
+    pack_manifest_schema, pin_callback_plugins, pin_pack_plugins, DependencyVariableResolver,
 };
 pub use manifest_validation::{is_valid_pack_version, validate_manifest, validate_pack_manifest};
 pub(crate) use plugin::BindAccess;
@@ -134,7 +136,8 @@ pub(crate) use provenance::{
 mod asset_path;
 pub use asset_path::{is_canonical_asset_file_name, CANONICAL_ASSET_FILE_NAMES};
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub struct PackMetadata {
     #[serde(default = "default_namespace")]
     pub namespace: String,
@@ -148,7 +151,7 @@ pub struct PackMetadata {
         deserialize_with = "gents_documents::deserialize_default_on_null",
         skip_serializing_if = "Vec::is_empty"
     )]
-    #[schemars(transform = gents_documents::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = gents_documents::accepts_null))]
     pub tags: Vec<String>,
     pub assets: Vec<String>,
     #[serde(
@@ -156,7 +159,7 @@ pub struct PackMetadata {
         deserialize_with = "gents_documents::deserialize_default_on_null",
         skip_serializing_if = "Vec::is_empty"
     )]
-    #[schemars(transform = gents_documents::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = gents_documents::accepts_null))]
     pub dependencies: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inference_slots: Vec<PackInferenceSlot>,
@@ -164,7 +167,8 @@ pub struct PackMetadata {
     pub plugins: Vec<PackPlugin>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PackInferenceSlot {
     pub name: String,
@@ -187,7 +191,8 @@ fn default_namespace() -> String {
     gents_documents::pack_spec::DEFAULT_NAMESPACE.to_owned()
 }
 
-#[derive(Clone, Debug, Serialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Serialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PackManifest {
     pub manifest_version: u32,
@@ -203,14 +208,14 @@ pub struct PackManifest {
         deserialize_with = "gents_documents::deserialize_default_on_null",
         skip_serializing_if = "Vec::is_empty"
     )]
-    #[schemars(transform = gents_documents::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = gents_documents::accepts_null))]
     pub schemas: Vec<String>,
     #[serde(
         default,
         deserialize_with = "gents_documents::deserialize_default_on_null",
         skip_serializing_if = "Vec::is_empty"
     )]
-    #[schemars(transform = gents_documents::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = gents_documents::accepts_null))]
     pub policies: Vec<String>,
     /// The Gents release the pack was built for, `MAJOR.MINOR.PATCH` or
     /// `MAJOR.MINOR.PATCH-rcN` (Lean `Pack.CorePacks.builtFor`): absent counts

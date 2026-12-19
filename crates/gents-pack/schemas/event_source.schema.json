@@ -1,0 +1,192 @@
+{
+  "$defs": {
+    "EventGroup": {
+      "additionalProperties": false,
+      "description": "Completion conditions for documents sharing an event correlation.\nExisting group deduplication, bounds, and durable ownership remain\nauthoritative.",
+      "properties": {
+        "expected_count": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventGroupCount"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fixed count or count supplied by each source document, never both.\nAbsence retains existing timeout-driven grouping, subject to validation."
+        },
+        "min_count": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Minimum group size accepted on timeout; unset uses the existing default.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Time to wait for the group, not the task execution deadline.",
+          "x-gents-substitution-kind": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "EventGroupCount": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": "integer"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "x-gents-substitution-kind": "integer"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "source_field": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source_field"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WorkspaceAuthority": {
+      "anyOf": [
+        {
+          "enum": [
+            "readOnly",
+            "readWrite",
+            "integrate"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Request `workspace_authority`. ReadWrite meets command mode to WorkspaceWrite,\nnever Unrestricted. Integrate is inspect-only (no bash writes)."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Reusable event-source configuration; the existing event engine owns group\nstate independently per typed trigger/callback consumer.",
+  "properties": {
+    "correlation_field": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "created_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "event_kind": {
+      "description": "Absent/null means created, never all events.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "event_source_id": {
+      "type": "string"
+    },
+    "filter": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "group": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EventGroup"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "source_collection": {
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "updated_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "workspace_authority": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WorkspaceAuthority"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "event_source_id",
+    "source_collection"
+  ],
+  "title": "EventSource",
+  "type": "object"
+}

@@ -22,7 +22,8 @@ use serde::{Deserialize, Serialize};
 /// and capped when the script is built, not mid-turn.
 ///
 /// Lean: `ConfigDocuments.Collection.voiceDictionary`.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct VoiceDictionary {
@@ -80,7 +81,7 @@ pub struct VoiceDictionary {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<VoiceCorrection>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub corrections: Vec<VoiceCorrection>,
     #[serde(
         default,
@@ -88,7 +89,7 @@ pub struct VoiceDictionary {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<VoiceRewrite>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub rewrites: Vec<VoiceRewrite>,
     #[serde(
         default,
@@ -96,7 +97,7 @@ pub struct VoiceDictionary {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<VoiceTerm>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     /// The names the user speaks that transcription gets wrong, told to the
     /// agent when a conversation opens so it reads a mishearing as the name.
     /// Unlike a correction, nothing in the transcript is rewritten: the agent
@@ -116,13 +117,14 @@ pub struct VoiceDictionary {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub tags: Vec<String>,
 }
 
 /// Every sentence the conversation speaks. A dictionary sets only the ones it
 /// changes; a layered script must set all of them.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct VoiceSayings {
@@ -175,7 +177,8 @@ pub struct VoiceSayings {
 /// A name the user speaks, with what transcription may write for it, such as
 /// `sagax` heard as "Saga X". It is told to the agent, never applied to the
 /// transcript.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct VoiceTerm {
@@ -187,7 +190,7 @@ pub struct VoiceTerm {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     /// What transcription writes instead. Empty when the name only needs
     /// introducing.
     pub heard_as: Vec<String>,
@@ -263,7 +266,8 @@ impl VoiceTerm {
 
 /// A case-insensitive pattern rewritten in transcribed speech, such as a
 /// misheard name.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct VoiceCorrection {
@@ -276,7 +280,8 @@ pub struct VoiceCorrection {
 /// One ordered rewrite applied to a sentence before it is spoken: `pattern` is
 /// a regex, `replacement` its `$`-templated text, and `unless` patterns skip
 /// the rewrite for a match that also matches one of them.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct VoiceRewrite {
@@ -290,7 +295,7 @@ pub struct VoiceRewrite {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     /// Patterns that skip this rewrite for a match they also match.
     pub unless: Vec<String>,
 }

@@ -62,10 +62,12 @@ pub use contract::{
     TurnReductionCommit, TurnSelectionRefresh,
 };
 pub use invalid_tool_progress::DEFAULT_MAX_INVALID_TOOL_CALLS;
+#[cfg(feature = "schema-gen")]
+pub use one_shot::run_loop_to_typed;
 pub(crate) use one_shot::run_loop_to_typed_dyn;
 pub use one_shot::{
-    run_loop_to_text, run_loop_to_text_dyn, run_loop_to_typed, AuxiliaryPersistenceFailure,
-    OneShotError, OneShotNoVisibleOutput, OneShotProviderFailure,
+    run_loop_to_text, run_loop_to_text_dyn, AuxiliaryPersistenceFailure, OneShotError,
+    OneShotNoVisibleOutput, OneShotProviderFailure,
 };
 pub use repeated_tool_failure::{
     DEFAULT_REPEATED_TOOL_FAILURE_LIMIT, REPEATED_TOOL_FAILURE_PREFIX, REPEATED_TOOL_SUCCESS_PREFIX,
@@ -2163,7 +2165,7 @@ pub async fn build_request(
         output_schema: config
             .structured_output
             .as_ref()
-            .map(|output| output.schema.clone().to_value()),
+            .map(|output| output.schema.clone()),
     })
 }
 

@@ -510,13 +510,20 @@ fn test_only_fence_follows_production_dependencies_and_features() {
 
 const TS_RS_CRATE: &str = "ts-rs";
 const TYPEGEN_FEATURES: &[&str] = &["typescript", "typegen"];
+const SCHEMARS_CRATE: &str = "schemars";
+const SCHEMA_GEN_FEATURES: &[&str] = &["schema-gen"];
 
-/// Production builds never link `ts-rs` or compile `TS` derives: `ts-rs` stays
-/// `optional = true` in `[dependencies]` (never unconditional in normal, build,
-/// or workspace dependencies), no normal/build/workspace dependency enables a
-/// `typescript`/`typegen` feature, and no feature other than `typescript` or
-/// `typegen` enables `ts-rs` or forwards `typescript`/`typegen`.
-fn typescript_and_ts_rs_leaks(manifest: &toml::Table) -> Vec<String> {
+/// Production builds never link a codegen/schema crate (`ts-rs`, `schemars`)
+/// unconditionally: the crate stays `optional = true` in `[dependencies]`
+/// (never unconditional in normal, build, or workspace dependencies), no
+/// normal/build/workspace dependency enables one of `allowed_features`, and no
+/// feature outside `allowed_features` enables the crate or forwards any of
+/// `allowed_features`.
+fn feature_gated_crate_leaks(
+    manifest: &toml::Table,
+    crate_name: &str,
+    allowed_features: &[&str],
+) -> Vec<String> {
     let mut tables = vec![(
         "workspace.dependencies",
         manifest
@@ -529,7 +536,7 @@ fn typescript_and_ts_rs_leaks(manifest: &toml::Table) -> Vec<String> {
             tables.extend(targets.values().map(|target| (kind, target.get(kind))));
         }
     }
-    let mut ts_rs_keys = BTreeSet::from([TS_RS_CRATE.to_owned()]);
+    let mut crate_keys = BTreeSet::from([crate_name.to_owned()]);
     let mut leaks = Vec::new();
     for (kind, table) in tables {
         for (key, specification) in table.and_then(toml::Value::as_table).into_iter().flatten() {
@@ -537,8 +544,8 @@ fn typescript_and_ts_rs_leaks(manifest: &toml::Table) -> Vec<String> {
                 .get("package")
                 .and_then(toml::Value::as_str)
                 .unwrap_or(key.as_str());
-            if package == TS_RS_CRATE {
-                ts_rs_keys.insert(key.clone());
+            if package == crate_name {
+                crate_keys.insert(key.clone());
                 let optional = specification
                     .get("optional")
                     .and_then(toml::Value::as_bool)
@@ -554,7 +561,7 @@ fn typescript_and_ts_rs_leaks(manifest: &toml::Table) -> Vec<String> {
                     features.iter().any(|feature| {
                         feature
                             .as_str()
-                            .is_some_and(|name| TYPEGEN_FEATURES.contains(&name))
+                            .is_some_and(|name| allowed_features.contains(&name))
                     })
                 })
             {
@@ -568,40 +575,39 @@ fn typescript_and_ts_rs_leaks(manifest: &toml::Table) -> Vec<String> {
         .into_iter()
         .flatten()
     {
-        if TYPEGEN_FEATURES.contains(&feature.as_str()) {
+        if allowed_features.contains(&feature.as_str()) {
             continue;
         }
-        let leaks_ts = enabled
+        let leaks_crate = enabled
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(toml::Value::as_str)
             .any(|entry| {
-                let enables_ts_rs = ts_rs_keys.iter().any(|key| {
+                let enables_crate = crate_keys.iter().any(|key| {
                     entry == key
                         || entry.strip_prefix("dep:") == Some(key.as_str())
                         || entry
                             .strip_prefix(key.as_str())
                             .is_some_and(|rest| rest.starts_with('/') || rest.starts_with("?/"))
                 });
-                let enables_typegen = entry
+                let enables_feature = entry
                     .rsplit('/')
                     .next()
-                    .is_some_and(|name| TYPEGEN_FEATURES.contains(&name));
-                enables_ts_rs || enables_typegen
+                    .is_some_and(|name| allowed_features.contains(&name));
+                enables_crate || enables_feature
             });
-        if leaks_ts {
+        if leaks_crate {
             leaks.push(format!("[features] {feature}"));
         }
     }
     leaks
 }
 
-#[test]
-fn typescript_and_ts_rs_stay_feature_gated() {
+fn workspace_feature_gated_crate_leaks(crate_name: &str, allowed_features: &[&str]) -> Vec<String> {
     let root = repo_root();
     let workspace = toml_file(&root.join("Cargo.toml"));
-    let mut leaks = typescript_and_ts_rs_leaks(&workspace)
+    let mut leaks = feature_gated_crate_leaks(&workspace, crate_name, allowed_features)
         .into_iter()
         .map(|site| format!("Cargo.toml {site}"))
         .collect::<Vec<_>>();
@@ -615,11 +621,17 @@ fn typescript_and_ts_rs_stay_feature_gated() {
         }
         let manifest = toml_file(&root.join(member).join("Cargo.toml"));
         leaks.extend(
-            typescript_and_ts_rs_leaks(&manifest)
+            feature_gated_crate_leaks(&manifest, crate_name, allowed_features)
                 .into_iter()
                 .map(|site| format!("{member}/Cargo.toml {site}")),
         );
     }
+    leaks
+}
+
+#[test]
+fn typescript_and_ts_rs_stay_feature_gated() {
+    let leaks = workspace_feature_gated_crate_leaks(TS_RS_CRATE, TYPEGEN_FEATURES);
     assert!(
         leaks.is_empty(),
         "`ts-rs` and `typescript`/`typegen` features must stay gated behind `[dev-dependencies]` or a crate's own `typescript`/`typegen` feature:\n{}",
@@ -629,8 +641,13 @@ fn typescript_and_ts_rs_stay_feature_gated() {
 
 #[test]
 fn typescript_and_ts_rs_fence_flags_unconditional_and_non_typegen_enablement() {
-    let leaks =
-        |manifest: &str| typescript_and_ts_rs_leaks(&manifest.parse().expect("parse manifest"));
+    let leaks = |manifest: &str| {
+        feature_gated_crate_leaks(
+            &manifest.parse().expect("parse manifest"),
+            TS_RS_CRATE,
+            TYPEGEN_FEATURES,
+        )
+    };
     for (manifest, expected) in [
         (
             r#"[dependencies]
@@ -712,6 +729,96 @@ fn typescript_and_ts_rs_fence_flags_unconditional_and_non_typegen_enablement() {
         ts-rs = "10.1"
         gents-desktop-bridge = { path = ".", features = ["test-fixtures", "typegen"] }
         gents-protocol = { path = "../gents-protocol", features = ["typescript"] }"#,
+    ] {
+        assert!(leaks(manifest).is_empty(), "{manifest}");
+    }
+}
+
+#[test]
+fn schemars_stays_feature_gated() {
+    let leaks = workspace_feature_gated_crate_leaks(SCHEMARS_CRATE, SCHEMA_GEN_FEATURES);
+    assert!(
+        leaks.is_empty(),
+        "`schemars` and `schema-gen` features must stay gated behind `[dev-dependencies]` or a crate's own `schema-gen` feature:\n{}",
+        leaks.join("\n")
+    );
+}
+
+#[test]
+fn schemars_fence_flags_unconditional_and_non_schema_gen_enablement() {
+    let leaks = |manifest: &str| {
+        feature_gated_crate_leaks(
+            &manifest.parse().expect("parse manifest"),
+            SCHEMARS_CRATE,
+            SCHEMA_GEN_FEATURES,
+        )
+    };
+    for (manifest, expected) in [
+        (
+            r#"[dependencies]
+            schemars = "1""#,
+            "[dependencies] schemars",
+        ),
+        (
+            r#"[dependencies]
+            json_schema = { package = "schemars", version = "1" }"#,
+            "[dependencies] json_schema",
+        ),
+        (
+            r#"[target.'cfg(unix)'.dependencies]
+            schemars = "1""#,
+            "[dependencies] schemars",
+        ),
+        (
+            r#"[build-dependencies]
+            schemars = { version = "1", optional = true }"#,
+            "[build-dependencies] schemars",
+        ),
+        (
+            r#"[workspace.dependencies]
+            schemars = "1""#,
+            "[workspace.dependencies] schemars",
+        ),
+        (
+            r#"[dependencies]
+            gents-documents = { path = "../gents-documents", features = ["schema-gen"] }"#,
+            "[dependencies] gents-documents",
+        ),
+        (
+            r#"[features]
+            default = ["schema-gen"]
+            schema-gen = ["dep:schemars"]"#,
+            "[features] default",
+        ),
+        (
+            r#"[dependencies]
+            js = { package = "schemars", version = "1", optional = true }
+            [features]
+            extra = ["dep:js"]"#,
+            "[features] extra",
+        ),
+        (
+            r#"[features]
+            extra = ["schemars/chrono04"]"#,
+            "[features] extra",
+        ),
+        (
+            r#"[features]
+            extra = ["gents-pack?/schema-gen"]"#,
+            "[features] extra",
+        ),
+    ] {
+        assert_eq!(leaks(manifest), [expected], "{manifest}");
+    }
+    for manifest in [
+        r#"[dependencies]
+        schemars = { version = "1", optional = true }
+        [features]
+        schema-gen = ["dep:schemars", "gents-protocol/schema-gen"]"#,
+        r#"[dev-dependencies]
+        schemars = "1"
+        gents-pack = { path = ".", features = ["test-fixtures", "schema-gen"] }
+        gents-loop = { path = "../gents-loop", features = ["schema-gen"] }"#,
     ] {
         assert!(leaks(manifest).is_empty(), "{manifest}");
     }

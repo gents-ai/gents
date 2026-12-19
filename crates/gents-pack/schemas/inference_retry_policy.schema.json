@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Retry policy selected by InferenceExecution; unset fields preserve the\nowned-loop defaults and classification.",
+  "properties": {
+    "allow_repair": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "boolean"
+    },
+    "backoff_ms": {
+      "items": {
+        "anyOf": [
+          {
+            "format": "int64",
+            "type": "integer"
+          },
+          {
+            "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+            "type": "string",
+            "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+          }
+        ],
+        "x-gents-substitution-kind": "integer"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "interactive_max_retries": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Provider transport retries for interactive requests, in place of\n`max_transport_retries`; not a successor-request ceiling (that is\n`InferenceExecution.max_request_retries`).",
+      "x-gents-substitution-kind": "integer"
+    },
+    "max_rate_limit_wait_ms": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Longest provider rate-limit wait the owned loop holds; a longer wait\nfails the request as the provider's usage limit, and a failed call\nrecords that verdict. Default 300,000ms; `backoff_ms` steps may not\nexceed it.",
+      "x-gents-substitution-kind": "integer"
+    },
+    "max_resample_retries": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "integer"
+    },
+    "max_transport_retries": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "integer"
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "retry_policy_id": {
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "retry_policy_id"
+  ],
+  "title": "InferenceRetryPolicy",
+  "type": "object"
+}

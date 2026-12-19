@@ -91,7 +91,8 @@ pub fn suggest_snake_case_name(name: &str) -> Option<String> {
 /// One `DatastoreToolSurface` a page may call into, by the surface's id on
 /// the agent's node, narrowed to the named tools. A pack page declares these
 /// under `pages[].data` in its `pack_config.json`; a page document under `data`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct UxDataSurface {
     pub surface: String,
@@ -149,7 +150,8 @@ pub fn validate_ux_data(what: &str, name: &str, data: &[UxDataSurface]) -> Resul
 
 /// A desktop page held on the node: its module, optional stylesheet and the
 /// datastore tools it may run. `enabled` is its only state.
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct PageDocument {
@@ -182,7 +184,7 @@ pub struct PageDocument {
             optional = nullable
         )
     )]
-    #[schemars(schema_with = "data_schema")]
+    #[cfg_attr(feature = "schema-gen", schemars(schema_with = "data_schema"))]
     pub data: Option<Vec<UxDataSurface>>,
     #[serde(
         default,
@@ -190,7 +192,7 @@ pub struct PageDocument {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub capabilities: Vec<String>,
     #[serde(
         default = "super::serde_helpers::default_enabled",
@@ -198,7 +200,7 @@ pub struct PageDocument {
         skip_serializing_if = "super::serde_helpers::is_enabled"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<bool>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub enabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
@@ -209,7 +211,7 @@ pub struct PageDocument {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub tags: Vec<String>,
 }
 
@@ -257,6 +259,7 @@ where
     }
 }
 
+#[cfg(feature = "schema-gen")]
 fn data_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     let surface = generator.subschema_for::<UxDataSurface>();
     let surfaces = schemars::json_schema!({ "type": "array", "items": surface });

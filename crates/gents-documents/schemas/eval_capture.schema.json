@@ -1,0 +1,124 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "collections": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "const": "schema",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "collections"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "fields": {
+          "default": [],
+          "description": "Empty reads every field.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "filter": true,
+        "kind": {
+          "const": "documents",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "signed_by": {
+          "description": "Keeps only the rows this DID signed every version of. A DID, a\n`gents:agent-slot:` reference, `$evaluator` or a `$capture`\nreference."
+        },
+        "signer": {
+          "description": "Adds `_signer` to each row: the DIDs behind the document's\nversions (`created`, `latest`, `writers`, `unsigned`).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "collection",
+        "filter"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "glob": {
+          "type": "string"
+        },
+        "kind": {
+          "const": "file",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "name",
+        "glob"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "description": "One row per trigger-fired request that came into being while the\nstage ran, whoever started it, with its session, state, final assistant\nmessage and tool results. Each selector given narrows the runs.",
+      "properties": {
+        "kind": {
+          "const": "runs",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "of_seed": {
+          "description": "Only runs the stage's own seed document caused.",
+          "type": "boolean"
+        },
+        "source_collection": {
+          "description": "The collection the firing trigger watches.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trigger_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "type": "object"
+    }
+  ],
+  "title": "EvalCapture"
+}

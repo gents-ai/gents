@@ -2,15 +2,16 @@
 //! `manifest.json`, and each canonical configuration document they hold, as
 //! the pack loader accepts them.
 
-use gents_pack::pack::{authored_document_schema, authored_pack_config_schema, PackManifest};
+use gents_pack::pack::{
+    authored_document_schema, authored_pack_config_schema, document_id, pack_manifest_schema,
+};
 use gents_store::collection::Collection;
-use schemars::{schema_for, Schema};
 use serde::Serialize;
 use serde_json::Value;
 
 pub(crate) struct ConfigDocument {
     pub(crate) id: String,
-    pub(crate) schema: Schema,
+    pub(crate) schema: Value,
 }
 
 #[derive(Debug, Serialize)]
@@ -22,7 +23,7 @@ pub(crate) struct ConfigIndexEntry {
 }
 
 impl ConfigDocument {
-    fn new(id: impl Into<String>, schema: Schema) -> Self {
+    fn new(id: impl Into<String>, schema: Value) -> Self {
         Self {
             id: id.into(),
             schema,
@@ -59,21 +60,6 @@ pub(crate) fn config_reference() -> Vec<ConfigDocument> {
             authored_document_schema(collection),
         )
     }));
-    documents.push(ConfigDocument::new(
-        "pack_manifest",
-        schema_for!(PackManifest),
-    ));
+    documents.push(ConfigDocument::new("pack_manifest", pack_manifest_schema()));
     documents
-}
-
-/// The collection's GraphQL type name in snake_case.
-pub(crate) fn document_id(collection: Collection) -> String {
-    let mut id = String::new();
-    for (index, character) in collection.graphql_type().char_indices() {
-        if character.is_ascii_uppercase() && index > 0 {
-            id.push('_');
-        }
-        id.push(character.to_ascii_lowercase());
-    }
-    id
 }

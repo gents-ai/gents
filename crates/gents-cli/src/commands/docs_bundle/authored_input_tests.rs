@@ -13,11 +13,10 @@ use anyhow::Context;
 use gents_pack::pack::interpolate::{interpolate_with, SUBSTITUTION_PATTERN};
 use gents_pack::pack::{
     authored_document_schema, authored_node_export_config_schema, authored_pack_config_schema,
-    decode_node_export_config, decode_pack_config, load_pack_authoring_config, PackInstallOptions,
-    PackManifest,
+    decode_node_export_config, decode_pack_config, load_pack_authoring_config,
+    pack_manifest_schema, PackInstallOptions, PackManifest,
 };
 use gents_store::collection::Collection;
-use schemars::{schema_for, Schema};
 use serde_json::{json, Value};
 
 const OWNER: &str = "did:key:docs-bundle-owner";
@@ -263,12 +262,11 @@ impl<'a> Walk<'a> {
 fn conform(
     label: &str,
     base: &Value,
-    schema: &Schema,
+    root: &Value,
     validator: &jsonschema::Validator,
     accepts: &dyn Fn(&Value) -> bool,
     failures: &mut Vec<String>,
 ) -> usize {
-    let root = schema.as_value();
     let rejection = |instance: &Value| {
         validator
             .iter_errors(instance)
@@ -404,15 +402,14 @@ fn read_json(path: &Path) -> Option<Value> {
 fn every_repository_pack_the_loaders_accept_validates_against_the_reference() {
     let root = repository_root();
     let pack_schema = authored_pack_config_schema();
-    let pack_validator = jsonschema::validator_for(pack_schema.as_value()).expect("compiles");
-    let manifest_schema = schema_for!(PackManifest);
-    let manifest_validator =
-        jsonschema::validator_for(manifest_schema.as_value()).expect("compiles");
+    let pack_validator = jsonschema::validator_for(&pack_schema).expect("compiles");
+    let manifest_schema = pack_manifest_schema();
+    let manifest_validator = jsonschema::validator_for(&manifest_schema).expect("compiles");
     let documents: Vec<_> = Collection::ALL
         .into_iter()
         .map(|collection| {
             let schema = authored_document_schema(collection);
-            let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
+            let validator = jsonschema::validator_for(&schema).expect("compiles");
             (collection, validator)
         })
         .collect();
@@ -515,7 +512,7 @@ fn every_repository_pack_the_loaders_accept_validates_against_the_reference() {
 #[test]
 fn null_owner_and_sidecar_input_the_loader_accepts_validates() {
     let schema = authored_pack_config_schema();
-    let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
+    let validator = jsonschema::validator_for(&schema).expect("compiles");
     let dir = Path::new(".");
     for (config, sidecar) in [
         (json!({"tools": null}), None),
@@ -549,7 +546,7 @@ fn authored_agent_schema_requires_slots_without_materialized_identity() {
     let config = read_json(&path).expect("fixture config");
     assert!(decodes(&config, dir, None));
     let schema = authored_pack_config_schema();
-    let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
+    let validator = jsonschema::validator_for(&schema).expect("compiles");
     assert!(validator.is_valid(&config));
     let mut forged = config.clone();
     forged["agents"][0]["agent_did"] = json!("did:key:forged");
@@ -626,7 +623,7 @@ fn refusal(config: &Value, environment: &dyn Fn(&str) -> Option<String>) -> Stri
 #[test]
 fn a_substitution_in_a_typed_field_resolves_into_its_scalar() {
     let schema = authored_node_export_config_schema();
-    let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
+    let validator = jsonschema::validator_for(&schema).expect("compiles");
     for config in [
         backend(json!({"max_concurrent": "${CONCURRENCY:-2}"})),
         backend(json!({"enabled": "${ENABLED:-true}"})),
@@ -667,7 +664,7 @@ fn a_substitution_in_a_typed_field_resolves_into_its_scalar() {
 #[test]
 fn a_typed_field_refuses_a_substitution_that_is_not_its_scalar() {
     let schema = authored_node_export_config_schema();
-    let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
+    let validator = jsonschema::validator_for(&schema).expect("compiles");
     for (config, path, variable) in [
         (
             backend(json!({"max_concurrent": "${N:-abc}"})),
@@ -709,7 +706,7 @@ fn a_typed_field_refuses_a_substitution_that_is_not_its_scalar() {
 #[test]
 fn a_string_field_keeps_a_substituted_digit_string_as_text() {
     let schema = authored_node_export_config_schema();
-    let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
+    let validator = jsonschema::validator_for(&schema).expect("compiles");
     let config = backend(json!({"name": "${NAME:-123}"}));
     assert!(
         decodes(&config, Path::new("."), None),
@@ -725,7 +722,7 @@ fn a_string_field_keeps_a_substituted_digit_string_as_text() {
 #[test]
 fn interpolated_input_validates_exactly_where_the_loader_substitutes() {
     let schema = authored_node_export_config_schema();
-    let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
+    let validator = jsonschema::validator_for(&schema).expect("compiles");
     let dir = Path::new(".");
     for accepted in [
         backend(json!({"provider_kind": "${PROVIDER:-OpenAiCompatible}"})),
@@ -814,7 +811,7 @@ fn surface_entry(kind: Value) -> Value {
 #[test]
 fn surface_entry_kinds_validate_exactly_as_the_deserializer_reads_them() {
     let schema = authored_pack_config_schema();
-    let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
+    let validator = jsonschema::validator_for(&schema).expect("compiles");
     let dir = Path::new(".");
     for kind in [
         json!(""),
@@ -838,7 +835,6 @@ fn surface_entry_kinds_validate_exactly_as_the_deserializer_reads_them() {
         assert!(!validator.is_valid(&config), "the schema accepts {config}");
     }
     let padded_query_schema = schema
-        .as_value()
         .pointer("/$defs/SurfaceToolDecl/anyOf/2/properties/kind/anyOf/1")
         .expect("SurfaceToolDecl padded query kind pattern");
     assert!(
@@ -877,7 +873,7 @@ fn surface_entry_kinds_validate_exactly_as_the_deserializer_reads_them() {
 #[test]
 fn surface_entry_key_fields_validate_exactly_as_the_deserializer_reads_them() {
     let schema = authored_pack_config_schema();
-    let validator = jsonschema::validator_for(schema.as_value()).expect("compiles");
+    let validator = jsonschema::validator_for(&schema).expect("compiles");
     let dir = Path::new(".");
     for kind in ["create", "upsert"] {
         for key_fields in [None, Some(json!(null)), Some(json!(["name"]))] {
@@ -922,7 +918,7 @@ fn every_helper_member_carries_a_note() {
             _ => {}
         }
     }
-    let schemas: Vec<(String, Schema)> =
+    let schemas: Vec<(String, Value)> =
         std::iter::once(("pack_config".to_owned(), authored_pack_config_schema()))
             .chain(
                 Collection::ALL.into_iter().map(|collection| {
@@ -931,8 +927,7 @@ fn every_helper_member_carries_a_note() {
             )
             .collect();
     let mut notes = BTreeSet::new();
-    for (name, schema) in &schemas {
-        let root = schema.as_value();
+    for (name, root) in &schemas {
         assert!(
             jsonschema::meta::is_valid(root),
             "{name} is not a valid draft 2020-12 schema"
@@ -978,8 +973,7 @@ fn voice_profile_authored_schema_accepts_null_defaults() {
         "tags": null
     });
     let document_schema = authored_document_schema(Collection::VoiceProfile);
-    let document_validator =
-        jsonschema::validator_for(document_schema.as_value()).expect("compiles");
+    let document_validator = jsonschema::validator_for(&document_schema).expect("compiles");
     let errors: Vec<_> = document_validator
         .iter_errors(&profile)
         .map(|error| format!("{error} at {}", error.instance_path()))
@@ -991,7 +985,7 @@ fn voice_profile_authored_schema_accepts_null_defaults() {
 
     let pack = json!({ "voice_profiles": [profile] });
     let pack_schema = authored_pack_config_schema();
-    let pack_validator = jsonschema::validator_for(pack_schema.as_value()).expect("compiles");
+    let pack_validator = jsonschema::validator_for(&pack_schema).expect("compiles");
     let errors: Vec<_> = pack_validator
         .iter_errors(&pack)
         .map(|error| format!("{error} at {}", error.instance_path()))

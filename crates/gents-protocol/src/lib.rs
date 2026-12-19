@@ -47,6 +47,8 @@ pub mod pairing_reader;
 pub mod peer_schema;
 pub mod plugin;
 pub mod plugin_tool_call_limits;
+#[cfg(feature = "schema-gen")]
+pub mod prebaked_schema;
 pub mod process_control;
 pub mod provider_limit;
 pub mod question_reply_source;

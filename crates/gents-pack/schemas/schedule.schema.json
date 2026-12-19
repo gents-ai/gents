@@ -1,0 +1,145 @@
+{
+  "$defs": {
+    "CronMissedRunPolicy": {
+      "anyOf": [
+        {
+          "enum": [
+            "latest_only"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "ScheduleCadence": {
+      "anyOf": [
+        {
+          "properties": {
+            "interval_secs": {
+              "anyOf": [
+                {
+                  "format": "int64",
+                  "type": "integer"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ],
+              "x-gents-substitution-kind": "integer"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "interval",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "interval_secs"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "expression": {
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "cron",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            },
+            "missed_run_policy": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/CronMissedRunPolicy"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "timezone": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "expression",
+            "timezone"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Each referencing trigger keeps its own scheduling cursor against this\nshared cadence.",
+  "properties": {
+    "cadence": {
+      "$ref": "#/$defs/ScheduleCadence"
+    },
+    "created_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "schedule_id": {
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "updated_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "schedule_id",
+    "cadence"
+  ],
+  "title": "Schedule",
+  "type": "object"
+}

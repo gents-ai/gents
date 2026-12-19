@@ -28,7 +28,8 @@ pub enum UxDoor {
 
 /// What a page declares it contributes: the gate the desktop's plugin context
 /// enforces on every `register` call.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct UxContributions {
     #[serde(default)]

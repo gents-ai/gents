@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "References existing DefraDB ACP policies; this is not a second ACL system.",
+  "properties": {
+    "agent_did": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "binding_id": {
+      "type": "string"
+    },
+    "enabled": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "boolean"
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "policy_id": {
+      "type": "string"
+    },
+    "previous_policy_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "projection_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "resource_map_json": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "staged_policy_id": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "binding_id",
+    "policy_id"
+  ],
+  "title": "ProjectionAcpBinding",
+  "type": "object"
+}

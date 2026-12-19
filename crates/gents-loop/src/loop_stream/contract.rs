@@ -392,7 +392,7 @@ pub type StructuredOutputValidator = Arc<dyn Fn(&str) -> Result<(), String> + Se
 
 #[derive(Clone)]
 pub struct StructuredOutputConfig {
-    pub(super) schema: schemars::Schema,
+    pub(super) schema: serde_json::Value,
     pub(super) validate: StructuredOutputValidator,
     /// Resamples allowed after invalid output, on top of the retry policy's
     /// own ladder; `None` leaves the ladder alone.
@@ -400,12 +400,12 @@ pub struct StructuredOutputConfig {
 }
 
 impl StructuredOutputConfig {
-    pub fn for_type<T>() -> Self
+    pub fn with_schema<T>(schema: serde_json::Value) -> Self
     where
-        T: DeserializeOwned + schemars::JsonSchema + 'static,
+        T: DeserializeOwned + 'static,
     {
         Self {
-            schema: schemars::schema_for!(T),
+            schema,
             validate: Arc::new(|raw| {
                 serde_json::from_str::<T>(raw).map(|_| ()).map_err(|error| {
                     format!(
@@ -416,6 +416,14 @@ impl StructuredOutputConfig {
             }),
             max_invalid_retries: None,
         }
+    }
+
+    #[cfg(feature = "schema-gen")]
+    pub fn for_type<T>() -> Self
+    where
+        T: DeserializeOwned + schemars::JsonSchema + 'static,
+    {
+        Self::with_schema::<T>(schemars::schema_for!(T).to_value())
     }
 
     /// Allow at most `retries` resamples after invalid output. Each resample

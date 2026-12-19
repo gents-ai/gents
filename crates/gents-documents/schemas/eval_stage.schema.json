@@ -1,0 +1,289 @@
+{
+  "$defs": {
+    "EvalCapture": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "collections": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "schema",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "collections"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "collection": {
+              "type": "string"
+            },
+            "fields": {
+              "default": [],
+              "description": "Empty reads every field.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "filter": true,
+            "kind": {
+              "const": "documents",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "signed_by": {
+              "description": "Keeps only the rows this DID signed every version of. A DID, a\n`gents:agent-slot:` reference, `$evaluator` or a `$capture`\nreference."
+            },
+            "signer": {
+              "description": "Adds `_signer` to each row: the DIDs behind the document's\nversions (`created`, `latest`, `writers`, `unsigned`).",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "collection",
+            "filter"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "glob": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "file",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "glob"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One row per trigger-fired request that came into being while the\nstage ran, whoever started it, with its session, state, final assistant\nmessage and tool results. Each selector given narrows the runs.",
+          "properties": {
+            "kind": {
+              "const": "runs",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "of_seed": {
+              "description": "Only runs the stage's own seed document caused.",
+              "type": "boolean"
+            },
+            "source_collection": {
+              "description": "The collection the firing trigger watches.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trigger_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EvalCheckRef": {
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "description": "Builtin check registry name.",
+          "type": "string"
+        },
+        "params": {
+          "default": null
+        },
+        "tier": {
+          "$ref": "#/$defs/EvalTier"
+        },
+        "weight": {
+          "default": 1,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "check",
+        "tier"
+      ],
+      "type": "object"
+    },
+    "EvalContinuation": {
+      "additionalProperties": false,
+      "description": "Once a settling stage's home is quiet, sends `prompt` as a new user turn\nand settles again, until the capture named `until` holds a row or `max`\nprods have been sent. The number sent is stage evidence, never a failure.",
+      "properties": {
+        "max": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt",
+        "max",
+        "until"
+      ],
+      "type": "object"
+    },
+    "EvalFixtureDocument": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "document": {
+          "description": "`$trial` values bind to the trial's DID at install; keys and other\nstrings stay literal."
+        },
+        "expired_client_request": {
+          "description": "Publish this request as its client, then expire it before trial execution.",
+          "type": "boolean"
+        },
+        "session_agent_owned": {
+          "description": "Create this session as its selected Agent instead of the evaluator.",
+          "type": "boolean"
+        },
+        "session_readers": {
+          "description": "Agent slots granted native read access to this session.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "collection",
+        "document"
+      ],
+      "type": "object"
+    },
+    "EvalTier": {
+      "enum": [
+        "development",
+        "acceptance"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "capture": {
+      "items": {
+        "$ref": "#/$defs/EvalCapture"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "checks": {
+      "items": {
+        "$ref": "#/$defs/EvalCheckRef"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "continuation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EvalContinuation"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "deadline_secs": {
+      "description": "Opt-in wall-clock bound: when it expires the runner interrupts the\nrequest and the stage is graded `deadline`. Absent, the stage waits for\nthe request's own terminal state.",
+      "format": "uint64",
+      "minimum": 0,
+      "type": [
+        "integer",
+        "null"
+      ]
+    },
+    "expect_fire": {
+      "description": "For a seed stage: whether the automation under test must fire for the\nseed. `false` passes once the trial home is quiet with nothing fired\nfor it, and fails if anything fires.",
+      "type": "boolean"
+    },
+    "prompt": {
+      "default": "",
+      "type": "string"
+    },
+    "review_previous": {
+      "description": "Append previous stage check feedback to this prompt.",
+      "type": "boolean"
+    },
+    "seed": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EvalFixtureDocument"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "A document written instead of a prompt."
+    },
+    "settle": {
+      "description": "Keep observing after the request ends, until the trial home is quiet;\nevidence then covers every later request of the session.",
+      "type": "boolean"
+    },
+    "stage_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "stage_id"
+  ],
+  "title": "EvalStage",
+  "type": "object"
+}

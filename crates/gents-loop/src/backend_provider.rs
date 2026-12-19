@@ -10,10 +10,9 @@ pub enum BackendProviderKindError {
 
 type Result<T, E = BackendProviderKindError> = std::result::Result<T, E>;
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub enum BackendProviderKind {
     #[default]
     #[serde(rename = "OpenAiCompatible")]

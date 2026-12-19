@@ -17,9 +17,8 @@ pub const DEFAULT_DISCOVERY_TIMEOUT_SECS: i64 = 10;
 pub const DEFAULT_REQUEST_TIMEOUT_SECS: i64 = 120;
 pub const ANTHROPIC_API_ENDPOINT: &str = "https://api.anthropic.com/v1";
 
-#[derive(
-    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub enum ReasoningEffort {

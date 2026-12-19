@@ -45,3 +45,17 @@ fn checkpoint_wire_fallback_prompt_carries_the_canonical_schema() {
         "guided decoding must still require canonical list types"
     );
 }
+
+#[test]
+fn committed_prebaked_schemas_match_live_schemars() {
+    let dir = std::path::PathBuf::from(
+        std::env::var_os("CARGO_MANIFEST_DIR").expect("runtime CARGO_MANIFEST_DIR"),
+    )
+    .join("schemas");
+    let expected = live_prebaked_schemas();
+    gents_protocol::prebaked_schema::assert_committed_schemas_match(&dir, &expected);
+    assert_eq!(
+        continuation_checkpoint_schema(),
+        expected["continuation_checkpoint.schema.json"]
+    );
+}

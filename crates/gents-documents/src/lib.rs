@@ -120,6 +120,8 @@ pub use desired_state::{
 pub use desired_state::{
     validate::validate_desired_state_plan, validate::OutcomeSourceSchemaError,
 };
+#[cfg(feature = "schema-gen")]
+pub use eval_definition::live_prebaked_schemas;
 pub use eval_definition::{
     eval_capture_kind_schema, eval_stage_field_schema, EvalCapture, EvalCase, EvalCheckRef,
     EvalContinuation, EvalDefinition, EvalFixtureDocument, EvalFixtureFile, EvalFixtures,
@@ -166,9 +168,12 @@ pub use inference_profile::{
 #[cfg(feature = "embedded-node")]
 pub use inference_profile::{list_inference_profile_records, load_inference_profile};
 
+pub use serde_helpers::deserialize_default_on_null;
 pub use serde_helpers::deserialize_dual_shape;
+#[cfg(feature = "schema-gen")]
 pub(crate) use serde_helpers::string_list_schema;
-pub use serde_helpers::{accepts_null, deserialize_default_on_null, noted, widen_schema};
+#[cfg(feature = "schema-gen")]
+pub use serde_helpers::{accepts_null, noted, widen_schema};
 pub(crate) use surface_tool::deserialize_optional_surface_tools;
 pub use surface_tool::validate_surface_tool_names;
 #[cfg(any(test, feature = "test-fixtures"))]

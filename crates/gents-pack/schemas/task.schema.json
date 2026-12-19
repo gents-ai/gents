@@ -1,0 +1,350 @@
+{
+  "$defs": {
+    "TaskCommand": {
+      "additionalProperties": false,
+      "description": "The host command a command Task runs: under the operator's tool root (the\nruntime cwd when none is set), with the task-hook output cap.",
+      "properties": {
+        "argv": {
+          "description": "Executable followed by literal arguments; PATH lookup and relative\npaths use ordinary host process semantics.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Timeout in seconds; absent uses 120, explicit 1..=86400.",
+          "x-gents-substitution-kind": "integer"
+        }
+      },
+      "required": [
+        "argv"
+      ],
+      "type": "object"
+    },
+    "TaskHook": {
+      "additionalProperties": false,
+      "description": "A task-owned host command, using the behavior's HostTools.root and inherited\nhost environment.",
+      "properties": {
+        "command": {
+          "description": "Executable followed by literal arguments; PATH lookup and relative\npaths use ordinary host process semantics.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "hook_id": {
+          "description": "Unique within this task; identifies execution/recovery of this occurrence.",
+          "type": "string"
+        },
+        "phase": {
+          "$ref": "#/$defs/TaskHookPhase"
+        },
+        "skip_exit_codes": {
+          "description": "Nonzero exit codes that stop a before hook without starting the agent.",
+          "items": {
+            "anyOf": [
+              {
+                "format": "int64",
+                "type": "integer"
+              },
+              {
+                "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                "type": "string",
+                "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+              }
+            ],
+            "x-gents-substitution-kind": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Per-command timeout in seconds; absent uses 120, explicit 1..=86400.",
+          "x-gents-substitution-kind": "integer"
+        }
+      },
+      "required": [
+        "hook_id",
+        "phase",
+        "command"
+      ],
+      "type": "object"
+    },
+    "TaskHookPhase": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "const": "before",
+              "type": "string"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Before provider execution; failure prevents the agent from starting."
+        },
+        {
+          "anyOf": [
+            {
+              "const": "after_success",
+              "type": "string"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "After successful agent execution; failure prevents successful completion."
+        },
+        {
+          "anyOf": [
+            {
+              "const": "after_failure",
+              "type": "string"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "After failed agent execution or a failed before-hook; not cancellation."
+        },
+        {
+          "anyOf": [
+            {
+              "const": "finally",
+              "type": "string"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Cleanup once any before-hook or agent step starts; every finally hook is\nattempted in order, other hook failures must not suppress cleanup, and\ncleanup failures are recorded without erasing the primary outcome."
+        }
+      ]
+    },
+    "WorkspaceReaderSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_did": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_did"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Reusable task definition: either an Agent's task, whose templates the\ntrigger engine renders into an AgentRequest for the owned loop, or a\ncommand the Node runs on each fire with no Agent and no model turn.",
+  "properties": {
+    "agent_did": {
+      "description": "The Agent that answers each fire; empty for a command Task.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "command": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TaskCommand"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "A host command the Node runs on each fire instead of an Agent turn."
+    },
+    "created_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "emit_outcome": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Emit one durable FireOutcome at the terminal boundary.",
+      "x-gents-substitution-kind": "boolean"
+    },
+    "enabled": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "boolean"
+    },
+    "goal_max_infrastructure_retries": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Automatic re-prompts after a Failed or Dead request; unset is\n`MAX_INFRASTRUCTURE_RETRIES`. Each Goal assignment pins the value.",
+      "x-gents-substitution-kind": "integer"
+    },
+    "goal_objective_template": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "goal_token_budget": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "integer"
+    },
+    "hooks": {
+      "description": "Explicit host commands, in list order within each phase.\nNo hooks means ordinary agent execution.",
+      "items": {
+        "$ref": "#/$defs/TaskHook"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "outcome_readers": {
+      "description": "Declared access policy (Lean `Identity.Automation.publishOutcome`): the\nAgents that read this stage's FireOutcomes. Core grants exactly these\nreaders on each outcome it publishes, and nothing undeclared.",
+      "items": {
+        "$ref": "#/$defs/WorkspaceReaderSelection"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "output_schema_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "prompt_template": {
+      "description": "Rendered into each fire's AgentRequest; empty for a command Task.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "task_id": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "task_id"
+  ],
+  "title": "Task",
+  "type": "object"
+}

@@ -1,0 +1,71 @@
+{
+  "$defs": {
+    "WorkspaceReaderSelection": {
+      "additionalProperties": false,
+      "properties": {
+        "agent_did": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "agent_did"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Principal-local checkout used by existing workspace provisioning callbacks.",
+  "properties": {
+    "enabled": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "boolean"
+    },
+    "host_path": {
+      "type": "string"
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "readers": {
+      "description": "Declared access policy (Lean `Identity.PackPlacementReaders`): the\nAgents whose workspace effects read this placement. The publishing\nactor grants exactly these readers, and nothing undeclared.",
+      "items": {
+        "$ref": "#/$defs/WorkspaceReaderSelection"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "repository_id": {
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "repository_id",
+    "host_path"
+  ],
+  "title": "RepositoryPlacement",
+  "type": "object"
+}

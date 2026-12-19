@@ -262,19 +262,20 @@ pub const SIGNER_FIELD: &str = "_signer";
 
 /// One bound read tool: one collection, a fixed projection, optional filter
 /// fills. The model never names the collection.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct QueryToolDecl {
     pub tool_name: String,
     pub collection: String,
     #[cfg_attr(feature = "typescript", ts(as = "Option<String>", optional))]
-    #[schemars(default)]
+    #[cfg_attr(feature = "schema-gen", schemars(default))]
     pub description: String,
     /// Projection allowlist; omit `fields` at call time to return all of these.
     /// `_signer` is the document's provenance (`created`, `latest`, `writers`,
     /// `unsigned`) read from its verified version signatures.
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional))]
-    #[schemars(default)]
+    #[cfg_attr(feature = "schema-gen", schemars(default))]
     pub fields: Vec<String>,
     /// Exact-match filters; `_signer` keeps documents that DID signed every
     /// version of.
@@ -282,7 +283,7 @@ pub struct QueryToolDecl {
         feature = "typescript",
         ts(as = "Option<Vec<WriteToolField>>", optional)
     )]
-    #[schemars(default)]
+    #[cfg_attr(feature = "schema-gen", schemars(default))]
     pub filter_fields: Vec<WriteToolField>,
 }
 
@@ -382,6 +383,7 @@ impl SurfaceToolDecl {
 /// with `str::trim`: a create entry's `kind` is absent, null, blank, `create`
 /// or `write`, and a query entry's is `query` or `read`. The canonical values
 /// stay an enum, and the padded spellings are one extra pattern member.
+#[cfg(feature = "schema-gen")]
 impl schemars::JsonSchema for SurfaceToolDecl {
     fn schema_name() -> std::borrow::Cow<'static, str> {
         "SurfaceToolDecl".into()
@@ -450,6 +452,7 @@ impl schemars::JsonSchema for SurfaceToolDecl {
 
 /// The characters `str::trim` removes, as an ECMA-262 class: spelled out
 /// because regex engines disagree on what `\s` covers.
+#[cfg(feature = "schema-gen")]
 fn trimmed_class() -> String {
     let mut class = String::from("[");
     let mut spaces = ('\0'..=char::MAX).filter(|c| c.is_whitespace()).peekable();
@@ -589,6 +592,7 @@ where
 /// Schema for [`deserialize_optional_surface_tools`]: entries as a list, as
 /// the stored `{"entries": ...}` envelope, or null; an entry may also be the
 /// JSON text of one declaration.
+#[cfg(feature = "schema-gen")]
 pub(crate) fn surface_tools_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
     let entry = generator.subschema_for::<SurfaceToolDecl>();
     let entries = schemars::json_schema!({

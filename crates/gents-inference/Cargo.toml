@@ -72,6 +72,7 @@ gents-workspace-hack = { workspace = true }
 gents-inference = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-documents = { workspace = true, features = ["test-fixtures"] }
+gents-loop = { workspace = true, features = ["schema-gen"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 db.workspace = true

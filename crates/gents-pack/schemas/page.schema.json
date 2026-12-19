@@ -1,0 +1,132 @@
+{
+  "$defs": {
+    "UxDataSurface": {
+      "additionalProperties": false,
+      "description": "One `DatastoreToolSurface` a page may call into, by the surface's id on\nthe agent's node, narrowed to the named tools. A pack page declares these\nunder `pages[].data` in its `pack_config.json`; a page document under `data`.",
+      "properties": {
+        "surface": {
+          "type": "string"
+        },
+        "tools": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "surface",
+        "tools"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A desktop page held on the node: its module, optional stylesheet and the\ndatastore tools it may run. `enabled` is its only state.",
+  "properties": {
+    "capabilities": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "created_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "css": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "data": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/UxDataSurface"
+          },
+          "type": "array"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "surfaces": {
+              "items": {
+                "$ref": "#/$defs/UxDataSurface"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "surfaces"
+          ],
+          "type": "object"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The datastore tools the page may run, by surface: the host refuses any\n(surface, tool) pair not named here (`crate::observe::ux_data`)."
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "enabled": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "boolean"
+    },
+    "module": {
+      "description": "One plain ES module whose default export is `{id, name, register}`;\nits `id` is `page_id`.",
+      "type": "string"
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "page_id": {
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "page_id",
+    "module"
+  ],
+  "title": "PageDocument",
+  "type": "object"
+}

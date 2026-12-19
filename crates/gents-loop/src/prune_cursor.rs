@@ -13,11 +13,10 @@ pub const MIN_RESULT_BYTES: usize = 2_048;
 pub const COLD_MIN_RECLAIM_BYTES: usize = 4_096;
 
 /// Cross-request tool-history pruning mode (Lean `Configuration.PruningMode`).
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema,
-)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub enum PruningMode {
     Off,
     #[default]

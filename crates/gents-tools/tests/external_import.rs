@@ -6,7 +6,8 @@ use gents_session::test_support::{AgentHome, ClaimedRequest, Stage};
 use gents_store::identity::NodeIdentity as _;
 use gents_tools::external_import::types::{ImportOptions, ImportRoots};
 use gents_tools::external_import::{
-    apply_import, scan_and_preview, sync_status, ExternalImportTool, ImportTarget,
+    apply_import, registered_adapters, scan_and_preview, sync_status, ExternalImportTool,
+    ImportTarget,
 };
 use gents_tools::native::build_session_history_tool;
 use serde_json::{json, Value};
@@ -871,6 +872,16 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
     )
     .expect("construct managed agent import tool")
     .with_roots(fixtures.roots.clone());
+    let schema = import_tool.definition(String::new()).await.parameters;
+    let importable: Vec<&str> = registered_adapters()
+        .iter()
+        .map(|adapter| adapter.source().as_str())
+        .collect();
+    assert_eq!(
+        schema["properties"]["sources"]["items"]["enum"],
+        json!(importable),
+        "the tool offers every source it can import"
+    );
     let envelope = ToolCallEnvelope::new(None);
     let refused_no_digest = import_tool
         .call(json!({ "action": "apply" }).to_string(), &envelope)

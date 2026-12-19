@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Lean `SelfConfig.initDefaultSelection`: a Node's default Agent selection,\none document per Node, keyed by `node_did`. Its update is the Node's\n`manage_agents` (the agent catalog), so choosing the default never needs\nNode update. Node initialisation creates it as the init User in the\ntransaction that publishes the Node.",
+  "properties": {
+    "default_agent_did": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "title": "DefaultAgentSelection",
+  "type": "object"
+}
