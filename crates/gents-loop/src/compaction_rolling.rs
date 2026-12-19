@@ -288,6 +288,7 @@ pub(super) async fn summarize_checkpoint(
         prepared_history.clone(),
         std::sync::Arc::new(Vec::new()),
         summary_config.clone(),
+        super::summary::continuation_checkpoint_schema(),
     )
     .await;
     match guided_result {

@@ -10,8 +10,9 @@ pub enum OpenAiWireApiError {
 
 type Result<T, E = OpenAiWireApiError> = std::result::Result<T, E>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub enum OpenAiWireApi {
     #[serde(rename = "responses")]
     Responses,

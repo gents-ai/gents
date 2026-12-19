@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "covers": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "created_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "enabled": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "boolean"
+    },
+    "instructions": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "interface_json": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "skill_id": {
+      "type": "string"
+    },
+    "source_directory": {
+      "description": "Local supporting-file base, not portable identity or an access grant.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "tool_refs": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "skill_id"
+  ],
+  "title": "SkillDocument",
+  "type": "object"
+}

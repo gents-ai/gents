@@ -1,0 +1,211 @@
+{
+  "$defs": {
+    "VoiceSpeech": {
+      "additionalProperties": false,
+      "description": "An OpenAI-style `/v1/audio/speech` endpoint returning raw 16-bit mono PCM\nat `sample_rate`.",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "sample_rate": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "x-gents-substitution-kind": "integer"
+        },
+        "url": {
+          "type": "string"
+        },
+        "voice": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "url",
+        "model",
+        "sample_rate"
+      ],
+      "type": "object"
+    },
+    "VoiceTranscription": {
+      "additionalProperties": false,
+      "description": "An OpenAI-style `/v1/audio/transcriptions` endpoint; `prompt` is the\nvocabulary hint the model hears before it transcribes.",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "url": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "url",
+        "model"
+      ],
+      "type": "object"
+    },
+    "VoiceTurn": {
+      "additionalProperties": false,
+      "description": "When a turn ends. `quick_pause_millis` ends a turn whose words read as\nfinished, `pause_millis` any turn, and `echo_guard_millis` ignores the\nspeaker's own tail. Transcription punctuates nearly every pause as a\nfinished sentence, so `quick_pause_millis` must outlast a breath or a\nmoment's thought.",
+      "properties": {
+        "echo_guard_millis": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "x-gents-substitution-kind": "integer"
+        },
+        "pause_millis": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "x-gents-substitution-kind": "integer"
+        },
+        "quick_pause_millis": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "x-gents-substitution-kind": "integer"
+        }
+      },
+      "required": [
+        "pause_millis",
+        "quick_pause_millis",
+        "echo_guard_millis"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "How a client holds a hands-free voice conversation: the speech services it\ncalls, when a turn ends, and what it says and understands around approvals.\nLean: `ConfigDocuments.Collection.voiceProfile`, `VoiceProfile.violations`.",
+  "properties": {
+    "agent_did": {
+      "description": "The Agent a conversation talks to. A pack writes\n`gents:agent-slot:<slot>` and the install rewrites it.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "created_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "dictionary_ids": {
+      "description": "The dictionaries this conversation's words come from, in order: later\nones win, per `VoiceDictionary`.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "language": {
+      "description": "The conversation language, e.g. `en`.",
+      "type": "string"
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "speech": {
+      "$ref": "#/$defs/VoiceSpeech"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "transcription": {
+      "$ref": "#/$defs/VoiceTranscription"
+    },
+    "turn": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/VoiceTurn"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": {
+        "echo_guard_millis": 250,
+        "pause_millis": 1500,
+        "quick_pause_millis": 800
+      }
+    },
+    "voice_profile_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "voice_profile_id",
+    "language",
+    "transcription",
+    "speech"
+  ],
+  "title": "VoiceProfile",
+  "type": "object"
+}

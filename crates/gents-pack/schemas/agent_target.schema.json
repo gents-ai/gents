@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "agent_did": {
+      "type": "string"
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "name": {
+      "type": "string"
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "target_id": {
+      "type": "string"
+    },
+    "target_node_did": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "target_id",
+    "target_node_did",
+    "agent_did",
+    "name"
+  ],
+  "title": "AgentTargetDocument",
+  "type": "object"
+}

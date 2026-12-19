@@ -2,7 +2,8 @@ use serde::{Deserialize, Serialize};
 
 /// The numbers that tune the conversation. A dictionary sets only the ones it
 /// changes; Gents keeps the defaults, which a layered script fills in.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct VoiceListening {

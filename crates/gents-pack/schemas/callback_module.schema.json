@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "abi_version": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "integer"
+    },
+    "artifact_bytes": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "canonical_args": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "enabled": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "boolean"
+    },
+    "fuel_limit": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "integer"
+    },
+    "max_input_bytes": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "integer"
+    },
+    "max_output_bytes": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "integer"
+    },
+    "memory_pages": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "integer"
+    },
+    "module_id": {
+      "type": "string"
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "provenance": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "signer_did": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "module_id"
+  ],
+  "title": "CallbackModule",
+  "type": "object"
+}

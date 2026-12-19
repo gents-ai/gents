@@ -17,9 +17,10 @@ use crate::backend_provider::BackendProviderKind;
 
 /// Where a Claude platform backend is served from. Only the fields the
 /// backend's provider kind uses are set.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub struct ClaudePlatform {
     /// Cloud region (AWS platforms).
     #[serde(default, skip_serializing_if = "Option::is_none")]

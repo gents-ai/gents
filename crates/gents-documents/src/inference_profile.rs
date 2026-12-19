@@ -17,7 +17,8 @@ pub use persistence::{
 
 /// Complete selectable inference preset; multiple profiles may select different
 /// models or efforts through the same backend without duplicating credentials.
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, schemars::JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
 pub struct InferenceProfile {
@@ -64,7 +65,7 @@ pub struct InferenceProfile {
         skip_serializing_if = "Vec::is_empty"
     )]
     #[cfg_attr(feature = "typescript", ts(as = "Option<Vec<String>>", optional = nullable))]
-    #[schemars(transform = crate::accepts_null)]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
     pub tags: Vec<String>,
 }
 

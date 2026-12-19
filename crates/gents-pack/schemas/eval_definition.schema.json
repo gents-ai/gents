@@ -1,0 +1,817 @@
+{
+  "$defs": {
+    "EvalCapture": {
+      "anyOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "collections": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "schema",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "collections"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "collection": {
+              "type": "string"
+            },
+            "fields": {
+              "default": [],
+              "description": "Empty reads every field.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "filter": true,
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "documents",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "signed_by": {
+              "description": "Keeps only the rows this DID signed every version of. A DID, a\n`gents:agent-slot:` reference, `$evaluator` or a `$capture`\nreference."
+            },
+            "signer": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ],
+              "description": "Adds `_signer` to each row: the DIDs behind the document's\nversions (`created`, `latest`, `writers`, `unsigned`).",
+              "x-gents-substitution-kind": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "collection",
+            "filter"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "glob": {
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "file",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "glob"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "One row per trigger-fired request that came into being while the\nstage ran, whoever started it, with its session, state, final assistant\nmessage and tool results. Each selector given narrows the runs.",
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "runs",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            },
+            "name": {
+              "type": "string"
+            },
+            "of_seed": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ],
+              "description": "Only runs the stage's own seed document caused.",
+              "x-gents-substitution-kind": "boolean"
+            },
+            "source_collection": {
+              "description": "The collection the firing trigger watches.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "trigger_id": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EvalCase": {
+      "additionalProperties": false,
+      "properties": {
+        "case_id": {
+          "type": "string"
+        },
+        "fixtures": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EvalFixtures"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "goal": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                "type": "string",
+                "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+              }
+            ],
+            "x-gents-substitution-kind": "integer"
+          },
+          "description": "Per-collection row counts for a trial watcher; never graded.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "reducer": {
+          "$ref": "#/$defs/EvalReducer",
+          "default": "weighted_mean"
+        },
+        "split": {
+          "$ref": "#/$defs/EvalSplit"
+        },
+        "stages": {
+          "items": {
+            "$ref": "#/$defs/EvalStage"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "case_id",
+        "split",
+        "stages"
+      ],
+      "type": "object"
+    },
+    "EvalCheckRef": {
+      "additionalProperties": false,
+      "properties": {
+        "check": {
+          "description": "Builtin check registry name.",
+          "type": "string"
+        },
+        "params": {
+          "default": null
+        },
+        "tier": {
+          "$ref": "#/$defs/EvalTier"
+        },
+        "weight": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "default": 1,
+          "x-gents-substitution-kind": "integer"
+        }
+      },
+      "required": [
+        "check",
+        "tier"
+      ],
+      "type": "object"
+    },
+    "EvalContinuation": {
+      "additionalProperties": false,
+      "description": "Once a settling stage's home is quiet, sends `prompt` as a new user turn\nand settles again, until the capture named `until` holds a row or `max`\nprods have been sent. The number sent is stage evidence, never a failure.",
+      "properties": {
+        "max": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "x-gents-substitution-kind": "integer"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "prompt",
+        "max",
+        "until"
+      ],
+      "type": "object"
+    },
+    "EvalFixtureDocument": {
+      "additionalProperties": false,
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "document": {
+          "description": "`$trial` values bind to the trial's DID at install; keys and other\nstrings stay literal."
+        },
+        "expired_client_request": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Publish this request as its client, then expire it before trial execution.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "session_agent_owned": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Create this session as its selected Agent instead of the evaluator.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "session_readers": {
+          "description": "Agent slots granted native read access to this session.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "collection",
+        "document"
+      ],
+      "type": "object"
+    },
+    "EvalFixtureFile": {
+      "additionalProperties": false,
+      "properties": {
+        "contents": {
+          "type": "string"
+        },
+        "path": {
+          "description": "Trial-workspace-relative; may not leave it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "contents"
+      ],
+      "type": "object"
+    },
+    "EvalFixtures": {
+      "additionalProperties": false,
+      "properties": {
+        "assets": {
+          "description": "Pack-asset digests to materialize in the trial workspace.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "documents": {
+          "items": {
+            "$ref": "#/$defs/EvalFixtureDocument"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "files": {
+          "items": {
+            "$ref": "#/$defs/EvalFixtureFile"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "schemas": {
+          "description": "App-collection SDL to install in the trial before its documents.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "seed_schemas": {
+          "description": "Authored SDL for signing stage seeds; the trial does not install it.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "EvalReducer": {
+      "anyOf": [
+        {
+          "enum": [
+            "weighted_mean",
+            "all",
+            "last_stage"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "EvalSplit": {
+      "anyOf": [
+        {
+          "enum": [
+            "train",
+            "validation",
+            "held_out"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "EvalStage": {
+      "additionalProperties": false,
+      "properties": {
+        "capture": {
+          "items": {
+            "$ref": "#/$defs/EvalCapture"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "checks": {
+          "items": {
+            "$ref": "#/$defs/EvalCheckRef"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "continuation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EvalContinuation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deadline_secs": {
+          "anyOf": [
+            {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Opt-in wall-clock bound: when it expires the runner interrupts the\nrequest and the stage is graded `deadline`. Absent, the stage waits for\nthe request's own terminal state.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "expect_fire": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "For a seed stage: whether the automation under test must fire for the\nseed. `false` passes once the trial home is quiet with nothing fired\nfor it, and fails if anything fires.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "prompt": {
+          "default": "",
+          "type": "string"
+        },
+        "review_previous": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Append previous stage check feedback to this prompt.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "seed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EvalFixtureDocument"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A document written instead of a prompt."
+        },
+        "settle": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Keep observing after the request ends, until the trial home is quiet;\nevidence then covers every later request of the session.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "stage_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "stage_id"
+      ],
+      "type": "object"
+    },
+    "EvalSubject": {
+      "additionalProperties": false,
+      "properties": {
+        "core_packs": {
+          "description": "Core packs (`gents/script`, ...) each trial installs on the subject\nbefore its first stage, left as `gents init` leaves them on the\nEngineer, from the archives the running build carries.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "enabled_core_packs": {
+          "description": "Core packs of `core_packs` each trial then turns on for the subject\nas `gents config pack starter --enable` turns one on: a fixture for a\npack init installs but leaves off.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "host_bash": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "x-gents-substitution-kind": "boolean"
+        },
+        "inference_slots": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/EvalSubjectKind"
+        },
+        "subject_fixtures": {
+          "description": "Inline subject fixtures layered on the Engineer so installed eval suite\npacks run self-contained without external `suite.json` paths.",
+          "items": {
+            "$ref": "#/$defs/EvalSubjectFixture"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "EvalSubjectFixture": {
+      "additionalProperties": false,
+      "description": "What a suite layers on the Engineer `gents init --engineer` makes; it only adds.",
+      "properties": {
+        "assets": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "documents": {
+          "additionalProperties": {
+            "items": true,
+            "type": "array"
+          },
+          "type": "object"
+        },
+        "engineer": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "slot_agents": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "why"
+      ],
+      "type": "object"
+    },
+    "EvalSubjectKind": {
+      "anyOf": [
+        {
+          "enum": [
+            "agent"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "EvalTier": {
+      "anyOf": [
+        {
+          "enum": [
+            "development",
+            "acceptance"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A pack-carried eval definition; identity is `(definition_id,\ncomparability_version, desired_state_document_digest)`.",
+  "properties": {
+    "cases": {
+      "items": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/EvalCase"
+          },
+          {
+            "anyOf": [
+              {
+                "pattern": "^\\./",
+                "type": "string",
+                "x-gents-note": "A ./ path to a pack file that holds one case, read when the pack loads."
+              },
+              {
+                "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                "type": "string",
+                "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+              }
+            ]
+          }
+        ]
+      },
+      "type": "array"
+    },
+    "comparability_version": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Bumped on semantic change; runs never compare across values.",
+      "x-gents-substitution-kind": "integer"
+    },
+    "definition_id": {
+      "type": "string"
+    },
+    "fixtures": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/EvalFixtures"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Fixtures shared by every case; a case may add its own."
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "subject": {
+      "$ref": "#/$defs/EvalSubject"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "title": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "updated_at": {
+      "description": "Written by the mutation owner; never part of the identity digest.",
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "definition_id",
+    "comparability_version",
+    "subject",
+    "cases"
+  ],
+  "title": "EvalDefinition",
+  "type": "object"
+}

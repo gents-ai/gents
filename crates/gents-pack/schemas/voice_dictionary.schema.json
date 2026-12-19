@@ -1,0 +1,519 @@
+{
+  "$defs": {
+    "VoiceCorrection": {
+      "additionalProperties": false,
+      "description": "A case-insensitive pattern rewritten in transcribed speech, such as a\nmisheard name.",
+      "properties": {
+        "pattern": {
+          "description": "The transcript text to find, as a case-insensitive regex.",
+          "type": "string"
+        },
+        "replacement": {
+          "description": "What the transcript reads after the correction.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "pattern",
+        "replacement"
+      ],
+      "type": "object"
+    },
+    "VoiceListening": {
+      "additionalProperties": false,
+      "description": "The numbers that tune the conversation. A dictionary sets only the ones it\nchanges; Gents keeps the defaults, which a layered script fills in.",
+      "properties": {
+        "chunk_chars": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Characters said since the last offer; zero never offers.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "confirm_millis": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "How long speech over playing audio must last to be the user.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "live_every_millis": {
+          "anyOf": [
+            {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "How often the open turn is transcribed again to show it as they speak.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "loud_rms": {
+          "anyOf": [
+            {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "The RMS at which a voiced run is the user rather than echo.",
+          "x-gents-substitution-kind": "number"
+        },
+        "max_turn_millis": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "A turn longer than this ends as if the user paused.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "min_sentence_chars": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "A sentence shorter than this waits for the next one.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "min_speech_millis": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "A turn voiced for less than this is noise.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "output_delay_millis": {
+          "anyOf": [
+            {
+              "format": "uint64",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "How long after playback ends the speaker's echo may still arrive.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "phantom_voiced_millis": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "A phantom transcript in a turn voiced for less than this is dropped.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "silent_rms": {
+          "anyOf": [
+            {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "The RMS below which a turn's audio is silence.",
+          "x-gents-substitution-kind": "number"
+        },
+        "voiced": {
+          "anyOf": [
+            {
+              "format": "float",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "The earshot score at which a 16 ms frame is voiced.",
+          "x-gents-substitution-kind": "number"
+        }
+      },
+      "type": "object"
+    },
+    "VoiceRewrite": {
+      "additionalProperties": false,
+      "description": "One ordered rewrite applied to a sentence before it is spoken: `pattern` is\na regex, `replacement` its `$`-templated text, and `unless` patterns skip\nthe rewrite for a match that also matches one of them.",
+      "properties": {
+        "pattern": {
+          "description": "What the sentence is matched on, as a regex.",
+          "type": "string"
+        },
+        "replacement": {
+          "description": "What the match reads, with `$1`-style groups from the pattern.",
+          "type": "string"
+        },
+        "unless": {
+          "description": "Patterns that skip this rewrite for a match they also match.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "pattern",
+        "replacement"
+      ],
+      "type": "object"
+    },
+    "VoiceSayings": {
+      "additionalProperties": false,
+      "description": "Every sentence the conversation speaks. A dictionary sets only the ones it\nchanges; a layered script must set all of them.",
+      "properties": {
+        "approval": {
+          "description": "Asked when the agent waits on a tool call; `{question}` is the\napproval's own question.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "approval_again": {
+          "description": "Asked again when the answer was neither yes nor no.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "approved": {
+          "description": "Said once a tool call is allowed.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "denied": {
+          "description": "Said once a tool call is denied.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "more": {
+          "description": "Asked when a reply chunk reached its bound and more of it is kept.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "no_answer": {
+          "description": "Said when an approval went away unanswered.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note_cut_off": {
+          "description": "The note a turn opens with once the user cut the agent off, with\n`{heard}` where the last words they heard go.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note_cut_off_early": {
+          "description": "The note for a turn cut off before any of the reply was heard.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note_glossary": {
+          "description": "Follows `note_voice` when the script has a glossary, with `{terms}`\nwhere the terms go.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "note_voice": {
+          "description": "The note the first turn of a conversation opens with: that the user's\nwords are transcribed speech, and how to answer for the ear.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "VoiceTerm": {
+      "additionalProperties": false,
+      "description": "A name the user speaks, with what transcription may write for it, such as\n`sagax` heard as \"Saga X\". It is told to the agent, never applied to the\ntranscript.",
+      "properties": {
+        "about": {
+          "description": "What the name is, in a few words, so the agent can tell it from a\nword that sounds the same.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "heard_as": {
+          "description": "What transcription writes instead. Empty when the name only needs\nintroducing.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "term": {
+          "description": "The name as it is written.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "term"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "The words a hands-free voice conversation speaks and understands, with the\nnumbers that tune it. Every field is optional: a dictionary carries only\nwhat it changes, and a profile layers dictionaries in order.\n\nLayering (`VoiceScript::resolve`):\n- `say` strings override per key;\n- a phrase list (`yes`, `no`, `fillers`, `rest`, `phantoms`, `trailing`,\n  `sounds`) is replaced whole by the last dictionary that sets it, never\n  merged;\n- `corrections` and `rewrites` append in order, and later rewrites run\n  after earlier ones;\n- `glossary` appends, and a later term replaces an earlier one with the\n  same name, so an overlay can correct a base's entry.\n\nAfter layering, an overlap between any two of `yes`, `no`, `rest` and\n`sounds` is refused, because the grammar reads any `no` word as a no, a\n`rest` word must never answer a tool approval, and a sound is never heard\nas an answer. Patterns are compiled\nand capped when the script is built, not mid-turn.\n\nLean: `ConfigDocuments.Collection.voiceDictionary`.",
+  "properties": {
+    "corrections": {
+      "items": {
+        "$ref": "#/$defs/VoiceCorrection"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "created_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "dictionary_id": {
+      "type": "string"
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "fillers": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "glossary": {
+      "description": "The names the user speaks that transcription gets wrong, told to the\nagent when a conversation opens so it reads a mishearing as the name.\nUnlike a correction, nothing in the transcript is rewritten: the agent\njudges from context, which a pattern cannot.",
+      "items": {
+        "$ref": "#/$defs/VoiceTerm"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "no": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "numbers": {
+      "$ref": "#/$defs/VoiceListening",
+      "default": {}
+    },
+    "phantoms": {
+      "description": "What transcription makes of a cough, a click or silence in this language\n(\"Thank you.\" from pure silence, every time). Said alone, a phantom never\nstops a reply or the agent's work, and a turn that voiced it for less\nthan the listening numbers' `phantom_voiced_millis` is dropped.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "rest": {
+      "description": "The words that ask to hear the rest of a long reply. They are separate\nfrom `yes`: a yes answers a tool approval, and a rest word must not.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "rewrites": {
+      "items": {
+        "$ref": "#/$defs/VoiceRewrite"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "say": {
+      "$ref": "#/$defs/VoiceSayings",
+      "default": {}
+    },
+    "sounds": {
+      "description": "What transcription writes, in this language, for a sound that is no\nspeech (\"sigh\" for a sniff). Unlike a phantom, nobody says one as a\nrequest, so a transcript of nothing but these, repeated or not, is\nnever a turn. Tags such as `[sniff]` or `(coughs)` need no listing.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "trailing": {
+      "description": "The words a transcript may end on when it trails off, however it is\npunctuated, because transcription closes nearly every pause with a\nperiod. They are this language's, so `\"a\"` or `\"or\"` never ends a turn in\nanother one.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "yes": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "dictionary_id"
+  ],
+  "title": "VoiceDictionary",
+  "type": "object"
+}

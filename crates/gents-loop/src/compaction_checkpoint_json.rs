@@ -13,8 +13,8 @@ pub(super) fn decode(raw: &str) -> Result<ContinuationCheckpoint, serde_json::Er
     let mut decoder = serde_json::Deserializer::from_str(raw);
     let mut object = decoder.deserialize_map(CheckpointObject)?;
     decoder.end()?;
-    let schema = schemars::schema_for!(ContinuationCheckpoint);
-    if let Some(properties) = schema.as_value()["properties"].as_object() {
+    let schema = super::continuation_checkpoint_schema();
+    if let Some(properties) = schema["properties"].as_object() {
         for (name, property) in properties {
             if property["type"] == "array" && property["items"]["type"] == "string" {
                 if let Some(value @ Value::String(_)) = object.get_mut(name) {

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "argv": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "collection": {
+      "default": null,
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "options": {
+      "additionalProperties": true,
+      "default": {},
+      "type": "object"
+    }
+  },
+  "required": [
+    "argv"
+  ],
+  "title": "McpQueryArgs",
+  "type": "object"
+}

@@ -1,0 +1,223 @@
+{
+  "$defs": {
+    "ConcurrencyMode": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "enum": [
+                "parallel",
+                "serial",
+                "latest_only"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ]
+        },
+        {
+          "anyOf": [
+            {
+              "const": "queued_serial",
+              "type": "string"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Persist every fire and admit one request at a time in source order."
+        }
+      ],
+      "description": "Shared concurrency vocabulary for all task-trigger entry points."
+    },
+    "TriggerSource": {
+      "anyOf": [
+        {
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "schedule",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            },
+            "schedule_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "schedule_id"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "event_source_id": {
+              "type": "string"
+            },
+            "kind": {
+              "anyOf": [
+                {
+                  "const": "event",
+                  "type": "string"
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "event_source_id"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "Exactly one configured source per trigger. Source documents can be reused;\neach trigger retains its own delivery identity and runtime observations.\nManual task invocation does not require a persisted Trigger document."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Desired configuration for firing a reusable task.\n\nA source supplies fire variables; the shared trigger engine renders the task\nand enqueues an AgentRequest. Execution and terminal state belong to that\nrequest, not to a new task-run lifecycle.",
+  "properties": {
+    "concurrency": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConcurrencyMode"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Absent defaults to Parallel."
+    },
+    "create_session": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Create the session `session_id_template` renders on its first fire.\nLean: `Triggers.SessionKey`.",
+      "x-gents-substitution-kind": "boolean"
+    },
+    "created_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "enabled": {
+      "anyOf": [
+        {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "x-gents-substitution-kind": "boolean"
+    },
+    "max_fires_per_hour": {
+      "anyOf": [
+        {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "Fires admitted per rolling hour before the Trigger disables itself and\nrecords why. Null uses the default. Lean: `Triggers.FireBudget`.",
+      "x-gents-substitution-kind": "integer"
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "session_id_template": {
+      "description": "Render an existing session ID from the fire scope. Missing/null creates\na session per fire; a configured template must render a nonempty owned\nsession unless `create_session` admits a missing one.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "source": {
+      "$ref": "#/$defs/TriggerSource"
+    },
+    "tags": {
+      "description": "Optional UI/discovery labels. References, never tags, determine execution.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "task_id": {
+      "type": "string"
+    },
+    "trigger_id": {
+      "type": "string"
+    },
+    "updated_at": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "trigger_id",
+    "task_id",
+    "source"
+  ],
+  "title": "Trigger",
+  "type": "object"
+}

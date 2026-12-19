@@ -482,8 +482,11 @@ pub(super) fn hydrate_sidecar(
 }
 
 mod authored_schema;
+#[cfg(feature = "schema-gen")]
+pub use authored_schema::live_prebaked_schemas;
 pub use authored_schema::{
     authored_document_schema, authored_node_export_config_schema, authored_pack_config_schema,
+    document_id, pack_manifest_schema,
 };
 mod substitute;
 

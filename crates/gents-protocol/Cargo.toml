@@ -21,6 +21,7 @@ default = ["native"]
 native = ["dep:net", "dep:edge", "dep:flate2", "dep:bytes", "dep:nuclei"]
 test-fixtures = []
 typescript = ["dep:ts-rs"]
+schema-gen = ["dep:schemars"]
 
 [dependencies]
 bytes = { workspace = true, optional = true }
@@ -37,7 +38,7 @@ ciborium = "0.2"
 edge = { workspace = true, optional = true }
 gents-schemas = { workspace = true }
 net = { workspace = true, optional = true }
-schemars = "1"
+schemars = { version = "1", optional = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 semver = { version = "1", features = ["serde"] }
@@ -47,6 +48,7 @@ nuclei = { workspace = true, optional = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+gents-protocol = { path = ".", features = ["schema-gen"] }
 async-stream = "0.3"
 axum.workspace = true
 edge = { workspace = true, features = ["testing"] }

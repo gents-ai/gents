@@ -1,0 +1,1660 @@
+{
+  "$defs": {
+    "AgentTools": {
+      "additionalProperties": false,
+      "description": "Session-message targets: the allowlist `agent new`/`agent message` address.",
+      "properties": {
+        "enabled": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Exposes the `agent` tool over the allowlisted targets. Every\nstarted session is a background tool row; there is no foreground wait,\nworkspace inheritance, cascade or cross-node switch. A target on\nanother node is admitted there as a Peer request under its ACP.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "target_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "References to same-owner AgentTarget documents. Empty selects no targets."
+        }
+      },
+      "type": "object"
+    },
+    "BashMode": {
+      "anyOf": [
+        {
+          "enum": [
+            "Off",
+            "ReadOnly",
+            "Unrestricted"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "BashTools": {
+      "additionalProperties": false,
+      "description": "Bash capability and command execution constraints.",
+      "properties": {
+        "allowed_argv_prefixes": {
+          "description": "Argv arrays, not shell strings. Nonempty means every command must match\nan allowed prefix; in read-only execution this can also extend the base\nexecutable allowlist. Empty/absent imposes no additional prefix gate.",
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "background_enabled": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "x-gents-substitution-kind": "boolean"
+        },
+        "background_timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Lifetime of a bash run started with `spawn_process`; the run is timed\nout when it expires. Unset uses 36,000s (10 hours); larger values are\nclamped to 36,000s.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "execution_mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommandExecutionMode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Execution restrictions, independent of which bash tool is exposed.\nUnset retains the existing mode-derived execution policy."
+        },
+        "forbidden_argv_prefixes": {
+          "description": "Always denied, even if an allowed prefix matches.",
+          "items": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "max_output_chars": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Output budget for stdout and for stderr, each, in what a command shows\nthe model; the rest is truncated. Counted in UTF-8 bytes, cut on a\ncharacter boundary. Unset uses 16,000. Must be between 1 and 1,000,000.\nIt bounds a completed command's result and an interrupted command's\noutput tail, and a background completion notification summarizes at\nmost this much (never more than 4,000 bytes), using the value configured\nwhen the output is presented.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "max_timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Longest foreground timeout a call can request. Unset follows\n`timeout_secs` when that is set, otherwise the host's maximum. Clamped\nto the host's `--command-timeout-max-secs` (which defaults to its\n`--command-timeout-secs`).",
+          "x-gents-substitution-kind": "integer"
+        },
+        "max_wait_timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Longest `wait_process` wait a call can request on a bash run. Unset\nuses 600s; larger values are clamped to 600s.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BashMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "network_mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommandNetworkMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "read_only_commands": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Nonempty replaces the existing read-only executable list. Empty/absent\npreserves that default, matching the existing contract."
+        },
+        "timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Foreground timeout when a call omits `timeout_secs`. Unset uses the\nhost's `--command-timeout-secs` (120s unless the host sets it). Clamped\nto the effective maximum below.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "wait_timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "`wait_process` wait on a bash run when the call omits `timeout_secs`.\nUnset uses 30s. Clamped to the wait maximum. Waiting never stops the run.",
+          "x-gents-substitution-kind": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "BuiltInTools": {
+      "additionalProperties": false,
+      "description": "Agent runtime capabilities independent of host access or external integrations.",
+      "properties": {
+        "enable_context_budget": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "x-gents-substitution-kind": "boolean"
+        },
+        "enable_external_import_tool": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "The `external_import` tool for scanning, previewing, and importing local\nClaude Code, Codex, and Antigravity CLI data. Unset is disabled.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "enable_goal_creation": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Additional opt-in for model-facing goal creation. Unset is disabled.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "enable_goal_tools": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Independent goal get/update capability. Unset is disabled.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "enable_memory_tool": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "The `memory` tool. Unset is enabled (hidden behind `script` by\ndefault); set to `false` to disable.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "enable_p2p_mutations": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Native P2P changes also require enable_p2p_tool. Enrollment and DefraDB\nremain the authorization owners. Unset is disabled.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "enable_p2p_tool": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Native node P2P observations. Unset is disabled.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "enable_schema_tool": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Node-wide schema administration, independent of config and document access.\nDefraDB remains the schema authorization owner. Unset is disabled.\nTools writers may configure this capability like other built-ins; an\noperator that must forbid it must clamp the tool-policy ceiling.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "enable_session_history_tool": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "The `sessions` read tool. Unset is enabled: compaction stubs name its\n`output` read as the way to recover a trimmed tool result. Stubs name it\nwhether or not this tool is enabled, and keep a dispatch receipt's\n`session_id` and `request_id` in the stub text itself.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "memory_recall": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryRecall"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How stored memory reaches a request without a tool call. Unset injects\nnothing: the agent reads memory through the `memory` tool."
+        }
+      },
+      "type": "object"
+    },
+    "CliTool": {
+      "additionalProperties": false,
+      "description": "Select one existing host-registered CLI tool. CLI tools currently do not\nsupport background execution; only bash does among native host tools.\nBinary, environment, and argument constraints remain owned by its existing\nhost registration; this document does not introduce a second executor config.",
+      "properties": {
+        "max_output_chars": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Output budget for stdout and for stderr, each, in what a call shows the\nmodel; the rest is truncated. Counted in UTF-8 bytes, cut on a\ncharacter boundary. Unset keeps the host CLI registration's budget\n(16,000 for every built-in registration). Must be between 1 and\n1,000,000. It bounds a completed call's result and an interrupted\ncall's output tail, using the value configured when the result is\npresented, not at dispatch.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Execution timeout. Unset keeps the host registration's timeout (10s for\nevery built-in registration). A set value replaces it, clamped to the\nhost's foreground maximum (`--command-timeout-max-secs`, which defaults\nto `--command-timeout-secs`).",
+          "x-gents-substitution-kind": "integer"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "CommandExecutionMode": {
+      "anyOf": [
+        {
+          "enum": [
+            "read_only",
+            "workspace_write",
+            "artifact_write",
+            "unrestricted"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "CommandNetworkMode": {
+      "anyOf": [
+        {
+          "enum": [
+            "inherit",
+            "disabled",
+            "loopback",
+            "enabled"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "DatastoreTools": {
+      "additionalProperties": false,
+      "description": "Schema-bounded access to the DefraDB datastore.",
+      "properties": {
+        "datastore_tool_surface_ids": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Bare `surface_id` refs to same-agent `DatastoreToolSurface` docs.\nExpanded into create and query tools at snapshot build (fail-closed)."
+        },
+        "defra_query_collections": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "enable_defra_query": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "x-gents-substitution-kind": "boolean"
+        },
+        "write_collections": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exact application collections granted to the generic write endpoint. Empty denies all."
+        }
+      },
+      "type": "object"
+    },
+    "DynamicMode": {
+      "anyOf": [
+        {
+          "enum": [
+            "off",
+            "check",
+            "run"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ],
+      "description": "How dynamic (non-installed) scripts are treated; mirrors Lean `PluginJob.DynamicMode`."
+    },
+    "FileToolMode": {
+      "anyOf": [
+        {
+          "enum": [
+            "Off",
+            "ReadOnly",
+            "ReadWrite"
+          ],
+          "type": "string"
+        },
+        {
+          "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+          "type": "string",
+          "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+        }
+      ]
+    },
+    "FileTools": {
+      "additionalProperties": false,
+      "description": "File access. The mode owns enablement; there is no separate enable flag.\nFile operations are bounded by the enclosing request deadline. There is no\nper-operation timer: a write cannot be abandoned mid-flight without\nmisreporting whether it landed.",
+      "properties": {
+        "max_list_entries": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Entries `list_files` returns when a call omits `max_entries`, and the\nmost a call can request. Unset uses 200. Must be between 1 and 5,000.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "max_matches": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Matches `glob` and `grep` return when a call omits `max_matches`, and\nthe most a call can request. Unset uses 200. Must be between 1 and\n5,000.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "max_read_chars": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "UTF-8 bytes of content `read` returns (cut on a character\nboundary) when a call omits `max_chars`, and the most a call can\nrequest. Unset uses 32,000. Must be between 1 and 1,000,000.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileToolMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "HostTools": {
+      "additionalProperties": false,
+      "description": "Access to the host running the agent, with nested capability settings.\nMissing groups and an empty CLI list expose no tools in that category.",
+      "properties": {
+        "bash": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BashTools"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cli": {
+          "items": {
+            "$ref": "#/$defs/CliTool"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "files": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileTools"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "max_background_tool_calls": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Background calls one request can hold at once: Bash runs, remote\nservice calls and plugin jobs, counted together. Unset uses 8. Must be\nbetween 1 and 8, the host ceiling the store's contention retries are\nsized for (`gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT`).",
+          "x-gents-substitution-kind": "integer"
+        },
+        "max_instruction_chars": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Bytes of workspace instruction text (AGENTS.md) this Agent places in\nprovider context, across every file found. Unset uses 32 KiB. Must be\nbetween 1 and 262,144.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "root": {
+          "description": "Unbound default cwd for files, bash, CLI tools, and LSP. A bound request\nuses the validated IsolatedWorkspace overlay through its existing owner.\nAbsent uses runtime cwd; relative paths resolve against runtime cwd.\nTask commands use this configured cwd. Existing tool limits and workspace authority\nstill apply; cwd itself is not a sandbox. Hook-driven workspace switching\nremains a design TODO, not an implicit effect of command output.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "IntegrationTools": {
+      "additionalProperties": false,
+      "description": "Domain-specific external integrations. Extension design remains to be settled.",
+      "properties": {
+        "lsp": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LspTools"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Presence selects the LSP integration; absent means disabled."
+        },
+        "plugins": {
+          "description": "Installed plugins offered to the model as tools, each named after its\nplugin. Empty/absent = no plugin tools.",
+          "items": {
+            "$ref": "#/$defs/PluginToolRef"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "JobPolicy": {
+      "additionalProperties": false,
+      "description": "Operator-only job policy; self-config may not edit it.",
+      "properties": {
+        "dynamic": {
+          "$ref": "#/$defs/DynamicMode",
+          "default": "check"
+        },
+        "dynamic_targets": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "trusted_packs": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "LspTools": {
+      "additionalProperties": false,
+      "description": "Language-server settings embedded in `IntegrationTools`.\nThe operator payload is validated with the rest of the tool document.",
+      "properties": {
+        "config": {
+          "description": "Existing language-server flags and catalog overrides. Absent uses defaults.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "max_timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Longest action timeout a call can request; calls ask for at least 5s.\nUnset uses 300s; larger values are clamped to 300s.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Action timeout, including indexing retries, when a call omits\n`timeout`. Unset uses 20s. Clamped to the maximum below.",
+          "x-gents-substitution-kind": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "MemoryRecall": {
+      "additionalProperties": false,
+      "description": "Automatic recall of stored memory into a request's context.",
+      "properties": {
+        "inject": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Search memory with each request's text and add the matches to its\ncontext. Requires the `memory` tool. Unset is disabled.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "max_experience_chars": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Characters of past experience placed in context. Unset is 1600.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "max_fact_chars": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Characters of facts placed in context. Unset is 2400.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "top_k": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Facts kept from the fused ranking. Unset is 8.",
+          "x-gents-substitution-kind": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "PluginJobSettings": {
+      "additionalProperties": false,
+      "description": "Operator-owned job ceiling of one plugin: what a job it runs may start and\nhow long it may live. An absent block means non-job verbs only.",
+      "properties": {
+        "agent_targets": {
+          "default": [],
+          "description": "AgentTarget ids the job may start children on; at least one.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "max_live": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "default": 8,
+          "description": "Children alive at once across the job.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "max_messages_per_slot": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "default": 4,
+          "description": "Messages one child slot may receive per attempt.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "max_spawns": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "default": 128,
+          "description": "Children the job may start in total.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "max_wall_secs": {
+          "anyOf": [
+            {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "default": 7200,
+          "description": "Seconds the job may run.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "policy": {
+          "$ref": "#/$defs/JobPolicy",
+          "default": {
+            "dynamic": "check",
+            "dynamic_targets": [],
+            "trusted_packs": []
+          },
+          "description": "Operator-only rules for dynamic scripts and trusted packs."
+        },
+        "result_bytes": {
+          "anyOf": [
+            {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "default": 65536,
+          "description": "Bytes of the job's result.",
+          "x-gents-substitution-kind": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "PluginToolRef": {
+      "additionalProperties": false,
+      "description": "One installed plugin offered to the model as a tool.",
+      "properties": {
+        "digest": {
+          "description": "`sha256:<hex>` of the artifact to run. When the installed plugin is a\ndifferent artifact, the tool is unavailable until the pin is updated.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "input_fields": {
+          "description": "Trigger-owned String inputs hidden from the model. Resolution uses the\nsame correlation/source-field owner as bounded datastore tools; a caller\ncannot supply or replace one of these fields.",
+          "items": {
+            "$ref": "#/$defs/WriteToolField"
+          },
+          "type": "array"
+        },
+        "job": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PluginJobSettings"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lets this plugin run job steps within the block's ceiling; the installed\nplugin must declare `job: true`. Absent means non-job verbs only."
+        },
+        "plugin": {
+          "description": "`namespace/name` of the installed plugin; the tool is called `name`.",
+          "type": "string"
+        },
+        "tool_calls": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Permit this installed plugin to call the current request's selected\ntools through the owned loop. Child calls do not inherit this grant.",
+          "x-gents-substitution-kind": "boolean"
+        }
+      },
+      "required": [
+        "plugin"
+      ],
+      "type": "object"
+    },
+    "RemoteServiceTools": {
+      "additionalProperties": false,
+      "description": "Tool selection and presentation for one MCP service.\nService connectivity remains owned by the existing MCP service document.",
+      "properties": {
+        "background_timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Lifetime of a call to this service started with `spawn_process`. Unset\nuses 36,000s; larger values are clamped to 36,000s. The per-call\n`timeout_secs` still applies inside it; backgrounding bypasses neither.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "background_tool_names": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exact service-local names permitted to run in the background. Must be a\nsubset of tool_names; never the generic discovery invocation wrapper name.\nDefaults to no background execution, independently of presentation style."
+        },
+        "connect_timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Connection/handshake timeout for this service; current default 15s.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "discovery_timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Tool catalog discovery/preflight timeout; current default 30s.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "max_wait_timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Longest `wait_process` wait a call can request on a background call to\nthis service. Unset uses 600s; larger values are clamped to 600s.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "mcp_service_id": {
+          "type": "string"
+        },
+        "required": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Required services must be available before agent admission of new work.\nOptional service outages do not block admission; calls still require the\nselected service and tool to be available. Malformed refs remain errors.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "stale_timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Additional cap when service health is stale; current default 120s.\nCannot extend the normal per-call cap.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RemoteToolStyle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Presentation does not change permissions. Discovery is the default."
+        },
+        "timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Per-call execution cap in either presentation style; current default 300s.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "tool_names": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Exact MCP tool names, never wildcards. Empty permits no tools, and newly\ndiscovered tools are not automatically selected. Selection is enforced at\ninvocation in both presentation styles, not just when building the catalog."
+        },
+        "wait_timeout_secs": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "`wait_process` wait on a background call to this service when the call\nomits `timeout_secs`. Unset uses 30s. Clamped to the wait maximum.",
+          "x-gents-substitution-kind": "integer"
+        }
+      },
+      "required": [
+        "mcp_service_id"
+      ],
+      "type": "object"
+    },
+    "RemoteToolStyle": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "const": "flat",
+              "type": "string"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Include each selected tool and its schema in the provider request."
+        },
+        {
+          "anyOf": [
+            {
+              "const": "discovery",
+              "type": "string"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Expose discovery, description, and invocation tools instead of the full catalog."
+        }
+      ],
+      "description": "How selected MCP tools are presented to the model."
+    },
+    "RemoteTools": {
+      "additionalProperties": false,
+      "description": "Select MCP services with per-service settings. Empty means no remote tools.",
+      "properties": {
+        "services": {
+          "items": {
+            "$ref": "#/$defs/RemoteServiceTools"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SelfConfigTools": {
+      "additionalProperties": false,
+      "description": "Existing self-configuration controls, grouped for a separate design review.",
+      "properties": {
+        "enable_pack_authority": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Pack authority: an install grants what the pack's plugins ask for, and\n`pack build` and `pack test` compile plugin source in the command\nsandbox. The Engineer preset carries it; other agents have it only\nthrough their own Tools, and a node owner narrows it by clearing it.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "enable_pack_install": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Opt-in authority to install packs from the home store or registry for\nthis node. Disabled by absence and never implied by\ngeneral self-config.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "enable_self_config": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "x-gents-substitution-kind": "boolean"
+        },
+        "self_config_categories": {
+          "anyOf": [
+            {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Self-config category allowlist; unset means the core spine\n(agent, tools, profile). See `documents::patch`."
+        },
+        "self_config_no_lockout": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Opt-in guardrail: refuse self-config patches that would strip the\nagent's own reconfigure ability.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "self_config_preview": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Grants the `preview` verb: `config` may validate a change and return\nits diff without writing. It does not restrict writes; `edit` applies\nwhether or not previews are granted.",
+          "x-gents-substitution-kind": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "WriteToolField": {
+      "properties": {
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteToolFieldFill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "required": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "default": false,
+          "x-gents-substitution-kind": "boolean"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "WriteToolFieldFill": {
+      "anyOf": [
+        {
+          "anyOf": [
+            {
+              "enum": [
+                "correlation"
+              ],
+              "type": "string"
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ]
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "source_field": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "source_field"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "`name` is trimmed at deserialization; the field name is interpolated verbatim\nas a GraphQL input key, so stray whitespace would otherwise corrupt the\nmutation."
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Tool capabilities, execution policies, and dependencies referenced by a context.\nGroups are embedded in this document and share its ownership. Missing groups\nexpose no capabilities. External service, surface, and target refs remain explicit.",
+  "properties": {
+    "agents": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/AgentTools"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "built_ins": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BuiltInTools"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "datastore": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DatastoreTools"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "display_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "hidden_tool_names": {
+      "description": "Granted tools whose definitions the model is not sent; `script`\nlists, describes and calls them. Hiding grants nothing.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "host": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HostTools"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "integrations": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/IntegrationTools"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "node_did": {
+      "type": "string"
+    },
+    "remote": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RemoteTools"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "self_config": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SelfConfigTools"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tags": {
+      "description": "Optional UI/discovery labels. References, never tags, determine execution.",
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "tools_id": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "tools_id"
+  ],
+  "title": "Tools",
+  "type": "object"
+}

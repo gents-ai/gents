@@ -10,6 +10,7 @@ description = "The runtime host: serving, runtime preparation and the runtime's 
 default = ["memory-embed"]
 memory-embed = ["gents/memory-embed", "gents-tools/memory-embed", "gents-eval/memory-embed"]
 vera = ["gents/vera", "gents-shared-home/vera"]
+schema-gen = ["dep:schemars", "gents-protocol/schema-gen"]
 test-fixtures = ["gents-session/test-fixtures", "gents-service/test-home-guard"]
 
 [dependencies]
@@ -51,7 +52,7 @@ edge.workspace = true
 net.workspace = true
 nuclei.workspace = true
 url.workspace = true
-schemars = "1"
+schemars = { version = "1", optional = true }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -68,7 +69,7 @@ libc = "0.2"
 flate2 = "1"
 
 [dev-dependencies]
-gents-host = { path = ".", features = ["test-fixtures"] }
+gents-host = { path = ".", features = ["test-fixtures", "schema-gen"] }
 gents-workspace-hack = { workspace = true }
 gents = { path = "../gents", features = ["test-fixtures", "typescript"] }
 gents-service = { workspace = true, features = ["test-home-guard"] }

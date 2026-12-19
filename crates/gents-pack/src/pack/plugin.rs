@@ -10,7 +10,8 @@ fn job_undeclared(job: &PluginJobDeclaration) -> bool {
     !job.0
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub struct PackPlugin {
     pub name: String,
     pub description: String,
@@ -57,7 +58,8 @@ pub struct PackPlugin {
 }
 
 /// A host function a plugin artifact may import (wasm module `gents`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 pub enum HostImport {
     /// `run_script(ptr, len) -> i32` and `read_result(ptr, cap) -> i32`: the
@@ -86,7 +88,8 @@ impl PackPlugin {
 pub const MIN_ACTOR_TICK_MS: u64 = 10;
 
 /// Background WASM actor capabilities declared by a pack plugin.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PluginActorDeclaration {
     /// Grants atomic durable local KV under `x/pack/<namespace>/<pack>/`.
@@ -169,7 +172,8 @@ impl Default for PackPlugin {
 /// A pack-owned native process. Its first stdout line is a JSON object injected
 /// as `service`; subsequent output is drained. `{pack}` and `{state}` are host
 /// paths, never shell substitutions. Requires the existing child-process grant.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PluginService {
     pub argv: Vec<String>,
@@ -183,7 +187,8 @@ pub struct PluginService {
 
 pub(crate) use gents_protocol::operations::pack::BindAccess;
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PluginDirBinding {
     pub input_field: String,
@@ -221,7 +226,8 @@ impl PluginDirBinding {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default, schemars::JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PluginLimits {
     #[serde(default, skip_serializing_if = "Option::is_none")]

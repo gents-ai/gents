@@ -8,6 +8,7 @@ description = "The gent's owned completion loop, carved to compile for wasm32-wa
 
 [features]
 typescript = ["dep:ts-rs"]
+schema-gen = ["dep:schemars", "gents-protocol/schema-gen"]
 # The scripted provider (`test_support`) for dependents' tests.
 test-fixtures = []
 
@@ -30,7 +31,7 @@ gents-protocol = { path = "../gents-protocol", default-features = false }
 # Default features only: the wire model stays I/O-free for wasm32-wasip1.
 gents-claude = { path = "../gents-claude" }
 rand = { workspace = true }
-schemars = "1"
+schemars = { version = "1", optional = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
@@ -42,5 +43,6 @@ tracing = { workspace = true }
 nuclei = { workspace = true }
 
 [dev-dependencies]
+gents-loop = { path = ".", features = ["schema-gen"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true

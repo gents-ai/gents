@@ -18,9 +18,10 @@ pub enum ToolPolicyError {
 
 type Result<T, E = ToolPolicyError> = std::result::Result<T, E>;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub enum CommandExecutionMode {
     ReadOnly,
     WorkspaceWrite,
@@ -84,9 +85,10 @@ impl CommandExecutionMode {
 
 /// Request `workspace_authority`. ReadWrite meets command mode to WorkspaceWrite,
 /// never Unrestricted. Integrate is inspect-only (no bash writes).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub enum WorkspaceAuthority {
     ReadOnly,
     ReadWrite,
@@ -170,9 +172,10 @@ pub fn normalize_workspace_lifecycle_state(value: &str) -> Option<&'static str> 
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[cfg_attr(feature = "schema-gen", derive(schemars::JsonSchema))]
 pub enum CommandNetworkMode {
     Inherit,
     Disabled,
