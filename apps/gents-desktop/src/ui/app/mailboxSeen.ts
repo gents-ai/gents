@@ -43,11 +43,17 @@ const shared = sharedStore<MailboxSeen>({
 });
 const { store } = shared;
 
+/** Whether `item` was opened on this device. */
+export const openedHere = (
+  item: Pick<MailboxItemView, "nodeDid" | "itemId">,
+  seen: MailboxSeen,
+) => seen.opened.includes(keyOf(item));
+
 export function isNewItem(
   item: Pick<MailboxItemView, "nodeDid" | "itemId" | "createdAt">,
   seen: MailboxSeen,
 ): boolean {
-  if (seen.since === null || seen.opened.includes(keyOf(item))) return false;
+  if (seen.since === null || openedHere(item, seen)) return false;
   return Date.parse(item.createdAt) > Date.parse(seen.since);
 }
 

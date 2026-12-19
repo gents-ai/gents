@@ -5,7 +5,6 @@ import { loadLeanFamilyCases } from "./leanGenerator";
 
 type Input = {
   visible: boolean;
-  wide: boolean;
   page: "session" | "other";
   listed: boolean;
 };
@@ -15,13 +14,10 @@ describe("generated session shown", () => {
     const cases = await loadLeanFamilyCases<{ input: Input; expected: boolean }>(
       "families::session_shown_contracts_seen::cases()",
     );
-    expect(cases).toHaveLength(16);
+    expect(cases).toHaveLength(8);
     for (const { input, expected } of cases) {
       /* the session's own page, or the sessions list as any other page */
-      const shown = sessionShownOn(
-        input.wide,
-        input.page === "session" ? "session" : "sessions",
-      );
+      const shown = sessionShownOn(input.page === "session" ? "session" : "sessions");
       expect(keepsSeen(input.visible, shown, input.listed), JSON.stringify(input)).toBe(
         expected,
       );

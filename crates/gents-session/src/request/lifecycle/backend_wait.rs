@@ -290,10 +290,14 @@ impl super::RequestLifecycle {
             .request_commit_cid()
             .ok_or(ParkRefused::NoExactClaimVersion)?
             .to_owned();
-        // A renewal write in flight collides with the park transaction.
-        if let Some(renewal_task) = self.renewal_task.take() {
-            renewal_task.stop().await;
-        }
+        let renewal_gate = self
+            .renewal_task
+            .as_ref()
+            .map(super::execution_renewal::RenewalTask::gate);
+        let _renewal_guard = match renewal_gate.as_ref() {
+            Some(gate) => Some(gate.lock().await),
+            None => None,
+        };
         let result = park_owned_execution_with_kind(
             &self.access()?,
             &self.request.doc_id,
@@ -304,6 +308,9 @@ impl super::RequestLifecycle {
         )
         .await?;
         if matches!(result, ParkResult::Parked | ParkResult::AlreadyParked) {
+            if let Some(renewal_task) = self.renewal_task.take() {
+                renewal_task.stop().await;
+            }
             self.execution_lease.take();
             self.state = super::LocalLifecycleState::Parked;
             Ok(true)

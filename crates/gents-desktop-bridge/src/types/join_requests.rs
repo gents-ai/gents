@@ -17,6 +17,8 @@ pub struct JoinRequestView {
     pub network_id: String,
     pub candidate_did: String,
     pub candidate_peer: String,
+    /// Display name supplied by the requester, if any.
+    pub candidate_name: Option<String>,
     pub owner_node_did: String,
     pub expires_at: String,
     /// Absent from runtimes that predate request profiles.
@@ -32,6 +34,7 @@ impl From<ManagedPendingEnrollment> for JoinRequestView {
             network_id: pending.network_id,
             candidate_did: pending.candidate_did,
             candidate_peer: pending.candidate_peer,
+            candidate_name: pending.candidate_name,
             owner_node_did: pending.owner_node_did,
             expires_at: pending.expires_at,
             profile: pending.profile,

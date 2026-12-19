@@ -11,6 +11,7 @@ use gents_inference::backends::registry;
 use gents_tools::surface::{ToolRuntimeContext, ToolSurface};
 
 use super::super::surface_publication::{startup_cause, startup_proceeds, StartupCause};
+use super::surface_failure_log::SurfaceFailureLog;
 
 pub(super) fn is_degraded_startup_unavailable_reason(
     reason: gents_protocol::node_readiness::AgentReadinessUnavailableReason,
@@ -38,9 +39,22 @@ pub(in crate::runtime::agent::runtime) async fn demote_unbuildable_agents(
     tool_runtime: &ToolRuntimeContext,
     snapshot: &mut ResolvedRuntimeSnapshot,
     publication_deadline: nuclei::time::Instant,
+    failures: &mut SurfaceFailureLog,
 ) -> Result<()> {
     let mut agent_dids = snapshot.agents.keys().cloned().collect::<Vec<_>>();
     agent_dids.sort();
+    let mut retained = agent_dids.clone();
+    retained.extend(
+        snapshot
+            .unavailable_agents
+            .iter()
+            .filter(|(_, reason)| {
+                reason.public_reason
+                    != gents_protocol::node_readiness::AgentReadinessUnavailableReason::AgentDisabled
+            })
+            .map(|(agent_did, _)| agent_did.clone()),
+    );
+    failures.retain_present(&retained);
 
     for agent_did in agent_dids {
         let tool_surface = snapshot
@@ -52,56 +66,54 @@ pub(in crate::runtime::agent::runtime) async fn demote_unbuildable_agents(
             .get(&agent_did)
             .ok_or_else(|| anyhow!("missing resolved agent {agent_did} during tool admission"))?;
         let tool_runtime = tool_runtime.for_agent(agent);
-        if let Err(error) = tool_surface
+        match tool_surface
             .build_tools_until(&tool_runtime, publication_deadline)
             .await
         {
-            // Lean `Runtime.StartupDegraded.toolSurfaceReason` decides the cause
-            // from the facts the refusal carries: an enabled published root over
-            // the tools plus a denial is the missing reader, whose grant the
-            // text states; every other refusal is the generic unbuilt surface.
-            let refusal =
-                gents_session::surface_root::root_admission::tool_root_refusal(error.as_ref());
-            let (publishing, denial) = refusal.map_or(
-                (
-                    gents_session::surface_root::root_admission::RootPublishing::NoPolicy,
-                    gents_session::surface_root::root_admission::RootDenialKind::Admitted,
-                ),
-                |refusal| (refusal.publishing(), refusal.denial()),
-            );
-            let cause = gents_session::surface_root::root_admission::tool_surface_reason(
-                publishing, denial,
-            );
-            let reason = match refusal {
-                Some(gents_session::surface_root::root_admission::ToolRootRefusal::ReaderMissing { .. })
-                    if cause
-                        == gents_protocol::node_readiness::AgentReadinessUnavailableReason::WorkspaceRootReaderMissing =>
-                {
-                    let grant = refusal.map(ToString::to_string).unwrap_or_default();
-                    UnavailableAgent::new(cause, format!("building tool surface: {grant}"))
-                        .with_public_message(grant)
-                }
-                _ => UnavailableAgent::new(cause, format!("building tool surface: {error:#}")),
+            Ok(_) => {
+                failures.note_built(&agent_did, |line| {
+                    gents_session::native_logging::mirror_service_diagnostic(system_log, line)
+                });
             }
-            .with_publication_busy(
-                gents_pack::plugin::store::PublishedPluginReadError::error_chain_is_busy(
-                    error.as_ref(),
-                ),
-            );
-            tracing::error!(
-                agent_did = %agent_did,
-                public_reason = ?reason.public_reason,
-                diagnostic = %reason.diagnostic,
-                "agent_config tool surface unavailable; running without it"
-            );
-            gents_session::native_logging::mirror_service_diagnostic(
-                system_log,
-                &format!(
-                    "gents runtime: agent_config {agent_did} unavailable: {}",
-                    reason.diagnostic
-                ),
-            );
-            snapshot.demote_agent(&agent_did, reason);
+            Err(error) => {
+                // Lean `Runtime.StartupDegraded.toolSurfaceReason` decides the cause
+                // from the facts the refusal carries: an enabled published root over
+                // the tools plus a denial is the missing reader, whose grant the
+                // text states; every other refusal is the generic unbuilt surface.
+                let refusal =
+                    gents_session::surface_root::root_admission::tool_root_refusal(error.as_ref());
+                let (publishing, denial) = refusal.map_or(
+                    (
+                        gents_session::surface_root::root_admission::RootPublishing::NoPolicy,
+                        gents_session::surface_root::root_admission::RootDenialKind::Admitted,
+                    ),
+                    |refusal| (refusal.publishing(), refusal.denial()),
+                );
+                let cause = gents_session::surface_root::root_admission::tool_surface_reason(
+                    publishing, denial,
+                );
+                let reason = match refusal {
+                    Some(gents_session::surface_root::root_admission::ToolRootRefusal::ReaderMissing { .. })
+                        if cause
+                            == gents_protocol::node_readiness::AgentReadinessUnavailableReason::WorkspaceRootReaderMissing =>
+                    {
+                        let grant = refusal.map(ToString::to_string).unwrap_or_default();
+                        UnavailableAgent::new(cause, format!("building tool surface: {grant}"))
+                            .with_public_message(grant)
+                    }
+                    _ => UnavailableAgent::new(cause, format!("building tool surface: {error:#}")),
+                }
+                .with_publication_busy(
+                    gents_pack::plugin::store::PublishedPluginReadError::error_chain_is_busy(
+                        error.as_ref(),
+                    ),
+                )
+                .with_tool_surface_build_failure(true);
+                failures.note_failure(&agent_did, &reason, |line| {
+                    gents_session::native_logging::mirror_service_diagnostic(system_log, line)
+                });
+                snapshot.demote_agent(&agent_did, reason);
+            }
         }
     }
     Ok(())
@@ -141,6 +153,7 @@ pub(in crate::runtime::agent::runtime) async fn validate_startup_snapshot(
         tool_runtime,
         snapshot,
         publication_deadline,
+        &mut SurfaceFailureLog::new(),
     )
     .await?;
 

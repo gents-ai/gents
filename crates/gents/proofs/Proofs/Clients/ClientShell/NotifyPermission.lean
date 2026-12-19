@@ -35,7 +35,8 @@ inductive Due where
   deriving DecidableEq, Repr
 
 /-- `supported`: the platform can show system notifications at all (not on
-phones or tablets). `offered`: this device already offered to turn them on.
+phones or tablets). `offered`: this device already offered to turn them on, or
+the person pressed Turn on in Settings.
 `speaks`: this window is the one that tells about the event: the main window
 for the app's own events and for a plugin without a window of its own, the
 plugin's own window while it is open, and a browser tab for itself.

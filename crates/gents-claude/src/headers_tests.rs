@@ -349,3 +349,33 @@ fn a_signed_request_has_no_credential_header() {
     assert!(names.contains(&"anthropic-version") && names.contains(&"x-app"));
     assert_eq!(format!("{:?}", Auth::None), "Auth::None");
 }
+
+#[test]
+fn compatible_api_headers_carry_only_the_messages_api_fields() {
+    let headers = api_headers(Auth::ApiKey("secret-key"));
+    assert_eq!(
+        headers
+            .iter()
+            .map(|(name, value)| (*name, value.value.as_str()))
+            .collect::<Vec<_>>(),
+        vec![
+            ("Accept", "application/json"),
+            ("anthropic-version", profile::ANTHROPIC_VERSION),
+            ("X-Api-Key", "secret-key"),
+            ("content-type", "application/json"),
+        ]
+    );
+    assert!(headers[2].1.sensitive);
+    assert_eq!(
+        api_headers(Auth::Bearer("token"))
+            .iter()
+            .map(|(name, _)| *name)
+            .collect::<Vec<_>>(),
+        vec![
+            "Accept",
+            "anthropic-version",
+            "Authorization",
+            "content-type"
+        ]
+    );
+}

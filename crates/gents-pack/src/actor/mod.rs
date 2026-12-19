@@ -32,8 +32,15 @@ const RECONCILE_INTERVAL: Duration = Duration::from_secs(2);
 
 struct RunningActor {
     digest: String,
+    granted_fingerprint: Option<serde_json::Value>,
     cancel: CancellationToken,
     handle: JoinHandle<()>,
+}
+
+fn granted_fingerprint(rec: &InstalledPlugin) -> Option<serde_json::Value> {
+    rec.granted
+        .as_ref()
+        .and_then(|manifold| serde_json::to_value(manifold).ok())
 }
 
 /// Supervises all installed background WASM pack actors on a node, reconciling
@@ -117,14 +124,15 @@ async fn reconcile_once(
         desired.insert(pack_id, rec);
     }
 
-    // Stop removed, upgraded, or exited actors.
+    // Stop removed, upgraded, authority-changed, or exited actors.
     let to_stop: Vec<String> = running
         .iter()
         .filter(|(id, actor)| {
             actor.handle.is_finished()
-                || desired
-                    .get(*id)
-                    .is_none_or(|rec| rec.digest != actor.digest)
+                || desired.get(*id).is_none_or(|rec| {
+                    rec.digest != actor.digest
+                        || granted_fingerprint(rec) != actor.granted_fingerprint
+                })
         })
         .map(|(id, _)| id.clone())
         .collect();
@@ -161,6 +169,7 @@ async fn reconcile_once(
             }
         };
         let digest_saved = rec.digest.clone();
+        let granted_saved = granted_fingerprint(&rec);
         let actor_cancel = parent_cancel.child_token();
         let handle = nuclei::spawn({
             let node = Arc::clone(node);
@@ -178,6 +187,7 @@ async fn reconcile_once(
             pack_id,
             RunningActor {
                 digest: digest_saved,
+                granted_fingerprint: granted_saved,
                 cancel: actor_cancel,
                 handle,
             },

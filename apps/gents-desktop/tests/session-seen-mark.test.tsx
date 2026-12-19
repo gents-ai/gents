@@ -87,7 +87,7 @@ describe("the new mark", () => {
     ).toBeNull();
   });
 
-  describe("on a phone, back at the sessions list", () => {
+  describe("back at the sessions list", () => {
     const windowWide = (wide: boolean) =>
       vi.spyOn(window, "matchMedia").mockImplementation(
         (query) =>
@@ -139,11 +139,11 @@ describe("the new mark", () => {
       expect(seenMarks.of(key)).toEqual({ request: "r2", done: true });
     });
 
-    it("keeps a wide window's selected session seen beside the list", () => {
+    it("marks it new on a wide window too, which shows one page at a time", () => {
       const { app, back } = showing(true);
       back();
       reply(app);
-      expect(seenMarks.of(key)).toEqual({ request: "r2", done: true });
+      expect(seenMarks.of(key)).toEqual({ request: "r1", done: true });
     });
   });
 });

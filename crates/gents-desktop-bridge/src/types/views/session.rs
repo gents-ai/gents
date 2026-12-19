@@ -575,6 +575,17 @@ pub enum RenderedTimelineItem {
         files_modified: Option<Vec<String>>,
     },
     #[serde(rename_all = "camelCase")]
+    TurnTarget {
+        item_key: String,
+        request_id: String,
+        sequence: i64,
+        backend_id: String,
+        model_name: String,
+        #[serde(skip_serializing_if = "Option::is_none", default)]
+        #[cfg_attr(feature = "typegen", ts(optional = nullable))]
+        notice: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
     PendingUserTurn {
         #[serde(skip_serializing_if = "Option::is_none", default)]
         #[cfg_attr(feature = "typegen", ts(optional = nullable))]

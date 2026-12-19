@@ -63,6 +63,17 @@ fn concept_help_examples_use_supported_native_sdl() {
 }
 
 #[test]
+fn branchable_help_records_the_operator_create_limit() {
+    let page = help::page(&["collections".to_owned(), "branchable".to_owned()]).unwrap();
+    assert!(
+        page.contains("No operator route creates a document"),
+        "{page}"
+    );
+    assert!(page.contains("client-signed and is refused"), "{page}");
+    assert!(page.contains("Agent on the node"), "{page}");
+}
+
+#[test]
 fn concept_discovery_resolves_inventory_topics_without_failed_calls() {
     for (requested, canonical) in [
         ("collections fields", "fields"),

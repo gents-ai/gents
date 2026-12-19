@@ -239,8 +239,8 @@ mod tests {
 
     const ACCOUNTS: LayerKind = LayerKind::Menu(MenuId::Accounts);
 
-    /// The tabs of the pictures: cli ux, flaky and packs.
-    fn with_tabs(set: KeySet, width: u16, height: u16) -> App {
+    /// The sessions of the pictures: cli ux, flaky and packs.
+    fn with_sessions(set: KeySet, width: u16, height: u16) -> App {
         let mut app = App::new(set, width, height);
         for text in ["cli ux", "flaky", "pack registry"] {
             app.open_session(session_row(text));
@@ -268,8 +268,8 @@ mod tests {
     }
 
     #[test]
-    fn no_tab_wording_is_left() {
-        let mut app = with_tabs(Vim, 132, 36);
+    fn no_old_session_wording_is_left() {
+        let mut app = with_sessions(Vim, 132, 36);
         press(&mut app, ":");
         let words = |app: &App| {
             let text = screen(app).join("\n");
@@ -289,7 +289,7 @@ mod tests {
 
     #[test]
     fn rev_groups_like_the_picture() {
-        let app = with_tabs(Vim, 132, 36);
+        let app = with_sessions(Vim, 132, 36);
         let found = items(&app, None, "rev");
         let rows: Vec<(Group, &str, &str)> = found
             .iter()
@@ -323,7 +323,7 @@ mod tests {
 
     #[test]
     fn an_empty_query_lists_every_group_in_order() {
-        let found = items(&with_tabs(Vim, 132, 36), None, "");
+        let found = items(&with_sessions(Vim, 132, 36), None, "");
         let mut groups: Vec<Group> = found.iter().map(|item| item.group).collect();
         groups.dedup();
         assert_eq!(
@@ -349,7 +349,7 @@ mod tests {
 
     #[test]
     fn the_bar_leaves_conversation_commands_to_slash() {
-        let app = with_tabs(Vim, 132, 36);
+        let app = with_sessions(Vim, 132, 36);
         for query in ["/goal", "/clear", "/jobs"] {
             assert!(
                 items(&app, None, query)
@@ -364,15 +364,15 @@ mod tests {
 
     #[test]
     fn an_exact_match_moves_its_group_first_and_leads_it() {
-        let found = items(&with_tabs(Vim, 132, 36), None, "q");
+        let found = items(&with_sessions(Vim, 132, 36), None, "q");
         assert_eq!(found[0].label, "Quit");
         assert_eq!(found[0].group, Group::Commands);
 
-        let found = items(&with_tabs(Vim, 132, 36), None, "reviewer");
+        let found = items(&with_sessions(Vim, 132, 36), None, "reviewer");
         assert_eq!(found[0].label, "Reviewer");
         assert_eq!(found[0].group, Group::Agents);
 
-        let found = items(&with_tabs(Vim, 132, 36), None, "tools");
+        let found = items(&with_sessions(Vim, 132, 36), None, "tools");
         assert_eq!(found[0].label, "Tools");
         assert_eq!(found[1].label, "Tools > code review pack");
     }
@@ -380,7 +380,7 @@ mod tests {
     #[test]
     fn vim_habits_find_quit_through_hidden_aliases() {
         for query in ["q!", "qa", "wq"] {
-            let found = items(&with_tabs(Vim, 132, 36), None, query);
+            let found = items(&with_sessions(Vim, 132, 36), None, query);
             assert_eq!(found[0].label, "Quit", "{query}");
             assert_eq!(found[0].meta, "quit", "{query}");
 
@@ -401,14 +401,14 @@ mod tests {
         assert!(!app.should_quit());
 
         for query in ["!", "a"] {
-            let found = items(&with_tabs(Vim, 132, 36), None, query);
+            let found = items(&with_sessions(Vim, 132, 36), None, query);
             assert!(found.iter().all(|item| item.label != "Quit"), "{query}");
         }
     }
 
     #[test]
     fn the_bar_draws_its_groups_and_selection() {
-        let mut app = with_tabs(Vim, 132, 36);
+        let mut app = with_sessions(Vim, 132, 36);
         press(&mut app, ":");
         type_text(&mut app, "rev");
         let s = screen(&app);
@@ -470,7 +470,7 @@ mod tests {
     }
 
     #[test]
-    fn tabnew_finds_new_tab_with_no_slash_command() {
+    fn an_alias_finds_new_session_with_no_slash_command() {
         let mut app = App::new(Vim, 132, 36);
         press(&mut app, "esc :");
         type_text(&mut app, "tabnew");
@@ -484,7 +484,7 @@ mod tests {
 
     #[test]
     fn jumps_close_every_layer() {
-        let mut app = with_tabs(Vim, 132, 36);
+        let mut app = with_sessions(Vim, 132, 36);
         app.push_layer(ACCOUNTS);
         press(&mut app, ":");
         type_text(&mut app, "flaky");
@@ -493,7 +493,7 @@ mod tests {
         assert_eq!(app.active, 1);
         assert_eq!(app.tabs.len(), 3);
 
-        let mut app = with_tabs(Vim, 132, 36);
+        let mut app = with_sessions(Vim, 132, 36);
         app.push_layer(ACCOUNTS);
         press(&mut app, ":");
         type_text(&mut app, "eval");
@@ -503,7 +503,7 @@ mod tests {
         assert_eq!(app.tabs[3].name, "eval");
         assert_eq!(app.tabs[3].agent, "Researcher");
 
-        let mut app = with_tabs(Vim, 132, 36);
+        let mut app = with_sessions(Vim, 132, 36);
         app.push_layer(ACCOUNTS);
         press(&mut app, ":");
         type_text(&mut app, "reviewer");
@@ -526,7 +526,7 @@ mod tests {
         press(&mut app, "esc");
         assert!(app.layers.is_empty());
 
-        let mut app = with_tabs(Vim, 132, 36);
+        let mut app = with_sessions(Vim, 132, 36);
         press(&mut app, ":");
         type_text(&mut app, "tools > code");
         press(&mut app, "enter");
@@ -806,7 +806,7 @@ mod tests {
         app.run_effect(Effect::OpenPicker);
         assert_eq!(kinds(&app), [ACCOUNTS, LayerKind::Keys, LayerKind::Picker]);
 
-        let mut app = with_tabs(Vim, 132, 36);
+        let mut app = with_sessions(Vim, 132, 36);
         app.tabs[app.active].scroll = 3;
         app.push_layer(ACCOUNTS);
         app.run_effect(Effect::ClearTab);

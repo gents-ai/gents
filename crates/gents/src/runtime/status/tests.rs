@@ -1518,3 +1518,19 @@ async fn the_embedded_ready_wait_refuses_a_node_whose_router_failed() {
     owner.close().await.unwrap();
     node.shutdown().await.unwrap();
 }
+
+#[nuclei::test]
+async fn publish_error_keeps_latched_router_failure() {
+    let db = test_node().await;
+    let node = db.node.clone();
+    let node_did = node.node_identity_did().unwrap().to_owned();
+    let status = RuntimeStatusHandle::new(node.clone(), node_did.clone());
+
+    status.publish_router_failed(ROUTER_FAILED).await;
+    status.publish_error("later reconcile warning").await;
+
+    let row = fetch_runtime_row(&node, &node_did).await;
+    assert_eq!(row.last_reconcile_result, "error");
+    assert_eq!(row.last_reconcile_error, ROUTER_FAILED);
+    node.shutdown().await.unwrap();
+}

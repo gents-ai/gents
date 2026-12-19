@@ -1742,7 +1742,8 @@ async fn accounted_call(
     let call = json!({
         "call_id": call, "request_id": request.request_id, "request_doc_id": request.doc_id,
         "call_seq": seq, "session_id": request.session_id, "node_did": OWNER,
-        "agent_did": did("a"), "call_kind": "inference", "queued_at": node.next_at(),
+        "agent_did": did("a"), "call_kind": "inference", "call_state": "completed",
+        "queued_at": node.next_at(),
         "context_accounting_json": accounting(used),
     });
     let mutation = "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }";
@@ -6592,17 +6593,17 @@ fn pack_rows_mirror_the_desktop() {
     assert_eq!(
         shown_rows(&offline),
         [
-            (" Installed", Label),
+            (" INSTALLED", Label),
             (" acme/git   1.0.0, 1.1.0 available", Plain),
             ("   Adds 2 agents · 1 skill", Label),
             (" acme/ocr   0.2.0 · couldn't check for updates", Plain),
-            (" Model calls", Label),
+            (" MODEL CALLS", Label),
             (" acme/ocr   gpt-fast", Plain),
             (" acme/git   Not set", Plain),
-            (" Registry", Label),
+            (" REGISTRY", Label),
             (" Search   Packs and plugins", Plain),
             ("   offline", Warn),
-            (" Account", Label),
+            (" ACCOUNT", Label),
             (" Sign in   A token from your registry dashboard", Plain),
         ]
     );
@@ -6610,11 +6611,11 @@ fn pack_rows_mirror_the_desktop() {
     assert_eq!(
         shown_rows(&signed_in)[4..],
         [
-            (" Registry", Label),
+            (" REGISTRY", Label),
             (" Search   acme", Plain),
             (" acme/git   Git tools · Installed", Label),
             (" acme/web", Plain),
-            (" Account", Label),
+            (" ACCOUNT", Label),
             (" ada   Signed in to the registry", Plain),
         ]
     );
@@ -6650,10 +6651,10 @@ fn pack_rows_show_the_empty_and_unread_states() {
     assert_eq!(
         shown_rows(&unread)[..6],
         [
-            (" Installed", Label),
+            (" INSTALLED", Label),
             (" Couldn't read the installed packs", Warn),
             ("   denied", Warn),
-            (" Registry", Label),
+            (" REGISTRY", Label),
             (" Search   Packs and plugins", Plain),
             (" The registry has no packs yet", Label),
         ]
@@ -6676,7 +6677,7 @@ fn pack_rows_tell_a_failed_model_calls_read() {
         "plugins": [{ "plugin": "acme/ocr", "slot": "vision", "profile": null }],
         "profiles": [],
     });
-    let shows_group = |rows: &[MenuRow]| rows.iter().any(|row| row.text == " Model calls");
+    let shows_group = |rows: &[MenuRow]| rows.iter().any(|row| row.text == " MODEL CALLS");
 
     let (read, quiet) = pack_rows(Ok(&listed), Ok(&slots), None, Ok(&empty), "", 1, &none);
     let unread = Err("reading the plugin store failed: locked");
@@ -6708,7 +6709,7 @@ fn pack_rows_page_the_registry() {
             .into_iter()
             .skip_while(|row| row.text != " acme/git")
             .skip(1);
-        let paging = after.take_while(|row| row.text != " Account");
+        let paging = after.take_while(|row| row.text != " ACCOUNT");
         paging.map(|row| (row.text, row.enter)).collect::<Vec<_>>()
     };
     let to = |page| Some(MenuAct::Pack(PackAct::Page(page)));

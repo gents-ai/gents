@@ -121,6 +121,7 @@ pub struct UnavailableAgent {
     /// The agent's plugin tools could not be built because an installer held
     /// the plugin store: a transient cause the runtime recovers from itself.
     pub publication_busy: bool,
+    pub tool_surface_build_failure: bool,
 }
 
 impl UnavailableAgent {
@@ -135,11 +136,17 @@ impl UnavailableAgent {
             awaiting_first_probe: false,
             watcher_identity: None,
             publication_busy: false,
+            tool_surface_build_failure: false,
         }
     }
 
     pub fn with_publication_busy(mut self, publication_busy: bool) -> Self {
         self.publication_busy = publication_busy;
+        self
+    }
+
+    pub fn with_tool_surface_build_failure(mut self, tool_surface_build_failure: bool) -> Self {
+        self.tool_surface_build_failure = tool_surface_build_failure;
         self
     }
 

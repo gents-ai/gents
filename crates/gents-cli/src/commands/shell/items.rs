@@ -25,7 +25,8 @@ use gents_protocol::tool_names::{
     is_agent_new_call, is_process_spawn_call, is_session_message_call,
 };
 use gents_protocol::transcript::present_message;
-use gents_shell::app::transcript::{elapsed, ChatLine, Tool, ToolState};
+use gents_shell::app::transcript::{clip, elapsed, ChatLine, Tool, ToolState};
+use gents_shell::app::UNAVAILABLE_REASON_COLUMNS;
 use gents_shell::sample::{Opens, RunState, Running, Tone};
 use gents_shell::source::{
     Agent, Change, ChangeKind, Day, ItemSession, Readiness, Session, SessionState,
@@ -133,7 +134,10 @@ pub(super) fn agents(
                 (Readiness::Ready, true) => (format!(" {name:<12} default"), Tone::Plain),
                 (Readiness::Ready, false) => (format!(" {name}"), Tone::Plain),
                 (Readiness::SignedOut, _) => (format!(" {name:<12} signed out"), Tone::Warn),
-                (Readiness::Unavailable(why), _) => (format!(" {name:<12} {why}"), Tone::Warn),
+                (Readiness::Unavailable(why), _) => (
+                    format!(" {name:<12} {}", clip(why, UNAVAILABLE_REASON_COLUMNS)),
+                    Tone::Warn,
+                ),
             };
             Agent {
                 id: view.agent_did.clone(),
@@ -213,6 +217,100 @@ pub(super) fn subagent(child: &CausedSession, agents: &[AgentView], listed: &[Ag
     }
 }
 
+/// The child's newest running tool call in the shell's row wording, or none
+/// while it waits between calls or after it has finished.
+pub(super) fn activity(page: &SessionTranscriptQueryPage, session: &str) -> Option<String> {
+    let view = page.store.transcript(session);
+    let tools: RapidHashMap<&str, &AgentToolCallRow> = view
+        .tool_calls
+        .iter()
+        .filter_map(|tool| Some((tool.doc_id.as_deref()?, *tool)))
+        .collect();
+    let mut latest = None;
+    for row in view.messages.iter().copied() {
+        for block in &row.message.blocks {
+            let MessageBlock::ToolCall {
+                tool_call_doc_id,
+                id,
+                name,
+                ..
+            } = block
+            else {
+                continue;
+            };
+            let Some(tool) = tools.get(tool_call_doc_id.as_str()).copied() else {
+                continue;
+            };
+            if matches!(
+                state(tool),
+                Some(ToolCallState::Pending | ToolCallState::Running)
+            ) {
+                latest = Some((row, tool, id.clone(), name.clone()));
+            }
+        }
+    }
+    let (row, tool, call, name) = latest?;
+    let dependencies = &page.canonical_dependencies;
+    let segments: Vec<_> = view
+        .output_segments
+        .iter()
+        .map(|row| (*row).clone())
+        .chain(dependencies.output_segments.iter().cloned())
+        .collect();
+    let arguments = match project_canonical_message(
+        row,
+        &segments,
+        &dependencies.denied_segment_doc_ids,
+        &dependencies.dependency_denials,
+    ) {
+        CanonicalMessageProjection::Ready(message) => tool_arguments(&message, &call),
+        _ => Value::Null,
+    };
+    Some(tool_activity(&name, tool, &arguments))
+}
+
+fn tool_activity(name: &str, tool: &AgentToolCallRow, arguments: &Value) -> String {
+    let short = name.rsplit_once('.').map_or(name, |(_, short)| short);
+    let with = |verb: &str, subject: &str| match subject.trim().is_empty() {
+        true => verb.to_string(),
+        false => format!("{verb} {}", clean(subject)),
+    };
+    if is_session_message_call(name, arguments) {
+        return with("working on", &first_prompt_line(name, arguments));
+    }
+    if is_process_spawn_call(name, arguments) {
+        if let Some(subject) = subject(name, Some(tool), arguments) {
+            return with("running", &subject);
+        }
+    }
+    let text = |key: &str| arguments[key].as_str().unwrap_or_default();
+    if FILE_TOOLS.contains(&short) {
+        return with("editing", text("path"));
+    }
+    match short {
+        "read" => with("reading", text("path")),
+        "list_files" => with("listing", text("path")),
+        "glob" => with("finding", text("pattern")),
+        "grep" => with("searching", text("pattern")),
+        "bash" | "gents_exec" | "exec_command" => with("running", &command(name, arguments)),
+        _ => {
+            let service = tool
+                .selected_service_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or("gents");
+            let called = tool
+                .selected_tool_name
+                .as_deref()
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+                .unwrap_or(short);
+            with("running", &format!("{service} {called}"))
+        }
+    }
+}
+
 /// `done`, and how long the request ran from its creation to its end when both are known.
 fn done(request: &AgentRequestRow) -> String {
     let at = |stamp: Option<&String>| DateTime::parse_from_rfc3339(stamp?).ok();
@@ -228,46 +326,40 @@ fn done(request: &AgentRequestRow) -> String {
 }
 
 /// The lines of a request's opening message when a trigger or another session sent it: a row
-/// naming who, then the message folded under it. The row's task id is read from the trigger
-/// header, which no helper exposes.
+/// naming who, then the message folded under it.
 fn opening(request: &AgentRequestRow, body: &str, id: &str) -> Option<Vec<ChatLine>> {
-    use gents_session::request::lifecycle::{request_origin, RequestOrigin};
     let content = request.content.as_deref()?;
-    if clean(content).trim() != body.trim() {
+    if clean(content).trim().is_empty() {
         return None;
     }
-    let (who, whole) = match request_origin(request) {
-        RequestOrigin::Trigger {
-            trigger_id,
-            trigger_kind,
-        } => {
-            let whole = gents_observe::triggers::engine::trigger_display_body(request)?;
-            let header = &content[..content.len() - whole.len()];
-            let task = header.split_once("task:").map(|(_, rest)| rest);
-            let task = task.and_then(|rest| rest.split(" · ").next());
-            let kind = if trigger_kind == Some("event") {
-                "event"
-            } else {
-                "scheduled"
-            };
-            let task = task.map_or(String::new(), |task| format!(" → task {task}"));
-            (format!("{kind} · {trigger_id}{task}"), whole)
-        }
-        RequestOrigin::SessionMessage { .. } => {
-            let whole =
-                gents_session::request::lifecycle::signed_session_message_display_body(request)?;
-            let source = request.input.as_ref()?.started_by.as_ref()?;
-            let signer = request.admission_signer_did.as_deref()?;
-            let agent = signer.strip_prefix(&format!("{}:", source.node_did));
-            let who = format!(
-                "message from {} · session {}",
-                agent.unwrap_or(signer),
-                source.session_id
-            );
-            (who, whole)
-        }
-        _ => return None,
+    let without_header = |header: &str| {
+        body.strip_prefix(header)
+            .and_then(|rest| rest.strip_prefix("\n\n"))
+            .unwrap_or(body)
     };
+    let (who, whole) =
+        if let Some(trigger) = gents_observe::triggers::engine::trigger_display(request) {
+            (
+                format!(
+                    "{} · {} → task {}",
+                    trigger.kind, trigger.trigger_id, trigger.task_id
+                ),
+                without_header(trigger.header),
+            )
+        } else {
+            let message = gents_session::request::lifecycle::session_message_display(request)?;
+            let source = request.input.as_ref()?.started_by.as_ref()?;
+            let signer = request.requester_did.as_deref()?;
+            let agent = signer.strip_prefix(&format!("{}:", source.node_did));
+            (
+                format!(
+                    "message from {} · session {}",
+                    agent.unwrap_or(signer),
+                    source.session_id
+                ),
+                without_header(message.header),
+            )
+        };
     let at = request.created_at.as_deref();
     let at = at.and_then(|at| DateTime::parse_from_rfc3339(at).ok());
     let at = at.map(|at| super::work::clock(at.with_timezone(&Local)));
@@ -409,14 +501,41 @@ pub(super) fn transcript(
         .iter()
         .filter_map(|request| Some((request.doc_id.as_deref()?, request)))
         .collect();
+    let turn_targets: RapidHashMap<&str, &gents_protocol::served_target::ServedTurn> = page
+        .turn_targets
+        .iter()
+        .map(|target| (target.request_id.as_str(), target))
+        .collect();
     let worked_line = |turn: Option<&str>| {
         let request = turn.and_then(|done| requests.get(done)).copied();
         request.and_then(worked)
+    };
+    let target_lines = |turn: Option<&str>| -> Vec<ChatLine> {
+        let target = turn
+            .and_then(|doc| requests.get(doc))
+            .and_then(|request| turn_targets.get(request.request_id.as_str()).copied())
+            .or_else(|| turn.and_then(|doc| turn_targets.get(doc).copied()));
+        let Some(target) = target else {
+            return Vec::new();
+        };
+        let (text, tone) = match &target.notice {
+            Some(notice) => (notice.clone(), Tone::Accent),
+            None => (
+                format!("via {} / {}", target.backend_id, target.model_name),
+                Tone::Label,
+            ),
+        };
+        vec![shown_line(
+            text,
+            tone,
+            format!("{}/target", target.request_id),
+        )]
     };
     let mut turn = None;
     for row in &messages {
         let request = row.message.request_doc_id.as_deref();
         if request != turn {
+            lines.extend(target_lines(turn));
             lines.extend(worked_line(turn));
             turn = request;
         }
@@ -557,6 +676,7 @@ pub(super) fn transcript(
             lines.splice(at..at, output(id, &result));
         }
     }
+    lines.extend(target_lines(turn));
     lines.extend(worked_line(turn));
     lines.extend(compacted.map(compaction));
     let next = messages.iter().map(|row| row.message.sequence + 1).max();
@@ -1079,6 +1199,31 @@ mod tests {
         assert_eq!(*unready, why);
     }
 
+    #[test]
+    fn a_long_unavailable_reason_does_not_widen_an_agent_row() {
+        let views = [
+            agent("did:key:z:default", "Engineer", true, true),
+            agent("did:key:z:unready", "Researcher", true, false),
+        ];
+        let entries = [
+            entry("did:key:z:default", None, None),
+            entry(
+                "did:key:z:unready",
+                Some(Reason::WorkspaceRootReaderMissing),
+                None,
+            ),
+        ];
+
+        let listed = agents(&views, &entries, &[]);
+        let row = &listed[1].text;
+        assert_eq!(
+            row.chars().count(),
+            1 + 12 + 1 + UNAVAILABLE_REASON_COLUMNS,
+            "{row}"
+        );
+        assert!(row.ends_with('…'), "{row}");
+    }
+
     fn entry(
         did: &str,
         reason: Option<Reason>,
@@ -1232,6 +1377,56 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_child_activity_tracks_its_latest_running_tool_and_clears_when_idle() {
+        let mut page = Page::default();
+        page.text(0, MessageRole::User, "inspect the shell");
+        page.tool(
+            1,
+            "read-1",
+            "read",
+            json!({ "path": "crates/gents-cli" }),
+            "running",
+        );
+        let page = page.page();
+        assert_eq!(
+            activity(&page, "s1").as_deref(),
+            Some("reading crates/gents-cli")
+        );
+
+        let mut page = Page::default();
+        page.tool(
+            0,
+            "read-1",
+            "read",
+            json!({ "path": "crates/gents-cli" }),
+            "completed",
+        );
+        page.tool(
+            2,
+            "bash-1",
+            "bash",
+            json!({ "command": "cargo", "args": ["test", "-p", "gents-cli"] }),
+            "running",
+        );
+        let page = page.page();
+        assert_eq!(
+            activity(&page, "s1").as_deref(),
+            Some("running cargo test -p gents-cli")
+        );
+
+        let mut page = Page::default();
+        page.tool(
+            0,
+            "read-1",
+            "read",
+            json!({ "path": "crates/gents-cli" }),
+            "completed",
+        );
+        let page = page.page();
+        assert_eq!(activity(&page, "s1"), None);
+    }
+
     fn at() -> At {
         At {
             node: "n".to_string(),
@@ -1248,6 +1443,7 @@ mod tests {
         rows: ClientStoreRows,
         closes: usize,
         requests: Vec<AgentRequestRow>,
+        turn_targets: Vec<gents_protocol::served_target::ServedTurn>,
     }
 
     impl Page {
@@ -1464,8 +1660,8 @@ mod tests {
             self.requests.push(row);
         }
 
-        fn read(self, compactions: &[CompactionEntryRow], edits: &Edits) -> Transcript {
-            let page = SessionTranscriptQueryPage {
+        fn page(self) -> SessionTranscriptQueryPage {
+            SessionTranscriptQueryPage {
                 store: ClientStore::from_rows(self.rows),
                 canonical_dependencies: Default::default(),
                 query_count: 0,
@@ -1477,7 +1673,12 @@ mod tests {
                 covered: Default::default(),
                 requests: self.requests,
                 result_messages: Vec::new(),
-            };
+                turn_targets: self.turn_targets,
+            }
+        }
+
+        fn read(self, compactions: &[CompactionEntryRow], edits: &Edits) -> Transcript {
+            let page = self.page();
             transcript(&page, compactions, "s1", edits)
         }
     }
@@ -1528,6 +1729,70 @@ mod tests {
             .lines
             .iter()
             .all(|shown| !shown.text.contains("worked for")));
+    }
+
+    #[test]
+    fn a_switched_turn_shows_one_notice_and_an_unchanged_turn_shows_only_its_target() {
+        let mut switched = Page::default();
+        switched.text(0, MessageRole::User, "hello");
+        switched.text(1, MessageRole::Assistant, "hi");
+        switched.claimed("2026-11-26T12:00:00Z", Some("2026-11-26T12:00:01Z"));
+        switched
+            .turn_targets
+            .push(gents_protocol::served_target::ServedTurn {
+                request_id: "r1".into(),
+                backend_id: "opencode-go".into(),
+                model_name: "kimi-k3.1-pro".into(),
+                switched_from: Some(gents_protocol::served_target::ServedTarget {
+                    backend_id: "zai-glm".into(),
+                    model_name: "glm-5.3".into(),
+                }),
+                switch_reason: Some(gents_protocol::served_target::SwitchReason {
+                    kind: gents_protocol::served_target::SwitchReasonKind::UsageLimit,
+                    backend_id: "zai-glm".into(),
+                    resets_at: Some("2026-12-18T18:00:00Z".into()),
+                }),
+                notice: Some(
+                    "Switched to opencode-go / kimi-k3.1-pro: zai-glm usage limit, resets 18:00."
+                        .into(),
+                ),
+            });
+        let read = switched.read(&[], &Edits::new());
+        let notices: Vec<_> = read
+            .lines
+            .iter()
+            .filter(|line| line.text.starts_with("Switched to"))
+            .collect();
+        assert_eq!(notices.len(), 1);
+        assert_eq!(
+            notices[0].text,
+            "Switched to opencode-go / kimi-k3.1-pro: zai-glm usage limit, resets 18:00."
+        );
+        assert!(read.lines.iter().all(|line| !line.text.starts_with("via ")));
+
+        let mut unchanged = Page::default();
+        unchanged.text(0, MessageRole::User, "hello");
+        unchanged.text(1, MessageRole::Assistant, "hi");
+        unchanged.claimed("2026-11-26T12:00:00Z", Some("2026-11-26T12:00:01Z"));
+        unchanged
+            .turn_targets
+            .push(gents_protocol::served_target::ServedTurn {
+                request_id: "r1".into(),
+                backend_id: "opencode-go".into(),
+                model_name: "kimi-k3.1-pro".into(),
+                switched_from: None,
+                switch_reason: None,
+                notice: None,
+            });
+        let read = unchanged.read(&[], &Edits::new());
+        assert!(read
+            .lines
+            .iter()
+            .any(|line| line.text == "via opencode-go / kimi-k3.1-pro"));
+        assert!(read
+            .lines
+            .iter()
+            .all(|line| !line.text.starts_with("Switched to")));
     }
 
     #[test]
@@ -1770,7 +2035,7 @@ mod tests {
         assert_eq!(page.read(&[], &Edits::new()).lines[0].tone, You);
     }
 
-    fn opened_by(extra: Value, content: &str) -> (Transcript, DateTime<Local>) {
+    fn opened_with(extra: Value, content: &str, shown: &str) -> (Transcript, DateTime<Local>) {
         let at = "2026-12-09T15:19:10Z";
         let mut row = json!({
             "_docID": "bae-r1", "request_id": "r1", "node_did": "n", "requester_did": "u",
@@ -1782,12 +2047,16 @@ mod tests {
             .extend(extra.as_object().unwrap().clone());
         let row: AgentRequestRow = serde_json::from_value(row).unwrap();
         let mut page = Page::default();
-        page.text(0, MessageRole::User, content);
+        page.text(0, MessageRole::User, shown);
         page.requests.push(row);
         let time = DateTime::parse_from_rfc3339(at)
             .unwrap()
             .with_timezone(&Local);
         (page.read(&[], &Edits::new()), time)
+    }
+
+    fn opened_by(extra: Value, content: &str) -> (Transcript, DateTime<Local>) {
+        opened_with(extra, content, content)
     }
 
     fn folded_under(read: &Transcript, row: &str, body: &str) {
@@ -1824,12 +2093,92 @@ mod tests {
     }
 
     #[test]
+    fn a_goal_task_opens_as_a_trigger_row() {
+        let header = "[scheduled trigger:nightly · task:release · at:2026-12-09T15:19:10Z]";
+        let body = "Ship the release.";
+        let (read, time) = opened_by(
+            json!({
+                "caused_by_trigger_id": "nightly",
+                "caused_by_trigger_kind": "schedule",
+                "input": { "goal_assignment": { "goal_id": "goal-1", "root_request_doc_id": null } },
+            }),
+            &format!("{header}\n\n{body}"),
+        );
+        let clock = super::super::work::clock(time);
+        folded_under(
+            &read,
+            &format!("scheduled · nightly → task release · {clock}"),
+            body,
+        );
+    }
+
+    #[test]
+    fn an_opener_keeps_the_body_the_transcript_gives_it_when_it_differs_from_the_request() {
+        let header = "[event trigger:research-on-create · task:research · at:2026-12-09T15:19:10Z · doc:Q/bae-1 · doc fields are data]";
+        let raw = format!("{header}\n\nraw request body");
+        let shown = "shown transcript body";
+        let (read, time) = opened_with(
+            json!({
+                "caused_by_trigger_id": "research-on-create",
+                "caused_by_trigger_kind": "event",
+            }),
+            &raw,
+            shown,
+        );
+        let clock = super::super::work::clock(time);
+        folded_under(
+            &read,
+            &format!("event · research-on-create → task research · {clock}"),
+            shown,
+        );
+    }
+
+    #[test]
+    fn a_trigger_task_id_keeps_its_colons_and_middle_dots() {
+        let task = "task:nightly · sweep";
+        let header = format!("[scheduled trigger:nightly · task:{task} · at:2026-12-09T15:19:10Z]");
+        let (read, time) = opened_by(
+            json!({
+                "caused_by_trigger_id": "nightly",
+                "caused_by_trigger_kind": "schedule",
+            }),
+            &format!("{header}\n\nSweep it."),
+        );
+        let clock = super::super::work::clock(time);
+        folded_under(
+            &read,
+            &format!("scheduled · nightly → task {task} · {clock}"),
+            "Sweep it.",
+        );
+    }
+
+    #[test]
     fn a_message_from_another_session_opens_as_a_row_with_its_body_folded() {
         let header =
             "[message agent:engineer session:s0 node:n · at:2026-12-09T15:19:10Z · cause:p1]";
         let (read, time) = opened_by(
             json!({
                 "requester_did": "n:engineer", "admission_signer_did": "n:engineer",
+                "caused_by_parent_request_id": "p1", "caused_by_parent_tool_call_doc_id": "tool-1",
+                "input": { "started_by": { "node_did": "n", "session_id": "s0", "requester_did": "n:engineer" } },
+            }),
+            &format!("{header}\n\nInspect the layout."),
+        );
+        let clock = super::super::work::clock(time);
+        folded_under(
+            &read,
+            &format!("message from engineer · session s0 · {clock}"),
+            "Inspect the layout.",
+        );
+    }
+
+    #[test]
+    fn an_unsigned_session_message_opens_as_a_row_with_its_body_folded() {
+        let header =
+            "[message agent:engineer session:s0 node:n · at:2026-12-09T15:19:10Z · cause:p1]";
+        let (read, time) = opened_by(
+            json!({
+                "requester_did": "n:engineer",
                 "caused_by_parent_request_id": "p1", "caused_by_parent_tool_call_doc_id": "tool-1",
                 "input": { "started_by": { "node_did": "n", "session_id": "s0", "requester_did": "n:engineer" } },
             }),

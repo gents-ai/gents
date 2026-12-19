@@ -121,6 +121,54 @@ fn a_document_pack_with_a_plugin_compiled_from_source_installs_and_its_removal_r
     Ok(())
 }
 
+/// An offline install writes through the home's loopback endpoint as the
+/// User, so a plugin granted `delete` on its collections stages its delete
+/// roots in that same transaction instead of refusing the install.
+#[test]
+fn an_offline_install_grants_a_plugin_delete_on_its_collections() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let home = temp.path().join("node");
+    let home_arg = home.to_str().context("path")?;
+    run_init_json(
+        temp.path(),
+        &["--node-name", "pack-deleter", "--home", home_arg],
+    )?;
+    let pack = temp.path().join("deleting");
+    copy_dir_all(&fixture_pack_dir("job_plugin_fixture"), &pack)?;
+    let manifest_path = pack.join("manifest.json");
+    let mut manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(&manifest_path)?)?;
+    manifest["plugins"][0]["data"]["ops"] = serde_json::json!(["query", "insert", "delete"]);
+    std::fs::write(&manifest_path, serde_json::to_vec_pretty(&manifest)?)?;
+
+    let install = run_cli_json(
+        temp.path(),
+        &[
+            "config",
+            "pack",
+            "install",
+            pack.to_str().context("path")?,
+            "--home",
+            home_arg,
+        ],
+    )?;
+    anyhow::ensure!(
+        install["apply"]["plugins"][0]["name"] == "job_fixture",
+        "{install}"
+    );
+    let installed = gents_pack::plugin::store::read_record(&home, "fixture", "job_fixture")?;
+    anyhow::ensure!(
+        installed
+            .declaration
+            .data
+            .context("data")?
+            .ops
+            .iter()
+            .any(|op| op == "delete"),
+        "the installed plugin lost its delete grant"
+    );
+    Ok(())
+}
+
 /// Unroutable: a connection to it fails immediately rather than timing out,
 /// so a test that must never reach the network still runs fast if it
 /// accidentally does.

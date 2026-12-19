@@ -310,6 +310,14 @@ pub async fn build_backend_client(
                 ),
             ))
         }
+        BackendProviderKind::AnthropicCompatible => Ok(BackendClient::AnthropicApiKey(
+            crate::clients::claude_subscription::ClaudeSubscriptionClient::with_platform(
+                agent.node_did(),
+                agent.backend_id.as_deref().unwrap_or(""),
+                ApiKeyBearer::new(api_key.to_owned()),
+                crate::clients::claude_messages::ClaudeRoute::compatible(&agent.backend_endpoint),
+            ),
+        )),
         BackendProviderKind::ClaudeGateway
         | BackendProviderKind::ClaudeFoundry
         | BackendProviderKind::ClaudeAnthropicAws
@@ -616,6 +624,40 @@ mod tests {
             .expect("route");
         assert_eq!(issuer.family, "AnthropicApiKey");
         assert_eq!(issuer.endpoint, sign_in.endpoint);
+    }
+
+    #[nuclei::test]
+    async fn anthropic_compatible_builds_a_key_messages_client_on_its_endpoint() {
+        let node = test_node().await;
+        let mut agent = test_agent(
+            BackendProviderKind::AnthropicCompatible,
+            gents_loop::openai_wire::OpenAiWireApi::ChatCompletions,
+        );
+        agent.backend_endpoint = "https://api.z.ai/api/anthropic".into();
+        let client = build_backend_client(
+            std::sync::Arc::default(),
+            node,
+            &agent,
+            "placeholder-key",
+            Duration::from_secs(1),
+        )
+        .await
+        .expect("compatible key client builds without I/O");
+        let BackendClient::AnthropicApiKey(messages) = &client else {
+            panic!("expected an Anthropic Messages client");
+        };
+        assert_eq!(client.provider_family(), "AnthropicCompatible");
+        assert_eq!(
+            messages.route.issuer_uri().unwrap(),
+            "https://api.z.ai/api/anthropic/v1/messages?beta=true"
+        );
+        let issuer = client.replay_issuer().expect("built URI").expect("route");
+        assert_eq!(issuer.family, "AnthropicCompatible");
+        assert!(
+            issuer.endpoint.contains("https://api.z.ai"),
+            "{}",
+            issuer.endpoint
+        );
     }
 
     #[nuclei::test]

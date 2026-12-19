@@ -9,6 +9,7 @@ use gents_protocol::mcp::{
     CallToolRequestParams, CallToolResponse, CancelTaskParams, CancelTaskResult, GetTaskParams,
     GetTaskResult, ListToolsResult,
 };
+use gents_store::identity::NodeIdentity;
 use net::http::{HeaderName, HeaderValue};
 use nuclei::sync::RwLock;
 use tracing::Instrument;
@@ -16,6 +17,7 @@ use tracing::Instrument;
 use crate::mcp::client::{
     McpClientError, SseRetryPolicy, StreamableHttpClient, StreamableHttpClientConfig,
 };
+use crate::mcp::identity_headers::{McpCallIdentity, McpIdentityHeaders, SignedMcpIdentityHeaders};
 
 mod auth_refusal;
 use gents_inference::trace_context::current_trace_context_headers;
@@ -60,6 +62,7 @@ pub struct McpCallOptions<'a> {
     pub node_did: Option<&'a str>,
     pub connect_timeout: std::time::Duration,
     pub retry_policy: McpCallRetryPolicy,
+    pub identity: Option<McpCallIdentity>,
 }
 
 pub const NODE_DID_HEADER: &str = "x-node-did";
@@ -92,8 +95,13 @@ type CancelTaskFuture = Pin<
 >;
 type ConnectFuture = Pin<Box<dyn Future<Output = Result<McpConnection>> + Send + 'static>>;
 type ListToolsFn = dyn Fn() -> ListToolsFuture + Send + Sync;
-type CallToolFn =
-    dyn Fn(CallToolRequestParams, Option<Arc<[(String, String)]>>) -> CallToolFuture + Send + Sync;
+type CallToolFn = dyn Fn(
+        CallToolRequestParams,
+        Option<Arc<[(String, String)]>>,
+        RapidHashMap<HeaderName, HeaderValue>,
+    ) -> CallToolFuture
+    + Send
+    + Sync;
 type GetTaskFn = dyn Fn(GetTaskParams) -> GetTaskFuture + Send + Sync;
 type CancelTaskFn = dyn Fn(CancelTaskParams) -> CancelTaskFuture + Send + Sync;
 type ConnectFn = dyn Fn(String, String, Option<String>, RapidHashMap<String, String>) -> ConnectFuture
@@ -180,10 +188,10 @@ fn wrap_connection(
             let c = Arc::clone(&c1);
             Box::pin(async move { c.list_tools().await.context("list_tools") })
         }),
-        call_tool_fn: Box::new(move |params, param_headers| {
+        call_tool_fn: Box::new(move |params, param_headers, extra_headers| {
             let c = Arc::clone(&c2);
             Box::pin(async move {
-                c.call_tool_with_param_headers(params, param_headers.as_deref())
+                c.call_tool_with_headers(params, param_headers.as_deref(), &extra_headers)
                     .await
                     .map_err(McpCallFailure::from_client_error)
             })
@@ -240,6 +248,20 @@ fn insert_trace_context_headers(
         };
         headers.entry(name).or_insert(value);
     }
+}
+
+fn parse_call_headers(
+    raw_headers: RapidHashMap<String, String>,
+) -> Result<RapidHashMap<HeaderName, HeaderValue>> {
+    let mut headers = RapidHashMap::with_capacity_and_hasher(raw_headers.len(), Default::default());
+    for (name, value) in raw_headers {
+        let header_name = HeaderName::from_bytes(name.as_bytes())
+            .with_context(|| format!("invalid MCP call header name '{name}'"))?;
+        let header_value = HeaderValue::from_str(value.as_str())
+            .with_context(|| format!("invalid MCP call header value for '{name}'"))?;
+        headers.insert(header_name, header_value);
+    }
+    Ok(headers)
 }
 
 async fn connect_mcp_service(
@@ -311,6 +333,7 @@ pub struct McpPool {
     inner: Arc<RwLock<RapidHashMap<ParkKey, Arc<McpConnection>>>>,
     connect_fn: Arc<ConnectFn>,
     trace_context_headers_fn: Arc<TraceContextHeadersFn>,
+    identity_headers: Option<Arc<dyn McpIdentityHeaders>>,
     idle_ttl: Option<std::time::Duration>,
     resume_stats: ResumeStatsRegistry,
     park: Arc<std::sync::Mutex<RapidHashMap<ParkKey, ParkState>>>,
@@ -387,6 +410,7 @@ impl McpPool {
             inner: Arc::new(RwLock::new(RapidHashMap::new())),
             connect_fn: default_connect_fn(edge, resume_stats.clone()),
             trace_context_headers_fn: Arc::new(current_trace_context_headers),
+            identity_headers: None,
             idle_ttl: Some(DEFAULT_MCP_IDLE_TTL),
             resume_stats,
             park: Arc::new(std::sync::Mutex::new(RapidHashMap::new())),
@@ -425,6 +449,16 @@ impl McpPool {
         self
     }
 
+    pub fn with_node_identity(mut self, identity: Arc<dyn NodeIdentity>) -> Self {
+        self.identity_headers = Some(Arc::new(SignedMcpIdentityHeaders::new(identity)));
+        self
+    }
+
+    pub fn with_identity_header_provider(mut self, provider: Arc<dyn McpIdentityHeaders>) -> Self {
+        self.identity_headers = Some(provider);
+        self
+    }
+
     pub fn resume_stats(&self, service_id: &str) -> Arc<McpResumeStats> {
         self.resume_stats.stats_for(service_id)
     }
@@ -452,6 +486,7 @@ impl McpPool {
                 },
             ),
             trace_context_headers_fn: Arc::new(current_trace_context_headers),
+            identity_headers: None,
             idle_ttl: None,
             resume_stats: ResumeStatsRegistry::default(),
             park: Arc::new(std::sync::Mutex::new(RapidHashMap::new())),
@@ -510,7 +545,7 @@ impl McpPool {
                             let endpoint = endpoint_for_list.clone();
                             Box::pin(async move { handler(service_id, endpoint).await })
                         }),
-                        call_tool_fn: Box::new(move |params, _param_headers| {
+                        call_tool_fn: Box::new(move |params, _param_headers, _extra_headers| {
                             let call = Arc::clone(&call);
                             Box::pin(async move {
                                 call(params).await.map(Into::into).map_err(|error| {
@@ -662,6 +697,7 @@ impl McpPool {
                 node_did,
                 connect_timeout,
                 retry_policy: McpCallRetryPolicy::default(),
+                identity: None,
             },
         )
         .await
@@ -720,6 +756,9 @@ impl McpPool {
             McpCallPhase::InitialCall
         };
         async {
+            let call_headers = self
+                .signed_call_headers(options.identity.as_ref())
+                .await?;
             let mut retries_used = 0usize;
             let mut admission = ParkAdmission::Normal;
             let mut cached_param_headers: Option<Arc<[(String, String)]>> = None;
@@ -768,7 +807,12 @@ impl McpPool {
                     }
                 }
                 match self
-                    .call_tool_once(&connection, params.clone(), cached_param_headers.clone())
+                    .call_tool_once(
+                        &connection,
+                        params.clone(),
+                        cached_param_headers.clone(),
+                        call_headers.clone(),
+                    )
                     .await
                 {
                     Ok(response) => {
@@ -980,13 +1024,26 @@ impl McpPool {
         })?
     }
 
+    async fn signed_call_headers(
+        &self,
+        identity: Option<&McpCallIdentity>,
+    ) -> Result<RapidHashMap<HeaderName, HeaderValue>> {
+        match (&self.identity_headers, identity) {
+            (Some(provider), Some(identity)) => {
+                parse_call_headers(provider.headers(identity).await?)
+            }
+            _ => Ok(RapidHashMap::new()),
+        }
+    }
+
     async fn call_tool_once(
         &self,
         connection: &McpConnection,
         params: CallToolRequestParams,
         param_headers: Option<Arc<[(String, String)]>>,
+        extra_headers: RapidHashMap<HeaderName, HeaderValue>,
     ) -> std::result::Result<CallToolResponse, McpCallFailure> {
-        (connection.call_tool_fn)(params, param_headers).await
+        (connection.call_tool_fn)(params, param_headers, extra_headers).await
     }
 
     async fn get_or_connect(

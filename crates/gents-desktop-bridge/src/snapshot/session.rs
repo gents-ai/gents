@@ -25,7 +25,7 @@ use super::super::types::{
     SessionProjectionRevisionView, SessionTimelinePageView, ToolCallView,
 };
 use super::request_matches_node;
-use super::timeline::build_rendered_timeline;
+use super::timeline::{build_rendered_timeline, insert_turn_targets};
 
 pub(super) fn question_reply_view(
     store: &ClientStore,
@@ -304,6 +304,7 @@ pub fn build_session_snapshot_from_store_for_node(
             context_totals_exact: true,
             pending_owner_known: true,
             include_live_tail: true,
+            turn_targets: &[],
         },
         node_did,
         session_id,
@@ -342,6 +343,7 @@ pub async fn build_session_snapshot_for_node(
             context_totals_exact: true,
             include_live_tail: true,
             request_projection: None,
+            turn_targets: &[],
         },
     )
     .await
@@ -357,6 +359,7 @@ pub struct SessionReadInputs<'a> {
     pub context_totals_exact: bool,
     pub include_live_tail: bool,
     pub request_projection: Option<&'a [AgentRequestRow]>,
+    pub turn_targets: &'a [gents_protocol::served_target::ServedTurn],
 }
 
 pub async fn build_session_snapshot_for_node_with_transcript(
@@ -517,6 +520,7 @@ pub async fn build_session_snapshot_from_live_reads(
         context_totals_exact,
         include_live_tail,
         request_projection,
+        turn_targets,
     } = inputs;
     let SessionLiveReads {
         store,
@@ -537,6 +541,7 @@ pub async fn build_session_snapshot_from_live_reads(
             context_totals_exact,
             pending_owner_known: context_totals_exact,
             include_live_tail,
+            turn_targets,
         },
         node_did,
         session_id,
@@ -1659,6 +1664,7 @@ mod paging_coverage_tests {
                     context_totals_exact: case.complete,
                     pending_owner_known: false,
                     include_live_tail: true,
+                    turn_targets: &[],
                 },
                 Some("node"),
                 "session",

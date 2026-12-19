@@ -269,8 +269,17 @@ pub async fn install_documents_report(
                     .local_node()
                     .context("local pack install requires the owned Node")?
                     .clone();
+                let user = identity::Did::new(
+                    endpoint
+                        .principal_did()
+                        .context("the loopback endpoint names no User")?,
+                )?;
+                // The writer keeps the owned Node behind its loopback endpoint,
+                // so what the User's transaction stages natively (a plugin's
+                // delete roots) lands in that same transaction.
                 Some(LocalPackAccess {
-                    writer: gents_store::config_client::ConfigAccess::Graphql(endpoint),
+                    writer: gents_store::config_client::ConfigAccess::local_as(node.clone(), user)
+                        .with_client_signed_writes_through(endpoint)?,
                     schema: gents_store::config_client::ConfigAccess::local_as(
                         node,
                         identity::Did::new(&owner)?,

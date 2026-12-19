@@ -86,6 +86,7 @@ fn a_kind_that_is_not_a_platform_takes_no_settings() {
         Kind::XaiGrokOAuth,
         Kind::ClaudeCliSubscription,
         Kind::AnthropicApiKey,
+        Kind::AnthropicCompatible,
     ] {
         assert_eq!(ClaudePlatform::validate(kind, None), Ok(()));
         assert_eq!(
@@ -94,6 +95,8 @@ fn a_kind_that_is_not_a_platform_takes_no_settings() {
         );
         assert!(!kind.is_claude_platform());
     }
+    assert!(Kind::AnthropicCompatible.uses_messages_wire());
+    assert_eq!(Kind::AnthropicCompatible.claude_provider(), None);
 }
 
 #[test]
@@ -329,6 +332,9 @@ fn the_provider_kinds_map_to_claude_codes_providers() {
         assert_eq!(kind.claude_provider(), None);
         assert!(!kind.uses_messages_wire());
     }
+    assert!(Kind::AnthropicCompatible.uses_messages_wire());
+    assert_eq!(Kind::AnthropicCompatible.claude_provider(), None);
+    assert!(!Kind::AnthropicCompatible.is_claude_platform());
     for kind in Kind::ALL {
         assert_eq!(Kind::parse_optional(Some(kind.as_str())).unwrap(), kind);
         assert_eq!(

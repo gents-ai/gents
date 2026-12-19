@@ -38,6 +38,7 @@ import Proofs.Conformance.DatasetExport
 import Proofs.Conformance.NodePort
 import Proofs.Conformance.ClientShellPackReview
 import Proofs.Conformance.ClientNotifyPermission
+import Proofs.Conformance.ClientNotifyLength
 import Proofs.Conformance.PackPinMigration
 import Proofs.Conformance.PackEmbeddedScript
 import Proofs.Conformance.PluginActor
@@ -51,6 +52,7 @@ import Proofs.Conformance.ReceiptStubIds
 import Proofs.Conformance.AgentReadTarget
 import Proofs.Conformance.Identity.PackIdentity
 import Proofs.Conformance.SandboxDbBudget
+import Proofs.Conformance.BindLiveness
 import Proofs.Conformance.SourceWorkspace.DataModel
 import Proofs.Conformance.SourceWorkspace.Plugin
 import Proofs.Conformance.SourceWorkspace.Lens
