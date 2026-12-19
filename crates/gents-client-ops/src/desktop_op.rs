@@ -11,6 +11,7 @@ use gents_protocol::operations::pack::hosted::HostedInstallFailure;
 use gents_protocol::operations::pack::{
     PackInstallRefusal, PackInstallRefusalClass, PackOperationError,
 };
+use gents_protocol::operations::skill::SkillFileView;
 use gents_service::args::ToolCeilingArg;
 use gents_store::local::store_key::StoreKeyCustodyChoice;
 use serde_json::{json, Value};
@@ -182,6 +183,19 @@ pub async fn execute(edge: &edge::Edge, request: DesktopOpRequest) -> DesktopOpR
                 .await
                 .map(|()| Value::Null),
             )
+        }
+        DesktopOpRequest::SkillFileRead { contents } => {
+            let view = gents_documents::skills::parse_skill_md(&contents).and_then(
+                |(frontmatter, instructions)| {
+                    serde_json::to_value(SkillFileView {
+                        name: frontmatter.name,
+                        description: frontmatter.description,
+                        instructions,
+                    })
+                    .map_err(anyhow::Error::from)
+                },
+            );
+            from_anyhow(view)
         }
         DesktopOpRequest::PackInstalled {
             home,
@@ -436,6 +450,42 @@ mod tests {
         assert_eq!(
             digest.unwrap().class,
             PackInstallRefusalClass::DigestChanged
+        );
+    }
+
+    #[nuclei::test]
+    async fn skill_file_read_parses_frontmatter_and_body() {
+        let edge = gents_store::test_support::test_edge();
+        let response = execute(
+            &edge,
+            DesktopOpRequest::SkillFileRead {
+                contents: "---\nname: release-notes\ndescription: Drafts release notes\n---\n\n## Steps\n\nRead the log.\n"
+                    .into(),
+            },
+        )
+        .await;
+        let DesktopOpResponse::Ok { value } = response else {
+            panic!("expected Ok from SkillFileRead, got {response:?}");
+        };
+        assert_eq!(
+            serde_json::from_value::<SkillFileView>(value).unwrap(),
+            SkillFileView {
+                name: Some("release-notes".into()),
+                description: Some("Drafts release notes".into()),
+                instructions: "## Steps\n\nRead the log.".into(),
+            }
+        );
+
+        let response = execute(
+            &edge,
+            DesktopOpRequest::SkillFileRead {
+                contents: "---\nname: release-notes\n\n## Steps\n".into(),
+            },
+        )
+        .await;
+        assert!(
+            matches!(response, DesktopOpResponse::Error { .. }),
+            "unclosed frontmatter must be refused, got {response:?}"
         );
     }
 
