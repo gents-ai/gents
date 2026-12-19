@@ -1991,6 +1991,14 @@ async fn unrestricted_bash_timeout_keeps_output_printed_before_the_timeout() {
         .as_str()
         .expect("timeout result carries a hint");
     assert!(hint.starts_with("timed out after "), "{hint}");
+    assert!(
+        hint.contains(gents_protocol::tool_names::GLOB_TOOL_NAME),
+        "{hint}"
+    );
+    assert!(
+        hint.contains(gents_protocol::tool_names::GREP_TOOL_NAME),
+        "{hint}"
+    );
     assert!(hint.contains(r#"process (argv: ["spawn""#), "{hint}");
     let shell_pid = std::fs::read_to_string(&pid_file)
         .unwrap()
