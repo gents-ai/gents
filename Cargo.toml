@@ -106,7 +106,7 @@ url = "2"
 crdt = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf" }
 cursor = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf" }
 chrono = { version = "0.4", features = ["serde"] }
-chrono-tz = "0.10"
+jiff = { version = "1", default-features = false, features = ["std", "tzdb-bundle-always"] }
 clap = { version = "4", features = ["derive", "env"] }
 # Current DefraDB runs over the PINC transport: upgrade clients and
 # runtimes together. Keep its iterative parent-DAG replay for deep iOS history,

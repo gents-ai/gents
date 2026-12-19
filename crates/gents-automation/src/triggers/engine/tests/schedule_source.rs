@@ -1247,10 +1247,10 @@ async fn schedule_source_seeds_cron_next_run_at_without_immediate_fire() {
         "cron first seed should be in the future, got {seeded}"
     );
     let timezone = gents_documents::schedule_cron::parse_timezone("America/Los_Angeles").unwrap();
-    let local = parsed.with_timezone(&timezone);
+    let local = timezone.to_local(parsed).unwrap();
     assert_eq!(local.hour(), 0);
     assert_eq!(local.minute(), 30);
-    let started_local_date = started_at.with_timezone(&timezone).date_naive();
+    let started_local_date = timezone.to_local(started_at).unwrap().date_naive();
     let next_local_date = started_local_date
         .succ_opt()
         .expect("test date should have a next day");

@@ -94,26 +94,12 @@ pub fn case_catalog_conformance(case: &EvalCase, registry: &CheckRegistry) -> BT
                 ));
                 continue;
             };
-            let schema = registered.describe().params_schema;
-            match jsonschema::validator_for(&schema) {
-                Ok(validator) => {
-                    let mut problems: Vec<String> = validator
-                        .iter_errors(&check.params)
-                        .map(|error| error.to_string())
-                        .collect();
-                    if problems.is_empty() {
-                        problems = registered.conformance(&check.params, stage);
-                    }
-                    for problem in problems {
-                        messages.insert(format!("{at} check {} params: {problem}", check.check));
-                    }
-                }
-                Err(error) => {
-                    messages.insert(format!(
-                        "{at} check {}: its params schema does not compile: {error}",
-                        check.check
-                    ));
-                }
+            let mut problems = registered.validate_params(&check.params);
+            if problems.is_empty() {
+                problems = registered.conformance(&check.params, stage);
+            }
+            for problem in problems {
+                messages.insert(format!("{at} check {} params: {problem}", check.check));
             }
         }
     }

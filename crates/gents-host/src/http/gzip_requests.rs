@@ -11,7 +11,7 @@
 use axum::{
     body::{Body, HttpBody as _},
     extract::Request,
-    http::{header, HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
     middleware::Next,
     response::{IntoResponse, Response},
 };
@@ -25,6 +25,52 @@ const COMPRESS_OVER: usize = 4 * 1024;
 
 pub fn wrap(router: axum::Router) -> axum::Router {
     router.layer(axum::middleware::from_fn(gzip))
+}
+
+pub(crate) fn accepts_gzip(headers: &HeaderMap) -> bool {
+    let mut gzip_q: Option<f32> = None;
+    let mut identity_q: Option<f32> = None;
+    let mut wildcard_q: Option<f32> = None;
+
+    for header_value in headers.get_all(header::ACCEPT_ENCODING) {
+        let Ok(raw) = header_value.to_str() else {
+            continue;
+        };
+        for item in raw.split(',') {
+            let mut parts = item.split(';');
+            let coding = parts.next().unwrap_or_default().trim();
+            if coding.is_empty() {
+                continue;
+            }
+            let mut quality = 1.0_f32;
+            let mut valid_quality = true;
+            for param in parts {
+                let Some((key, value)) = param.split_once('=') else {
+                    continue;
+                };
+                if key.trim().eq_ignore_ascii_case("q") {
+                    match value.trim().parse::<f32>() {
+                        Ok(parsed) if (0.0..=1.0).contains(&parsed) => quality = parsed,
+                        _ => valid_quality = false,
+                    }
+                }
+            }
+            if !valid_quality {
+                continue;
+            }
+            if coding.eq_ignore_ascii_case("gzip") || coding.eq_ignore_ascii_case("x-gzip") {
+                gzip_q = Some(quality);
+            } else if coding.eq_ignore_ascii_case("identity") {
+                identity_q = Some(quality);
+            } else if coding == "*" {
+                wildcard_q = Some(quality);
+            }
+        }
+    }
+
+    let gzip = gzip_q.or(wildcard_q).unwrap_or(0.0);
+    let identity = identity_q.or(wildcard_q);
+    gzip > 0.0 && identity.is_none_or(|identity| gzip >= identity)
 }
 
 fn names_gzip(value: Option<&HeaderValue>) -> bool {
@@ -41,7 +87,7 @@ fn names_gzip(value: Option<&HeaderValue>) -> bool {
 }
 
 async fn gzip(request: Request, next: Next) -> Response {
-    let accepts_gzip = names_gzip(request.headers().get(header::ACCEPT_ENCODING));
+    let accepts_gzip = accepts_gzip(request.headers());
     let mut response = match inflate(request).await {
         Ok(request) => next.run(request).await,
         Err(refusal) => refusal.into_response(),
@@ -77,7 +123,7 @@ async fn inflate(request: Request) -> Result<Request, StatusCode> {
 
 /// A gzip body of up to [`LIMIT`] is tens of milliseconds of codec work, so
 /// it runs on the blocking pool, never on a runtime worker.
-fn inflate_bytes(compressed: &[u8]) -> Result<Vec<u8>, StatusCode> {
+pub(crate) fn inflate_bytes(compressed: &[u8]) -> Result<Vec<u8>, StatusCode> {
     let mut inflated = Vec::new();
     flate2::read::GzDecoder::new(compressed)
         .take(LIMIT as u64 + 1)
@@ -336,5 +382,35 @@ mod tests {
             response.headers().get(header::ACCEPT_ENCODING).unwrap(),
             "gzip"
         );
+    }
+
+    #[test]
+    fn accepts_gzip_respects_rfc9110_quality_values() {
+        let with = |values: &[&str]| {
+            let mut headers = HeaderMap::new();
+            for value in values {
+                headers.append(
+                    header::ACCEPT_ENCODING,
+                    HeaderValue::from_str(value).unwrap(),
+                );
+            }
+            accepts_gzip(&headers)
+        };
+        assert!(!with(&[]));
+        assert!(with(&["gzip"]));
+        assert!(with(&["br, GZIP;q=0.5"]));
+        assert!(with(&["x-gzip"]));
+        assert!(with(&["*"]));
+        assert!(with(&["deflate", "gzip"]));
+        assert!(with(&["identity;q=0.5, gzip;q=0.5"]));
+        assert!(with(&["identity;q=0.5, gzip;q=0.8"]));
+        assert!(with(&["gzip;q=0.5, *;q=0.5"]));
+        assert!(!with(&["gzip;q=0.5, *;q=1.0"]));
+        assert!(!with(&["identity;q=1, gzip;q=0.1"]));
+        assert!(!with(&["deflate, br"]));
+        assert!(!with(&["gzip;q=0"]));
+        assert!(!with(&["gzip; q=0.000, *;q=1"]));
+        assert!(!with(&["*;q=0"]));
+        assert!(!with(&["br-gzip"]));
     }
 }

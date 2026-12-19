@@ -19,7 +19,6 @@ nuclei.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile = "3"
-tracing.workspace = true
 ts-rs = { version = "10.1", optional = true, default-features = false, features = [
     "serde-compat",
     "no-serde-warnings",
