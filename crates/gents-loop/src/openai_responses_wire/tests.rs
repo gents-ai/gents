@@ -403,8 +403,8 @@ async fn a_failure_without_a_message_is_reported_by_its_code_or_type() {
 
 mod request {
     use gents_protocol::message::{
-        AssistantContent, Message, Text, ToolCall, ToolFunction, ToolResult, ToolResultContent,
-        UserContent,
+        AssistantContent, Message, Reasoning, ReasoningContent, Text, ToolCall, ToolFunction,
+        ToolResult, ToolResultContent, UserContent,
     };
     use serde_json::json;
 
@@ -503,5 +503,134 @@ mod request {
                 { "type": "function_call_output", "call_id": "call_b", "output": "", "status": "completed" },
             ])
         );
+    }
+
+    #[test]
+    fn openai_and_codex_omit_provider_item_ids_when_reasoning_is_absent_and_preserve_when_paired() {
+        let tool_call = AssistantContent::ToolCall(ToolCall {
+            id: "fc_011d".into(),
+            call_id: Some("call_011d".into()),
+            raw_arguments: None,
+            function: ToolFunction::new("lookup".into(), json!({"q": "x"})),
+            signature: None,
+            additional_params: None,
+        });
+        let tool_result = Message::User {
+            content: vec![UserContent::ToolResult(ToolResult {
+                id: "fc_011d".into(),
+                call_id: Some("call_011d".into()),
+                content: vec![ToolResultContent::Text(text("ok"))],
+            })],
+        };
+        let without_reasoning = CompletionRequest::from_messages(vec![
+            Message::user("hi"),
+            Message::Assistant {
+                id: Some("msg_0801".into()),
+                request_id: None,
+                content: vec![AssistantContent::Text(text("checking")), tool_call.clone()],
+            },
+            tool_result.clone(),
+        ]);
+
+        let openai_unpaired = request_body(
+            "gpt-6.3-astra",
+            &without_reasoning,
+            ResponsesDialect::OpenAi,
+        )
+        .unwrap();
+        let input = openai_unpaired["input"].as_array().unwrap();
+        assert_eq!(input[1]["type"], "message");
+        assert_eq!(input[1]["id"], "msg_gents_1");
+        assert_eq!(input[2]["type"], "function_call");
+        assert!(input[2].get("id").is_none(), "{openai_unpaired}");
+        assert_eq!(input[2]["call_id"], "call_011d");
+
+        let codex_unpaired = request_body(
+            "gpt-6.3-astra",
+            &without_reasoning,
+            ResponsesDialect::ChatGptCodex,
+        )
+        .unwrap();
+        let input = codex_unpaired["input"].as_array().unwrap();
+        assert_eq!(input[1]["type"], "message");
+        assert!(input[1].get("id").is_none(), "{codex_unpaired}");
+        assert_eq!(input[2]["type"], "function_call");
+        assert!(input[2].get("id").is_none(), "{codex_unpaired}");
+        assert_eq!(input[2]["call_id"], "call_011d");
+
+        let with_reasoning = CompletionRequest::from_messages(vec![
+            Message::user("hi"),
+            Message::Assistant {
+                id: Some("msg_0801".into()),
+                request_id: None,
+                content: vec![
+                    AssistantContent::Reasoning(Reasoning {
+                        id: Some("rs_0801".into()),
+                        content: vec![ReasoningContent::Encrypted("sealed-1".into())],
+                    }),
+                    AssistantContent::Text(text("checking")),
+                    tool_call,
+                ],
+            },
+            tool_result,
+        ]);
+
+        for dialect in [ResponsesDialect::OpenAi, ResponsesDialect::ChatGptCodex] {
+            let body = request_body("gpt-6.3-astra", &with_reasoning, dialect).unwrap();
+            let input = body["input"].as_array().unwrap();
+            assert_eq!(input[1]["type"], "reasoning");
+            assert_eq!(input[1]["id"], "rs_0801");
+            assert_eq!(input[2]["type"], "message");
+            assert_eq!(input[2]["id"], "msg_0801", "{dialect:?}: {body}");
+            assert_eq!(input[3]["type"], "function_call");
+            assert_eq!(input[3]["id"], "fc_011d", "{dialect:?}: {body}");
+            assert_eq!(input[3]["call_id"], "call_011d");
+        }
+    }
+
+    #[test]
+    fn prompt_cache_key_is_left_alone_up_to_64_chars_and_hashed_when_longer() {
+        for key in ["", "session-1", &"a".repeat(63), &"b".repeat(64)] {
+            let mut request = CompletionRequest::prompt("hi");
+            request.additional_params = Some(json!({ "prompt_cache_key": key }));
+            let body = request_body("gpt-6.3-astra", &request, ResponsesDialect::OpenAi).unwrap();
+            assert_eq!(body["prompt_cache_key"], key);
+        }
+
+        let long_trigger_session = format!(
+            "trigger-session:56:did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH:schedule:{}",
+            "x".repeat(110)
+        );
+        assert!(long_trigger_session.len() > 64);
+        let mut request = CompletionRequest::prompt("hi");
+        request.additional_params = Some(json!({ "prompt_cache_key": long_trigger_session }));
+        for dialect in [ResponsesDialect::OpenAi, ResponsesDialect::ChatGptCodex] {
+            let body = request_body("gpt-6.3-astra", &request, dialect).unwrap();
+            let shortened = body["prompt_cache_key"].as_str().unwrap();
+            assert_eq!(shortened.len(), 64, "{dialect:?}");
+            assert!(
+                shortened
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
+                "{dialect:?}: {shortened}"
+            );
+            let body_again = request_body("gpt-6.3-astra", &request, dialect).unwrap();
+            assert_eq!(body_again["prompt_cache_key"], shortened);
+        }
+
+        let xai_body = request_body("grok-4.7", &request, ResponsesDialect::Xai).unwrap();
+        assert_eq!(xai_body["prompt_cache_key"], long_trigger_session);
+
+        let body = request_body("gpt-6.3-astra", &request, ResponsesDialect::OpenAi).unwrap();
+        let shortened = body["prompt_cache_key"].as_str().unwrap().to_owned();
+
+        request.additional_params = Some(json!({ "prompt_cache_key": shortened }));
+        let idempotent = request_body("gpt-6.3-astra", &request, ResponsesDialect::OpenAi).unwrap();
+        assert_eq!(idempotent["prompt_cache_key"], shortened);
+
+        request.additional_params = Some(json!({ "prompt_cache_key": "a".repeat(65) }));
+        let other = request_body("gpt-6.3-astra", &request, ResponsesDialect::OpenAi).unwrap();
+        assert_eq!(other["prompt_cache_key"].as_str().unwrap().len(), 64);
+        assert_ne!(other["prompt_cache_key"], shortened);
     }
 }
