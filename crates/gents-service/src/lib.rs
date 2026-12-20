@@ -3,6 +3,7 @@
 //! Lean models live in `crates/gents/proofs/Proofs/Clients/`; test fixtures live in `src/test_support.rs` (`test-fixtures`).
 
 pub mod args;
+pub mod boot_sentinel;
 pub mod enrollment_admin;
 pub mod home_state;
 pub mod host_environment;

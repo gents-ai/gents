@@ -591,6 +591,39 @@ async fn serve_foreground(
             .saturating_add(gents::runtime::shutdown::node_close_budget()),
     )
     .await?;
+    let boot_id = {
+        let last_error = gents_service::repair::reason::read_last_error(&home_dir, None).await;
+        let sentinel_home = home_dir.clone();
+        let runtime_version = client.version().version.to_owned();
+        match nuclei::task::spawn_blocking(move || {
+            gents_service::boot_sentinel::record_boot_start(
+                &sentinel_home,
+                &runtime_version,
+                false,
+                last_error,
+            )
+        })
+        .await
+        {
+            Ok(outcome) => {
+                if let Some(unclean) = outcome.recorded_unclean_exit.as_ref() {
+                    tracing::warn!(
+                        prior_boot_id = %unclean.boot_id,
+                        prior_pid = unclean.pid,
+                        prior_started_at = %unclean.started_at,
+                        unclean_streak = outcome.history.unclean_streak,
+                        recommended_posture = ?outcome.recommended_posture,
+                        "detected unclean exit from previous runtime boot"
+                    );
+                }
+                Some(outcome.sentinel.boot_id)
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not record runtime boot sentinel");
+                None
+            }
+        }
+    };
     let backend_store_key =
         gents_store::local::store_key::open_home_store_key(&home_dir, &data_dir).await?;
     let protected_backend = gents_store::local::backend_protection::ProtectedBackendStore::open(
@@ -1484,6 +1517,18 @@ async fn serve_foreground(
         runtime.shutdown_node(runtime_result.is_ok()),
     )
     .await;
+    if runtime_result.is_ok() {
+        if let Some(boot_id) = boot_id {
+            let sentinel_home = home_dir.clone();
+            if let Err(error) = nuclei::task::spawn_blocking(move || {
+                gents_service::boot_sentinel::record_clean_shutdown(&sentinel_home, &boot_id)
+            })
+            .await
+            {
+                tracing::warn!(%error, "could not mark runtime boot sentinel as clean exit");
+            }
+        }
+    }
     runtime_result
 }
 
