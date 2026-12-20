@@ -1047,7 +1047,9 @@ async fn accept_derived(
     );
     let args = if is_effect {
         anyhow::ensure!(
-            call.tool_call_key.as_deref() == Some(call.tool_call_id.as_str())
+            parent.plugin_parent_tool_call_doc_id.is_none()
+                && parent.plugin_effect_ordinal.is_none()
+                && call.tool_call_key.as_deref() == Some(call.tool_call_id.as_str())
                 && accepted.message.outcome == OutputOutcome::Complete,
             "plugin effect lacks exact accepted provenance"
         );
@@ -1087,9 +1089,15 @@ async fn accept_derived(
         )?
         .1
     } else {
+        let expected_id = crate::session::tool_output_rows::spawned_tool_call_id(&parent.doc_id);
+        let expected_key = crate::session::tool_output_rows::spawned_tool_call_key(&parent.doc_id);
         anyhow::ensure!(
             parent.tool_name == gents_protocol::tool_names::PROCESS_TOOL_NAME
-                && call.await_mode.as_deref() == Some("background"),
+                && parent.spawned_by_tool_call_doc_id.is_none()
+                && call.await_mode.as_deref() == Some("background")
+                && call.tool_call_id == expected_id
+                && call.tool_call_key.as_deref() == Some(expected_key.as_str())
+                && accepted.message.outcome == OutputOutcome::Complete,
             "spawned tool lacks its process spawn owner"
         );
         let input = crate::session::tool_output_rows::parse_process_spawn_args(parent_args)?;
