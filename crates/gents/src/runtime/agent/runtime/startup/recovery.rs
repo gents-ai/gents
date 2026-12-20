@@ -13,6 +13,8 @@ pub(super) async fn log_recovery(
             node, node_did, identities, executions,
         )
         .await;
+    let mut recovered_any = false;
+    let mut recovery_failed = false;
     for identity in identities {
         let agent_did = identity.did();
         let resolved = (|| {
@@ -27,6 +29,7 @@ pub(super) async fn log_recovery(
         let (actor, access) = match resolved {
             Ok(resolved) => resolved,
             Err(error) => {
+                recovery_failed = true;
                 tracing::warn!(%agent_did, %error, "agent recovery signing capability unavailable");
                 continue;
             }
@@ -37,6 +40,7 @@ pub(super) async fn log_recovery(
             )
             .await
         {
+            recovery_failed = true;
             tracing::warn!(%agent_did, %error, "session child relationship recovery failed");
         }
         if let Err(error) = gents_session::session::recover_agent_session_relationships_with_access(
@@ -44,6 +48,7 @@ pub(super) async fn log_recovery(
         )
         .await
         {
+            recovery_failed = true;
             tracing::warn!(%agent_did, %error, "session relationship recovery failed");
         }
         if let Err(error) = gents_observe::triggers::engine::durable::recover_outcomes_with_access(
@@ -51,11 +56,10 @@ pub(super) async fn log_recovery(
         )
         .await
         {
+            recovery_failed = true;
             tracing::warn!(%agent_did, %error, "agent trigger outcome recovery failed");
         }
     }
-    let mut recovered_any = false;
-    let mut recovery_failed = false;
 
     match outcome.tool_calls {
         Ok(report) => {
@@ -147,6 +151,14 @@ pub(super) async fn log_recovery(
                     node_did = %node_did,
                     count = report.requests_awaiting_outcome,
                     "startup recovery deferred requests with unexpired leases"
+                );
+            }
+            if report.signing_skipped > 0 {
+                recovery_failed = true;
+                tracing::warn!(
+                    node_did = %node_did,
+                    count = report.signing_skipped,
+                    "startup request recovery skipped agents without signing capability"
                 );
             }
         }

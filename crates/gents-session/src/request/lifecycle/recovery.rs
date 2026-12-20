@@ -17,6 +17,7 @@ pub use canonical_recovery::{
 struct ActiveRequestRecoveryReport {
     requests: TerminalRepairReport,
     responses_recovered: usize,
+    signing_skipped: usize,
 }
 
 impl RequestLifecycle {
@@ -44,6 +45,7 @@ impl RequestLifecycle {
             requests_recovered: active.requests.repaired,
             requests_awaiting_outcome: active.requests.awaiting_outcome,
             background_wakes_redriven,
+            signing_skipped: active.signing_skipped,
         })
     }
 
@@ -66,7 +68,8 @@ async fn recover_active_requests_at(
     identities: &[std::sync::Arc<dyn gents_store::identity::NodeIdentity>],
     now: chrono::DateTime<chrono::Utc>,
 ) -> Result<ActiveRequestRecoveryReport> {
-    let accesses = configured_agent_accesses(node, node_did, identities)?;
+    let (accesses, signing_skipped) =
+        configured_agent_accesses_with_skips(node, node_did, identities)?;
     let mut rows = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for (actor, access) in &accesses {
@@ -119,6 +122,7 @@ async fn recover_active_requests_at(
             scanned: rows.len(),
             ..Default::default()
         },
+        signing_skipped,
         ..Default::default()
     };
 
@@ -292,11 +296,23 @@ pub(super) fn configured_agent_accesses(
     node_did: &str,
     identities: &[std::sync::Arc<dyn gents_store::identity::NodeIdentity>],
 ) -> Result<std::collections::BTreeMap<String, gents_store::config_client::ConfigAccess>> {
+    Ok(configured_agent_accesses_with_skips(node, node_did, identities)?.0)
+}
+
+fn configured_agent_accesses_with_skips(
+    node: &std::sync::Arc<EmbeddedNode>,
+    node_did: &str,
+    identities: &[std::sync::Arc<dyn gents_store::identity::NodeIdentity>],
+) -> Result<(
+    std::collections::BTreeMap<String, gents_store::config_client::ConfigAccess>,
+    usize,
+)> {
     anyhow::ensure!(
         node.node_identity_did() == Some(node_did),
         "recovery node identity mismatch"
     );
     let mut accesses = std::collections::BTreeMap::new();
+    let mut signing_skipped = 0usize;
     for identity in identities {
         let did = identity.did();
         anyhow::ensure!(
@@ -311,6 +327,7 @@ pub(super) fn configured_agent_accesses(
         ) {
             Ok(access) => access,
             Err(error) => {
+                signing_skipped += 1;
                 tracing::warn!(agent_did = %did, %error, "agent recovery signing capability unavailable");
                 continue;
             }
@@ -320,7 +337,7 @@ pub(super) fn configured_agent_accesses(
             "duplicate recovery agent identity"
         );
     }
-    Ok(accesses)
+    Ok((accesses, signing_skipped))
 }
 
 #[cfg(test)]
@@ -350,5 +367,25 @@ mod tests {
 
         assert_eq!(report.requests_recovered, 0);
         assert_eq!(report.requests_awaiting_outcome, 1);
+        assert_eq!(report.signing_skipped, 0);
+    }
+
+    #[nuclei::test]
+    async fn missing_agent_signing_capability_increments_signing_skipped() {
+        let (node, _home, identity, _agent) = test_node().await;
+        let unsigned: std::sync::Arc<dyn gents_store::identity::NodeIdentity> =
+            std::sync::Arc::new(gents_store::identity::KeyIdentity::generate().unwrap());
+
+        let report = RequestLifecycle::recover_all_with_identities_at(
+            &node,
+            identity.did(),
+            &[unsigned],
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(report.signing_skipped, 1);
+        assert_eq!(report.requests_recovered, 0);
     }
 }

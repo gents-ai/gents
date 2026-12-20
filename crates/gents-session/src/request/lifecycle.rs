@@ -840,6 +840,7 @@ pub struct RecoveryReport {
     pub requests_awaiting_outcome: usize,
     pub background_wakes_redriven: usize,
     pub responses_recovered: usize,
+    pub signing_skipped: usize,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
