@@ -70,6 +70,8 @@ pub struct InferenceCallEvidence {
     pub profile_id: Option<String>,
     pub call_state: Option<String>,
     pub failure_reason: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_limit: Option<gents_protocol::provider_limit::ProviderLimitVerdict>,
     pub prompt_tokens: Option<u64>,
     pub completion_tokens: Option<u64>,
     pub queued_at: Option<String>,
@@ -392,6 +394,8 @@ pub fn request_evidence_from_query_data(data: &Value) -> RequestEvidence {
                 profile_id: field_string(row, "profile_id"),
                 call_state: field_string(row, "call_state"),
                 failure_reason: field_string(row, "failure_reason"),
+                provider_limit: field_string(row, "provider_limit")
+                    .and_then(|value| serde_json::from_value(Value::String(value)).ok()),
                 prompt_tokens: field_u64(row, "prompt_tokens"),
                 completion_tokens: field_u64(row, "completion_tokens"),
                 queued_at: field_string(row, "queued_at"),
@@ -569,7 +573,7 @@ pub fn evidence_query(request_id: &str) -> String {
         r#"{{
             AgentRequest(filter: {{ request_id: {{ _eq: "{request_id}" }} }}) {{ failure_reason backend_id executed_inference_profile_id }}
             InferenceCall(filter: {{ request_id: {{ _eq: "{request_id}" }} }}) {{
-                call_seq backend_id profile_id call_state failure_reason prompt_tokens completion_tokens queued_at started_at ended_at
+                call_seq backend_id profile_id call_state failure_reason provider_limit prompt_tokens completion_tokens queued_at started_at ended_at
             }}
         }}"#
     )
@@ -580,7 +584,7 @@ pub fn inference_sample_query(request_id: &str) -> String {
     format!(
         r#"{{
             InferenceCall(filter: {{ request_id: {{ _eq: "{request_id}" }} }}) {{
-                call_seq backend_id profile_id call_state failure_reason prompt_tokens completion_tokens queued_at started_at ended_at
+                call_seq backend_id profile_id call_state failure_reason provider_limit prompt_tokens completion_tokens queued_at started_at ended_at
             }}
         }}"#
     )
@@ -678,6 +682,7 @@ mod tests {
                     profile_id: None,
                     call_state: Some("running".into()),
                     failure_reason: case.inference_reason.clone(),
+                    provider_limit: None,
                     prompt_tokens: None,
                     completion_tokens: None,
                     queued_at: None,
@@ -1022,6 +1027,7 @@ mod tests {
                     profile_id: None,
                     call_state: Some("failed".into()),
                     failure_reason: None,
+                    provider_limit: None,
                     prompt_tokens: None,
                     completion_tokens: None,
                     queued_at: None,
