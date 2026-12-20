@@ -79,6 +79,68 @@ def cli_outputs(**over):
     return {k: v for k, v in files.items() if v is not None}
 
 
+RUNTIME_PLIST = (
+    b'<?xml version="1.0" encoding="UTF-8"?>\n'
+    b'<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" '
+    b'"http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+    b'<plist version="1.0"><dict>\n'
+    b'  <key>CFBundleExecutable</key><string>gents</string>\n'
+    b'  <key>CFBundleIdentifier</key><string>com.source-inc.gents.cli</string>\n'
+    b'</dict></plist>\n'
+)
+
+
+def runtime_app_zip(
+    extra=None,
+    exec_bytes=CLI_BIN,
+    exec_mode=0o100755,
+    plist_bytes=RUNTIME_PLIST,
+    include_dirs=True,
+    reverse=False,
+):
+    entries = []
+    if include_dirs:
+        entries.extend([
+            ("GentsRuntime.app/", b"", 0o040755),
+            ("GentsRuntime.app/Contents/", b"", 0o040755),
+            ("GentsRuntime.app/Contents/MacOS/", b"", 0o040755),
+        ])
+    entries.extend([
+        ("GentsRuntime.app/Contents/Info.plist", plist_bytes, 0o100644),
+        ("GentsRuntime.app/Contents/embedded.provisionprofile", b"profile-bytes", 0o100644),
+        ("GentsRuntime.app/Contents/MacOS/gents", exec_bytes, exec_mode),
+        ("GentsRuntime.app/Contents/CodeTicket", b"stapled-ticket", 0o100644),
+    ])
+    if reverse:
+        entries.reverse()
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as zf:
+        def add(name, data=b"", mode=0o100644):
+            info = zipfile.ZipInfo(name)
+            info.external_attr = mode << 16
+            zf.writestr(info, data)
+
+        for name, data, mode in entries:
+            add(name, data, mode)
+        if extra:
+            extra(add)
+    return buffer.getvalue()
+
+
+def cli_runtime_app_outputs(zip_bytes, **over):
+    name = "GentsRuntime-" + CLI_STAGED[:16] + "-notarized.zip"
+    files = {
+        "receipt.json": json.dumps(
+            {"submission_id": CLI_ID, "artifact_sha256": CLI_STAGED, "artifact_kind": "runtime-app"}
+        ),
+        "notary-log.json": json.dumps({"jobId": CLI_ID, "status": "Accepted", "sha256": CLI_STAGED}),
+        name: zip_bytes,
+        "SHA256SUMS": "{}  {}\n".format(sha(zip_bytes), name),
+    }
+    files.update(over)
+    return {k: v for k, v in files.items() if v is not None}
+
+
 class FakeGh(pub.Gh):
     def __init__(self):
         super().__init__(REPO)
@@ -327,6 +389,170 @@ class HappyPath(Base):
         cfg1, m1 = self.collect()
         cfg2, m2 = self.collect()
         self.assertEqual(m1["assets"], m2["assets"])
+
+
+class RuntimeAppPublishing(Base):
+    def setUp(self):
+        super().setUp()
+        self.runtime_zip = runtime_app_zip()
+        self.gh.blobs[9002] = outputs_zip(cli_runtime_app_outputs(self.runtime_zip))
+        self.env["CLI_BINARY_SHA256"] = sha(self.runtime_zip)
+
+    def test_collect_then_publish_runtime_app(self):
+        cfg, manifest = self.collect()
+        self.assertEqual(manifest["cli_format"], "runtime-app")
+        self.assertEqual(manifest["cli_executable_sha256"], sha(CLI_BIN))
+        assets = Path(cfg["work"]) / "assets"
+        tarball = assets / "gents-aarch64-apple-darwin.tar.gz"
+        with tarfile.open(tarball, "r:gz") as tar:
+            names = tar.getnames()
+            self.assertEqual(
+                names[:4],
+                [
+                    "gents-aarch64-apple-darwin",
+                    "gents-aarch64-apple-darwin/LICENSE",
+                    "gents-aarch64-apple-darwin/gents",
+                    "gents-aarch64-apple-darwin/GentsRuntime.app",
+                ],
+            )
+            link = tar.getmember("gents-aarch64-apple-darwin/gents")
+            self.assertTrue(link.issym())
+            self.assertEqual(link.linkname, "GentsRuntime.app/Contents/MacOS/gents")
+            exec_member = tar.getmember("gents-aarch64-apple-darwin/GentsRuntime.app/Contents/MacOS/gents")
+            self.assertEqual(tar.extractfile(exec_member).read(), CLI_BIN)
+            self.assertEqual(exec_member.mode, 0o755)
+            self.assertEqual(exec_member.uid, 0)
+            profile = tar.getmember("gents-aarch64-apple-darwin/GentsRuntime.app/Contents/embedded.provisionprofile")
+            self.assertEqual(tar.extractfile(profile).read(), b"profile-bytes")
+        notes = (Path(cfg["work"]) / "notes.md").read_text()
+        for text in (
+            "GentsRuntime.app",
+            "ticket stapled",
+            sha(self.runtime_zip),
+            sha(CLI_BIN),
+            CLI_ID,
+        ):
+            self.assertIn(text, notes)
+        self.assertNotIn("cannot carry a stapled", notes)
+
+        release = pub.publish(self.gh, cfg, settle_seconds=0)
+        self.assertFalse(release["draft"])
+
+    def test_runtime_app_tarball_is_deterministic_across_zip_order_and_extracts(self):
+        cfg1, m1 = self.collect()
+        reordered = runtime_app_zip(include_dirs=False, reverse=True)
+        self.gh.blobs[9002] = outputs_zip(cli_runtime_app_outputs(reordered))
+        self.env["CLI_BINARY_SHA256"] = sha(reordered)
+        _, m2 = self.collect()
+        self.assertEqual(m1["assets"]["gents-aarch64-apple-darwin.tar.gz"], m2["assets"]["gents-aarch64-apple-darwin.tar.gz"])
+
+        extract_dir = self.tmp / "extracted"
+        extract_dir.mkdir()
+        tarball = Path(cfg1["work"]) / "assets" / "gents-aarch64-apple-darwin.tar.gz"
+        with tarfile.open(tarball, "r:gz") as tar:
+            tar.extractall(extract_dir, filter="data")
+        link = extract_dir / "gents-aarch64-apple-darwin" / "gents"
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(link.read_bytes(), CLI_BIN)
+
+    def test_runtime_app_preserves_internal_descending_symlink(self):
+        with_link = runtime_app_zip(
+            extra=lambda add: (
+                add("GentsRuntime.app/Contents/Resources/", mode=0o040755),
+                add("GentsRuntime.app/Contents/Resources/v1/", mode=0o040755),
+                add("GentsRuntime.app/Contents/Resources/v1/data.txt", b"ok", mode=0o100644),
+                add("GentsRuntime.app/Contents/Resources/current", b"v1/data.txt", mode=0o120755),
+            )
+        )
+        self.gh.blobs[9002] = outputs_zip(cli_runtime_app_outputs(with_link))
+        self.env["CLI_BINARY_SHA256"] = sha(with_link)
+        cfg, _ = self.collect()
+        tarball = Path(cfg["work"]) / "assets" / "gents-aarch64-apple-darwin.tar.gz"
+        with tarfile.open(tarball, "r:gz") as tar:
+            member = tar.getmember("gents-aarch64-apple-darwin/GentsRuntime.app/Contents/Resources/current")
+            self.assertTrue(member.issym())
+            self.assertEqual(member.linkname, "v1/data.txt")
+        release = pub.publish(self.gh, cfg, settle_seconds=0)
+        self.assertFalse(release["draft"])
+
+    def test_app_kind_rejects_runtime_app_output(self):
+        self.gh.blobs[9001] = outputs_zip(cli_runtime_app_outputs(self.runtime_zip))
+        self.env["APP_ASSET_SHA256"] = sha(self.runtime_zip)
+        self.assert_refused(self.collect, None, contains="not an app")
+
+    def test_cli_kind_rejects_desktop_app_output(self):
+        self.gh.blobs[9002] = outputs_zip(app_outputs())
+        self.env["CLI_BINARY_SHA256"] = sha(APP_ZIP)
+        self.assert_refused(self.collect, None, contains="not a cli")
+
+    def test_runtime_app_unsafe_zip_rejected(self):
+        for label, zip_bytes in (
+            ("escaping-symlink", runtime_app_zip(extra=lambda add: add("GentsRuntime.app/Contents/bad", b"../etc/passwd", mode=0o120755))),
+            ("extra-root", runtime_app_zip(extra=lambda add: add("Other.app/file", b"x", mode=0o100644))),
+            ("case-duplicate", runtime_app_zip(extra=lambda add: add("GentsRuntime.app/Contents/info.plist", b"dup", mode=0o100644))),
+            ("synthesized-dir-case-collision", runtime_app_zip(extra=lambda add: add("GentsRuntime.app/contents/extra", b"x", mode=0o100644))),
+            ("synthesized-dir-file-collision", runtime_app_zip(extra=lambda add: add("GentsRuntime.app/Contents/INFO.PLIST/item", b"x", mode=0o100644))),
+            ("appledouble", runtime_app_zip(extra=lambda add: add("GentsRuntime.app/Contents/._Info.plist", b"x", mode=0o100644))),
+            ("non-executable-gents", runtime_app_zip(exec_mode=0o100644)),
+            ("bad-plist", runtime_app_zip(plist_bytes=b"<plist/>")),
+            ("trailing-slash-regular", runtime_app_zip(extra=lambda add: add("GentsRuntime.app/Contents/weird/", b"data", mode=0o100644))),
+        ):
+            with self.subTest(label=label):
+                self.gh.blobs[9002] = outputs_zip(cli_runtime_app_outputs(zip_bytes))
+                self.env["CLI_BINARY_SHA256"] = sha(zip_bytes)
+                self.assert_refused(self.collect, None)
+
+    def test_publish_rechecks_runtime_app_tarball_format_notes_and_source_zip(self):
+        cfg, manifest = self.collect()
+        work = Path(cfg["work"])
+        assets = work / "assets"
+        tarball = assets / "gents-aarch64-apple-darwin.tar.gz"
+        original_manifest = (work / "manifest.json").read_text()
+        original_tarball = tarball.read_bytes()
+        original_notes = (work / "notes.md").read_text()
+
+        # 1. Tampered tarball bytes rejected.
+        tampered_zip = runtime_app_zip(exec_bytes=b"tampered")
+        tampered_path = work / "tampered.zip"
+        tampered_path.write_bytes(tampered_zip)
+        pub.build_cli_runtime_app_tarball(tampered_path, LICENSE, 0, tarball)
+        m = json.loads(original_manifest)
+        m["assets"]["gents-aarch64-apple-darwin.tar.gz"] = pub.sha256_file(tarball)
+        (work / "manifest.json").write_text(json.dumps(m))
+        self.assert_refused(pub.publish, self.gh, cfg, 0, contains="differ from pinned zip")
+
+        # 2. Downgrade attack: omit cli_format or flip to binary with zip bytes packed as `gents`.
+        pub.build_cli_tarball(self.runtime_zip, LICENSE, 0, tarball)
+        m = json.loads(original_manifest)
+        m["cli_format"] = "binary"
+        m["assets"]["gents-aarch64-apple-darwin.tar.gz"] = pub.sha256_file(tarball)
+        (work / "manifest.json").write_text(json.dumps(m))
+        (work / "inputs" / "cli-format.txt").write_text("binary\n")
+        (work / "inputs" / "cli-source.zip").unlink()
+        self.assert_refused(pub.publish, self.gh, cfg, 0, contains="cannot be a zip archive")
+
+        # Restore valid state for remaining checks.
+        tarball.write_bytes(original_tarball)
+        (work / "manifest.json").write_text(original_manifest)
+        (work / "inputs" / "cli-format.txt").write_text("runtime-app\n")
+        (work / "inputs" / "cli-source.zip").write_bytes(self.runtime_zip)
+
+        # 3. Missing cli_format rejected (no silent default).
+        m = json.loads(original_manifest)
+        del m["cli_format"]
+        (work / "manifest.json").write_text(json.dumps(m))
+        self.assert_refused(pub.publish, self.gh, cfg, 0, contains="unexpected cli_format")
+        (work / "manifest.json").write_text(original_manifest)
+
+        # 4. Tampered release notes rejected.
+        (work / "notes.md").write_text(original_notes + "injected\n")
+        self.assert_refused(pub.publish, self.gh, cfg, 0, contains="release notes")
+        (work / "notes.md").write_text(original_notes)
+
+        # 5. Replacing cli-source.zip itself fails the pinned CLI_BINARY_SHA256 check.
+        (work / "inputs" / "cli-source.zip").write_bytes(tampered_zip)
+        self.assert_refused(pub.publish, self.gh, cfg, 0, contains="pinned value")
+        self.assertEqual(self.gh.api_calls("POST"), [])
 
 
 class InputValidation(Base):
@@ -737,6 +963,17 @@ class WorkflowStatic(unittest.TestCase):
         for job in self.jobs.values():
             checkout = next(s for s in job["steps"] if s.get("uses", "").startswith("actions/checkout"))
             self.assertFalse(checkout["with"]["persist-credentials"])
+
+    def test_collect_upload_includes_inputs(self):
+        upload = next(
+            s for s in self.jobs["collect"]["steps"] if s.get("uses", "").startswith("actions/upload-artifact")
+        )
+        paths = [line.strip() for line in upload["with"]["path"].splitlines() if line.strip()]
+        base = "${{ runner.temp }}/publish-${{ github.run_id }}-${{ github.run_attempt }}"
+        self.assertEqual(
+            paths,
+            [base + "/assets", base + "/inputs", base + "/notes.md", base + "/manifest.json"],
+        )
 
     def test_commands_per_job(self):
         runs = lambda job: [s.get("run", "") for s in self.jobs[job]["steps"]]
