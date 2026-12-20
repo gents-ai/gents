@@ -24,7 +24,7 @@ pub(super) mod surface_failure_log;
 mod tasks;
 
 use self::lifecycle_coordinator::RuntimeLifecycleCoordinator;
-use self::recovery::log_recovery;
+use self::recovery::{log_recovery, StartupRecoveryOutcome};
 use self::shutdown::{shutdown_runtime, OwnedRuntimeTasks};
 use self::slot_failure_policy::StartupSlotFailurePolicy;
 use self::snapshot::{resolve_startup_snapshot, validate_startup_snapshot};
@@ -186,7 +186,7 @@ async fn resolve_startup(
 ) -> Result<(
     Option<super::control_watcher::ControlSubscription>,
     gents_automation::triggers::runtime_snapshot::ResolvedRuntimeSnapshot,
-    bool,
+    StartupRecoveryOutcome,
 )> {
     resolve_startup_until(
         agent,
@@ -199,7 +199,7 @@ async fn resolve_startup(
 
 /// Startup's configuration, read under the plugin store's publication lease
 /// when it selects plugins, waiting for an installer until `deadline`, and
-/// whether startup recovery found stuck requests.
+/// the startup recovery outcome.
 pub(super) async fn resolve_startup_until(
     agent: &Gents,
     tool_runtime: &ToolRuntimeContext,
@@ -208,7 +208,7 @@ pub(super) async fn resolve_startup_until(
 ) -> Result<(
     Option<super::control_watcher::ControlSubscription>,
     gents_automation::triggers::runtime_snapshot::ResolvedRuntimeSnapshot,
-    bool,
+    StartupRecoveryOutcome,
 )> {
     // Subscribe before reading startup configuration so racing commits remain pending.
     let control_subscription = match agent
@@ -278,7 +278,7 @@ pub(super) async fn resolve_startup_until(
     {
         runtime_status.request_publication_recovery();
     }
-    let stuck_requests = log_recovery(
+    let recovery_outcome = log_recovery(
         &agent.node,
         agent.node_did(),
         agent.default_agent_did(),
@@ -309,7 +309,7 @@ pub(super) async fn resolve_startup_until(
             "agent_config unavailable at startup"
         );
     }
-    Ok((control_subscription, resolved_snapshot, stuck_requests))
+    Ok((control_subscription, resolved_snapshot, recovery_outcome))
 }
 
 async fn run_agent_owned(
@@ -343,12 +343,14 @@ async fn run_agent_owned(
     .with_native_executables(agent.native_executables().clone());
     registry::probe_and_promote_enabled_backends(&agent.node).await;
 
-    let (control_subscription, resolved_snapshot, stuck_requests) = nuclei::select! {
+    let (control_subscription, resolved_snapshot, recovery_outcome) = nuclei::select! {
         biased;
         _ = external_shutdown.changed() => return Ok(()),
         resolved = resolve_startup(&agent, &tool_runtime, &runtime_status) => resolved?,
     };
-    lifecycle.startup_recovered(stuck_requests).await?;
+    lifecycle
+        .startup_recovered(recovery_outcome.needs_recovery_transition())
+        .await?;
     let surface_failure_seed =
         SurfaceFailureLog::seeded_from(&resolved_snapshot.unavailable_agents);
 
