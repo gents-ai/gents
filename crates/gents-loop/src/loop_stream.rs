@@ -1421,6 +1421,14 @@ fn owned_loop_stream(
                         );
                     }
                     MidStreamDirective::GuideAndContinue { reason } => {
+                        if wrap_up {
+                            Err(StreamingError::Prompt(Box::new(
+                                PromptError::MaxTurnsError {
+                                    max_turns: config.max_turns,
+                                },
+                            )))?;
+                            unreachable!("Err(..)? above ends the stream");
+                        }
                         tracing::warn!(
                             turn = turn_index,
                             attempt,
@@ -1442,10 +1450,11 @@ fn owned_loop_stream(
                             });
                         }
                         yield OwnedLoopItem::Output(LoopStreamItem::RetryWake);
-                        new_messages.push(TaggedMessage::unassociated(
-                            crate::prompt::system_reminder(OUTPUT_LIMIT_REMINDER),
-                        ));
-                        let (mut rebuilt, decision) = build_budgeted_request(
+                        let reminder = crate::prompt::system_reminder(OUTPUT_LIMIT_REMINDER);
+                        if new_messages.last().is_none_or(|row| row.message != reminder) {
+                            new_messages.push(TaggedMessage::unassociated(reminder));
+                        }
+                        let (rebuilt, decision) = build_budgeted_request(
                             &TurnInputs {
                                 tools: offered_tools,
                                 config: &config,
@@ -1461,10 +1470,6 @@ fn owned_loop_stream(
                             },
                         )
                         .await?;
-                        if wrap_up {
-                            rebuilt.tools.clear();
-                            rebuilt.tool_choice = Some(ToolChoice::None);
-                        }
                         request = rebuilt;
                         build_path = AssemblyBuildPath::Budgeted;
                         compaction_reason = decision.reason;

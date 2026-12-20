@@ -300,18 +300,20 @@ impl BoundedWriteTool {
                 .with_context(|| format!("key field `{key}` is not declared"))?;
             let value = match &field.fill {
                 None => args.get(key).filter(|value| !value.is_null()).cloned(),
-                Some(fill) => fill
-                    .resolve_optional(call, key)?
-                    .map(|value| match fill {
-                        gents_documents::WriteToolFieldFill::Correlation => {
-                            Ok(Value::String(value))
+                Some(fill) => {
+                    let resolved = fill.resolve_non_empty(call, key)?;
+                    Some(
+                        match fill {
+                            gents_documents::WriteToolFieldFill::Correlation => {
+                                Ok(Value::String(resolved))
+                            }
+                            gents_documents::WriteToolFieldFill::SourceField(_) => {
+                                input::filled_value(&types[key], resolved)
+                            }
                         }
-                        gents_documents::WriteToolFieldFill::SourceField(_) => {
-                            input::filled_value(&types[key], value)
-                        }
-                    })
-                    .transpose()
-                    .with_context(|| format!("invalid key field `{key}`"))?,
+                        .with_context(|| format!("invalid key field `{key}`"))?,
+                    )
+                }
             }
             .ok_or_else(|| {
                 anyhow!(

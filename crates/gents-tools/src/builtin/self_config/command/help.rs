@@ -50,7 +50,7 @@ impl ConfigCommandTool {
                 "write" | "mutate" => (
                     "db",
                     json!(["help", "mutate"]),
-                    "Enable via Tools.datastore.write_collections.",
+                    "Operator-managed via Tools.datastore.write_collections (cannot be self-widened).",
                 ),
                 "query" => (
                     "db",

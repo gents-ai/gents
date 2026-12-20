@@ -129,8 +129,7 @@ def closeAndContinue? (s : State) (wake : Time) : Option State :=
 def resume (s : State) : State :=
   match s.phase with
   | .backingOff wake => ((step? s (.wake wake)).bind (step? · .issue)).getD s
-  | .issuing => (step? s .issue).getD s
-  | .guiding => { s with phase := .streaming }
+  | .issuing | .guiding => (step? s .issue).getD s
   | _ => s
 
 def preStreamKind (failure : FailureClass) : Phase → Kind

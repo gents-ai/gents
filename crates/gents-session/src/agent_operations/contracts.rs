@@ -122,7 +122,7 @@ pub fn help_patch_contracts(resource: Option<&str>) -> Value {
                 "datastore": {
                     "enable_defra_query": "boolean|null; raw `db query` only",
                     "defra_query_collections": "array<string>|null; `db query` ([]/null = all)",
-                    "write_collections": "array<exact application collection>|null; raw `db mutate` writes only (empty denies all)",
+                    "write_collections": "array<exact application collection>|null; raw `db mutate` writes only (empty denies all); operator-managed, raise only collections you hold and keep stored ones when rewriting datastore",
                     "datastore_tool_surface_ids": "array<existing same-node DatastoreToolSurface ID>|null; surface tools; needs neither raw grant",
                 },
                 "integrations": {"lsp":{"config":"JSON encoded as a string|null","timeout_secs":"positive integer|null; default 20","max_timeout_secs":"positive integer|null; default 300; clamped to 300"},"plugins":"array<{plugin: installed namespace/name, digest: sha256:<hex>|null, job: {agent_targets: non-empty array<existing AgentTarget ID>, max_live: 1..64; default 8, max_spawns: 1..1024; default 128, max_messages_per_slot: 0..16; default 4, result_bytes: 1024..1048576; default 65536, max_wall_secs: 60..86400; default 7200, policy: {dynamic: off|check|run; default check, dynamic_targets: array<ID> within agent_targets unless dynamic is off, trusted_packs: array<pack coordinate>}}|null}>|null; the plugin must declare job: true; Tools updates require native document authorization"},

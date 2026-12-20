@@ -32,7 +32,7 @@ inductive Action where
 
 def step? (s : State) : Action → Option State
   | .issue =>
-      if s.phase = .issuing then some { s with phase := .streaming } else none
+      if s.phase = .issuing ∨ s.phase = .guiding then some { s with phase := .streaming } else none
   | .observeFailure failure error wake =>
       if s.phase = .streaming then
         match failure with
