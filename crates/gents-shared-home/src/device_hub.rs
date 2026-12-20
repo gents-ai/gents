@@ -94,6 +94,11 @@ impl DeviceHub {
             let mut events = node.subscribe(&[defra_node::EventName::AcpHeightAdvanced]);
             loop {
                 if *shutdown.borrow() || node.is_shutdown() { break; }
+                nuclei::select! {
+                    _ = shutdown.wait_for(|stopping| *stopping) => break,
+                    _ = interval.tick() => {},
+                    event = events.recv() => if event.is_none() { break; },
+                }
                 let mut members: Vec<_> = own_member.iter().cloned().collect();
                 if let Some(desk) = &desk {
                     match desk.listed_peers_with_addresses().await {
@@ -101,16 +106,14 @@ impl DeviceHub {
                             let address = device.peer_address?;
                             defra_node::defra_pinc::parse_public_peer_addr(&address).ok().map(|(peer, _)| peer.as_str().to_owned())
                         })),
-                        Err(error) => tracing::debug!(%error, "the home could not verify relay membership"),
+                        Err(error) => {
+                            tracing::debug!(%error, "the home could not verify relay membership");
+                            continue;
+                        }
                     }
                 }
                 if let Err(error) = self.refresh(members).await {
                     tracing::warn!(%error, "the shared-home relay did not restart with its current membership");
-                }
-                nuclei::select! {
-                    _ = shutdown.wait_for(|stopping| *stopping) => break,
-                    _ = interval.tick() => {},
-                    event = events.recv() => if event.is_none() { break; },
                 }
             }
             self.stop().await;

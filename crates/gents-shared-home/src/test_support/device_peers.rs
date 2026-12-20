@@ -149,6 +149,13 @@ impl UnconfirmedTakeoverPeer {
 
 #[async_trait::async_trait]
 impl TermApprover for UnconfirmedTakeoverPeer {
+    async fn approve_hybrid_term(
+        &self,
+        change: &TermChange,
+    ) -> Result<vera_embedded::HybridDeviceApproval, ApprovalError> {
+        self.inner.approve_hybrid_term(change).await
+    }
+
     async fn approve_term(&self, change: &TermChange) -> Result<DeviceApproval, ApprovalError> {
         self.inner.approve_term(change).await
     }
@@ -156,6 +163,13 @@ impl TermApprover for UnconfirmedTakeoverPeer {
 
 #[async_trait::async_trait]
 impl DevicePeer for UnconfirmedTakeoverPeer {
+    async fn take_over_hybrid(
+        &self,
+        _: &vera_embedded::HybridTermCertificate,
+    ) -> Result<(), TakeOverError> {
+        Err(TakeOverError::Unconfirmed(Box::new(Gone)))
+    }
+
     fn key(&self) -> &str {
         self.inner.key()
     }

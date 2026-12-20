@@ -93,7 +93,7 @@ pub(crate) enum P2pEnrollmentCommand {
     /// Join a fresh home through the account-approved sealed pairing exchange.
     #[cfg(feature = "vera")]
     #[command(
-        after_help = "Give the printed candidate DID to the active home's pair-shared command. Copy each subsequent JSON line to the other command when it appears. Keep the joining command running so its one-time sealing key stays in memory."
+        after_help = "Give the printed candidate DID to the active home's pair-shared command. Copy each subsequent JSON line to the other command when it appears. Keep the joining command running so its one-time sealing key stays in memory. If interrupted before initialization, restart both commands with the same home, account and active device. Exchange fresh messages from the beginning. If the home was already initialized, reopen it and check enrollment before attempting recovery."
     )]
     JoinShared(JoinSharedArgs),
     /// Certify a hybrid transport key and, for a backup, its voter key.
@@ -132,7 +132,7 @@ pub(crate) struct PairSharedArgs {
 #[cfg(feature = "vera")]
 #[derive(clap::Args)]
 pub(crate) struct JoinSharedArgs {
-    /// A new or empty directory for the joining home.
+    /// A fresh directory or one prepared by an interrupted join for this account and active device.
     #[arg(long)]
     pub(crate) home: PathBuf,
     /// The intended home's account DID, obtained through a trusted channel.

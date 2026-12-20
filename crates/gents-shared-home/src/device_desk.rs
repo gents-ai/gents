@@ -105,6 +105,7 @@ pub struct HomeDesk {
     device: DeviceKey,
     home: String,
     node: OnceLock<Weak<defra_node::Node>>,
+    // When a call needs both locks, membership changes precede switching.
     switching: Arc<Mutex<()>>,
     active: watch::Sender<bool>,
 }
@@ -327,7 +328,7 @@ impl HomeDesk {
             return Ok(None);
         };
         let VeraConnection::Shared {
-            device: SharedDevice::Backup { active },
+            device: SharedDevice::Backup { .. },
             ..
         } = deployment.connection
         else {
@@ -336,21 +337,7 @@ impl HomeDesk {
         if deployment.pending.is_some() {
             return Ok(None);
         }
-        let certificate = hosted
-            .term_certificate()
-            .await
-            .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
-        if let Some(certificate) = certificate {
-            return Ok(Some(switch::holder_of(&certificate)));
-        }
-        let mut matching = deployment
-            .devices
-            .into_iter()
-            .filter(|device| device.address == active);
-        Ok(match (matching.next(), matching.next()) {
-            (Some(device), None) => Some(device.key),
-            _ => None,
-        })
+        Ok(Some(incumbent_key(hosted).await?))
     }
 
     /// This device's signature of `letter`, in hexadecimal.
@@ -364,23 +351,16 @@ impl HomeDesk {
 
     /// Whether the home's state lists the device with transport key `key`
     /// and has not removed it.
-    pub async fn listed(&self, key: &str) -> bool {
-        let Ok(node) = self.node() else {
-            return false;
-        };
-        let Some(hosted) = node.embedded_vera() else {
-            return false;
-        };
-        let Some(key) = hex::decode(key)
-            .ok()
-            .and_then(|bytes| <[u8; 32]>::try_from(bytes).ok())
-        else {
-            return false;
-        };
-        match hosted.devices().await {
-            Ok(state) => record_of(Some(&state), &key) == StateRecord::Listed,
-            Err(_) => false,
-        }
+    pub async fn listed(&self, key: &str) -> Result<bool> {
+        let node = self.node()?;
+        let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+        let mut raw = [0; 32];
+        hex::decode_to_slice(key, &mut raw).map_err(|_| DocumentAcpError::DevicesDamaged)?;
+        let state = hosted
+            .devices()
+            .await
+            .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
+        Ok(record_of(Some(&state), &raw) == StateRecord::Listed)
     }
 
     pub async fn refresh_peer_address(
@@ -392,10 +372,10 @@ impl HomeDesk {
         matches_enrolled_peer: impl FnOnce(&str) -> bool + Send + 'static,
     ) -> Result<()> {
         let node = self.node()?;
-        let _switching = self.switching.lock().await;
         let membership_lock = membership_changes(&node);
         let _membership = membership_lock.0.lock().await;
-        let listed = key != self.own_key() && self.listed(&key).await;
+        let _switching = self.switching.lock().await;
+        let listed = key != self.own_key() && self.listed(&key).await.unwrap_or(false);
         let data = self.data.clone();
         let own_did = node
             .node_identity_did()
@@ -468,13 +448,13 @@ impl HomeDesk {
         same_peer: impl Fn(&str, &str) -> bool + Send + 'static,
     ) -> Result<()> {
         let node = self.node()?;
-        let _switching = self.switching.lock().await;
         let membership_lock = membership_changes(&node);
         let _membership = membership_lock.0.lock().await;
+        let _switching = self.switching.lock().await;
         let own_key = self.own_key();
         let mut listed = rapidhash::RapidHashSet::default();
         for entry in &relayed {
-            if entry.key != own_key && self.listed(&entry.key).await {
+            if entry.key != own_key && self.listed(&entry.key).await.unwrap_or(false) {
                 listed.insert(entry.key.clone());
             }
         }
@@ -565,13 +545,9 @@ impl HomeDesk {
         let Some(hosted) = node.embedded_vera() else {
             return false;
         };
-        match hosted.accepted_term_change().await {
-            Ok(Some(change)) => hex::encode(change.holder.as_slice()) == key,
-            Ok(None) => hosted
-                .home_trust_root()
-                .is_ok_and(|root| hex::encode(root.creator) == key),
-            Err(_) => false,
-        }
+        incumbent_key(hosted)
+            .await
+            .is_ok_and(|holder| holder == key)
     }
 
     /// This device's approval of `change`, by its running node.
@@ -666,7 +642,7 @@ impl HomeDesk {
             holder == sender_key,
             holder == self.own_key(),
             sender_is_active,
-            self.listed(&holder).await,
+            self.listed(&holder).await.unwrap_or(false),
         ) {
             return Err(ApprovalError::Refused(
                 "the sender cannot nominate this holder".into(),
@@ -954,6 +930,20 @@ impl HomeDesk {
             Err(DocumentAcpError::MoveNeedsAccount) => Ok(Moved::Stayed),
             other => other,
         }
+    }
+}
+
+async fn incumbent_key(hosted: &vera_embedded::HostedNode) -> Result<String> {
+    let change = hosted
+        .accepted_term_change()
+        .await
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+    match change {
+        Some(change) => Ok(hex::encode(change.holder.as_slice())),
+        None => hosted
+            .home_trust_root()
+            .map(|root| hex::encode(root.creator))
+            .map_err(|source| DocumentAcpError::NotMoved(Box::new(source))),
     }
 }
 

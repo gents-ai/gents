@@ -131,6 +131,11 @@ pub(crate) fn after_delivery(delivery: Delivery) -> AfterDelivery {
     }
 }
 
+/// `DeviceSwitch.requestFollowRoute`.
+fn request_follow_route(delivery: Delivery) -> bool {
+    delivery == Delivery::TookOver
+}
+
 /// What a device did when the home's active role was to move.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Moved {
@@ -208,8 +213,8 @@ fn peer<'a>(peers: &'a [Arc<dyn DevicePeer>], key: &str) -> Result<&'a Arc<dyn D
 /// On the active device of the shared home at `data`, whose running node is
 /// `node`, as it sleeps or quits: hand the home to the most caught-up of the
 /// `peers` that answers as a backup, the two devices approving, or stay
-/// active when none answers. `account` approves the switch in a later term
-/// when the successor approved another change (`TermApproval.afterRefusal`).
+/// active when none answers. `account` approves a classical switch in a later
+/// term when the successor approved another change (`TermApproval.afterRefusal`).
 pub async fn leave(
     data: &Path,
     node: &defra_node::Node,
@@ -261,12 +266,12 @@ pub(crate) async fn leave_bounded(
             return Err(error);
         }
     };
-    let take_over_answer = match deadline {
-        Some(deadline) => {
-            // Give delivery at least 2s once a certificate has been journaled
-            // so a healthy local peer can confirm, while staying bounded.
-            let delivery_deadline =
-                deadline.max(nuclei::time::Instant::now() + Duration::from_secs(2));
+    // Give delivery at least 2s once a certificate has been journaled
+    // so a healthy local peer can confirm, while staying bounded.
+    let delivery_deadline = deadline
+        .map(|deadline| deadline.max(nuclei::time::Instant::now() + Duration::from_secs(2)));
+    let take_over_answer = match delivery_deadline {
+        Some(delivery_deadline) => {
             match nuclei::time::timeout_at(
                 delivery_deadline,
                 hybrid_switch::deliver(incoming.as_ref(), &certificate),
@@ -296,7 +301,23 @@ pub(crate) async fn leave_bounded(
     match after_delivery(delivery) {
         AfterDelivery::Follow => {
             let term = certificate.change().term;
-            hybrid_switch::follow_route(hosted, incoming.as_ref(), &mut certificate).await?;
+            if request_follow_route(delivery) {
+                let route =
+                    hybrid_switch::follow_route(hosted, incoming.as_ref(), &mut certificate);
+                match delivery_deadline {
+                    Some(deadline) => {
+                        nuclei::time::timeout_at(deadline, route)
+                            .await
+                            .map_err(|_| {
+                                DocumentAcpError::NotMoved(Box::new(std::io::Error::new(
+                                    std::io::ErrorKind::TimedOut,
+                                    "handover route exceeded delivery budget",
+                                )))
+                            })??
+                    }
+                    None => route.await?,
+                }
+            }
             follow_begun(data, node, certificate, active, false).await?;
             if delivery == Delivery::TookOver {
                 let data = data.to_path_buf();
@@ -346,21 +367,21 @@ fn approvers_of(peers: &[Arc<dyn DevicePeer>]) -> Vec<&dyn super::TermApprover> 
 }
 
 /// The certificate of `change`, approved by this device's `hosted` node and
-/// the majority of listed devices among the `others`, or in the next term by
-/// `account` when a device approved another change and the account is at
-/// hand.
+/// the majority of listed devices among the `others`, or, for a classical
+/// switch, in the next term by `account` when a device approved another
+/// change and the account is at hand.
 async fn by_devices(
     hosted: &defra_node::EmbeddedVeraNode,
     others: &[Arc<dyn DevicePeer>],
     change: TermChange,
     account: Option<Account<'_>>,
 ) -> Result<TermAuthorization> {
-    let error = match terms::by_majority(hosted, change, &approvers_of(others)).await {
+    let (scheme, error) = match terms::by_majority(hosted, change, &approvers_of(others)).await {
         Ok(certificate) => return Ok(certificate),
         Err(error) => error,
     };
     let (refusal, approved) = refusal_of(&error);
-    match (after_refusal(refusal, account.is_some()), account) {
+    match (after_refusal(scheme, refusal, account.is_some()), account) {
         (Next::NextTermByAccount, Some(account)) => {
             by_account(next_account_change(change, approved)?, account)
                 .await

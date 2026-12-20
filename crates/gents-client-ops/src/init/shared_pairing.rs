@@ -28,12 +28,70 @@ pub struct JoinedHome {
     lock: StoreLock,
 }
 
-fn require_fresh_home(home: &Path) -> Result<()> {
-    match std::fs::symlink_metadata(home) {
-        Ok(metadata) => {
-            anyhow::ensure!(metadata.is_dir() && std::fs::read_dir(home)?.next().is_none(), "joining requires a new or empty home directory; existing files were left untouched");
+const JOINING_MARKER: &str = ".joining-shared-home";
+
+fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result<()> {
+    use gents_store::local::home::{P2P_SECRET_KEY_FILE_NAME, P2P_SECRET_KEY_TMP_FILE_NAME};
+    let metadata = match std::fs::symlink_metadata(home) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            std::fs::create_dir_all(home)?;
+            std::fs::symlink_metadata(home)?
         }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    };
+    let message =
+        "joining requires a new or previously prepared home; existing files were left untouched";
+    anyhow::ensure!(metadata.is_dir(), "{message}");
+    let marker = home.join(JOINING_MARKER);
+    match std::fs::symlink_metadata(&marker) {
+        Ok(metadata) => {
+            anyhow::ensure!(
+                metadata.is_file() && std::fs::read_to_string(&marker)? == destination,
+                "{message}"
+            );
+            let data = default_data_dir(home);
+            let keys = gents_store::local::home::keys_dir(home);
+            let key = default_key_path(home, node_name);
+            for entry in std::fs::read_dir(home)? {
+                let entry = entry?;
+                let path = entry.path();
+                let kind = entry.file_type()?;
+                let allowed_file = path == marker
+                    || path == home.join("data.lock")
+                    || path == home.join(P2P_SECRET_KEY_FILE_NAME)
+                    || path == home.join(P2P_SECRET_KEY_TMP_FILE_NAME);
+                if allowed_file {
+                    anyhow::ensure!(kind.is_file(), "{message}");
+                } else if path == data {
+                    anyhow::ensure!(
+                        kind.is_dir() && std::fs::read_dir(path)?.next().is_none(),
+                        "{message}"
+                    );
+                } else if path == keys {
+                    anyhow::ensure!(kind.is_dir(), "{message}");
+                    for entry in std::fs::read_dir(path)? {
+                        let entry = entry?;
+                        anyhow::ensure!(
+                            entry.path() == key && entry.file_type()?.is_file(),
+                            "{message}"
+                        );
+                    }
+                } else {
+                    anyhow::bail!("{message}");
+                }
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            anyhow::ensure!(std::fs::read_dir(home)?.next().is_none(), "{message}");
+            use std::io::Write as _;
+            let mut marker_file = tempfile::NamedTempFile::new_in(home)?;
+            marker_file.write_all(destination.as_bytes())?;
+            marker_file.as_file().sync_all()?;
+            marker_file.persist_noclobber(marker)?;
+            #[cfg(unix)]
+            std::fs::File::open(home)?.sync_all()?;
+        }
         Err(error) => return Err(error.into()),
     }
     Ok(())
@@ -42,7 +100,12 @@ fn require_fresh_home(home: &Path) -> Result<()> {
 impl JoiningHome {
     /// Prepare the fresh home's persistent device identity without initializing
     /// a store. The pairing's one-time sealing key belongs to the joining client.
-    pub async fn prepare(home: PathBuf, node_name: String) -> Result<Self> {
+    pub async fn prepare(
+        home: PathBuf,
+        node_name: String,
+        account: &identity::Did,
+        active: &identity::Did,
+    ) -> Result<Self> {
         anyhow::ensure!(
             !node_name.is_empty()
                 && node_name
@@ -51,13 +114,23 @@ impl JoiningHome {
             "invalid joining node name"
         );
         let home = absolutize(home)?;
+        let destination = serde_json::to_string(&(&home, &node_name, account, active))?;
         nuclei::task::spawn_blocking({
             let home = home.clone();
-            move || require_fresh_home(&home)
+            let node_name = node_name.clone();
+            let destination = destination.clone();
+            move || require_fresh_home(&home, &node_name, &destination)
         })
         .await?;
         let data = default_data_dir(&home);
         let lock = lock_init_store(&home, &data, false).await?;
+        nuclei::task::spawn_blocking({
+            let home = home.clone();
+            let node_name = node_name.clone();
+            let destination = destination.clone();
+            move || require_fresh_home(&home, &node_name, &destination)
+        })
+        .await?;
         FreshBackendStore::observe(&data, &lock).await?;
         let home_for_identity = home.clone();
         let name = node_name.clone();
@@ -122,6 +195,7 @@ impl JoiningHome {
         let config_home = self.home.clone();
         nuclei::task::spawn_blocking(move || {
             retain_pairing_address(&config_home, listen)?;
+            std::fs::remove_file(config_home.join(JOINING_MARKER))?;
             clear_init_pending(&config_home)
         })
         .await?;

@@ -221,7 +221,9 @@ pub async fn pair_device(
         let outcome = async move {
             let changes = device_state::membership_changes(&node);
             let _changing = changes.0.lock().await;
-            let (pairing, rollback) = pair_device_inner(&data, &node, &owner, &request).await?;
+            let (pairing, rollback) =
+                pair_device_inner(&data, &node, &owner, &request, embedded_vera::new_device()?)
+                    .await?;
             device_state::remove_replaced(&node, &owner, &rollback.account, &rollback.listed).await;
             complete_when_reached(&node, &owner, &rollback);
             Ok::<_, DocumentAcpError>(pairing)
@@ -276,8 +278,21 @@ fn complete_when_reached(
             loop {
                 probe.tick().await;
                 let Some(node) = node.upgrade() else { return; };
-                if !desk.standing().await.is_ok_and(|standing| standing.active) || !desk.listed(&key).await {
+                if node.is_shutdown() {
                     return;
+                }
+                match desk.standing().await {
+                    Ok(standing) if !standing.active => return,
+                    Ok(_) => {}
+                    Err(_) => continue,
+                }
+                match desk.listed(&key).await {
+                    Ok(false) => return,
+                    Ok(true) => {}
+                    Err(error) => {
+                        tracing::debug!(%error, %key, "the home could not verify paired device membership");
+                        continue;
+                    }
                 }
                 let Ok(peers) = desk.listed_peers_with_addresses().await else { continue; };
                 let Some(address) = peers.into_iter().find(|device| device.key == key).and_then(|device| device.peer_address) else { continue; };
@@ -288,7 +303,14 @@ fn complete_when_reached(
                 }
                 let changes = device_state::membership_changes(&node);
                 let _changing = changes.0.lock().await;
-                if !desk.listed(&key).await { return; }
+                match desk.listed(&key).await {
+                    Ok(false) => return,
+                    Ok(true) => {}
+                    Err(error) => {
+                        tracing::debug!(%error, %key, "the home could not verify paired device membership");
+                        continue;
+                    }
+                }
                 match complete_pairing(&node, &owner, &account, &desk, &peer).await {
                     Ok(_) => return,
                     Err(error) => tracing::debug!(%error, %key, "paired validator enrollment has not settled"),
@@ -317,6 +339,7 @@ async fn pair_device_inner(
     node: &Arc<defra_node::Node>,
     owner: &ConfigAccess,
     request: &EnrollmentRequestRecord,
+    device: DeviceKey,
 ) -> Result<(Pairing, PairedRollback)> {
     let joining = JoiningDevice::from_request(request)?;
     let record = recorded_deployment(data)?.ok_or_else(|| DocumentAcpError::DeploymentMissing {
@@ -382,7 +405,6 @@ async fn pair_device_inner(
     let candidate =
         identity::Did::new(&joining.node).map_err(|_| DocumentAcpError::PairingMismatch)?;
     let genesis = hosted.record().to_vec();
-    let device = embedded_vera::new_device()?;
     let key = embedded_vera::transport_key(&device);
     let device_node = owner
         .set_shared_device_membership(&scope.group, &candidate, true)
@@ -477,6 +499,18 @@ pub async fn pair_and_seal_device(
     owner: &ConfigAccess,
     request: &EnrollmentRequestRecord,
 ) -> Result<String> {
+    pair_and_seal_device_with_key(data, node, owner, request, embedded_vera::new_device()?).await
+}
+
+/// Pair with the transport key reserved by the caller's durable pending
+/// record, so interrupted delivery can be reconciled against that exact key.
+pub async fn pair_and_seal_device_with_key(
+    data: &Path,
+    node: &Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+    request: &EnrollmentRequestRecord,
+    device: DeviceKey,
+) -> Result<String> {
     sealed::validate_sealing_request(request)?;
     let own = node
         .node_identity_did()
@@ -495,7 +529,8 @@ pub async fn pair_and_seal_device(
         let outcome = async move {
             let changes = device_state::membership_changes(&node);
             let _changing = changes.0.lock().await;
-            let (pairing, rollback) = pair_device_inner(&data, &node, &owner, &request).await?;
+            let (pairing, rollback) =
+                pair_device_inner(&data, &node, &owner, &request, device).await?;
             match seal_pairing(pairing, &request) {
                 Ok(sealed) => {
                     device_state::remove_replaced(

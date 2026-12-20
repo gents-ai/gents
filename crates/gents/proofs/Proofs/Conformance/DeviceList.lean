@@ -7,6 +7,7 @@ deriving instance Lean.ToJson for SetOutcome, Next, StateRecord, AdministerOutco
   AdministerNext, Earlier
 
 attribute [conformance_function] afterSet counts afterAdminister removesEarlier acceptsRelayedAddress
+  withdrawInterruptedPairing
 
 end DeviceList
 

@@ -294,6 +294,64 @@ pub async fn remove_device(
     })?
 }
 
+/// `DeviceList.withdrawInterruptedPairing`.
+fn withdraw_interrupted_pairing(voter_certified: bool) -> bool {
+    !voter_certified
+}
+
+/// Withdraw a pending pairing unless its joining device has already reached
+/// certified voter enrollment. Callers must have established that the
+/// candidate was not a member before beginning this pairing.
+pub async fn withdraw_unenrolled_device(
+    data: &Path,
+    node: &Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+    account: &identity::Did,
+    candidate: &identity::Did,
+    expected_key: &str,
+) -> Result<()> {
+    let changes = membership_changes(node);
+    let _changing = changes.0.lock().await;
+    if &account_of(data)? != account || !owner.signs_as_account(account) {
+        return Err(DocumentAcpError::PairingOtherAccount);
+    }
+    let listed = DeviceList::of(data)
+        .read()?
+        .into_iter()
+        .find(|device| device.node == candidate.as_str());
+    if let Some(device) = listed {
+        if device.key != expected_key {
+            return Ok(());
+        }
+        let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+        let key = key_bytes(&embedded_vera::device_key(&device.key)?)?;
+        let certified = hosted
+            .device_voter(&key)
+            .await
+            .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?
+            .is_some();
+        if withdraw_interrupted_pairing(certified) {
+            return revoke(data, node, owner, &device.key).await;
+        }
+        return Ok(());
+    }
+    let scope = recorded_deployment(data)?
+        .and_then(|deployment| deployment.transport)
+        .filter(|scope| &scope.account == account)
+        .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
+    if owner
+        .observe_actor_relationship("AccountDeviceGroup", &scope.group, "member", candidate)
+        .await
+        .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?
+    {
+        owner
+            .set_shared_device_membership(&scope.group, candidate, false)
+            .await
+            .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
+    }
+    Ok(())
+}
+
 async fn revoke(
     data: &Path,
     node: &Arc<defra_node::Node>,

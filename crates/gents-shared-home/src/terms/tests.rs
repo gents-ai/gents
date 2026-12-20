@@ -7,8 +7,8 @@ use gents_store::test_support::found_on_node;
 use vera_embedded::TermChange;
 
 use super::{
-    after_refusal, approvers, hand_over, next_account_change, take_over_alone, Approvers, Next,
-    Refusal,
+    after_refusal, approvers, hand_over, next_account_change, take_over_alone, ApprovalScheme,
+    Approvers, Next, Refusal,
 };
 use crate::pairing::tests::{users, Paired, POLICY};
 use crate::{home_devices, remove_device};
@@ -45,9 +45,9 @@ fn who_approves_a_switch_matches_the_lean_model() {
 
 #[test]
 fn what_follows_a_refused_approval_matches_the_lean_model() {
-    gents_lean_vocab::families::term_approval_after_refusal::replay::<Next, Refusal>(|input| {
-        after_refusal(input.refusal, input.account_held)
-    });
+    gents_lean_vocab::families::term_approval_after_refusal::replay::<ApprovalScheme, Next, Refusal>(
+        |input| after_refusal(input.approval_scheme, input.refusal, input.account_held),
+    );
 }
 
 #[test]
@@ -173,13 +173,21 @@ async fn the_last_device_takes_over_with_the_account_key_and_removes_the_lost_on
 /// The successor approves its own take-over for term 1 at its newest block,
 /// as an attempt that never certified leaves it, and the active device
 /// finalizes a block above it, so a handover names another change.
-async fn approved_elsewhere(paired: &Paired) -> anyhow::Result<TermChange> {
+async fn approved_elsewhere(paired: &Paired, scheme: ApprovalScheme) -> anyhow::Result<TermChange> {
     let backup = paired
         .backup
         .embedded_vera()
         .expect("the backup runs its node");
     let other = backup.takeover_change().await?;
-    backup.approve_term(&other).await?;
+    match scheme {
+        ApprovalScheme::Hybrid => {
+            crate::TermApprover::approve_hybrid_term(backup, &other).await?;
+        }
+        ApprovalScheme::Classical => {
+            backup.approve_term(&other).await?;
+        }
+        ApprovalScheme::Refuse => anyhow::bail!("fixture must approve a term"),
+    }
     let owner = paired
         .active
         .vera_acp()
@@ -209,7 +217,7 @@ async fn a_successor_that_approved_another_change_is_moved_to_the_next_term_by_t
     let paired = Paired::start().await?;
     let account = paired.account()?;
     let backup_key = paired.key_of(&paired.backup_home)?;
-    let other = approved_elsewhere(&paired).await?;
+    let other = approved_elsewhere(&paired, ApprovalScheme::Classical).await?;
 
     paired.connected().await?;
     let vera_embedded::TermAuthorization::Classical(certificate) = hand_over(
@@ -242,11 +250,41 @@ async fn a_successor_that_approved_another_change_is_moved_to_the_next_term_by_t
 }
 
 #[nuclei::test(threads = 4)]
+async fn a_refused_hybrid_handover_does_not_escalate_to_the_account() -> anyhow::Result<()> {
+    let paired = Paired::start().await?;
+    paired.enroll_transport().await?;
+    let paired = paired.restart(false).await?;
+    let account = paired.account()?;
+    let backup_key = paired.key_of(&paired.backup_home)?;
+    approved_elsewhere(&paired, ApprovalScheme::Hybrid).await?;
+    paired.connected().await?;
+    let refused = hand_over(
+        &paired.active,
+        &backup_key,
+        &[paired.backup.embedded_vera().expect("backup Vera") as &dyn crate::TermApprover],
+        Some((&paired.owner, &account)),
+    )
+    .await;
+    let Err(DocumentAcpError::NotMoved(source)) = refused else {
+        anyhow::bail!("expected a refused hybrid handover: {refused:?}");
+    };
+    assert!(
+        matches!(
+            source.downcast_ref::<crate::ApprovalError>(),
+            Some(crate::ApprovalError::ApprovedOther(_))
+        ),
+        "{source:?}"
+    );
+    assert!(is_active(&paired.active).await);
+    paired.stop().await
+}
+
+#[nuclei::test(threads = 4)]
 async fn without_the_account_a_refused_handover_leaves_the_home_where_it_was() -> anyhow::Result<()>
 {
     let paired = Paired::start().await?;
     let backup_key = paired.key_of(&paired.backup_home)?;
-    approved_elsewhere(&paired).await?;
+    approved_elsewhere(&paired, ApprovalScheme::Classical).await?;
 
     paired.connected().await?;
     let refused = hand_over(

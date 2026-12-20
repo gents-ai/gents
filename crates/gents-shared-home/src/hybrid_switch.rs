@@ -6,6 +6,7 @@ use futures::StreamExt as _;
 use gents_store::local::document_acp::DocumentAcpError;
 use vera_embedded::{HybridFollowRoute, HybridTermCertificate, TermAuthorization, TermChange};
 
+use super::terms::{enough_approvals, ApprovalScheme};
 use super::{ApprovalError, DevicePeer, Result, TakeOverError, TermApprover};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
@@ -14,14 +15,6 @@ enum HolderBinding {
     VerifiedPresent,
     VerifiedAbsent,
     Unavailable,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-#[serde(rename_all = "snake_case")]
-enum ApprovalScheme {
-    Hybrid,
-    Classical,
-    Refuse,
 }
 
 fn approval_scheme(binding: HolderBinding) -> ApprovalScheme {
@@ -84,13 +77,22 @@ pub(super) async fn collect(
         .iter()
         .map(|peer| peer.approve_hybrid_term(&change))
         .collect();
-    while votes.len() < required {
+    let mut refusal = None;
+    while !enough_approvals(required, votes.len()) {
         let Some(answer) = answers.next().await else {
-            return Err(ApprovalError::Refused(
-                "too few certified devices approved this switch".into(),
-            ));
+            return Err(refusal.unwrap_or_else(|| {
+                ApprovalError::Refused("too few certified devices approved this switch".into())
+            }));
         };
-        let Ok(vote) = answer else { continue };
+        let vote = match answer {
+            Ok(vote) => vote,
+            Err(error) => {
+                if refusal.is_none() || matches!(error, ApprovalError::ApprovedOther(_)) {
+                    refusal = Some(error);
+                }
+                continue;
+            }
+        };
         if votes.contains_key(&vote.device) {
             continue;
         }

@@ -17,6 +17,13 @@ use crate::test_support::shared_home::free_listen;
 use crate::{change_device, home_devices, pair_device, recorded_devices, remove_device, HomeDesk};
 
 #[test]
+fn interrupted_pairing_recovery_matches_the_lean_model() {
+    gents_lean_vocab::families::device_list_withdraw_interrupted_pairing::replay(|input| {
+        super::withdraw_interrupted_pairing(input.voter_certified)
+    });
+}
+
+#[test]
 fn which_devices_count_matches_the_lean_model() {
     gents_lean_vocab::families::device_list_counts::replay::<StateRecord>(|input| {
         counts(input.state_record)

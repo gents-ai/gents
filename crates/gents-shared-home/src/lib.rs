@@ -52,7 +52,7 @@ pub use device_desk::{
     NONCES_FILE_NAME,
 };
 #[cfg(feature = "vera")]
-pub use device_state::{change_device, home_devices, remove_device};
+pub use device_state::{change_device, home_devices, remove_device, withdraw_unenrolled_device};
 pub use devices::{list_device, list_own_hub, listed_hubs, recorded_devices};
 pub use gents_store::config_client::account_recovery::{AccountRecoveryError, RecoveryExpectation};
 #[cfg(feature = "embedded-node")]
@@ -66,8 +66,8 @@ pub use lifecycle::lifecycle;
 pub use offline_recovery::{recover_locked, OfflineRecoveryError};
 #[cfg(feature = "vera")]
 pub use pairing::{
-    complete_pairing, initialize_paired, open_pairing, pair_and_seal_device, pair_device,
-    seal_pairing, Pairing, PairingKey,
+    complete_pairing, initialize_paired, open_pairing, pair_and_seal_device,
+    pair_and_seal_device_with_key, pair_device, seal_pairing, Pairing, PairingKey,
 };
 #[cfg(feature = "vera")]
 pub use reach::active_reach;

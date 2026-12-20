@@ -111,9 +111,23 @@ impl ConfigAccess {
     /// Whether this access signs as `account` with the account's own key,
     /// which registering and admitting another device needs.
     pub fn signs_as_account(&self, account: &Did) -> bool {
-        matches!(self, Self::Graphql(endpoint) if endpoint
-            .held_client_signing_capability()
-            .is_ok_and(|key| key.did() == account.as_str()))
+        self.require_account_signer(account).is_ok()
+    }
+
+    pub(crate) fn require_account_signer(&self, account: &Did) -> Result<(), AccountSigningError> {
+        let Self::Graphql(endpoint) = self else {
+            return Err(AccountSigningError::MissingSigner);
+        };
+        match endpoint.held_client_signing_capability() {
+            Ok(key) if key.did() == account.as_str() => Ok(()),
+            Ok(_) | Err(ConfigClientError::ClientSignerMismatch) => {
+                Err(AccountSigningError::WrongSigner)
+            }
+            Err(ConfigClientError::ClientAgentSignerRequired) => {
+                Err(AccountSigningError::MissingSigner)
+            }
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// The account key's signature of `message`, made by the account's own
@@ -304,6 +318,17 @@ pub fn signed_registration(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn anonymous_access_has_no_account_signer() {
+        let access = ConfigAccess::Graphql(super::super::GraphqlEndpoint::anonymous(
+            "http://127.0.0.1:1/api/v0/graphql",
+        ));
+        assert!(matches!(
+            access.require_account_signer(&Did::wildcard()),
+            Err(AccountSigningError::MissingSigner)
+        ));
+    }
 
     #[nuclei::test]
     async fn set_shared_device_membership_rejects_wildcard_without_network_call() {

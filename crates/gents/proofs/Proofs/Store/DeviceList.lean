@@ -221,4 +221,15 @@ theorem any_new_device_keeps_membership_within_intersecting_quorum (currentCount
   simp [canAdmitDevice, maxSharedDevices] at h ⊢
   omega
 
+/-- Decision: an interrupted pairing of a previously unlisted candidate is
+withdrawn only until its voter enrollment is certified. Certification requires
+its initialized backup to have answered the device channel, so an unseen
+confirmation does not withdraw a completed enrollment. The reconciliation and
+certification actors serialize on the membership lock. -/
+def withdrawInterruptedPairing (voterCertified : Bool) : Bool :=
+  !voterCertified
+
+theorem a_certified_pairing_survives_a_lost_confirmation :
+    withdrawInterruptedPairing true = false := rfl
+
 end DeviceList

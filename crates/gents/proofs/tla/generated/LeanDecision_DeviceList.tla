@@ -40,4 +40,12 @@ afterSet_table ==
 afterSet(set_outcome) ==
   afterSet_table[<<set_outcome>>]
 
+\* Lean `DeviceList.withdrawInterruptedPairing`.
+withdrawInterruptedPairing_table ==
+  (<<FALSE>> :> TRUE
+   @@ <<TRUE>> :> FALSE)
+
+withdrawInterruptedPairing(voter_certified) ==
+  withdrawInterruptedPairing_table[<<voter_certified>>]
+
 ====

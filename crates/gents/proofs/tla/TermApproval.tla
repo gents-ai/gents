@@ -10,9 +10,10 @@ EXTENDS LeanDecision_TermApproval, LeanDecision_DeviceChannel, Naturals, FiniteS
 \* Each device records one approval per term before sending its answer.
 \* Two backups may have approved another change for a term that never
 \* certified. A sufficient set of approvals certifies; a conflict that
-\* prevents the quorum requires a later term signed by the account.
+\* prevents the classical quorum requires a later term signed by the account.
+\* A hybrid quorum shortfall resumes even when the account is held.
 
-CONSTANTS OutAtHand, AccountHeld, NextTerm, Route, MaxAsks, Nomination, Required
+CONSTANTS OutAtHand, AccountHeld, NextTerm, Route, MaxAsks, Nomination, Required, Scheme, RespectScheme
 
 None == <<0, "none">>
 Devices == {"out", "in", "peer1", "peer2"}
@@ -71,7 +72,8 @@ Refused ==
   /\ asked = Devices
   /\ ~enoughApprovals(Required, Cardinality(Approvals))
   /\ LET conflict == \E d \in Devices : Accepted(d) /\ ~Approves(d)
-         next == afterRefusal(IF conflict THEN "approved_other" ELSE "other", AccountHeld)
+         next == afterRefusal(IF RespectScheme THEN Scheme ELSE "classical",
+                              IF conflict THEN "approved_other" ELSE "other", AccountHeld)
      IN IF ~NextTerm /\ conflict
           THEN /\ asks < MaxAsks
                /\ asks' = asks + 1
@@ -100,5 +102,7 @@ NoContradiction ==
   /\ (pc = "done_account" => AccountHeld /\ \A d \in Devices :
       approved[d] = None \/ approved[d] = change \/ approved[d][1] < change[1])
 Concludes == <>(pc \in {"done", "done_account", "resumed"})
-Certifies == AccountHeld => <>(pc \in {"done", "done_account"})
+NoHybridOverride == (Scheme = "hybrid" /\ OutAtHand) => pc # "done_account"
+Certifies == (AccountHeld /\ (Scheme = "classical" \/ ~OutAtHand)) =>
+  <>(pc \in {"done", "done_account"})
 ====

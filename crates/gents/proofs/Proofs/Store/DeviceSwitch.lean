@@ -125,4 +125,13 @@ theorem only_a_refused_certificate_is_resumed (delivery : Delivery) :
     afterDelivery delivery = .resume ↔ delivery = .refused := by
   cases delivery <;> simp [afterDelivery]
 
+/-- Decision: the outgoing device requests the successor's signed RPC route
+only after confirmed delivery, within the remaining delivery budget.
+An unanswered certificate may still have been accepted and remains fenced. -/
+def requestFollowRoute (delivery : Delivery) : Bool :=
+  delivery == .tookOver
+
+theorem an_unanswered_successor_is_not_asked_for_a_route :
+    requestFollowRoute .unanswered = false := rfl
+
 end DeviceSwitch

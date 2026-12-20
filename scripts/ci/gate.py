@@ -182,6 +182,7 @@ VERA_TESTS = {
         "device_state::",
         "device_sync::",
         "devices::",
+        "hybrid_switch::",
         "offline_recovery::",
         "pairing::",
         "reach::",

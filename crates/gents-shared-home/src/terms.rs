@@ -82,6 +82,15 @@ pub(crate) fn approvers(another_at_hand: bool) -> Approvers {
     }
 }
 
+/// `TermApproval.ApprovalScheme`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum ApprovalScheme {
+    Hybrid,
+    Classical,
+    Refuse,
+}
+
 /// `TermApproval.Refusal`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -99,10 +108,10 @@ pub(crate) enum Next {
 }
 
 /// `TermApproval.afterRefusal`.
-pub(crate) fn after_refusal(refusal: Refusal, account_held: bool) -> Next {
-    match (refusal, account_held) {
-        (Refusal::ApprovedOther, true) => Next::NextTermByAccount,
-        (Refusal::ApprovedOther, false) | (Refusal::Other, _) => Next::Resume,
+pub(super) fn after_refusal(scheme: ApprovalScheme, refusal: Refusal, account_held: bool) -> Next {
+    match (scheme, refusal, account_held) {
+        (ApprovalScheme::Classical, Refusal::ApprovedOther, true) => Next::NextTermByAccount,
+        _ => Next::Resume,
     }
 }
 
@@ -161,32 +170,38 @@ async fn resumed(
 }
 
 /// `TermApproval.enoughApprovals`.
-fn enough_approvals(required: usize, received: usize) -> bool {
+pub(super) fn enough_approvals(required: usize, received: usize) -> bool {
     received >= required
 }
 
 /// The certificate of `change`, approved by this device's `hosted` node and
 /// by the `others` as they answer, until they are the majority of listed
-/// devices the node verifies it with. With too few approvals the
-/// error is the approval of another change when a device reported one, and
-/// otherwise the first refusal.
+/// devices the node verifies it with. A refusal retains the approval scheme
+/// and prefers a reported approval of another change to other refusals.
 pub(super) async fn by_majority(
     hosted: &defra_node::EmbeddedVeraNode,
     change: TermChange,
     others: &[&dyn TermApprover],
-) -> std::result::Result<TermAuthorization, ApprovalError> {
-    if super::hybrid_switch::enrolled(hosted, &change).await? {
-        // A conflicting hybrid vote cannot turn a quorum handover into an
-        // account override. Account recovery is a separate, explicit action.
-        return super::hybrid_switch::collect(hosted, change, others)
+) -> std::result::Result<TermAuthorization, (ApprovalScheme, ApprovalError)> {
+    if super::hybrid_switch::enrolled(hosted, &change)
+        .await
+        .map_err(|error| (ApprovalScheme::Refuse, error))?
+    {
+        super::hybrid_switch::collect(hosted, change, others)
             .await
-            .map_err(|error| match error {
-                ApprovalError::ApprovedOther(_) => ApprovalError::Refused(
-                    "a device already approved a different hybrid switch".into(),
-                ),
-                other => other,
-            });
+            .map_err(|error| (ApprovalScheme::Hybrid, error))
+    } else {
+        collect_classical(hosted, change, others)
+            .await
+            .map_err(|error| (ApprovalScheme::Classical, error))
     }
+}
+
+async fn collect_classical(
+    hosted: &defra_node::EmbeddedVeraNode,
+    change: TermChange,
+    others: &[&dyn TermApprover],
+) -> std::result::Result<TermAuthorization, ApprovalError> {
     let own = TermApprover::approve_term(hosted, &change).await?;
     let required = hosted
         .term_approvals_required(&change)
@@ -227,9 +242,9 @@ pub(super) async fn by_majority(
 /// asked for its approval.
 ///
 /// A device that approved another change for the term never approves this
-/// one: when that leaves too few approvals the switch moves to the next
-/// term, which the account key approves when `account` is at hand. Any
-/// other shortfall gives the switch up, and this device proposes again.
+/// one: a classical switch with too few approvals moves to the next term
+/// when `account` is at hand. Hybrid quorum shortfall and other refusals
+/// give up the switch and this device proposes again.
 pub async fn hand_over(
     node: &defra_node::Node,
     successor: &str,
@@ -264,19 +279,22 @@ pub(crate) async fn hand_over_bounded(
             let answer = match deadline {
                 Some(deadline) => match nuclei::time::timeout_at(deadline, collected).await {
                     Ok(answer) => answer,
-                    Err(_) => Err(ApprovalError::Unreached(Box::new(std::io::Error::new(
-                        std::io::ErrorKind::TimedOut,
-                        "term approvals exceeded handover budget",
-                    )))),
+                    Err(_) => Err((
+                        ApprovalScheme::Refuse,
+                        ApprovalError::Unreached(Box::new(std::io::Error::new(
+                            std::io::ErrorKind::TimedOut,
+                            "term approvals exceeded handover budget",
+                        ))),
+                    )),
                 },
                 None => collected.await,
             };
-            let error = match answer {
+            let (scheme, error) = match answer {
                 Ok(certificate) => return Ok(certificate),
                 Err(error) => error,
             };
             let (refusal, approved) = refusal_of(&error);
-            match (after_refusal(refusal, account.is_some()), account) {
+            match (after_refusal(scheme, refusal, account.is_some()), account) {
                 (Next::NextTermByAccount, Some(account)) => {
                     let change = match next_account_change(change, approved) {
                         Ok(change) => change,

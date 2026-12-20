@@ -180,34 +180,121 @@ impl Progress {
     }
 }
 
+fn decode_message<T: DeserializeOwned>(line: &[u8]) -> Result<T> {
+    ensure!(
+        !line.is_empty() && line.len() <= MAX_MESSAGE && line.ends_with(b"\n"),
+        "expected one bounded JSON line with a final newline from the other device"
+    );
+    serde_json::from_slice(line).context("reading shared-home pairing message")
+}
+
+#[cfg(unix)]
+struct TerminalInput {
+    fd: std::os::fd::RawFd,
+    original: libc::termios,
+}
+
+#[cfg(unix)]
+impl TerminalInput {
+    fn open(fd: std::os::fd::RawFd) -> std::io::Result<Self> {
+        let mut original = std::mem::MaybeUninit::<libc::termios>::uninit();
+        if unsafe { libc::tcgetattr(fd, original.as_mut_ptr()) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        let original = unsafe { original.assume_init() };
+        let mut reading = original;
+        reading.c_lflag &= !(libc::ICANON | libc::ECHO | libc::ISIG);
+        reading.c_cc[libc::VMIN] = 1;
+        reading.c_cc[libc::VTIME] = 0;
+        if unsafe { libc::tcsetattr(fd, libc::TCSANOW, &reading) } != 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        Ok(Self { fd, original })
+    }
+
+    fn read_line(&self) -> Result<Vec<u8>> {
+        let deadline = std::time::Instant::now() + PAIRING_WINDOW;
+        let mut line = Vec::new();
+        let mut poll = libc::pollfd {
+            fd: self.fd,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        while line.len() <= MAX_MESSAGE {
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            ensure!(
+                !remaining.is_zero(),
+                "timed out waiting for the other device's pairing message"
+            );
+            let ready = unsafe { libc::poll(&mut poll, 1, remaining.as_millis().max(1) as i32) };
+            if ready < 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            if ready == 0 {
+                continue;
+            }
+            let mut byte = 0u8;
+            let count = unsafe { libc::read(self.fd, (&mut byte as *mut u8).cast(), 1) };
+            if count < 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            ensure!(
+                count != 0 && byte != 3 && byte != 4,
+                "pairing input interrupted"
+            );
+            line.push(byte);
+            if byte == b'\n' {
+                break;
+            }
+        }
+        Ok(line)
+    }
+}
+
+#[cfg(unix)]
+impl Drop for TerminalInput {
+    fn drop(&mut self) {
+        unsafe { libc::tcsetattr(self.fd, libc::TCSANOW, &self.original) };
+    }
+}
+
 async fn read_message<T>() -> Result<T>
 where
     T: DeserializeOwned + Send + 'static,
 {
     let (sender, receiver) = nuclei::sync::oneshot::channel();
-    // A timed-out terminal reader owns only its input buffer, so the caller
+    #[cfg(unix)]
+    let terminal = std::io::IsTerminal::is_terminal(&std::io::stdin());
+    #[cfg(not(unix))]
+    let terminal = false;
+    // A timed-out pipe reader owns only its input buffer, so the caller
     // can drop all account authority and stop the temporary node on timeout.
     std::thread::Builder::new()
         .name("pairing-input".into())
         .spawn(move || {
             let result = (|| -> Result<T> {
+                #[cfg(unix)]
+                if terminal {
+                    let input = TerminalInput::open(libc::STDIN_FILENO)?;
+                    return decode_message(&input.read_line()?);
+                }
                 let stdin = std::io::stdin();
                 let mut input = stdin.lock().take((MAX_MESSAGE + 1) as u64);
-                let mut line = String::new();
-                let bytes = input.read_line(&mut line)?;
-                ensure!(
-                    bytes > 0 && bytes <= MAX_MESSAGE && line.ends_with('\n'),
-                    "expected one bounded JSON line with a final newline from the other device"
-                );
-                serde_json::from_str(&line).context("reading shared-home pairing message")
+                let mut line = Vec::new();
+                input.read_until(b'\n', &mut line)?;
+                decode_message(&line)
             })();
             let _ = sender.send(result);
         })
         .context("starting pairing input reader")?;
-    nuclei::time::timeout(PAIRING_WINDOW, receiver)
-        .await
-        .context("timed out waiting for the other device's pairing message")?
-        .context("pairing input reader stopped")?
+    if terminal {
+        receiver.await.context("pairing input reader stopped")?
+    } else {
+        nuclei::time::timeout(PAIRING_WINDOW, receiver)
+            .await
+            .context("timed out waiting for the other device's pairing message")?
+            .context("pairing input reader stopped")?
+    }
 }
 
 async fn send_message(message: &impl Serialize) -> Result<()> {
@@ -474,6 +561,75 @@ async fn verify_loaded_transport(node: &defra_node::Node) -> Result<()> {
     Ok(())
 }
 
+const PENDING_PAIRING: &str = ".pairing-pending.json";
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PendingPairing {
+    candidate: identity::Did,
+    account: identity::Did,
+    device_key: String,
+}
+
+fn sync_pairing_directory(data: &std::path::Path) -> Result<()> {
+    #[cfg(unix)]
+    std::fs::File::open(data)?.sync_all()?;
+    Ok(())
+}
+
+async fn record_pending(data: &std::path::Path, pending: PendingPairing) -> Result<()> {
+    let data = data.to_path_buf();
+    nuclei::task::spawn_blocking(move || -> Result<()> {
+        let mut file = tempfile::NamedTempFile::new_in(&data)?;
+        serde_json::to_writer(file.as_file_mut(), &pending)?;
+        file.as_file().sync_all()?;
+        file.persist_noclobber(data.join(PENDING_PAIRING))?;
+        sync_pairing_directory(&data)
+    })
+    .await
+}
+
+async fn clear_pending(data: &std::path::Path) -> Result<()> {
+    let data = data.to_path_buf();
+    nuclei::task::spawn_blocking(move || -> Result<()> {
+        std::fs::remove_file(data.join(PENDING_PAIRING))?;
+        sync_pairing_directory(&data)
+    })
+    .await
+}
+
+async fn reconcile_pending(
+    data: &std::path::Path,
+    node: &std::sync::Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+) -> Result<()> {
+    let pending = nuclei::task::spawn_blocking({
+        let path = data.join(PENDING_PAIRING);
+        move || -> Result<Option<PendingPairing>> {
+            match std::fs::File::open(path) {
+                Ok(file) => Ok(Some(serde_json::from_reader(file)?)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(error) => Err(error.into()),
+            }
+        }
+    })
+    .await?;
+    if let Some(pending) = pending {
+        gents_shared_home::withdraw_unenrolled_device(
+            data,
+            node,
+            owner,
+            &pending.account,
+            &pending.candidate,
+            &pending.device_key,
+        )
+        .await
+        .context("reconciling the interrupted pairing")?;
+        clear_pending(data).await?;
+    }
+    Ok(())
+}
+
 async fn initial_pairing(
     resolved: &LocalOperatorAccess,
     candidate: &identity::Did,
@@ -498,10 +654,34 @@ async fn initial_pairing(
         !candidate.is_wildcard() && candidate.as_str() != resolved.identity.did(),
         "invalid joining device identity"
     );
+    let data = gents_service::home_state::default_data_dir(&resolved.home);
+    reconcile_pending(&data, node, &owner).await?;
+    let scope = nuclei::task::spawn_blocking({
+        let data = data.clone();
+        let candidate = candidate.clone();
+        move || -> Result<_> {
+            ensure!(
+                !gents_shared_home::recorded_devices(&data)?
+                    .iter()
+                    .any(|device| device.node == candidate.as_str()),
+                "the joining device already belongs to this home"
+            );
+            gents_store::local::document_acp::recorded_deployment(&data)?
+                .and_then(|deployment| deployment.transport)
+                .context("the shared home has no transport scope")
+        }
+    })
+    .await?;
+    ensure!(
+        !owner
+            .observe_actor_relationship("AccountDeviceGroup", &scope.group, "member", candidate)
+            .await?,
+        "the joining device already belongs to this home's device group"
+    );
     let offer = mint_offer(node, resolved.identity.as_ref(), &account, &desk).await?;
     let token = encode_offer(&offer)?;
     send_message(&Invitation {
-        account,
+        account: account.clone(),
         offer: token.clone(),
     })
     .await?;
@@ -514,28 +694,50 @@ async fn initial_pairing(
         resolved.identity.as_ref(),
     )
     .await?;
+    ensure!(
+        !owner
+            .observe_actor_relationship("AccountDeviceGroup", &scope.group, "member", candidate)
+            .await?,
+        "the joining device already belongs to this home's device group"
+    );
     let decided_at = Utc::now();
-    let data = gents_service::home_state::default_data_dir(&resolved.home);
-    let sealed = gents_shared_home::pair_and_seal_device(&data, node, &owner, &request).await?;
-    let key = nuclei::task::spawn_blocking({
-        let candidate = candidate.clone();
-        move || -> Result<_> {
-            let device = gents_shared_home::recorded_devices(&data)?
-                .into_iter()
-                .find(|device| device.node == candidate.as_str())
-                .context("the paired device was not recorded")?;
-            Ok(device.key)
-        }
-    })
+    let device = gents_store::local::document_acp::embedded_vera::new_device()?;
+    let key = gents_store::local::document_acp::embedded_vera::transport_key(&device);
+    record_pending(
+        &data,
+        PendingPairing {
+            candidate: candidate.clone(),
+            account,
+            device_key: key.clone(),
+        },
+    )
     .await?;
-    let decision = approve(&request, sealed, resolved.identity.as_ref(), decided_at).await?;
-    send_message(&decision).await?;
-    let receipt: Progress = read_message().await?;
-    receipt
-        .verify(Stage::Enrolled, &request, resolved.identity.as_ref())
-        .await?;
-    await_enrolled(node, &key).await?;
-    Ok((request, key))
+    let delivery = async {
+        let sealed =
+            gents_shared_home::pair_and_seal_device_with_key(&data, node, &owner, &request, device)
+                .await?;
+        let decision = approve(&request, sealed, resolved.identity.as_ref(), decided_at).await?;
+        send_message(&decision).await?;
+        let receipt: Progress = read_message().await?;
+        receipt
+            .verify(Stage::Enrolled, &request, resolved.identity.as_ref())
+            .await?;
+        await_enrolled(node, &key).await?;
+        Ok::<_, anyhow::Error>(key)
+    }
+    .await;
+    match delivery {
+        Ok(key) => {
+            clear_pending(&data).await?;
+            Ok((request, key))
+        }
+        Err(error) => {
+            reconcile_pending(&data, node, &owner)
+                .await
+                .with_context(|| format!("pairing delivery failed: {error:#}"))?;
+            Err(error)
+        }
+    }
 }
 
 async fn stop_operator(resolved: LocalOperatorAccess) -> Result<()> {
@@ -616,7 +818,8 @@ pub(super) async fn join(args: JoinSharedArgs, edge: &edge::Edge) -> Result<()> 
         !args.account.is_wildcard() && !args.active.is_wildcard() && args.account != args.active,
         "invalid account or active device identity"
     );
-    let joining = JoiningHome::prepare(args.home, "backup".to_owned()).await?;
+    let joining =
+        JoiningHome::prepare(args.home, "backup".to_owned(), &args.account, &args.active).await?;
     let identity = joining.identity();
     let key = PairingKey::generate()?;
     let peer = gents_shared_home::device_hub::device_peer_id(
@@ -714,18 +917,106 @@ mod tests {
     use super::*;
     use gents_store::identity::KeyIdentity;
 
+    fn joining_destination(home: &std::path::Path) -> Result<(identity::Did, identity::Did)> {
+        let account = KeyIdentity::load_or_create(home.join("account.key"), None)?;
+        let active = KeyIdentity::load_or_create(home.join("active.key"), None)?;
+        Ok((
+            identity::Did::new(account.did())?,
+            identity::Did::new(active.did())?,
+        ))
+    }
+
     #[nuclei::test]
     async fn shared_join_refuses_existing_files_before_creating_identity() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let (account, active) = joining_destination(root.path())?;
         let home = tempfile::tempdir()?;
         let file = home.path().join("existing");
         std::fs::write(&file, b"preserve this")?;
+        assert!(JoiningHome::prepare(
+            home.path().to_path_buf(),
+            "backup".into(),
+            &account,
+            &active
+        )
+        .await
+        .is_err());
+        assert_eq!(std::fs::read(&file)?, b"preserve this");
+        assert_eq!(std::fs::read_dir(home.path())?.count(), 1);
+        Ok(())
+    }
+
+    #[nuclei::test]
+    async fn interrupted_join_reuses_only_its_prepared_identity() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let home = root.path().join("joining");
+        let (account, active) = joining_destination(root.path())?;
+        let first = JoiningHome::prepare(home.clone(), "backup".into(), &account, &active).await?;
+        let did = first.identity().did().to_owned();
+        drop(first);
         assert!(
-            JoiningHome::prepare(home.path().to_path_buf(), "backup".into())
+            JoiningHome::prepare(home.clone(), "backup".into(), &active, &account)
                 .await
                 .is_err()
         );
-        assert_eq!(std::fs::read(&file)?, b"preserve this");
-        assert_eq!(std::fs::read_dir(home.path())?.count(), 1);
+        let retried =
+            JoiningHome::prepare(home.clone(), "backup".into(), &account, &active).await?;
+        assert_eq!(retried.identity().did(), did);
+        drop(retried);
+        std::fs::write(home.join("existing"), b"preserve this")?;
+        assert!(
+            JoiningHome::prepare(home.clone(), "backup".into(), &account, &active)
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::read(home.join("existing"))?, b"preserve this");
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pasted_hybrid_pairing_message_survives_a_terminal() -> Result<()> {
+        use std::io::Write as _;
+        use std::os::fd::{AsRawFd as _, FromRawFd as _};
+        let mut master = -1;
+        let mut slave = -1;
+        let opened = unsafe {
+            libc::openpty(
+                &mut master,
+                &mut slave,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        ensure!(
+            opened == 0,
+            "opening pseudo terminal: {}",
+            std::io::Error::last_os_error()
+        );
+        let mut master = unsafe { std::fs::File::from_raw_fd(master) };
+        let slave = unsafe { std::fs::File::from_raw_fd(slave) };
+        let input = TerminalInput::open(slave.as_raw_fd())?;
+        let message = "x".repeat(64 * 1024);
+        let line = format!("{}\n", serde_json::to_string(&message)?);
+        let writer = std::thread::spawn(move || -> std::io::Result<_> {
+            master.write_all(line.as_bytes())?;
+            Ok(master)
+        });
+        assert_eq!(decode_message::<String>(&input.read_line()?)?, message);
+        let _master = writer.join().expect("terminal writer panicked")?;
+        let original_mode = input.original.c_lflag;
+        drop(input);
+        let mut restored = std::mem::MaybeUninit::<libc::termios>::uninit();
+        ensure!(
+            unsafe { libc::tcgetattr(slave.as_raw_fd(), restored.as_mut_ptr()) } == 0,
+            "reading restored terminal mode"
+        );
+        let changed_flags = libc::ICANON | libc::ECHO | libc::ISIG;
+        assert_eq!(
+            unsafe { restored.assume_init() }.c_lflag & changed_flags,
+            original_mode & changed_flags
+        );
         Ok(())
     }
 

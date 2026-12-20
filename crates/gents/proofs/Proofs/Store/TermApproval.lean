@@ -78,21 +78,25 @@ inductive Next where
   | resume
   deriving DecidableEq, Repr
 
-/-- Decision: a device that approved another change for the term never
-approves this one, so asking again in the same term never certifies the
-switch; it moves to the next term when the account key is at hand, and is
-given up otherwise, as is a switch refused for any other reason.
+/-- Decision: a refusing classical device that approved another change for
+the term never approves this one; when the account key is at hand the
+switch moves to a later term. Hybrid quorum handovers never escalate to
+an account override: account recovery is a separate, explicit action.
+Other refusals give up the attempted switch.
 External premise: vera.rs refuses another change for a term a device
 approved, accepts a certificate of any later term, and a handover whose
 certificate was never issued is undone by resuming. -/
-def afterRefusal : Refusal → (accountHeld : Bool) → Next
-  | .approvedOther, true => .nextTermByAccount
-  | .approvedOther, false => .resume
-  | .other, _ => .resume
+def afterRefusal : ApprovalScheme → Refusal → (accountHeld : Bool) → Next
+  | .classical, .approvedOther, true => .nextTermByAccount
+  | _, _, _ => .resume
 
-theorem a_refused_term_is_never_asked_again (refusal : Refusal) (held : Bool) :
-    afterRefusal refusal held = .nextTermByAccount → refusal = .approvedOther := by
-  cases refusal <;> cases held <;> simp [afterRefusal]
+theorem a_refused_term_is_never_asked_again (scheme : ApprovalScheme) (refusal : Refusal) (held : Bool) :
+    afterRefusal scheme refusal held = .nextTermByAccount → refusal = .approvedOther := by
+  cases scheme <;> cases refusal <;> cases held <;> simp [afterRefusal]
+
+theorem a_hybrid_refusal_never_escalates (refusal : Refusal) (held : Bool) :
+    afterRefusal .hybrid refusal held = .resume := by
+  cases refusal <;> cases held <;> rfl
 
 /-- Decision (owner): the term the account key approves after a peer refused
 `proposed` having already approved `approved` for a term at or above it. The

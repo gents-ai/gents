@@ -124,9 +124,7 @@ impl BulletinSetup {
         let account_signer = match &account {
             Some(account) => {
                 let owner = owner.ok_or(AccountSigningError::MissingSigner)?;
-                if !owner.signs_as_account(account) {
-                    return Err(AccountSigningError::WrongSigner.into());
-                }
+                owner.require_account_signer(account)?;
                 Some((owner, account))
             }
             None => None,

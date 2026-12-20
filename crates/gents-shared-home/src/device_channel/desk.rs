@@ -95,7 +95,7 @@ impl Desk for HomeDesk {
     }
 
     async fn listed(&self, key: &str) -> bool {
-        HomeDesk::listed(self, key).await
+        HomeDesk::listed(self, key).await.unwrap_or(false)
     }
 
     async fn is_incumbent(&self, key: &str) -> bool {

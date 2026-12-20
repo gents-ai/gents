@@ -9,8 +9,9 @@ use std::time::Duration;
 use defra_node::Node;
 
 use super::{
-    active_gone, after_delivery, chosen, leads, leave, on_leave, take_over_when_gone,
-    with_transport, AfterDelivery, Candidate, Delivery, Eligibility, Leave, Moved,
+    active_gone, after_delivery, chosen, leads, leave, on_leave, request_follow_route,
+    take_over_when_gone, with_transport, AfterDelivery, Candidate, Delivery, Eligibility, Leave,
+    Moved,
 };
 use crate::pairing::tests::{request, Paired};
 use crate::test_support::device_peers::{GonePeer, HomePeer};
@@ -24,6 +25,9 @@ fn the_decisions_of_a_switch_nobody_asked_for_match_the_lean_model() {
     f::device_switch_active_gone::replay(|input| active_gone(input.stale, input.answers));
     f::device_switch_after_delivery::replay::<AfterDelivery, Delivery>(|input| {
         after_delivery(input.delivery)
+    });
+    f::device_switch_request_follow_route::replay::<Delivery>(|input| {
+        request_follow_route(input.delivery)
     });
     f::device_switch_transport_ready::replay(|input| {
         crate::terms::transport_ready(input.binding_certified, input.credential_loaded)
@@ -139,6 +143,40 @@ async fn a_certified_backup_needs_to_load_its_transport_before_it_can_take_over(
     assert!(is_active(&paired.backup).await && !is_active(&paired.active).await);
     let paired = paired.restart(true).await?;
     assert!(is_active(&paired.backup).await && !is_active(&paired.active).await);
+    let former = HomeDesk::open(&paired.active_home.data, &paired.active_home.key)?
+        .expect("former active has a home desk");
+    former.attach(&paired.active);
+    let holder = paired.key_of(&paired.backup_home)?;
+    let hosted = paired.active.embedded_vera().expect("former holder Vera");
+    assert!(
+        hosted.term_certificate().await?.is_none(),
+        "the switch used hybrid authorization"
+    );
+    assert_eq!(former.active_peer_key().await?, Some(holder.clone()));
+    let old_peer_address = "old peer address";
+    crate::devices::DeviceList::of(&paired.active_home.data)
+        .remember_peer_address(paired.backup_home.identity.did(), old_peer_address.into())?;
+    let new_address = free_listen()?;
+    former
+        .refresh_peer_address(
+            holder.clone(),
+            "new peer address".into(),
+            Some(new_address),
+            1,
+            move |held| held == old_peer_address,
+        )
+        .await?;
+    let deployment =
+        gents_store::local::document_acp::recorded_deployment(&paired.active_home.data)?
+            .expect("former holder deployment");
+    assert!(deployment
+        .devices
+        .iter()
+        .any(|device| device.key == holder && device.address == new_address));
+    assert!(
+        matches!(deployment.connection, gents_store::local::document_acp::VeraConnection::Shared { device: gents_store::local::document_acp::SharedDevice::Backup { active }, .. } if active != new_address)
+    );
+    assert_eq!(former.active_peer_key().await?, Some(holder));
     paired.stop().await
 }
 
@@ -385,6 +423,48 @@ async fn unconfirmed_handover_stays_fenced_and_redelivers_journaled_certificate(
         "expected TooManyDevices for 4th device, got {fourth_err:?}"
     );
 
+    paired.stop().await
+}
+
+#[nuclei::test(threads = 4)]
+async fn an_unconfirmed_hybrid_handover_keeps_the_certificate_for_redelivery() -> anyhow::Result<()>
+{
+    use crate::test_support::device_peers::UnconfirmedTakeoverPeer;
+    let paired = Paired::start().await?;
+    paired.enroll_transport().await?;
+    let paired = paired.restart(false).await?;
+    paired.connected().await?;
+    let desk = HomeDesk::open(&paired.backup_home.data, &paired.backup_home.key)?
+        .expect("backup home has a desk");
+    desk.attach(&paired.backup);
+    let unconfirmed: Arc<dyn DevicePeer> = Arc::new(UnconfirmedTakeoverPeer::new(desk));
+
+    let moved = leave(
+        &paired.active_home.data,
+        &paired.active,
+        std::slice::from_ref(&unconfirmed),
+        None,
+    )
+    .await?;
+    assert_eq!(moved, Moved::To(unconfirmed.key().to_owned()));
+    assert!(!is_active(&paired.active).await);
+    let pending =
+        super::role::pending_handover(&paired.active_home.data)?.expect("retained certificate");
+    let authorization: vera_embedded::TermAuthorization =
+        serde_json::from_value(pending.certificate)?;
+    assert!(matches!(
+        authorization,
+        vera_embedded::TermAuthorization::Hybrid(_)
+    ));
+
+    let outgoing = HomeDesk::open(&paired.active_home.data, &paired.active_home.key)?
+        .expect("outgoing home has a desk");
+    outgoing.attach(&paired.active);
+    outgoing
+        .redeliver_pending_handover(&[peer(&paired.backup_home, &paired.backup)?])
+        .await?;
+    assert!(is_active(&paired.backup).await);
+    assert!(super::role::pending_handover(&paired.active_home.data)?.is_none());
     paired.stop().await
 }
 
