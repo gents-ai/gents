@@ -1518,16 +1518,80 @@ fn assert_dir_has_no_secret_material(root: &Path, secrets: &[&str]) {
     }
 }
 
-#[nuclei::test]
-async fn allow_node_oauth_runs_dedicated_and_pooled_trials_without_leaking_credentials() {
+async fn install_codex_oauth_credential(
+    canary: &Canary,
+    access_token: &str,
+    refresh_token: &str,
+    account_id: &str,
+    label: &str,
+) {
+    use gents_inference::auth::credential::{upsert_oauth_credential_on, OAuthCredential};
+    use gents_inference::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER;
+
+    let credential = OAuthCredential {
+        doc_id: None,
+        credential_id: format!("{CHATGPT_CODEX_PROVIDER}:{}", canary.owner),
+        node_did: canary.owner.clone(),
+        provider: CHATGPT_CODEX_PROVIDER.to_owned(),
+        access_token: access_token.to_owned(),
+        refresh_token: refresh_token.to_owned(),
+        id_token: None,
+        account_id: Some(account_id.to_owned()),
+        chatgpt_plan_type: None,
+        is_fedramp: false,
+        access_token_expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
+        last_refresh: None,
+        enabled: true,
+        account_ref: None,
+        connected_at: Some(chrono::Utc::now()),
+        provider_account_key: None,
+        label: Some(label.to_owned()),
+    };
+    upsert_oauth_credential_on(&canary.access, &credential)
+        .await
+        .unwrap();
+}
+
+fn pooled_pack_without_host(canary: &Canary, name: &str) -> std::path::PathBuf {
+    let pooled_pack = canary.dirs.path().join(name);
+    copy_tree(&canary.pack_dir, &pooled_pack);
+    let pooled_cfg_path = pooled_pack.join("pack_config.json");
+    let mut pooled_cfg: Value =
+        serde_json::from_slice(&std::fs::read(&pooled_cfg_path).unwrap()).unwrap();
+    pooled_cfg["tools"][0]
+        .as_object_mut()
+        .unwrap()
+        .remove("host");
+    std::fs::write(
+        &pooled_cfg_path,
+        serde_json::to_vec_pretty(&pooled_cfg).unwrap(),
+    )
+    .unwrap();
+    pooled_pack
+}
+
+fn pooled_host_executor(canary: &Canary) -> gents_eval::runner::embedded::HostDrivenExecutor {
     use gents_eval::runner::cluster::Placement;
     use gents_eval::runner::embedded::HostDrivenExecutor;
-    use gents_eval::runner::ScopeSelection;
-    use gents_inference::auth::credential::{
-        oauth_credentials_from_response, upsert_oauth_credential_on, OAuthCredential,
-    };
-    use gents_inference::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER;
     use gents_store::identity::NodeIdentity;
+
+    let capability = canary.evaluator.client_signing_capability().unwrap();
+    let evaluator: Arc<dyn NodeIdentity> = canary.evaluator.clone();
+    HostDrivenExecutor::in_process(
+        DocumentRuntimeOptions::default(),
+        Placement::pooled_single(),
+        canary.runs_dir(),
+        gents_store::test_support::test_edge(),
+    )
+    .unwrap()
+    .with_core_pack_archives(&[])
+    .with_evaluator_identity(evaluator, capability)
+}
+
+#[nuclei::test]
+async fn allow_node_oauth_runs_dedicated_and_pooled_trials_without_leaking_credentials() {
+    use gents_eval::runner::ScopeSelection;
+    use gents_inference::auth::credential::oauth_credentials_from_response;
 
     const ACCESS_SENTINEL: &str = "sentinel-codex-access-e2e-7741";
     const REFRESH_SENTINEL: &str = "sentinel-codex-refresh-e2e-7741";
@@ -1560,41 +1624,17 @@ async fn allow_node_oauth_runs_dedicated_and_pooled_trials_without_leaking_crede
             ),
         ])
         .await;
-    let credential = OAuthCredential {
-        doc_id: None,
-        credential_id: format!("{CHATGPT_CODEX_PROVIDER}:{}", canary.owner),
-        node_did: canary.owner.clone(),
-        provider: CHATGPT_CODEX_PROVIDER.to_owned(),
-        access_token: ACCESS_SENTINEL.to_owned(),
-        refresh_token: REFRESH_SENTINEL.to_owned(),
-        id_token: None,
-        account_id: Some(ACCOUNT_ID.to_owned()),
-        chatgpt_plan_type: None,
-        is_fedramp: false,
-        access_token_expires_at: chrono::Utc::now() + chrono::Duration::hours(1),
-        last_refresh: None,
-        enabled: true,
-        account_ref: None,
-        connected_at: Some(chrono::Utc::now()),
-        provider_account_key: None,
-        label: Some("canary-codex".to_owned()),
-    };
-    upsert_oauth_credential_on(&canary.access, &credential)
-        .await
-        .unwrap();
+    install_codex_oauth_credential(
+        &canary,
+        ACCESS_SENTINEL,
+        REFRESH_SENTINEL,
+        ACCOUNT_ID,
+        "canary-codex",
+    )
+    .await;
 
     let registry = CheckRegistry::builtin();
-    let capability = canary.evaluator.client_signing_capability().unwrap();
-    let evaluator: Arc<dyn NodeIdentity> = canary.evaluator.clone();
-    let executor = HostDrivenExecutor::in_process(
-        DocumentRuntimeOptions::default(),
-        Placement::pooled_single(),
-        canary.runs_dir(),
-        gents_store::test_support::test_edge(),
-    )
-    .unwrap()
-    .with_core_pack_archives(&[])
-    .with_evaluator_identity(evaluator, capability);
+    let executor = pooled_host_executor(&canary);
 
     let mut refused_req = base.clone();
     refused_req.run_id = "run-oauth-refused-default".into();
@@ -1681,20 +1721,7 @@ async fn allow_node_oauth_runs_dedicated_and_pooled_trials_without_leaking_crede
     );
     assert_dir_has_no_secret_material(&dedicated_run_dir, &[ACCESS_SENTINEL, REFRESH_SENTINEL]);
 
-    let pooled_pack = canary.dirs.path().join("pooled-oauth-pack");
-    copy_tree(&canary.pack_dir, &pooled_pack);
-    let pooled_cfg_path = pooled_pack.join("pack_config.json");
-    let mut pooled_cfg: Value =
-        serde_json::from_slice(&std::fs::read(&pooled_cfg_path).unwrap()).unwrap();
-    pooled_cfg["tools"][0]
-        .as_object_mut()
-        .unwrap()
-        .remove("host");
-    std::fs::write(
-        &pooled_cfg_path,
-        serde_json::to_vec_pretty(&pooled_cfg).unwrap(),
-    )
-    .unwrap();
+    let pooled_pack = pooled_pack_without_host(&canary, "pooled-oauth-pack");
 
     let requests_before_pooled = backend.recorded_requests().len();
     let pooled_hold = backend.hold(SOLO_MARKER);
@@ -1785,6 +1812,219 @@ async fn allow_node_oauth_runs_dedicated_and_pooled_trials_without_leaking_crede
         );
     }
 }
+
+#[nuclei::test]
+async fn pooled_node_oauth_provider_rate_limit_grades_not_evidence_not_subject_failure() {
+    use gents_eval::runner::{read_evidence_record, ScopeSelection};
+
+    const ACCESS_SENTINEL: &str = "sentinel-codex-access-rate-limit-8821";
+    const REFRESH_SENTINEL: &str = "sentinel-codex-refresh-rate-limit-8821";
+    const ACCOUNT_ID: &str = "acct-eval-canary-8821";
+
+    let mut plans = answering_plans();
+    plans[2] = StreamPlan::new(
+        SOLO_MARKER,
+        vec![StreamResponse::status(
+            429,
+            r#"{"detail":"Rate limit exceeded","error":{"code":"route_rate_limit_exceeded","message":"Rate limit exceeded"}}"#,
+        )],
+    );
+    let backend = ScriptedBackend::builder(MODEL)
+        .require_bearer(Some(ACCESS_SENTINEL))
+        .plans(plans)
+        .start()
+        .unwrap();
+    let (canary, base) = canary_request(backend.endpoint(), "run-pooled-oauth-429").await;
+    let mut profile = profile_document(&canary.owner, "canary-codex", "canary-codex-oauth", MODEL);
+    profile["execution_id"] = json!("canary-fast-retry-exec");
+    let disjoint_stage = |stage_id: &str, marker: &str, collection: &str| {
+        let mut stage = stage_document(stage_id, marker);
+        stage["capture"] = json!([{
+            "kind": "documents",
+            "name": "items",
+            "collection": collection,
+            "filter": {},
+            "fields": ["item_id"],
+        }]);
+        stage
+    };
+    let disjoint_definition = json!({
+        "definition_id": "canary-disjoint",
+        "node_did": canary.owner,
+        "comparability_version": 1,
+        "title": "Eval runner disjoint pooled canary",
+        "subject": {"kind": "agent", "inference_slots": ["primary"]},
+        "cases": [
+            {
+                "case_id": "one-stage",
+                "split": "validation",
+                "fixtures": {
+                    "schemas": ["type SoloCanaryItem { item_id: String! label: String! }"],
+                    "documents": [{
+                        "collection": "SoloCanaryItem",
+                        "document": {"item_id": "solo-1", "label": "solo row"},
+                    }],
+                },
+                "stages": [disjoint_stage("report", SOLO_MARKER, "SoloCanaryItem")],
+            },
+            {
+                "case_id": "two-stage",
+                "split": "validation",
+                "fixtures": {
+                    "schemas": ["type TwoCanaryItem { item_id: String! label: String! }"],
+                    "documents": [{
+                        "collection": "TwoCanaryItem",
+                        "document": {"item_id": "two-1", "label": "two row"},
+                    }],
+                },
+                "stages": [
+                    disjoint_stage("report", REPORT_MARKER, "TwoCanaryItem"),
+                    disjoint_stage("confirm", CONFIRM_MARKER, "TwoCanaryItem"),
+                ],
+            },
+        ],
+    });
+    canary
+        .install(vec![
+            (Collection::EvalDefinition, disjoint_definition),
+            (
+                Collection::InferenceBackend,
+                json!({
+                    "node_did": canary.owner,
+                    "backend_id": "canary-codex-oauth",
+                    "name": "Eval canary Codex OAuth backend",
+                    "provider_kind": "ChatGptCodex",
+                    "endpoint": backend.endpoint(),
+                    "auth": {"kind": "node_oauth"},
+                    "max_concurrent": 4,
+                    "max_queue_depth": 100,
+                }),
+            ),
+            (
+                Collection::InferenceRetryPolicy,
+                json!({
+                    "node_did": canary.owner,
+                    "retry_policy_id": "canary-fast-retry",
+                    "max_transport_retries": 0,
+                    "backoff_ms": [1],
+                    "max_rate_limit_wait_ms": 10,
+                }),
+            ),
+            (
+                Collection::InferenceExecution,
+                json!({
+                    "node_did": canary.owner,
+                    "execution_id": "canary-fast-retry-exec",
+                    "retry_policy_id": "canary-fast-retry",
+                }),
+            ),
+            (Collection::InferenceProfile, profile),
+        ])
+        .await;
+    install_codex_oauth_credential(
+        &canary,
+        ACCESS_SENTINEL,
+        REFRESH_SENTINEL,
+        ACCOUNT_ID,
+        "canary-codex-429",
+    )
+    .await;
+
+    let pooled_pack = pooled_pack_without_host(&canary, "pooled-oauth-429-pack");
+    let executor = pooled_host_executor(&canary);
+
+    let mut request = base;
+    request.definition_id = "canary-disjoint".into();
+    request.concurrency = 2;
+    request.captures = Vec::new();
+    request.cells[0].inference_profile_id = "canary-codex".into();
+    request.cells[0].source = CellSource::Directory(pooled_pack);
+    let options = RunOptions {
+        allow_node_oauth: true,
+        scope: ScopeSelection::Pooled,
+        ..RunOptions::default()
+    };
+    let outcome = run(
+        &canary.access,
+        &request,
+        &executor,
+        &CheckRegistry::builtin(),
+        CancellationToken::new(),
+        &options,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (outcome.completed, outcome.not_evidence),
+        (2, 1),
+        "rate-limited pooled OAuth trial must be graded not_evidence, not subject fail: {outcome:#?}"
+    );
+
+    let trials = load_trials(&canary.access, &canary.owner, &request.run_id)
+        .await
+        .unwrap();
+    let solo = trial(&trials, "one-stage");
+    let two = trial(&trials, "two-stage");
+
+    let trials_dir = canary.runs_dir().join(&request.run_id).join("trials");
+    let solo_ev = read_evidence_record(&trials_dir.join(&solo.identity.trial_id))
+        .expect("one-stage evidence.json");
+    let two_ev = read_evidence_record(&trials_dir.join(&two.identity.trial_id))
+        .expect("two-stage evidence.json");
+    let solo_prov = solo_ev
+        .pooled
+        .as_ref()
+        .expect("one-stage pooled provenance");
+    let two_prov = two_ev.pooled.as_ref().expect("two-stage pooled provenance");
+    assert_eq!(solo_prov.server_id, two_prov.server_id);
+    assert_eq!(solo_prov.wave_id, two_prov.wave_id);
+    assert_eq!(solo_prov.co_tenants.len(), 2);
+    assert!(solo_prov.co_tenants.contains(&solo.identity.trial_id));
+    assert!(solo_prov.co_tenants.contains(&two.identity.trial_id));
+
+    let verdicts = load_verdicts(&canary.access, &canary.owner, &request.run_id)
+        .await
+        .unwrap();
+    let solo_verdicts: Vec<_> = verdicts
+        .iter()
+        .filter(|verdict| verdict.trial_id == solo.identity.trial_id)
+        .collect();
+    assert_eq!(solo_verdicts.len(), 1, "{solo_verdicts:#?}");
+    assert_eq!(
+        (
+            solo_verdicts[0].kind,
+            solo_verdicts[0].provider_reason,
+            solo_verdicts[0].score_bp,
+        ),
+        (
+            OutcomeKind::Provider,
+            Some(ProviderReason::Unavailable),
+            None
+        ),
+        "untouched pooled OAuth 429 must not downgrade to OutcomeKind::Runtime: {solo_verdicts:#?}"
+    );
+    assert_eq!(
+        gents::eval::classify(solo_verdicts[0].kind, solo_verdicts[0].provider_reason),
+        gents::eval::EvidenceClass::NotEvidence,
+    );
+    assert!(
+        !solo_verdicts[0].raw.to_string().contains("subject-created"),
+        "unexpected subject-modified failure detail: {solo_verdicts:#?}"
+    );
+
+    let two_verdicts: Vec<_> = verdicts
+        .iter()
+        .filter(|verdict| verdict.trial_id == two.identity.trial_id)
+        .collect();
+    assert_eq!(two_verdicts.len(), 2, "{two_verdicts:#?}");
+    assert!(
+        two_verdicts
+            .iter()
+            .all(|verdict| verdict.kind == OutcomeKind::Passed),
+        "{two_verdicts:#?}"
+    );
+}
+
 #[cfg(feature = "live-e2e")]
 #[nuclei::test]
 async fn live_paired_trials_preserve_the_seed_and_retain_both_answers() {

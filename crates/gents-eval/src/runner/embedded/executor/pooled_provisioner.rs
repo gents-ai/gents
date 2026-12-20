@@ -1320,7 +1320,10 @@ pub(crate) fn scaled_shared_backend_max_concurrent(
     per_trial.saturating_mul(active_trials)
 }
 
-fn scale_shared_backend_concurrency(backend: &mut Value, wave_concurrency: usize) -> Result<()> {
+pub(super) fn scale_shared_backend_concurrency(
+    backend: &mut Value,
+    wave_concurrency: usize,
+) -> Result<()> {
     let obj = object(backend, "InferenceBackend")?;
     let active_trials = i64::try_from(wave_concurrency.max(1)).unwrap_or(i64::MAX);
     let base_per_trial = obj.get("max_concurrent").and_then(Value::as_i64);

@@ -40,6 +40,9 @@ pub fn provider_reason_from_failure(failure_reason: &str) -> Option<StatedReason
         ended_by_backend: false,
     };
     let reason = failure_reason.to_lowercase();
+    if reason.contains("usage limit") {
+        return Some(worded(ProviderReason::Unavailable));
+    }
     if let Some(status) = http_status(&reason) {
         return Some(worded(match status {
             408 | 429 => ProviderReason::Unavailable,
@@ -105,16 +108,7 @@ pub(super) fn outcome_kind(classification: &str) -> OutcomeKind {
 }
 
 pub(super) fn stated_provider_reason(evidence: &RequestEvidence) -> Option<StatedReason> {
-    let mut stated = evidence
-        .inference_calls
-        .iter()
-        .filter_map(|call| call.failure_reason.as_deref())
-        .filter_map(provider_reason_from_failure);
-    let first = stated.next()?;
-    Some(StatedReason {
-        ended_by_backend: first.ended_by_backend || stated.any(|later| later.ended_by_backend),
-        ..first
-    })
+    stated_provider_reason_of_calls(&evidence.inference_calls)
 }
 
 /// A Trigger's recorded failure of a fire that wrote no request, as Lean
@@ -171,13 +165,28 @@ impl StageInferenceSnapshot {
     }
 }
 
+fn stated_provider_reason_of_call(call: &InferenceCallEvidence) -> Option<StatedReason> {
+    if call.failure_reason.as_deref() == Some("BackendGone") {
+        return Some(StatedReason {
+            reason: ProviderReason::Unavailable,
+            ended_by_backend: true,
+        });
+    }
+    if call.provider_limit.is_some() {
+        return Some(StatedReason {
+            reason: ProviderReason::Unavailable,
+            ended_by_backend: false,
+        });
+    }
+    call.failure_reason
+        .as_deref()
+        .and_then(provider_reason_from_failure)
+}
+
 pub(super) fn stated_provider_reason_of_calls(
     calls: &[InferenceCallEvidence],
 ) -> Option<StatedReason> {
-    let mut stated = calls
-        .iter()
-        .filter_map(|call| call.failure_reason.as_deref())
-        .filter_map(provider_reason_from_failure);
+    let mut stated = calls.iter().filter_map(stated_provider_reason_of_call);
     let first = stated.next()?;
     Some(StatedReason {
         ended_by_backend: first.ended_by_backend || stated.any(|later| later.ended_by_backend),
@@ -280,6 +289,7 @@ fn harness_profile_matches(frozen: &InferenceProfile, live: &InferenceProfile) -
         && frozen.model_name == live.model_name
         && frozen.reasoning_effort == live.reasoning_effort
         && frozen.service_tier == live.service_tier
+        && frozen.replay_plaintext_reasoning == live.replay_plaintext_reasoning
         && frozen.context_window == live.context_window
         && frozen.max_output_tokens == live.max_output_tokens
         && frozen.sampling_id == live.sampling_id
@@ -355,8 +365,17 @@ struct ExpectedHarnessInference {
 fn expected_harness_inference(
     binding: &InferenceBinding,
     node_did: &str,
+    pooled_wave_concurrency: Option<usize>,
 ) -> anyhow::Result<ExpectedHarnessInference> {
-    let backend = InferenceBackend::from_value(&with_node_did(&binding.backend, node_did))
+    let mut backend_value = with_node_did(&binding.backend, node_did);
+    if let Some(wave_concurrency) = pooled_wave_concurrency {
+        super::pooled_provisioner::scale_shared_backend_concurrency(
+            &mut backend_value,
+            wave_concurrency,
+        )
+        .context("scaling expected pooled trial InferenceBackend")?;
+    }
+    let backend = InferenceBackend::from_value(&backend_value)
         .context("decoding frozen trial InferenceBackend")?;
     let wire = gents_inference::backends::registry::backend_fields(&backend);
     let mut sampling: InferenceSampling = match &binding.sampling {
@@ -403,6 +422,71 @@ fn expected_harness_inference(
     })
 }
 
+fn decode_store_row<T>(row: &Value) -> Option<T>
+where
+    T: serde::de::DeserializeOwned,
+{
+    serde_json::from_value(strip_store_meta(row)).ok()
+}
+
+fn verify_harness_record<T, D, M>(
+    kind: &'static str,
+    id: &str,
+    live_row: Option<(String, Value)>,
+    decode: D,
+    matches: M,
+) -> bool
+where
+    D: FnOnce(&Value) -> Option<T>,
+    M: FnOnce(&T) -> bool,
+{
+    let Some((_, row)) = live_row else {
+        tracing::debug!(
+            kind,
+            id,
+            "harness inference verification failed: live record missing"
+        );
+        return false;
+    };
+    let Some(live) = decode(&row) else {
+        tracing::debug!(
+            kind,
+            id,
+            "harness inference verification failed: live record failed to decode"
+        );
+        return false;
+    };
+    if !matches(&live) {
+        tracing::debug!(
+            kind,
+            id,
+            "harness inference verification failed: live record differs from expected harness config"
+        );
+        return false;
+    }
+    true
+}
+
+async fn read_harness_record_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    collection: Collection,
+    node_did: &str,
+    tenant_id: Option<&str>,
+    id: &str,
+) -> anyhow::Result<Option<(String, Value)>> {
+    match tenant_id {
+        Some(tenant_id) => {
+            gents_documents::read_desired_state_record_scoped_in_txn(
+                txn, collection, node_did, tenant_id, id,
+            )
+            .await
+        }
+        None => {
+            gents_documents::read_desired_state_record_in_txn(txn, collection, node_did, id).await
+        }
+    }
+}
+
 /// Verifies that the failed stage request targeted the trial's frozen harness
 /// inference chain (`InferenceBackend`, `InferenceProfile`, `InferenceSampling`,
 /// `InferenceExecution`, `InferenceRetryPolicy`) and that none of those
@@ -415,18 +499,28 @@ fn expected_harness_inference(
 pub(super) async fn is_untouched_harness_inference(
     access: &ConfigAccess,
     node_did: &str,
+    tenant_id: Option<&str>,
+    pooled_wave_concurrency: Option<usize>,
     binding: &InferenceBinding,
     snapshot: &StageInferenceSnapshot,
 ) -> anyhow::Result<bool> {
-    let expected = expected_harness_inference(binding, node_did)?;
+    let expected = expected_harness_inference(binding, node_did, pooled_wave_concurrency)?;
     if !targets_harness_inference(
         &expected.backend.backend_id,
         Some(&expected.profile.profile_id),
         snapshot,
     ) {
+        tracing::debug!(
+            expected_backend_id = %expected.backend.backend_id,
+            expected_profile_id = %expected.profile.profile_id,
+            snapshot_backend_id = ?snapshot.backend_id,
+            snapshot_profile_id = ?snapshot.profile_id,
+            "harness inference verification failed: failed request/calls did not target frozen harness backend/profile"
+        );
         return Ok(false);
     }
     let node_did = node_did.to_owned();
+    let tenant_id = tenant_id.map(str::to_owned);
     let backend_id = expected.backend.backend_id.clone();
     let profile_id = expected.profile.profile_id.clone();
     let sampling_id = expected.sampling.sampling_id.clone();
@@ -438,39 +532,44 @@ pub(super) async fn is_untouched_harness_inference(
     let (live_backend, live_profile, live_sampling, live_execution, live_retry) = access
         .transact_readonly("eval.trial.verify_harness_inference", |txn| {
             let node_did = &node_did;
+            let tenant_id = tenant_id.as_deref();
             let backend_id = &backend_id;
             let profile_id = &profile_id;
             let sampling_id = &sampling_id;
             let execution_id = &execution_id;
             let retry_policy_id = &retry_policy_id;
             Box::pin(async move {
-                let backend = gents_documents::read_desired_state_record_in_txn(
+                let backend = read_harness_record_in_txn(
                     txn,
                     Collection::InferenceBackend,
                     node_did,
+                    tenant_id,
                     backend_id,
                 )
                 .await?;
-                let profile = gents_documents::read_desired_state_record_in_txn(
+                let profile = read_harness_record_in_txn(
                     txn,
                     Collection::InferenceProfile,
                     node_did,
+                    tenant_id,
                     profile_id,
                 )
                 .await?;
-                let sampling = gents_documents::read_desired_state_record_in_txn(
+                let sampling = read_harness_record_in_txn(
                     txn,
                     Collection::InferenceSampling,
                     node_did,
+                    tenant_id,
                     sampling_id,
                 )
                 .await?;
                 let execution = match execution_id.as_deref() {
                     Some(id) => {
-                        gents_documents::read_desired_state_record_in_txn(
+                        read_harness_record_in_txn(
                             txn,
                             Collection::InferenceExecution,
                             node_did,
+                            tenant_id,
                             id,
                         )
                         .await?
@@ -479,10 +578,11 @@ pub(super) async fn is_untouched_harness_inference(
                 };
                 let retry = match retry_policy_id.as_deref() {
                     Some(id) => {
-                        gents_documents::read_desired_state_record_in_txn(
+                        read_harness_record_in_txn(
                             txn,
                             Collection::InferenceRetryPolicy,
                             node_did,
+                            tenant_id,
                             id,
                         )
                         .await?
@@ -494,69 +594,41 @@ pub(super) async fn is_untouched_harness_inference(
         })
         .await?;
 
-    let Some((_, backend_row)) = live_backend else {
-        return Ok(false);
-    };
-    let Ok(live_backend) = InferenceBackend::from_value(&backend_row) else {
-        return Ok(false);
-    };
-    if !harness_backend_matches(&expected.backend, &live_backend) {
-        return Ok(false);
-    }
-
-    let Some((_, profile_row)) = live_profile else {
-        return Ok(false);
-    };
-    let Ok(live_profile) =
-        serde_json::from_value::<InferenceProfile>(strip_store_meta(&profile_row))
-    else {
-        return Ok(false);
-    };
-    if !harness_profile_matches(&expected.profile, &live_profile) {
-        return Ok(false);
-    }
-
-    let Some((_, sampling_row)) = live_sampling else {
-        return Ok(false);
-    };
-    let Ok(live_sampling) =
-        serde_json::from_value::<InferenceSampling>(strip_store_meta(&sampling_row))
-    else {
-        return Ok(false);
-    };
-    if !harness_sampling_matches(&expected.sampling, &live_sampling) {
-        return Ok(false);
-    }
-
-    if let Some(expected_exec) = &expected.execution {
-        let Some((_, exec_row)) = live_execution else {
-            return Ok(false);
-        };
-        let Ok(live_exec) =
-            serde_json::from_value::<InferenceExecution>(strip_store_meta(&exec_row))
-        else {
-            return Ok(false);
-        };
-        if !harness_execution_matches(expected_exec, &live_exec) {
-            return Ok(false);
-        }
-    }
-
-    if let Some(expected_retry) = &expected.retry_policy {
-        let Some((_, retry_row)) = live_retry else {
-            return Ok(false);
-        };
-        let Ok(live_retry) =
-            serde_json::from_value::<InferenceRetryPolicy>(strip_store_meta(&retry_row))
-        else {
-            return Ok(false);
-        };
-        if !harness_retry_policy_matches(expected_retry, &live_retry) {
-            return Ok(false);
-        }
-    }
-
-    Ok(true)
+    Ok(verify_harness_record(
+        "InferenceBackend",
+        &expected.backend.backend_id,
+        live_backend,
+        |row| InferenceBackend::from_value(row).ok(),
+        |live| harness_backend_matches(&expected.backend, live),
+    ) && verify_harness_record(
+        "InferenceProfile",
+        &expected.profile.profile_id,
+        live_profile,
+        decode_store_row,
+        |live| harness_profile_matches(&expected.profile, live),
+    ) && verify_harness_record(
+        "InferenceSampling",
+        &expected.sampling.sampling_id,
+        live_sampling,
+        decode_store_row,
+        |live| harness_sampling_matches(&expected.sampling, live),
+    ) && expected.execution.as_ref().is_none_or(|expected_exec| {
+        verify_harness_record(
+            "InferenceExecution",
+            &expected_exec.execution_id,
+            live_execution,
+            decode_store_row,
+            |live| harness_execution_matches(expected_exec, live),
+        )
+    }) && expected.retry_policy.as_ref().is_none_or(|expected_retry| {
+        verify_harness_record(
+            "InferenceRetryPolicy",
+            &expected_retry.retry_policy_id,
+            live_retry,
+            decode_store_row,
+            |live| harness_retry_policy_matches(expected_retry, live),
+        )
+    }))
 }
 
 /// Lean `Eval.stageOutcome`; `fires` is `None` when the trigger record could
