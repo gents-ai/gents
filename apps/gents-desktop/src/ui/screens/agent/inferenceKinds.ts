@@ -19,6 +19,7 @@ export const KINDS = [
   { value: "XaiGrokOAuth", label: "Grok (subscription)" },
   { value: "ClaudeCliSubscription", label: "Anthropic / Claude (subscription)" },
   { value: "AnthropicApiKey", label: "Anthropic API key" },
+  { value: "AnthropicCompatible", label: "Anthropic compatible" },
 ];
 
 export const SUBSCRIPTION: Record<

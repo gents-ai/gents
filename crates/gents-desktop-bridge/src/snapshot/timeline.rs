@@ -316,11 +316,59 @@ pub(super) fn build_rendered_timeline(
     )
 }
 
+fn rendered_sequence(item: &RenderedTimelineItem) -> Option<i64> {
+    match item {
+        RenderedTimelineItem::UserMessage { sequence, .. }
+        | RenderedTimelineItem::AutomatedInput { sequence, .. }
+        | RenderedTimelineItem::AssistantMessage { sequence, .. } => *sequence,
+        RenderedTimelineItem::ToolGroup {
+            message_sequence, ..
+        } => *message_sequence,
+        RenderedTimelineItem::RequestContextReductionSummary { sequence, .. }
+        | RenderedTimelineItem::SessionCompaction { sequence, .. }
+        | RenderedTimelineItem::TurnTarget { sequence, .. } => Some(*sequence),
+        RenderedTimelineItem::PendingUserTurn { .. }
+        | RenderedTimelineItem::LiveAssistant { .. } => None,
+    }
+}
+
+pub(super) fn insert_turn_targets(
+    items: &mut Vec<RenderedTimelineItem>,
+    messages: &[MessageView],
+    targets: &[gents_protocol::served_target::ServedTurn],
+) {
+    for target in targets {
+        let Some(sequence) = messages
+            .iter()
+            .filter(|message| message.request_id.as_deref() == Some(target.request_id.as_str()))
+            .filter_map(|message| message.sequence)
+            .max()
+        else {
+            continue;
+        };
+        let position = items
+            .iter()
+            .rposition(|item| rendered_sequence(item).is_some_and(|at| at <= sequence))
+            .map_or(items.len(), |index| index + 1);
+        items.insert(
+            position,
+            RenderedTimelineItem::TurnTarget {
+                item_key: format!("turn-target-{}", target.request_id),
+                request_id: target.request_id.clone(),
+                sequence,
+                backend_id: target.backend_id.clone(),
+                model_name: target.model_name.clone(),
+                notice: target.notice.clone(),
+            },
+        );
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
-        build_rendered_timeline, render_tool_call, MessageReconstructionView, MessageView,
-        ReconstructionState, RenderedTimelineItem, ToolCallView,
+        build_rendered_timeline, insert_turn_targets, render_tool_call, MessageReconstructionView,
+        MessageView, ReconstructionState, RenderedTimelineItem, ToolCallView,
     };
 
     fn user_message(key: &str, sequence: i64, content: &str) -> MessageView {
@@ -670,6 +718,57 @@ result_range: None, notification: false, tool_call_doc_id: None, tool_name: None
                 ("inline".to_string(), inline.to_string()),
                 ("automated".to_string(), automated.to_string()),
             ]
+        );
+    }
+
+    #[test]
+    fn turn_targets_follow_their_turns_messages() {
+        let mut reply = user_message("reply", 2, "answer");
+        reply.role = Some("assistant".into());
+        reply.display_role = Some("assistant".into());
+        let messages = [user_message("asked", 1, "question"), reply];
+        let targets = [gents_protocol::served_target::ServedTurn {
+            request_id: "request-1".into(),
+            backend_id: "opencode-go".into(),
+            model_name: "kimi-k3.1-pro".into(),
+            switched_from: Some(gents_protocol::served_target::ServedTarget {
+                backend_id: "zai-glm".into(),
+                model_name: "glm-5.3".into(),
+            }),
+            switch_reason: Some(gents_protocol::served_target::SwitchReason {
+                kind: gents_protocol::served_target::SwitchReasonKind::UsageLimit,
+                backend_id: "zai-glm".into(),
+                resets_at: Some("2026-12-18T18:00:00Z".into()),
+            }),
+            notice: Some(
+                "Switched to opencode-go / kimi-k3.1-pro: zai-glm usage limit, resets 18:00."
+                    .into(),
+            ),
+        }];
+        let mut timeline = build_rendered_timeline(&messages, &[], &[]);
+        insert_turn_targets(&mut timeline, &messages, &targets);
+        assert_eq!(timeline.len(), 3);
+        assert!(matches!(
+            &timeline[2],
+            RenderedTimelineItem::TurnTarget {
+                request_id,
+                sequence,
+                backend_id,
+                model_name,
+                notice: Some(notice),
+                ..
+            } if request_id == "request-1"
+                && *sequence == 2
+                && backend_id == "opencode-go"
+                && model_name == "kimi-k3.1-pro"
+                && notice.contains("zai-glm usage limit")
+        ));
+        assert_eq!(
+            timeline
+                .iter()
+                .filter(|item| matches!(item, RenderedTimelineItem::TurnTarget { .. }))
+                .count(),
+            1
         );
     }
 }

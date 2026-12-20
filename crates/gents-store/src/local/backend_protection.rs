@@ -44,8 +44,8 @@ pub enum BackendProtectionError {
     /// earlier lineage version, which this release does not convert.
     #[error(
         "this home was created by an older Gents version, which this \
-         release cannot open or convert. Back the home up or delete it, then run `gents` to set \
-         up a fresh one. To keep anything, export it first with the release that created it."
+         release cannot open or convert. Back up or move the home aside, then run `gents` to set \
+         up a fresh one. This release cannot carry the older home's documents into the fresh home."
     )]
     MissingProvenance,
     /// An existing store carries a later lineage's marker, or one whose

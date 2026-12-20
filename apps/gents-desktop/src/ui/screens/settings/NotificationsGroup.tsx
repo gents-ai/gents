@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "@gents/ui/components/button";
 import {
   notifyPlatform,
@@ -6,6 +6,7 @@ import {
   type NotifyPermission,
 } from "@/lib/notify/platform";
 import type { NotifyKind } from "@/lib/notify/events";
+import type { NotifyMinimum } from "@/lib/notify/length";
 import { showNotificationsOn, turnOn } from "@/lib/notify/permission";
 import { openNotificationSettings } from "../../../lib/nativeShell";
 import { isMacTauriShell } from "../../../lib/shellPlatform";
@@ -17,9 +18,10 @@ import {
   preferences,
   useFlag,
   useNotifyKinds,
+  useNotifyMinSeconds,
   usePluginNotify,
 } from "@/preferences";
-import { SwitchRow } from "../agent/editors";
+import { ChoiceRow, SwitchRow } from "../agent/editors";
 import { Group, Row } from "../agent/rows";
 
 const KINDS: { kind: NotifyKind; label: string; description: string }[] = [
@@ -39,6 +41,13 @@ const KINDS: { kind: NotifyKind; label: string; description: string }[] = [
     label: "Mailbox items",
     description: "Something new arrived in the mailbox.",
   },
+];
+
+const MINIMUMS: { value: `${NotifyMinimum}`; label: string }[] = [
+  { value: "0", label: "Off" },
+  { value: "30", label: "30 s" },
+  { value: "60", label: "1 min" },
+  { value: "300", label: "5 min" },
 ];
 
 const testSent = () =>
@@ -85,7 +94,15 @@ function useNotifyPermission() {
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [settle]);
-  return { permission, onTurnOn: () => settle(turnOn(notifyPlatform)) };
+  return {
+    permission,
+    /* pressing Turn on here was the offer, so a system prompt left
+       unanswered is not offered again once a notification falls due */
+    onTurnOn: () => {
+      preferences.markNotifyOffered();
+      settle(turnOn(notifyPlatform));
+    },
+  };
 }
 
 const switchId = (key: string, kind: string) =>
@@ -155,6 +172,7 @@ function AppNotifications({
   onTurnOn: () => void;
 }) {
   const kinds = useNotifyKinds();
+  const minSeconds = useNotifyMinSeconds();
   const [settingsError, setSettingsError] = useState<string | null>(null);
   /* what the last test said: the system takes a notice without saying
      whether it showed it, so a sent test only rules out a refusal */
@@ -203,14 +221,28 @@ function AppNotifications({
         )}
       </Row>
       {KINDS.map(({ kind, label, description }) => (
-        <SwitchRow
-          key={kind}
-          id={`settings-notify-${kind}`}
-          label={label}
-          description={description}
-          checked={kinds[kind]}
-          onChange={(on) => preferences.setNotify(kind, on)}
-        />
+        <Fragment key={kind}>
+          <SwitchRow
+            id={`settings-notify-${kind}`}
+            label={label}
+            description={description}
+            checked={kinds[kind]}
+            onChange={(on) => preferences.setNotify(kind, on)}
+          />
+          {kind === "finished" && (
+            <ChoiceRow
+              id="settings-notify-min-seconds"
+              label="Only after working longer than"
+              description="Stays quiet about a session that finished within that time. Failures and questions are always told."
+              value={String(minSeconds)}
+              onChange={(v) =>
+                preferences.setNotifyMinSeconds(Number(v) as NotifyMinimum)
+              }
+              items={MINIMUMS}
+              disabled={!kinds.finished}
+            />
+          )}
+        </Fragment>
       ))}
       <Row
         label="Test"

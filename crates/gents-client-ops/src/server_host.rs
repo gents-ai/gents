@@ -9,10 +9,10 @@ use crate::runtime_cli::{RuntimeCli, RuntimeCommand};
 #[derive(Debug, Clone)]
 pub struct ProvisionOptions {
     pub home: PathBuf,
-    /// The caller's desktop root. The CLI client key that becomes the new
-    /// home's administrator is kept in its `cli` folder, which the home
-    /// records (`init --desktop-home`), so every later command given the home
-    /// signs with that key.
+    /// The caller's desktop root. Desktop onboarding initializes the new home
+    /// with this desktop principal as its NAC owner/admin and records the root
+    /// in `init.json` (`client_identity`), so Desktop owns its local runtime
+    /// and CLI commands targeting this home share the same User DID.
     pub desktop_root: PathBuf,
     pub node_name: String,
     pub tool_ceiling: ToolCeilingArg,

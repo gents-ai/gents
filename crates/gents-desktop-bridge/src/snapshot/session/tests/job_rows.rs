@@ -62,6 +62,7 @@ async fn snapshot_of(
             context_totals_exact: false,
             include_live_tail: true,
             request_projection: None,
+            turn_targets: &[],
         },
     )
     .await
@@ -361,6 +362,7 @@ async fn fill_job_outcomes_batches_multiple_failed_jobs_into_one_read_and_skips_
             context_totals_exact: false,
             pending_owner_known: false,
             include_live_tail: true,
+            turn_targets: &[],
         },
         Some(&node),
         "sess-batch",
@@ -570,6 +572,7 @@ async fn a_snapshot_returns_the_job_outcome_denial_before_the_context_history_de
             context_totals_exact: true,
             include_live_tail: true,
             request_projection: None,
+            turn_targets: &[],
         },
         live,
     )

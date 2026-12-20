@@ -565,7 +565,9 @@ impl InferenceBackend {
         }) {
             violations.push("client_version must be a non-empty version without whitespace".into());
         }
-        if self.provider_kind.is_claude_platform()
+        if (self.provider_kind.is_claude_platform()
+            || self.provider_kind == BackendProviderKind::AnthropicCompatible)
+            && !self.endpoint.trim().is_empty()
             && !(self.endpoint.starts_with("https://") || self.endpoint.starts_with("http://"))
         {
             violations.push("endpoint must be an http or https URL".into());
@@ -791,7 +793,9 @@ impl BackendAuth {
             Self::GoogleCredentials { .. } => {
                 matches!(kind, Kind::ClaudeVertex | Kind::ClaudeGoogleCloud)
             }
-            Self::Unauthenticated => !kind.is_claude_platform(),
+            Self::Unauthenticated => {
+                !kind.is_claude_platform() && kind != BackendProviderKind::AnthropicCompatible
+            }
             _ => true,
         }
     }

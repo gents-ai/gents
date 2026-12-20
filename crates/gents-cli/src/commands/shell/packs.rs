@@ -203,7 +203,7 @@ pub(super) fn pack_rows(
     let label = |text: &str| row(text.to_string(), Tone::Label);
     let packs = installed.ok().and_then(|report| report["packs"].as_array());
     let packs = packs.map_or(&[][..], Vec::as_slice);
-    let mut rows = vec![label(" Installed")];
+    let mut rows = vec![label(" INSTALLED")];
     match installed {
         Err(error) => rows.extend([
             row(" Couldn't read the installed packs".to_string(), Tone::Warn),
@@ -215,14 +215,14 @@ pub(super) fn pack_rows(
     let read = slots.ok().unwrap_or(&Value::Null);
     let plugins = read["plugins"].as_array().map_or(&[][..], Vec::as_slice);
     if !plugins.is_empty() {
-        rows.push(label(" Model calls"));
+        rows.push(label(" MODEL CALLS"));
         rows.extend(
             plugins
                 .iter()
                 .map(|slot| model_call(slot, &read["profiles"])),
         );
     }
-    rows.push(label(" Registry"));
+    rows.push(label(" REGISTRY"));
     let shown = if query.is_empty() {
         "Packs and plugins"
     } else {
@@ -252,7 +252,7 @@ pub(super) fn pack_rows(
         rows.extend((page > 1).then(|| to(" Previous", page - 1)));
         rows.extend(has_more.then(|| to(" Next", page + 1)));
     }
-    rows.push(label(" Account"));
+    rows.push(label(" ACCOUNT"));
     rows.push(match account {
         Some(name) => MenuRow {
             more: vec![("Sign out".to_string(), MenuAct::Pack(PackAct::SignOut))],

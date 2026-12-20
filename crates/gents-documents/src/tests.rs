@@ -950,3 +950,81 @@ fn deserialize_dual_shape_rejects_trailing_garbage_after_json() {
         "{array}"
     );
 }
+
+fn anthropic_compatible_backend(
+    endpoint: &str,
+    auth: serde_json::Value,
+    claude_platform: serde_json::Value,
+) -> inference_backend::InferenceBackend {
+    let mut value = serde_json::json!({
+        "node_did": "did:key:owner",
+        "backend_id": "zai-glm",
+        "name": "Z.ai GLM",
+        "provider_kind": "AnthropicCompatible",
+        "endpoint": endpoint,
+        "auth": auth,
+    });
+    if !claude_platform.is_null() {
+        value["claude_platform"] = claude_platform;
+    }
+    serde_json::from_value(value).unwrap()
+}
+
+#[test]
+fn anthropic_compatible_backend_validates_endpoint_auth_and_platform_settings() {
+    for auth in [
+        serde_json::json!({"kind": "api_key", "key": "zai-key"}),
+        serde_json::json!({"kind": "credential", "id": "cred", "version": "v1"}),
+        serde_json::json!({"kind": "environment", "variable": "ZAI_API_KEY"}),
+    ] {
+        anthropic_compatible_backend(
+            "https://api.z.ai/api/anthropic",
+            auth,
+            serde_json::Value::Null,
+        )
+        .validate()
+        .unwrap();
+    }
+
+    let missing_endpoint = anthropic_compatible_backend(
+        "",
+        serde_json::json!({"kind": "environment", "variable": "ZAI_API_KEY"}),
+        serde_json::Value::Null,
+    );
+    assert_eq!(
+        missing_endpoint.validation_violations(),
+        vec!["endpoint must not be empty"]
+    );
+
+    let invalid_endpoint = anthropic_compatible_backend(
+        "api.z.ai/api/anthropic",
+        serde_json::json!({"kind": "environment", "variable": "ZAI_API_KEY"}),
+        serde_json::Value::Null,
+    );
+    assert_eq!(
+        invalid_endpoint.validation_violations(),
+        vec!["endpoint must be an http or https URL"]
+    );
+
+    let platform_settings = anthropic_compatible_backend(
+        "https://api.z.ai/api/anthropic",
+        serde_json::json!({"kind": "environment", "variable": "ZAI_API_KEY"}),
+        serde_json::json!({}),
+    );
+    assert_eq!(
+        platform_settings.validation_violations(),
+        vec!["AnthropicCompatible takes no claude_platform settings"]
+    );
+
+    for auth in [
+        serde_json::json!({"kind": "unauthenticated"}),
+        serde_json::json!({"kind": "node_oauth"}),
+    ] {
+        let backend = anthropic_compatible_backend(
+            "https://api.z.ai/api/anthropic",
+            auth,
+            serde_json::Value::Null,
+        );
+        assert!(backend.validate().is_err());
+    }
+}

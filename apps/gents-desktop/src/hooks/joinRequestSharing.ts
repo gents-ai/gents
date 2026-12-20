@@ -123,8 +123,10 @@ async function answered<T>(read: Promise<T>): Promise<T | null> {
   }
 }
 
-/* the runtime knows a party only by DID */
-const partyOf = (did: string): SharingParty => ({ did, name: null });
+const partyOf = (did: string, name: string | null = null): SharingParty => ({
+  did,
+  name,
+});
 
 /* and a profile only by name */
 const profileOf = (name: string): ShareProfile => ({ id: name, name, grants: [] });
@@ -133,7 +135,7 @@ const profileOf = (name: string): ShareProfile => ({ id: name, name, grants: [] 
 export function joinRequestOf(view: JoinRequestView): JoinRequest {
   return {
     requestId: view.requestId,
-    from: partyOf(view.candidateDid),
+    from: partyOf(view.candidateDid, view.candidateName),
     scope: { kind: "node" },
     profile: profileOf(view.profile ?? ""),
     requestedAt: view.issuedAt,

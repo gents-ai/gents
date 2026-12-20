@@ -61,6 +61,7 @@ pub mod row;
 pub mod runtime_connection;
 pub mod schemas;
 pub mod serve_lifecycle;
+pub mod served_target;
 pub mod session;
 pub mod session_command_row;
 pub mod session_input_edit;

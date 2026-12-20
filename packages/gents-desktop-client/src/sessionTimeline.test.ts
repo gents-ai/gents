@@ -84,3 +84,38 @@ it("updates physical ownership and terminal facts even when assistant text is un
   expect(current.timelineItems[0]).toBe(item);
   expect(mergeSessionTipSnapshot(merged, tip).timelineItems[0]).toBe(nextItem);
 });
+
+it("reuses an unchanged turn target and replaces one whose target or notice changed", () => {
+  const target: RenderedTimelineItem = {
+    kind: "turnTarget",
+    itemKey: "turn-target-request",
+    requestId: "request",
+    sequence: 1,
+    backendId: "backend-a",
+    modelName: "model-a",
+    notice: null,
+  };
+  const page = {
+    totalItems: 1,
+    pageItems: 1,
+    hasOlder: false,
+    hasNewer: false,
+    oldestItemKey: target.itemKey,
+    newestItemKey: target.itemKey,
+  };
+  const current = { ...session(), timelineItems: [target], timelinePage: page };
+  const same = { ...target };
+  expect(
+    mergeSessionTipSnapshot(current, { ...current, timelineItems: [same] })
+      .timelineItems[0],
+  ).toBe(target);
+  const changed = {
+    ...target,
+    backendId: "backend-b",
+    notice: "Switched to backend-b / model-a: backend-a usage limit.",
+  };
+  expect(
+    mergeSessionTipSnapshot(current, { ...current, timelineItems: [changed] })
+      .timelineItems[0],
+  ).toBe(changed);
+});

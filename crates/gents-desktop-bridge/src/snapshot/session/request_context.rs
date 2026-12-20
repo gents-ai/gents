@@ -1506,6 +1506,7 @@ mod tests {
                 context_totals_exact: false,
                 include_live_tail: false,
                 request_projection: None,
+                turn_targets: &[],
             },
         )
         .await

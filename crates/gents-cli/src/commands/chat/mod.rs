@@ -113,6 +113,22 @@ where
     };
     let receipt = send_or_handle_signal(send, input, &mut signals).await?;
     let envelope = wait_or_handle_signal(home, &access, &receipt, detach, &mut signals).await?;
+    match gents_inference::served_target::load_session_turn_targets(
+        &access,
+        &receipt.node_did,
+        &receipt.session_id,
+    )
+    .await
+    {
+        Ok(targets) => {
+            if let Some(notice) = switch_notice_for_request(&targets, &receipt.request_id) {
+                eprintln!("{notice}");
+            }
+        }
+        Err(error) => {
+            tracing::warn!(error = %error, "reading the turn's served target failed");
+        }
+    }
     if let Some(reason) = envelope
         .request
         .failure_reason
@@ -360,6 +376,16 @@ where
     }
 }
 
+fn switch_notice_for_request<'a>(
+    targets: &'a [gents_protocol::served_target::ServedTurn],
+    request_id: &str,
+) -> Option<&'a str> {
+    targets
+        .iter()
+        .find(|target| target.request_id == request_id)
+        .and_then(|target| target.notice.as_deref())
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("Message sent. The wait stopped because {reason} (last observed state {state}).\nRequest {request_id} in session {session_id}\nFollow it with `gents utils debug response wait {request_id} --home {home}`")]
 pub(crate) struct WaitStopped {
@@ -491,7 +517,7 @@ pub(crate) fn chat_turn_text_content(envelope: &RequestOutputEnvelope) -> &str {
 mod tests {
     use gents_protocol::node_readiness::AgentReadinessUnavailableReason as Reason;
 
-    use super::turn_failure;
+    use super::{switch_notice_for_request, turn_failure};
 
     #[test]
     fn only_an_unreadable_receipt_reports_a_confirmed_send() {
@@ -1031,5 +1057,42 @@ mod tests {
             assert!(diagnostic.contains(text), "{diagnostic}");
         }
         home.store.node.shutdown().await.unwrap();
+    }
+
+    #[test]
+    fn print_reads_the_switched_turn_notice() {
+        let targets = [
+            gents_protocol::served_target::ServedTurn {
+                request_id: "first".into(),
+                backend_id: "zai-glm".into(),
+                model_name: "glm-5.3".into(),
+                switched_from: None,
+                switch_reason: None,
+                notice: None,
+            },
+            gents_protocol::served_target::ServedTurn {
+                request_id: "second".into(),
+                backend_id: "opencode-go".into(),
+                model_name: "kimi-k3.1-pro".into(),
+                switched_from: Some(gents_protocol::served_target::ServedTarget {
+                    backend_id: "zai-glm".into(),
+                    model_name: "glm-5.3".into(),
+                }),
+                switch_reason: Some(gents_protocol::served_target::SwitchReason {
+                    kind: gents_protocol::served_target::SwitchReasonKind::UsageLimit,
+                    backend_id: "zai-glm".into(),
+                    resets_at: Some("2026-12-18T18:00:00Z".into()),
+                }),
+                notice: Some(
+                    "Switched to opencode-go / kimi-k3.1-pro: zai-glm usage limit, resets 18:00."
+                        .into(),
+                ),
+            },
+        ];
+        assert_eq!(switch_notice_for_request(&targets, "first"), None);
+        assert_eq!(
+            switch_notice_for_request(&targets, "second"),
+            Some("Switched to opencode-go / kimi-k3.1-pro: zai-glm usage limit, resets 18:00.")
+        );
     }
 }

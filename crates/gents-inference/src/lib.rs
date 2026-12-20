@@ -24,6 +24,7 @@ pub mod operations;
 pub mod profile_switch;
 pub mod rendered_request;
 pub mod resolved;
+pub mod served_target;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
 pub mod trace_context;

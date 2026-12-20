@@ -157,6 +157,8 @@ fn folded(tool: &Tool, count: usize, width: usize) -> (String, Marks) {
 
 /// The mark of an open line that others open under; a closed one counts the lines it hides.
 const OPEN: &str = "▾\u{a0}hide";
+/// A drawn row that is chrome, not copied text, such as a fenced block's language label.
+pub(crate) const COPY_SKIP: &str = "\0";
 
 pub(super) fn blank() -> ChatLine {
     ChatLine {
@@ -371,16 +373,22 @@ impl Tab {
         opens.then(|| item.clone())
     }
 
-    /// The rows of `wrapped_rows` that end in an open or closed mark: each opener's last.
+    /// The rows of `wrapped_rows` that end in an open or closed mark, or stand for a folded run.
     pub(super) fn mark_rows(&self, width: u16) -> Vec<usize> {
         let rows = self.rows_of_lines(width);
         let openers = self.openers();
+        let folds = self.folds(&openers);
         let opens = |line: usize| {
             let item = self.lines[line].item.as_deref();
             item.is_some_and(|item| openers.contains_key(item))
         };
         let last = |at: usize| rows.get(at + 1).map(|next| next.2) != Some(rows[at].2);
-        let marked = |&at: &usize| rows[at].2.is_some_and(opens) && last(at);
+        let marked = |&at: &usize| {
+            rows[at]
+                .2
+                .is_some_and(|line| opens(line) || folds[line] > 1)
+                && last(at)
+        };
         (0..rows.len()).filter(marked).collect()
     }
 
@@ -393,9 +401,38 @@ impl Tab {
             let mark = self.opener_mark(line, &openers)?;
             (line.tool.is_none() && mark != OPEN).then(|| closed(&line.text, &mark, usize::MAX))
         };
+        let folds = self.folds(&openers);
         let rows = self.rows_of_lines(width).into_iter();
-        rows.map(|(row, _, at, ..)| whole(at).unwrap_or(row))
-            .collect()
+        rows.map(|(row, _, at, ..)| {
+            at.and_then(|at| whole(Some(at)).or_else(|| self.folded_whole(at, &folds)))
+                .unwrap_or(row)
+        })
+        .collect()
+    }
+
+    fn folded_whole(&self, at: usize, folds: &[usize]) -> Option<String> {
+        let count = *folds.get(at)?;
+        if count < 2 {
+            return None;
+        }
+        let first = self.lines[at].tool.as_deref()?;
+        let mut subjects = vec![first.subject.clone()];
+        for line in &self.lines[at + 1..] {
+            if subjects.len() == count {
+                break;
+            }
+            let Some(tool) = line.tool.as_deref() else {
+                continue;
+            };
+            if tool.state == ToolState::Done && tool.verb == first.verb {
+                subjects.push(tool.subject.clone());
+            }
+        }
+        let shown = Tool {
+            subject: subjects.join("  "),
+            ..first.clone()
+        };
+        Some(shown.row(None, usize::MAX).0)
     }
 
     /// The items other lines open under, each with the text lines of those that open under it.
@@ -751,7 +788,7 @@ fn reply_rows(text: &str, width: usize) -> Vec<Row> {
                     lang => {
                         let at = width.saturating_sub(Span::raw(lang).width());
                         let label = vec![(at..width, Look::toned(Tone::Label))];
-                        (format!("{:at$}{lang}", ""), Tone::Code, label, "\n")
+                        (format!("{:at$}{lang}", ""), Tone::Code, label, COPY_SKIP)
                     }
                 });
             }

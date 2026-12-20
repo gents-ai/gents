@@ -32,6 +32,16 @@ async fn a_store_with_the_previous_lineage_marker_is_refused_unopened() -> anyho
         matches!(refused, BackendProtectionError::MissingProvenance),
         "{refused:?}"
     );
+    let message = refused.to_string();
+    assert!(
+        message.contains("Back up or move the home aside"),
+        "{message}"
+    );
+    assert!(
+        message.contains("cannot carry the older home's documents"),
+        "{message}"
+    );
+    assert!(!message.contains("export it first"), "{message}");
     let store = super::storage_backend::incompatible_store(&refused, &data)
         .context("the refusal is reported as an incompatible store")?;
     assert_eq!(

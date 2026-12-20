@@ -172,7 +172,7 @@ pub fn usage_view(
     let read_ok = stored.read_at.is_some() && stored.read_error.is_none();
     let note = match kind {
         _ if !windows.is_empty() => None,
-        Kind::OpenAiCompatible | Kind::Vllm
+        Kind::OpenAiCompatible | Kind::Vllm | Kind::AnthropicCompatible
             if stored.report.is_empty() && stored.read_at.is_none() =>
         {
             Some("not reported")
@@ -584,7 +584,7 @@ async fn read_account_usage_as(
     }
     if matches!(
         kind,
-        Kind::OpenAiCompatible | Kind::Vllm | Kind::AnthropicApiKey
+        Kind::OpenAiCompatible | Kind::Vllm | Kind::AnthropicApiKey | Kind::AnthropicCompatible
     ) {
         return Ok(UsageRead::NotReported);
     }
@@ -686,6 +686,7 @@ async fn read_account_usage_as(
                 | Kind::Vllm
                 | Kind::OpenRouter
                 | Kind::AnthropicApiKey
+                | Kind::AnthropicCompatible
                 | Kind::ClaudeBedrock
                 | Kind::ClaudeVertex
                 | Kind::ClaudeFoundry

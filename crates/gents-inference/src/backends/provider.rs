@@ -70,6 +70,7 @@ fn provider_display_name(kind: BackendProviderKind) -> &'static str {
         BackendProviderKind::XaiGrokOAuth => "Grok / xAI OAuth",
         BackendProviderKind::ClaudeCliSubscription => "Claude CLI subscription",
         BackendProviderKind::AnthropicApiKey => "Anthropic API key",
+        BackendProviderKind::AnthropicCompatible => "Anthropic-compatible",
         BackendProviderKind::ClaudeBedrock => "Amazon Bedrock",
         BackendProviderKind::ClaudeVertex => "Google Vertex AI",
         BackendProviderKind::ClaudeFoundry => "Microsoft Foundry",
@@ -352,7 +353,7 @@ pub async fn discover_models(
     oauth_credential: Option<&crate::auth::credential::OAuthCredential>,
     client_version: Option<&str>,
 ) -> Result<Vec<AdvertisedModel>> {
-    if kind.is_claude_platform() {
+    if kind.is_claude_platform() || kind == BackendProviderKind::AnthropicCompatible {
         return probe_platform_reachability(client, kind, endpoint).await;
     }
     let xai_api = kind == BackendProviderKind::OpenAiCompatible

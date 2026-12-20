@@ -16,6 +16,7 @@ use gents_protocol::schemas::{
     PROVIDER_CONTEXT_REDUCTION_NAME, SCHEDULE_NAME, SKILL_NAME, TASK_NAME, TOOLS_NAME,
     TOOL_SERVICE_REGISTRY_NAME, TRIGGER_NAME,
 };
+use gents_protocol::served_target::ServedTurn;
 use gents_protocol::session::AgentSession;
 use gents_store::config_client::TransactionFailure;
 use serde_json::Value;
@@ -81,6 +82,7 @@ pub struct SessionTranscriptQueryPage {
     /// Delivery messages outside the page that carry results for its tool
     /// calls: sources for those results, never rows of their own.
     pub result_messages: Vec<gents_protocol::output::rows::TranscriptMessageRow>,
+    pub turn_targets: Vec<ServedTurn>,
 }
 
 /// The message numbers a transcript read proves, inclusive. Every message in

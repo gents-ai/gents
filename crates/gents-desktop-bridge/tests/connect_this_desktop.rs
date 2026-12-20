@@ -46,24 +46,38 @@ fn free_port() -> u16 {
         .port()
 }
 
-/// A home made by `gents init` (through the provisioning that runs its
-/// `init_home`), listening on its own loopback ports so it never answers for
-/// another node on this machine. Its administrator key is `desktop`'s CLI
-/// client, which the home records.
+/// A home made by terminal `gents init`, listening on its own loopback ports so
+/// it never answers for another node on this machine. Its administrator key is
+/// `desktop`'s CLI client, which the home records.
 fn terminal_home(home: &Path, desktop: &Path) {
-    run(gents_client_ops::server_host::ensure_standard_home(
-        gents_desktop_bridge::runtime_setup::desktop_edge(),
-        gents_client_ops::server_host::ProvisionOptions {
-            home: home.to_path_buf(),
-            desktop_root: desktop.to_path_buf(),
-            node_name: "Anvil".to_owned(),
-            tool_ceiling: gents_service::args::ToolCeilingArg::Readonly,
-            tool_root: None,
-            store_key_custody: StoreKeyCustodyChoice::File,
-            default_packs: false,
-            registry: None,
-        },
-    ))
+    let argv = vec![
+        "gents".to_owned(),
+        "init".to_owned(),
+        "--home".to_owned(),
+        home.display().to_string(),
+        "--node-name".to_owned(),
+        "Anvil".to_owned(),
+        "--tool-package".to_owned(),
+        "readonly".to_owned(),
+        "--engineer".to_owned(),
+        "--inference-url".to_owned(),
+        gents_client_ops::DEFAULT_INIT_ENDPOINT.to_owned(),
+        "--desktop-home".to_owned(),
+        desktop.display().to_string(),
+        "--store-key-custody".to_owned(),
+        "file".to_owned(),
+    ];
+    let cli = gents_client_ops::runtime_cli::RuntimeCli::try_parse_from(argv).unwrap();
+    let gents_client_ops::runtime_cli::RuntimeCommand::Init(mut args) = cli.command else {
+        unreachable!("init argv must parse as init")
+    };
+    args.no_default_packs = true;
+    run(gents_desktop_bridge::runtime_setup::desktop_edge()
+        .spawn_pinned(move || async move {
+            gents_client_ops::init::init_home(*args, &gents_client_ops::init::NoopInitHooks).await
+        })
+        .within(Duration::MAX))
+    .unwrap()
     .unwrap();
     gents_service::network_settings::NetworkSettings {
         http_addr: Some(IpAddr::V4(Ipv4Addr::LOCALHOST)),

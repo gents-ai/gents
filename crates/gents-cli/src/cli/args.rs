@@ -146,7 +146,7 @@ fn parse_max_turns(value: &str) -> Result<u32, String> {
     }
 }
 
-fn parse_agent_did(value: &str) -> Result<String, String> {
+fn parse_agent_handle(value: &str) -> Result<String, String> {
     crate::require_non_empty("agent", value)
         .map(str::to_string)
         .map_err(|error| error.to_string())
@@ -165,8 +165,8 @@ pub(crate) struct Cli {
     /// Node home to set up or open. Defaults to the folder chosen at setup, then ~/.gents.
     #[arg(long)]
     pub(crate) home: Option<PathBuf>,
-    /// Agent to open or message instead of the node's default. See `gents config agent list`.
-    #[arg(long, value_name = "AGENT_DID", value_parser = parse_agent_did)]
+    /// Agent to open or message instead of the node's default, by name or DID. See `gents config agent list`.
+    #[arg(long, value_name = "AGENT", value_parser = parse_agent_handle)]
     pub(crate) agent: Option<String>,
     /// Send MESSAGE and print the reply. SIGINT or SIGTERM interrupts the request and waits for acknowledgement unless `--detach` is set. Exit 4 means the message was sent but the wait stopped. Follow the printed request ID to avoid sending it twice.
     #[arg(short = 'p', long = "print", value_name = "MESSAGE", value_parser = parse_message)]

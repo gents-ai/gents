@@ -20,6 +20,7 @@ mod recovery;
 mod shutdown;
 mod slot_failure_policy;
 pub(super) mod snapshot;
+pub(super) mod surface_failure_log;
 mod tasks;
 
 use self::lifecycle_coordinator::RuntimeLifecycleCoordinator;
@@ -27,6 +28,7 @@ use self::recovery::log_recovery;
 use self::shutdown::{shutdown_runtime, OwnedRuntimeTasks};
 use self::slot_failure_policy::StartupSlotFailurePolicy;
 use self::snapshot::{resolve_startup_snapshot, validate_startup_snapshot};
+use self::surface_failure_log::SurfaceFailureLog;
 use self::tasks::StartupTasks;
 
 enum BackgroundTaskResult {
@@ -347,6 +349,8 @@ async fn run_agent_owned(
         resolved = resolve_startup(&agent, &tool_runtime, &runtime_status) => resolved?,
     };
     lifecycle.startup_recovered(stuck_requests).await?;
+    let surface_failure_seed =
+        SurfaceFailureLog::seeded_from(&resolved_snapshot.unavailable_agents);
 
     let startup_barrier = Arc::new(StartupBarrier::new(
         &resolved_snapshot
@@ -493,6 +497,7 @@ async fn run_agent_owned(
         control_tool_runtime,
         backend_health_events_rx,
         placement_resolves,
+        surface_failure_seed,
     );
 
     let service_admission = agent.service_admission();
@@ -540,6 +545,9 @@ mod degraded_reason_tests;
 
 #[cfg(test)]
 mod startup_slot_failure_policy_tests;
+
+#[cfg(test)]
+mod surface_failure_log_tests;
 
 #[cfg(test)]
 mod lifecycle_coordinator_tests;

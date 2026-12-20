@@ -56,30 +56,49 @@ pub(crate) fn session_message_display_body_with_content<'a>(
     content.strip_prefix(&format!("{header}\n\n"))
 }
 
-pub fn signed_session_message_display_body(request: &AgentRequestRow) -> Option<&str> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionMessageDisplay<'a> {
+    pub header: &'a str,
+    pub body: &'a str,
+}
+
+pub fn session_message_display(request: &AgentRequestRow) -> Option<SessionMessageDisplay<'_>> {
     let super::RequestOrigin::SessionMessage { .. } = super::request_origin(request) else {
         return None;
     };
     let source = request.input.as_ref()?.started_by.as_ref()?;
-    let signer = request.admission_signer_did.as_deref()?;
+    let agent = request.requester_did.as_deref()?;
     if source.node_did.trim().is_empty()
         || source.session_id.trim().is_empty()
-        || signer.trim().is_empty()
-        || request.requester_did.as_deref() != Some(signer)
+        || agent.trim().is_empty()
+        || request
+            .admission_signer_did
+            .as_deref()
+            .is_some_and(|signer| signer != agent)
     {
         return None;
     }
     let header = sender_header(
         &source.node_did,
-        signer,
+        agent,
         &source.session_id,
         request.caused_by_parent_request_id.as_deref()?,
         request.created_at.as_deref()?,
     );
-    request
-        .content
-        .as_deref()?
-        .strip_prefix(&format!("{header}\n\n"))
+    let content = request.content.as_deref()?;
+    let body = content.strip_prefix(&format!("{header}\n\n"))?;
+    Some(SessionMessageDisplay {
+        header: &content[..content.len() - body.len() - 2],
+        body,
+    })
+}
+
+pub fn signed_session_message_display_body(request: &AgentRequestRow) -> Option<&str> {
+    let signer = request.admission_signer_did.as_deref()?;
+    if request.requester_did.as_deref() != Some(signer) {
+        return None;
+    }
+    session_message_display(request).map(|display| display.body)
 }
 
 #[cfg(test)]
@@ -168,5 +187,29 @@ mod tests {
     #[test]
     fn same_node_abbreviation_is_shared_with_materialization() {
         assert_eq!(sender_header("did:key:123456789012345678901234", "did:key:123456789012345678901234:engineer", "session", "cause", "at"), "[message agent:engineer session:session node:did:key:12345678..1234 · at:at · cause:cause]");
+    }
+
+    #[test]
+    fn an_unsigned_message_uses_its_recorded_sender_and_rejects_a_mismatched_signer() {
+        let (mut request, _) = rows();
+        request.requester_did = Some("did:test:sender:engineer".into());
+        request.input = Some(gents_protocol::request_input::RequestInput {
+            started_by: Some(gents_protocol::session::SessionReference {
+                node_did: "did:test:sender".into(),
+                session_id: "parent-session".into(),
+                requester_did: Some("did:test:sender:engineer".into()),
+            }),
+            ..Default::default()
+        });
+        let display = session_message_display(&request).expect("an unsigned message");
+        assert_eq!(
+            display.header,
+            "[message agent:engineer session:parent-session node:did:test:sender · at:2026-10-23T14:00:00Z · cause:parent-request]"
+        );
+        assert_eq!(display.body, "Inspect the layout.\nKeep the draft.");
+        assert_eq!(signed_session_message_display_body(&request), None);
+
+        request.admission_signer_did = Some("did:test:sender:reviewer".into());
+        assert_eq!(session_message_display(&request), None);
     }
 }

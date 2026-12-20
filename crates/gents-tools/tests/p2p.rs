@@ -100,7 +100,7 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
     assert_eq!(offer["outcome"]["peer_did"], server.node_identity.did());
     assert!(offer["outcome"]["expires_at"].is_string());
     let offer_token = offer["outcome"]["offer_token"].as_str().unwrap();
-    let request = json!({"argv":["enrollment","request"],"options":{"offer_token":offer_token}});
+    let request = json!({"argv":["enrollment","request"],"options":{"offer_token":offer_token,"name":"Ivan's laptop"}});
     let readonly = P2pTool::new(
         candidate.node.clone(),
         Some(candidate.node_identity.clone()),
@@ -118,6 +118,7 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
         .to_owned();
     assert_eq!(requested["outcome"]["peer_id"], server_peer);
     assert_eq!(requested["outcome"]["peer_did"], server.node_identity.did());
+    assert_eq!(requested["outcome"]["candidate_name"], "Ivan's laptop");
     let approve = requested["observations"]["approve_on_peer"].clone();
     let retried = call(&candidate_tool, request).await;
     assert_eq!(retried["outcome"]["request_id"], request_id);
@@ -138,6 +139,7 @@ async fn node_requested_enrollment_is_approved_by_the_offering_node() {
     .await;
     assert_eq!(entry["peer_id"], candidate_peer);
     assert_eq!(entry["peer_did"], candidate.node_identity.did());
+    assert_eq!(entry["candidate_name"], "Ivan's laptop");
     for invalid in [json!(0), json!(7_776_001), json!(-1), json!(1.5)] {
         let error = call_raw(
             &server_tool,

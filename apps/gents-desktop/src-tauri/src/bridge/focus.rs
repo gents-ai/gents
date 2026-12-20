@@ -5,8 +5,9 @@ use std::sync::Mutex;
 use tauri::{AppHandle, Manager, Runtime, WebviewWindow};
 
 /// The view of the app (the main view or another, never a plugin's own
-/// window) that had focus last, where a clicked notification opens. Only
-/// macOS reports a notification's click.
+/// window) that had focus last: where a clicked notification opens, and
+/// what a repeat launch, the Dock and Open Gents bring forward. Only macOS
+/// reports the focus events it is remembered from to the shell.
 #[cfg(target_os = "macos")]
 #[derive(Default)]
 pub(super) struct LastView(Mutex<Option<String>>);
@@ -93,6 +94,20 @@ pub(super) fn click_target<'a>(
         Some(other) => other,
         None if open.contains(&"main") => "main",
         None => posting,
+    }
+}
+
+/// The view a repeat launch, the Dock icon and Open Gents bring forward, as
+/// `ClientShell.ViewForward.comesForward` decides: the main view while the
+/// person closed it out of sight, otherwise the view used last while it is
+/// open, otherwise the main view. `open` holds every open window's label.
+#[cfg(any(target_os = "macos", test))]
+pub(super) fn launch_view<'a>(last: Option<&'a str>, open: &[&str], main_closed: bool) -> &'a str {
+    let last_open =
+        last.filter(|label| open.contains(label) && !super::plugin_window::is_page_window(label));
+    match last_open {
+        Some(last) if !main_closed => last,
+        _ => "main",
     }
 }
 
@@ -204,6 +219,35 @@ mod tests {
             click_target(page.as_str(), Some("gents-view-2"), &open, false),
             page.as_str()
         );
+    }
+
+    #[test]
+    fn a_launch_brings_forward_the_view_the_model_names() {
+        let page = super::super::plugin_window::LABEL_PREFIX.to_owned() + "626f617264";
+        let open = ["main", "gents-view-2", page.as_str()];
+        for case in
+            gents_lean_vocab::families::client_shell_view_forward_comes_forward::cases::<String>()
+        {
+            /* each way the view used last can be open, or not open as a view */
+            let lasts: &[Option<&str>] = if case.input.last_open {
+                &[Some("gents-view-2")]
+            } else {
+                &[None, Some("gents-view-9"), Some(page.as_str())]
+            };
+            for &last in lasts {
+                let view = launch_view(last, &open, case.input.main_closed);
+                case.check(if Some(view) == last { "last" } else { view }.to_owned());
+            }
+        }
+    }
+
+    /* the main view used last is both views the model chooses between */
+    #[test]
+    fn a_launch_after_the_main_view_was_used_last_brings_it() {
+        let open = ["main", "gents-view-2"];
+        for main_closed in [false, true] {
+            assert_eq!(launch_view(Some("main"), &open, main_closed), "main");
+        }
     }
 
     #[test]

@@ -277,7 +277,7 @@ fn plan_for_target(
         max_tokens_override: None,
         requested_effort: params.and_then(selected_effort),
         first_party: target.first_party(),
-        first_party_default_url: target.first_party(),
+        first_party_default_url: target.first_party() && target.default_endpoint,
         experimental_betas_disabled: false,
         agentic: mode.agentic,
         fork: origin.kind == Kind::Compaction,
@@ -294,7 +294,7 @@ fn plan_for_target(
     let traits = resolved.traits();
     let beta_request = betas::Request {
         provider: target.provider,
-        first_party_base_url: true,
+        first_party_base_url: target.default_endpoint,
         subscriber: account.subscriber,
         agentic: mode.agentic,
         interactive: mode.session == SessionMode::Interactive,
@@ -334,7 +334,7 @@ fn plan_for_target(
         fingerprint: attribution::fingerprint(first_user_text(history), profile::VERSION),
         entrypoint: mode.entrypoint.to_owned(),
         provider: AttributionProvider::from(target.provider),
-        first_party_base_url: true,
+        first_party_base_url: target.default_endpoint,
         workload: mode.workload.map(str::to_owned),
         subagent: mode.subagent,
         previous_request_id: previous_request_id(history)

@@ -4,7 +4,7 @@ use ratatui::text::Span;
 
 use super::layers::LayerKind;
 use super::pin::scroll_to_message;
-use super::selection::Selection;
+use super::selection::{Selection, SelectionSurface};
 use super::{App, Pane};
 use crate::draw::agent::{first_line, message_box_area, slash_area, slash_items, slash_rows};
 use crate::draw::layers::{jump_rows, list_area};
@@ -14,7 +14,7 @@ use crate::draw::sessions::mailbox_lines;
 use crate::draw::sidebar::{self, first_diff_row, scope_at, scope_y};
 use crate::draw::status::node_at;
 use crate::keys::Action;
-use crate::layout::{running_area, sidebar_rows_area, Right};
+use crate::layout::{inside, running_area, sidebar_rows_area, Right};
 use crate::sample::{MenuId, Tone, View};
 
 impl App {
@@ -208,6 +208,13 @@ impl App {
             self.focus_pane(Pane::Panel);
             if let Some(choice) = panel::choice_at(area, &panel, at.y) {
                 self.choose(choice + 1);
+            } else if inside(area).contains(at) {
+                let point = panel_point(area, at);
+                self.selection = Some(Selection {
+                    surface: SelectionSurface::Panel,
+                    anchor: point,
+                    end: point,
+                });
             }
             return;
         }
@@ -242,6 +249,7 @@ impl App {
         } else if self.conversation_area(pane).contains(at) {
             let point = self.conversation_point(pane, at);
             self.selection = Some(Selection {
+                surface: SelectionSurface::Transcript,
                 anchor: point,
                 end: point,
             });
@@ -252,6 +260,15 @@ impl App {
         let (Some(panes), Some(selection)) = (self.panes(), self.selection) else {
             return;
         };
+        if selection.surface == SelectionSurface::Panel {
+            let Some((_, area)) = self.panel_area(panes.agent) else {
+                self.selection = None;
+                return;
+            };
+            let end = panel_point(area, at);
+            self.selection = Some(Selection { end, ..selection });
+            return;
+        }
         let end = self.conversation_point(panes.agent, at);
         self.selection = Some(Selection { end, ..selection });
     }
@@ -262,6 +279,20 @@ impl App {
         };
         if selection.anchor == selection.end {
             self.selection = None;
+            return;
+        }
+        if selection.surface == SelectionSurface::Panel {
+            let Some((panel, area)) = self.panel_area(panes.agent) else {
+                self.selection = None;
+                return;
+            };
+            let text = panel::selection_text(&panel, area, selection);
+            self.selection = None;
+            if text.trim().is_empty() {
+                return;
+            }
+            self.clipboard = Some(text);
+            self.notice = Some("copied the selection".to_string());
             return;
         }
         let width = self.conversation_area(panes.agent).width;
@@ -285,7 +316,11 @@ impl App {
             }
             rows[at].0 = if through { all.to_string() } else { shown };
         }
-        let selection = Selection { anchor, end };
+        let selection = Selection {
+            surface: SelectionSurface::Transcript,
+            anchor,
+            end,
+        };
         let text = selection.text(&rows, &self.conversation_joins(width));
         if text.trim().is_empty() {
             self.selection = None;
@@ -362,6 +397,13 @@ impl App {
     }
 }
 
+fn panel_point(area: Rect, at: Position) -> (usize, u16) {
+    let inner = inside(area);
+    let y = at.y.min(inner.bottom().saturating_sub(1)).max(inner.top());
+    let x = at.x.min(inner.right().saturating_sub(1)).max(inner.left());
+    (usize::from(y - inner.top()), x - inner.left())
+}
+
 /// A row without the open or closed mark that ends it.
 fn without_mark(row: &str) -> &str {
     row.rfind(['▸', '▾'])
@@ -381,7 +423,7 @@ mod tests {
     use crate::sample::{MenuId, Scope, View};
     use crate::source::{Intent, NodeRef, Update};
     use crate::testing::{
-        click_text, find, numbered, press, screen, session_row, with_right_pane,
+        click_text, find, numbered, press, screen, session_row, type_text, with_right_pane,
         with_sample_session,
     };
 
@@ -1077,6 +1119,91 @@ mod tests {
             theme::MARKER,
             "the clip hides the match, so its `…` is not lit"
         );
+    }
+
+    #[test]
+    fn a_folded_tool_run_is_searched_and_copied_with_every_subject() {
+        use crate::app::transcript::{Tool, ToolState};
+        let tool = |subject: &str, item: &str| {
+            Tool {
+                verb: "run".to_string(),
+                subject: subject.to_string(),
+                state: ToolState::Done,
+                since: None,
+                reason: None,
+            }
+            .line(Some(item.to_string()))
+        };
+        let mut app = session_app(132, 36);
+        app.tabs[0].lines = vec![
+            tool("cargo check", "t1"),
+            tool("cargo test -p gents-shell", "t2"),
+        ];
+        let shown = screen(&app);
+        let start = find(&shown, "✓ run").expect("the folded run");
+        let (row, column) = find(&shown, "2 commands").expect("its count");
+        drag(
+            &mut app,
+            start,
+            (row, column + "2 commands".len() as u16 - 1),
+        );
+        let copied = app.take_clipboard().expect("copied subjects");
+        assert!(
+            copied.contains("cargo check") && copied.contains("cargo test -p gents-shell"),
+            "{copied}"
+        );
+
+        press(&mut app, "/");
+        type_text(&mut app, "cargo test -p gents-shell");
+        let lines = app.search_lines(Pane::Agent);
+        assert_eq!(
+            crate::app::search::matches(&lines, "cargo test -p gents-shell").len(),
+            1
+        );
+        assert!(
+            find(&screen(&app), "2 commands").is_some(),
+            "search reaches a folded subject without changing the drawn row"
+        );
+    }
+
+    #[test]
+    fn a_drag_over_a_panel_copies_its_title() {
+        let mut app = with_sample_session(App::new(Vim, 132, 36));
+        let shown = screen(&app);
+        let start = find(&shown, "Allow Engineer").expect("the panel title");
+        let (row, column) = find(&shown, "1 allow").expect("the first choice");
+        drag(&mut app, start, (row, column + "1 allow".len() as u16 - 1));
+        let copied = app.take_clipboard().expect("the panel text");
+        assert!(
+            copied.contains("Allow Engineer to run `cargo test -p gents-cli`?"),
+            "{copied}"
+        );
+        assert!(copied.contains("1 allow"), "{copied}");
+    }
+
+    #[test]
+    fn copying_a_fenced_code_block_omits_its_language_label() {
+        use crate::app::transcript::ChatLine;
+        use crate::sample::Tone;
+        let mut app = session_app(132, 36);
+        app.tabs[0].lines = vec![ChatLine {
+            text: "```rust\nfn main() {}\n```".to_string(),
+            tone: Tone::Reply,
+            item: Some("m1".to_string()),
+            change: None,
+            under: None,
+            tool: None,
+            request: None,
+        }];
+        let shown = screen(&app);
+        let start = find(&shown, "rust").expect("the language label");
+        let (row, column) = find(&shown, "fn main() {}").expect("the code");
+        drag(
+            &mut app,
+            start,
+            (row, column + "fn main() {}".len() as u16 - 1),
+        );
+        assert_eq!(app.take_clipboard().as_deref(), Some("fn main() {}"));
     }
 
     #[test]
