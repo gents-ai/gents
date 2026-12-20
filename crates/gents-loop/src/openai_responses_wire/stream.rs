@@ -13,6 +13,7 @@ struct Call {
     /// The internal call id its deltas were yielded under.
     internal: String,
     item: Value,
+    arguments: String,
     /// Its argument text is whole.
     done: bool,
     /// `item` is the output item the server finished it with.
@@ -26,6 +27,7 @@ struct Call {
 pub struct ResponsesStream {
     calls: Vec<Call>,
     usage: Option<Value>,
+    output_limit: bool,
 }
 
 impl ResponsesStream {
@@ -36,6 +38,7 @@ impl ResponsesStream {
                 self.calls.push(Call {
                     internal: internal_call_id(),
                     item: json!({"type": "function_call", "id": id}),
+                    arguments: String::new(),
                     done: false,
                     item_done: false,
                 });
@@ -204,11 +207,18 @@ impl EventDecoder for ResponsesStream {
                 reasoning: delta(),
             }],
             "response.function_call_arguments.delta" => match item_id() {
-                Some(id) => vec![RawStreamingChoice::ToolCallDelta {
-                    internal_call_id: self.call(&id).internal.clone(),
-                    id,
-                    content: ToolCallDeltaContent::Delta(delta()),
-                }],
+                Some(id) => {
+                    let delta = delta();
+                    let call = self.call(&id);
+                    if !call.done {
+                        call.arguments.push_str(&delta);
+                    }
+                    vec![RawStreamingChoice::ToolCallDelta {
+                        internal_call_id: call.internal.clone(),
+                        id,
+                        content: ToolCallDeltaContent::Delta(delta),
+                    }]
+                }
                 None => Vec::new(),
             },
             "response.function_call_arguments.done" => {
@@ -229,6 +239,7 @@ impl EventDecoder for ResponsesStream {
                         "OpenAI response stream was incomplete: {reason}"
                     )));
                 }
+                self.output_limit = true;
                 self.ended(response);
                 Vec::new()
             }
@@ -242,8 +253,18 @@ impl EventDecoder for ResponsesStream {
         let mut items = self
             .calls
             .into_iter()
-            .filter(|call| call.done)
-            .map(|call| function_call(&call.item, call.internal).map(RawStreamingChoice::ToolCall))
+            .filter(|call| {
+                call.done
+                    || (self.output_limit
+                        && !call.arguments.trim().is_empty()
+                        && serde_json::from_str::<Value>(&call.arguments).is_err())
+            })
+            .map(|mut call| {
+                if !call.done {
+                    call.item["arguments"] = Value::String(call.arguments.clone());
+                }
+                function_call(&call.item, call.internal).map(RawStreamingChoice::ToolCall)
+            })
             .collect::<Result<Items, _>>()?;
         items.push(RawStreamingChoice::FinalResponse(stream_end(
             self.usage.as_ref(),

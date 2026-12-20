@@ -215,7 +215,7 @@ struct RowFailures {
 }
 
 /// Runs job steps: one in flight per row, wakes during a step coalesced into
-/// one re-run, and at most four steps at once.
+/// one re-run, and at most `MAX_BACKGROUNDED_TOOLS_PER_PARENT` steps at once.
 pub struct JobDriver {
     runtime: JobRuntime,
     service_admission: gents_store::service::RuntimeServiceAdmission,
@@ -246,7 +246,7 @@ impl JobDriver {
             service_admission,
             this: this.clone(),
             in_flight: Mutex::new(RapidHashMap::new()),
-            permits: Semaphore::new(4),
+            permits: Semaphore::new(gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT),
             failures: Mutex::new(RapidHashMap::new()),
             #[cfg(test)]
             kicked: Mutex::new(Vec::new()),

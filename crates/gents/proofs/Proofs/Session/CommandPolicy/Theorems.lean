@@ -225,4 +225,28 @@ theorem filtered_env_forces_TERM
     filteredEnv inputHas .term = some .forcedDumb := by
   rfl
 
+theorem filtered_env_inherits_CARGO_BUILD_JOBS
+    (inputHas : EnvKey → Bool)
+    (hpresent : inputHas .cargoBuildJobs = true) :
+    filteredEnv inputHas .cargoBuildJobs = some .inherited := by
+  simp [filteredEnv, containsSecretMarker, forcedEnvValue, coreEnvKey, hpresent]
+
+theorem filtered_env_drops_absent_CARGO_BUILD_JOBS
+    (inputHas : EnvKey → Bool)
+    (habsent : inputHas .cargoBuildJobs = false) :
+    filteredEnv inputHas .cargoBuildJobs = none := by
+  simp [filteredEnv, containsSecretMarker, forcedEnvValue, coreEnvKey, habsent]
+
+theorem filtered_env_inherits_RAYON_NUM_THREADS
+    (inputHas : EnvKey → Bool)
+    (hpresent : inputHas .rayonNumThreads = true) :
+    filteredEnv inputHas .rayonNumThreads = some .inherited := by
+  simp [filteredEnv, containsSecretMarker, forcedEnvValue, coreEnvKey, hpresent]
+
+theorem filtered_env_drops_absent_RAYON_NUM_THREADS
+    (inputHas : EnvKey → Bool)
+    (habsent : inputHas .rayonNumThreads = false) :
+    filteredEnv inputHas .rayonNumThreads = none := by
+  simp [filteredEnv, containsSecretMarker, forcedEnvValue, coreEnvKey, habsent]
+
 end CommandPolicy

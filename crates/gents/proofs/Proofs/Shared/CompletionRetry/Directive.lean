@@ -22,6 +22,7 @@ inductive Kind
   | compactAndRetry
   | retractAndResample
   | closeAndContinue
+  | guideAndContinue
   | fail
   deriving DecidableEq, Repr
 
@@ -128,7 +129,7 @@ def closeAndContinue? (s : State) (wake : Time) : Option State :=
 def resume (s : State) : State :=
   match s.phase with
   | .backingOff wake => ((step? s (.wake wake)).bind (step? · .issue)).getD s
-  | .issuing => (step? s .issue).getD s
+  | .issuing | .guiding => (step? s .issue).getD s
   | _ => s
 
 def preStreamKind (failure : FailureClass) : Phase → Kind
@@ -140,6 +141,7 @@ def preStreamKind (failure : FailureClass) : Phase → Kind
 
 def retractKind : Phase → Kind
   | .backingOff _ => .retractAndResample
+  | .guiding => .guideAndContinue
   | _ => .fail
 
 def failureOutcome (s : State) (failure : FailureClass) (error : String) (wake : Time)

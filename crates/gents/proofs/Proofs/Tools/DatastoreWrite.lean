@@ -28,12 +28,22 @@ structure Field where
   fill : Fill
   deriving DecidableEq, Repr
 
+/-- A trigger field captured by the running request, together with whether its
+value is non-empty after trimming whitespace. -/
+structure Captured where
+  name : String
+  nonEmpty : Bool
+  deriving DecidableEq, Repr
+
 /-- What the running request carries: whether it has a non-empty correlation,
 and which trigger fields it captured. -/
 structure Request where
   correlation : Bool
-  captured : List String
+  captured : List Captured
   deriving DecidableEq, Repr
+
+def hasNonEmptySource (request : Request) (name : String) : Bool :=
+  request.captured.any (fun c => c.name == name && c.nonEmpty)
 
 inductive Outcome where
   | written
@@ -69,13 +79,16 @@ def call (collection : String) (fields : List Field) (supplied : List String)
     .refusedRuntimeFilled
   else if !admitted fields supplied then .refusedInvalid
   else if fields.any (·.fill == .correlation) && !request.correlation then .refusedUncorrelated
+  else if fields.any (fun f =>
+      f.fill == .sourceField && f.required && !hasNonEmptySource request f.name) then
+    .refusedUncorrelated
   else .written
 
 def stored (supplied : List String) (request : Request) (f : Field) : Stored :=
   match f.fill with
   | .caller => if supplied.contains f.name then .caller else .absent
   | .correlation => .correlation
-  | .sourceField => if request.captured.contains f.name then .sourceField else .absent
+  | .sourceField => if hasNonEmptySource request f.name then .sourceField else .absent
 
 /-- The written document, field by field in declaration order; the receipt
 shows the same document and its id. -/
@@ -104,8 +117,27 @@ theorem runtime_fills_are_hidden_rejected_from_model_input_and_stamped_at_call_t
 
 theorem uncaptured_optional_source_fill_is_omitted_from_the_write (supplied : List String)
     (request : Request) (f : Field) (source : f.fill = .sourceField)
-    (uncaptured : request.captured.contains f.name = false) :
+    (missing : hasNonEmptySource request f.name = false) :
     stored supplied request f = .absent := by
-  simp only [stored, source, uncaptured, Bool.false_eq_true, ↓reduceIte]
+  simp only [stored, source, missing, Bool.false_eq_true, ↓reduceIte]
+
+theorem uncaptured_required_source_fill_is_refused (collection : String)
+    (fields : List Field) (supplied : List String) (request : Request)
+    (f : Field) (mem : f ∈ fields) (source : f.fill = .sourceField) (req : f.required = true)
+    (missing : hasNonEmptySource request f.name = false)
+    (wf : wellFormed collection = true)
+    (noRuntimeSupplied : fields.any (fun g => g.fill != .caller && supplied.contains g.name) = false)
+    (adm : admitted fields supplied = true)
+    (corrOk : (fields.any (·.fill == .correlation) && !request.correlation) = false) :
+    call collection fields supplied request = .refusedUncorrelated ∧
+      written collection fields supplied request = none := by
+  have hmissing :
+      fields.any (fun g => g.fill == .sourceField && g.required && !hasNonEmptySource request g.name) = true := by
+    rw [List.any_eq_true]
+    exact ⟨f, mem, by rw [source, req, missing]; decide⟩
+  have hcall : call collection fields supplied request = .refusedUncorrelated := by
+    simp only [call, wf, noRuntimeSupplied, adm, corrOk, hmissing,
+      Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  exact ⟨hcall, by simp only [written, hcall, ↓reduceIte, reduceCtorEq]⟩
 
 end DatastoreWrite

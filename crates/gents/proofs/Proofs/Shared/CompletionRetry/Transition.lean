@@ -32,7 +32,7 @@ inductive Action where
 
 def step? (s : State) : Action → Option State
   | .issue =>
-      if s.phase = .issuing then some { s with phase := .streaming } else none
+      if s.phase = .issuing ∨ s.phase = .guiding then some { s with phase := .streaming } else none
   | .observeFailure failure error wake =>
       if s.phase = .streaming then
         match failure with
@@ -70,6 +70,13 @@ def step? (s : State) : Action → Option State
               s.now ≤ wake then
             some { s with phase := .backingOff wake,
                           emptyWithoutFinishUsed := s.emptyWithoutFinishUsed + 1,
+                          attempt := s.attempt + 1 }
+          else some { s with phase := .exhausted }
+      | .retracted .outputLimit _ wake =>
+          if s.emptyUsed < s.budget.emptyRetries ∧
+              fitsDeadline wake s.deadline ∧ s.now ≤ wake then
+            some { s with phase := .guiding,
+                          emptyUsed := s.emptyUsed + 1,
                           attempt := s.attempt + 1 }
           else some { s with phase := .exhausted }
       | .retracted .parseBadRequest error wake =>

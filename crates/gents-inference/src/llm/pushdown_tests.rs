@@ -64,6 +64,7 @@ fn class_name(class: FailureClass) -> &'static str {
         FailureClass::Transport => "transport",
         FailureClass::EmptySample => "empty_sample",
         FailureClass::EmptyWithoutFinish => "empty_without_finish",
+        FailureClass::OutputLimit => "output_limit",
         FailureClass::ParseBadRequest => "parse_bad_request",
         FailureClass::ReasoningRejected => "reasoning_rejected",
         FailureClass::ContextOverflow => "context_overflow",

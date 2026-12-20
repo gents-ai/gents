@@ -183,6 +183,7 @@ pub struct SelfConfigToolConfig {
     pub preview: bool,
     pub enable_pack_install: bool,
     pub enable_pack_authority: bool,
+    pub write_collections: std::collections::BTreeSet<String>,
     /// Whether the Agent's Tools enable the schema tool, which installing a
     /// lens or a view source needs.
     pub enable_schema_tool: bool,

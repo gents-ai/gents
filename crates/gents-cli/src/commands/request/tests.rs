@@ -44,6 +44,7 @@ fn show_snapshot(
         native_executors: Vec::new(),
         child_requests: Vec::new(),
         blocked,
+        retry_summary: gents_observe::observe::run_timeline::rows::RetrySummary::default(),
     }
 }
 
@@ -118,6 +119,29 @@ fn blocked_without_a_reset_prints_reset_not_reported() {
     );
     let text = render_request_show_text(&show_snapshot(None), show_now());
     assert!(!text.contains("blocked:"), "{text}");
+}
+
+#[test]
+fn retry_summary_prints_count_reason_and_recovery() {
+    let mut snapshot = show_snapshot(None);
+    snapshot.retry_summary = gents_observe::observe::run_timeline::rows::RetrySummary {
+        retry_count: 2,
+        last_transient_error: Some("completion reached its output limit".into()),
+        recovered: true,
+    };
+    let text = render_request_show_text(&snapshot, show_now());
+    assert!(
+        text.contains(
+            "Retries:\n  count: 2\n  last_error: completion reached its output limit\n  recovered: yes"
+        ),
+        "{text}"
+    );
+    let value = serde_json::to_value(&snapshot).unwrap();
+    assert_eq!(value.pointer("/retry_summary/retry_count"), Some(&json!(2)));
+    assert_eq!(
+        value.pointer("/retry_summary/last_transient_error"),
+        Some(&json!("completion reached its output limit"))
+    );
 }
 
 #[test]

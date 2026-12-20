@@ -123,23 +123,16 @@ pub async fn serve(
     result.and(closed)
 }
 
-/// Windows named pipes cannot close only their write side. Stdio EOF must
-/// release both pipe handles so the installation can retire the attachment.
 pub async fn attach(paths: DesktopPaths, editor_store: bool, interactive: bool) -> Result<()> {
     let _system_interaction = prevent_startup_system_interaction(editor_store, interactive)?;
-    #[cfg(unix)]
-    {
-        use nuclei::signal::unix::{signal, SignalKind};
-        let mut terminate = signal(SignalKind::terminate())?;
-        let mut interrupt = signal(SignalKind::interrupt())?;
-        nuclei::select! {
-            result = attach_inner(paths, editor_store, interactive) => result,
-            _ = terminate.recv() => Ok(()),
-            _ = interrupt.recv() => Ok(()),
-        }
+    use nuclei::signal::unix::{signal, SignalKind};
+    let mut terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    nuclei::select! {
+        result = attach_inner(paths, editor_store, interactive) => result,
+        _ = terminate.recv() => Ok(()),
+        _ = interrupt.recv() => Ok(()),
     }
-    #[cfg(windows)]
-    attach_inner(paths, editor_store, interactive).await
 }
 
 /// Editors keep attachment stdin open until the helper exits, so host socket
@@ -147,9 +140,6 @@ pub async fn attach(paths: DesktopPaths, editor_store: bool, interactive: bool) 
 /// The installation/connect deadline also bounds waiting for a child that
 /// remains alive without opening its socket.
 async fn attach_inner(paths: DesktopPaths, editor_store: bool, interactive: bool) -> Result<()> {
-    #[cfg(windows)]
-    crate::windows_stdio::prevent_inheritance()
-        .context("keeping attachment pipes out of the shared client process")?;
     let mut bootstrap = editor_store.then(|| {
         crate::editor_store::frames(gents_desktop_bridge::host::framing::JoinStream::new(
             nuclei::io::stdin(),
@@ -208,13 +198,7 @@ async fn attach_inner(paths: DesktopPaths, editor_store: bool, interactive: bool
             command.arg("--editor-store").stdin(Stdio::piped()).stdout(Stdio::piped());
             if interactive { command.arg("--allow-keychain-prompts"); }
         }
-        #[cfg(unix)]
         command.as_std_mut().process_group(0);
-        #[cfg(windows)]
-        command.as_std_mut().creation_flags(
-            windows_sys::Win32::System::Threading::CREATE_NO_WINDOW
-                | windows_sys::Win32::System::Threading::CREATE_NEW_PROCESS_GROUP,
-        );
         let mut child = StartupChild {
             process: command.spawn().context("starting the native client installation")?,
             ready: !editor_store,
@@ -279,24 +263,16 @@ async fn attach_inner(paths: DesktopPaths, editor_store: bool, interactive: bool
         nuclei::io::copy(&mut reader, &mut nuclei::io::stdout()).await?;
         Result::<(), std::io::Error>::Ok(())
     };
-    #[cfg(unix)]
-    {
-        // If editor stdin ends first, finish sending its bytes and drain the
-        // host's final replies before returning.
-        let mut input = std::pin::pin!(input);
-        let mut output = std::pin::pin!(output);
-        nuclei::select! {
-            result = &mut output => result?,
-            result = &mut input => {
-                result?;
-                output.await?;
-            }
-        }
-    }
-    #[cfg(windows)]
+    // If editor stdin ends first, finish sending its bytes and drain the
+    // host's final replies before returning.
+    let mut input = std::pin::pin!(input);
+    let mut output = std::pin::pin!(output);
     nuclei::select! {
-        result = input => result?,
-        result = output => result?,
+        result = &mut output => result?,
+        result = &mut input => {
+            result?;
+            output.await?;
+        }
     }
     Ok(())
 }
