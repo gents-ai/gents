@@ -384,7 +384,7 @@ pub async fn withdraw_unenrolled_device(
                 .await?;
             }
         }
-        revoke_grants_and_address(data, node, owner, device).await
+        revoke_grants_and_address(data, node, owner, device, Vec::new()).await
     } else {
         let scope = recorded_deployment(data)?
             .and_then(|deployment| deployment.transport)
@@ -441,10 +441,7 @@ async fn revoke(
             keys_to_remove.push(embedded_vera::device_key(replaced)?);
         }
     }
-    for target_key in keys_to_remove {
-        change_device(data, node, owner, DeviceChange::Remove(target_key)).await?;
-    }
-    revoke_grants_and_address(data, node, owner, device).await
+    revoke_grants_and_address(data, node, owner, device, keys_to_remove).await
 }
 
 async fn revoke_grants_and_address(
@@ -452,6 +449,7 @@ async fn revoke_grants_and_address(
     node: &Arc<defra_node::Node>,
     owner: &ConfigAccess,
     device: HomeDevice,
+    keys_to_remove: Vec<PublicKey>,
 ) -> Result<()> {
     let account = account_of(data)?;
     let scope = recorded_deployment(data)?
@@ -462,6 +460,9 @@ async fn revoke_grants_and_address(
         return Err(DocumentAcpError::DevicesDamaged);
     }
     let did = identity::Did::new(&device.node).map_err(|_| DocumentAcpError::DevicesDamaged)?;
+    for target_key in keys_to_remove {
+        change_device(data, node, owner, DeviceChange::Remove(target_key)).await?;
+    }
     match device.node_document {
         Some(document) => {
             let signer = owner

@@ -138,6 +138,23 @@ async fn the_account_lists_and_removes_a_device_once_however_often_it_is_sent() 
         assert_eq!(listed(&hosted.devices().await?, &another), 1, "{send}");
     }
 
+    let data = &paired.active_home.data;
+    let book = DeviceList::of(data);
+    let original = book
+        .read()?
+        .into_iter()
+        .find(|device| device.key == backup_key)
+        .unwrap();
+    let mut relayed = original.clone();
+    relayed.node.clear();
+    book.restore(&backup_key, Some(relayed))?;
+    assert!(matches!(
+        remove_device(data, &paired.active, &paired.owner, &backup_key).await,
+        Err(super::DocumentAcpError::DevicesDamaged)
+    ));
+    assert_eq!(listed(&hosted.devices().await?, &backup), 1);
+    book.restore(&backup_key, Some(original))?;
+
     for removal in ["first", "again"] {
         remove_device(
             &paired.active_home.data,
