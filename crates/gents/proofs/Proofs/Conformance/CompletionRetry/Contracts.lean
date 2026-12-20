@@ -11,12 +11,13 @@ open Lean Conformance CompletionRetry CompletionRetry.Directive
 
 deriving instance ToJson for FailureClass, FailureOrigin, Kind, Entry, Policy, Step, Outcome
 deriving instance ToJson for CaptureTimeoutOutcome, RenderedCapture.CaptureFailureKind,
-  EmptyCompletionKind, EmptyTerminalDisposition
+  EmptyCompletionKind, EmptyTerminalDisposition, ExhaustedVerdict
 
 attribute [conformance_function]
   CompletionRetry.captureFailureOrigin
   CompletionRetry.EmptyCompletionKind.failureClass
   CompletionRetry.EmptyCompletionKind.terminalDisposition
+  CompletionRetry.exhaustedVerdict
 
 structure Trace where
   name : String

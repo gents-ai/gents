@@ -62,6 +62,22 @@ def captureFailureOrigin : RenderedCapture.CaptureFailureKind → FailureOrigin
   | .persistIntegrity => .localRequestBuild
   | .persistTransientStore => .retryableTransport
 
+/-- How a run that spent its retry budget on a failure of this class ends.
+Only an unanswered provider parks the request as backend unavailability; a
+capture refusal never issued the provider call, so the request fails on the
+capture's own account. -/
+inductive ExhaustedVerdict where
+  | backendUnavailable
+  | terminalFailure
+  deriving DecidableEq, Repr
+
+/-- `isCapture` holds when the failure was a rendered-request capture refusal. -/
+def exhaustedVerdict (failure_class : FailureClass) (is_capture : Bool) : ExhaustedVerdict :=
+  if is_capture then .terminalFailure
+  else match failure_class with
+  | .transport => .backendUnavailable
+  | _ => .terminalFailure
+
 /-- Why a completed provider stream produced no visible output.
 `withoutFinishMetadata` means the stream carried no explicit stop/finish reason
 on the wire (transient provider overload or silent truncation);
