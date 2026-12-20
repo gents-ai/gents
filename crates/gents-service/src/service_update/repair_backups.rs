@@ -63,40 +63,58 @@ fn older_backups(root: &Path, current: &Path) -> Result<Vec<PathBuf>> {
     Ok(found.into_iter().map(|(_, path)| path).collect())
 }
 
-/// Saves the service program `original` as `directory/prior-gents` and records
-/// its digest. A kept backup's program of that digest is hard-linked rather
-/// than copied; the link is checked against the digest because the kept file's
-/// record is only as good as that file.
+/// Saves the service program `original` as `directory/prior-gents` (or
+/// `directory/prior-gents.app` when `original` is the main executable of a macOS
+/// `.app` bundle) and records its digest. A kept backup's standalone program of
+/// that digest is hard-linked rather than copied; the link is checked against
+/// the digest because the kept file's record is only as good as that file.
 pub(super) fn save_program(root: &Path, directory: &Path, original: &Path) -> Result<PathBuf> {
     let digest = files::digest(original)?;
-    let kept: Vec<_> = older_backups(root, directory)?
-        .into_iter()
-        .map(|id| Recorded {
-            program: files::read_json::<String>(&id.join(PROGRAM_DIGEST)).ok(),
-            id,
-        })
-        .collect();
-    let saved = directory.join(PROGRAM);
-    let mut linked = shared_with(&kept, Some(&digest))
-        .is_some_and(|source| std::fs::hard_link(source.join(PROGRAM), &saved).is_ok());
-    if linked && files::digest(&saved)? != digest {
-        std::fs::remove_file(&saved)?;
-        linked = false;
-    }
-    if !linked {
-        files::copy_executable(original, &saved)?;
-    }
+    let saved = if let Some((source_app, exec_name)) = files::enclosing_macos_app(original) {
+        let saved = files::stage_bundle(&source_app, &exec_name, directory, PROGRAM)?;
+        anyhow::ensure!(
+            files::digest(&saved)? == digest,
+            "repair backup source changed while copying"
+        );
+        saved
+    } else {
+        let kept: Vec<_> = older_backups(root, directory)?
+            .into_iter()
+            .map(|id| Recorded {
+                program: files::read_json::<String>(&id.join(PROGRAM_DIGEST)).ok(),
+                id,
+            })
+            .collect();
+        let saved = directory.join(PROGRAM);
+        let mut linked = shared_with(&kept, Some(&digest)).is_some_and(|source| {
+            let candidate = source.join(PROGRAM);
+            candidate.is_file() && std::fs::hard_link(candidate, &saved).is_ok()
+        });
+        if linked && files::digest(&saved)? != digest {
+            std::fs::remove_file(&saved)?;
+            linked = false;
+        }
+        if !linked {
+            files::copy_executable(original, &saved)?;
+        }
+        saved
+    };
     files::write_json(&directory.join(PROGRAM_DIGEST), &digest)?;
     Ok(saved)
 }
 
 /// Removes the repair backups `retained` drops. `current` is this repair's
 /// backup; `program` is what the installed service definition runs, which may
-/// be a restored backup's `prior-gents`.
+/// be a restored backup's `prior-gents` or `prior-gents.app/Contents/MacOS/...`.
 pub(super) fn prune(root: &Path, current: &Path, program: &Path) -> Result<()> {
-    let in_use = std::fs::canonicalize(program)
-        .ok()
-        .and_then(|program| program.parent().map(Path::to_path_buf));
+    let canonical_root = std::fs::canonicalize(root)?;
+    let in_use = std::fs::canonicalize(program).ok().and_then(|canonical| {
+        canonical
+            .strip_prefix(&canonical_root)
+            .ok()
+            .and_then(|relative| relative.components().next())
+            .map(|component| canonical_root.join(component.as_os_str()))
+    });
     let mut newest_first = vec![current.to_path_buf()];
     newest_first.extend(older_backups(root, current)?);
     let canonical = newest_first
