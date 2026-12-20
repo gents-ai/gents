@@ -447,6 +447,26 @@ impl Drop for DropProbe {
 
 impl StreamGuardLifecycle for DropProbe {}
 
+pub(crate) struct OutputLimitProbe {
+    pub(crate) output_limit: bool,
+    pub(crate) recorded: Arc<std::sync::Mutex<Option<(String, bool)>>>,
+}
+
+impl StreamGuardLifecycle for OutputLimitProbe {
+    fn stream_output_limit(&self) -> bool {
+        self.output_limit
+    }
+
+    fn mark_stream_error_with_usage(
+        &mut self,
+        error: &str,
+        usage: Option<ProviderCallUsage>,
+        _cached_input_tokens: CachedInputTokensObservation,
+    ) {
+        *self.recorded.lock().unwrap() = Some((error.to_owned(), usage.is_some()));
+    }
+}
+
 pub(crate) struct AsyncFinalizeProbe {
     pub(crate) started: Arc<AtomicBool>,
     pub(crate) finished: Arc<AtomicBool>,

@@ -183,6 +183,7 @@ pub struct SelfConfigToolConfig {
     pub preview: bool,
     pub enable_pack_install: bool,
     pub enable_pack_authority: bool,
+    pub write_collections: std::collections::BTreeSet<String>,
     /// Whether the Agent's Tools enable the schema tool, which installing a
     /// lens or a view source needs.
     pub enable_schema_tool: bool,
@@ -765,6 +766,7 @@ impl ToolSurface {
                 },
                 &SelfConfigToolConfig {
                     selected_plugins: self.plugin_tools.clone(),
+                    write_collections: self.application_write_collections.iter().cloned().collect(),
                     registry_url: runtime.registry_url.clone(),
                     plugin_builder: runtime.native_executables.host.clone(),
                     ux_preview_assets: runtime.native_executables.ux_preview_assets.clone(),

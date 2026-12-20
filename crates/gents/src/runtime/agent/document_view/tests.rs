@@ -1102,7 +1102,7 @@ async fn persisted_required_source_fill_quarantines_and_recovers_event_trigger()
             "fields": [{
                 "name": "handoff_id",
                 "required": required,
-                "fill": {"source_field": "handoff_id"}
+                "fill": "correlation"
             }]
         }]})
     };

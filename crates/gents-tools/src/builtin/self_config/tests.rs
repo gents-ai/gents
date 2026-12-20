@@ -749,6 +749,7 @@ fn config(categories: &[&str]) -> SelfConfigToolConfig {
         preview: false,
         enable_pack_install: false,
         enable_pack_authority: false,
+        write_collections: std::collections::BTreeSet::new(),
         enable_schema_tool: false,
         host_bash_write: false,
         process_ceiling: Default::default(),

@@ -443,6 +443,10 @@ impl AgentToolSurfaceConfig {
                 preview: self_config_preview,
                 enable_pack_install,
                 enable_pack_authority,
+                write_collections: static_policy
+                    .application_write_collections_for_runtime(&application_write_collections)
+                    .into_iter()
+                    .collect(),
                 enable_schema_tool: static_policy.schema_management,
                 host_bash_write: static_policy.bash.permits_write(),
                 tenant_bounded,
@@ -674,6 +678,10 @@ impl AgentToolSurfaceConfig {
                 memory_enabled: effective_policy.memory && self.enable_memory_tool,
                 categories: effective_policy.self_config_category_set(),
                 enable_schema_tool: effective_policy.schema_management,
+                write_collections: effective_policy
+                    .application_write_collections_for_runtime(&self.application_write_collections)
+                    .into_iter()
+                    .collect(),
                 ..self.self_config.clone()
             },
             lsp: effective_policy.lsp.then_some(()).and_then(|()| {

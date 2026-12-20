@@ -364,7 +364,6 @@ async fn workspace_root_set_respects_home_flag_over_default_home() -> Result<()>
     fs::create_dir_all(&scratch_root)?;
     let scratch_root_str = scratch_root.to_str().context("scratch root utf8")?;
 
-    // Run with default_home as HOME, targeting scratch_home via --home without --graphql.
     let set_receipt = run_cli_json(
         &default_home,
         &[

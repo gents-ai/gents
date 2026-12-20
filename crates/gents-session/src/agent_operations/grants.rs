@@ -299,7 +299,6 @@ mod lean_bound_tests {
         .to_string();
         assert!(refused.contains("datastore.write_collections"), "{refused}");
 
-        // Narrowing or keeping existing stored write_collections is allowed.
         guard_tools_keep_grants(
             &OperatorGrants::default(),
             Some(stored.as_object().unwrap()),
@@ -307,7 +306,6 @@ mod lean_bound_tests {
         )
         .unwrap();
 
-        // An operator/User holding all_write_collections may widen.
         let operator = OperatorGrants {
             all_write_collections: true,
             ..Default::default()
