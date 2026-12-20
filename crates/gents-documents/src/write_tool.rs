@@ -90,14 +90,12 @@ impl WriteToolFieldFill {
         field_name: &str,
     ) -> Result<String> {
         let value = self.resolve(call, field_name)?;
-        if value.trim().is_empty() {
-            let source = match self {
-                Self::Correlation => "correlation",
-                Self::SourceField(source_field) => source_field,
-            };
-            anyhow::bail!(
-                "runtime-filled field `{field_name}` requires non-empty source field `{source}` in trigger context"
-            );
+        if let Self::SourceField(source_field) = self {
+            if value.trim().is_empty() {
+                anyhow::bail!(
+                    "runtime-filled field `{field_name}` requires non-empty source field `{source_field}` in trigger context"
+                );
+            }
         }
         Ok(value)
     }

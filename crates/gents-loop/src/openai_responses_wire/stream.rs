@@ -253,9 +253,14 @@ impl EventDecoder for ResponsesStream {
         let mut items = self
             .calls
             .into_iter()
-            .filter(|call| call.done || (self.output_limit && !call.arguments.is_empty()))
+            .filter(|call| {
+                call.done
+                    || (self.output_limit
+                        && !call.arguments.trim().is_empty()
+                        && serde_json::from_str::<Value>(&call.arguments).is_err())
+            })
             .map(|mut call| {
-                if !call.done && call.item["arguments"].as_str().is_none_or(str::is_empty) {
+                if !call.done {
                     call.item["arguments"] = Value::String(call.arguments.clone());
                 }
                 function_call(&call.item, call.internal).map(RawStreamingChoice::ToolCall)

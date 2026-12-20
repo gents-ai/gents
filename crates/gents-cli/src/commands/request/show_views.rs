@@ -18,7 +18,7 @@ pub(super) struct RequestShowSnapshot {
     pub(super) native_executors: Vec<NativeExecutorView>,
     pub(super) child_requests: Vec<ChildRequestView>,
     pub(super) blocked: Option<gents_observe::goal::blocked_turn::BlockedTurn>,
-    #[serde(default, skip_serializing_if = "RetrySummary::is_empty")]
+    #[serde(skip_serializing_if = "RetrySummary::is_empty")]
     pub(super) retry_summary: RetrySummary,
 }
 

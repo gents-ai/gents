@@ -194,7 +194,6 @@ impl DefraQueryTool {
             return Err(anyhow!("{}", json!({
                 "error": format!("db query only reads; it has no {verb} command. Writes go through db mutate"),
                 "recovery": crate::defra_tools::defra_write::write_grant_guidance(
-                    self.holds_tools,
                     datastore.as_ref(),
                     args.collection.as_slice(),
                     effective_writable,

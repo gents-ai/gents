@@ -9,7 +9,7 @@ use crate::llm::admitted::hold_stream_guard;
 use crate::test_support::doubles::{AsyncFinalizeProbe, DropProbe, OutputLimitProbe};
 
 #[nuclei::test]
-async fn an_empty_output_limit_response_records_a_failure_before_finalizing() {
+async fn an_empty_output_limit_response_records_a_failure() {
     let recorded = Arc::new(Mutex::new(None));
     let inner: ModelStream = futures::stream::iter(vec![
         Ok(RawStreamingChoice::ReasoningDelta {

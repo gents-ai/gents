@@ -375,7 +375,7 @@ impl SchemaTool {
 
     /// How the calling agent writes to the collections it just created.
     async fn write_access(&self, collections: &[String]) -> Option<Value> {
-        let (agent_did, holds_tools) = self.caller.as_ref()?;
+        let (agent_did, _holds_tools) = self.caller.as_ref()?;
         let datastore = crate::builtin::defra_write::load_caller_datastore(
             &self.access,
             &self.node_did,
@@ -383,7 +383,6 @@ impl SchemaTool {
         )
         .await;
         Some(crate::builtin::defra_write::write_grant_guidance(
-            *holds_tools,
             datastore.as_ref(),
             collections,
             true,

@@ -141,23 +141,3 @@ async fn refused_grant_rolls_back_the_grants_it_issued() {
     assert!(!node.nac_manager().is_admin(&subject).await.unwrap());
     node.shutdown().await.unwrap();
 }
-
-#[test]
-fn only_default_agent_receives_policy_delegate_directly() {
-    for recipient in Recipient::ALL {
-        let grants = GrantSet::for_recipient(recipient);
-        let has_policy_delegate = grants.direct.contains(&GrantSet::PolicyDelegate);
-        assert_eq!(
-            has_policy_delegate,
-            matches!(recipient, Recipient::DefaultAgent),
-            "recipient {:?} direct PolicyDelegate mismatch: {:?}",
-            recipient,
-            grants.direct
-        );
-        assert!(
-            !grants.projected.contains(&GrantSet::PolicyDelegate),
-            "recipient {:?} must not receive PolicyDelegate via projection",
-            recipient
-        );
-    }
-}

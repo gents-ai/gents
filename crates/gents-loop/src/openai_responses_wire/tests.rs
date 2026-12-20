@@ -233,6 +233,25 @@ async fn a_partial_call_at_the_output_limit_keeps_its_streamed_arguments() {
     );
 }
 
+#[nuclei::test]
+async fn unfinished_calls_with_whitespace_or_valid_json_are_not_emitted_at_output_limit() {
+    for delta in ["   ", "{\"key\":\"ok\"}"] {
+        let read = responses(&[
+            json!({ "type": "response.output_item.added", "item": function_call("") }),
+            json!({ "type": "response.function_call_arguments.delta", "item_id": "fc_1", "delta": delta }),
+            json!({ "type": "response.incomplete", "response": {
+                "incomplete_details": { "reason": "max_output_tokens" },
+                "output": [],
+            } }),
+        ])
+        .await;
+        assert!(
+            !read.iter().any(|entry| entry.starts_with("call ")),
+            "unfinished call with delta {delta:?} must not be emitted as executable ToolCall: {read:?}"
+        );
+    }
+}
+
 const UNTERMINATED: &str =
     "error ResponseError: provider stream ended without an explicit protocol terminal event";
 

@@ -496,17 +496,3 @@ fn empty_without_finish_backoff_follows_the_lean_model() {
         },
     );
 }
-
-#[test]
-fn output_limit_guides_once_then_exhausts() {
-    let mut state = CompletionRetryState::new(CompletionRetryPolicy::interactive_default());
-    let now = Utc::now();
-    assert!(matches!(
-        state.on_no_visible_output(EmptyCompletionKind::AtOutputLimit, now, None),
-        MidStreamDirective::GuideAndContinue { .. }
-    ));
-    assert!(matches!(
-        state.on_no_visible_output(EmptyCompletionKind::AtOutputLimit, now, None),
-        MidStreamDirective::Fail { .. }
-    ));
-}

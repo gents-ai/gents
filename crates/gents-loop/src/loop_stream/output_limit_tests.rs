@@ -17,7 +17,7 @@ fn config() -> LoopConfig {
     config.preamble = None;
     config.on_rendered_request = Some(arming_sink(CaptureScopeKind::Inference));
     config.retry_policy = CompletionRetryPolicy::interactive_default();
-    config.max_turns = 4;
+    config.max_turns = 1;
     config.provider_call.capture = Some(test_capture_scope());
     config
 }
@@ -40,15 +40,18 @@ async fn output_limit_guidance_reaches_the_next_provider_turn() {
     );
     futures::pin_mut!(stream);
     let mut retracted = false;
+    let mut retry_wakes = 0;
     let mut final_text = None;
     while let Some(item) = stream.next().await {
         match item.unwrap() {
             LoopStreamItem::TurnRetracted { .. } => retracted = true,
+            LoopStreamItem::RetryWake => retry_wakes += 1,
             LoopStreamItem::Final { text, .. } => final_text = Some(text),
             _ => {}
         }
     }
     assert!(retracted);
+    assert_eq!(retry_wakes, 1);
     assert_eq!(final_text.as_deref(), Some("guided"));
     assert_eq!(calls.load(Ordering::SeqCst), 2);
     let requests = requests.lock().unwrap();

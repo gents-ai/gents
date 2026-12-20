@@ -390,6 +390,9 @@ impl AgentToolSurfaceConfig {
                 .permits(&(target.target_node_did.clone(), target.agent_did.clone()))
         });
 
+        let application_write_collections =
+            static_policy.application_write_collections_for_runtime(&application_write_collections);
+
         Ok(Self {
             hidden_tool_names,
             host_tools,
@@ -421,8 +424,7 @@ impl AgentToolSurfaceConfig {
             enable_schema_tool: static_policy.schema_management,
             enable_defra_query: static_policy.include_defra_query(),
             defra_query_collections: static_policy.defra_query_collections_for_runtime(),
-            application_write_collections: static_policy
-                .application_write_collections_for_runtime(&application_write_collections),
+            application_write_collections: application_write_collections.clone(),
             write_tools: static_policy.write_decls_for_runtime(&write_tools),
             query_tools: static_policy.query_decls_for_runtime(&query_tools),
             surface_of_tool,
@@ -443,10 +445,7 @@ impl AgentToolSurfaceConfig {
                 preview: self_config_preview,
                 enable_pack_install,
                 enable_pack_authority,
-                write_collections: static_policy
-                    .application_write_collections_for_runtime(&application_write_collections)
-                    .into_iter()
-                    .collect(),
+                write_collections: application_write_collections.into_iter().collect(),
                 enable_schema_tool: static_policy.schema_management,
                 host_bash_write: static_policy.bash.permits_write(),
                 tenant_bounded,
@@ -632,6 +631,9 @@ impl AgentToolSurfaceConfig {
             &effective_policy.mcp_services,
         );
 
+        let effective_write_collections = effective_policy
+            .application_write_collections_for_runtime(&self.application_write_collections);
+
         ToolSurface {
             withheld_agent_targets: Vec::new(),
             hidden_tool_names: self.hidden_tool_names.clone(),
@@ -656,8 +658,7 @@ impl AgentToolSurfaceConfig {
             enable_p2p_mutations: effective_policy.permits_p2p_mutation(),
             enable_defra_query: effective_policy.include_defra_query(),
             defra_query_scope: effective_policy.defra_query_collection_scope(),
-            application_write_collections: effective_policy
-                .application_write_collections_for_runtime(&self.application_write_collections),
+            application_write_collections: effective_write_collections.clone(),
             write_tools: effective_policy.write_decls_for_runtime(&self.write_tools),
             query_tools: effective_policy.query_decls_for_runtime(&self.query_tools),
             surface_of_tool: self.surface_of_tool.clone(),
@@ -678,10 +679,7 @@ impl AgentToolSurfaceConfig {
                 memory_enabled: effective_policy.memory && self.enable_memory_tool,
                 categories: effective_policy.self_config_category_set(),
                 enable_schema_tool: effective_policy.schema_management,
-                write_collections: effective_policy
-                    .application_write_collections_for_runtime(&self.application_write_collections)
-                    .into_iter()
-                    .collect(),
+                write_collections: effective_write_collections.into_iter().collect(),
                 ..self.self_config.clone()
             },
             lsp: effective_policy.lsp.then_some(()).and_then(|()| {

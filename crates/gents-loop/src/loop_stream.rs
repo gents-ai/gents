@@ -1427,7 +1427,7 @@ fn owned_loop_stream(
                             empty_kind = ?empty_kind,
                             finish_metadata = %wire.format_finish_metadata(),
                             reason = %reason,
-                            "guiding the next turn after an empty output-limit completion"
+                            "guiding the next attempt after an empty output-limit completion"
                         );
                         yield OwnedLoopItem::Output(LoopStreamItem::TurnRetracted {
                             turn: turn_index,
@@ -1441,10 +1441,37 @@ fn owned_loop_stream(
                                 reason: None,
                             });
                         }
+                        yield OwnedLoopItem::Output(LoopStreamItem::RetryWake);
                         new_messages.push(TaggedMessage::unassociated(
                             crate::prompt::system_reminder(OUTPUT_LIMIT_REMINDER),
                         ));
-                        continue 'turns;
+                        let (mut rebuilt, decision) = build_budgeted_request(
+                            &TurnInputs {
+                                tools: offered_tools,
+                                config: &config,
+                                turn_index,
+                            },
+                            &mut TurnState {
+                                history: &mut history,
+                                new_messages: &mut new_messages,
+                                replay: &mut replay,
+                                reduction_chain_keys: &mut reduction_chain_keys,
+                                active_reduction_keys: &mut active_reduction_keys,
+                                uncertain_reduction_keys: &mut uncertain_reduction_keys,
+                            },
+                        )
+                        .await?;
+                        if wrap_up {
+                            rebuilt.tools.clear();
+                            rebuilt.tool_choice = Some(ToolChoice::None);
+                        }
+                        request = rebuilt;
+                        build_path = AssemblyBuildPath::Budgeted;
+                        compaction_reason = decision.reason;
+                        pre_compaction_input_tokens = decision.pre_compaction_input_tokens;
+                        retain_effective_messages_oracle = true;
+                        attempt += 1;
+                        continue 'attempts;
                     }
                     MidStreamDirective::Fail { reason } => {
                         let verdict = match empty_kind.terminal_disposition() {

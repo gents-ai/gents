@@ -25,6 +25,7 @@ use crate::runtime_pack_watch::{
 };
 
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+#[cfg(feature = "tauri-host")]
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// Slightly longer than `gents-host`'s 15s keep-alive interval so a healthy
 /// idle stream never times out between keep-alives.
@@ -139,6 +140,7 @@ fn eval_url(endpoint: &GraphqlEndpoint, segments: &[&str]) -> Result<url::Url, E
     Ok(url)
 }
 
+#[cfg(feature = "tauri-host")]
 pub(crate) fn build_http_client() -> Result<net::http::Client, EvalClientError> {
     gents_protocol::graphql::http_client_builder()
         .and_then(|builder| builder.connect_timeout(CONNECT_TIMEOUT).build())

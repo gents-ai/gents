@@ -201,6 +201,11 @@ def projectedSets : Recipient → List GrantSet
   | .defaultAgent | .agent => [.agentBaseline]
   | _ => []
 
+theorem only_default_agent_receives_policy_delegate_directly (r : Recipient) :
+    (directSets r).contains .policyDelegate = (r == .defaultAgent) ∧
+      (projectedSets r).contains .policyDelegate = false := by
+  cases r <;> decide
+
 def receives (r : Recipient) : List GrantSet := directSets r ++ projectedSets r
 
 /-- What one actor holds natively: admin, plus its effective permissions. -/

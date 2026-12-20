@@ -229,6 +229,11 @@ impl DbTool {
             }
             return format!("db {domain} is not available under tenant bounds");
         }
+        if domain == "mutate" {
+            return format!(
+                "db {domain} is not granted on this agent; {field} is operator-managed and cannot be self-widened (ask an operator or an agent that already holds the collection)"
+            );
+        }
         if self.holds_tools {
             format!("db {domain} is not granted on this agent; enable {field}")
         } else {
@@ -799,7 +804,6 @@ impl Tool for DbTool {
                             "Tools.datastore.write_collections",
                         ),
                         crate::builtin::defra_write::write_grant_guidance(
-                            self.holds_tools,
                             datastore.as_ref(),
                             &collections,
                             false,

@@ -273,6 +273,18 @@ theorem policy_widening_requires_held (decode : Doc → Option Grants) (held : G
   simp [keepsGrants, Grants.boundedBy, hs, hc, hcp, hsp] at h
   exact h.1.1.2
 
+theorem write_collections_cannot_be_self_widened (c s held : Grants) (col : String)
+    (hmem : col ∈ c.writeCollections)
+    (hnotStored : s.writeCollections.contains col = false)
+    (hnotHeld : held.writeCollections.contains col = false) :
+    c.boundedBy s held = false := by
+  have hall :
+      c.writeCollections.all
+        (fun x => s.writeCollections.contains x || held.writeCollections.contains x) = false := by
+    rw [List.all_eq_false]
+    exact ⟨col, hmem, by rw [hnotStored, hnotHeld]; decide⟩
+  rw [Grants.boundedBy, hall, Bool.and_false]
+
 theorem unrelated_edit_preserves_grants (decode : Doc → Option Grants) (held : Grants)
     (stored candidate : Doc) (g : Grants)
     (hs : decode stored = some g) (hc : decode candidate = some g) :

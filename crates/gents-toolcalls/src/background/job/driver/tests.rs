@@ -26,6 +26,10 @@ use gents_plugin_exec::data::{DataCaller, StampContext};
 use gents_session::tool_control::background_status::ProcessControlScope;
 use std::path::Path;
 
+fn max_driver_permits() -> u32 {
+    u32::try_from(gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT).unwrap()
+}
+
 const HOST_REFUSALS: [Refusal; 6] = [
     Refusal::Stalled,
     Refusal::PolicyDenied,
@@ -1439,9 +1443,11 @@ async fn generated_plugin_job_wake_cases_keep_the_selected_agent() {
         let mut outcomes = Vec::new();
         for immediate in [false, true] {
             let driver = JobDriver::new(runtime.clone());
-            let max_permits =
-                u32::try_from(gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT).unwrap();
-            let held = driver.permits.acquire_many(max_permits).await.unwrap();
+            let held = driver
+                .permits
+                .acquire_many(max_driver_permits())
+                .await
+                .unwrap();
             let observed = driver
                 .hold_steps(&running, &running_actor, async {
                     let accepted = if immediate {
@@ -1511,9 +1517,11 @@ async fn concurrent_steps_are_bounded_by_the_semaphore() {
         driver.permits.available_permits(),
         gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT
     );
-    let max_permits =
-        u32::try_from(gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT).unwrap();
-    let held = driver.permits.acquire_many(max_permits).await.unwrap();
+    let held = driver
+        .permits
+        .acquire_many(max_driver_permits())
+        .await
+        .unwrap();
     let waiting = driver.waiting_for_permit.notified();
     driver
         .kick(&step.row, &super::super::input::tests::agent_actor())
@@ -1855,10 +1863,7 @@ async fn driver_admission_matches_the_lean_model() {
             Some(
                 driver
                     .permits
-                    .acquire_many(
-                        u32::try_from(gents_protocol::job::MAX_BACKGROUNDED_TOOLS_PER_PARENT)
-                            .unwrap(),
-                    )
+                    .acquire_many(max_driver_permits())
                     .await
                     .unwrap(),
             )

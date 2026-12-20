@@ -330,7 +330,12 @@ async fn workspace_root_set_respects_home_flag_over_default_home() -> Result<()>
     let default_graphql = graphql_url(default_port);
     let mut default_serve = spawn_server(&default_home, default_port)?;
     wait_for_port(default_port, &mut default_serve)?;
-    wait_for_runtime_ready(&default_graphql, &default_node_did, Duration::from_secs(30)).await?;
+    wait_for_runtime_ready(
+        &default_graphql,
+        &default_node_did,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
 
     let scratch_port = allocate_port()?;
     let scratch_home_str = scratch_home.to_str().context("scratch home utf8")?;
@@ -356,9 +361,18 @@ async fn workspace_root_set_respects_home_flag_over_default_home() -> Result<()>
         &[],
     )?;
     wait_for_port(scratch_port, &mut scratch_serve)?;
-    wait_for_runtime_ready(&scratch_graphql, &scratch_node_did, Duration::from_secs(30)).await?;
-    wait_for_runtime_state_graphql(&scratch_home, &scratch_graphql, Duration::from_secs(30))
-        .await?;
+    wait_for_runtime_ready(
+        &scratch_graphql,
+        &scratch_node_did,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
+    wait_for_runtime_state_graphql(
+        &scratch_home,
+        &scratch_graphql,
+        gents_store::test_support::STALL_CEILING,
+    )
+    .await?;
 
     let scratch_root = tempdir.path().join("scratch_workspace");
     fs::create_dir_all(&scratch_root)?;

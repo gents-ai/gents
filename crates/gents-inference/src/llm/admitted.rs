@@ -105,7 +105,7 @@ where
         while let Some(item) = inner.next().await {
             match item {
                 Ok(mut item) => {
-                    saw_visible_output |= is_visible_output(&item);
+                    saw_visible_output |= item.is_visible_output();
                     if let Some(guard) = guard.as_mut() {
                         guard.observe_progress();
                         if is_token(&item) {
@@ -167,18 +167,6 @@ fn is_token(item: &RawStreamingChoice<StreamEnd>) -> bool {
         RawStreamingChoice::ToolCall(_)
         | RawStreamingChoice::ToolCallDelta { .. }
         | RawStreamingChoice::Reasoning { .. } => true,
-    }
-}
-
-fn is_visible_output(item: &RawStreamingChoice<StreamEnd>) -> bool {
-    match item {
-        RawStreamingChoice::Message(text) => !text.trim().is_empty(),
-        RawStreamingChoice::ToolCall(_) => true,
-        RawStreamingChoice::FinalResponse(_)
-        | RawStreamingChoice::MessageId(_)
-        | RawStreamingChoice::ToolCallDelta { .. }
-        | RawStreamingChoice::Reasoning { .. }
-        | RawStreamingChoice::ReasoningDelta { .. } => false,
     }
 }
 

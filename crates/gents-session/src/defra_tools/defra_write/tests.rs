@@ -820,64 +820,33 @@ async fn integer_fields_take_count_text_as_the_count_carrier_model() {
 }
 
 #[test]
-fn write_grant_guidance_names_the_call_that_keeps_the_callers_datastore_group() {
+fn write_grant_guidance_never_emits_self_widening_tools_update() {
     let group: gents_documents::DatastoreTools = serde_json::from_value(json!({
         "enable_defra_query": true,
         "write_collections": ["Kept"],
     }))
     .unwrap();
     let names = ["Board".to_owned()];
-    let held = super::write_grant_guidance(true, Some(&group), &names, false);
-    assert_eq!(held["writable"], false);
-    assert_eq!(held["next_call"]["tool"], "config");
-    assert_eq!(
-        held["next_call"]["args"]["argv"],
-        json!(["tools", "update"])
-    );
-    let set = &held["next_call"]["args"]["set"]["datastore"];
-    assert_eq!(set["write_collections"], json!(["Kept", "Board"]));
-    assert_eq!(
-        set["enable_defra_query"], true,
-        "the group is sent back whole"
-    );
-    let how = held["how"].as_str().unwrap();
-    assert!(
-        how.contains("next top-level tool call") && !how.contains("in your next turn"),
-        "{how}"
-    );
 
-    let unknown_group = super::write_grant_guidance(true, None, &names, false);
-    assert_eq!(
-        unknown_group["next_call"],
-        json!({"tool": "config", "args": {"argv": ["tools", "get"]}})
-    );
-    let unknown_how = unknown_group["how"].as_str().unwrap();
-    assert!(
-        unknown_how.contains("First read your current Tools")
-            && !unknown_how.contains("Add it with next_call"),
-        "{unknown_how}"
-    );
+    for guidance in [
+        super::write_grant_guidance(Some(&group), &names, false),
+        super::write_grant_guidance(None, &names, false),
+        super::write_grant_guidance(Some(&group), &[], false),
+    ] {
+        assert_eq!(guidance["writable"], false);
+        assert!(guidance.get("next_call").is_none(), "{guidance}");
+        let how = guidance["how"].as_str().unwrap();
+        assert!(
+            how.contains("datastore.write_collections") && how.contains("cannot be self-widened"),
+            "{how}"
+        );
+    }
 
-    // When collection is omitted, never emit an unchanged tools update.
-    let no_collection = super::write_grant_guidance(true, Some(&group), &[], false);
-    assert_eq!(no_collection["writable"], false);
-    assert_eq!(
-        no_collection["next_call"],
-        json!({"tool": "config", "args": {"argv": ["help", "tools"]}})
-    );
-
-    let unheld = super::write_grant_guidance(false, Some(&group), &names, false);
-    assert!(unheld.get("next_call").is_none(), "{unheld}");
-    assert!(unheld["how"]
-        .as_str()
-        .unwrap()
-        .contains("you do not hold the tools category"));
-
-    let granted = super::write_grant_guidance(false, Some(&group), &["Kept".to_owned()], true);
+    let granted = super::write_grant_guidance(Some(&group), &["Kept".to_owned()], true);
     assert_eq!(granted["writable"], true);
 
     let denied_despite_saved =
-        super::write_grant_guidance(true, Some(&group), &["Kept".to_owned()], false);
+        super::write_grant_guidance(Some(&group), &["Kept".to_owned()], false);
     assert_eq!(denied_despite_saved["writable"], false);
     assert!(denied_despite_saved.get("next_call").is_none());
 }
