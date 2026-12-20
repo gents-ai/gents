@@ -250,6 +250,35 @@ async fn a_successor_that_approved_another_change_is_moved_to_the_next_term_by_t
 }
 
 #[nuclei::test(threads = 4)]
+async fn a_failed_account_fallback_resumes_proposals() -> anyhow::Result<()> {
+    let paired = Paired::start().await?;
+    let wrong_account = identity::Did::new(paired.backup_home.identity.did())?;
+    let backup_key = paired.key_of(&paired.backup_home)?;
+    approved_elsewhere(&paired, ApprovalScheme::Classical).await?;
+    paired.connected().await?;
+    let refused = hand_over(
+        &paired.active,
+        &backup_key,
+        &[paired.backup.embedded_vera().expect("backup Vera") as &dyn crate::TermApprover],
+        Some((&paired.owner, &wrong_account)),
+    )
+    .await;
+    assert!(matches!(refused, Err(DocumentAcpError::NotMoved(_))));
+    assert!(is_active(&paired.active).await);
+    assert_proposals_resumed(&paired).await?;
+    paired.stop().await
+}
+
+async fn assert_proposals_resumed(paired: &Paired) -> anyhow::Result<()> {
+    let acp = paired.active.vera_acp().expect("access control");
+    let owner = acp.self_did().expect("actor").to_owned();
+    acp.add_policy(&owner, POLICY, None)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    Ok(())
+}
+
+#[nuclei::test(threads = 4)]
 async fn a_refused_hybrid_handover_does_not_escalate_to_the_account() -> anyhow::Result<()> {
     let paired = Paired::start().await?;
     paired.enroll_transport().await?;
@@ -276,6 +305,7 @@ async fn a_refused_hybrid_handover_does_not_escalate_to_the_account() -> anyhow:
         "{source:?}"
     );
     assert!(is_active(&paired.active).await);
+    assert_proposals_resumed(&paired).await?;
     paired.stop().await
 }
 
@@ -302,20 +332,7 @@ async fn without_the_account_a_refused_handover_leaves_the_home_where_it_was() -
         "a refused handover moved the home: {refused:?}"
     );
     assert!(is_active(&paired.active).await);
-    let owner = paired
-        .active
-        .vera_acp()
-        .expect("access control")
-        .self_did()
-        .expect("actor")
-        .to_owned();
-    paired
-        .active
-        .vera_acp()
-        .expect("access control")
-        .add_policy(&owner, POLICY, None)
-        .await
-        .map_err(anyhow::Error::msg)?;
+    assert_proposals_resumed(&paired).await?;
     paired.stop().await
 }
 

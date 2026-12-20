@@ -1,61 +1,106 @@
 ---- MODULE InterruptedPairing ----
 \* lean: DeviceList.withdrawInterruptedPairing
 \* crates: gents-cli, gents-shared-home, gents-client-ops
-EXTENDS LeanDecision_DeviceList
+EXTENDS LeanDecision_DeviceList, Naturals
 
-\* The active device durably records its pending candidate before admitting
-\* it. The membership lock serializes the worker certification and cleanup.
-\* An interrupted CLI can clear its pending record only once cleanup or
-\* certified enrollment has settled. The joiner may receive the decision
-\* without the active device ever seeing its signed confirmation.
-CONSTANTS RecordFirst, PreserveCertified
-VARIABLES pending, admitted, received, certified, stopped, reconciled
-vars == <<pending, admitted, received, certified, stopped, reconciled>>
+\* The membership lock protects pairing and cleanup decisions, but finalized
+\* enrollment can arrive after its worker released the lock. A withdrawal
+\* reads the administrative sequence before checking voter certification; a
+\* certification that intervenes consumes that sequence.
+CONSTANTS RecordFirst, PreserveCertified, MembershipLock, SequenceFence, KeepFailedRollback
+VARIABLES pending, listed, admitted, received, certified, stopped, reconciled,
+          enrolling, reconciling, inFlight, sequence, removeSequence, mayRemove
+vars == <<pending, listed, admitted, received, certified, stopped, reconciled,
+          enrolling, reconciling, inFlight, sequence, removeSequence, mayRemove>>
 
 Init ==
-  /\ pending = FALSE
-  /\ admitted = FALSE
-  /\ received = FALSE
-  /\ certified = FALSE
-  /\ stopped = FALSE
+  /\ pending = FALSE /\ listed = FALSE /\ admitted = FALSE
+  /\ received = FALSE /\ certified = FALSE /\ stopped = FALSE
   /\ reconciled = FALSE
+  /\ enrolling = FALSE /\ reconciling = FALSE /\ inFlight = FALSE
+  /\ sequence = 0 /\ removeSequence = 0 /\ mayRemove = FALSE
 
 Record ==
   /\ ~stopped /\ ~pending
   /\ pending' = TRUE
-  /\ UNCHANGED <<admitted, received, certified, stopped, reconciled>>
+  /\ UNCHANGED <<listed, admitted, received, certified, stopped, reconciled,
+                 enrolling, reconciling, inFlight, sequence, removeSequence, mayRemove>>
 
 Admit ==
   /\ ~stopped /\ ~admitted /\ (pending \/ ~RecordFirst)
-  /\ admitted' = TRUE
-  /\ UNCHANGED <<pending, received, certified, stopped, reconciled>>
+  /\ listed' = TRUE /\ admitted' = TRUE
+  /\ UNCHANGED <<pending, received, certified, stopped, reconciled,
+                 enrolling, reconciling, inFlight, sequence, removeSequence, mayRemove>>
+
+\* Seal failure could not remove the finalized key. Its local entry must stay.
+FailedRollback ==
+  /\ admitted /\ ~received /\ ~stopped
+  /\ listed' = IF KeepFailedRollback THEN listed ELSE FALSE
+  /\ UNCHANGED <<pending, admitted, received, certified, stopped, reconciled,
+                 enrolling, reconciling, inFlight, sequence, removeSequence, mayRemove>>
 
 Receive ==
-  /\ admitted /\ ~received /\ ~stopped
+  /\ admitted /\ listed /\ ~received /\ ~stopped
   /\ received' = TRUE
-  /\ UNCHANGED <<pending, admitted, certified, stopped, reconciled>>
+  /\ UNCHANGED <<pending, listed, admitted, certified, stopped, reconciled,
+                 enrolling, reconciling, inFlight, sequence, removeSequence, mayRemove>>
+
+BeginEnroll ==
+  /\ received /\ listed /\ admitted /\ ~certified /\ ~enrolling /\ ~inFlight
+  /\ (~reconciling \/ ~MembershipLock)
+  /\ enrolling' = TRUE
+  /\ UNCHANGED <<pending, listed, admitted, received, certified, stopped, reconciled,
+                 reconciling, inFlight, sequence, removeSequence, mayRemove>>
+
+SubmitEnroll ==
+  /\ enrolling /\ ~inFlight /\ ~certified
+  /\ inFlight' = TRUE
+  /\ UNCHANGED <<pending, listed, admitted, received, certified, stopped, reconciled,
+                 enrolling, reconciling, sequence, removeSequence, mayRemove>>
+
+EndEnroll ==
+  /\ enrolling
+  /\ enrolling' = FALSE
+  /\ UNCHANGED <<pending, listed, admitted, received, certified, stopped, reconciled,
+                 reconciling, inFlight, sequence, removeSequence, mayRemove>>
 
 Certify ==
-  /\ received /\ admitted /\ ~certified
-  /\ certified' = TRUE
-  /\ UNCHANGED <<pending, admitted, received, stopped, reconciled>>
+  /\ inFlight /\ admitted /\ ~certified
+  /\ certified' = TRUE /\ sequence' = sequence + 1 /\ inFlight' = FALSE
+  /\ UNCHANGED <<pending, listed, admitted, received, stopped, reconciled,
+                 enrolling, reconciling, removeSequence, mayRemove>>
 
 Interrupt ==
   /\ ~stopped
   /\ stopped' = TRUE
-  /\ UNCHANGED <<pending, admitted, received, certified, reconciled>>
+  /\ UNCHANGED <<pending, listed, admitted, received, certified, reconciled,
+                 enrolling, reconciling, inFlight, sequence, removeSequence, mayRemove>>
+
+BeginReconcile ==
+  /\ stopped /\ ~reconciled /\ ~reconciling
+  /\ (~enrolling \/ ~MembershipLock)
+  /\ reconciling' = TRUE /\ removeSequence' = sequence
+  /\ mayRemove' = (pending /\ (withdrawInterruptedPairing(certified) \/ ~PreserveCertified))
+  /\ UNCHANGED <<pending, listed, admitted, received, certified, stopped, reconciled,
+                 enrolling, inFlight, sequence>>
 
 Reconcile ==
-  /\ stopped /\ ~reconciled
-  /\ admitted' = IF pending /\ (withdrawInterruptedPairing(certified) \/ ~PreserveCertified)
-                    THEN FALSE ELSE admitted
-  /\ pending' = FALSE
-  /\ reconciled' = TRUE
-  /\ UNCHANGED <<received, certified, stopped>>
+  /\ reconciling
+  /\ LET removed == mayRemove /\ (removeSequence = sequence \/ ~SequenceFence)
+     IN /\ admitted' = IF removed THEN FALSE ELSE admitted
+        /\ listed' = IF removed THEN FALSE ELSE listed
+        /\ pending' = IF mayRemove /\ ~removed THEN pending ELSE FALSE
+        /\ reconciled' = (~mayRemove \/ removed)
+  /\ reconciling' = FALSE
+  /\ UNCHANGED <<received, certified, stopped, enrolling, inFlight,
+                 sequence, removeSequence, mayRemove>>
 
-Next == Record \/ Admit \/ Receive \/ Certify \/ Interrupt \/ Reconcile
+Next == Record \/ Admit \/ FailedRollback \/ Receive \/ BeginEnroll \/ SubmitEnroll
+        \/ EndEnroll \/ Certify \/ Interrupt \/ BeginReconcile \/ Reconcile
 Spec == Init /\ [][Next]_vars
 
 Recoverable == reconciled => admitted = certified
 CertifiedRetained == certified => admitted
+ExclusiveChanges == ~(enrolling /\ reconciling)
+RollbackRetainsKey == admitted => listed
 ====

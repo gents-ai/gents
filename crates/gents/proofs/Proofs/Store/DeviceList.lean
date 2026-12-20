@@ -225,7 +225,10 @@ theorem any_new_device_keeps_membership_within_intersecting_quorum (currentCount
 withdrawn only until its voter enrollment is certified. Certification requires
 its initialized backup to have answered the device channel, so an unseen
 confirmation does not withdraw a completed enrollment. The reconciliation and
-certification actors serialize on the membership lock. -/
+certification actors serialize on the membership lock. Before reading voter
+certification, reconciliation captures the administrative sequence for the
+removal, so an in-flight enrollment consuming it prevents a stale removal.
+The decision is applied only to keys owned by the interrupted pairing. -/
 def withdrawInterruptedPairing (voterCertified : Bool) : Bool :=
   !voterCertified
 

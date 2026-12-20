@@ -127,6 +127,8 @@ theorem only_a_refused_certificate_is_resumed (delivery : Delivery) :
 
 /-- Decision: the outgoing device requests the successor's signed RPC route
 only after confirmed delivery, within the remaining delivery budget.
+A route refusal or timeout leaves `afterDelivery` unchanged: the outgoing
+device must follow the certificate regardless of its ability to route RPCs.
 An unanswered certificate may still have been accepted and remains fenced. -/
 def requestFollowRoute (delivery : Delivery) : Bool :=
   delivery == .tookOver

@@ -751,23 +751,47 @@ impl HomeDesk {
         peers: &[Arc<dyn DevicePeer>],
         budget: Option<std::time::Duration>,
     ) -> Result<Moved> {
-        let _switching = self.switching.lock().await;
-        if !self.standing().await?.active {
+        let deadline = budget.map(|budget| nuclei::time::Instant::now() + budget);
+        let _switching = match deadline {
+            Some(deadline) => match nuclei::time::timeout_at(deadline, self.switching.lock()).await
+            {
+                Ok(guard) => guard,
+                Err(_) => return Ok(Moved::Stayed),
+            },
+            None => self.switching.lock().await,
+        };
+        let standing = match deadline {
+            Some(deadline) => match nuclei::time::timeout_at(deadline, self.standing()).await {
+                Ok(standing) => standing?,
+                Err(_) => return Ok(Moved::Stayed),
+            },
+            None => self.standing().await?,
+        };
+        if !standing.active {
             return Ok(Moved::Stayed);
         }
         let node = self.node()?;
+        let remaining = deadline
+            .map(|deadline| deadline.saturating_duration_since(nuclei::time::Instant::now()));
+        if remaining.is_some_and(|remaining| remaining.is_zero()) {
+            return Ok(Moved::Stayed);
+        }
         let moved =
-            super::autoswitch::leave_bounded(&self.data, &node, peers, None, budget).await?;
+            super::autoswitch::leave_bounded(&self.data, &node, peers, None, remaining).await?;
         if matches!(moved, Moved::To(_)) {
             self.set_active(false);
         }
         Ok(moved)
     }
 
-    pub async fn follow_demotion(&self, certificate: TermCertificate) -> Result<()> {
+    pub async fn follow_demotion(
+        &self,
+        certificate: impl Into<vera_embedded::TermAuthorization>,
+    ) -> Result<()> {
+        let certificate = certificate.into();
         let _switching = self.switching.lock().await;
         let node = self.node()?;
-        let term = certificate.change.term;
+        let term = certificate.change().term;
         switch::follow(&self.data, &node, certificate).await?;
         self.set_active(false);
         let data = self.data.clone();
@@ -850,16 +874,28 @@ impl HomeDesk {
             };
         match delivered {
             Ok(()) => {
-                if hybrid && hosted.is_active().await {
-                    super::hybrid_switch::follow_route(hosted, target.as_ref(), &mut certificate)
-                        .await?;
-                    let data = self.data.clone();
-                    let holder = pending.holder.clone();
-                    let active =
-                        nuclei::task::spawn_blocking(move || switch::address_of(&data, &holder))
+                if hybrid {
+                    let was_active = hosted.is_active().await;
+                    if was_active || hosted.hybrid_rpc().is_some() {
+                        let route = super::hybrid_switch::follow_route(
+                            hosted,
+                            target.as_ref(),
+                            &mut certificate,
+                        )
+                        .await;
+                        if was_active || route.is_ok() {
+                            let data = self.data.clone();
+                            let holder = pending.holder.clone();
+                            let active = nuclei::task::spawn_blocking(move || {
+                                switch::address_of(&data, &holder)
+                            })
                             .await?;
-                    switch::follow_begun(&self.data, &node, certificate, active, false).await?;
-                    self.set_active(false);
+                            switch::follow_begun(&self.data, &node, certificate, active, false)
+                                .await?;
+                            self.set_active(false);
+                        }
+                        route?;
+                    }
                 }
                 let data = self.data.clone();
                 let term = pending.term;

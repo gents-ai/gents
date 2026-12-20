@@ -87,6 +87,19 @@ impl<'a> DeviceList<'a> {
     }
 
     #[cfg(feature = "vera")]
+    pub(super) fn register_node(&self, key: &str, document: String) -> Result<()> {
+        let _ = self.change_with(|devices| {
+            let device = devices
+                .iter_mut()
+                .find(|device| device.key == key)
+                .ok_or(DocumentAcpError::DevicesDamaged)?;
+            device.node_document = Some(document);
+            Ok(Some(()))
+        })?;
+        Ok(())
+    }
+
+    #[cfg(feature = "vera")]
     pub(super) fn remember_peer_address(&self, node: &str, address: String) -> Result<()> {
         let _ = self.change_with(|devices| {
             let device = devices

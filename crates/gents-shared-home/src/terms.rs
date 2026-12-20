@@ -169,6 +169,30 @@ async fn resumed(
     error
 }
 
+async fn account_handover(
+    hosted: &defra_node::EmbeddedVeraNode,
+    change: TermChange,
+    account: Account<'_>,
+    deadline: Option<nuclei::time::Instant>,
+) -> Result<TermAuthorization> {
+    let approval = by_account(change, account);
+    let result = match deadline {
+        Some(deadline) => nuclei::time::timeout_at(deadline, approval)
+            .await
+            .unwrap_or_else(|_| {
+                Err(DocumentAcpError::NotMoved(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    "account approval exceeded handover budget",
+                ))))
+            }),
+        None => approval.await,
+    };
+    match result {
+        Ok(certificate) => Ok(certificate.into()),
+        Err(error) => Err(resumed(hosted, error).await),
+    }
+}
+
 /// `TermApproval.enoughApprovals`.
 pub(super) fn enough_approvals(required: usize, received: usize) -> bool {
     received >= required
@@ -271,7 +295,7 @@ pub(crate) async fn hand_over_bounded(
         .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
     match approvers(true) {
         Approvers::Account => match account {
-            Some(account) => by_account(change, account).await.map(Into::into),
+            Some(account) => account_handover(hosted, change, account, deadline).await,
             None => Err(resumed(hosted, DocumentAcpError::MoveNeedsAccount).await),
         },
         Approvers::Devices => {
@@ -300,7 +324,7 @@ pub(crate) async fn hand_over_bounded(
                         Ok(change) => change,
                         Err(error) => return Err(resumed(hosted, error).await),
                     };
-                    by_account(change, account).await.map(Into::into)
+                    account_handover(hosted, change, account, deadline).await
                 }
                 _ => Err(resumed(hosted, DocumentAcpError::NotMoved(Box::new(error))).await),
             }

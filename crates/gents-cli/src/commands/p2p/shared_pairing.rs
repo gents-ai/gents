@@ -231,7 +231,11 @@ impl TerminalInput {
             );
             let ready = unsafe { libc::poll(&mut poll, 1, remaining.as_millis().max(1) as i32) };
             if ready < 0 {
-                return Err(std::io::Error::last_os_error().into());
+                let error = std::io::Error::last_os_error();
+                if error.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error.into());
             }
             if ready == 0 {
                 continue;
@@ -239,7 +243,11 @@ impl TerminalInput {
             let mut byte = 0u8;
             let count = unsafe { libc::read(self.fd, (&mut byte as *mut u8).cast(), 1) };
             if count < 0 {
-                return Err(std::io::Error::last_os_error().into());
+                let error = std::io::Error::last_os_error();
+                if error.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(error.into());
             }
             ensure!(
                 count != 0 && byte != 3 && byte != 4,
@@ -601,6 +609,36 @@ async fn clear_pending(data: &std::path::Path) -> Result<()> {
     .await
 }
 
+fn read_pending(path: &std::path::Path) -> Result<Option<PendingPairing>> {
+    const MAX_PENDING: u64 = 16 * 1024;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    ensure!(metadata.is_file(), "pending pairing is not a regular file");
+    let file = options.open(path)?;
+    let metadata = file.metadata()?;
+    ensure!(
+        metadata.is_file() && metadata.len() <= MAX_PENDING,
+        "invalid pending pairing file"
+    );
+    let mut bytes = Vec::new();
+    file.take(MAX_PENDING + 1).read_to_end(&mut bytes)?;
+    ensure!(
+        bytes.len() as u64 <= MAX_PENDING,
+        "pending pairing file is too large"
+    );
+    Ok(Some(serde_json::from_slice(&bytes)?))
+}
+
 async fn reconcile_pending(
     data: &std::path::Path,
     node: &std::sync::Arc<defra_node::Node>,
@@ -608,13 +646,7 @@ async fn reconcile_pending(
 ) -> Result<()> {
     let pending = nuclei::task::spawn_blocking({
         let path = data.join(PENDING_PAIRING);
-        move || -> Result<Option<PendingPairing>> {
-            match std::fs::File::open(path) {
-                Ok(file) => Ok(Some(serde_json::from_reader(file)?)),
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-                Err(error) => Err(error.into()),
-            }
-        }
+        move || read_pending(&path)
     })
     .await?;
     if let Some(pending) = pending {
@@ -1020,6 +1052,21 @@ mod tests {
             unsafe { restored.assume_init() }.c_lflag & changed_flags,
             original_mode & changed_flags
         );
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pending_pairing_refuses_symlinks_and_oversized_files() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let target = directory.path().join("target.json");
+        let pending = directory.path().join(PENDING_PAIRING);
+        std::fs::write(&target, b"{}")?;
+        std::os::unix::fs::symlink(&target, &pending)?;
+        assert!(read_pending(&pending).is_err());
+        std::fs::remove_file(&pending)?;
+        std::fs::write(&pending, vec![b' '; 16 * 1024 + 1])?;
+        assert!(read_pending(&pending).is_err());
         Ok(())
     }
 

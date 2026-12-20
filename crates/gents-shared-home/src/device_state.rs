@@ -319,33 +319,93 @@ pub async fn withdraw_unenrolled_device(
         .read()?
         .into_iter()
         .find(|device| device.node == candidate.as_str());
-    if let Some(device) = listed {
-        if device.key != expected_key {
-            return Ok(());
-        }
-        let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
-        let key = key_bytes(&embedded_vera::device_key(&device.key)?)?;
-        let certified = hosted
-            .device_voter(&key)
-            .await
-            .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?
-            .is_some();
-        if withdraw_interrupted_pairing(certified) {
-            return revoke(data, node, owner, &device.key).await;
-        }
+    if listed
+        .as_ref()
+        .is_some_and(|device| device.key != expected_key)
+    {
         return Ok(());
     }
-    let scope = recorded_deployment(data)?
-        .and_then(|deployment| deployment.transport)
-        .filter(|scope| &scope.account == account)
-        .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    let key = embedded_vera::device_key(expected_key)?;
+    let raw = key_bytes(&key)?;
+    let state = hosted
+        .devices()
+        .await
+        .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
+    let record = record_of(Some(&state), &raw);
+    if listed.is_none() && record != StateRecord::Listed {
+        // A pending journal alone, or a previously removed key, cannot
+        // identify a current ACP grant.
+        return Ok(());
+    }
+
+    // Capture the finalized administrative sequence before checking the voter.
+    // An enrollment that finalizes after the check takes this sequence first;
+    // resending this removal cannot then remove the newly certified device.
+    let removal = if record == StateRecord::Listed {
+        Some(
+            hosted
+                .device_request(
+                    DeviceChange::Remove(key),
+                    now() + REQUEST_LIFETIME.as_secs(),
+                )
+                .await
+                .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?,
+        )
+    } else {
+        None
+    };
+    let certified = hosted
+        .device_voter(&raw)
+        .await
+        .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?
+        .is_some();
+    if !withdraw_interrupted_pairing(certified) {
+        return Ok(());
+    }
+    if let Some(request) = removal {
+        let signed = approved(owner, account, request).await?;
+        if let Err(unsettled) = administer(hosted, &signed).await {
+            if matches!(hosted.device_voter(&raw).await, Ok(Some(_))) {
+                return Ok(());
+            }
+            return Err(unsettled.error);
+        }
+    }
+    if let Some(device) = listed {
+        for replaced in &device.replaced {
+            if replaced != expected_key {
+                change_device(
+                    data,
+                    node,
+                    owner,
+                    DeviceChange::Remove(embedded_vera::device_key(replaced)?),
+                )
+                .await?;
+            }
+        }
+        revoke_grants_and_address(data, node, owner, device).await
+    } else {
+        let scope = recorded_deployment(data)?
+            .and_then(|deployment| deployment.transport)
+            .filter(|scope| &scope.account == account)
+            .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
+        remove_membership_if_present(owner, &scope.group, candidate).await
+    }
+}
+
+pub(super) async fn remove_membership_if_present(
+    owner: &ConfigAccess,
+    group: &str,
+    candidate: &identity::Did,
+) -> Result<()> {
     if owner
-        .observe_actor_relationship("AccountDeviceGroup", &scope.group, "member", candidate)
+        .observe_actor_relationship("AccountDeviceGroup", group, "member", candidate)
         .await
         .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?
     {
         owner
-            .set_shared_device_membership(&scope.group, candidate, false)
+            .set_shared_device_membership(group, candidate, false)
             .await
             .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
     }
@@ -381,6 +441,18 @@ async fn revoke(
             keys_to_remove.push(embedded_vera::device_key(replaced)?);
         }
     }
+    for target_key in keys_to_remove {
+        change_device(data, node, owner, DeviceChange::Remove(target_key)).await?;
+    }
+    revoke_grants_and_address(data, node, owner, device).await
+}
+
+async fn revoke_grants_and_address(
+    data: &Path,
+    node: &Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+    device: HomeDevice,
+) -> Result<()> {
     let account = account_of(data)?;
     let scope = recorded_deployment(data)?
         .and_then(|deployment| deployment.transport)
@@ -390,32 +462,23 @@ async fn revoke(
         return Err(DocumentAcpError::DevicesDamaged);
     }
     let did = identity::Did::new(&device.node).map_err(|_| DocumentAcpError::DevicesDamaged)?;
-    let grants = Some((scope, did, device.node_document));
-    for target_key in keys_to_remove {
-        change_device(data, node, owner, DeviceChange::Remove(target_key)).await?;
-    }
-    if let Some((scope, did, document)) = grants {
-        let result = match document {
-            Some(document) => {
-                let signer = owner
-                    .client_signer()
-                    .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
-                gents_store::config_client::transport_sentinel::revoke_device_grants(
-                    node, &scope, &document, &did, &signer,
-                )
-                .await
-            }
-            None => owner
-                .set_shared_device_membership(&scope.group, &did, false)
-                .await
-                .map(|_| ()),
-        };
-        result.map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
+    match device.node_document {
+        Some(document) => {
+            let signer = owner
+                .client_signer()
+                .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
+            gents_store::config_client::transport_sentinel::revoke_device_grants(
+                node, &scope, &document, &did, &signer,
+            )
+            .await
+            .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
+        }
+        None => remove_membership_if_present(owner, &scope.group, &did).await?,
     }
     let own = node
         .node_identity_did()
         .ok_or(DocumentAcpError::Unavailable)?;
-    device_sync::withdraw(data, own, key, |devices| {
+    device_sync::withdraw(data, own, &device.key, |devices| {
         node.set_embedded_vera_devices(devices)
     })
     .await

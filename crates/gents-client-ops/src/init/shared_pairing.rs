@@ -30,6 +30,11 @@ pub struct JoinedHome {
 
 fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result<()> {
     use gents_store::local::home::{P2P_SECRET_KEY_FILE_NAME, P2P_SECRET_KEY_TMP_FILE_NAME};
+    let marker_staging = |path: &Path| {
+        path.file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with(".joining-shared-home.pending-"))
+    };
     let metadata = match std::fs::symlink_metadata(home) {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -58,9 +63,12 @@ fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result
                 let allowed_file = path == marker
                     || path == home.join("data.lock")
                     || path == home.join(P2P_SECRET_KEY_FILE_NAME)
-                    || path == home.join(P2P_SECRET_KEY_TMP_FILE_NAME);
+                    || path == home.join(P2P_SECRET_KEY_TMP_FILE_NAME)
+                    || marker_staging(&path);
                 if allowed_file {
                     anyhow::ensure!(kind.is_file(), "{message}");
+                } else if path == home.join(BOOTSTRAP_CONSUMED_FILE_NAME) {
+                    anyhow::ensure!(kind.is_file() && entry.metadata()?.len() == 0, "{message}");
                 } else if path == data {
                     anyhow::ensure!(
                         kind.is_dir() && std::fs::read_dir(path)?.next().is_none(),
@@ -71,7 +79,12 @@ fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result
                     for entry in std::fs::read_dir(path)? {
                         let entry = entry?;
                         anyhow::ensure!(
-                            entry.path() == key && entry.file_type()?.is_file(),
+                            (entry.path() == key
+                                || entry
+                                    .file_name()
+                                    .to_str()
+                                    .is_some_and(|name| name.starts_with(".identity-key-staging-")))
+                                && entry.file_type()?.is_file(),
                             "{message}"
                         );
                     }
@@ -81,9 +94,17 @@ fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result
             }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            anyhow::ensure!(std::fs::read_dir(home)?.next().is_none(), "{message}");
+            for entry in std::fs::read_dir(home)? {
+                let entry = entry?;
+                anyhow::ensure!(
+                    marker_staging(&entry.path()) && entry.file_type()?.is_file(),
+                    "{message}"
+                );
+            }
             use std::io::Write as _;
-            let mut marker_file = tempfile::NamedTempFile::new_in(home)?;
+            let mut marker_file = tempfile::Builder::new()
+                .prefix(".joining-shared-home.pending-")
+                .tempfile_in(home)?;
             marker_file.write_all(destination.as_bytes())?;
             marker_file.as_file().sync_all()?;
             marker_file.persist_noclobber(marker)?;
@@ -187,7 +208,12 @@ impl JoiningHome {
         custody: gents_store::local::store_key::StoreKeyCustodyChoice,
     ) -> Result<JoinedHome> {
         let fresh = FreshBackendStore::observe(&self.data, &self.lock).await?;
-        reserve_fresh_bootstrap(&self.home).await?;
+        // The destination marker and empty data directory were verified while
+        // holding this home lock. A crash immediately after reservation can
+        // resume the same join without clearing that durable reservation.
+        if !self.home.join(BOOTSTRAP_CONSUMED_FILE_NAME).try_exists()? {
+            reserve_fresh_bootstrap(&self.home).await?;
+        }
         let key = initialize_home_store(&self.home, &self.data, custody, &mut self.stored).await?;
         gents_shared_home::initialize_paired(fresh, &key, &self.identity, pairing).await?;
         let config_home = self.home.clone();
@@ -290,4 +316,25 @@ pub fn retain_pairing_address(home: &Path, listen: SocketAddr) -> Result<()> {
         .persist(home)
         .context("keeping the paired device's PINC address")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn destination_marker_resumes_after_reservation_or_a_staged_identity() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let home = directory.path().join("joined");
+        require_fresh_home(&home, "joining", "destination")?;
+        std::fs::write(home.join(BOOTSTRAP_CONSUMED_FILE_NAME), b"")?;
+        let keys = gents_store::local::home::keys_dir(&home);
+        std::fs::create_dir(&keys)?;
+        std::fs::write(keys.join(".identity-key-staging-abcd"), b"partial")?;
+        require_fresh_home(&home, "joining", "destination")?;
+        assert!(require_fresh_home(&home, "joining", "different").is_err());
+        std::fs::write(keys.join("unexpected"), b"unrelated")?;
+        assert!(require_fresh_home(&home, "joining", "destination").is_err());
+        Ok(())
+    }
 }

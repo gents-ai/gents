@@ -244,6 +244,21 @@ pub async fn pair_device(
 /// can answer the channel. The account authority is supplied by the pairing
 /// client, and never written to the home's store.
 pub async fn complete_pairing(
+    node: &Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+    account: &identity::Did,
+    desk: &super::HomeDesk,
+    device: &dyn super::DevicePeer,
+) -> Result<gents_store::local::document_acp::device_transport::StagedDeviceTransport> {
+    let changes = device_state::membership_changes(node);
+    let _changing = changes.0.lock().await;
+    if !desk.listed(device.key()).await? {
+        return Err(DocumentAcpError::DevicesDamaged);
+    }
+    complete_pairing_locked(node, owner, account, desk, device).await
+}
+
+async fn complete_pairing_locked(
     node: &defra_node::Node,
     owner: &ConfigAccess,
     account: &identity::Did,
@@ -273,9 +288,14 @@ fn complete_when_reached(
     let account = rollback.account.clone();
     let key = rollback.key.clone();
     nuclei::spawn(async move {
+        let deadline = std::time::Instant::now() + device_state::REQUEST_LIFETIME;
         let task = async {
             let mut probe = nuclei::time::interval(std::time::Duration::from_secs(2));
             loop {
+                if std::time::Instant::now() >= deadline {
+                    tracing::warn!(%key, "paired validator enrollment did not finish within the pairing window");
+                    return;
+                }
                 probe.tick().await;
                 let Some(node) = node.upgrade() else { return; };
                 if node.is_shutdown() {
@@ -311,15 +331,13 @@ fn complete_when_reached(
                         continue;
                     }
                 }
-                match complete_pairing(&node, &owner, &account, &desk, &peer).await {
+                match complete_pairing_locked(&node, &owner, &account, &desk, &peer).await {
                     Ok(_) => return,
                     Err(error) => tracing::debug!(%error, %key, "paired validator enrollment has not settled"),
                 }
             }
         };
-        if nuclei::time::timeout(device_state::REQUEST_LIFETIME, task).await.is_err() {
-            tracing::warn!(%key, "paired validator enrollment did not finish within the pairing window");
-        }
+        task.await;
     }).detach();
 }
 
@@ -386,9 +404,6 @@ async fn pair_device_inner(
         .map(|listed| listed.address)
         .or_else(|| record.listed_at())
         .ok_or(DocumentAcpError::DevicesDamaged)?;
-    let had_membership = existing_devices
-        .iter()
-        .any(|listed| listed.node == joining.node);
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
     // Always enforce the 3-device cap against Vera's authoritative finalized
     // device set (failing closed if unreadable), never against only the local
@@ -404,32 +419,12 @@ async fn pair_device_inner(
     }
     let candidate =
         identity::Did::new(&joining.node).map_err(|_| DocumentAcpError::PairingMismatch)?;
-    let genesis = hosted.record().to_vec();
-    let key = embedded_vera::transport_key(&device);
-    let device_node = owner
-        .set_shared_device_membership(&scope.group, &candidate, true)
+    let had_membership = owner
+        .observe_actor_relationship("AccountDeviceGroup", &scope.group, "member", &candidate)
         .await
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
-    let registration = match owner
-        .device_registration_evidence(&candidate, &device_node)
-        .await
-    {
-        Ok(registration) => registration,
-        Err(source) => {
-            if !had_membership {
-                let _ = owner
-                    .set_shared_device_membership(&scope.group, &candidate, false)
-                    .await;
-            }
-            return Err(DocumentAcpError::NotPaired(Box::new(source)));
-        }
-    };
-    let transport = SharedTransportHome {
-        account: account.clone(),
-        group: scope.group.clone(),
-        host_node: scope.host_node,
-        device_node,
-    };
+    let genesis = hosted.record().to_vec();
+    let key = embedded_vera::transport_key(&device);
     let replaced = replaced_keys(data, &joining.node, &key)?;
     let listed_device = HomeDevice {
         key: key.clone(),
@@ -437,12 +432,14 @@ async fn pair_device_inner(
         peer_address,
         peer_address_written: None,
         node: joining.node,
-        node_document: Some(transport.device_node.clone()),
+        node_document: None,
         part: DevicePart::Backup,
         hub: None,
         replaced,
     };
-    let (devices, previous) = match admit_with_previous(
+    // Durably bind the pairing's candidate to its unique key before granting
+    // ACP membership. A pending record alone cannot prove that it granted it.
+    let (_, previous) = admit_with_previous(
         data,
         node,
         owner,
@@ -451,19 +448,45 @@ async fn pair_device_inner(
         active_peer_address,
         listed_device.clone(),
     )
-    .await
-    {
-        Ok(result) => result,
+    .await?;
+    let mut rollback = PairedRollback {
+        account: account.clone(),
+        candidate: candidate.clone(),
+        group: scope.group.clone(),
+        key,
+        device_key: device.public_key(),
+        listed: listed_device,
+        previous,
+        had_membership,
+    };
+    let grant = async {
+        let device_node = owner
+            .set_shared_device_membership(&scope.group, &candidate, true)
+            .await
+            .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
+        DeviceList::of(data).register_node(&rollback.key, device_node.clone())?;
+        let registration = owner
+            .device_registration_evidence(&candidate, &device_node)
+            .await
+            .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
+        Ok::<_, DocumentAcpError>((device_node, registration))
+    }
+    .await;
+    let (device_node, registration) = match grant {
+        Ok(grant) => grant,
         Err(error) => {
-            if !had_membership {
-                let _ = owner
-                    .set_shared_device_membership(&scope.group, &candidate, false)
-                    .await;
-            }
+            rollback_failed_pairing(data, node, owner, rollback).await;
             return Err(error);
         }
     };
-    let device_key = device.public_key();
+    rollback.listed.node_document = Some(device_node.clone());
+    let transport = SharedTransportHome {
+        account: account.clone(),
+        group: scope.group,
+        host_node: scope.host_node,
+        device_node,
+    };
+    let devices = DeviceList::of(data).read()?;
     Ok((
         Pairing {
             account: account.clone(),
@@ -475,16 +498,7 @@ async fn pair_device_inner(
             registration,
             transport,
         },
-        PairedRollback {
-            account,
-            candidate,
-            group: scope.group,
-            key,
-            device_key,
-            listed: listed_device,
-            previous,
-            had_membership,
-        },
+        rollback,
     ))
 }
 
@@ -544,23 +558,7 @@ pub async fn pair_and_seal_device_with_key(
                     Ok(sealed)
                 }
                 Err(error) => {
-                    let _ = device_state::change(
-                        &node,
-                        &owner,
-                        &rollback.account,
-                        DeviceChange::Remove(rollback.device_key),
-                    )
-                    .await;
-                    let _ = rollback_admit(&data, &node, rollback.key, rollback.previous).await;
-                    if !rollback.had_membership {
-                        let _ = owner
-                            .set_shared_device_membership(
-                                &rollback.group,
-                                &rollback.candidate,
-                                false,
-                            )
-                            .await;
-                    }
+                    rollback_failed_pairing(&data, &node, &owner, rollback).await;
                     Err(error)
                 }
             }
@@ -645,6 +643,39 @@ async fn admit_with_previous(
             }
             Err(unsettled.error)
         }
+    }
+}
+
+async fn rollback_failed_pairing(
+    data: &Path,
+    node: &Arc<defra_node::Node>,
+    owner: &ConfigAccess,
+    rollback: PairedRollback,
+) {
+    // Keep the pairing's address entry until both removals settle. It is
+    // needed to retry reconciliation even after a crash or lost receipt.
+    if let Err(unsettled) = device_state::change(
+        node,
+        owner,
+        &rollback.account,
+        DeviceChange::Remove(rollback.device_key),
+    )
+    .await
+    {
+        tracing::warn!(error = %unsettled.error, key = %rollback.key, "paired key removal did not settle");
+        return;
+    }
+    if !rollback.had_membership {
+        if let Err(error) =
+            device_state::remove_membership_if_present(owner, &rollback.group, &rollback.candidate)
+                .await
+        {
+            tracing::warn!(%error, key = %rollback.key, "paired membership removal did not settle");
+            return;
+        }
+    }
+    if let Err(error) = rollback_admit(data, node, rollback.key, rollback.previous).await {
+        tracing::warn!(%error, "paired address rollback did not settle");
     }
 }
 

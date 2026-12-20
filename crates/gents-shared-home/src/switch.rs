@@ -153,8 +153,11 @@ pub(super) async fn take_over_authorized(
 
 /// On a device of the shared home at `data` that is to follow the holder of
 /// `certificate`: record the switch pending.
-pub(crate) async fn begin_follow(data: &Path, certificate: &TermCertificate) -> Result<SocketAddr> {
-    let holder = holder_of(certificate);
+pub(crate) async fn begin_follow(
+    data: &Path,
+    certificate: &TermAuthorization,
+) -> Result<SocketAddr> {
+    let holder = hex::encode(certificate.change().holder.as_slice());
     run_blocking_record(data, move |data| {
         let active = address_of(data, &holder)?;
         role::begin(data, PendingSwitch::Backup { holder, active })?;
@@ -233,10 +236,11 @@ pub(crate) async fn report_discarded(
 pub async fn follow(
     data: &Path,
     node: &defra_node::Node,
-    certificate: TermCertificate,
+    certificate: impl Into<TermAuthorization>,
 ) -> Result<Vec<DiscardedSubmission>> {
+    let certificate = certificate.into();
     let active = begin_follow(data, &certificate).await?;
-    follow_begun(data, node, certificate.into(), active, true).await
+    follow_begun(data, node, certificate, active, true).await
 }
 
 async fn finish_installed_backup(

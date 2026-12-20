@@ -252,6 +252,9 @@ pub(crate) async fn leave_bounded(
         _ => return Ok(Moved::Stayed),
     };
     let incoming = peer(peers, &successor)?;
+    if deadline.is_some_and(|deadline| deadline <= nuclei::time::Instant::now()) {
+        return Ok(Moved::Stayed);
+    }
     let mut certificate =
         terms::hand_over_bounded(node, &successor, &approvers_of(peers), account, deadline).await?;
     let active = match begin_handover_follow(data, &certificate).await {
@@ -301,25 +304,32 @@ pub(crate) async fn leave_bounded(
     match after_delivery(delivery) {
         AfterDelivery::Follow => {
             let term = certificate.change().term;
-            if request_follow_route(delivery) {
+            let route_ready = if request_follow_route(delivery) {
                 let route =
                     hybrid_switch::follow_route(hosted, incoming.as_ref(), &mut certificate);
-                match delivery_deadline {
-                    Some(deadline) => {
-                        nuclei::time::timeout_at(deadline, route)
-                            .await
-                            .map_err(|_| {
-                                DocumentAcpError::NotMoved(Box::new(std::io::Error::new(
-                                    std::io::ErrorKind::TimedOut,
-                                    "handover route exceeded delivery budget",
-                                )))
-                            })??
+                let result = match delivery_deadline {
+                    Some(deadline) => nuclei::time::timeout_at(deadline, route)
+                        .await
+                        .unwrap_or_else(|_| {
+                            Err(DocumentAcpError::NotMoved(Box::new(std::io::Error::new(
+                                std::io::ErrorKind::TimedOut,
+                                "handover route exceeded delivery budget",
+                            ))))
+                        }),
+                    None => route.await,
+                };
+                match result {
+                    Ok(()) => true,
+                    Err(error) => {
+                        tracing::warn!(%error, "could not obtain the successor's RPC route before following its term");
+                        false
                     }
-                    None => route.await?,
                 }
-            }
+            } else {
+                false
+            };
             follow_begun(data, node, certificate, active, false).await?;
-            if delivery == Delivery::TookOver {
+            if delivery == Delivery::TookOver && route_ready {
                 let data = data.to_path_buf();
                 let _ =
                     nuclei::task::spawn_blocking(move || role::clear_pending_handover(&data, term))
