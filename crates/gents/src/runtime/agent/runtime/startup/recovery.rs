@@ -142,6 +142,13 @@ pub(super) async fn log_recovery(
                     "recovered stuck responses"
                 );
             }
+            if report.requests_awaiting_outcome > 0 {
+                tracing::info!(
+                    node_did = %node_did,
+                    count = report.requests_awaiting_outcome,
+                    "startup recovery deferred requests with unexpired leases"
+                );
+            }
         }
         Err(error) => {
             tracing::warn!(node_did = %node_did, error = %error, "startup recovery failed");

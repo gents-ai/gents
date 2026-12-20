@@ -42,6 +42,7 @@ impl RequestLifecycle {
         Ok(RecoveryReport {
             responses_recovered: active.responses_recovered,
             requests_recovered: active.requests.repaired,
+            requests_awaiting_outcome: active.requests.awaiting_outcome,
             background_wakes_redriven,
         })
     }
@@ -320,4 +321,34 @@ pub(super) fn configured_agent_accesses(
         );
     }
     Ok(accesses)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::request::lifecycle::test_support::{agent_identity, test_node};
+    use crate::test_support::{ClaimedRequest, Stage};
+
+    #[nuclei::test]
+    async fn unexpired_lease_rows_are_surfaced_in_recovery_report() {
+        let (node, home, identity, agent) = test_node().await;
+        let _lifecycle = ClaimedRequest::self_signed(&home, &agent)
+            .backend("lease-test")
+            .drive(Stage::Executing)
+            .await
+            .lifecycle;
+        let managed = agent_identity(&identity, &agent);
+
+        let report = RequestLifecycle::recover_all_with_identities_at(
+            &node,
+            identity.did(),
+            &[managed],
+            chrono::Utc::now(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(report.requests_recovered, 0);
+        assert_eq!(report.requests_awaiting_outcome, 1);
+    }
 }
