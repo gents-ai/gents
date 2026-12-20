@@ -964,13 +964,16 @@ async fn serve_foreground(
         };
         #[cfg(not(feature = "vera"))]
         let started_as_backup = false;
+        let mut prior_run_observation = None;
         if !started_as_backup {
             let claimed =
                 gents::runtime::startup_readiness::claim_startup_readiness(&node, identity.did())
                     .await
                     .context("claiming the readiness this home's previous process left behind");
             match claimed {
-                Ok(()) => {}
+                Ok(observation) => {
+                    prior_run_observation = Some(observation);
+                }
                 #[cfg(feature = "vera")]
                 Err(_) if demoted_during_startup(backup_desk.as_deref()).await => {
                     started_as_backup = true;
@@ -1096,6 +1099,7 @@ async fn serve_foreground(
                     configuration_tx,
                     activation_tx,
                 })),
+                prior_run_observation,
                 ..Default::default()
             },
         )
@@ -1883,7 +1887,7 @@ async fn hold_until_agent(standby: &mut BackupStandby<'_>, mut backup: bool) -> 
             if !serve_backup_until_active(standby).await? {
                 return Ok(false);
             }
-            gents::runtime::startup_readiness::claim_startup_readiness(
+            let _ = gents::runtime::startup_readiness::claim_startup_readiness(
                 standby.node,
                 standby.node_did,
             )
