@@ -613,6 +613,61 @@ async fn exhausted_backend_failure_retains_its_typed_availability_verdict() {
 }
 
 #[nuclei::test]
+async fn exhausted_capture_refusal_is_not_a_backend_availability_verdict() {
+    use futures::StreamExt;
+    let mut config = test_loop_config();
+    config.retry_policy = crate::completion_retry::CompletionRetryPolicy::no_retry();
+    // A transient store timeout under the capture is the failure class a real
+    // capture refusal carries (`PersistTransientStore` is `Transport`), yet the
+    // provider call was never issued: the run must end as a failure of the
+    // request, not park as backend unavailability.
+    let refusal = || {
+        crate::provider::http::Error::Instance(Box::new(
+            crate::rendered_request::transport::TransportError::CaptureFailed {
+                capture_scope: "inference.1".to_string(),
+                turn_index: 0,
+                attempt: 0,
+                source: crate::rendered_request::scope::CaptureBodyError::Persist(
+                    crate::rendered_request::RenderedRequestError::TransientStore(Box::new(
+                        std::io::Error::other("query execution timed out after 30 seconds"),
+                    )),
+                ),
+            },
+        ))
+    };
+    let mut stream = Box::pin(crate::loop_stream::run_loop_stream::<
+        _,
+        crate::session_hook::NoopSessionHook,
+    >(
+        ScriptedProvider::responding(move |_| {
+            Reply::Fail(crate::provider::error::CompletionError::HttpError(refusal()))
+        })
+        .claiming_capture(),
+        None,
+        TaggedMessage::unassociated(Message::user("hello")),
+        Vec::new(),
+        Arc::new(Vec::new()),
+        config,
+    ));
+    while let Some(item) = stream.next().await {
+        if let Err(error) = item {
+            assert!(
+                error.loop_verdict().is_none(),
+                "a capture refusal must not carry a loop verdict: {error}"
+            );
+            assert!(
+                error
+                    .to_string()
+                    .contains("rendered-request capture failed"),
+                "the failure must name the capture refusal: {error}"
+            );
+            return;
+        }
+    }
+    panic!("a capture refusal must end the stream with a failure");
+}
+
+#[nuclei::test]
 async fn foreground_tool_turn_carries_published_assistant_time_into_next_turn() {
     use futures::StreamExt;
     use gents_protocol::message_time::{MessageTime, MessageTimeKind, MessageTimeMode};
