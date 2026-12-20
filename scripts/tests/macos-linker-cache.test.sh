@@ -35,7 +35,7 @@ printf 'fn main() { assert_eq!(warm_dependency::value(), 7); }\n' > "$source_roo
 printf 'pub fn value() -> u8 { 7 }\n' > "$scratch/dependency/src/lib.rs"
 printf 'target/\n' > "$source_root/.gitignore"
 
-export LC_ALL=C RUSTC_WRAPPER= CARGO_BUILD_JOBS=1
+export LC_ALL=C RUSTC_WRAPPER='' CARGO_BUILD_JOBS=1
 unset CARGO_TARGET_DIR CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER CARGO_TARGET_X86_64_APPLE_DARWIN_LINKER
 cd "$source_root"
 cargo generate-lockfile --offline

@@ -327,8 +327,10 @@ jobs:
       - name: Install ruff
         run: .github/scripts/setup-ruff.sh
 
-      - name: Check the CI scripts for undefined names
-        run: ruff check --no-cache --select F821,F822,F823 scripts/ci .github/scripts scripts/evals
+      - name: Check all tracked shell and Python scripts
+        run: |
+          python3 .github/scripts/test-check-repo-scripts.py
+          python3 .github/scripts/check-repo-scripts.py --require-shellcheck --require-ruff
 
       - name: Run Harbor agent adapter tests
         run: python3 scripts/harbor/test_gents_agent.py

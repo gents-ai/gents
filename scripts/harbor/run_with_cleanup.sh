@@ -22,6 +22,7 @@ compose_projects() {
 
 compose_projects >"${baseline_file}"
 
+# shellcheck disable=SC2329 # invoked from cleanup trap
 cleanup_new_projects() {
   compose_projects | while IFS= read -r project; do
     case "${project}" in
@@ -34,19 +35,20 @@ cleanup_new_projects() {
 
     container_ids=$(docker ps -aq --filter "label=com.docker.compose.project=${project}")
     if [ -n "${container_ids}" ]; then
-      docker rm -f ${container_ids} >/dev/null 2>&1 || true
+      printf '%s\n' "${container_ids}" | xargs docker rm -f >/dev/null 2>&1 || true
     fi
     network_ids=$(docker network ls -q --filter "label=com.docker.compose.project=${project}")
     if [ -n "${network_ids}" ]; then
-      docker network rm ${network_ids} >/dev/null 2>&1 || true
+      printf '%s\n' "${network_ids}" | xargs docker network rm >/dev/null 2>&1 || true
     fi
     volume_ids=$(docker volume ls -q --filter "label=com.docker.compose.project=${project}")
     if [ -n "${volume_ids}" ]; then
-      docker volume rm -f ${volume_ids} >/dev/null 2>&1 || true
+      printf '%s\n' "${volume_ids}" | xargs docker volume rm -f >/dev/null 2>&1 || true
     fi
   done
 }
 
+# shellcheck disable=SC2329 # invoked via trap below
 cleanup() {
   status=$?
   trap - EXIT INT TERM
