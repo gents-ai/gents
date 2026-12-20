@@ -15,6 +15,7 @@ computes it against --base.
 """
 
 import argparse
+import contextlib
 import functools
 import hashlib
 import importlib.util
@@ -57,11 +58,22 @@ def load_reuse():
     return module
 
 
+@functools.cache
+def load_test_env():
+    """The hermetic test environment scrubber, beside this file however gate.py was loaded."""
+    spec = importlib.util.spec_from_file_location("gate_test_env", Path(__file__).resolve().with_name("test_env.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def __getattr__(name):
     if name == "tla_check":
         return load_tla_check()
     if name == "reuse":
         return load_reuse()
+    if name == "test_env":
+        return load_test_env()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 # Roles -> runner labels: the one inventory of CI runners. Jobs select runners
@@ -1269,52 +1281,53 @@ def cargo_test(label, arguments, harness=(), expect_tests=True, capture=True, is
         command += ["--", *harness]
     print(f"\n$ {shlex.join(command)}", flush=True)
     started = time.time()
-    process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, start_new_session=True)
     state = {"last": time.time(), "passed": 0, "failed": 0, "ignored": 0, "running": {}, "slow": {},
              "testing": False}
-
-    def read():
-        for raw in output_lines(process, state):
-            line = raw.decode("utf-8", "replace")
-            sys.stdout.write(line)
-            sys.stdout.flush()
-            state["last"] = time.time()
-            text = line.strip()
-            if text.startswith(("Running ", "Doc-tests ")):
-                state["testing"] = True
-            if match := RESULT.search(text):
-                for key, value in zip(("passed", "failed", "ignored"), match.groups()):
-                    state[key] += int(value)
-                state["running"].clear()
-                state["slow"].clear()
-            elif match := FINISHED.match(text):
-                state["running"].pop(match.group(1), None)
-                state["slow"].pop(match.group(1), None)
-            elif match := SLOW.match(text):
-                state["slow"].setdefault(match.group(1), time.time())
-            elif match := STARTED.match(text):
-                if not capture:
-                    state["running"].clear()
-                state["running"][match.group(1)] = time.time()
-
-    reader = threading.Thread(target=read, daemon=True)
-    reader.start()
     hung = []
-    while process.poll() is None:
-        time.sleep(1)
-        now = time.time()
-        overdue = [name for name, since in state["slow"].items() if now - since > TEST_TIMEOUT] if capture else []
-        if overdue or (state["testing"] and now - state["last"] > TEST_TIMEOUT):
-            hung = sorted(overdue or state["slow"] or state["running"]) or ["<no test in flight: build or harness>"]
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            break
-    process.wait()
-    reader.join()
-    process.stdout.close()
+    with load_test_env().hermetic_test_env(env) as isolated_env:
+        process = subprocess.Popen(command, cwd=ROOT, env=isolated_env, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, start_new_session=True)
+
+        def read():
+            for raw in output_lines(process, state):
+                line = raw.decode("utf-8", "replace")
+                sys.stdout.write(line)
+                sys.stdout.flush()
+                state["last"] = time.time()
+                text = line.strip()
+                if text.startswith(("Running ", "Doc-tests ")):
+                    state["testing"] = True
+                if match := RESULT.search(text):
+                    for key, value in zip(("passed", "failed", "ignored"), match.groups()):
+                        state[key] += int(value)
+                    state["running"].clear()
+                    state["slow"].clear()
+                elif match := FINISHED.match(text):
+                    state["running"].pop(match.group(1), None)
+                    state["slow"].pop(match.group(1), None)
+                elif match := SLOW.match(text):
+                    state["slow"].setdefault(match.group(1), time.time())
+                elif match := STARTED.match(text):
+                    if not capture:
+                        state["running"].clear()
+                    state["running"][match.group(1)] = time.time()
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        while process.poll() is None:
+            time.sleep(1)
+            now = time.time()
+            overdue = [name for name, since in state["slow"].items() if now - since > TEST_TIMEOUT] if capture else []
+            if overdue or (state["testing"] and now - state["last"] > TEST_TIMEOUT):
+                hung = sorted(overdue or state["slow"] or state["running"]) or ["<no test in flight: build or harness>"]
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                break
+        process.wait()
+        reader.join()
+        process.stdout.close()
     ran = state["passed"] + state["failed"]
     if state.get("pipe_held"):
         verdict = pipe_held_verdict(process)
@@ -2033,27 +2046,30 @@ def nextest(arguments, cwd=ROOT, label=None, expect=None, extra_env=None, drop_e
     started = time.time()
     counts = ""
     state = {}
-    if stdout_file is not None:
-        with open(stdout_file, "wb") as sink:
-            process = subprocess.Popen(command, cwd=cwd, env=env, stdout=sink, stderr=subprocess.PIPE,
+    isolate = bool(arguments) and arguments[0] == "run" and "--no-run" not in arguments
+    env_ctx = load_test_env().hermetic_test_env(env) if isolate else contextlib.nullcontext(env)
+    with env_ctx as run_env:
+        if stdout_file is not None:
+            with open(stdout_file, "wb") as sink:
+                process = subprocess.Popen(command, cwd=cwd, env=run_env, stdout=sink, stderr=subprocess.PIPE,
+                                           start_new_session=True)
+                for raw in output_lines(process, state, stream=process.stderr):
+                    line = raw.decode("utf-8", "replace")
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+                process.wait()
+                process.stderr.close()
+        else:
+            process = subprocess.Popen(command, cwd=cwd, env=run_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                        start_new_session=True)
-            for raw in output_lines(process, state, stream=process.stderr):
+            for raw in output_lines(process, state):
                 line = raw.decode("utf-8", "replace")
                 sys.stdout.write(line)
                 sys.stdout.flush()
+                if match := SUMMARY.match(line.rstrip()):
+                    counts = f"{match.group(2)} run: {match.group(3).strip()}"
             process.wait()
-            process.stderr.close()
-    else:
-        process = subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   start_new_session=True)
-        for raw in output_lines(process, state):
-            line = raw.decode("utf-8", "replace")
-            sys.stdout.write(line)
-            sys.stdout.flush()
-            if match := SUMMARY.match(line.rstrip()):
-                counts = f"{match.group(2)} run: {match.group(3).strip()}"
-        process.wait()
-        process.stdout.close()
+            process.stdout.close()
     if state.get("pipe_held"):
         verdict = pipe_held_verdict(process)
     else:

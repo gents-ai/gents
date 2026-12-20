@@ -1,7 +1,9 @@
 use super::support::{
-    cfg_test, item_cfg_test, named_exceptions, production_site_counts, repo_root, Workspace,
+    all_rust_sources, cfg_test, item_cfg_test, named_exceptions, production_site_counts, repo_root,
+    Workspace,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
 use syn::visit::{self, Visit};
 
 /// Behaviour comes from configuration documents and command-line flags, never
@@ -239,5 +241,339 @@ fn environment_reads_count_runtime_reads_outside_test_items() {
     ] {
         let syntax = syn::parse_file(source).expect("parse snippet");
         assert_eq!(environment_read_sites(&syntax), sites, "{source}");
+    }
+}
+
+/// Tests own throwaway directories (`tempfile::tempdir()`) and must not probe
+/// the developer's or runner's real home/data/config directories via `dirs::*`
+/// (which leaks host state into assertions or mutates live client records).
+/// This counts every `dirs::<locator>` lookup inside test files (`tests/`,
+/// `*tests.rs`, and `#[cfg(test)] mod ...;` files) and inside `#[cfg(test)]`
+/// / test-feature items of production files (including macro arguments and
+/// `use dirs::<locator>` imports). Each exception names why its test
+/// legitimately inspects platform directory resolution.
+#[rustfmt::skip]
+const TEST_DIRS_EXCEPTIONS: &[(&str, usize, &str)] = &[
+    ("crates/gents-store/src/client_journal/paths.rs", 2, "verifies DesktopPaths::account_data_dir matches the host platform's dirs::home_dir() / dirs::data_local_dir()"),
+    ("crates/gents-store/src/local/home/test_guard.rs", 2, "implements refuse_real_gents_home (test-home-guard) by checking resolved paths against dirs::home_dir() / dirs::data_local_dir()"),
+    ("crates/gents-tools/src/native/shared/command_credentials_tests.rs", 7, "verifies capture_native protects the platform's default desktop/CLI client state and XDG_DATA_HOME overrides"),
+];
+
+const DIRS_LOCATORS: &[&str] = &[
+    "audio_dir",
+    "cache_dir",
+    "config_dir",
+    "config_local_dir",
+    "data_dir",
+    "data_local_dir",
+    "desktop_dir",
+    "document_dir",
+    "download_dir",
+    "executable_dir",
+    "font_dir",
+    "home_dir",
+    "picture_dir",
+    "preference_dir",
+    "public_dir",
+    "runtime_dir",
+    "state_dir",
+    "template_dir",
+    "video_dir",
+];
+
+struct TestDirsVisitor {
+    in_test: bool,
+    qualified: usize,
+    bare: Vec<String>,
+    imported: BTreeSet<String>,
+}
+
+fn qualified_dirs_locator<'a>(mut segments: impl DoubleEndedIterator<Item = &'a str>) -> bool {
+    let function = segments.next_back().unwrap_or_default();
+    DIRS_LOCATORS.contains(&function) && segments.next_back() == Some("dirs")
+}
+
+impl TestDirsVisitor {
+    fn new(test_file: bool) -> Self {
+        Self {
+            in_test: test_file,
+            qualified: 0,
+            bare: Vec::new(),
+            imported: BTreeSet::new(),
+        }
+    }
+
+    fn imports(&mut self, prefix: &mut Vec<String>, tree: &syn::UseTree) {
+        let from_dirs = prefix.last().is_some_and(|last| last == "dirs");
+        match tree {
+            syn::UseTree::Path(path) => {
+                prefix.push(path.ident.to_string());
+                self.imports(prefix, &path.tree);
+                prefix.pop();
+            }
+            syn::UseTree::Name(name) if from_dirs => {
+                let name = name.ident.to_string();
+                if DIRS_LOCATORS.contains(&name.as_str()) {
+                    self.imported.insert(name);
+                }
+            }
+            syn::UseTree::Rename(rename)
+                if from_dirs && DIRS_LOCATORS.contains(&rename.ident.to_string().as_str()) =>
+            {
+                self.imported.insert(rename.rename.to_string());
+            }
+            syn::UseTree::Glob(_) if from_dirs => {
+                self.imported
+                    .extend(DIRS_LOCATORS.iter().map(ToString::to_string));
+            }
+            syn::UseTree::Group(group) => {
+                for tree in &group.items {
+                    self.imports(prefix, tree);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn macro_tokens(&mut self, stream: proc_macro2::TokenStream) {
+        let tokens = stream.into_iter().collect::<Vec<_>>();
+        for (index, token) in tokens.iter().enumerate() {
+            match token {
+                proc_macro2::TokenTree::Group(group) => self.macro_tokens(group.stream()),
+                proc_macro2::TokenTree::Ident(function)
+                    if DIRS_LOCATORS.contains(&function.to_string().as_str())
+                        && index >= 3
+                        && matches!(&tokens[index - 1], proc_macro2::TokenTree::Punct(punct) if punct.as_char() == ':')
+                        && matches!(&tokens[index - 2], proc_macro2::TokenTree::Punct(punct) if punct.as_char() == ':')
+                        && matches!(&tokens[index - 3], proc_macro2::TokenTree::Ident(module) if module == "dirs") =>
+                {
+                    self.qualified += 1;
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
+impl<'ast> Visit<'ast> for TestDirsVisitor {
+    fn visit_item(&mut self, item: &'ast syn::Item) {
+        let was_in_test = self.in_test;
+        if item_cfg_test(item) {
+            self.in_test = true;
+        }
+        visit::visit_item(self, item);
+        self.in_test = was_in_test;
+    }
+
+    fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
+        let was_in_test = self.in_test;
+        if cfg_test(&item.attrs) {
+            self.in_test = true;
+        }
+        visit::visit_impl_item_fn(self, item);
+        self.in_test = was_in_test;
+    }
+
+    fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
+        self.imports(&mut Vec::new(), &item.tree);
+    }
+
+    fn visit_expr_path(&mut self, expression: &'ast syn::ExprPath) {
+        if self.in_test {
+            let segments = expression
+                .path
+                .segments
+                .iter()
+                .map(|segment| segment.ident.to_string())
+                .collect::<Vec<_>>();
+            if qualified_dirs_locator(segments.iter().map(String::as_str)) {
+                self.qualified += 1;
+            } else if let [name] = segments.as_slice() {
+                self.bare.push(name.clone());
+            }
+        }
+        visit::visit_expr_path(self, expression);
+    }
+
+    fn visit_macro(&mut self, invocation: &'ast syn::Macro) {
+        if self.in_test {
+            self.macro_tokens(invocation.tokens.clone());
+        }
+        visit::visit_macro(self, invocation);
+    }
+}
+
+fn test_dirs_sites(syntax: &syn::File, test_file: bool) -> usize {
+    let mut visitor = TestDirsVisitor::new(test_file);
+    visitor.visit_file(syntax);
+    visitor.qualified
+        + visitor
+            .bare
+            .iter()
+            .filter(|name| visitor.imported.contains(*name))
+            .count()
+}
+
+fn module_dir(file: &Path) -> PathBuf {
+    let parent = file.parent().expect("source has a parent").to_path_buf();
+    match file.file_stem().and_then(|stem| stem.to_str()) {
+        Some("mod" | "lib" | "main") => parent,
+        Some(stem) => parent.join(stem),
+        None => parent,
+    }
+}
+
+fn explicit_path_attr(attributes: &[syn::Attribute]) -> Option<String> {
+    attributes.iter().find_map(|attribute| {
+        let syn::Meta::NameValue(pair) = &attribute.meta else {
+            return None;
+        };
+        let syn::Expr::Lit(literal) = &pair.value else {
+            return None;
+        };
+        let syn::Lit::Str(value) = &literal.lit else {
+            return None;
+        };
+        pair.path.is_ident("path").then(|| value.value())
+    })
+}
+
+/// Out-of-line modules that exist ONLY under `#[cfg(test)]` / test features
+/// (skipping dual-visibility modules such as `#[cfg(test)] pub mod shared;`
+/// paired with `#[cfg(not(test))] mod shared;`).
+fn collect_test_only_modules(
+    path_base: &Path,
+    directory: &Path,
+    items: &[syn::Item],
+    output: &mut Vec<PathBuf>,
+) {
+    let mut production_names = BTreeSet::new();
+    for item in items {
+        if let syn::Item::Mod(module) = item {
+            if module.content.is_none() && !cfg_test(&module.attrs) {
+                production_names.insert(module.ident.to_string());
+            }
+        }
+    }
+    for item in items {
+        let syn::Item::Mod(module) = item else {
+            continue;
+        };
+        let name = module.ident.to_string();
+        match &module.content {
+            Some((_, nested)) if !cfg_test(&module.attrs) => {
+                let inline = directory.join(&name);
+                collect_test_only_modules(&inline, &inline, nested, output);
+            }
+            None if cfg_test(&module.attrs) && !production_names.contains(&name) => {
+                match explicit_path_attr(&module.attrs) {
+                    Some(path) => output.push(path_base.join(path)),
+                    None => {
+                        output.push(directory.join(format!("{name}.rs")));
+                        output.push(directory.join(name));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn test_dirs_site_counts() -> BTreeMap<String, usize> {
+    let root = repo_root();
+    let workspace = Workspace::load(&root);
+    let mut sources = Vec::new();
+    for (member_path, _) in workspace.members.values() {
+        all_rust_sources(&root.join(member_path), &mut sources);
+    }
+    sources.sort();
+    sources.dedup();
+    let parsed = sources
+        .into_iter()
+        .map(|path| {
+            let source = std::fs::read_to_string(&path).expect("read Rust source");
+            let syntax = syn::parse_file(&source)
+                .unwrap_or_else(|error| panic!("parse {}: {error}", path.display()));
+            (path, syntax)
+        })
+        .collect::<Vec<_>>();
+    let mut test_modules = Vec::new();
+    for (path, syntax) in &parsed {
+        let parent = path.parent().expect("source has a parent");
+        collect_test_only_modules(parent, &module_dir(path), &syntax.items, &mut test_modules);
+    }
+    parsed
+        .into_iter()
+        .filter_map(|(path, syntax)| {
+            let is_test_file = path
+                .components()
+                .any(|component| component.as_os_str() == "tests")
+                || path
+                    .file_name()
+                    .is_some_and(|name| name.to_string_lossy().ends_with("tests.rs"))
+                || test_modules.iter().any(|module| path.starts_with(module));
+            let sites = test_dirs_sites(&syntax, is_test_file);
+            if sites == 0 {
+                return None;
+            }
+            let relative = path
+                .strip_prefix(&root)
+                .expect("source is in repository")
+                .to_string_lossy()
+                .replace('\\', "/");
+            Some((relative, sites))
+        })
+        .collect()
+}
+
+#[test]
+fn test_dirs_lookups_are_named_exceptions() {
+    named_exceptions(
+        "test dirs lookup",
+        TEST_DIRS_EXCEPTIONS,
+        &test_dirs_site_counts(),
+        "test dirs::* lookup(s)",
+        "pass a tempfile::tempdir() path instead of probing the host's directories",
+    );
+}
+
+#[test]
+fn test_dirs_lookups_count_host_directory_probes_in_test_code() {
+    for (source, test_file, sites) in [
+        ("fn f() { let _ = dirs::home_dir(); }", false, 0),
+        (
+            "#[cfg(test)] fn f() { let _ = dirs::home_dir(); }",
+            false,
+            1,
+        ),
+        (
+            "#[cfg(test)] mod t { fn f() { let _ = (dirs::home_dir(), dirs::data_local_dir()); } }",
+            false,
+            2,
+        ),
+        (
+            "#[cfg(any(test, feature = \"test-home-guard\"))] fn f() { let _ = dirs::home_dir(); }",
+            false,
+            1,
+        ),
+        (
+            "#[cfg(test)] fn f() { assert_eq!(dirs::data_local_dir(), None); }",
+            false,
+            1,
+        ),
+        (
+            "use dirs::home_dir; #[cfg(test)] fn f() { let _ = home_dir(); }",
+            false,
+            1,
+        ),
+        (
+            "#[cfg(test)] fn f() { let _ = dirs::dispatch(1); let _ = allowed_dirs::home_dir(); }",
+            false,
+            0,
+        ),
+        ("fn helper() { let _ = dirs::home_dir(); }", true, 1),
+    ] {
+        let syntax = syn::parse_file(source).expect("parse snippet");
+        assert_eq!(test_dirs_sites(&syntax, test_file), sites, "{source}");
     }
 }
