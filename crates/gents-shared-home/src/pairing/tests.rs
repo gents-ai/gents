@@ -790,6 +790,7 @@ pub(crate) fn assert_no_legacy_validator_secrets(data: &std::path::Path) {
 }
 
 pub(crate) async fn verify_encrypted_publication(paired: &Paired) -> anyhow::Result<()> {
+    use acp::RemotePolicies;
     use gents_store::local::document_acp::sealed_bulletin::{BulletinKeyError, SealedBulletinKeys};
     use vera::vera_rs::SealedBulletinError;
 
@@ -867,25 +868,24 @@ pub(crate) async fn verify_encrypted_publication(paired: &Paired) -> anyhow::Res
             "the former holder opens the certified post",
         ),
     ] {
-        let opened = found_on_node(node, what, async || {
-            match keys
-                .open_post_after(
-                    namespace,
-                    &published.id,
-                    recipient,
-                    version,
-                    &published.fence,
-                )
-                .await
-            {
-                Ok(plaintext) => plaintext,
-                Err(error) => {
-                    tracing::debug!(%error, "certified bulletin readback is pending");
-                    None
-                }
-            }
+        // Only replication progress wakes this subscription. Once the fence
+        // is visible, surface any proof or decryption failure immediately.
+        found_on_node(node, what, async || {
+            let status = node.vera_acp()?.light_client_status().ok()?;
+            (status.height >= published.fence.revision).then_some(())
         })
         .await;
+        let opened = keys
+            .open_post_after(
+                namespace,
+                &published.id,
+                recipient,
+                version,
+                &published.fence,
+            )
+            .await
+            .unwrap_or_else(|error| panic!("{what}: {error}"))
+            .unwrap_or_else(|| panic!("{what}: missing post at the publication fence"));
         assert_eq!(opened, plaintext, "{what}");
     }
 
