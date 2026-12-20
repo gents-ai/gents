@@ -2453,6 +2453,22 @@ mod server_key_tests {
     }
 
     #[test]
+    fn p2p_transport_is_read_from_the_environment_when_the_flag_is_absent() {
+        {
+            let _none = gents_store::test_support::EnvVarGuard::set("GENTS_P2P_TRANSPORT", "none");
+            assert_eq!(parse_server(&[]).p2p_transport, P2pTransportArg::None);
+        }
+        assert_eq!(parse_server(&[]).p2p_transport, P2pTransportArg::Pinc);
+        {
+            let _pinc = gents_store::test_support::EnvVarGuard::set("GENTS_P2P_TRANSPORT", "pinc");
+            assert_eq!(
+                parse_server(&["--p2p-transport", "none"]).p2p_transport,
+                P2pTransportArg::None
+            );
+        }
+    }
+
+    #[test]
     fn store_memory_flags_override_their_preset_and_refuse_zero() {
         assert_eq!(
             store_memory(&parse_server(&[])).unwrap(),
