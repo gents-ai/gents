@@ -17,6 +17,7 @@ fn classified(error: &InferenceError, text: &str) -> crate::error::ClassifiedFai
         error: error.clone(),
         report: crate::error::ProviderReport::classify_failure_text(&format!("{text}\n{error}")),
         text: text.to_string(),
+        capture: None,
     }
 }
 
