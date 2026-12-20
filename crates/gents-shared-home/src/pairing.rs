@@ -64,7 +64,6 @@ use gents_store::schema::catalog::SharedTransportHome;
 use vera_embedded::{DeviceChange, DeviceKey};
 
 use super::device_state;
-use super::devices::DeviceList;
 use super::{device_sync, reach, Result};
 use gents_store::local::document_acp::administration::AdministerNext;
 
@@ -331,6 +330,9 @@ fn complete_when_reached(
                         continue;
                     }
                 }
+                if std::time::Instant::now() >= deadline {
+                    return;
+                }
                 match complete_pairing_locked(&node, &owner, &account, &desk, &peer).await {
                     Ok(_) => return,
                     Err(error) => tracing::debug!(%error, %key, "paired validator enrollment has not settled"),
@@ -397,7 +399,7 @@ async fn pair_device_inner(
     let peer_address = active_peer_address
         .as_ref()
         .map(|_| request.candidate_ticket.clone());
-    let existing_devices = DeviceList::of(data).read()?;
+    let existing_devices = device_sync::read_devices(data).await?;
     let active = existing_devices
         .iter()
         .find(|listed| listed.node == own)
@@ -425,7 +427,7 @@ async fn pair_device_inner(
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
     let genesis = hosted.record().to_vec();
     let key = embedded_vera::transport_key(&device);
-    let replaced = replaced_keys(data, &joining.node, &key)?;
+    let replaced = replaced_keys(existing_devices, &joining.node, &key);
     let listed_device = HomeDevice {
         key: key.clone(),
         address: joining.listen,
@@ -464,7 +466,9 @@ async fn pair_device_inner(
             .set_shared_device_membership(&scope.group, &candidate, true)
             .await
             .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
-        DeviceList::of(data).register_node(&rollback.key, device_node.clone())?;
+        let key = rollback.key.clone();
+        let document = device_node.clone();
+        device_sync::with_devices(data, move |book| book.register_node(&key, document)).await?;
         let registration = owner
             .device_registration_evidence(&candidate, &device_node)
             .await
@@ -486,7 +490,7 @@ async fn pair_device_inner(
         host_node: scope.host_node,
         device_node,
     };
-    let devices = DeviceList::of(data).read()?;
+    let devices = device_sync::read_devices(data).await?;
     Ok((
         Pairing {
             account: account.clone(),
@@ -587,22 +591,16 @@ fn pairing_peer_address(request: &EnrollmentRequestRecord, own: &str) -> Result<
     Ok(Some(offer.server_ticket))
 }
 
-/// The keys earlier pairings gave the device whose Node is `node`, which the
-/// home at `data` stores, that differ from `key`, the one it is paired with
-/// now.
-fn replaced_keys(data: &Path, node: &str, key: &str) -> Result<Vec<String>> {
-    let Some(earlier) = DeviceList::of(data)
-        .read()?
-        .into_iter()
-        .find(|listed| listed.node == node)
-    else {
-        return Ok(Vec::new());
+/// Earlier transport keys issued to the same Node.
+fn replaced_keys(devices: Vec<HomeDevice>, node: &str, key: &str) -> Vec<String> {
+    let Some(earlier) = devices.into_iter().find(|listed| listed.node == node) else {
+        return Vec::new();
     };
     let mut replaced = earlier.replaced;
     replaced.push(earlier.key);
     replaced.retain(|replaced| replaced != key);
     replaced.dedup();
-    Ok(replaced)
+    replaced
 }
 
 /// List `device` in the shared home at `data`, have its running `node`
@@ -625,7 +623,9 @@ async fn admit_with_previous(
         .node_identity_did()
         .ok_or(DocumentAcpError::Unavailable)?;
     if let Some(address) = active_peer_address {
-        DeviceList::of(data).remember_peer_address(own, address)?;
+        let node = own.to_owned();
+        device_sync::with_devices(data, move |book| book.remember_peer_address(&node, address))
+            .await?;
     }
     let stored = device.key.clone();
     let (devices, previous) = device_sync::admit_with_previous(data, own, device, |devices| {

@@ -59,7 +59,13 @@ pub(crate) async fn hand_over_before_sleep<S, L, F>(
                     continue;
                 };
                 let budget = allowance.min(signals.allowance());
-                let handover = leave(budget);
+                let stopping = shutdown.clone();
+                let handover = async {
+                    // Shutdown can win the selection before the first poll.
+                    if !*stopping.borrow() {
+                        leave(budget).await;
+                    }
+                };
                 futures::pin_mut!(handover);
                 let finished = nuclei::select! {
                     biased;

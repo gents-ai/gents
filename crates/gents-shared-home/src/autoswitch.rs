@@ -339,16 +339,17 @@ pub(crate) async fn leave_bounded(
         }
         AfterDelivery::Resume => {
             let data = data.to_path_buf();
-            nuclei::task::spawn_blocking(move || role::abandon(&data))
+            let abandoned = nuclei::task::spawn_blocking(move || role::abandon(&data))
                 .join()
                 .await
                 .map_err(|source| {
                     DocumentAcpError::NotMoved(Box::new(std::io::Error::other(source.to_string())))
-                })??;
+                });
             hosted
                 .resume()
                 .await
                 .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+            abandoned??;
             Ok(Moved::Stayed)
         }
     }

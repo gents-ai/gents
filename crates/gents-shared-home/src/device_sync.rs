@@ -69,40 +69,31 @@ pub(crate) fn after_set(outcome: SetOutcome) -> Next {
     }
 }
 
-async fn read_devices(data: &Path) -> Result<Vec<HomeDevice>> {
+pub(super) async fn with_devices<T: Send + 'static>(
+    data: &Path,
+    operation: impl FnOnce(DeviceList<'_>) -> Result<T> + Send + 'static,
+) -> Result<T> {
     let data = data.to_path_buf();
     let path = data.join(DEPLOYMENT_RECORD);
-    nuclei::task::spawn_blocking(move || DeviceList::of(&data).read())
+    nuclei::task::spawn_blocking(move || operation(DeviceList::of(&data)))
         .join()
         .await
         .map_err(|source| DocumentAcpError::Inspect {
             path,
             source: std::io::Error::other(source.to_string()),
         })?
+}
+
+pub(super) async fn read_devices(data: &Path) -> Result<Vec<HomeDevice>> {
+    with_devices(data, |book| book.read()).await
 }
 
 async fn replace_device(data: &Path, device: HomeDevice) -> Result<Option<HomeDevice>> {
-    let data = data.to_path_buf();
-    let path = data.join(DEPLOYMENT_RECORD);
-    nuclei::task::spawn_blocking(move || DeviceList::of(&data).replace(device))
-        .join()
-        .await
-        .map_err(|source| DocumentAcpError::Inspect {
-            path,
-            source: std::io::Error::other(source.to_string()),
-        })?
+    with_devices(data, move |book| book.replace(device)).await
 }
 
 async fn restore_device(data: &Path, key: String, previous: Option<HomeDevice>) -> Result<()> {
-    let data = data.to_path_buf();
-    let path = data.join(DEPLOYMENT_RECORD);
-    nuclei::task::spawn_blocking(move || DeviceList::of(&data).restore(&key, previous))
-        .join()
-        .await
-        .map_err(|source| DocumentAcpError::Inspect {
-            path,
-            source: std::io::Error::other(source.to_string()),
-        })?
+    with_devices(data, move |book| book.restore(&key, previous)).await
 }
 
 /// Hand `set` the devices the shared home at `data` stores, other than the
