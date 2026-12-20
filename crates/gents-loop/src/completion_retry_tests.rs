@@ -436,6 +436,30 @@ fn capture_failure_origin_follows_the_lean_model() {
 }
 
 #[test]
+fn exhausted_verdict_follows_the_lean_model() {
+    gents_lean_vocab::families::completion_retry_exhausted_verdict::replay::<String, String>(
+        |input| {
+            let class = match input.failure_class.as_str() {
+                "transport" => FailureClass::Transport,
+                "empty_sample" => FailureClass::EmptySample,
+                "empty_without_finish" => FailureClass::EmptyWithoutFinish,
+                "parse_bad_request" => FailureClass::ParseBadRequest,
+                "reasoning_rejected" => FailureClass::ReasoningRejected,
+                "context_overflow" => FailureClass::ContextOverflow,
+                "account_limited" => FailureClass::AccountLimited,
+                "permanent" => FailureClass::Permanent,
+                other => panic!("unknown failure class {other}"),
+            };
+            match exhausted_verdict(class, input.is_capture) {
+                ExhaustedVerdict::BackendUnavailable => "backend_unavailable",
+                ExhaustedVerdict::TerminalFailure => "terminal_failure",
+            }
+            .to_owned()
+        },
+    );
+}
+
+#[test]
 fn empty_completion_kind_failure_class_follows_the_lean_model() {
     gents_lean_vocab::families::completion_retry_empty_completion_kind_failure_class::replay::<
         String,
