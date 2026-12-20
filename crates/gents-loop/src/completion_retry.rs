@@ -67,6 +67,28 @@ pub fn capture_failure_origin(
     }
 }
 
+/// Lean `CompletionRetry.ExhaustedVerdict`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExhaustedVerdict {
+    BackendUnavailable,
+    TerminalFailure,
+}
+
+/// Lean `CompletionRetry.exhaustedVerdict`: how a run that spent its retry
+/// budget on a failure of this class ends. Only an unanswered provider parks
+/// the request as backend unavailability; a capture refusal never issued the
+/// provider call, so the request fails on the capture's own account.
+pub fn exhausted_verdict(class: FailureClass, is_capture: bool) -> ExhaustedVerdict {
+    if is_capture {
+        ExhaustedVerdict::TerminalFailure
+    } else {
+        match class {
+            FailureClass::Transport => ExhaustedVerdict::BackendUnavailable,
+            _ => ExhaustedVerdict::TerminalFailure,
+        }
+    }
+}
+
 /// Lean `CompletionRetry.EmptyCompletionKind`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmptyCompletionKind {
