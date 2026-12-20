@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use gents_service::network_settings::NetworkSettings;
 use gents_store::local::backend_protection::{FreshBackendStore, ProtectedBackendStore};
 use gents_store::local::document_acp::DocumentAcp;
-use gents_store::local::home::StoreLock;
+use gents_store::local::home::{StoreLock, JOINING_MARKER_FILE_NAME};
 
 use super::*;
 
@@ -28,8 +28,6 @@ pub struct JoinedHome {
     lock: StoreLock,
 }
 
-const JOINING_MARKER: &str = ".joining-shared-home";
-
 fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result<()> {
     use gents_store::local::home::{P2P_SECRET_KEY_FILE_NAME, P2P_SECRET_KEY_TMP_FILE_NAME};
     let metadata = match std::fs::symlink_metadata(home) {
@@ -43,7 +41,7 @@ fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result
     let message =
         "joining requires a new or previously prepared home; existing files were left untouched";
     anyhow::ensure!(metadata.is_dir(), "{message}");
-    let marker = home.join(JOINING_MARKER);
+    let marker = home.join(JOINING_MARKER_FILE_NAME);
     match std::fs::symlink_metadata(&marker) {
         Ok(metadata) => {
             anyhow::ensure!(
@@ -195,7 +193,7 @@ impl JoiningHome {
         let config_home = self.home.clone();
         nuclei::task::spawn_blocking(move || {
             retain_pairing_address(&config_home, listen)?;
-            std::fs::remove_file(config_home.join(JOINING_MARKER))?;
+            std::fs::remove_file(config_home.join(JOINING_MARKER_FILE_NAME))?;
             clear_init_pending(&config_home)
         })
         .await?;

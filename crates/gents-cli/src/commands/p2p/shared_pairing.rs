@@ -180,7 +180,10 @@ impl Progress {
     }
 }
 
-fn decode_message<T: DeserializeOwned>(line: &[u8]) -> Result<T> {
+fn decode_message<T>(line: &[u8]) -> Result<T>
+where
+    T: DeserializeOwned,
+{
     ensure!(
         !line.is_empty() && line.len() <= MAX_MESSAGE && line.ends_with(b"\n"),
         "expected one bounded JSON line with a final newline from the other device"
