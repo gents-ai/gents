@@ -155,8 +155,10 @@ impl ToolCallLifecycle {
         let deadline_at = admission.deadline_at;
         let tool_name = admission.tool_name;
         let persisted_selected = admission.selected_tool_identity;
-        let stable_id = format!("spawned:{parent_doc_id}");
-        let stable_key = format!("{parent_doc_id}:spawned-background");
+        let stable_id =
+            gents_session::session::tool_output_rows::spawned_tool_call_id(&parent_doc_id);
+        let stable_key =
+            gents_session::session::tool_output_rows::spawned_tool_call_key(&parent_doc_id);
         let persisted_parent_doc_id = parent_doc_id.clone();
         let persisted_request_doc_id = request_doc_id.clone();
         let persisted_accepted_header_doc_id = accepted_header_doc_id.clone();

@@ -638,6 +638,36 @@ async fn accepted_tool_arguments_read_only_the_accepted_message() {
         serde_json::from_str::<Value>(&accepted[&second_doc]).unwrap(),
         second_arguments
     );
+
+    let mut plugin_child = second
+        .admit_plugin_effect(1, "file_digest", r#"{"totalCases":6}"#)
+        .await
+        .expect("admit plugin child");
+    plugin_child.start_running().await.unwrap();
+    plugin_child.complete("persisted digest").await.unwrap();
+    let child_doc = plugin_child.doc_id().expect("plugin child doc").to_owned();
+    let mixed = load_accepted_tool_calls(
+        access,
+        &node_did,
+        &session_id,
+        requester_did.as_deref(),
+        &[first_doc.clone(), child_doc.clone()],
+    )
+    .await
+    .expect("mixed direct and plugin-child bindings resolve without reading unrelated messages");
+    assert_eq!(mixed.len(), 2);
+    let mixed = mixed
+        .into_iter()
+        .map(|call| (call.doc_id.clone().unwrap(), call))
+        .collect::<BTreeMap<_, _>>();
+    assert_eq!(
+        serde_json::from_str::<Value>(&mixed[&child_doc].args).unwrap(),
+        serde_json::json!({"totalCases": 6})
+    );
+    assert_eq!(
+        mixed[&child_doc].result.as_deref(),
+        Some("persisted digest")
+    );
     assert!(load_accepted_tool_arguments(
         access,
         &node_did,
