@@ -37,6 +37,16 @@ pub async fn upsert_agent_with_publication_on(
         agent_did: document.agent_did.clone(),
     };
     let owner = document.node_did.as_str();
+    let candidate = super::owner_tools::agent_save_candidate(
+        access,
+        owner,
+        &document.agent_did,
+        context_patch
+            .map(|patch| patch.context_id.as_str())
+            .or(document.context_id.as_deref()),
+        context_patch.and_then(|patch| patch.changes.get("tools_id")),
+    )
+    .await;
     let admission = observe(
         access,
         owner,
@@ -45,7 +55,7 @@ pub async fn upsert_agent_with_publication_on(
     )
     .await
     .map_err(agent_failure)?;
-    access
+    let result = access
         .transact_write_with_agent_publication("desktop.agent.save", observer, |txn| {
             let (admission, binding, ceiling) = (&admission, &binding, &ceiling);
             Box::pin(async move {
@@ -63,7 +73,25 @@ pub async fn upsert_agent_with_publication_on(
                 Ok(())
             })
         })
-        .await
+        .await;
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            if let Some(candidate) = candidate {
+                if let Some(refusal) = super::owner_tools::refusal_for_error(
+                    access,
+                    owner,
+                    std::slice::from_ref(&candidate),
+                    &error,
+                )
+                .await
+                {
+                    return Err(anyhow::Error::new(refusal));
+                }
+            }
+            Err(error)
+        }
+    }
 }
 
 pub async fn delete_agent_on(access: &ConfigAccess, node_did: &str, id: &str) -> Result<usize> {

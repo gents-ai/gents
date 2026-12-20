@@ -1,6 +1,6 @@
 use std::error::Error;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{NextCall, StringUpdate};
 
@@ -192,6 +192,68 @@ pub struct AgentContextPatch {
     pub context_id: String,
     pub changes: serde_json::Map<String, serde_json::Value>,
 }
+
+/// A Tools selection that the current client cannot project because the
+/// required native grants belong to the runtime owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct OwnerToolsRefusal {
+    pub node_did: String,
+    pub runtime_owner_did: String,
+    pub agent_did: String,
+    pub tools_id: String,
+    pub permissions: Vec<String>,
+    pub command: String,
+}
+
+impl OwnerToolsRefusal {
+    pub fn new(
+        node_did: impl Into<String>,
+        runtime_owner_did: impl Into<String>,
+        agent_did: impl Into<String>,
+        tools_id: impl Into<String>,
+        permissions: Vec<String>,
+    ) -> Self {
+        let agent_did = agent_did.into();
+        let tools_id = tools_id.into();
+        let command = format!("gents config agent tools {agent_did} {tools_id}");
+        Self {
+            node_did: node_did.into(),
+            runtime_owner_did: runtime_owner_did.into(),
+            agent_did,
+            tools_id,
+            permissions,
+            command,
+        }
+    }
+
+    pub fn explanation(&self, held_by: &str) -> String {
+        format!(
+            "Tools {} for Agent {} needs native permissions this client cannot grant: {}. The runtime owner is {}; the owner key is held by {held_by}.",
+            self.tools_id,
+            self.agent_did,
+            self.permissions.join(", "),
+            self.runtime_owner_did
+        )
+    }
+}
+
+impl std::fmt::Display for OwnerToolsRefusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "Tools {} for Agent {} needs native permissions this client cannot grant: {}. The runtime owner {} can apply it with: {}",
+            self.tools_id,
+            self.agent_did,
+            self.permissions.join(", "),
+            self.runtime_owner_did,
+            self.command
+        )
+    }
+}
+
+impl std::error::Error for OwnerToolsRefusal {}
 
 /// Lean `SelfConfig.AgentRefusal`: the admission check that refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -333,6 +333,7 @@ fn export_all(dir: &Path) -> Result<(), String> {
     export_types!(
         BridgeErrorCode,
         BridgeError,
+        gents_protocol::operations::agent::OwnerToolsRefusal,
         DesktopClientSnapshot,
         DesktopInitSummary,
         ManagedServerState,

@@ -17,6 +17,8 @@ pub enum BridgeErrorCode {
     GoalControlRejected,
     /// DefraDB explicitly rejected the authenticated operation.
     PermissionDenied,
+    /// The selected Tools need native grants that only the runtime owner can apply.
+    OwnerToolsGrantRequired,
     NotFound,
     InvalidArgument,
     Unsupported,
@@ -52,6 +54,7 @@ impl BridgeErrorCode {
             Self::ProjectionPending => "projectionPending",
             Self::GoalControlRejected => "goalControlRejected",
             Self::PermissionDenied => "permissionDenied",
+            Self::OwnerToolsGrantRequired => "ownerToolsGrantRequired",
             Self::NotFound => "notFound",
             Self::InvalidArgument => "invalidArgument",
             Self::Unsupported => "unsupported",
@@ -140,6 +143,7 @@ pub struct BridgeError {
     pub endpoint: Option<String>,
     pub operation_code: Option<String>,
     pub next_call: Option<Box<BridgeNextCall>>,
+    pub owner_tools_refusal: Option<Box<gents_protocol::operations::agent::OwnerToolsRefusal>>,
     #[serde(skip)]
     #[cfg_attr(feature = "typescript", ts(skip))]
     transport_source: Option<std::sync::Arc<net::Error>>,
@@ -153,6 +157,7 @@ impl PartialEq for BridgeError {
             && self.endpoint == other.endpoint
             && self.operation_code == other.operation_code
             && self.next_call == other.next_call
+            && self.owner_tools_refusal == other.owner_tools_refusal
     }
 }
 impl Eq for BridgeError {}
@@ -221,7 +226,21 @@ impl BridgeError {
             endpoint: None,
             operation_code: None,
             next_call: None,
+            owner_tools_refusal: None,
             transport_source: None,
+        }
+    }
+
+    pub fn owner_tools_refusal(
+        refusal: &gents_protocol::operations::agent::OwnerToolsRefusal,
+        held_by: &str,
+    ) -> Self {
+        Self {
+            owner_tools_refusal: Some(Box::new(refusal.clone())),
+            ..Self::new(
+                BridgeErrorCode::OwnerToolsGrantRequired,
+                refusal.explanation(held_by),
+            )
         }
     }
 
@@ -284,6 +303,11 @@ impl BridgeError {
             .or_else(|| error.chain().find_map(|cause| cause.downcast_ref::<Self>()))
         {
             return classified.clone();
+        }
+        if let Some(refusal) = error.chain().find_map(|cause| {
+            cause.downcast_ref::<gents_protocol::operations::agent::OwnerToolsRefusal>()
+        }) {
+            return Self::owner_tools_refusal(refusal, "another local client");
         }
         if crate::config_client::TransactionFailure::config_client_error(&error)
             .is_some_and(crate::config_client::ConfigClientError::edge_requires_delegation)

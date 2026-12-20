@@ -117,6 +117,11 @@ pub(crate) enum AgentCommand {
     )]
     Default(AgentDefaultArgs),
     #[command(
+        name = "tools",
+        about = "Select the Tools an Agent uses through the shared desired-state path"
+    )]
+    Tools(AgentToolsArgs),
+    #[command(
         name = "grant-self-config",
         about = "Grant an agent permission to update its own Agent document"
     )]
@@ -559,6 +564,20 @@ pub(crate) struct AgentDefaultArgs {
     pub(crate) enable: bool,
     #[arg(value_name = "AGENT_DID")]
     pub(crate) agent_did: String,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct AgentToolsArgs {
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
+    #[arg(long)]
+    pub(crate) node_did: Option<String>,
+    #[arg(value_name = "AGENT_DID")]
+    pub(crate) agent_did: String,
+    #[arg(value_name = "TOOLS_ID")]
+    pub(crate) tools_id: String,
 }
 
 #[derive(clap::Args)]

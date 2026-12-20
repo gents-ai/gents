@@ -6,6 +6,7 @@ mod behavior;
 pub mod inference;
 #[cfg(not(any(test, feature = "test-fixtures")))]
 mod inference;
+mod owner_tools;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod principal;
 #[cfg(not(any(test, feature = "test-fixtures")))]

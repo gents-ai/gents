@@ -30,10 +30,10 @@ use gents_protocol::tool_names::{
 use gents_session::surface_root::tenant_ceiling::{
     clamp_selection_to_tenant_ceiling, clamp_tools_to_tenant_ceiling,
 };
+pub(crate) use gents_session::surface_root::{configured_tool_selection, ToolNodeOperationSource};
 pub use modes::ToolCeiling;
 pub use output_budget::configured_output_budget;
 pub use policy::configured_self_config_category_set;
-pub(crate) use policy::ToolNodeOperationSource;
 pub use policy::{
     EndpointScope, RuntimeToolAvailability, ToolPolicyBash, ToolPolicySurface, ToolPolicyVersion,
     TOOL_POLICY_V1,
@@ -58,11 +58,7 @@ pub(crate) fn configured_node_operation_sources(
     surfaces: &[gents_documents::DatastoreToolSurfaceDocument],
     ceiling: &ToolCeiling,
 ) -> anyhow::Result<Vec<ToolNodeOperationSource>> {
-    let mut selection = selection::ResolvedToolSelection::from_document(tools)?;
-    if let Ok(merged) = gents_documents::merge_datastore_tool_surfaces(tools, surfaces) {
-        selection.query_tools = merged.query_tools;
-        selection.write_tools = merged.write_tools;
-    }
+    let selection = configured_tool_selection(tools, surfaces)?;
     let agents = AgentToolConfig::from_document(tools)?;
     let policy =
         policy::ToolPolicySurface::from_selection(&selection, &agents).meet(ceiling.policy());

@@ -384,7 +384,39 @@ impl ClientRuntime {
                 self.clear_mutation_error();
                 Ok(value)
             }
-            Err(error) => Err(self.record_mutation_error(action, error)),
+            Err(error) => {
+                let error = self.describe_owner_tools_refusal(node_did, error);
+                Err(self.record_mutation_error(action, error))
+            }
         }
+    }
+
+    fn describe_owner_tools_refusal(&self, node_did: &str, error: anyhow::Error) -> anyhow::Error {
+        let Some(refusal) = error.chain().find_map(|cause| {
+            cause.downcast_ref::<gents_protocol::operations::agent::OwnerToolsRefusal>()
+        }) else {
+            return error;
+        };
+        let held_by = self.owner_tools_holder(node_did, &refusal.runtime_owner_did);
+        anyhow::Error::new(gents_store::client_error::BridgeError::owner_tools_refusal(
+            refusal, &held_by,
+        ))
+    }
+
+    fn owner_tools_holder(&self, node_did: &str, owner_did: &str) -> String {
+        if self.node_identity.did() == owner_did {
+            return "this desktop app".to_owned();
+        }
+        if let Ok(Some(connection)) = self.connection_for_write(node_did) {
+            if let Some(home) = connection.local_node_home.as_deref() {
+                if let Some(path) = gents_service::home_state::cli_identity_dir_for(
+                    std::path::Path::new(home),
+                    owner_did,
+                ) {
+                    return format!("the CLI identity at {}", path.display());
+                }
+            }
+        }
+        "another local client".to_owned()
     }
 }

@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use gents_documents::patch::SelfConfigTarget;
 use gents_documents::views::agents::AgentList;
 use gents_documents::views::config::{AgentContextList, DatastoreToolSurfaceList, ToolsList};
 use gents_documents::Agent;
@@ -7,7 +8,7 @@ use gents_inference::views::settings::ExecutionList;
 use gents_protocol::agent_identity::AgentIdentityBinding;
 use gents_protocol::document_query::fields;
 use gents_protocol::operations::agent::{
-    AgentCreateInput, AgentCreateOperation, AgentOperationError,
+    AgentCreateInput, AgentCreateOperation, AgentOperationError, OwnerToolsRefusal,
 };
 use gents_protocol::operations::permission::{
     AgentPermission, AgentPermissionInput, AgentPermissionReceipt, PermissionChange,
@@ -393,6 +394,100 @@ pub(super) async fn agent_default(args: AgentDefaultArgs) -> Result<()> {
     .await
     .map_err(AgentFailure::edit)?;
     print_json(&serde_json::to_value(receipt)?)
+}
+
+pub(super) async fn agent_tools(args: AgentToolsArgs) -> Result<()> {
+    let (access, home_dir) =
+        crate::resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+    let owner = super::binding::resolve_target_node_did(
+        args.node_did.as_deref(),
+        None,
+        Some(&home_dir),
+        args.graphql.as_deref(),
+        Some(&access),
+    )
+    .await?;
+    let (agent, tools_exist) = access
+        .transact_readonly("cli.agent.tools.read", |txn| {
+            let owner = &owner;
+            let agent_did = &args.agent_did;
+            let tools_id = &args.tools_id;
+            Box::pin(async move {
+                let agent = txn
+                    .read_view(&AgentList::new(owner).agent_did(agent_did))
+                    .await?
+                    .into_iter()
+                    .next()
+                    .map(|row| row.agent);
+                let tools_exist = txn
+                    .read_view(&ToolsList::new(owner).id(tools_id))
+                    .await?
+                    .into_iter()
+                    .next()
+                    .is_some();
+                Ok::<_, anyhow::Error>((agent, tools_exist))
+            })
+        })
+        .await?;
+    let agent = agent.with_context(|| format!("Agent {:?} does not exist", args.agent_did))?;
+    anyhow::ensure!(
+        tools_exist,
+        "Tools {:?} does not exist on {owner}",
+        args.tools_id
+    );
+    let context_id = agent
+        .context_id
+        .filter(|id| !id.trim().is_empty())
+        .context("agent has no context; create and select a context first")?;
+    let patches = [(
+        SelfConfigTarget::AgentContext,
+        context_id.clone(),
+        vec![(
+            "tools_id".to_owned(),
+            Some(Value::String(args.tools_id.clone())),
+        )],
+    )];
+    if let Err(error) =
+        gents_observe::client_operations::patch_config_components_on(&access, &owner, &patches)
+            .await
+    {
+        if let Some(refusal) = error
+            .chain()
+            .find_map(|cause| cause.downcast_ref::<OwnerToolsRefusal>())
+        {
+            let holder = cli_owner_tools_holder(
+                &home_dir,
+                &refusal.runtime_owner_did,
+                access.actor_did().as_deref(),
+            );
+            anyhow::bail!(
+                "{}\nNext: {}",
+                refusal.explanation(&holder),
+                refusal.command
+            );
+        }
+        return Err(error);
+    }
+    print_json(&json!({
+        "node_did": owner,
+        "agent_did": args.agent_did,
+        "context_id": context_id,
+        "tools_id": args.tools_id,
+    }))
+}
+
+fn cli_owner_tools_holder(
+    home: &std::path::Path,
+    owner_did: &str,
+    actor_did: Option<&str>,
+) -> String {
+    if actor_did == Some(owner_did) {
+        return "this CLI client".to_owned();
+    }
+    if let Some(path) = gents_service::home_state::cli_identity_dir_for(home, owner_did) {
+        return format!("the CLI identity at {}", path.display());
+    }
+    "another local client".to_owned()
 }
 
 fn scoped_row<T>(rows: Vec<T>, collection: Collection, owner: &str, id: &str) -> Result<Option<T>> {

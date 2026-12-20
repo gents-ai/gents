@@ -5,6 +5,7 @@ use crate::native::{CommandExecutionMode, CommandNetworkMode};
 use gents_documents::{
     AgentTargetDocument, AgentToolConfig, QueryToolDecl, WriteToolDecl, WriteToolField,
 };
+use gents_session::surface_root::{ToolNodeOperationPolicy, ToolNodeOperationSource};
 
 use super::selection::ResolvedToolSelection;
 use gents_documents::{BashMode, FileToolMode};
@@ -239,14 +240,6 @@ fn self_config_category_scope(categories: &[String]) -> EndpointScope<String, ()
     )
 }
 
-/// A native node operation attributable to one independently removable tool
-/// source. Document ACP and native grant authorization remain independent.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ToolNodeOperationSource {
-    pub purpose: &'static str,
-    pub permission: acp::nac::NodePermission,
-}
-
 impl ToolPolicySurface {
     /// Project the native operations required by configured tools after the
     /// stable ceiling is applied.
@@ -257,97 +250,24 @@ impl ToolPolicySurface {
         &self,
         pack_install: bool,
     ) -> Vec<ToolNodeOperationSource> {
-        use acp::nac::NodePermission;
-
-        let mut sources = Vec::new();
-        let mut emit =
-            |purpose, permissions: &[NodePermission]| {
-                sources.extend(permissions.iter().copied().map(|permission| {
-                    ToolNodeOperationSource {
-                        purpose,
-                        permission,
-                    }
-                }));
-            };
-        if self.schema_management {
-            emit(
-                "schema",
-                &[
-                    NodePermission::CollectionGet,
-                    NodePermission::CollectionPatch,
-                    NodePermission::CollectionTruncate,
-                    NodePermission::MigrationSet,
-                    NodePermission::ViewAdd,
-                    NodePermission::LensCreate,
-                ],
-            );
+        let self_config = self.include_self_config();
+        ToolNodeOperationPolicy {
+            schema_management: self.schema_management,
+            query_tools: !self.query_tools.is_deny_all(),
+            write_tools: !self.write_tools.is_deny_all(),
+            session_history: self.session_history,
+            goal_tools: self.include_goal_tools(),
+            goal_create: self.include_goal_creation(),
+            self_config,
+            self_config_categories: if self_config {
+                self.self_config_category_set()
+            } else {
+                BTreeSet::new()
+            },
+            pack_install,
+            p2p_mutation: self.permits_p2p_mutation(),
         }
-        if !self.query_tools.is_deny_all() {
-            emit("datastore-query", &[NodePermission::CollectionGet]);
-        }
-        if !self.write_tools.is_deny_all() {
-            emit("datastore-write", &[NodePermission::CollectionGet]);
-        }
-        if self.session_history {
-            emit("session-history", &[NodePermission::DocumentRead]);
-        }
-        if self.include_goal_tools() {
-            emit(
-                "goal",
-                &[NodePermission::DocumentRead, NodePermission::DocumentUpdate],
-            );
-        }
-        if self.include_goal_creation() {
-            emit(
-                "goal-create",
-                &[
-                    NodePermission::DocumentRead,
-                    NodePermission::DocumentUpdate,
-                    NodePermission::DacRelationAdd,
-                    NodePermission::DocumentDelete,
-                ],
-            );
-        }
-        if self.include_self_config() {
-            for (purpose, category) in [
-                ("self-config:agent", "agent"),
-                ("self-config:node", "node"),
-                ("self-config:tools", "tools"),
-                ("self-config:profile", "profile"),
-            ] {
-                if self.self_config_categories.permits(&category.to_owned()) {
-                    emit(purpose, &[NodePermission::DacRelationDelete]);
-                }
-            }
-            for (purpose, category) in [
-                ("self-config:node", "node"),
-                ("self-config:tools", "tools"),
-                ("self-config:profile", "profile"),
-                ("self-config:backend", "backend"),
-                ("self-config:mcp-service", "mcp_service"),
-                ("self-config:automation", "automation"),
-            ] {
-                if self.self_config_categories.permits(&category.to_owned()) {
-                    emit(purpose, &[NodePermission::DocumentDelete]);
-                }
-            }
-            if pack_install {
-                emit(
-                    "pack-install",
-                    &[
-                        NodePermission::DacRelationDelete,
-                        NodePermission::DocumentDelete,
-                    ],
-                );
-            }
-        }
-        if self.permits_p2p_mutation() {
-            emit(
-                gents_protocol::peer_schema::P2P_PAIRING_SOURCE_PURPOSE,
-                &[NodePermission::DocumentDelete],
-            );
-        }
-        sources
+        .covered_node_operation_sources()
     }
 
     pub fn permits_p2p_mutation(&self) -> bool {

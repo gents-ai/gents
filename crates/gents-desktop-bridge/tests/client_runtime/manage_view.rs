@@ -3,6 +3,7 @@ use gents_desktop_bridge::client_runtime::ClientRuntime;
 use gents_documents::{
     Agent, InferenceBackend, InferenceProfile, Node, Schedule, SkillDocument, Task, Tools, Trigger,
 };
+use gents_store::client_error::BridgeErrorCode;
 use gents_store::client_journal::paths::DesktopPaths;
 use serde_json::json;
 use std::sync::Arc;
@@ -214,6 +215,174 @@ async fn enroll_desktop_client(
         gents_protocol::client_access::ClientAccessState::Approved
     );
     core.refresh_node(node_did).await?;
+    Ok(())
+}
+
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn operator_tools_selection_refusal_names_owner_permissions_and_command() -> Result<()> {
+    let tempdir = tempfile::tempdir()?;
+    let core = ClientRuntime::start_with_paths_and_options(
+        DesktopPaths::from_root(tempdir.path()),
+        gents_desktop_bridge::client_test_support::file_journal_options(),
+    )
+    .await?;
+    let runtime = gents::client_test_support::ServedRuntimeHome::start_unpublished().await;
+    let node_did = runtime.node_did();
+    runtime
+        .publish_node(json!({"created_by": runtime.user().did()}))
+        .await;
+    enroll_desktop_client(&core, &runtime).await?;
+
+    let cli_identity = tempdir.path().join("cli-identity");
+    std::fs::create_dir_all(&cli_identity)?;
+    let cli_paths = DesktopPaths::from_root(&cli_identity);
+    std::fs::write(
+        gents_store::local::home::init_config_path(runtime.home_path()),
+        serde_json::to_vec(&json!({"client_identity": cli_identity.clone()}))?,
+    )?;
+    std::fs::write(
+        cli_paths.principal_metadata_path(),
+        serde_json::to_vec(&json!({
+            "did": runtime.user().did(),
+            "public_key_bytes": [1]
+        }))?,
+    )?;
+
+    let binding = runtime.provision_agent().await;
+    runtime
+        .apply_as_user(
+            "test.owner_tools.seed",
+            vec![
+                (
+                    gents_store::collection::Collection::InferenceBackend,
+                    json!({
+                        "node_did": node_did,
+                        "backend_id": "backend-owner-tools",
+                        "name": "Owner Tools Backend",
+                        "provider_kind": "OpenAiCompatible",
+                        "endpoint": "http://127.0.0.1:11434/v1",
+                        "auth": {"kind": "unauthenticated"}
+                    }),
+                ),
+                (
+                    gents_store::collection::Collection::InferenceProfile,
+                    json!({
+                        "node_did": node_did,
+                        "profile_id": "profile-owner-tools",
+                        "display_name": "Owner Tools Profile",
+                        "backend_id": "backend-owner-tools",
+                        "model_name": "qwen3"
+                    }),
+                ),
+                (
+                    gents_store::collection::Collection::Tools,
+                    json!({
+                        "node_did": node_did,
+                        "tools_id": "tools-safe",
+                        "host": {"files": {"mode": "ReadOnly"}}
+                    }),
+                ),
+                (
+                    gents_store::collection::Collection::Tools,
+                    json!({
+                        "node_did": node_did,
+                        "tools_id": "tools-yolo",
+                        "host": {
+                            "files": {"mode": "ReadWrite"},
+                            "bash": {"mode": "Unrestricted"}
+                        },
+                        "built_ins": {"enable_schema_tool": true}
+                    }),
+                ),
+                (
+                    gents_store::collection::Collection::AgentContext,
+                    json!({
+                        "node_did": node_did,
+                        "context_id": "ctx-owner-tools",
+                        "tools_id": "tools-safe"
+                    }),
+                ),
+                (
+                    gents_store::collection::Collection::Agent,
+                    json!({
+                        "node_did": node_did,
+                        "agent_did": &binding.agent_did,
+                        "creation_nonce": &binding.creation_nonce,
+                        "display_name": "Owner Tools Agent",
+                        "context_id": "ctx-owner-tools",
+                        "inference_profile_id": "profile-owner-tools"
+                    }),
+                ),
+            ],
+        )
+        .await;
+    core.refresh_node(node_did).await?;
+
+    let agent: Agent = serde_json::from_value(json!({
+        "node_did": node_did,
+        "agent_did": &binding.agent_did,
+        "creation_nonce": &binding.creation_nonce,
+        "display_name": "Owner Tools Agent",
+        "context_id": "ctx-owner-tools",
+        "inference_profile_id": "profile-owner-tools"
+    }))?;
+    let context_patch = gents_protocol::operations::agent::AgentContextPatch {
+        context_id: "ctx-owner-tools".into(),
+        changes: [(
+            "tools_id".to_owned(),
+            serde_json::Value::String("tools-yolo".into()),
+        )]
+        .into_iter()
+        .collect(),
+    };
+
+    let error = core
+        .save_agent(&agent, Some(&context_patch))
+        .await
+        .expect_err("selecting schema-bearing Tools as an Operator User must be refused");
+    let bridge = gents_store::client_error::BridgeError::classify_transport_error(error);
+    assert_eq!(bridge.code, BridgeErrorCode::OwnerToolsGrantRequired);
+    let refusal = bridge
+        .owner_tools_refusal
+        .as_deref()
+        .expect("the refusal carries the structured owner Tools explanation");
+    assert_eq!(refusal.node_did, node_did);
+    assert_eq!(refusal.runtime_owner_did, runtime.user().did());
+    assert_eq!(refusal.agent_did, binding.agent_did);
+    assert_eq!(refusal.tools_id, "tools-yolo");
+    assert_eq!(
+        refusal.permissions,
+        [
+            "add-lens",
+            "add-view",
+            "patch-collection",
+            "set-migration",
+            "truncate-collection"
+        ]
+    );
+    assert_eq!(
+        refusal.command,
+        format!("gents config agent tools {} tools-yolo", binding.agent_did)
+    );
+    assert!(
+        bridge.message.contains(runtime.user().did()),
+        "{}",
+        bridge.message
+    );
+    assert!(
+        bridge
+            .message
+            .contains(&format!("the CLI identity at {}", cli_identity.display())),
+        "{}",
+        bridge.message
+    );
+    let snapshot = core.stores().snapshot(node_did);
+    assert!(snapshot.contexts.iter().any(|context| {
+        context.context_id == "ctx-owner-tools" && context.tools_id.as_deref() == Some("tools-safe")
+    }));
+
+    Arc::new(core).shutdown().await?;
+    runtime.shutdown().await;
     Ok(())
 }
 

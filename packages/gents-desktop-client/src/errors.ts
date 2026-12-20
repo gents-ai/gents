@@ -3,11 +3,16 @@ import type { PackInstallRefusal } from "./generated/PackInstallRefusal.js";
 import type { BridgeErrorCode } from "./generated/BridgeErrorCode.js";
 import type { BridgeNextCall } from "./generated/BridgeNextCall.js";
 import type { BridgeNextCallKind } from "./generated/BridgeNextCallKind.js";
+import type { OwnerToolsRefusal } from "./generated/OwnerToolsRefusal.js";
 
 type OperationFields = "operationCode" | "nextCall";
+type OptionalBridgeFields = OperationFields | "ownerToolsRefusal";
 
-export type BridgeErrorPayload = Omit<GeneratedBridgeError, OperationFields> &
-  Partial<Pick<GeneratedBridgeError, OperationFields>> & {
+export type BridgeErrorPayload = Omit<
+  GeneratedBridgeError,
+  OptionalBridgeFields
+> &
+  Partial<Pick<GeneratedBridgeError, OptionalBridgeFields>> & {
     packRefusal?: PackInstallRefusal | null;
   };
 
@@ -67,6 +72,22 @@ function asNextCall(value: unknown): BridgeNextCall | null {
   return null;
 }
 
+function asOwnerToolsRefusal(value: unknown): OwnerToolsRefusal | null {
+  if (!value || typeof value !== "object") return null;
+  const r = value as Record<string, unknown>;
+  if (
+    typeof r.nodeDid !== "string" ||
+    typeof r.runtimeOwnerDid !== "string" ||
+    typeof r.agentDid !== "string" ||
+    typeof r.toolsId !== "string" ||
+    !Array.isArray(r.permissions) ||
+    !r.permissions.every((permission) => typeof permission === "string") ||
+    typeof r.command !== "string"
+  )
+    return null;
+  return value as OwnerToolsRefusal;
+}
+
 const BRIDGE_ERROR_CODES: Record<BridgeErrorCode, true> = {
   clientNotRunning: true,
   clientStartFailed: true,
@@ -77,6 +98,7 @@ const BRIDGE_ERROR_CODES: Record<BridgeErrorCode, true> = {
   projectionPending: true,
   goalControlRejected: true,
   permissionDenied: true,
+  ownerToolsGrantRequired: true,
   invalidArgument: true,
   unsupported: true,
   endpointUnreachable: true,
@@ -95,6 +117,7 @@ const BRIDGE_ERROR_CODES: Record<BridgeErrorCode, true> = {
 
 export class BridgeInvokeError extends Error {
   readonly packRefusal: PackInstallRefusal | null;
+  readonly ownerToolsRefusal: OwnerToolsRefusal | null;
   readonly code: BridgeErrorCode;
   readonly retryable: boolean;
   readonly endpoint: string | null;
@@ -105,6 +128,7 @@ export class BridgeInvokeError extends Error {
     super(payload.message);
     this.name = "BridgeInvokeError";
     this.packRefusal = packInstallRefusal(payload);
+    this.ownerToolsRefusal = asOwnerToolsRefusal(payload.ownerToolsRefusal);
     this.code = payload.code;
     this.retryable = payload.retryable;
     this.endpoint = payload.endpoint;
@@ -132,8 +156,10 @@ export function asBridgeErrorPayload(
     (typeof candidate.endpoint === "string" || candidate.endpoint === null)
   ) {
     const packRefusal = packInstallRefusal(candidate);
+    const ownerToolsRefusal = asOwnerToolsRefusal(candidate.ownerToolsRefusal);
     return {
       ...(packRefusal ? { packRefusal } : {}),
+      ...(ownerToolsRefusal ? { ownerToolsRefusal } : {}),
       code: candidate.code as BridgeErrorCode,
       message: candidate.message,
       retryable: candidate.retryable,

@@ -20,8 +20,9 @@ import {
   Upload,
   XIcon,
 } from "lucide-react";
+import type { OwnerToolsRefusal } from "@source-inc/gents-desktop-client";
 import { ToggleGroup, ToggleGroupItem } from "@gents/ui/components/toggle-group";
-import { Markdown } from "../Markdown";
+import { CopyButton, Markdown } from "../Markdown";
 import { canPickDirectory, pickDirectory } from "../../../lib/nativeShell";
 import { Input } from "@gents/ui/components/input";
 import { Button } from "@gents/ui/components/button";
@@ -76,6 +77,7 @@ type DraftLike = {
   dirty: boolean;
   saving: boolean;
   error: string | null;
+  ownerToolsRefusal?: OwnerToolsRefusal | null;
   problems?: Partial<Record<string, string>>;
   save: () => unknown;
   reset: () => void;
@@ -104,7 +106,8 @@ export function DraftActions({
   saveLabel?: string;
 }) {
   const { saving } = draft;
-  const sticky = dirty || saving || !!error;
+  const ownerToolsRefusal = draft.ownerToolsRefusal ?? null;
+  const sticky = dirty || saving || !!error || !!ownerToolsRefusal;
   const barRef = useRef<HTMLDivElement>(null);
   const [floating, setFloating] = useState(false);
   /* arriving: it just became sticky and may slide up to the scroller's foot;
@@ -156,7 +159,20 @@ export function DraftActions({
       <div
         className={`flex flex-wrap items-center justify-end gap-x-3 gap-y-1 rounded-[1.25rem] border py-1.5 pr-1.5 pl-4 transition-[background-color,border-color,box-shadow] ${floating ? "border-border bg-raised/95 shadow-2xl shadow-black/60 backdrop-blur" : "border-transparent"}`}
       >
-        {error ? (
+        {ownerToolsRefusal ? (
+          <div
+            role="alert"
+            className="mr-auto min-w-0 max-w-full text-xs text-destructive"
+          >
+            <p className="break-words">{error}</p>
+            <div className="mt-1 flex max-w-full items-center gap-1.5 rounded-md border border-border bg-background/60 px-2 py-1">
+              <code className="min-w-0 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-foreground">
+                {ownerToolsRefusal.command}
+              </code>
+              <CopyButton getText={() => ownerToolsRefusal.command} />
+            </div>
+          </div>
+        ) : error ? (
           <p role="alert" className="mr-auto min-w-0 text-xs text-destructive">
             {error}
           </p>
