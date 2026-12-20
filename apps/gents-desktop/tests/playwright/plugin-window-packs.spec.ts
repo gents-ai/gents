@@ -1,4 +1,14 @@
-import { PACK_VERSION_PATH, WINDOW_COUNTERS } from "../ui-harness/pluginWindowPacks";
+import {
+  captureFrame,
+  openPageExport,
+  visibleFrame,
+  visibleFrames,
+} from "../agent-browser-pages.mjs";
+import {
+  PACK_VERSION_PATH,
+  WINDOW_COUNTERS,
+  pluginSource,
+} from "../ui-harness/pluginWindowPacks";
 import { expect, test, type Page } from "./desktopTest";
 
 const HARNESS = "/tests/ui-harness/harness.html?pluginWindowPacks";
@@ -60,6 +70,9 @@ test("a pack update reloads its pages in every open window and preserves an unre
   );
   await unrelated.getByRole("button", { name: "Add a click" }).click();
   await expect(unrelated.getByTestId("clicks")).toHaveText("1");
+  expect(await visibleFrames(page)).toEqual([
+    "fixtures/unrelated_pack/unrelated_counter",
+  ]);
 
   await openSidebarLink(page, "Window counter");
   await expect(counter(page).getByRole("heading")).toHaveText("Window counter 1.0.0");
@@ -88,4 +101,52 @@ test("a pack update reloads its pages in every open window and preserves an unre
   await expect(counter(page).getByTestId("remembered")).toHaveText("2");
   await openSidebarLink(page, "Unrelated counter");
   await expect(unrelated.getByTestId("clicks")).toHaveText("1");
+});
+
+test("agent browser opens a Page export in its own sandbox and follows the visible frame", async ({
+  page,
+  baseURL,
+}, testInfo) => {
+  const url = new URL("/tests/ui-harness/harness.html", baseURL);
+  const { id } = firstCounter;
+  const listing = {
+    id: `page/${id}`,
+    door: "document",
+    file: `Page/${id}`,
+    contributes: { areas: ["nav", "plugin.pages"], directives: [] },
+    digest: "test",
+  };
+  const document = {
+    page_id: id,
+    module: pluginSource(firstCounter, "export"),
+    css: "[data-testid='clicks'] { letter-spacing: 3px; }",
+  };
+  const key = await openPageExport(page, url, { listing, document });
+  await page.goto(url.href);
+  const frame = visibleFrame(page, key);
+  await expect(frame).toBeVisible();
+  expect(await visibleFrames(page)).toEqual([listing.id]);
+  const body = frame.contentFrame();
+  await body.getByRole("button", { name: "Add a click" }).click();
+  await expect(body.getByTestId("clicks")).toHaveText("1");
+  await expect(body.getByTestId("clicks")).toHaveCSS("letter-spacing", "3px");
+  const png = await captureFrame(frame, testInfo.outputPath("frame.png"), undefined);
+  const rect = await frame.boundingBox();
+  expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([
+    rect?.width,
+    rect?.height,
+  ]);
+  await page.reload();
+  await expect(body.getByTestId("clicks")).toHaveText("0");
+  await expect(visibleFrame(page, "page/missing")).toHaveCount(0);
+  expect(() => visibleFrame(page, 'other"], body, [id="x')).toThrow(/listing key/);
+  await expect(
+    openPageExport(page, url, { listing, document: { ...document, page_id: "other" } }),
+  ).rejects.toThrow(/matching/);
+  await expect(
+    openPageExport(page, url, {
+      listing: { ...listing, defaultEnabled: false },
+      document,
+    }),
+  ).rejects.toThrow(/disabled/);
 });
