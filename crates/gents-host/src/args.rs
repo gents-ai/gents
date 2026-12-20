@@ -267,8 +267,9 @@ pub struct ServeArgs {
     #[arg(
         long,
         value_enum,
+        env = "GENTS_P2P_TRANSPORT",
         default_value_t = P2pTransportArg::Pinc,
-        help = "P2P transport for this server. Use `none` for local-only demos that only need GraphQL"
+        help = "P2P transport for this server. Use `none` for local-only demos that only need GraphQL. Also read from GENTS_P2P_TRANSPORT"
     )]
     pub p2p_transport: P2pTransportArg,
     #[arg(
