@@ -52,15 +52,74 @@ impl ConfigCommandTool {
                         errors.push(json!({"error":format!("{error:#}")}));
                     }
                 }
-                let all_surfaces = references.documents()
-                    .filter(|((collection, _), _)| *collection == gents_store::collection::Collection::DatastoreToolSurface)
-                    .filter_map(|(_, value)| serde_json::from_value::<gents_documents::DatastoreToolSurfaceDocument>(gents_documents::strip_tenant_metadata(value)).ok())
-                    .collect::<Vec<_>>();
-                for page in references.documents()
-                    .filter(|((collection, _), _)| *collection == gents_store::collection::Collection::Page)
-                    .filter_map(|(_, value)| serde_json::from_value::<gents_documents::PageDocument>(gents_documents::strip_tenant_metadata(value)).ok())
+                let all_surfaces: Vec<(String, gents_documents::DatastoreToolSurfaceDocument)> =
+                    references
+                        .scoped_documents()
+                        .filter(|((collection, _, _), _)| {
+                            *collection == gents_store::collection::Collection::DatastoreToolSurface
+                        })
+                        .filter_map(|((_, tenant_id, _), value)| {
+                            gents_documents::decode_desired_state_document::<
+                                gents_documents::DatastoreToolSurfaceDocument,
+                            >(value)
+                            .ok()
+                            .map(|surface| (tenant_id.clone(), surface))
+                        })
+                        .collect();
+                let surface_index: rapidhash::RapidHashMap<
+                    (&str, &str),
+                    &gents_documents::DatastoreToolSurfaceDocument,
+                > = all_surfaces
+                    .iter()
+                    .map(|(tenant_id, surface)| {
+                        ((tenant_id.as_str(), surface.surface_id.as_str()), surface)
+                    })
+                    .collect();
+                let mut selected: std::collections::BTreeSet<(String, String)> = references
+                    .scoped_documents()
+                    .filter(|((collection, _, _), _)| {
+                        *collection == gents_store::collection::Collection::Tools
+                    })
+                    .filter_map(|((_, tenant_id, _), value)| {
+                        gents_documents::decode_desired_state_document::<gents_documents::Tools>(
+                            value,
+                        )
+                        .ok()
+                        .map(|tools| (tenant_id, tools))
+                    })
+                    .flat_map(|(tenant_id, tools)| {
+                        tools
+                            .datastore
+                            .and_then(|d| d.datastore_tool_surface_ids)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|surface_id| (tenant_id.clone(), surface_id))
+                    })
+                    .collect();
+                for ((_, tenant_id, _), value) in references
+                    .scoped_documents()
+                    .filter(|((collection, _, _), _)| {
+                        *collection == gents_store::collection::Collection::Page
+                    })
                 {
-                    for problem in gents_documents::validate_page_data_against_surfaces(&page, &all_surfaces) {
+                    let Ok(page) = gents_documents::decode_desired_state_document::<
+                        gents_documents::PageDocument,
+                    >(value)
+                    else {
+                        continue;
+                    };
+                    for grant in page.data() {
+                        selected.insert((tenant_id.clone(), grant.surface.clone()));
+                    }
+                    for problem in gents_documents::validate_page_data_with(
+                        &page,
+                        &self.node_did,
+                        |surface_id| {
+                            surface_index
+                                .get(&(tenant_id.as_str(), surface_id))
+                                .copied()
+                        },
+                    ) {
                         let mut diagnostic = json!({
                             "collection": "Page",
                             "id": page.page_id,
@@ -75,14 +134,12 @@ impl ConfigCommandTool {
                         errors.push(diagnostic);
                     }
                 }
-                let selected: std::collections::BTreeSet<String> = references.documents()
-                    .filter(|((collection, _), _)| *collection == gents_store::collection::Collection::Tools)
-                    .filter_map(|(_, value)| serde_json::from_value::<gents_documents::Tools>(gents_documents::strip_tenant_metadata(value)).ok())
-                    .flat_map(|tools| tools.datastore.and_then(|d| d.datastore_tool_surface_ids).unwrap_or_default())
-                    .collect();
                 let surfaces = all_surfaces
                     .into_iter()
-                    .filter(|surface| selected.contains(&surface.surface_id))
+                    .filter(|(tenant_id, surface)| {
+                        selected.contains(&(tenant_id.clone(), surface.surface_id.clone()))
+                    })
+                    .map(|(_, surface)| surface)
                     .collect::<Vec<_>>();
                 Ok((counts, errors, surfaces))
             }),

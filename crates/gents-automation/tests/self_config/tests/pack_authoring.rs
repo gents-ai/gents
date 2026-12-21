@@ -124,13 +124,18 @@ async fn a_shell_less_agent_takes_a_data_pack_from_scaffold_to_installed() {
     );
     assert_eq!(preview["inference"]["profiles"], Value::Null, "{preview}");
 
-    let installed = config_sized(
-        &tools,
-        &["pack", "install", "./notes_app", "--digest", &digest],
-        &mut sizes,
-        580,
-    )
-    .await;
+    let installed_text = tools
+        .iter()
+        .find(|tool| tool.name() == CONFIG_TOOL_NAME)
+        .unwrap()
+        .call(
+            preview["apply_with"].to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap_or_else(|error| panic!("apply_with failed: {error}: {preview}"));
+    sizes.push(("pack install apply_with".into(), installed_text.len(), 580));
+    let installed: Value = serde_json::from_str(&installed_text).unwrap();
     assert_eq!(installed["artifact_digest"], digest.as_str(), "{installed}");
     gents_automation::test_support::self_config_text::assert_sizes(&sizes);
     let response = fixture

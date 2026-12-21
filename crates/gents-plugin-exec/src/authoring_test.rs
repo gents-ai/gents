@@ -278,10 +278,15 @@ pub async fn run_sealed_case(
         Ok((outcome, expect)) => match unmet_expectation(&outcome.output, expect) {
             Some(expect) => {
                 let mut detail = describe_mismatch(&outcome.output, &expect).0;
-                if outcome.output.get("data_calls").is_some() {
-                    detail.push_str(
-                        " (note: tests/*.json cases run single-round without DefraDB; assert the data_calls output in round 1 and pass mocked data_results in input for round 2, or test live DB execution after install with plugin run)",
-                    );
+                if outcome
+                    .output
+                    .get("data_calls")
+                    .is_some_and(Value::is_object)
+                    && expect.get("data_calls").is_none()
+                {
+                    detail.push_str(" (note: ");
+                    detail.push_str(gents_pack::source::SINGLE_ROUND_DATA_CALLS_HINT);
+                    detail.push(')');
                 }
                 finished(CaseOutcome::Failed, Some(detail), Some(outcome.output))
             }
@@ -434,10 +439,24 @@ mod mismatch_tests {
         assert_eq!(result.outcome, gents_pack::source::CaseOutcome::Failed);
         let detail = result.detail.as_deref().unwrap_or_default();
         assert!(
-            detail.contains("single-round without DefraDB")
-                && detail.contains("data_calls")
-                && detail.contains("data_results"),
+            detail.contains(gents_pack::source::SINGLE_ROUND_DATA_CALLS_HINT),
             "{detail}"
+        );
+
+        let round_one_mismatch = gents_pack::source::SourceCase {
+            name: "round_one".to_owned(),
+            text: json!({
+                "input": {"data_calls": true},
+                "expect": {"data_calls": {"requests": []}}
+            })
+            .to_string(),
+        };
+        let round_one = super::run_sealed_case(sealed, &round_one_mismatch).await;
+        assert_eq!(round_one.outcome, gents_pack::source::CaseOutcome::Failed);
+        let round_one_detail = round_one.detail.as_deref().unwrap_or_default();
+        assert!(
+            !round_one_detail.contains(gents_pack::source::SINGLE_ROUND_DATA_CALLS_HINT),
+            "round-1 test expecting data_calls should not append single-round hint: {round_one_detail}"
         );
     }
 }

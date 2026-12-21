@@ -12,7 +12,7 @@
 
 use std::sync::Arc;
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
@@ -86,20 +86,16 @@ fn refuse_undeclared(listing: &UxListing, enabled: bool, surface: &str, tool: &s
     Ok(())
 }
 
-/// The installed surface `surface` of `node_did`, enabled, with each entry
-/// well-formed and named once.
-async fn installed_surface(
+/// The installed surface `surface` of `node_did`, if present on this node.
+async fn find_surface(
     access: &ConfigAccess,
     node_did: &str,
     surface: &str,
-) -> Result<DatastoreToolSurfaceDocument> {
-    let document = list_datastore_tool_surfaces(access, node_did)
+) -> Result<Option<DatastoreToolSurfaceDocument>> {
+    Ok(list_datastore_tool_surfaces(access, node_did)
         .await?
         .into_iter()
-        .find(|document| document.surface_id == surface)
-        .ok_or_else(|| anyhow!("surface {surface:?} is not installed on node {node_did}"))?;
-    gents_documents::validate_datastore_surface(&document)?;
-    Ok(document)
+        .find(|document| document.surface_id == surface))
 }
 
 fn manifest_allows_tool(listing: &UxListing, surface: &str, tool: &str) -> bool {
@@ -120,10 +116,6 @@ async fn page_create_schema(access: &ConfigAccess, collection: &str) -> Result<S
         "a page writes application collections only; {collection} is managed by Gents"
     );
     gents_store::schema::export::collection_sdl(access, collection).await
-}
-
-fn has_runtime_fill(entry: &SurfaceToolDecl) -> bool {
-    entry.has_runtime_fill()
 }
 
 fn args_object(args: Value) -> Result<Map<String, Value>> {
@@ -155,18 +147,9 @@ pub async fn call(access: &ConfigAccess, request: UxDataCall) -> Result<Value> {
     } = request;
     let (listing, enabled) = listing_with_data(access, &node_did, &ux).await?;
     refuse_undeclared(&listing, enabled, &surface, &tool)?;
-    let document = installed_surface(access, &node_did, &surface).await?;
-    let entry = document
-        .entries
-        .as_deref()
-        .unwrap_or(&[])
-        .iter()
-        .find(|entry| entry.tool_name() == tool)
-        .ok_or_else(|| anyhow!("surface {surface:?} has no tool {tool:?}"))?;
-    anyhow::ensure!(
-        !has_runtime_fill(entry),
-        "tool {tool:?} has runtime-filled fields and is not callable from a page"
-    );
+    let document = find_surface(access, &node_did, &surface).await?;
+    let entry =
+        gents_documents::resolve_page_data_tool(&node_did, &surface, &tool, document.as_ref())?;
     let args = args_object(args)?;
     let kind = kind_of(entry);
     let output = match entry {
@@ -247,15 +230,13 @@ async fn watch_declaration(access: &ConfigAccess, request: &UxDataCall) -> Resul
         ),
         "query is not declared in the page's data grants"
     );
-    let document = installed_surface(access, &request.node_did, &request.surface).await?;
-    let entry = document
-        .entries
-        .as_deref()
-        .unwrap_or(&[])
-        .iter()
-        .find(|entry| entry.tool_name() == request.tool)
-        .ok_or_else(|| anyhow!("surface has no declared query"))?;
-    anyhow::ensure!(!has_runtime_fill(entry), "query has runtime-filled fields");
+    let document = find_surface(access, &request.node_did, &request.surface).await?;
+    let entry = gents_documents::resolve_page_data_tool(
+        &request.node_did,
+        &request.surface,
+        &request.tool,
+        document.as_ref(),
+    )?;
     match entry {
         SurfaceToolDecl::Query(decl) => Ok(decl.clone()),
         SurfaceToolDecl::Create(_) => bail!("only declared queries may be observed"),

@@ -552,7 +552,6 @@ async fn page_lint_and_config_validate_check_page_data_against_live_surfaces() {
         assert!(errors.contains(expected), "{expected}: {validated}");
     }
 
-    // Fixing Page.data to name only valid callable tools clears both page lint and validate.
     ok(
         &tools,
         json!({
@@ -569,4 +568,145 @@ async fn page_lint_and_config_validate_check_page_data_against_live_surfaces() {
     assert_eq!(clean_lint["findings"], json!([]), "{clean_lint}");
     let clean_validate = ok(&tools, json!({"argv": ["validate"]})).await;
     assert_eq!(clean_validate["valid"], true, "{clean_validate}");
+}
+
+#[nuclei::test]
+async fn page_lint_validate_and_ux_data_agree_on_duplicate_tools_and_page_only_surface_schemas() {
+    let home = tempfile::tempdir().unwrap();
+    let fixture =
+        gents_automation::test_support::self_config_fixture("page-data-dup-and-schema").await;
+    fixture.grant_selected_configuration().await;
+    fixture.grant_pack_install().await;
+    let mut tool_config = config(&["node", "tools"]);
+    tool_config.agent_did = fixture.agent_did().to_owned();
+    tool_config.preview = true;
+    tool_config.enable_pack_install = true;
+    let tools = fixture.tools_with_plugins(
+        &tool_config,
+        Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            home.path().to_owned(),
+        ))),
+    );
+    fixture.add_collection("type Note { title: String }").await;
+
+    let duplicate_entries = json!([
+        {"kind": "query", "tool_name": "list_notes", "collection": "Note", "fields": ["title"]},
+        {"kind": "query", "tool_name": "list_notes", "collection": "Note", "fields": ["title"]}
+    ]);
+    let owner = fixture.node_did().to_owned();
+    let created = fixture
+        .user_access()
+        .transact_write("test.page_dup_surface", |txn| {
+            let owner = owner.clone();
+            let duplicate_entries = duplicate_entries.clone();
+            Box::pin(async move {
+                let query = "mutation($input: DatastoreToolSurfaceMutationInputArg!) { create_DatastoreToolSurface(input: $input) { _docID } }";
+                txn.execute_desired_state_mutation(
+                    query,
+                    &json!({
+                        "input": {
+                            "surface_id": "dup-surface",
+                            "node_did": owner,
+                            "enabled": true,
+                            "entries": duplicate_entries
+                        }
+                    }),
+                    gents_store::collection::Collection::DatastoreToolSurface,
+                    true,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    let doc_id = created["data"]["create_DatastoreToolSurface"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fixture
+        .user_access()
+        .add_actor_relationship(
+            "DatastoreToolSurface",
+            &doc_id,
+            "reader",
+            &identity::Did::new(fixture.agent_did()).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    ok(
+        &tools,
+        json!({
+            "argv": ["page", "create"],
+            "target_id": "notes",
+            "set": {
+                "display_name": "Notes",
+                "module": MODULE,
+                "data": [{"surface": "dup-surface", "tools": ["list_notes"]}]
+            }
+        }),
+    )
+    .await;
+
+    let lint = ok(&tools, json!({"argv": ["page", "lint", "notes"]})).await;
+    assert_eq!(lint["admitted"], false, "{lint}");
+    assert!(lint["findings"].to_string().contains("twice"), "{lint}");
+
+    let validated = ok(&tools, json!({"argv": ["validate"]})).await;
+    assert_eq!(validated["valid"], false, "{validated}");
+    assert!(
+        validated["errors"].to_string().contains("twice"),
+        "{validated}"
+    );
+
+    let runtime_err = gents_session::defra_tools::ux_data::call(
+        fixture.user_access(),
+        gents_session::defra_tools::ux_data::UxDataCall {
+            ux: "page/notes".to_owned(),
+            node_did: fixture.node_did().to_owned(),
+            surface: "dup-surface".to_owned(),
+            tool: "list_notes".to_owned(),
+            args: json!({}),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(runtime_err.to_string().contains("twice"), "{runtime_err:#}");
+
+    // Page-only surface with a bad schema field is also schema-validated by `config validate`.
+    ok(
+        &tools,
+        json!({
+            "argv": ["datastore", "create"],
+            "target_id": "page-only-bad-schema",
+            "set": {
+                "entries": [{
+                    "kind": "query",
+                    "tool_name": "list_bad",
+                    "collection": "Note",
+                    "fields": ["nonexistent_field"]
+                }]
+            }
+        }),
+    )
+    .await;
+    ok(
+        &tools,
+        json!({
+            "argv": ["page", "update"],
+            "target_id": "notes",
+            "set": {
+                "data": [{"surface": "page-only-bad-schema", "tools": ["list_bad"]}]
+            }
+        }),
+    )
+    .await;
+    let schema_validated = ok(&tools, json!({"argv": ["validate"]})).await;
+    assert_eq!(schema_validated["valid"], false, "{schema_validated}");
+    assert!(
+        schema_validated["errors"]
+            .to_string()
+            .contains("nonexistent_field"),
+        "{schema_validated}"
+    );
 }

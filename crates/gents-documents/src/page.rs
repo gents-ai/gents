@@ -324,67 +324,101 @@ pub struct PageDataProblem {
     pub message: String,
 }
 
-/// Checks each `(surface, tool)` pair in `page.data()` against the node's live
-/// `DatastoreToolSurface` documents, matching the runtime gates enforced by
-/// `ux_data` (surface exists, enabled, tool declared, no runtime-filled fields).
+/// Resolves one `(surface_id, tool_name)` pair for a desktop page against a
+/// live `DatastoreToolSurfaceDocument`, enforcing every runtime gate shared by
+/// `ux_data`, `page lint`, and `config validate`: surface exists, passes
+/// `validate_datastore_surface` (enabled, well-formed entries, unique tool
+/// names), declares `tool_name`, has no runtime-filled fields, and writes only
+/// application collections.
+pub fn resolve_page_data_tool<'a>(
+    node_did: &str,
+    surface_id: &str,
+    tool_name: &str,
+    surface: Option<&'a super::DatastoreToolSurfaceDocument>,
+) -> Result<&'a super::SurfaceToolDecl> {
+    let surface = surface.ok_or_else(|| {
+        anyhow::anyhow!("surface {surface_id:?} is not installed on node {node_did}")
+    })?;
+    super::validate_datastore_surface(surface)?;
+    let entry = surface
+        .entries
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .find(|entry| entry.tool_name() == tool_name)
+        .ok_or_else(|| anyhow::anyhow!("surface {surface_id:?} has no tool {tool_name:?}"))?;
+    anyhow::ensure!(
+        !entry.has_runtime_fill(),
+        "tool {tool_name:?} has runtime-filled fields and is not callable from a page"
+    );
+    if let super::SurfaceToolDecl::Create(decl) = entry {
+        anyhow::ensure!(
+            !gents_store::schema::catalog::is_runtime_collection(&decl.collection),
+            "a page writes application collections only; {} is managed by Gents",
+            decl.collection
+        );
+    }
+    Ok(entry)
+}
+
+/// Checks each `(surface, tool)` pair in `page.data()` against surfaces
+/// resolved by `lookup`, delegating to [`validate_datastore_surface`] and
+/// [`resolve_page_data_tool`] so lint, config audit, and runtime execution
+/// enforce the same rules.
+pub fn validate_page_data_with<'a, F>(
+    page: &PageDocument,
+    node_did: &str,
+    lookup: F,
+) -> Vec<PageDataProblem>
+where
+    F: Fn(&str) -> Option<&'a super::DatastoreToolSurfaceDocument>,
+{
+    let mut problems = Vec::new();
+    for grant in page.data() {
+        let Some(surface) = lookup(grant.surface.as_str()) else {
+            problems.push(PageDataProblem {
+                surface: grant.surface.clone(),
+                tool: None,
+                message: format!(
+                    "data grant: surface {:?} is not installed on node {node_did}",
+                    grant.surface
+                ),
+            });
+            continue;
+        };
+        if let Err(error) = super::validate_datastore_surface(surface) {
+            problems.push(PageDataProblem {
+                surface: grant.surface.clone(),
+                tool: None,
+                message: format!("data grant: {error:#}"),
+            });
+            continue;
+        }
+        for tool in &grant.tools {
+            if let Err(error) =
+                resolve_page_data_tool(node_did, &grant.surface, tool, Some(surface))
+            {
+                problems.push(PageDataProblem {
+                    surface: grant.surface.clone(),
+                    tool: Some(tool.clone()),
+                    message: format!("data grant: {error:#}"),
+                });
+            }
+        }
+    }
+    problems
+}
+
 pub fn validate_page_data_against_surfaces(
     page: &PageDocument,
+    node_did: &str,
     surfaces: &[super::DatastoreToolSurfaceDocument],
 ) -> Vec<PageDataProblem> {
     let by_id: rapidhash::RapidHashMap<&str, &super::DatastoreToolSurfaceDocument> = surfaces
         .iter()
         .map(|surface| (surface.surface_id.as_str(), surface))
         .collect();
-    let mut problems = Vec::new();
-    for grant in page.data() {
-        let Some(surface) = by_id.get(grant.surface.as_str()).copied() else {
-            problems.push(PageDataProblem {
-                surface: grant.surface.clone(),
-                tool: None,
-                message: format!(
-                    "data grant names surface {:?}, which does not exist on this node",
-                    grant.surface
-                ),
-            });
-            continue;
-        };
-        if !surface.enabled {
-            problems.push(PageDataProblem {
-                surface: grant.surface.clone(),
-                tool: None,
-                message: format!(
-                    "data grant names surface {:?}, which is disabled",
-                    grant.surface
-                ),
-            });
-            continue;
-        }
-        let entries = surface.entries.as_deref().unwrap_or(&[]);
-        for tool in &grant.tools {
-            let Some(entry) = entries.iter().find(|entry| entry.tool_name() == tool) else {
-                problems.push(PageDataProblem {
-                    surface: grant.surface.clone(),
-                    tool: Some(tool.clone()),
-                    message: format!(
-                        "data grant names tool {:?} on surface {:?}, which has no such tool",
-                        tool, grant.surface
-                    ),
-                });
-                continue;
-            };
-            if entry.has_runtime_fill() {
-                problems.push(PageDataProblem {
-                    surface: grant.surface.clone(),
-                    tool: Some(tool.clone()),
-                    message: format!(
-                        "data grant names tool {:?} on surface {:?}, which has runtime-filled fields and is not callable from a page",
-                        tool, grant.surface
-                    ),
-                });
-            }
-        }
-    }
-    problems
+    validate_page_data_with(page, node_did, |id| by_id.get(id).copied())
 }
 
 /// Every page document `node_did` owns that `access` may read, by id. Through

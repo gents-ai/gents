@@ -3632,11 +3632,27 @@ async fn an_agent_decides_what_a_pack_does_with_documents_edited_live() {
             .await
             .unwrap(),
     );
+    assert_eq!(preview["ready"], false, "{preview}");
+    assert_eq!(preview["apply_with"], Value::Null, "{preview}");
     let edited = &preview["edited_documents"];
     assert_eq!(
         edited["documents"],
         json!(["Task/fixture-worker-task"]),
         "{preview}"
+    );
+    let preview_keep = json_of(
+        slotted(
+            &tools,
+            &slot,
+            &["pack", "preview", "update", pinned, "--edited", "keep"],
+        )
+        .await
+        .unwrap(),
+    );
+    assert_eq!(preview_keep["ready"], true, "{preview_keep}");
+    assert_eq!(
+        preview_keep["apply_with"]["options"]["edited"], "keep",
+        "{preview_keep}"
     );
     assert!(
         edited["keep"].as_str().unwrap().contains("as edited"),
@@ -4405,10 +4421,6 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
     .unwrap();
     assert_eq!(status["installed"]["version"], "2.0.0");
 
-    // A rebuilt artifact meets the pin: preview surfaces pin_conflicts and
-    // puts move-pin-tools in apply_with, and an un-opted update refuses with
-    // an atomic pack update carrying options["move-pin-tools"] that migrates
-    // the pin and installs the replacement in one transaction.
     let (_rebuilt_dir, rebuilt_path, rebuilt) =
         gents_pack::pack::plugin_lifecycle::tests::fixture_with_output(
             "3.0.0",
@@ -4425,6 +4437,10 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
     assert_eq!(preview_rebuilt["ready"], true, "{preview_rebuilt}");
     assert_eq!(
         preview_rebuilt["pin_conflicts"][0]["plugin"], "fixture/native_echo",
+        "{preview_rebuilt}"
+    );
+    assert_eq!(
+        preview_rebuilt["pin_conflicts"][0]["movable"], true,
         "{preview_rebuilt}"
     );
     let conflict_tools_id = preview_rebuilt["pin_conflicts"][0]["tools"]
@@ -4473,7 +4489,22 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
             .version,
         "2.0.0"
     );
-    config_request(&tools, atomic_update.clone()).await.unwrap();
+    let updated_pack: Value =
+        serde_json::from_str(&config_request(&tools, atomic_update.clone()).await.unwrap())
+            .unwrap();
+    assert_eq!(
+        updated_pack["selections_moved"],
+        json!([conflict_tools_id]),
+        "{updated_pack}"
+    );
+    assert_eq!(updated_pack["next_call"], Value::Null, "{updated_pack}");
+    assert!(
+        updated_pack["guidance"]
+            .as_str()
+            .is_some_and(|text| text.contains("selections_moved")
+                && !text.contains("Installed is not selected")),
+        "{updated_pack}"
+    );
     let rebuilt_record =
         gents_pack::plugin::store::read_record(home.path(), "fixture", "native_echo").unwrap();
     let updated_tools: Value =
@@ -4487,6 +4518,65 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
         rebuilt_record.digest.as_str(),
         "{updated_tools}"
     );
+
+    // Unrelated custom digest (Pin::Different): preview refuses readiness and
+    // omits apply_with; update refuses without suggesting move-pin-tools.
+    let custom_digest = format!("sha256:{}", "7".repeat(64));
+    let mut custom_integrations = updated_tools["document"]["integrations"].clone();
+    custom_integrations["plugins"][0]["digest"] = json!(custom_digest);
+    config_request(
+        &tools,
+        json!({"argv": ["tools", "update"], "set": {"integrations": custom_integrations}}),
+    )
+    .await
+    .unwrap();
+    let (_v4_dir, v4_path, v4) = gents_pack::pack::plugin_lifecycle::tests::fixture_with_output(
+        "4.0.0",
+        false,
+        br#"{"native_pack_echo":"v4"}"#,
+    );
+    std::fs::copy(v4_path, &artifact).unwrap();
+    let preview_custom: Value = serde_json::from_str(
+        &config_call(&tools, &["pack", "preview", "update", path])
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(preview_custom["ready"], false, "{preview_custom}");
+    assert_eq!(
+        preview_custom["apply_with"],
+        Value::Null,
+        "{preview_custom}"
+    );
+    assert_eq!(
+        preview_custom["pin_conflicts"][0]["movable"], false,
+        "{preview_custom}"
+    );
+    assert_eq!(
+        preview_custom["next_call"]["argv"],
+        json!(["tools", "get"]),
+        "{preview_custom}"
+    );
+    let refused_custom = config_call(&tools, &["pack", "update", path, "--digest", v4.digest()])
+        .await
+        .unwrap_err();
+    let refused_custom_json: Value =
+        serde_json::from_str(&refused_custom[refused_custom.find('{').unwrap()..]).unwrap();
+    assert_eq!(
+        refused_custom_json["recovery"]["next_call"]["argv"],
+        json!(["tools", "get"]),
+        "{refused_custom_json}"
+    );
+
+    // Restore valid 3.0.0 pin before exercising removal refusal.
+    let mut restored_integrations = updated_tools["document"]["integrations"].clone();
+    restored_integrations["plugins"][0]["digest"] = json!(rebuilt_record.digest.as_str());
+    config_request(
+        &tools,
+        json!({"argv": ["tools", "update"], "set": {"integrations": restored_integrations}}),
+    )
+    .await
+    .unwrap();
     let removal = config_call(&tools, &["pack", "remove", "fixture/native_echo_pack"])
         .await
         .unwrap_err();
@@ -4502,6 +4592,250 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
             .version,
         "3.0.0"
     );
+}
+
+#[nuclei::test]
+async fn pack_pin_migration_eligibility_blocks_mixed_and_installed_first_install_pins() {
+    let setup = async |label: &str, home: &std::path::Path, root: &std::path::Path| {
+        let plugins = Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            home.to_owned(),
+        )));
+        let fixture = SelfConfigFixture::new(label).await;
+        fixture.grant_selected_configuration().await;
+        fixture.grant_pack_install().await;
+        fixture.publish_workspace_root(root).await;
+        let mut cfg = config(&["tools", "agent"]);
+        cfg.agent_did = fixture.agent_did().to_owned();
+        cfg.enable_pack_install = true;
+        cfg.process_ceiling.file_mode = gents_documents::FileToolMode::ReadOnly;
+        cfg.process_ceiling.root = Some(root.to_owned());
+        let tools = fixture.tools_with_plugins(&cfg, plugins);
+        config_request(
+            &tools,
+            json!({"argv":["tools","update"],"set":{"host":{"root":root,"files":{"mode":"ReadOnly"},"bash":{"mode":"Off"}}}}),
+        )
+        .await
+        .unwrap();
+        (fixture, tools)
+    };
+
+    let home = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let (_fixture, tools) = setup("pack-pin-mixed", home.path(), root.path()).await;
+    let (_v1_dir, v1_path, v1) = gents_pack::pack::plugin_lifecycle::tests::two_plugin_fixture(
+        "1.0.0",
+        br#"{"alpha":1}"#,
+        br#"{"beta":1}"#,
+    );
+    let artifact = root.path().join("two_plugin.pack");
+    std::fs::copy(v1_path, &artifact).unwrap();
+    let path = artifact.to_str().unwrap();
+    config_call(&tools, &["pack", "install", path, "--digest", v1.digest()])
+        .await
+        .unwrap();
+    let alpha_v1 = gents_pack::plugin::store::read_record(home.path(), "fixture", "alpha").unwrap();
+    let custom_beta = format!("sha256:{}", "9".repeat(64));
+    config_request(
+        &tools,
+        json!({
+            "argv": ["tools", "update"],
+            "set": {
+                "integrations": {
+                    "plugins": [
+                        {"plugin": "fixture/alpha", "digest": alpha_v1.digest},
+                        {"plugin": "fixture/beta", "digest": custom_beta}
+                    ]
+                }
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    let (_v2_dir, v2_path, v2) = gents_pack::pack::plugin_lifecycle::tests::two_plugin_fixture(
+        "2.0.0",
+        br#"{"alpha":2}"#,
+        br#"{"beta":2}"#,
+    );
+    std::fs::copy(v2_path, &artifact).unwrap();
+    let mixed_preview: Value = serde_json::from_str(
+        &config_call(&tools, &["pack", "preview", "update", path])
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(mixed_preview["ready"], false, "{mixed_preview}");
+    assert_eq!(mixed_preview["apply_with"], Value::Null, "{mixed_preview}");
+    assert_eq!(
+        mixed_preview["next_call"]["argv"],
+        json!(["tools", "get"]),
+        "{mixed_preview}"
+    );
+    let conflicts = mixed_preview["pin_conflicts"].as_array().unwrap();
+    assert!(
+        conflicts
+            .iter()
+            .any(|row| row["plugin"] == "fixture/alpha" && row["movable"] == true),
+        "{mixed_preview}"
+    );
+    assert!(
+        conflicts
+            .iter()
+            .any(|row| row["plugin"] == "fixture/beta" && row["movable"] == false),
+        "{mixed_preview}"
+    );
+    let mixed_refused = config_call(&tools, &["pack", "update", path, "--digest", v2.digest()])
+        .await
+        .unwrap_err();
+    let mixed_failure: Value =
+        serde_json::from_str(&mixed_refused[mixed_refused.find('{').unwrap()..]).unwrap();
+    assert_eq!(
+        mixed_failure["recovery"]["next_call"]["argv"],
+        json!(["tools", "get"]),
+        "{mixed_failure}"
+    );
+
+    let fresh_home = tempfile::tempdir().unwrap();
+    let fresh_root = tempfile::tempdir().unwrap();
+    let (_fresh_fixture, fresh_tools) = setup(
+        "pack-pin-first-install",
+        fresh_home.path(),
+        fresh_root.path(),
+    )
+    .await;
+    let (_p_dir, p_path, p_archive) =
+        gents_pack::pack::plugin_lifecycle::tests::fixture_with_output(
+            "1.0.0",
+            false,
+            br#"{"native_pack_echo":"fresh"}"#,
+        );
+    let fresh_artifact = fresh_root.path().join("fresh.pack");
+    std::fs::copy(p_path, &fresh_artifact).unwrap();
+    let fresh_path = fresh_artifact.to_str().unwrap();
+
+    let (_pre_dir, _pre_path, pre_archive) =
+        gents_pack::pack::plugin_lifecycle::tests::fixture_with_output(
+            "0.9.0",
+            false,
+            br#"{"native_pack_echo":"preinstalled"}"#,
+        );
+    let pre_plugin = pre_archive.manifest().metadata.plugins[0].clone();
+    let pre_bytes = pre_archive.asset(&pre_plugin.artifact).unwrap().to_vec();
+    let pre_hex = gents_pack::plugin::store::content_digest_hex(&pre_bytes);
+    gents_pack::plugin::store::store_bytes(fresh_home.path(), &pre_hex, &pre_bytes).unwrap();
+    let pre_digest = format!("sha256:{pre_hex}");
+    gents_pack::plugin::store::write_record(
+        fresh_home.path(),
+        &gents_pack::plugin::store::InstalledPlugin {
+            namespace: "fixture".into(),
+            name: "native_echo".into(),
+            version: "0.9.0".into(),
+            digest: pre_digest.clone(),
+            language: "rust".into(),
+            declaration: pre_plugin,
+            granted: None,
+            instructions: None,
+            owner_pack_coordinate: None,
+            owner_pack_digest: None,
+            model_binding: None,
+            data_collection_fields: std::collections::BTreeMap::new(),
+            data_unique_keys: std::collections::BTreeMap::new(),
+            data_collection_schemas: std::collections::BTreeMap::new(),
+            gents_version: None,
+            install_variables: std::collections::BTreeMap::new(),
+        },
+    )
+    .unwrap();
+    config_request(
+        &fresh_tools,
+        json!({
+            "argv": ["tools", "update"],
+            "set": {
+                "integrations": {
+                    "plugins": [{"plugin": "fixture/native_echo", "digest": pre_digest}]
+                }
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    let installed_preview: Value = serde_json::from_str(
+        &config_call(&fresh_tools, &["pack", "preview", "install", fresh_path])
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(installed_preview["ready"], false, "{installed_preview}");
+    assert_eq!(
+        installed_preview["apply_with"],
+        Value::Null,
+        "{installed_preview}"
+    );
+    assert_eq!(
+        installed_preview["pin_conflicts"][0]["movable"], false,
+        "{installed_preview}"
+    );
+    let installed_refused = config_call(
+        &fresh_tools,
+        &[
+            "pack",
+            "install",
+            fresh_path,
+            "--digest",
+            p_archive.digest(),
+        ],
+    )
+    .await
+    .unwrap_err();
+    let installed_failure: Value =
+        serde_json::from_str(&installed_refused[installed_refused.find('{').unwrap()..]).unwrap();
+    assert_eq!(
+        installed_failure["recovery"]["next_call"]["argv"],
+        json!(["tools", "get"]),
+        "{installed_failure}"
+    );
+
+    // 2b. Dangling pin (not installed in home) on first install is movable and applies verbatim.
+    let dangling_digest = format!("sha256:{}", "a".repeat(64));
+    config_request(
+        &fresh_tools,
+        json!({
+            "argv": ["tools", "update"],
+            "set": {
+                "integrations": {
+                    "plugins": [{"plugin": "fixture/native_echo", "digest": dangling_digest}]
+                }
+            }
+        }),
+    )
+    .await
+    .unwrap();
+    let dangling_preview: Value = serde_json::from_str(
+        &config_call(&fresh_tools, &["pack", "preview", "install", fresh_path])
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(dangling_preview["ready"], true, "{dangling_preview}");
+    assert_eq!(
+        dangling_preview["pin_conflicts"][0]["movable"], true,
+        "{dangling_preview}"
+    );
+    let tools_id = dangling_preview["pin_conflicts"][0]["tools"]
+        .as_str()
+        .unwrap();
+    assert_eq!(
+        dangling_preview["apply_with"]["options"]["move-pin-tools"],
+        json!([tools_id]),
+        "{dangling_preview}"
+    );
+    let applied: Value = serde_json::from_str(
+        &config_request(&fresh_tools, dangling_preview["apply_with"].clone())
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(applied["committed"], true, "{applied}");
+    assert_eq!(applied["selections_moved"], json!([tools_id]), "{applied}");
 }
 
 #[nuclei::test]

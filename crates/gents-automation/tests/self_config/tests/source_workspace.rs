@@ -1327,12 +1327,80 @@ async fn a_materialized_view_workspace_over_a_policy_collection_is_refused_while
     let build_refused = call(&tools, json!({"argv":["source","build","secret_copy"]}))
         .await
         .unwrap_err();
+    let build_refused_json: Value =
+        serde_json::from_str(&build_refused[build_refused.find('{').unwrap()..]).unwrap();
     assert!(
         build_refused.contains("view_admitted")
             && build_refused.contains("SecretNote")
-            && build_refused.contains("@policy")
-            && build_refused.contains(r#""argv":["help","schema","views","virtual"]"#),
+            && build_refused.contains("@policy"),
         "materialized view over @policy must fail fast at build time: {build_refused}"
+    );
+    assert_eq!(
+        build_refused_json["recovery"]["next_call"],
+        json!({
+            "tool": "db",
+            "args": {"argv": ["help", "schema", "views", "virtual"]}
+        }),
+        "{build_refused_json}"
+    );
+
+    node_access
+        .add_collection(&format!(
+            "type SecretMetric @policy(id: \"{policy_id}\", resource: \"secret_notes\") {{ label: String ts: DateTime weight: Int }}"
+        ))
+        .await
+        .unwrap();
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"secret_downsample","set":{
+            "kind":"view",
+            "spec":{
+                "query":"SecretMetric { label ts weight }",
+                "sdl":"type SecretWindow @downsample(interval: \"1h\", timeField: \"ts\") { label: String source_doc_id: String source_height: Int window_start: DateTime window_end: DateTime count: Int sum: Int }"
+            },
+            "files":{"tests/one.json":"{\"documents\":{\"SecretMetric\":[]},\"expect\":[]}"}}}),
+    )
+    .await;
+    let downsample_refused = call(
+        &tools,
+        json!({"argv":["source","build","secret_downsample"]}),
+    )
+    .await
+    .unwrap_err();
+    let downsample_json: Value =
+        serde_json::from_str(&downsample_refused[downsample_refused.find('{').unwrap()..]).unwrap();
+    assert_eq!(
+        downsample_json["recovery"]["next_call"],
+        json!({
+            "tool": "db",
+            "args": {"argv": ["help", "schema", "collections", "downsample"]}
+        }),
+        "{downsample_json}"
+    );
+
+    ok(
+        &tools,
+        json!({"argv":["source","create"],"target_id":"virtual_missing_source","set":{
+            "kind":"view",
+            "spec":{
+                "query":"MissingCollection { body }",
+                "sdl":"type VirtualMissing { body: String }"
+            },
+            "files":{"tests/one.json":"{\"documents\":{\"MissingCollection\":[]},\"expect\":[]}"}}}),
+    )
+    .await;
+    let missing_refused = call(
+        &tools,
+        json!({"argv":["source","build","virtual_missing_source"]}),
+    )
+    .await
+    .unwrap_err();
+    let missing_json: Value =
+        serde_json::from_str(&missing_refused[missing_refused.find('{').unwrap()..]).unwrap();
+    assert_eq!(
+        missing_json["recovery"]["next_call"],
+        json!({"argv": ["source", "get", "virtual_missing_source"]}),
+        "SourceUnknown must not misroute to virtual views help: {missing_json}"
     );
     let refused = call(
         &tools,
@@ -2132,9 +2200,22 @@ async fn verified_view_lens_build_never_suggests_source_preview_install_and_rela
         );
     }
 
-    // A source collection with a relation cannot be exported to an unserved
-    // store; source build records a structured sources_copied check failure
-    // instead of bailing without a receipt.
+    let install_without_digest = call(&tools, json!({"argv": ["source", "install", "only_open"]}))
+        .await
+        .unwrap_err();
+    let install_err_json: Value =
+        serde_json::from_str(&install_without_digest[install_without_digest.find('{').unwrap()..])
+            .unwrap();
+    assert!(
+        install_without_digest.contains("not installed alone"),
+        "{install_without_digest}"
+    );
+    assert_ne!(
+        install_err_json["recovery"]["next_call"]["argv"],
+        json!(["source", "preview", "install", "only_open"]),
+        "{install_err_json}"
+    );
+
     fixture
         .add_collection("type Author { name: String }\ntype Book { title: String author: Author }")
         .await;

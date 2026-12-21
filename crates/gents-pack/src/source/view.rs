@@ -124,7 +124,7 @@ pub struct ViewBuildRequest<'a> {
     /// Live node admission check (`check_schema_view`, Lean `SchemaView`),
     /// run before staging against an unserved store so `@policy` refusals
     /// fail fast at build time.
-    pub view_admitted: Option<CheckResult>,
+    pub view_admitted: CheckResult,
 }
 
 /// `tests/NAME.json` of a view: documents per source collection, and the
@@ -134,6 +134,21 @@ pub struct ViewBuildRequest<'a> {
 struct ViewCase {
     documents: BTreeMap<String, Vec<Value>>,
     expect: Vec<Value>,
+}
+
+/// Non-internal scalar/list field names of a DefraDB collection version JSON,
+/// excluding `_`-prefixed internal fields and relation/object fields.
+pub fn view_query_fields(version: &Value) -> Vec<String> {
+    version
+        .get("Fields")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|field| !field.get("Kind").is_some_and(Value::is_object))
+        .filter_map(|field| field.get("Name").and_then(Value::as_str))
+        .filter(|name| !name.starts_with('_'))
+        .map(str::to_owned)
+        .collect()
 }
 
 /// The view type the SDL defines and its fields.
@@ -150,14 +165,7 @@ fn view_shape(sdl: &str) -> Result<(String, Vec<String>), String> {
         .as_str()
         .ok_or("the view type has no name")?
         .to_owned();
-    let fields = version["Fields"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|field| field["Name"].as_str())
-        .filter(|field| !field.starts_with('_'))
-        .map(str::to_owned)
-        .collect();
+    let fields = view_query_fields(&version);
     Ok((name, fields))
 }
 
@@ -383,9 +391,7 @@ pub async fn build_view_workspace(
         }
         None => None,
     };
-    if let Some(view_admitted) = request.view_admitted {
-        checks.push(view_admitted);
-    }
+    checks.push(request.view_admitted);
     let mut sources = BTreeMap::new();
     let copied: Result<(), String> = request.sources.iter().try_for_each(|(name, sdl)| {
         let sdl = sdl

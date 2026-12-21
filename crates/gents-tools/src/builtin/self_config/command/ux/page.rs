@@ -112,7 +112,11 @@ impl ConfigCommandTool {
             let surfaces =
                 gents_documents::list_datastore_tool_surfaces(&self.core.access()?, &self.node_did)
                     .await?;
-            for problem in gents_documents::validate_page_data_against_surfaces(&page, &surfaces) {
+            for problem in gents_documents::validate_page_data_against_surfaces(
+                &page,
+                &self.node_did,
+                &surfaces,
+            ) {
                 findings.push(ux::lint::Finding {
                     rule: "data grant",
                     line: 0,

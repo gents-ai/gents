@@ -119,14 +119,15 @@ fn lens_next_step(id: &str, lens_use: LensUse, artifact_digest: Option<&str>) ->
                 "args": {"argv": ["help", "schema", "collection", "update"]},
             }),
             format!(
-                "A verified lens is not installed by its build or by source install: bind it in db schema collection update with options.migration {{\"lenses\":[{{\"source\":{id:?}}}]}}."
+                "A verified lens is not installed by its build or by source install: bind it in db schema collection update with options.migration {}.",
+                json!({"lenses": [{"source": id}]})
             ),
         ),
         LensUse::View => (
             json!({"argv": ["help", "source", "view"]}),
             format!(
-                "A verified lens is not installed by its build or by source install: bind it in a view workspace's spec.lens {{\"source\":{id:?},\"cid\":{cid:?}}}.",
-                cid = artifact_digest.unwrap_or("<artifact_digest>")
+                "A verified lens is not installed by its build or by source install: bind it in a view workspace's spec.lens {}.",
+                json!({"source": id, "cid": artifact_digest.unwrap_or("<artifact_digest>")})
             ),
         ),
     }
@@ -190,12 +191,14 @@ impl ConfigCommandTool {
             } else {
                 match collection_sdl_without_policy(&access, &collection).await {
                     Ok(sdl) => Ok(sdl),
-                    Err(error)
-                        if gents_store::config_client::is_transaction_step_unavailable(&error) =>
-                    {
-                        return Err(error);
+                    Err(error) => {
+                        match gents_store::schema::export::SchemaExportError::unsupported_in(
+                            error.as_ref(),
+                        ) {
+                            Some(reason) => Err(reason.to_owned()),
+                            None => return Err(error),
+                        }
                     }
-                    Err(error) => Err(format!("{error:#}")),
                 }
             };
             sources.insert(collection, sdl);
@@ -205,29 +208,46 @@ impl ConfigCommandTool {
 
     /// Runs the node's `SchemaView` check against live collections so a view
     /// over a `@policy` collection fails fast at build time rather than passing
-    /// build and failing at install.
-    async fn source_view_admitted(&self, view: &ViewSpec) -> Result<CheckResult> {
-        use gents_store::config_client::{SchemaViewError, ViewStorage};
+    /// build and failing at install, returning typed recovery guidance alongside
+    /// the check result.
+    async fn source_view_admitted(&self, view: &ViewSpec) -> Result<(CheckResult, Option<Value>)> {
+        use gents_store::config_client::{SchemaViewError, SchemaViewRefusal};
         let access = self.core.access()?;
-        let outcome = match access.check_schema_view(&view.query, &view.sdl).await {
-            Ok(()) => Ok(()),
+        let (outcome, next_call) = match access.check_schema_view(&view.query, &view.sdl).await {
+            Ok(()) => (Ok(()), None),
             Err(SchemaViewError::ConfigClient(error)) => return Err(error.into()),
-            Err(SchemaViewError::Refused(refused)) => {
-                let help = if refused.storage == ViewStorage::Downsample {
-                    r#"db {"argv":["help","schema","collections","downsample"]}"#
-                } else {
-                    r#"db {"argv":["help","schema","views","virtual"]}"#
+            Err(error) => {
+                let advice = crate::builtin::schema_help::view_advice(&error);
+                let next_call = match (&error, advice.as_ref()) {
+                    (SchemaViewError::Refused(refused), Some((_, argv)))
+                        if matches!(
+                            refused.refusal,
+                            SchemaViewRefusal::ProtectedSource | SchemaViewRefusal::TargetPolicy
+                        ) =>
+                    {
+                        Some(json!({
+                            "tool": gents_protocol::tool_names::DB_TOOL_NAME,
+                            "args": {"argv": argv},
+                        }))
+                    }
+                    _ => None,
                 };
-                Err(format!("{refused} (see {help})"))
+                let detail = match advice {
+                    Some((guidance, _)) => format!("{error}. {guidance}"),
+                    None => error.to_string(),
+                };
+                (Err(detail), next_call)
             }
-            Err(error) => Err(error.to_string()),
         };
-        Ok(CheckResult {
-            name: "view_admitted".to_owned(),
-            advisory: false,
-            passed: outcome.is_ok(),
-            detail: outcome.err(),
-        })
+        Ok((
+            CheckResult {
+                name: "view_admitted".to_owned(),
+                advisory: false,
+                passed: outcome.is_ok(),
+                detail: outcome.err(),
+            },
+            next_call,
+        ))
     }
 
     /// The lens a view binds, as an install of the view would bind it, by a
@@ -388,6 +408,7 @@ impl ConfigCommandTool {
                 "generation": build.generation,
             }),
         };
+        let mut view_refusal_next_call = None;
         let build = match &spec {
             SourceSpec::Plugin(_) => {
                 let schemas = self.source_data_schemas(id, &snapshot).await?;
@@ -428,7 +449,8 @@ impl ConfigCommandTool {
                 .await
             }
             SourceSpec::View(view) => {
-                let view_admitted = self.source_view_admitted(view).await?;
+                let (view_admitted, next_call) = self.source_view_admitted(view).await?;
+                view_refusal_next_call = next_call;
                 let sources = self.source_view_sources(view).await?;
                 let lens = match &view.lens {
                     Some(binding) => Some(
@@ -445,7 +467,7 @@ impl ConfigCommandTool {
                     single_case,
                     sources: &sources,
                     lens,
-                    view_admitted: Some(view_admitted),
+                    view_admitted,
                 })
                 .await
             }
@@ -470,7 +492,7 @@ impl ConfigCommandTool {
                 sequence: build.generation,
             })
             .await?;
-        self.source_build_answer(id, &spec, &build, &receipt, install)
+        self.source_build_answer(id, &spec, &build, &receipt, install, view_refusal_next_call)
             .await
     }
 
@@ -481,6 +503,7 @@ impl ConfigCommandTool {
         build: &SourceBuild,
         receipt: &StoredReceipt,
         install: bool,
+        view_refusal_next_call: Option<Value>,
     ) -> Result<String> {
         let kind = spec.kind();
         let receipt_id = &receipt.document.receipt_id;
@@ -515,16 +538,13 @@ impl ConfigCommandTool {
                     }
                     (false, _) | (true, Chain::Nothing) => {}
                 }
-                let (next_call, note) = if published_alone(kind) {
-                    (json!({"argv":["source","preview","install",id]}), None)
-                } else {
-                    let lens_use = match spec {
-                        SourceSpec::Lens(lens) => lens.lens_use,
-                        _ => LensUse::Migration,
-                    };
-                    let (next_call, note) =
-                        lens_next_step(id, lens_use, build.artifact_digest.as_deref());
-                    (next_call, Some(note))
+                let (next_call, note) = match spec {
+                    SourceSpec::Lens(lens) if !published_alone(kind) => {
+                        let (next_call, note) =
+                            lens_next_step(id, lens.lens_use, build.artifact_digest.as_deref());
+                        (next_call, Some(note))
+                    }
+                    _ => (json!({"argv":["source","preview","install",id]}), None),
                 };
                 return ordered! {
                     "verified": true,
@@ -565,40 +585,23 @@ impl ConfigCommandTool {
                 ),
                 next_call: json!({"argv":["source","file","list",id]}),
             },
-            Verdict::ChecksFailed => {
-                let view_refusal = build
-                    .checks
-                    .iter()
-                    .find(|check| check.name == "view_admitted" && !check.passed)
-                    .and_then(|check| check.detail.as_deref());
-                let next_call = match view_refusal {
-                    Some(detail) if detail.contains("downsample") => json!({
-                        "tool": gents_protocol::tool_names::DB_TOOL_NAME,
-                        "args": {"argv": ["help", "schema", "collections", "downsample"]},
-                    }),
-                    Some(detail) if detail.contains("virtual") => json!({
-                        "tool": gents_protocol::tool_names::DB_TOOL_NAME,
-                        "args": {"argv": ["help", "schema", "views", "virtual"]},
-                    }),
-                    _ => json!({"argv":["source","get",id]}),
-                };
-                CommandGuidance {
-                    message: format!(
-                        "source {id} compiled, but a check failed; the build receipt records it.{}",
-                        build
-                            .checks
-                            .iter()
-                            .filter(|check| !check.passed && !check.advisory)
-                            .map(|check| format!(
-                                "\n{}: {}",
-                                check.name,
-                                check.detail.as_deref().unwrap_or("failed")
-                            ))
-                            .collect::<String>()
-                    ),
-                    next_call,
-                }
-            }
+            Verdict::ChecksFailed => CommandGuidance {
+                message: format!(
+                    "source {id} compiled, but a check failed; the build receipt records it.{}",
+                    build
+                        .checks
+                        .iter()
+                        .filter(|check| !check.passed && !check.advisory)
+                        .map(|check| format!(
+                            "\n{}: {}",
+                            check.name,
+                            check.detail.as_deref().unwrap_or("failed")
+                        ))
+                        .collect::<String>()
+                ),
+                next_call: view_refusal_next_call
+                    .unwrap_or_else(|| json!({"argv":["source","get",id]})),
+            },
             Verdict::CasesFailed => CommandGuidance {
                 message: format!(
                     "source {id} compiled, but {} of {} cases failed; the build receipt records them.{}",
