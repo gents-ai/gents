@@ -28,3 +28,31 @@ impl NodeIdentity for UnmanagedSigner {
         self.0.service_account()
     }
 }
+
+pub(crate) struct InvalidDidIdentity;
+
+#[async_trait]
+impl NodeIdentity for InvalidDidIdentity {
+    fn did(&self) -> &str {
+        "not-a-valid-did"
+    }
+
+    async fn sign(&self, _payload: &[u8]) -> Result<Vec<u8>, IdentityError> {
+        Err(IdentityError::SigningIdentityNotLoaded {
+            did: self.did().to_owned(),
+        })
+    }
+
+    async fn verify(
+        &self,
+        _did: &str,
+        _payload: &[u8],
+        _signature: &[u8],
+    ) -> Result<bool, IdentityError> {
+        Ok(false)
+    }
+
+    fn service_account(&self) -> Option<&ServiceAccount> {
+        None
+    }
+}

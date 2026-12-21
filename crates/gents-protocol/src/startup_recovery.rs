@@ -297,7 +297,8 @@ mod tests {
         };
         family::replay(|case: &PriorExitInput<LeanPriorProcessState>| {
             let exit = PreviousRunExit::from_prior_process_state(
-                case.prior_state.map(LeanPriorProcessState::into_process_state),
+                case.prior_state
+                    .map(LeanPriorProcessState::into_process_state),
             );
             assert_eq!(exit.is_unclean(), matches!(exit, PreviousRunExit::Unclean));
             exit

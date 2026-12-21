@@ -432,7 +432,7 @@ mod tests {
             &node,
             &node_did,
             agent_identity.did(),
-            &[agent_identity.clone()],
+            std::slice::from_ref(&agent_identity),
             &executions,
             prior,
             Some(home.path()),
@@ -489,7 +489,7 @@ mod tests {
             &node,
             &node_did,
             agent_identity.did(),
-            &[agent_identity.clone()],
+            std::slice::from_ref(&agent_identity),
             &executions,
             prior,
             Some(home.path()),
@@ -517,7 +517,7 @@ mod tests {
             &node,
             &node_did,
             agent_identity.did(),
-            &[agent_identity.clone()],
+            std::slice::from_ref(&agent_identity),
             &executions,
             prior,
             Some(home.path()),
@@ -528,7 +528,7 @@ mod tests {
 
         // Escalating from an unclean startup notice to a failed-sweep startup
         // notice must still update the single open mailbox item in place.
-        let bad_agent: Arc<dyn gents_store::identity::NodeIdentity> = Arc::new(InvalidDidIdentity);
+        let bad_agent: Arc<dyn gents_store::identity::NodeIdentity> = Arc::new(crate::test_support::identity::InvalidDidIdentity);
         let failed = run_and_record_recovery(
             &node,
             &node_did,
@@ -556,39 +556,6 @@ mod tests {
         node.shutdown().await.unwrap();
     }
 
-    struct InvalidDidIdentity;
-
-    #[async_trait::async_trait]
-    impl gents_store::identity::NodeIdentity for InvalidDidIdentity {
-        fn did(&self) -> &str {
-            "not-a-valid-did"
-        }
-
-        async fn sign(
-            &self,
-            _payload: &[u8],
-        ) -> std::result::Result<Vec<u8>, gents_store::identity::IdentityError> {
-            Err(
-                gents_store::identity::IdentityError::SigningIdentityNotLoaded {
-                    did: self.did().to_owned(),
-                },
-            )
-        }
-
-        async fn verify(
-            &self,
-            _did: &str,
-            _payload: &[u8],
-            _signature: &[u8],
-        ) -> std::result::Result<bool, gents_store::identity::IdentityError> {
-            Ok(false)
-        }
-
-        fn service_account(&self) -> Option<&gents_store::identity::ServiceAccount> {
-            None
-        }
-    }
-
     #[nuclei::test]
     async fn per_agent_sweep_error_marks_recovery_failed_and_records_error() {
         let (db, _valid_agent, _owner_access) = setup_recovery_store().await;
@@ -596,14 +563,14 @@ mod tests {
         let node_did = db.node_identity.did().to_owned();
         let home = tempfile::tempdir().unwrap();
 
-        let bad_agent: Arc<dyn gents_store::identity::NodeIdentity> = Arc::new(InvalidDidIdentity);
+        let bad_agent: Arc<dyn gents_store::identity::NodeIdentity> = Arc::new(crate::test_support::identity::InvalidDidIdentity);
         let executions =
             gents_toolcalls::call::hook::background_executions::BackgroundExecutionRegistry::default();
         let report = run_and_record_recovery(
             &node,
             &node_did,
             bad_agent.did(),
-            &[bad_agent.clone()],
+            std::slice::from_ref(&bad_agent),
             &executions,
             PriorRunObservation::first_start(),
             Some(home.path()),
