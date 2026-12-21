@@ -1,13 +1,19 @@
 import { spawn } from "node:child_process";
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 
+import {
+  captureFrame,
+  openPageExport,
+  visibleFrame,
+  visibleFrames,
+} from "./agent-browser-pages.mjs";
 import { startMockInference } from "./mock-inference.mjs";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -88,7 +94,8 @@ try {
   }
 
   const harnessUrl = buildHarnessUrl(baseUrl, options, resources.live?.ready.baseUrl);
-  resources.browser = await chromium.launch({ headless: !options.headed });
+  const engine = options.engine === "webkit" ? webkit : chromium;
+  resources.browser = await engine.launch({ headless: !options.headed });
   resources.context = await resources.browser.newContext(
     browserContextOptions(viewport, options.viewport),
   );
@@ -112,11 +119,18 @@ try {
     trimEvents(browserEvents);
   });
 
-  await resources.page.goto(harnessUrl, {
+  const defaultFrame = options.page
+    ? await openPageExport(
+        resources.page,
+        harnessUrl,
+        JSON.parse(await readFile(options.page, "utf8")),
+      )
+    : undefined;
+  await resources.page.goto(harnessUrl.href, {
     waitUntil: "domcontentloaded",
     timeout: 30_000,
   });
-  await resources.page.locator(".app-shell").waitFor({
+  await shellRoot(resources.page, defaultFrame).waitFor({
     state: "visible",
     timeout: options.backend === "live" ? 60_000 : 15_000,
   });
@@ -125,9 +139,11 @@ try {
   writeJsonLine({
     kind: "ready",
     protocolVersion: 1,
+    engine: options.engine,
+    defaultFrame,
     backend: options.backend,
     scenario: options.backend === "deterministic" ? options.scenario : "live",
-    url: harnessUrl,
+    url: harnessUrl.href,
     viewport,
     artifactDir: options.artifactDir,
     live: resources.live
@@ -139,6 +155,7 @@ try {
         }
       : null,
     commands: [
+      "frames",
       "snapshot",
       "inspect",
       "click",
@@ -185,10 +202,13 @@ try {
       continue;
     }
 
-    const id = request.id ?? sequence;
+    const id = request?.id ?? sequence;
+    const frame = request?.frame === undefined ? defaultFrame : request.frame;
     try {
       const result = await runCommand({
         request,
+        frameKey: frame,
+        defaultFrame,
         page: resources.page,
         browserEvents,
         baseUrl,
@@ -200,7 +220,10 @@ try {
         break;
       }
     } catch (error) {
-      const screenshot = await captureFailure(resources.page, options.artifactDir, id);
+      const screenshot =
+        frame === undefined
+          ? await captureFailure(resources.page, options.artifactDir, id)
+          : null;
       writeJsonLine({
         id,
         ok: false,
@@ -231,16 +254,28 @@ try {
   process.exitCode = 1;
 }
 
-async function runCommand({ request, page, browserEvents, baseUrl, options }) {
-  const command = requireString(request.command, "command");
-  const timeout = clampTimeout(request.timeoutMs);
+async function runCommand({
+  request,
+  frameKey,
+  defaultFrame,
+  page,
+  browserEvents,
+  baseUrl,
+  options,
+}) {
+  const command = requireString(request?.command, "command");
+  if (command === "close") return { closing: true };
+  if (command === "frames") return visibleFrames(page);
 
+  const timeout = clampTimeout(request.timeoutMs);
+  const frame = frameKey === undefined ? null : visibleFrame(page, frameKey);
+  const root = frame?.contentFrame() ?? page;
   switch (command) {
     case "snapshot": {
       const [title, bodyText, aria] = await Promise.all([
         page.title(),
-        page.locator("body").innerText({ timeout }),
-        page.locator("body").ariaSnapshot({ timeout }),
+        root.locator("body").innerText({ timeout }),
+        root.locator("body").ariaSnapshot({ timeout }),
       ]);
       return {
         url: page.url(),
@@ -255,7 +290,8 @@ async function runCommand({ request, page, browserEvents, baseUrl, options }) {
     }
     case "inspect": {
       const limit = clampNumber(request.limit, 1, 200, 100);
-      const elements = await page.locator(INTERACTIVE_SELECTOR).evaluateAll(
+      if (frame) await frame.waitFor({ state: "visible", timeout });
+      const elements = await root.locator(INTERACTIVE_SELECTOR).evaluateAll(
         (nodes, maxElements) =>
           nodes
             .filter((node) => {
@@ -330,22 +366,22 @@ async function runCommand({ request, page, browserEvents, baseUrl, options }) {
       return { url: page.url(), count: elements.length, elements };
     }
     case "click": {
-      const locator = resolveLocator(page, request.target);
+      const locator = resolveLocator(root, request.target);
       await locator.click({ timeout });
       return pageState(page);
     }
     case "fill": {
-      const locator = resolveLocator(page, request.target);
+      const locator = resolveLocator(root, request.target);
       await locator.fill(requireString(request.value, "value"), { timeout });
       return pageState(page);
     }
     case "press": {
-      const locator = resolveLocator(page, request.target);
+      const locator = resolveLocator(root, request.target);
       await locator.press(requireString(request.key, "key"), { timeout });
       return pageState(page);
     }
     case "select": {
-      const locator = resolveLocator(page, request.target);
+      const locator = resolveLocator(root, request.target);
       const values = Array.isArray(request.value)
         ? request.value.map((value) => String(value))
         : requireString(request.value, "value");
@@ -353,11 +389,11 @@ async function runCommand({ request, page, browserEvents, baseUrl, options }) {
       return { ...(await pageState(page)), selected };
     }
     case "check": {
-      await resolveLocator(page, request.target).check({ timeout });
+      await resolveLocator(root, request.target).check({ timeout });
       return pageState(page);
     }
     case "uncheck": {
-      await resolveLocator(page, request.target).uncheck({ timeout });
+      await resolveLocator(root, request.target).uncheck({ timeout });
       return pageState(page);
     }
     case "wait": {
@@ -366,7 +402,11 @@ async function runCommand({ request, page, browserEvents, baseUrl, options }) {
         if (!["attached", "detached", "visible", "hidden"].includes(state)) {
           throw new Error(`unsupported wait state: ${state}`);
         }
-        await resolveLocator(page, request.target).waitFor({ state, timeout });
+        // Playwright treats a missing frame as a hidden or detached target.
+        if (frame && (state === "hidden" || state === "detached")) {
+          await frame.waitFor({ state: "visible", timeout });
+        }
+        await resolveLocator(root, request.target).waitFor({ state, timeout });
       } else {
         const milliseconds = clampNumber(request.ms, 0, MAX_WAIT_MS, 250);
         await page.waitForTimeout(milliseconds);
@@ -374,7 +414,7 @@ async function runCommand({ request, page, browserEvents, baseUrl, options }) {
       return pageState(page);
     }
     case "text": {
-      const locator = resolveLocator(page, request.target);
+      const locator = resolveLocator(root, request.target);
       return {
         text: truncate(normalizeText(await locator.innerText({ timeout })), 20_000),
       };
@@ -386,6 +426,8 @@ async function runCommand({ request, page, browserEvents, baseUrl, options }) {
           options.artifactDir,
           request.name ?? "agent-browser",
           Boolean(request.fullPage),
+          frame,
+          timeout,
         ),
       };
     }
@@ -394,7 +436,7 @@ async function runCommand({ request, page, browserEvents, baseUrl, options }) {
     }
     case "reload": {
       await page.reload({ waitUntil: "domcontentloaded", timeout });
-      await page.locator(".app-shell").waitFor({ state: "visible", timeout });
+      await shellRoot(page, defaultFrame).waitFor({ state: "visible", timeout });
       return pageState(page);
     }
     case "back": {
@@ -402,6 +444,7 @@ async function runCommand({ request, page, browserEvents, baseUrl, options }) {
       return pageState(page);
     }
     case "goto": {
+      if (options.page) throw new Error("goto is unavailable with --page");
       if (options.backend !== "deterministic") {
         throw new Error("goto scenario is available only in deterministic mode");
       }
@@ -409,7 +452,7 @@ async function runCommand({ request, page, browserEvents, baseUrl, options }) {
       const url = new URL("/tests/ui-harness/harness.html", baseUrl);
       url.searchParams.set("scenario", scenario);
       await page.goto(url.toString(), { waitUntil: "domcontentloaded", timeout });
-      await page.locator(".app-shell").waitFor({ state: "visible", timeout });
+      await shellRoot(page).waitFor({ state: "visible", timeout });
       return pageState(page);
     }
     case "viewport": {
@@ -417,11 +460,15 @@ async function runCommand({ request, page, browserEvents, baseUrl, options }) {
       await page.setViewportSize(viewport);
       return pageState(page);
     }
-    case "close":
-      return { closing: true };
     default:
       throw new Error(`unsupported command: ${command}`);
   }
+}
+
+function shellRoot(page, defaultFrame) {
+  return defaultFrame
+    ? visibleFrame(page, defaultFrame)
+    : page.getByTestId("app-shell").or(page.getByTestId("setup-screen")).first();
 }
 
 function resolveLocator(page, rawTarget) {
@@ -652,7 +699,7 @@ function buildHarnessUrl(baseUrl, options, bridgeUrl) {
   } else {
     url.searchParams.set("scenario", options.scenario);
   }
-  return url.toString();
+  return url;
 }
 
 function browserContextOptions(viewport, viewportName) {
@@ -677,7 +724,7 @@ async function captureFailure(page, artifactDir, id) {
   }
 }
 
-async function captureScreenshot(page, artifactDir, rawName, fullPage) {
+async function captureScreenshot(page, artifactDir, rawName, fullPage, frame, timeout) {
   const name = String(rawName)
     .trim()
     .replace(/[^a-zA-Z0-9._-]+/g, "-")
@@ -686,7 +733,8 @@ async function captureScreenshot(page, artifactDir, rawName, fullPage) {
   const timestamp = new Date().toISOString().replace(/[:.]/g, "-");
   const path = resolve(artifactDir, `${timestamp}-${name || "screenshot"}.png`);
   await mkdir(artifactDir, { recursive: true });
-  await page.screenshot({ path, fullPage });
+  if (frame) await captureFrame(frame, path, timeout);
+  else await page.screenshot({ path, fullPage, timeout });
   return path;
 }
 
@@ -772,6 +820,8 @@ function parseOptions(argv, env) {
       takeFlag(values, "--artifact-dir") ?? "test-results/agent-browser",
     ),
     backend: takeFlag(values, "--backend") ?? "deterministic",
+    engine: takeFlag(values, "--engine") ?? "chromium",
+    page: takeFlag(values, "--page"),
     headed: takeSwitch(values, "--headed"),
     help: takeSwitch(values, "--help") || takeSwitch(values, "-h"),
     inferenceUrl:
@@ -793,6 +843,10 @@ function parseOptions(argv, env) {
     viewport: takeFlag(values, "--viewport") ?? "iphone",
   };
 
+  if (!["chromium", "webkit"].includes(options.engine))
+    throw new Error(`unsupported engine: ${options.engine}`);
+  if (options.page !== null && (!options.page || options.backend !== "deterministic"))
+    throw new Error("--page requires a file and the deterministic backend");
   if (!["deterministic", "live"].includes(options.backend)) {
     throw new Error(`unsupported backend: ${options.backend}`);
   }
@@ -951,7 +1005,12 @@ Options:
   --scenario NAME               Deterministic fixture scenario (default: default)
   --viewport PRESET|WIDTHxHEIGHT
                                 iphone, laptop, desktop, or an exact size
-  --headed                      Show the Chromium window
+  --engine chromium|webkit      Browser engine (default: chromium)
+  --page FILE                   Open one exported { listing, document } JSON from
+                                ux list + page get in the real sandbox. Uses the
+                                deterministic adapter, not your node or its data.
+                                Run build:sandbox first.
+  --headed                      Show the browser window
   --artifact-dir PATH           Screenshot directory
   --port PORT                   Vite port; 0 chooses a free port
   --inference-url URL           Live mode provider endpoint (defaults to local mock)
@@ -962,5 +1021,12 @@ Options:
   --help                        Show this help
 
 The process writes one JSON ready record, then accepts one JSON command per stdin
-line and writes one JSON response per stdout line. Diagnostics go to stderr.`;
+line and writes one JSON response per stdout line. Diagnostics go to stderr.
+{"command":"frames"} lists visible UX frames. Set "frame" on a snapshot,
+inspect, screenshot or target command to work inside one. --page selects it by default.
+Frame screenshots capture only the visible frame in CSS pixels, even with fullPage.
+A failed frame command never writes a shell screenshot.
+{"command":"snapshot","frame":"page/example"}
+{"command":"click","frame":"page/example","target":{"role":"button","name":"Next"}}
+{"command":"screenshot","frame":"page/example","name":"after"}`;
 }
