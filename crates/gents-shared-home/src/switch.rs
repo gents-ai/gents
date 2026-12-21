@@ -256,14 +256,16 @@ pub(super) fn try_follow(
     unique_active: bool,
     names_peer: bool,
     newer: bool,
+    supersedes_handover: bool,
     settled: bool,
 ) -> bool {
-    unique_active && names_peer && newer && settled
+    unique_active && names_peer && newer && supersedes_handover && settled
 }
 
-/// A backup stays a backup. A peer's signed reply is not a verified term:
-/// preserve the current connection and any handover journal until Vera has
-/// verified and installed the certificate under the switch lock.
+/// Check the certificate against this home before journaling its address.
+/// A crash after Vera accepts it, before the final record write, must
+/// restart the backup at the new holder. Only a later term can supersede
+/// a handover still awaiting delivery.
 pub(super) async fn catch_up(
     data: &Path,
     node: &defra_node::Node,
@@ -277,27 +279,62 @@ pub(super) async fn catch_up(
         .await
         .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
     let holder = holder_of(&certificate);
-    let settled = run_blocking_record(data, |data| {
-        let deployment = gents_store::local::document_acp::recorded_deployment(data)?
-            .ok_or(DocumentAcpError::NotShared)?;
-        Ok(deployment.pending.is_none() && deployment.pending_handover.is_none())
+    let (account, settled, handover) = run_blocking_record(data, move |data| {
+        use gents_store::local::document_acp::{recorded_deployment, VeraConnection};
+        let deployment = recorded_deployment(data)?.ok_or(DocumentAcpError::NotShared)?;
+        let VeraConnection::Shared {
+            account,
+            device: SharedDevice::Backup { .. },
+        } = deployment.connection
+        else {
+            return Err(DocumentAcpError::NotShared);
+        };
+        let handover = deployment.pending_handover.map(|p| p.term);
+        Ok((account, deployment.pending.is_none(), handover))
     })
     .await?;
-    if try_follow(
+    let change = certificate.change;
+    if !try_follow(
         unique,
         holder == peer,
-        certificate.change.term > current,
+        change.term > current,
+        handover.is_none_or(|term| change.term > term),
         settled,
-    ) && !hosted.is_active().await
+    ) || hosted.is_active().await
     {
-        let active = run_blocking_record(data, move |data| address_of(data, &holder)).await?;
-        follow_begun(data, node, certificate, active, false).await?;
+        return Ok(());
     }
+    let devices = hosted
+        .devices()
+        .await
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+    certificate
+        .verify(
+            &hosted.genesis_id().into(),
+            1,
+            1,
+            |approval, digest| {
+                approval.webauthn.is_none()
+                    && vera_crypto::actor::verify_digest(
+                        account.as_str(),
+                        digest,
+                        approval.signature.as_slice(),
+                    )
+                    .is_ok()
+            },
+            |device| devices.counts(&device.0, change.cut.height, change.term, current),
+        )
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+    follow(data, node, certificate).await?;
+    tracing::info!(
+        term = change.term,
+        "shared home backup followed a later holder"
+    );
     Ok(())
 }
 
-/// Follow a verified demotion, outgoing handover or reported later term.
-/// When `may_abandon` is false (no new journal or an issued handover),
+/// [`follow`] once the switch is recorded pending. When `may_abandon` is false
+/// (outgoing handover whose certificate may already have left this device),
 /// the `PendingSwitch::Backup` fence and `PendingHandover` journal are NEVER
 /// cleared on error so a restart can never resume the old active validator.
 pub(crate) async fn follow_begun(
@@ -361,7 +398,7 @@ pub(crate) async fn follow_begun(
             if !may_abandon {
                 return Err(DocumentAcpError::NotMoved(Box::new(error)));
             }
-            if let Err(abandoned) = run_blocking_record(data, role::abandon).await {
+            if let Err(abandoned) = run_blocking_record(data, role::abandon_follow).await {
                 tracing::warn!(error = %abandoned, "the pending switch of this device's part was not dropped");
             }
             Err(DocumentAcpError::MoveRefused(Box::new(error)))

@@ -7,9 +7,8 @@ use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 use gents_store::test_support::{found_on_node, transport::wait_for_listen_addr};
 
 use super::{serving, Answer, Ask, RemoteDevice};
-use crate::autoswitch::{leave, take_over_when_gone, Moved};
+use crate::autoswitch::{leave, Moved};
 use crate::pairing::tests::{request, Paired};
-use crate::test_support::device_peers::GonePeer;
 use crate::test_support::shared_home::{
     account_access, account_key, free_listen, node_identity, DeviceHome,
 };
@@ -108,24 +107,40 @@ async fn a_backup_learns_the_new_holder_and_observes_revocation() -> anyhow::Res
         matches!(response, Answer::RefreshedAddress { .. }),
         "{response:?}"
     );
-    let learned = b
-        .listed_peers_with_addresses()
-        .await?
-        .into_iter()
-        .find(|d| d.key == key)
-        .unwrap();
-    let peer = RemoteDevice::new(&second, b, key.clone(), learned.peer_address.unwrap());
-    let gone = GonePeer(a.own_key());
-    let observed = take_over_when_gone(
-        &p.backup_home.data,
-        &p.backup,
-        &p.backup_home.key,
-        Some(&gone),
-        &[Arc::new(peer)],
-        None,
-        Duration::ZERO,
-    )
-    .await?;
+    let backup = p.backup.embedded_vera().unwrap();
+    let successor = third.embedded_vera().unwrap();
+    assert!(backup.term().await? < successor.term().await?);
+    let routes = b.listed_peers_with_addresses().await?;
+    assert!(routes.iter().any(|d| d.key == key));
+    assert!(!routes.iter().any(|d| d.key == a.own_key()));
+    use gents_store::local::document_acp::{recorded_deployment, update_deployment, PendingSwitch};
+    let before = recorded_deployment(&p.backup_home.data)?.unwrap();
+    let term = successor.term_certificate().await?.unwrap();
+    let mut invalid = term.clone();
+    invalid.devices.clear();
+    invalid.approvals.clear();
+    assert!(
+        crate::switch::catch_up(&p.backup_home.data, &p.backup, true, &key, invalid)
+            .await
+            .is_err()
+    );
+    assert!(recorded_deployment(&p.backup_home.data)?
+        .unwrap()
+        .pending
+        .is_none());
+    let observed = crate::runtime::try_takeover(&second, Duration::ZERO, &b).await?;
+    let deployment =
+        gents_store::local::document_acp::recorded_deployment(&p.backup_home.data)?.unwrap();
+    use gents_store::local::document_acp::{SharedDevice, VeraConnection};
+    let VeraConnection::Shared {
+        device: SharedDevice::Backup { active },
+        ..
+    } = deployment.connection
+    else {
+        panic!("expected a backup after catching up");
+    };
+    assert_eq!(Some(active), holder.own_vera_address().await?);
+    assert!(deployment.pending.is_none());
     assert_eq!(observed, Moved::Stayed);
     assert_eq!(
         p.backup.embedded_vera().unwrap().term().await?,
@@ -140,7 +155,23 @@ async fn a_backup_learns_the_new_holder_and_observes_revocation() -> anyhow::Res
     last.shutdown().await?;
     p.backup.shutdown().await?;
     drop(p.backup);
+    // Recreate the durable boundary after Vera installed the certificate but
+    // before the deployment record finished. Nothing else on disk is rewound.
+    update_deployment(&p.backup_home.data, |record| {
+        record.connection = before.connection;
+        record.devices = before.devices;
+        record.pending = Some(PendingSwitch::Backup {
+            holder: key,
+            active,
+        });
+        Ok(Some(()))
+    })?;
     let (restarted, _) = p.backup_home.serve().await?;
+    let settled = recorded_deployment(&p.backup_home.data)?.unwrap();
+    assert!(settled.pending.is_none());
+    assert!(matches!(settled.connection, VeraConnection::Shared {
+        device: SharedDevice::Backup { active: address }, ..
+    } if address == active));
     assert!(!reads(&restarted, &reader, &doc).await?);
     restarted.shutdown().await?;
     third.shutdown().await?;

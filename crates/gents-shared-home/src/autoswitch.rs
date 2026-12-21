@@ -119,8 +119,7 @@ pub enum Moved {
     To(String),
 }
 
-/// The peers among `peers` that answer, with where each stands: the backups
-/// as candidates, and whether any answered as the active device.
+/// Peers that answered, with candidate heights or active term evidence.
 #[derive(Default)]
 struct Standings {
     backups: Vec<Candidate<String>>,
@@ -305,6 +304,38 @@ async fn by_devices(
     }
 }
 
+pub(crate) async fn probe_backups(
+    data: &Path,
+    node: &defra_node::Node,
+    backups: &[Arc<dyn DevicePeer>],
+    freshness: Duration,
+) -> Result<Option<Vec<Candidate<String>>>> {
+    if !stale(node, freshness) {
+        return Ok(None);
+    }
+    let Standings {
+        backups: others,
+        mut active,
+    } = standings(backups).await;
+    if !stale(node, freshness) {
+        return Ok(None);
+    }
+    let unique = active.len() == 1;
+    if active.len() > 1 {
+        tracing::warn!(
+            holders = active.len(),
+            "multiple active devices answered a shared home probe"
+        );
+    }
+    if let Some((peer, certificate)) = active.pop() {
+        if let Some(certificate) = certificate {
+            switch::catch_up(data, node, unique, &peer, *certificate).await?;
+        }
+        return Ok(None);
+    }
+    Ok(Some(others))
+}
+
 /// On a backup of the shared home at `data`, whose running node is `node`
 /// and whose store key is `key`: when its newest block is older than
 /// `freshness` and the `active` device does not answer, take the home over
@@ -337,20 +368,9 @@ pub async fn take_over_when_gone(
     if !active_gone(stale(node, freshness), answers) {
         return Ok(Moved::Stayed);
     }
-    let Standings {
-        backups: others,
-        mut active,
-    } = standings(backups).await;
-    if !stale(node, freshness) {
+    let Some(others) = probe_backups(data, node, backups, freshness).await? else {
         return Ok(Moved::Stayed);
-    }
-    let unique = active.len() == 1;
-    if let Some((peer, certificate)) = active.pop() {
-        if let Some(certificate) = certificate {
-            switch::catch_up(data, node, unique, &peer, *certificate).await?;
-        }
-        return Ok(Moved::Stayed);
-    }
+    };
     let own_key = {
         let data = data.to_path_buf();
         let key = key.duplicate();

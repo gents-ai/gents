@@ -4,24 +4,40 @@ EXTENDS TLC
 
 \* Lean `DeviceSwitch.tryFollow`.
 tryFollow_table ==
-  ((((<<FALSE, FALSE, FALSE, FALSE>> :> FALSE
-      @@ <<FALSE, FALSE, FALSE, TRUE>> :> FALSE)
-     @@ (<<FALSE, FALSE, TRUE, FALSE>> :> FALSE
-         @@ <<FALSE, FALSE, TRUE, TRUE>> :> FALSE))
-    @@ ((<<FALSE, TRUE, FALSE, FALSE>> :> FALSE
-         @@ <<FALSE, TRUE, FALSE, TRUE>> :> FALSE)
-        @@ (<<FALSE, TRUE, TRUE, FALSE>> :> FALSE
-            @@ <<FALSE, TRUE, TRUE, TRUE>> :> FALSE)))
-   @@ (((<<TRUE, FALSE, FALSE, FALSE>> :> FALSE
-         @@ <<TRUE, FALSE, FALSE, TRUE>> :> FALSE)
-        @@ (<<TRUE, FALSE, TRUE, FALSE>> :> FALSE
-            @@ <<TRUE, FALSE, TRUE, TRUE>> :> FALSE))
-       @@ ((<<TRUE, TRUE, FALSE, FALSE>> :> FALSE
-            @@ <<TRUE, TRUE, FALSE, TRUE>> :> FALSE)
-           @@ (<<TRUE, TRUE, TRUE, FALSE>> :> FALSE
-               @@ <<TRUE, TRUE, TRUE, TRUE>> :> TRUE))))
+  (((((<<FALSE, FALSE, FALSE, FALSE, FALSE>> :> FALSE
+       @@ <<FALSE, FALSE, FALSE, FALSE, TRUE>> :> FALSE)
+      @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE>> :> FALSE
+          @@ <<FALSE, FALSE, FALSE, TRUE, TRUE>> :> FALSE))
+     @@ ((<<FALSE, FALSE, TRUE, FALSE, FALSE>> :> FALSE
+          @@ <<FALSE, FALSE, TRUE, FALSE, TRUE>> :> FALSE)
+         @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE>> :> FALSE
+             @@ <<FALSE, FALSE, TRUE, TRUE, TRUE>> :> FALSE)))
+    @@ (((<<FALSE, TRUE, FALSE, FALSE, FALSE>> :> FALSE
+          @@ <<FALSE, TRUE, FALSE, FALSE, TRUE>> :> FALSE)
+         @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE>> :> FALSE
+             @@ <<FALSE, TRUE, FALSE, TRUE, TRUE>> :> FALSE))
+        @@ ((<<FALSE, TRUE, TRUE, FALSE, FALSE>> :> FALSE
+             @@ <<FALSE, TRUE, TRUE, FALSE, TRUE>> :> FALSE)
+            @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE>> :> FALSE
+                @@ <<FALSE, TRUE, TRUE, TRUE, TRUE>> :> FALSE))))
+   @@ ((((<<TRUE, FALSE, FALSE, FALSE, FALSE>> :> FALSE
+          @@ <<TRUE, FALSE, FALSE, FALSE, TRUE>> :> FALSE)
+         @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE>> :> FALSE
+             @@ <<TRUE, FALSE, FALSE, TRUE, TRUE>> :> FALSE))
+        @@ ((<<TRUE, FALSE, TRUE, FALSE, FALSE>> :> FALSE
+             @@ <<TRUE, FALSE, TRUE, FALSE, TRUE>> :> FALSE)
+            @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE>> :> FALSE
+                @@ <<TRUE, FALSE, TRUE, TRUE, TRUE>> :> FALSE)))
+       @@ (((<<TRUE, TRUE, FALSE, FALSE, FALSE>> :> FALSE
+             @@ <<TRUE, TRUE, FALSE, FALSE, TRUE>> :> FALSE)
+            @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE>> :> FALSE
+                @@ <<TRUE, TRUE, FALSE, TRUE, TRUE>> :> FALSE))
+           @@ ((<<TRUE, TRUE, TRUE, FALSE, FALSE>> :> FALSE
+                @@ <<TRUE, TRUE, TRUE, FALSE, TRUE>> :> FALSE)
+               @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE>> :> FALSE
+                   @@ <<TRUE, TRUE, TRUE, TRUE, TRUE>> :> TRUE)))))
 
-tryFollow(unique_active, names_peer, newer, settled) ==
-  tryFollow_table[<<unique_active, names_peer, newer, settled>>]
+tryFollow(unique_active, names_peer, newer, supersedes_handover, settled) ==
+  tryFollow_table[<<unique_active, names_peer, newer, supersedes_handover, settled>>]
 
 ====

@@ -25,6 +25,7 @@ fn the_decisions_of_a_switch_nobody_asked_for_match_the_lean_model() {
             input.unique_active,
             input.names_peer,
             input.newer,
+            input.supersedes_handover,
             input.settled,
         )
     });

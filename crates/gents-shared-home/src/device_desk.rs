@@ -717,16 +717,32 @@ impl HomeDesk {
         Ok(())
     }
 
-    pub async fn take_over_if_active_gone(
+    pub(crate) async fn probe_for_switch(
         &self,
-        active: &dyn DevicePeer,
+        active: Option<&dyn DevicePeer>,
         backups: &[Arc<dyn DevicePeer>],
+        freshness: std::time::Duration,
     ) -> Result<Moved> {
         let _switching = self.switching.lock().await;
-        if backups.is_empty() || self.active_peer_key().await?.as_deref() != Some(active.key()) {
+        if backups.is_empty() {
             return Ok(Moved::Stayed);
         }
         let node = self.node()?;
+        let Some(active) = active else {
+            // Missing a route is never evidence that the holder is gone.
+            if !node
+                .embedded_vera()
+                .ok_or(DocumentAcpError::Unavailable)?
+                .is_active()
+                .await
+            {
+                super::autoswitch::probe_backups(&self.data, &node, backups, freshness).await?;
+            }
+            return Ok(Moved::Stayed);
+        };
+        if self.active_peer_key().await?.as_deref() != Some(active.key()) {
+            return Ok(Moved::Stayed);
+        }
         let result = super::take_over_when_gone(
             &self.data,
             &node,
@@ -734,7 +750,7 @@ impl HomeDesk {
             Some(active),
             backups,
             None,
-            vera_node::EmbeddedConfig::HEARTBEAT.saturating_mul(3),
+            freshness,
         )
         .await;
         match result {
