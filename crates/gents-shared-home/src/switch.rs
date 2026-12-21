@@ -252,8 +252,52 @@ async fn finish_installed_backup(
     .await
 }
 
-/// [`follow`] once the switch is recorded pending. When `may_abandon` is false
-/// (outgoing handover whose certificate may already have left this device),
+pub(super) fn try_follow(
+    unique_active: bool,
+    names_peer: bool,
+    newer: bool,
+    settled: bool,
+) -> bool {
+    unique_active && names_peer && newer && settled
+}
+
+/// A backup stays a backup. A peer's signed reply is not a verified term:
+/// preserve the current connection and any handover journal until Vera has
+/// verified and installed the certificate under the switch lock.
+pub(super) async fn catch_up(
+    data: &Path,
+    node: &defra_node::Node,
+    unique: bool,
+    peer: &str,
+    certificate: TermCertificate,
+) -> Result<()> {
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    let current = hosted
+        .term()
+        .await
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+    let holder = holder_of(&certificate);
+    let settled = run_blocking_record(data, |data| {
+        let deployment = gents_store::local::document_acp::recorded_deployment(data)?
+            .ok_or(DocumentAcpError::NotShared)?;
+        Ok(deployment.pending.is_none() && deployment.pending_handover.is_none())
+    })
+    .await?;
+    if try_follow(
+        unique,
+        holder == peer,
+        certificate.change.term > current,
+        settled,
+    ) && !hosted.is_active().await
+    {
+        let active = run_blocking_record(data, move |data| address_of(data, &holder)).await?;
+        follow_begun(data, node, certificate, active, false).await?;
+    }
+    Ok(())
+}
+
+/// Follow a verified demotion, outgoing handover or reported later term.
+/// When `may_abandon` is false (no new journal or an issued handover),
 /// the `PendingSwitch::Backup` fence and `PendingHandover` journal are NEVER
 /// cleared on error so a restart can never resume the old active validator.
 pub(crate) async fn follow_begun(

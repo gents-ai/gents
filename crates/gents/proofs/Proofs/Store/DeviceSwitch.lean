@@ -65,6 +65,19 @@ def activeGone (stale answers : Bool) : Bool :=
 theorem an_answering_device_is_never_gone (stale : Bool) : activeGone stale true = false := by
   cases stale <;> rfl
 
+/-- A stale backup probes the other devices after losing its holder. Submit
+a later term to Vera only when a single active respondent names itself as
+holder and no local switch is pending. Vera verifies the certificate before
+installing it. An active reply always prevents a competing election. -/
+def tryFollow (uniqueActive namesPeer newer settled : Bool) : Bool :=
+  uniqueActive && namesPeer && newer && settled
+
+theorem follow_needs_a_later_term (a b c : Bool) : tryFollow a b false c = false := by
+  simp [tryFollow]
+
+theorem pending_switch_blocks_follow (a b c : Bool) : tryFollow a b c false = false := by
+  simp [tryFollow]
+
 /-- How the successor answered the certificate of a handover. -/
 inductive Delivery where
   | tookOver

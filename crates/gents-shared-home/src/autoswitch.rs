@@ -121,26 +121,31 @@ pub enum Moved {
 
 /// The peers among `peers` that answer, with where each stands: the backups
 /// as candidates, and whether any answered as the active device.
-async fn standings(peers: &[Arc<dyn DevicePeer>]) -> (Vec<Candidate<String>>, bool) {
+#[derive(Default)]
+struct Standings {
+    backups: Vec<Candidate<String>>,
+    active: Vec<(String, Option<Box<TermCertificate>>)>,
+}
+
+async fn standings(peers: &[Arc<dyn DevicePeer>]) -> Standings {
     let answers = futures::future::join_all(
         peers
             .iter()
             .map(|peer| async move { (peer.key().to_owned(), peer.standing().await) }),
     )
     .await;
-    let mut backups = Vec::new();
-    let mut active = false;
+    let mut result = Standings::default();
     for (key, standing) in answers {
         match standing {
-            Ok(standing) if standing.active => active = true,
-            Ok(standing) => backups.push(Candidate {
+            Ok(standing) if standing.active => result.active.push((key, standing.certificate)),
+            Ok(standing) => result.backups.push(Candidate {
                 key,
                 height: standing.height,
             }),
             Err(error) => tracing::info!(%key, %error, "a device of the home did not answer"),
         }
     }
-    (backups, active)
+    result
 }
 
 fn peer<'a>(peers: &'a [Arc<dyn DevicePeer>], key: &str) -> Result<&'a Arc<dyn DevicePeer>> {
@@ -176,7 +181,7 @@ pub(crate) async fn leave_bounded(
     budget: Option<Duration>,
 ) -> Result<Moved> {
     let deadline = budget.map(|budget| nuclei::time::Instant::now() + budget);
-    let (backups, _) = match deadline {
+    let Standings { backups, .. } = match deadline {
         Some(deadline) => match nuclei::time::timeout_at(deadline, standings(peers)).await {
             Ok(result) => result,
             Err(_) => return Ok(Moved::Stayed),
@@ -332,8 +337,18 @@ pub async fn take_over_when_gone(
     if !active_gone(stale(node, freshness), answers) {
         return Ok(Moved::Stayed);
     }
-    let (others, someone_active) = standings(backups).await;
-    if someone_active || !stale(node, freshness) {
+    let Standings {
+        backups: others,
+        mut active,
+    } = standings(backups).await;
+    if !stale(node, freshness) {
+        return Ok(Moved::Stayed);
+    }
+    let unique = active.len() == 1;
+    if let Some((peer, certificate)) = active.pop() {
+        if let Some(certificate) = certificate {
+            switch::catch_up(data, node, unique, &peer, *certificate).await?;
+        }
         return Ok(Moved::Stayed);
     }
     let own_key = {
