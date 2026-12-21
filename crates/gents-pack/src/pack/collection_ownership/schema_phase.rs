@@ -42,6 +42,8 @@ pub struct PackSchemaPhase {
     pub root: String,
     pub schema_files: Vec<SchemaApplyFileResult>,
     pub patch_files: Vec<SchemaApplyPatchResult>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub registered_policies: BTreeMap<String, String>,
 }
 
 impl PackSchemaPhase {
@@ -207,11 +209,13 @@ async fn apply_schema_inputs_with_policies(
         sdl_plans.push((path, sdl, plan));
     }
 
-    if !referenced_policies.is_empty() {
+    let registered_policies = if !referenced_policies.is_empty() {
         policies
             .register(access, &pack_label, Some(&referenced_policies))
-            .await?;
-    }
+            .await?
+    } else {
+        BTreeMap::new()
+    };
 
     let mut schema_files = Vec::new();
     let mut published_collections = Vec::new();
@@ -291,6 +295,7 @@ async fn apply_schema_inputs_with_policies(
         root: root.display().to_string(),
         schema_files,
         patch_files,
+        registered_policies,
     })
 }
 
@@ -653,5 +658,28 @@ mod pack_schema_tests {
             .unwrap()
             .unwrap()
             .contains("pending"));
+    }
+
+    #[test]
+    fn pack_schema_phase_omits_empty_registered_policies_and_serializes_present_ones() {
+        let empty = PackSchemaPhase {
+            status: "schema_applied",
+            root: "local/demo".to_owned(),
+            schema_files: Vec::new(),
+            patch_files: Vec::new(),
+            registered_policies: BTreeMap::new(),
+        };
+        let empty_json = serde_json::to_value(&empty).unwrap();
+        assert!(empty_json.get("registered_policies").is_none());
+
+        let populated = PackSchemaPhase {
+            status: "schema_applied",
+            root: "local/demo".to_owned(),
+            schema_files: Vec::new(),
+            patch_files: Vec::new(),
+            registered_policies: BTreeMap::from([("PackPolicy".to_owned(), "abc123".to_owned())]),
+        };
+        let populated_json = serde_json::to_value(&populated).unwrap();
+        assert_eq!(populated_json["registered_policies"]["PackPolicy"], "abc123");
     }
 }
