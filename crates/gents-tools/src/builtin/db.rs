@@ -231,11 +231,13 @@ impl DbTool {
         }
         if domain == "mutate" {
             return format!(
-                "db {domain} is not granted on this agent; {field} is operator-managed and cannot be self-widened (ask an operator or an agent that already holds the collection)"
+                "db {domain} is not granted on this agent; {field} is operator-managed and cannot be self-widened (ask an operator or an agent that already holds the collection). Note: edits to own Tools take effect on your next top-level turn (exit script), not within the same script call"
             );
         }
         if self.holds_tools {
-            format!("db {domain} is not granted on this agent; enable {field}")
+            format!(
+                "db {domain} is not granted on this agent; enable {field} (edits to own Tools take effect on your next top-level turn — exit script — not within the same script call)"
+            )
         } else {
             let label = match domain {
                 "schema" => "schema management",
@@ -491,6 +493,45 @@ impl DbTool {
                 }
                 crate::builtin::p2p::help_reply(topic.first().copied(), p2p.mutates_enabled())
                     .map_err(|error| DbError(error.to_string()))
+            }
+            topic @ ("find" | "count" | "search" | "explain") => {
+                if self.query.is_none() {
+                    return Err(db_error(
+                        self.ungranted_domain_message(
+                            "query",
+                            "Tools.datastore.enable_defra_query",
+                        ),
+                        self.grant_recovery(),
+                    ));
+                }
+                let mut extra: Vec<&str> = rest
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|word| !matches!(*word, "--help" | "-h"))
+                    .collect();
+                if via_domain_prefix && extra.first() == Some(&"help") {
+                    extra.remove(0);
+                }
+                if !dash_help && !args.options.is_empty() {
+                    return Err(db_error(
+                        "help accepts argv only (omit options)",
+                        json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query", topic]}}),
+                    ));
+                }
+                if !extra.is_empty() {
+                    return Err(db_error(
+                        "help accepts one query command",
+                        json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
+                    ));
+                }
+                let page = query_help(Some(topic), self.schema.is_some(), self.holds_tools)
+                    .map_err(|error| {
+                        db_error(
+                            format!("{error:#}"),
+                            json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
+                        )
+                    })?;
+                Ok(json!({"help": page}).to_string())
             }
             topic
                 if !via_domain_prefix

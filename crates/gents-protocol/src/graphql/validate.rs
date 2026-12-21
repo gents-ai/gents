@@ -326,15 +326,14 @@ impl<'a> FilterParser<'a> {
     }
 
     fn parse_field_condition(&mut self) -> Result<()> {
-        if self.peek() == Some(b'{') {
-            self.parse_condition_object()
-        } else {
-            self.skip_value()
-        }
+        self.parse_condition_object()
     }
 
     fn parse_condition_object(&mut self) -> Result<()> {
-        self.expect_byte(b'{', "expected '{' to start filter condition")?;
+        self.expect_byte(
+            b'{',
+            "field condition must be an operator object, e.g. {status: {_eq: \"open\"}}",
+        )?;
         loop {
             self.skip_ws_and_commas();
             if self.bytes.get(self.pos) == Some(&b'}') {

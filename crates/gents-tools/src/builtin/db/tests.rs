@@ -419,3 +419,114 @@ async fn db_tenant_bounded_refusals_never_suggest_schema_or_p2p_self_grants() {
 
     node.shutdown().await.expect("shut down test node");
 }
+
+#[nuclei::test]
+async fn db_help_routes_query_verb_topics_when_granted_and_refuses_when_ungranted() {
+    let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let env = ToolCallEnvelope::default();
+    let granted = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
+        node.clone(),
+        crate::builtin::defra_query::CollectionScope::all(),
+    ))
+    .with_schema(crate::builtin::schema_help::SchemaTool::new(node.clone()))
+    .with_tools_category(true);
+    let ungranted_with_tools = DbTool::new().with_tools_category(true);
+    let ungranted_without_tools = DbTool::new();
+
+    for topic in ["find", "count", "search", "explain"] {
+        for argv in [json!(["help", topic]), json!([topic, "--help"])] {
+            let reply: Value = serde_json::from_str(
+                &granted
+                    .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+                    .await
+                    .unwrap_or_else(|e| {
+                        panic!("db {argv} should succeed when query is granted: {e}")
+                    }),
+            )
+            .unwrap();
+            let expected =
+                crate::builtin::defra_query::query_help(Some(topic), true, true).unwrap();
+            assert_eq!(
+                reply["help"].as_str(),
+                Some(expected.as_str()),
+                "db {argv} help mismatch"
+            );
+
+            let err_tools = ungranted_with_tools
+                .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err_tools.contains("Tools.datastore.enable_defra_query")
+                    && !err_tools.contains("unknown db help topic"),
+                "ungranted with tools for {argv}: {err_tools}"
+            );
+
+            let err_no_tools = ungranted_without_tools
+                .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err_no_tools.contains("not granted")
+                    && !err_no_tools.contains("Tools.")
+                    && !err_no_tools.contains("unknown db help topic"),
+                "ungranted without tools for {argv}: {err_no_tools}"
+            );
+        }
+
+        let opts_err: Value = serde_json::from_str(
+            &granted
+                .call(
+                    serde_json::from_value(
+                        json!({"argv": ["help", topic], "options": {"collection": "Order"}}),
+                    )
+                    .unwrap(),
+                    &env,
+                )
+                .await
+                .unwrap_err()
+                .to_string(),
+        )
+        .unwrap();
+        assert!(
+            opts_err["error"]
+                .as_str()
+                .unwrap()
+                .contains("help accepts argv only"),
+            "{opts_err}"
+        );
+        assert_eq!(
+            opts_err["recovery"],
+            json!({"tool": "db", "args": {"argv": ["help", "query", topic]}})
+        );
+    }
+
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn db_ungranted_refusals_explain_own_tools_next_turn_timing() {
+    let env = ToolCallEnvelope::default();
+    let tool = DbTool::new().with_tools_category(true);
+
+    for argv in [
+        json!(["schema", "collection", "list"]),
+        json!(["query", "find"]),
+        json!(["mutate", "preview", "create"]),
+        json!(["p2p", "status"]),
+    ] {
+        let err = tool
+            .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("next top-level turn")
+                && err.contains("exit script")
+                && err.contains("not within the same script call"),
+            "refusal for {argv} must clarify own-Tools timing: {err}"
+        );
+    }
+}

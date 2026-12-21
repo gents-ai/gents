@@ -2862,3 +2862,157 @@ async fn task_authoring_refuses_command_and_gates_hooks_on_host_bash_write() {
         "expected target host.bash write refusal, got: {target_hook_err}"
     );
 }
+
+#[nuclei::test]
+async fn event_source_create_and_update_validate_graphql_filter_syntax() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-event-source-filter").await;
+    agent_home
+        .node_access()
+        .add_collection("type Ticket { status: String priority: String }")
+        .await
+        .expect("install Ticket collection");
+    let mut cfg = config(&["automation"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(gents_session::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build runtime self-config tool");
+    let tool = tools[0].as_ref();
+    let env = gents_loop::tool::ToolCallEnvelope::default();
+
+    // JSON object filter on `event-source create` is refused with GraphQL example.
+    let json_obj_raw = tool
+        .call(
+            json!({
+                "argv": ["event-source", "create"],
+                "target_id": "open-tickets",
+                "set": {
+                    "source_collection": "Ticket",
+                    "filter": {"status": {"_eq": "open"}}
+                }
+            })
+            .to_string(),
+            &env,
+        )
+        .await
+        .expect_err("JSON object filter must fail on event-source create")
+        .to_string();
+    let json_obj_err: Value = serde_json::from_str(
+        json_obj_raw
+            .strip_prefix("tool call error: ")
+            .unwrap_or(&json_obj_raw),
+    )
+    .expect("structured error JSON");
+    let json_obj_msg = json_obj_err["error"].as_str().unwrap();
+    assert!(
+        json_obj_msg.contains("filter must be a string holding a GraphQL object literal")
+            && json_obj_msg.contains(r#"{status: {_eq: \"open\"}}"#),
+        "expected GraphQL literal guidance for JSON object filter, got: {json_obj_msg}"
+    );
+
+    // JSON-quoted-key string, bare-scalar condition, and malformed syntax are rejected on create.
+    for (bad_filter, expected_hint) in [
+        (r#"{"status": {"_eq": "open"}}"#, "unquoted GraphQL names"),
+        (r#"{status: "open"}"#, "operator object"),
+        (r#"{status: {eq: "open"}}"#, "operator object"),
+        (r#"{status: {_eq: "open"}"#, "unclosed"),
+        (r#"status == "open""#, "GraphQL object literal"),
+    ] {
+        let err = tool
+            .call(
+                json!({
+                    "argv": ["event-source", "create"],
+                    "target_id": "open-tickets",
+                    "set": {
+                        "source_collection": "Ticket",
+                        "filter": bad_filter
+                    }
+                })
+                .to_string(),
+                &env,
+            )
+            .await
+            .expect_err(&format!(
+                "malformed filter {bad_filter:?} must be refused on create"
+            ))
+            .to_string();
+        assert!(
+            err.contains(expected_hint),
+            "expected {expected_hint:?} for filter {bad_filter:?}, got: {err}"
+        );
+    }
+
+    // Valid unquoted GraphQL filter succeeds on create.
+    tool.call(
+        json!({
+            "argv": ["event-source", "create"],
+            "target_id": "open-tickets",
+            "set": {
+                "source_collection": "Ticket",
+                "filter": r#"{status: {_eq: "open"}}"#
+            }
+        })
+        .to_string(),
+        &env,
+    )
+    .await
+    .expect("valid GraphQL filter must succeed on event-source create");
+
+    // Malformed / JSON-quoted / JSON-object filters are also rejected on update.
+    let update_obj_err = tool
+        .call(
+            json!({
+                "argv": ["event-source", "update"],
+                "target_id": "open-tickets",
+                "set": {"filter": {"status": {"_eq": "closed"}}}
+            })
+            .to_string(),
+            &env,
+        )
+        .await
+        .expect_err("JSON object filter must fail on event-source update")
+        .to_string();
+    assert!(
+        update_obj_err.contains("filter must be a string holding a GraphQL object literal"),
+        "expected GraphQL literal guidance on update, got: {update_obj_err}"
+    );
+
+    let update_quoted_err = tool
+        .call(
+            json!({
+                "argv": ["event-source", "update"],
+                "target_id": "open-tickets",
+                "set": {"filter": r#"{"status": {"_eq": "closed"}}"#}
+            })
+            .to_string(),
+            &env,
+        )
+        .await
+        .expect_err("JSON-quoted filter must fail on event-source update")
+        .to_string();
+    assert!(
+        update_quoted_err.contains("unquoted GraphQL names"),
+        "expected unquoted-key guidance on update, got: {update_quoted_err}"
+    );
+
+    // Valid compound filter succeeds on update.
+    tool.call(
+        json!({
+            "argv": ["event-source", "update"],
+            "target_id": "open-tickets",
+            "set": {"filter": r#"{_and: [{status: {_eq: "open"}}, {priority: {_neq: "low"}}]}"#}
+        })
+        .to_string(),
+        &env,
+    )
+    .await
+    .expect("valid compound GraphQL filter must succeed on event-source update");
+}

@@ -68,12 +68,34 @@ fn validate_graphql_filter_fragment_rejects_break_outs() {
         "   ",
         r#"{ a: { _eq: "open } }"#,
         r#"{"instructions": {"_eq": "b"}}"#,
+        r#"{"status": {"_eq": "open"}}"#,
+        r#"{status: "open"}"#,
+        r#"{status: {eq: "open"}}"#,
+        r#"{_and: [{status: "open"}]}"#,
     ] {
         assert!(
             validate_graphql_filter_fragment(filter).is_err(),
             "{filter:?} must be rejected"
         );
     }
+
+    let quoted_err = validate_graphql_filter_fragment(r#"{"status": {"_eq": "open"}}"#)
+        .expect_err("JSON-quoted keys must fail")
+        .to_string();
+    assert!(
+        quoted_err.contains("unquoted GraphQL names")
+            && quoted_err.contains(r#"{status: {_eq: "open"}}"#),
+        "{quoted_err}"
+    );
+
+    let bare_scalar_err = validate_graphql_filter_fragment(r#"{status: "open"}"#)
+        .expect_err("bare scalar field condition must fail")
+        .to_string();
+    assert!(
+        bare_scalar_err.contains("operator object")
+            && bare_scalar_err.contains(r#"{status: {_eq: "open"}}"#),
+        "{bare_scalar_err}"
+    );
 }
 
 #[test]

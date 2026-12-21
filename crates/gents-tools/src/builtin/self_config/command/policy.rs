@@ -1123,29 +1123,44 @@ impl ConfigCommandTool {
             }
         };
         if let Err(error) = changed {
-            let own = match access.explain_node_subject(&actor).await {
-                Ok(provenance) => {
-                    let mut names = provenance
-                        .iter()
-                        .map(|entry| entry.permission.as_str().to_owned())
-                        .collect::<Vec<_>>();
-                    names.sort();
-                    names.dedup();
-                    if names.is_empty() {
-                        "no node permissions".to_owned()
-                    } else {
-                        names.join(", ")
-                    }
+            return Err(match target {
+                PolicyTarget::Node(_) => {
+                    let own = match access.explain_node_subject(&actor).await {
+                        Ok(provenance) => {
+                            let mut names = provenance
+                                .iter()
+                                .map(|entry| entry.permission.as_str().to_owned())
+                                .collect::<Vec<_>>();
+                            names.sort();
+                            names.dedup();
+                            if names.is_empty() {
+                                "no node permissions".to_owned()
+                            } else {
+                                names.join(", ")
+                            }
+                        }
+                        Err(_) => "not readable".to_owned(),
+                    };
+                    guidance(
+                        format!(
+                            "policy {verb} refused for {}: {error}. Delegation accepts only permissions this Agent holds, never admin-class permissions or a wildcard subject. You hold: {own}.",
+                            target_words(target)
+                        ),
+                        json!({"argv": ["policy", "get"]}),
+                    )
                 }
-                Err(_) => "not readable".to_owned(),
-            };
-            return Err(guidance(
-                format!(
-                    "policy {verb} refused for {}: {error}. Delegation accepts only permissions this Agent holds, never admin-class permissions or a wildcard subject. You hold: {own}.",
-                    target_words(target)
+                PolicyTarget::Relation {
+                    collection,
+                    doc_id,
+                    relation,
+                } => guidance(
+                    format!(
+                        "policy {verb} refused for {}: {error}. Granting or revoking document relation {relation} on {collection}/{doc_id} requires the acting identity to own the document or hold a `manages` relation for {relation} in {collection}'s @policy (document relations are authorized per-document, not by node permissions). Inspect direct relationships with policy get --collection {collection} --doc {doc_id}, or inspect {collection}'s schema/@policy with db schema collection get.",
+                        target_words(target)
+                    ),
+                    json!({"argv": ["policy", "get", "--collection", collection, "--doc", doc_id]}),
                 ),
-                json!({"argv": ["policy", "get"]}),
-            ));
+            });
         }
         tracing::info!(
             target: "gents::tools::builtin::self_config::policy",
@@ -1689,6 +1704,61 @@ mod tests {
             derived["recovery"]["next_call"],
             check_perm("explain", "read")
         );
+
+        // Node permission refusal explains held-bounded delegation and names node permissions.
+        let node_refusal = call(
+            analyst_tool.as_ref(),
+            json!({"argv": [
+                "policy", "grant", "--subject", home.agent_did(), "--permission", "delete-document",
+            ]}),
+        )
+        .await
+        .expect_err("agent without delete-document cannot delegate it");
+        let node_msg = node_refusal["error"].as_str().unwrap();
+        assert!(
+            node_msg.contains("Delegation accepts only permissions this Agent holds")
+                && node_msg.contains("You hold:"),
+            "node permission refusal must explain node delegation: {node_refusal}"
+        );
+        assert_eq!(
+            node_refusal["recovery"]["next_call"],
+            json!({"argv": ["policy", "get"]})
+        );
+
+        // Document relation refusal explains per-document ownership / `manages` @policy rules
+        // without misleading node-permission delegation boilerplate.
+        for verb in ["grant", "revoke"] {
+            let rel_refusal = call(
+                analyst_tool.as_ref(),
+                json!({"argv": [
+                    "policy", verb, "--subject", home.agent_did(),
+                    "--collection", "ShopOrder", "--doc", order.as_str(), "--relation", "reader",
+                ]}),
+            )
+            .await
+            .expect_err(&format!(
+                "non-owner analyst cannot {verb} document relation"
+            ));
+            let rel_msg = rel_refusal["error"].as_str().unwrap();
+            assert!(
+                rel_msg.contains("document relation reader")
+                    && rel_msg.contains(&format!("ShopOrder/{order}"))
+                    && rel_msg.contains("manages")
+                    && rel_msg.contains("@policy")
+                    && rel_msg.contains("not by node permissions"),
+                "document relation {verb} refusal must give document-ACP guidance: {rel_refusal}"
+            );
+            assert!(
+                !rel_msg.contains("Delegation accepts only permissions")
+                    && !rel_msg.contains("You hold:")
+                    && !rel_msg.contains("no node permissions"),
+                "document relation {verb} refusal must not emit node-permission boilerplate: {rel_refusal}"
+            );
+            assert_eq!(
+                rel_refusal["recovery"]["next_call"],
+                json!({"argv": ["policy", "get", "--collection", "ShopOrder", "--doc", order.as_str()]})
+            );
+        }
     }
 
     #[test]

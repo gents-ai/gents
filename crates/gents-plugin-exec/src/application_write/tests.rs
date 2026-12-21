@@ -1375,4 +1375,31 @@ mod plugin {
 
         node.shutdown().await.expect("node shutdown");
     }
+
+    #[nuclei::test]
+    async fn out_of_grant_collection_refusal_explains_own_tools_next_turn_timing() {
+        let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
+        let tool = WriteTool::new(
+            ConfigAccess::local(node.clone()),
+            BTreeSet::from(["Parcel".into()]),
+            None,
+        );
+        let err = run_write_tool(
+            &tool,
+            json!({
+                "argv": ["preview", "create"],
+                "options": {"collection": "OtherCollection", "input": {"name": "x"}}
+            }),
+        )
+        .await
+        .unwrap_err();
+        let message = err["error"].as_str().unwrap();
+        assert!(
+            message.contains("outside the exact write grant")
+                && message.contains("next top-level turn (exit script)")
+                && message.contains("not within the same script call"),
+            "expected own-Tools timing guidance in write_collections refusal, got: {err}"
+        );
+        node.shutdown().await.expect("node shutdown");
+    }
 }

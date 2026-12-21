@@ -502,6 +502,16 @@ pub(super) fn automation_request(
             // Packs may publish an event source before installing its schema;
             // a collection missing here is a typo that would never fire.
             if target == SelfConfigTarget::EventSource {
+                if let Some(filter) = merged.get("filter").filter(|value| !value.is_null()) {
+                    let filter = filter.as_str().ok_or_else(|| {
+                        anyhow!(
+                            "filter must be a string holding a GraphQL object literal with unquoted keys, e.g. \"{{status: {{_eq: \\\"open\\\"}}}}\", not a JSON object; see [\"help\",\"event-source\"]"
+                        )
+                    })?;
+                    if !filter.trim().is_empty() {
+                        gents_store::graphql::validate_graphql_filter_fragment(filter)?;
+                    }
+                }
                 if let Some(collection) = merged.get("source_collection").and_then(Value::as_str) {
                     gents_documents::reject_protected_collection_name(collection)?;
                     anyhow::ensure!(

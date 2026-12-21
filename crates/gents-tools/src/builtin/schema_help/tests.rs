@@ -74,6 +74,38 @@ fn branchable_help_records_the_operator_create_limit() {
 }
 
 #[test]
+fn schema_help_explains_content_addressed_doc_id_and_middle_field_removal() {
+    let collections = help::page(&["collections".to_owned()]).unwrap();
+    assert!(
+        collections.contains("content-addressed")
+            && collections.contains("DOCUMENT_ALREADY_EXISTS")
+            && collections.contains("DOCUMENT_DELETED"),
+        "{collections}"
+    );
+
+    let field_types = help::page(&["fields".to_owned(), "types".to_owned()]).unwrap();
+    assert!(
+        field_types.contains("content-addressed _docID")
+            && field_types.contains("DOCUMENT_ALREADY_EXISTS")
+            && field_types.contains("DOCUMENT_DELETED"),
+        "{field_types}"
+    );
+
+    let evolution = help::page(&["evolution".to_owned()]).unwrap();
+    assert!(
+        evolution.contains("cannot remove a field from the middle")
+            && evolution.contains("keep legacy fields unused"),
+        "{evolution}"
+    );
+
+    let additive = help::page(&["evolution".to_owned(), "additive".to_owned()]).unwrap();
+    assert!(
+        additive.contains("Removing a field from the middle"),
+        "{additive}"
+    );
+}
+
+#[test]
 fn concept_discovery_resolves_inventory_topics_without_failed_calls() {
     for (requested, canonical) in [
         ("collections fields", "fields"),
