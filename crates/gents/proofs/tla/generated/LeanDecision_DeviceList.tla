@@ -40,6 +40,14 @@ afterSet_table ==
 afterSet(set_outcome) ==
   afterSet_table[<<set_outcome>>]
 
+\* Lean `DeviceList.mayFinishInterruptedPairing`.
+mayFinishInterruptedPairing_table ==
+  (<<FALSE>> :> TRUE
+   @@ <<TRUE>> :> FALSE)
+
+mayFinishInterruptedPairing(grant_attempted) ==
+  mayFinishInterruptedPairing_table[<<grant_attempted>>]
+
 \* Lean `DeviceList.withdrawInterruptedPairing`.
 withdrawInterruptedPairing_table ==
   (<<FALSE>> :> TRUE

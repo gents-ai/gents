@@ -107,9 +107,10 @@ inductive AdministerNext where
 
 /-- Decision: what follows an administrative request's outcome. A request
 that may have applied is sent again until it expires, never replaced by a
-new one, so it applies at most once; one that may have applied and cannot be
-sent again is left as it is, so the home does not withdraw a device the state
-lists.
+new one, so it applies at most once. The pairing stores its signed Add
+before sending, and reconciliation resends that exact request to obtain a
+finalized answer before treating an absent key as safe to withdraw; a receipt
+that remains unconfirmed leaves the address and the request stored.
 External premise: vera.rs applies a signed request once, refuses it after
 it expires, and answers a resend of an applied device change as applied. -/
 def afterAdminister : AdministerOutcome → (expired : Bool) → AdministerNext
@@ -234,5 +235,16 @@ def withdrawInterruptedPairing (voterCertified : Bool) : Bool :=
 
 theorem a_certified_pairing_survives_a_lost_confirmation :
     withdrawInterruptedPairing true = false := rfl
+
+/-- Decision: a pairing that never attempted its ACP grant owns no grants to
+withdraw; it may finish after removing its Vera key. An attempted grant with
+unknown provenance keeps its recovery journal. External premise: the embedded
+Vera provider stages relationship writes and cannot establish prior tuple
+existence or conditionally remove the tuple it created. -/
+def mayFinishInterruptedPairing (grantAttempted : Bool) : Bool :=
+  !grantAttempted
+
+theorem an_ambiguous_grant_keeps_recovery_intent :
+    mayFinishInterruptedPairing true = false := rfl
 
 end DeviceList

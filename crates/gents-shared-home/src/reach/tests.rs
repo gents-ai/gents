@@ -64,6 +64,8 @@ fn shared(
         membership: None,
         pending: None,
         pending_handover: None,
+        pending_device_add: None,
+        pending_pairing_grants: Vec::new(),
     }
 }
 

@@ -7,8 +7,6 @@
 //! after the one that executes the enrolment; a term naming the device is
 //! refused before then.
 
-use std::time::{SystemTime, UNIX_EPOCH};
-
 use vera_embedded::{AdministrativeCommand, AdministrativeRequest, DeviceVoterEnrollment};
 
 use super::device_state::{self, REQUEST_LIFETIME};
@@ -93,6 +91,23 @@ pub async fn enroll_voter(
     account: &identity::Did,
     device: &dyn DevicePeer,
 ) -> Result<()> {
+    enroll_voter_until(
+        node,
+        owner,
+        account,
+        device,
+        device_state::now() + REQUEST_LIFETIME.as_secs(),
+    )
+    .await
+}
+
+pub(super) async fn enroll_voter_until(
+    node: &defra_node::Node,
+    owner: &ConfigAccess,
+    account: &identity::Did,
+    device: &dyn DevicePeer,
+    expires_at: u64,
+) -> Result<()> {
     if !owner.signs_as_account(account) {
         return Err(DocumentAcpError::AccountKeyElsewhere);
     }
@@ -101,10 +116,9 @@ pub async fn enroll_voter(
     hex::decode_to_slice(device.key(), &mut key).map_err(|_| DocumentAcpError::DevicesDamaged)?;
     let mut refused = None;
     for _ in 0..ATTEMPTS {
-        let expires_at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_secs())
-            + REQUEST_LIFETIME.as_secs();
+        if device_state::now() >= expires_at {
+            return Err(DocumentAcpError::DevicesChangeUnconfirmed);
+        }
         let request = device
             .voter_enrollment(expires_at)
             .await

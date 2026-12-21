@@ -12,6 +12,23 @@ pub async fn enroll_validator_transport(
     account: &identity::Did,
     device: &dyn DevicePeer,
 ) -> Result<StagedDeviceTransport> {
+    enroll_validator_transport_until(
+        node,
+        owner,
+        account,
+        device,
+        device_state::now() + device_state::REQUEST_LIFETIME.as_secs(),
+    )
+    .await
+}
+
+pub(super) async fn enroll_validator_transport_until(
+    node: &defra_node::Node,
+    owner: &ConfigAccess,
+    account: &identity::Did,
+    device: &dyn DevicePeer,
+    expires_at: u64,
+) -> Result<StagedDeviceTransport> {
     if !owner.signs_as_account(account) {
         return Err(DocumentAcpError::AccountKeyElsewhere);
     }
@@ -26,7 +43,7 @@ pub async fn enroll_validator_transport(
         .transport_enrollment(context.clone(), None)
         .await
         .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))?;
-    let evidence = certify_transport(hosted, owner, account, &context, &staged).await?;
+    let evidence = certify_transport(hosted, owner, account, &context, &staged, expires_at).await?;
     device
         .install_transport_binding(context, evidence)
         .await
@@ -41,6 +58,23 @@ pub async fn enroll_local_validator_transport(
     account: &identity::Did,
     desk: &HomeDesk,
 ) -> Result<StagedDeviceTransport> {
+    enroll_local_validator_transport_until(
+        node,
+        owner,
+        account,
+        desk,
+        device_state::now() + device_state::REQUEST_LIFETIME.as_secs(),
+    )
+    .await
+}
+
+pub(super) async fn enroll_local_validator_transport_until(
+    node: &defra_node::Node,
+    owner: &ConfigAccess,
+    account: &identity::Did,
+    desk: &HomeDesk,
+    expires_at: u64,
+) -> Result<StagedDeviceTransport> {
     if !owner.signs_as_account(account) {
         return Err(DocumentAcpError::AccountKeyElsewhere);
     }
@@ -54,7 +88,7 @@ pub async fn enroll_local_validator_transport(
     let staged = desk
         .stage_validator_transport(context.clone(), None)
         .await?;
-    let evidence = certify_transport(hosted, owner, account, &context, &staged).await?;
+    let evidence = certify_transport(hosted, owner, account, &context, &staged, expires_at).await?;
     desk.install_validator_transport(context, evidence).await?;
     Ok(staged)
 }
@@ -65,6 +99,7 @@ async fn certify_transport(
     account: &identity::Did,
     context: &DeviceTransportEnrollmentContext,
     staged: &StagedDeviceTransport,
+    expires_at: u64,
 ) -> Result<DeviceTransportEvidence> {
     let key_id: [u8; 32] = Sha256::digest(staged.enrollment.key.public_key).into();
     if staged.enrollment.device != context.device
@@ -83,10 +118,9 @@ async fn certify_transport(
             return Ok(evidence);
         }
     }
-    let expires_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
-        + device_state::REQUEST_LIFETIME.as_secs();
+    if device_state::now() >= expires_at {
+        return Err(DocumentAcpError::DevicesChangeUnconfirmed);
+    }
     let request = hosted
         .device_transport_request(&staged.enrollment, expires_at)
         .await

@@ -24,6 +24,13 @@ fn interrupted_pairing_recovery_matches_the_lean_model() {
 }
 
 #[test]
+fn interrupted_pairing_grant_recovery_matches_the_lean_model() {
+    gents_lean_vocab::families::device_list_may_finish_interrupted_pairing::replay(|input| {
+        super::may_finish_interrupted_pairing(input.grant_attempted)
+    });
+}
+
+#[test]
 fn which_devices_count_matches_the_lean_model() {
     gents_lean_vocab::families::device_list_counts::replay::<StateRecord>(|input| {
         counts(input.state_record)
@@ -396,7 +403,7 @@ async fn interrupted_pairing_with_an_orphaned_vera_key_reclaims_the_slot() -> an
     .await?;
     assert_eq!(listed(&hosted.devices().await?, &expected), 0);
     assert!(
-        !paired
+        paired
             .owner
             .observe_actor_relationship("AccountDeviceGroup", &scope.group, "member", &candidate)
             .await?
@@ -432,5 +439,151 @@ async fn enrollment_finality_consumes_the_sequence_of_a_prepared_withdrawal() ->
     )
     .await?;
     assert_eq!(listed(&hosted.devices().await?, &device_key(&key)?), 1);
+    paired.stop().await
+}
+
+#[nuclei::test(threads = 4)]
+async fn interrupted_pairing_resolves_an_add_before_reclaiming_the_key() -> anyhow::Result<()> {
+    let paired = Paired::start_unenrolled().await?;
+    let data = &paired.active_home.data;
+    let account = paired.account()?;
+    let candidate = identity::Did::new("did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR")?;
+    let expected = DeviceKey::generate()?.public_key();
+    let hosted = paired.active.embedded_vera().unwrap();
+    let request = hosted
+        .device_request(DeviceChange::Add(expected.clone()), super::now() + 300)
+        .await?;
+    let signed = approved(&paired.owner, &account, request).await?;
+    gents_store::local::document_acp::update_deployment(data, |deployment| {
+        deployment.pending_device_add = Some(serde_json::to_value(&signed).unwrap());
+        Ok(Some(()))
+    })?;
+    assert_eq!(listed(&hosted.devices().await?, &expected), 0);
+    super::withdraw_unenrolled_device(
+        data,
+        &paired.active,
+        &paired.owner,
+        &account,
+        &candidate,
+        &hex::encode(expected.as_ref()),
+    )
+    .await?;
+    let state = hosted.devices().await?;
+    assert_eq!(
+        super::record_of(Some(&state), &super::key_bytes(&expected)?),
+        StateRecord::Removed
+    );
+    assert!(recorded_deployment(data)?
+        .unwrap()
+        .pending_device_add
+        .is_none());
+    paired.stop().await
+}
+
+#[nuclei::test(threads = 4)]
+async fn interrupted_pairing_retains_ambiguous_grant_and_preexisting_relations(
+) -> anyhow::Result<()> {
+    use gents_store::local::document_acp::{Deployment, DocumentAcpError, PendingPairingGrant};
+    let paired = Paired::start_unenrolled().await?;
+    let data = &paired.active_home.data;
+    let account = paired.account()?;
+    let candidate = identity::Did::new("did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR")?;
+    let device = DeviceKey::generate()?.public_key();
+    let key = hex::encode(device.as_ref());
+    let deployment = recorded_deployment(data)?.unwrap();
+    let scope = deployment.transport.clone().unwrap();
+    let mut previous_record = serde_json::to_value(deployment)?;
+    previous_record
+        .as_object_mut()
+        .unwrap()
+        .remove("pending_pairing_grants");
+    assert!(serde_json::from_value::<Deployment>(previous_record)?
+        .pending_pairing_grants
+        .is_empty());
+    let document = paired
+        .owner
+        .set_shared_device_membership(&scope.group, &candidate, true)
+        .await?;
+    paired
+        .owner
+        .delete_actor_relationship("AccountDeviceGroup", &scope.group, "member", &candidate)
+        .await?;
+    let intent = PendingPairingGrant {
+        operation: rand::random(),
+        key: key.clone(),
+        candidate: candidate.clone(),
+        group: scope.group.clone(),
+    };
+    super::record_pairing_grant(data, intent.clone()).await?;
+    paired
+        .owner
+        .set_shared_device_membership(&scope.group, &candidate, true)
+        .await?;
+    change_device(
+        data,
+        &paired.active,
+        &paired.owner,
+        DeviceChange::Add(device.clone()),
+    )
+    .await?;
+    let hosted = paired.active.embedded_vera().unwrap();
+    for _ in 0..2 {
+        let outcome = super::withdraw_unenrolled_device(
+            data,
+            &paired.active,
+            &paired.owner,
+            &account,
+            &candidate,
+            &key,
+        )
+        .await;
+        assert!(matches!(
+            outcome,
+            Err(DocumentAcpError::PairingGrantOwnershipUnknown)
+        ));
+        assert_eq!(
+            super::record_of(Some(&hosted.devices().await?), &super::key_bytes(&device)?),
+            StateRecord::Removed
+        );
+        assert_eq!(
+            super::pending_pairing_grant(data, &key).await?,
+            Some(intent.clone())
+        );
+        assert!(
+            paired
+                .owner
+                .observe_actor_relationship(
+                    "AccountDeviceGroup",
+                    &scope.group,
+                    "member",
+                    &candidate
+                )
+                .await?
+        );
+        for relation in ["transport_publisher", "runtime_reader"] {
+            assert!(
+                paired
+                    .owner
+                    .observe_actor_relationship("Node", &document, relation, &candidate)
+                    .await?
+            );
+        }
+    }
+    remove_device(data, &paired.active, &paired.owner, &key).await?;
+    assert!(super::pending_pairing_grant(data, &key).await?.is_none());
+    for relation in ["transport_publisher", "runtime_reader"] {
+        assert!(
+            !paired
+                .owner
+                .observe_actor_relationship("Node", &document, relation, &candidate)
+                .await?
+        );
+    }
+    assert!(
+        !paired
+            .owner
+            .observe_actor_relationship("AccountDeviceGroup", &scope.group, "member", &candidate)
+            .await?
+    );
     paired.stop().await
 }

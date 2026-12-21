@@ -44,7 +44,9 @@ pub use external_vera::{
 pub use host_answer::HostAnswer;
 #[cfg(feature = "http-server")]
 pub use http_edge::HttpEdge;
-pub use record::{DevicePart, HomeDevice, PendingHandover, PendingSwitch, RelayedAddress};
+pub use record::{
+    DevicePart, HomeDevice, PendingHandover, PendingPairingGrant, PendingSwitch, RelayedAddress,
+};
 
 const VERA_DIR_NAME: &str = "vera";
 const NODE_DIR_NAME: &str = "node";
@@ -99,7 +101,7 @@ pub trait SharedHomeLifecycle: Send + Sync {
 
     /// After a node start succeeds: commit any pending role switch in the
     /// home's record.
-    fn settle_started(&self, data: &Path) -> Result<()>;
+    fn settle_started<'a>(&'a self, data: &'a Path) -> futures::future::BoxFuture<'a, Result<()>>;
 
     /// After a preflight node closes cleanly: if it learned a later term's
     /// holder, settle the home's record to follow that holder before serving.
@@ -453,6 +455,11 @@ pub struct Deployment {
     /// outgoing device stays fenced and redelivers the certificate.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_handover: Option<PendingHandover>,
+    /// Signed device admission awaiting a finalized receipt, retained across process exits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_device_add: Option<serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_pairing_grants: Vec<PendingPairingGrant>,
 }
 
 /// What a device of a shared home holds to take either part.
@@ -665,6 +672,8 @@ pub enum DocumentAcpError {
         "Vera removed this device, but its transport grants could not be revoked; retry removal"
     )]
     DeviceGrantsNotRevoked(#[source] Box<dyn std::error::Error + Send + Sync>),
+    #[error("the device was removed from Vera, but ownership of its interrupted pairing grants is unconfirmed; explicitly remove the device with your account before retrying pairing")]
+    PairingGrantOwnershipUnknown,
     #[error(
         "this home did not confirm the change to your account's devices in time; it may still \
          apply, so look at your devices before you try again"
@@ -787,6 +796,7 @@ impl DocumentAcpError {
             | Self::DeviceAddressRefused
             | Self::DevicesNotChanged(_)
             | Self::DeviceGrantsNotRevoked(_)
+            | Self::PairingGrantOwnershipUnknown
             | Self::DevicesChangeUnconfirmed
             | Self::NotMoved(_)
             | Self::MoveRefused(_)
@@ -1544,6 +1554,8 @@ fn started(node: &defra_node::Node, connection: &VeraConnection) -> Option<Deplo
             joined: false,
             pending: None,
             pending_handover: None,
+            pending_device_add: None,
+            pending_pairing_grants: Vec::new(),
         })
     }
     #[cfg(not(feature = "vera"))]

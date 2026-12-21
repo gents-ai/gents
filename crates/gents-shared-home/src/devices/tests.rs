@@ -37,6 +37,8 @@ fn recorded(connection: VeraConnection, devices: Vec<HomeDevice>) -> tempfile::T
             membership: None,
             pending: None,
             pending_handover: None,
+            pending_device_add: None,
+            pending_pairing_grants: Vec::new(),
         },
     )
     .unwrap();
@@ -378,6 +380,8 @@ fn a_home_on_an_external_cluster_lists_and_takes_no_devices() {
             membership: None,
             pending: None,
             pending_handover: None,
+            pending_device_add: None,
+            pending_pairing_grants: Vec::new(),
         },
     )
     .unwrap();

@@ -166,6 +166,10 @@ impl HomeDesk {
         Self::open_async(preflight.data_path().to_path_buf(), key.duplicate()).await
     }
 
+    pub(super) fn data_path(&self) -> &Path {
+        &self.data
+    }
+
     /// Subscribe to live transitions of whether this device is the shared
     /// home's active validator.
     pub fn subscribe_active(&self) -> watch::Receiver<bool> {

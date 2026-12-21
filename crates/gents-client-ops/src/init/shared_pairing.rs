@@ -56,6 +56,16 @@ fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result
             let data = default_data_dir(home);
             let keys = gents_store::local::home::keys_dir(home);
             let key = default_key_path(home, node_name);
+            let pending = home.join(gents_store::local::home::INIT_PENDING_FILE_NAME);
+            let reserved = home.join(BOOTSTRAP_CONSUMED_FILE_NAME);
+            let config_path = gents_store::local::home::init_config_path(home);
+            let store_key = gents_store::local::store_key::home_key_file(home);
+            let resuming_init = [&pending, &reserved].iter().all(|path| {
+                std::fs::symlink_metadata(path)
+                    .is_ok_and(|metadata| metadata.is_file() && metadata.len() == 0)
+            });
+            let recorded_init = resuming_init
+                && std::fs::symlink_metadata(&config_path).is_ok_and(|metadata| metadata.is_file());
             for entry in std::fs::read_dir(home)? {
                 let entry = entry?;
                 let path = entry.path();
@@ -67,8 +77,12 @@ fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result
                     || marker_staging(&path);
                 if allowed_file {
                     anyhow::ensure!(kind.is_file(), "{message}");
-                } else if path == home.join(BOOTSTRAP_CONSUMED_FILE_NAME) {
+                } else if path == home.join(BOOTSTRAP_CONSUMED_FILE_NAME)
+                    || path == home.join(gents_store::local::home::INIT_PENDING_FILE_NAME)
+                {
                     anyhow::ensure!(kind.is_file() && entry.metadata()?.len() == 0, "{message}");
+                } else if path == config_path && recorded_init {
+                    anyhow::ensure!(kind.is_file(), "{message}");
                 } else if path == data {
                     anyhow::ensure!(
                         kind.is_dir() && std::fs::read_dir(path)?.next().is_none(),
@@ -80,6 +94,7 @@ fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result
                         let entry = entry?;
                         anyhow::ensure!(
                             (entry.path() == key
+                                || (recorded_init && entry.path() == store_key)
                                 || entry
                                     .file_name()
                                     .to_str()
@@ -91,6 +106,22 @@ fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result
                 } else {
                     anyhow::bail!("{message}");
                 }
+            }
+            if recorded_init {
+                let config = read_init_config(home)?.context(message)?;
+                anyhow::ensure!(
+                    config.home == home.to_string_lossy()
+                        && config.node_name == node_name
+                        && config.key_path.as_deref().map(Path::new) == Some(key.as_path())
+                        && config.identity_backend.is_none()
+                        && config.keychain_label.is_none()
+                        && config.secure_enclave_label.is_none()
+                        && config.document_acp == DocumentAcp::Vera
+                        && config.store_encryption.is_some()
+                        && config.client_identity.is_none()
+                        && config.registry.is_none(),
+                    "{message}"
+                );
             }
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
@@ -154,10 +185,6 @@ impl JoiningHome {
         let home_for_identity = home.clone();
         let name = node_name.clone();
         let initialized = nuclei::task::spawn_blocking(move || {
-            anyhow::ensure!(
-                read_init_config(&home_for_identity)?.is_none(),
-                "joining requires a fresh home"
-            );
             load_or_create_home_identity(HomeIdentityOptions {
                 home: &home_for_identity,
                 node_name: &name,
@@ -211,7 +238,12 @@ impl JoiningHome {
         // The destination marker and empty data directory were verified while
         // holding this home lock. A crash immediately after reservation can
         // resume the same join without clearing that durable reservation.
-        if !self.home.join(BOOTSTRAP_CONSUMED_FILE_NAME).try_exists()? {
+        let bootstrap_reserved = nuclei::task::spawn_blocking({
+            let marker = self.home.join(BOOTSTRAP_CONSUMED_FILE_NAME);
+            move || marker.try_exists()
+        })
+        .await?;
+        if !bootstrap_reserved {
             reserve_fresh_bootstrap(&self.home).await?;
         }
         let key = initialize_home_store(&self.home, &self.data, custody, &mut self.stored).await?;
@@ -322,12 +354,40 @@ pub fn retain_pairing_address(home: &Path, listen: SocketAddr) -> Result<()> {
 mod tests {
     use super::*;
 
+    #[nuclei::test(threads = 2)]
+    async fn joining_resumes_after_store_custody_is_recorded() -> Result<()> {
+        use gents_store::local::store_key::StoreKeyCustodyChoice;
+        let directory = tempfile::tempdir()?;
+        let home = directory.path().join("joined");
+        let account =
+            identity::Did::new("did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR")?;
+        let active =
+            identity::Did::new("did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR")?;
+        let mut joining =
+            JoiningHome::prepare(home.clone(), "joining".to_owned(), &account, &active).await?;
+        reserve_fresh_bootstrap(&joining.home).await?;
+        let key = initialize_home_store(
+            &joining.home,
+            &joining.data,
+            StoreKeyCustodyChoice::File,
+            &mut joining.stored,
+        )
+        .await?;
+        drop(key);
+        let node = joining.identity.did().to_owned();
+        drop(joining);
+        let resumed = JoiningHome::prepare(home, "joining".to_owned(), &account, &active).await?;
+        assert_eq!(resumed.identity.did(), node);
+        Ok(())
+    }
+
     #[test]
     fn destination_marker_resumes_after_reservation_or_a_staged_identity() -> Result<()> {
         let directory = tempfile::tempdir()?;
         let home = directory.path().join("joined");
         require_fresh_home(&home, "joining", "destination")?;
         std::fs::write(home.join(BOOTSTRAP_CONSUMED_FILE_NAME), b"")?;
+        mark_init_pending(&home)?;
         let keys = gents_store::local::home::keys_dir(&home);
         std::fs::create_dir(&keys)?;
         std::fs::write(keys.join(".identity-key-staging-abcd"), b"partial")?;

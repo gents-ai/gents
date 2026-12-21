@@ -84,6 +84,8 @@ fn admission_matches_the_lean_model() {
                         membership: None,
                         pending: None,
                         pending_handover: None,
+                        pending_device_add: None,
+                        pending_pairing_grants: Vec::new(),
                     },
                 )
                 .unwrap();
@@ -177,6 +179,8 @@ fn embedded_vera_deployment_records_preserve_sealed_bulletin_opt_in() {
         membership: None,
         pending: None,
         pending_handover: None,
+        pending_device_add: None,
+        pending_pairing_grants: Vec::new(),
     };
     let store = tempfile::tempdir().unwrap();
     record(store.path(), &deployment).unwrap();
@@ -546,6 +550,8 @@ fn record_compatibility_matches_the_lean_model() {
                 membership: None,
                 pending: None,
                 pending_handover: None,
+                pending_device_add: None,
+                pending_pairing_grants: Vec::new(),
             })
             .unwrap(),
             RecordLayout::OldExternalHost => serde_json::to_vec(&serde_json::json!({
@@ -664,6 +670,8 @@ fn concurrent_deployment_updates_lose_no_fields_or_corrupt_record() {
             membership: None,
             pending: None,
             pending_handover: None,
+            pending_device_add: None,
+            pending_pairing_grants: Vec::new(),
         },
     )
     .unwrap();
@@ -785,6 +793,8 @@ fn probe_held_keys_skips_keys_sealed_under_the_store_key() {
             membership: None,
             pending: None,
             pending_handover: None,
+            pending_device_add: None,
+            pending_pairing_grants: Vec::new(),
         },
     )
     .unwrap();

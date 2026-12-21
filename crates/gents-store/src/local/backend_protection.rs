@@ -1209,7 +1209,7 @@ impl ProtectedBackendStore<'_> {
                 }
                 Ok(started) => {
                     if let Some(hooks) = hooks {
-                        if let Err(error) = hooks.settle_started(&self.data) {
+                        if let Err(error) = hooks.settle_started(&self.data).await {
                             let _ =
                                 close_temporary_node(started, &self.data, self.release_wait).await;
                             return Err(error.into());
@@ -1390,7 +1390,7 @@ impl PreflightProtectedBackendStore<'_> {
                 }
                 Ok(node) => {
                     if let Some(hooks) = hooks {
-                        if let Err(error) = hooks.settle_started(&self.store.data) {
+                        if let Err(error) = hooks.settle_started(&self.store.data).await {
                             let _ = close_temporary_node(
                                 node,
                                 &self.store.data,

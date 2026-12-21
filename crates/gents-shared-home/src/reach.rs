@@ -172,7 +172,8 @@ pub(super) fn listener(
 /// and the next open waits again.
 #[cfg(feature = "vera")]
 pub(crate) async fn await_port(data: &Path, own: &str) -> Result<()> {
-    let Some(deployment) = recorded_deployment(data)? else {
+    let Some(deployment) = super::switch::run_blocking_record(data, recorded_deployment).await?
+    else {
         return Ok(());
     };
     let Some(kept) = deployment.listen else {
@@ -238,7 +239,8 @@ pub(crate) async fn keep_bound(data: &Path, node: &defra_node::Node) -> Result<(
 /// after it connects. None for a device that is not a backup.
 #[cfg(feature = "vera")]
 pub async fn active_reach(data: &Path, node: &defra_node::Node) -> Result<Option<SocketAddr>> {
-    let Some(deployment) = recorded_deployment(data)? else {
+    let Some(deployment) = super::switch::run_blocking_record(data, recorded_deployment).await?
+    else {
         return Ok(None);
     };
     let VeraConnection::Shared {

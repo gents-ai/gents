@@ -14,15 +14,17 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use gents_store::config_client::ConfigAccess;
 use gents_store::local::document_acp::administration::{self, AdministerNext};
 use gents_store::local::document_acp::{
-    embedded_vera, recorded_deployment, DocumentAcpError, HomeDevice, VeraConnection,
+    embedded_vera, recorded_deployment, update_deployment, DocumentAcpError, HomeDevice,
+    PendingPairingGrant, VeraConnection,
 };
 use nuclei::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use vera_embedded::{
-    DeviceChange, DeviceSet, OperatorApproval, PublicKey, SignedAdministrativeRequest,
+    AdministrativeCommand, DeviceChange, DeviceSet, OperatorApproval, PublicKey,
+    SignedAdministrativeRequest,
 };
 
-use super::devices::DeviceList;
+use super::switch::run_blocking_record;
 use super::{device_sync, Result};
 
 /// How long an administrative request the account signs stays valid: the
@@ -107,7 +109,7 @@ impl From<DocumentAcpError> for Unsettled {
     }
 }
 
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs())
@@ -164,6 +166,19 @@ pub(crate) async fn change(
     account: &identity::Did,
     change: DeviceChange,
 ) -> std::result::Result<(), Unsettled> {
+    let Some(signed) = prepared_change(node, owner, account, change).await? else {
+        return Ok(());
+    };
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    administer(hosted, &signed).await
+}
+
+async fn prepared_change(
+    node: &defra_node::Node,
+    owner: &ConfigAccess,
+    account: &identity::Did,
+    change: DeviceChange,
+) -> std::result::Result<Option<SignedAdministrativeRequest>, Unsettled> {
     if !owner.signs_as_account(account) {
         return Err(DocumentAcpError::AccountKeyElsewhere.into());
     }
@@ -178,7 +193,7 @@ pub(crate) async fn change(
                 .await
                 .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
             if shows(&state, &change)? {
-                return Ok(());
+                return Ok(None);
             }
             if !super::devices::can_admit_device(state.listed().count(), false) {
                 return Err(DocumentAcpError::TooManyDevices.into());
@@ -187,7 +202,7 @@ pub(crate) async fn change(
         DeviceChange::Remove(_) => {
             if let Ok(state) = hosted.devices().await {
                 if shows(&state, &change)? {
-                    return Ok(());
+                    return Ok(None);
                 }
             }
         }
@@ -196,7 +211,95 @@ pub(crate) async fn change(
         .device_request(change, now() + REQUEST_LIFETIME.as_secs())
         .await
         .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
-    administer(hosted, &approved(owner, account, request).await?).await
+    Ok(Some(approved(owner, account, request).await?))
+}
+
+/// Record the exact Add before it can reach Vera. Recovery can resend the
+/// same signed request for a finalized answer even when no key is listed yet.
+pub(super) async fn add_paired_device(
+    data: &Path,
+    node: &defra_node::Node,
+    owner: &ConfigAccess,
+    account: &identity::Did,
+    key: PublicKey,
+) -> std::result::Result<(), Unsettled> {
+    let Some(signed) = prepared_change(node, owner, account, DeviceChange::Add(key)).await? else {
+        return Ok(());
+    };
+    let encoded = serde_json::to_value(&signed).map_err(|_| DocumentAcpError::DevicesDamaged)?;
+    run_blocking_record(data, move |data| {
+        update_deployment(data, |deployment| {
+            if deployment.pending_device_add.is_some() {
+                return Err(DocumentAcpError::DevicesChangeUnconfirmed);
+            }
+            deployment.pending_device_add = Some(encoded);
+            Ok(Some(()))
+        })?;
+        Ok(())
+    })
+    .await?;
+    settle_pending_add(data, node, &signed).await
+}
+
+async fn settle_pending_add(
+    data: &Path,
+    node: &defra_node::Node,
+    signed: &SignedAdministrativeRequest,
+) -> std::result::Result<(), Unsettled> {
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    let outcome = administer(hosted, signed).await;
+    if outcome.is_ok() {
+        let AdministrativeCommand::AddDevice(key) = &signed.request.command else {
+            return Err(DocumentAcpError::DevicesDamaged.into());
+        };
+        let state = hosted
+            .devices()
+            .await
+            .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
+        if record_of(Some(&state), key) != StateRecord::Listed {
+            return Err(DocumentAcpError::DevicesChangeUnconfirmed.into());
+        }
+    }
+    if matches!(
+        &outcome,
+        Ok(())
+            | Err(Unsettled {
+                next: AdministerNext::Withdraw,
+                ..
+            })
+    ) {
+        run_blocking_record(data, |data| {
+            update_deployment(data, |deployment| {
+                deployment.pending_device_add = None;
+                Ok(Some(()))
+            })?;
+            Ok(())
+        })
+        .await?;
+    }
+    outcome
+}
+
+async fn recover_pending_add(data: &Path, node: &defra_node::Node, key: &[u8; 32]) -> Result<()> {
+    let pending = run_blocking_record(data, recorded_deployment)
+        .await?
+        .and_then(|deployment| deployment.pending_device_add);
+    let Some(pending) = pending else {
+        return Ok(());
+    };
+    let signed: SignedAdministrativeRequest =
+        serde_json::from_value(pending).map_err(|_| DocumentAcpError::DevicesDamaged)?;
+    let AdministrativeCommand::AddDevice(pending_key) = &signed.request.command else {
+        return Err(DocumentAcpError::DevicesDamaged);
+    };
+    if pending_key != key {
+        return Ok(());
+    }
+    match settle_pending_add(data, node, &signed).await {
+        Ok(()) => Ok(()),
+        Err(unsettled) if unsettled.next == AdministerNext::Withdraw => Ok(()),
+        Err(unsettled) => Err(unsettled.error),
+    }
 }
 
 /// Once the state lists `device`, paired again: have the account remove
@@ -252,9 +355,14 @@ pub async fn change_device(
     owner: &ConfigAccess,
     change: DeviceChange,
 ) -> Result<()> {
-    self::change(node, owner, &account_of(data)?, change)
-        .await
-        .map_err(|unsettled| unsettled.error)
+    self::change(
+        node,
+        owner,
+        &run_blocking_record(data, account_of).await?,
+        change,
+    )
+    .await
+    .map_err(|unsettled| unsettled.error)
 }
 
 /// On the active device of the shared home at `data`, whose running node is
@@ -294,6 +402,62 @@ pub async fn remove_device(
     })?
 }
 
+pub(super) async fn record_pairing_grant(data: &Path, grant: PendingPairingGrant) -> Result<()> {
+    run_blocking_record(data, move |data| {
+        update_deployment(data, |deployment| {
+            if deployment
+                .pending_pairing_grants
+                .iter()
+                .any(|pending| pending.key == grant.key)
+            {
+                return Err(DocumentAcpError::PairingGrantOwnershipUnknown);
+            }
+            deployment.pending_pairing_grants.push(grant);
+            Ok(Some(()))
+        })?;
+        Ok(())
+    })
+    .await
+}
+
+async fn pending_pairing_grant(data: &Path, key: &str) -> Result<Option<PendingPairingGrant>> {
+    Ok(run_blocking_record(data, recorded_deployment)
+        .await?
+        .and_then(|deployment| {
+            deployment
+                .pending_pairing_grants
+                .into_iter()
+                .find(|grant| grant.key == key)
+        }))
+}
+
+pub(super) async fn clear_pairing_grant(data: &Path, key: &str) -> Result<()> {
+    let key = key.to_owned();
+    run_blocking_record(data, move |data| {
+        update_deployment(data, |deployment| {
+            let before = deployment.pending_pairing_grants.len();
+            deployment
+                .pending_pairing_grants
+                .retain(|grant| grant.key != key);
+            Ok((before != deployment.pending_pairing_grants.len()).then_some(()))
+        })?;
+        Ok(())
+    })
+    .await
+}
+
+/// `DeviceList.mayFinishInterruptedPairing`.
+fn may_finish_interrupted_pairing(grant_attempted: bool) -> bool {
+    !grant_attempted
+}
+
+pub(super) async fn confirm_pairing_grant_absent(data: &Path, key: &str) -> Result<()> {
+    if !may_finish_interrupted_pairing(pending_pairing_grant(data, key).await?.is_some()) {
+        return Err(DocumentAcpError::PairingGrantOwnershipUnknown);
+    }
+    Ok(())
+}
+
 /// `DeviceList.withdrawInterruptedPairing`.
 fn withdraw_interrupted_pairing(voter_certified: bool) -> bool {
     !voter_certified
@@ -312,28 +476,37 @@ pub async fn withdraw_unenrolled_device(
 ) -> Result<()> {
     let changes = membership_changes(node);
     let _changing = changes.0.lock().await;
-    if &account_of(data)? != account || !owner.signs_as_account(account) {
+    if &run_blocking_record(data, account_of).await? != account || !owner.signs_as_account(account)
+    {
         return Err(DocumentAcpError::PairingOtherAccount);
     }
-    let listed = DeviceList::of(data)
-        .read()?
+    let grant = pending_pairing_grant(data, expected_key).await?;
+    if grant
+        .as_ref()
+        .is_some_and(|grant| &grant.candidate != candidate)
+    {
+        return Err(DocumentAcpError::PairingMismatch);
+    }
+    let listed = device_sync::read_devices(data)
+        .await?
         .into_iter()
         .find(|device| device.node == candidate.as_str());
     if listed
         .as_ref()
         .is_some_and(|device| device.key != expected_key)
     {
-        return Ok(());
+        return confirm_pairing_grant_absent(data, expected_key).await;
     }
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
     let key = embedded_vera::device_key(expected_key)?;
     let raw = key_bytes(&key)?;
+    recover_pending_add(data, node, &raw).await?;
     let state = hosted
         .devices()
         .await
         .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
     let record = record_of(Some(&state), &raw);
-    if listed.is_none() && record != StateRecord::Listed {
+    if listed.is_none() && record != StateRecord::Listed && grant.is_none() {
         // A pending journal alone, or a previously removed key, cannot
         // identify a current ACP grant.
         return Ok(());
@@ -361,16 +534,19 @@ pub async fn withdraw_unenrolled_device(
         .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?
         .is_some();
     if !withdraw_interrupted_pairing(certified) {
-        return Ok(());
+        return clear_pairing_grant(data, expected_key).await;
     }
     if let Some(request) = removal {
         let signed = approved(owner, account, request).await?;
         if let Err(unsettled) = administer(hosted, &signed).await {
             if matches!(hosted.device_voter(&raw).await, Ok(Some(_))) {
-                return Ok(());
+                return clear_pairing_grant(data, expected_key).await;
             }
             return Err(unsettled.error);
         }
+    }
+    if !may_finish_interrupted_pairing(grant.is_some()) {
+        return Err(DocumentAcpError::PairingGrantOwnershipUnknown);
     }
     if let Some(device) = listed {
         for replaced in &device.replaced {
@@ -384,14 +560,9 @@ pub async fn withdraw_unenrolled_device(
                 .await?;
             }
         }
-        revoke_grants_and_address(data, node, owner, device, Vec::new()).await
-    } else {
-        let scope = recorded_deployment(data)?
-            .and_then(|deployment| deployment.transport)
-            .filter(|scope| &scope.account == account)
-            .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
-        remove_membership_if_present(owner, &scope.group, candidate).await
+        withdraw_address(data, node, expected_key).await?;
     }
+    Ok(())
 }
 
 pub(super) async fn remove_membership_if_present(
@@ -418,9 +589,14 @@ async fn revoke(
     owner: &ConfigAccess,
     key: &str,
 ) -> Result<()> {
+    let account = run_blocking_record(data, account_of).await?;
+    if !owner.signs_as_account(&account) {
+        return Err(DocumentAcpError::AccountKeyElsewhere);
+    }
     let removed = embedded_vera::device_key(key)?;
-    let listed_entry = DeviceList::of(data)
-        .read()?
+    recover_pending_add(data, node, &key_bytes(&removed)?).await?;
+    let listed_entry = device_sync::read_devices(data)
+        .await?
         .into_iter()
         .find(|device| device.key == key);
     let Some(device) = listed_entry else {
@@ -430,6 +606,18 @@ async fn revoke(
             .await
             .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
         let raw = key_bytes(&removed)?;
+        if let Some(grant) = pending_pairing_grant(data, key).await? {
+            let scope = run_blocking_record(data, recorded_deployment)
+                .await?
+                .and_then(|deployment| deployment.transport)
+                .filter(|scope| scope.account == account && scope.group == grant.group)
+                .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
+            if in_vera.listed().any(|listed| listed == raw) {
+                change_device(data, node, owner, DeviceChange::Remove(removed)).await?;
+            }
+            revoke_attempted_grant(data, owner, &scope.group, &grant).await?;
+            return Ok(());
+        }
         if in_vera.listed().any(|listed| listed == raw) {
             return Err(DocumentAcpError::DevicesDamaged);
         }
@@ -451,8 +639,9 @@ async fn revoke_grants_and_address(
     device: HomeDevice,
     keys_to_remove: Vec<PublicKey>,
 ) -> Result<()> {
-    let account = account_of(data)?;
-    let scope = recorded_deployment(data)?
+    let account = run_blocking_record(data, account_of).await?;
+    let scope = run_blocking_record(data, recorded_deployment)
+        .await?
         .and_then(|deployment| deployment.transport)
         .filter(|scope| scope.account == account)
         .ok_or(DocumentAcpError::TransportGrantsAwaitProvider)?;
@@ -462,6 +651,13 @@ async fn revoke_grants_and_address(
     let did = identity::Did::new(&device.node).map_err(|_| DocumentAcpError::DevicesDamaged)?;
     for target_key in keys_to_remove {
         change_device(data, node, owner, DeviceChange::Remove(target_key)).await?;
+    }
+    if let Some(grant) = pending_pairing_grant(data, &device.key).await? {
+        if grant.candidate != did || grant.group != scope.group {
+            return Err(DocumentAcpError::PairingMismatch);
+        }
+        revoke_attempted_grant(data, owner, &scope.group, &grant).await?;
+        return withdraw_address(data, node, &device.key).await;
     }
     match device.node_document {
         Some(document) => {
@@ -476,10 +672,40 @@ async fn revoke_grants_and_address(
         }
         None => remove_membership_if_present(owner, &scope.group, &did).await?,
     }
+    withdraw_address(data, node, &device.key).await
+}
+
+async fn revoke_attempted_grant(
+    data: &Path,
+    owner: &ConfigAccess,
+    group: &str,
+    grant: &PendingPairingGrant,
+) -> Result<()> {
+    let document = owner
+        .set_shared_device_membership(group, &grant.candidate, false)
+        .await
+        .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
+    for (collection, id, relation) in [
+        ("AccountDeviceGroup", group, "member"),
+        ("Node", document.as_str(), "transport_publisher"),
+        ("Node", document.as_str(), "runtime_reader"),
+    ] {
+        if owner
+            .observe_actor_relationship(collection, id, relation, &grant.candidate)
+            .await
+            .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?
+        {
+            return Err(DocumentAcpError::DevicesChangeUnconfirmed);
+        }
+    }
+    clear_pairing_grant(data, &grant.key).await
+}
+
+async fn withdraw_address(data: &Path, node: &Arc<defra_node::Node>, key: &str) -> Result<()> {
     let own = node
         .node_identity_did()
         .ok_or(DocumentAcpError::Unavailable)?;
-    device_sync::withdraw(data, own, &device.key, |devices| {
+    device_sync::withdraw(data, own, key, |devices| {
         node.set_embedded_vera_devices(devices)
     })
     .await
@@ -489,7 +715,7 @@ async fn revoke_grants_and_address(
 /// stored ones that count (`DeviceList.counts`) by the state the node has
 /// read, all of them before it read any.
 pub async fn home_devices(data: &Path, node: &defra_node::Node) -> Result<Vec<HomeDevice>> {
-    let stored = DeviceList::of(data).read()?;
+    let stored = device_sync::read_devices(data).await?;
     let state = match node.embedded_vera() {
         Some(hosted) => hosted.devices().await.ok(),
         None => None,

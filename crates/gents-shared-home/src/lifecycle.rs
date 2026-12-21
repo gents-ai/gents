@@ -115,15 +115,15 @@ where
         }
     }
 
-    fn settle_started(&self, data: &Path) -> Result<()> {
+    fn settle_started<'a>(&'a self, data: &'a Path) -> futures::future::BoxFuture<'a, Result<()>> {
         #[cfg(feature = "vera")]
         {
-            crate::role::settle_started(data)
+            crate::switch::run_blocking_record(data, crate::role::settle_started).boxed()
         }
         #[cfg(not(feature = "vera"))]
         {
             let _ = data;
-            Ok(())
+            async { Ok(()) }.boxed()
         }
     }
 

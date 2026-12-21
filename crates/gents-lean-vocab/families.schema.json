@@ -572,6 +572,7 @@
   "device_list_after_set": {"input":{"fields":[["set_outcome",{"enum":"SetOutcome","values":["taken","elapsed","refused","stopped"]}]],"struct":"Input"},"output":{"enum":"Next","values":["settled","again","withdraw"]}},
   "device_list_can_admit_device": {"input":{"fields":[["current_count","nat"],["already_listed","bool"]],"struct":"AdmitInput"},"output":"bool"},
   "device_list_counts": {"input":{"fields":[["state_record",{"enum":"StateRecord","values":["listed","removed","none"]}]],"struct":"Input"},"output":"bool"},
+  "device_list_may_finish_interrupted_pairing": {"input":{"fields":[["grant_attempted","bool"]],"struct":"Input"},"output":"bool"},
   "device_list_removes_earlier": {"input":{"fields":[["earlier",{"enum":"Earlier","values":["none","same_key","other_key"]}],["listed","bool"]],"struct":"Input"},"output":"bool"},
   "device_list_retry_delay_ms": {"input":{"fields":[["attempt","nat"]],"struct":"DelayInput"},"output":"nat"},
   "device_list_withdraw_interrupted_pairing": {"input":{"fields":[["voter_certified","bool"]],"struct":"Input"},"output":"bool"},
