@@ -382,6 +382,10 @@ impl PluginExecutor {
         self
     }
 
+    pub fn begin_service_shutdown(&self) {
+        self.services.begin_shutdown();
+    }
+
     pub async fn shutdown_services(&self) -> usize {
         self.services.shutdown().await
     }
@@ -1066,12 +1070,21 @@ impl PluginExecutor {
                 super::host_calls::budget_for_invocation(context, admitted.budget)
             } else { admitted.budget };
             let mut input = input.clone();
-            if record.declaration.service.is_some() {
+            let _service_lease = if record.declaration.service.is_some() {
                 if let Some(object) = input.as_object_mut() { object.remove("service"); }
                 if bound.is_none() {
-                    self.services.prepare(self.home.as_deref().context("service requires a runtime home")?, record, &mut input).await?;
+                    self.services.prepare_checked(
+                        self.home.as_deref().context("service requires a runtime home")?,
+                        record,
+                        self.store_pin(),
+                        &mut input,
+                    ).await?
+                } else {
+                    None
                 }
-            }
+            } else {
+                None
+            };
             let data_actor = data.as_ref().map(DataCaller::model_actor).transpose()?;
             if let (Some(actor), Some(data_actor)) = (actor.as_ref(), data_actor.as_ref()) {
                 anyhow::ensure!(actor == data_actor, "plugin caller differs from data actor");

@@ -97,7 +97,7 @@ async fn control(
             );
         }
     };
-    let lifecycle = state.serve_lifecycle.current();
+    let mut lifecycle = state.serve_lifecycle.current();
     let admission = runtime.service_admission();
     let mut retiring = match admission.is_retiring() {
         Ok(retiring) => retiring,
@@ -118,6 +118,29 @@ async fn control(
                 )
                 .await
                 .is_ok();
+            lifecycle = state.serve_lifecycle.current();
+            let work_guard = if recycle_authorized {
+                match admission.admit() {
+                    Ok(guard) => {
+                        retiring = false;
+                        Some(guard)
+                    }
+                    Err(gents_store::service::RetirementError::Stopping) => {
+                        retiring = true;
+                        None
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "runtime admission unavailable during recycle");
+                        return failure(
+                            StatusCode::SERVICE_UNAVAILABLE,
+                            "unavailable",
+                            "Runtime control is unavailable.",
+                        );
+                    }
+                }
+            } else {
+                None
+            };
             match control_recycle_decision(
                 recycle_authorized,
                 lifecycle == ServeLifecycle::Ready,
@@ -134,6 +157,7 @@ async fn control(
                 ControlRecycleAction::RejectStarting => Disposition::Starting,
                 ControlRecycleAction::Recycle => {
                     let recycled = runtime.recycle_pack_services(plugin.as_deref()).await;
+                    drop(work_guard);
                     tracing::info!(
                         recycled,
                         plugin = plugin.as_deref().unwrap_or("*"),

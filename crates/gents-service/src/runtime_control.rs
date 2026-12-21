@@ -172,33 +172,41 @@ pub async fn recycle_pack_services(
         })?
         .timeout(std::time::Duration::from_secs(5))
         .build()?;
-    let Some(observed) =
-        control(&client, endpoint, node_did, RuntimeOperation::Observe, None).await?
-    else {
-        return Ok(PackServiceRecycleOutcome::NotReady);
+    let observed = match control(&client, endpoint, node_did, RuntimeOperation::Observe, None).await
+    {
+        Ok(Some(observed)) => observed,
+        Ok(None) => return Ok(PackServiceRecycleOutcome::NotReady),
+        Err(error) if error.is_unsupported() => return Ok(PackServiceRecycleOutcome::Unsupported),
+        Err(error) => return Err(error),
     };
     if !observed
         .capabilities
-        .contains_key(PACK_SERVICE_LIFECYCLE_CAPABILITY)
+        .get(PACK_SERVICE_LIFECYCLE_CAPABILITY)
+        .copied()
+        .is_some_and(|version| version >= 1)
     {
         return Ok(PackServiceRecycleOutcome::Unsupported);
     }
     if observed.retiring || observed.lifecycle != ServeLifecycle::Ready {
         return Ok(PackServiceRecycleOutcome::NotReady);
     }
-    let authorization = GraphqlEndpoint::as_principal(endpoint.to_string(), signer.did())
-        .with_client_signing_capability(signer.clone())
-        .map_err(|error| ControlFailure::Authorization(Box::new(error)))?;
-    let Some(receipt) = control(
+    let authorization =
+        gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(signer.clone())
+            .endpoint(node_did, endpoint.as_str())
+            .map_err(|error| ControlFailure::Authorization(Box::new(error)))?;
+    let receipt = match control(
         &client,
         endpoint,
         node_did,
         RuntimeOperation::RecyclePackServices { plugin },
         Some(&authorization),
     )
-    .await?
-    else {
-        return Ok(PackServiceRecycleOutcome::NotReady);
+    .await
+    {
+        Ok(Some(receipt)) => receipt,
+        Ok(None) => return Ok(PackServiceRecycleOutcome::NotReady),
+        Err(error) if error.is_unsupported() => return Ok(PackServiceRecycleOutcome::Unsupported),
+        Err(error) => return Err(error),
     };
     Ok(match receipt.disposition {
         RuntimeControlDisposition::Recycled => PackServiceRecycleOutcome::Recycled,
@@ -207,4 +215,43 @@ pub async fn recycle_pack_services(
         }
         _ => PackServiceRecycleOutcome::Unsupported,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gents_store::identity::NodeIdentity;
+    use nuclei::io::{AsyncReadExt, AsyncWriteExt};
+
+    #[nuclei::test]
+    async fn recycle_maps_http_404_to_unsupported_outcome() {
+        let listener = nuclei::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = nuclei::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 2048];
+            let _ = stream.read(&mut buf).await;
+            let _ = stream
+                .write_all(
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .await;
+        });
+        let temp = tempfile::tempdir().unwrap();
+        let paths = gents_store::client_journal::paths::DesktopPaths::from_root(temp.path());
+        paths.ensure_root_dirs().await.unwrap();
+        let identity =
+            gents_store::client_journal::principal_identity::PrincipalIdentity::load_or_create(
+                &paths,
+            )
+            .await
+            .unwrap();
+        let signer = identity.client_signing_capability().unwrap();
+        let endpoint = url::Url::parse(&format!("http://{addr}/api/v0/graphql")).unwrap();
+        let outcome = recycle_pack_services(&endpoint, identity.did(), &signer, None)
+            .await
+            .unwrap();
+        assert_eq!(outcome, PackServiceRecycleOutcome::Unsupported);
+        server.join().await.unwrap();
+    }
 }

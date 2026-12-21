@@ -260,9 +260,10 @@ where
     match launched {
         Ok(lifecycle) => {
             finish_start_wait(state, &token).await;
-            state
-                .pack_services_recycled_on_launch
-                .store(true, std::sync::atomic::Ordering::Release);
+            state.pack_services_recycle_state.store(
+                crate::state::PACK_SERVICE_RECYCLE_DONE,
+                std::sync::atomic::Ordering::Release,
+            );
             state.managed_server.lock().await.incompatible_store = None;
             lifecycle
         }
@@ -302,13 +303,15 @@ pub(super) async fn maybe_recycle_pack_services_on_launch(
     state: &DesktopAppState,
     status: &ManagedServerStatus,
 ) {
+    use crate::state::{
+        PACK_SERVICE_RECYCLE_DONE, PACK_SERVICE_RECYCLE_IN_FLIGHT, PACK_SERVICE_RECYCLE_PENDING,
+    };
     use crate::types::ManagedServerState;
     use gents_service::runtime_control::PackServiceRecycleOutcome;
+    use std::sync::atomic::Ordering;
 
     if status.state != ManagedServerState::Running
-        || state
-            .pack_services_recycled_on_launch
-            .load(std::sync::atomic::Ordering::Acquire)
+        || state.pack_services_recycle_state.load(Ordering::Acquire) != PACK_SERVICE_RECYCLE_PENDING
     {
         return;
     }
@@ -322,22 +325,51 @@ pub(super) async fn maybe_recycle_pack_services_on_launch(
     let Some(signer) = user_status_signer(state).await else {
         return;
     };
-    match gents_service::runtime_control::recycle_pack_services(&endpoint, node_did, &signer, None)
-        .await
+    if state
+        .pack_services_recycle_state
+        .compare_exchange(
+            PACK_SERVICE_RECYCLE_PENDING,
+            PACK_SERVICE_RECYCLE_IN_FLIGHT,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        )
+        .is_err()
     {
-        Ok(PackServiceRecycleOutcome::Recycled | PackServiceRecycleOutcome::Unsupported) => {
-            state
-                .pack_services_recycled_on_launch
-                .store(true, std::sync::atomic::Ordering::Release);
-        }
-        Ok(PackServiceRecycleOutcome::NotReady) => {}
-        Err(error) => {
-            tracing::warn!(
-                %error,
-                "pack service recycle on desktop reconnect did not complete"
-            );
-        }
+        return;
     }
+    let recycle_state = std::sync::Arc::clone(&state.pack_services_recycle_state);
+    let node_did = node_did.to_owned();
+    tauri::async_runtime::spawn(async move {
+        match gents_service::runtime_control::recycle_pack_services(
+            &endpoint, &node_did, &signer, None,
+        )
+        .await
+        {
+            Ok(PackServiceRecycleOutcome::Recycled | PackServiceRecycleOutcome::Unsupported) => {
+                recycle_state.store(PACK_SERVICE_RECYCLE_DONE, Ordering::Release);
+            }
+            Ok(PackServiceRecycleOutcome::NotReady) => {
+                let _ = recycle_state.compare_exchange(
+                    PACK_SERVICE_RECYCLE_IN_FLIGHT,
+                    PACK_SERVICE_RECYCLE_PENDING,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                );
+            }
+            Err(error) => {
+                let _ = recycle_state.compare_exchange(
+                    PACK_SERVICE_RECYCLE_IN_FLIGHT,
+                    PACK_SERVICE_RECYCLE_DONE,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                );
+                tracing::warn!(
+                    %error,
+                    "pack service recycle on desktop reconnect did not complete"
+                );
+            }
+        }
+    });
 }
 
 pub(super) async fn reconnect_started_runtime(

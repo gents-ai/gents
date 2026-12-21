@@ -562,9 +562,18 @@ async fn run_pack_service_reconciler(
                             tracing::info!(retired, "retired obsolete pack-owned native services");
                         }
                     }
+                    Ok(Err(gents_pack::plugin::store::PublishedPluginReadError::Absent(_))) => {
+                        let retired = plugins.reconcile_services(&[], observed_before_seq).await;
+                        if retired > 0 {
+                            tracing::info!(
+                                retired,
+                                "retired pack-owned native services after plugin store became absent"
+                            );
+                        }
+                    }
                     Ok(Err(gents_pack::plugin::store::PublishedPluginReadError::Busy)) => {}
                     Ok(Err(error)) => {
-                        tracing::debug!(%error, "pack service reconciler deferred on store observation");
+                        tracing::warn!(%error, "pack service reconciler deferred on store observation");
                     }
                     Err(error) => {
                         tracing::warn!(%error, "pack service reconciler task failed");

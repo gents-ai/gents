@@ -107,36 +107,44 @@ fn classify_parent_output(output: &Value) -> ParentOutputShape {
     ParentOutputShape::Other
 }
 
+fn is_host_omitted_image_placeholder(value: &Value) -> bool {
+    value.as_object().is_some_and(|obj| {
+        obj.get("type").and_then(Value::as_str) == Some("image")
+            && !obj.contains_key("data")
+            && obj.get("forwarded_part") == Some(&Value::Null)
+            && obj.get("omitted_reason").and_then(Value::as_str)
+                == Some("forwarded_image_limit_reached")
+    })
+}
+
 fn merge_parts_array(parent_parts: &mut Vec<Value>, forwarded: Vec<Value>) {
     let mut consumed = vec![false; forwarded.len()];
-    let mut merged = Vec::with_capacity(parent_parts.len().min(MAX_FORWARDED_PARTS));
+    let mut forwarded_attached = 0usize;
+    let mut merged = Vec::with_capacity(parent_parts.len() + forwarded.len());
     for part in parent_parts.drain(..) {
         if let Some(idx) = forwarded_placeholder_index(&part) {
             if let Some(real) = forwarded.get(idx) {
-                if !consumed[idx] && merged.len() < MAX_FORWARDED_PARTS {
+                if !consumed[idx] && forwarded_attached < MAX_FORWARDED_PARTS {
                     consumed[idx] = true;
+                    forwarded_attached += 1;
                     merged.push(real.clone());
                 }
             }
             continue;
         }
-        if part
-            .as_object()
-            .is_some_and(|o| o.get("omitted_reason").is_some() && !o.contains_key("data"))
-        {
+        if is_host_omitted_image_placeholder(&part) {
             continue;
         }
-        if merged.len() < MAX_FORWARDED_PARTS {
-            merged.push(part);
-        }
+        merged.push(part);
     }
     for (idx, part) in forwarded.into_iter().enumerate() {
         if consumed[idx] {
             continue;
         }
-        if merged.len() >= MAX_FORWARDED_PARTS {
+        if forwarded_attached >= MAX_FORWARDED_PARTS {
             break;
         }
+        forwarded_attached += 1;
         merged.push(part);
     }
     *parent_parts = merged;
@@ -326,10 +334,10 @@ impl Session {
         let Some((mime, data)) = image_part_fields(part) else {
             return false;
         };
-        let mime = mime.to_owned();
-        let data = data.to_owned();
         let part_bytes = data.len().saturating_add(mime.len());
+        let mime = mime.to_owned();
         if admit_forwarded_part(self.forwarded_parts.len(), self.forwarded_bytes, part_bytes) {
+            let data = data.to_owned();
             let index = self.forwarded_parts.len();
             self.forwarded_bytes += part_bytes;
             self.forwarded_parts.push(json!({
@@ -447,10 +455,19 @@ impl Session {
                 }
             }
             MergeForwardedPlan::PromoteBareImage => {
+                let writes = outcome
+                    .output
+                    .as_object_mut()
+                    .and_then(|map| map.remove("writes"));
                 let own = std::mem::replace(&mut outcome.output, Value::Null);
                 let mut parts = vec![own];
                 merge_parts_array(&mut parts, forwarded);
-                outcome.output = json!({ "parts": parts });
+                let mut out = Map::new();
+                out.insert("parts".into(), Value::Array(parts));
+                if let Some(writes) = writes {
+                    out.insert("writes".into(), writes);
+                }
+                outcome.output = Value::Object(out);
             }
             MergeForwardedPlan::WrapResponse => {
                 let writes = outcome
@@ -1149,6 +1166,49 @@ mod tests {
         };
         session.attach_forwarded_parts(&mut ok_outcome);
         assert!(ok_outcome.output.get("parts").is_none());
+
+        // Bare parent image with top-level `writes` preserves `writes` at top level.
+        let mut session = Session::for_call(true, &parent).unwrap();
+        let _ = session.call("darwin", Map::new()).await.unwrap();
+        let mut bare_with_writes = PluginOutcome {
+            verdict: PluginVerdict::Success,
+            output: json!({
+                "type": "image",
+                "mimeType": "image/png",
+                "data": "QQ==",
+                "writes": [{"collection": "Note", "op": "insert", "fields": {}}]
+            }),
+            diagnostics: String::new(),
+            fuel_used: 1,
+            wall_ms: 0,
+        };
+        session.attach_forwarded_parts(&mut bare_with_writes);
+        assert!(bare_with_writes.output.get("writes").is_some());
+        assert!(bare_with_writes.output["parts"][0].get("writes").is_none());
+        assert_eq!(
+            bare_with_writes.output["parts"].as_array().unwrap().len(),
+            2
+        );
+
+        // Parent's own parts (even > MAX_FORWARDED_PARTS and with custom omitted_reason) are never truncated.
+        let mut session = Session::for_call(true, &parent).unwrap();
+        let _ = session.call("darwin", Map::new()).await.unwrap();
+        let mut many_parts: Vec<Value> = (0..10)
+            .map(|idx| json!({"type": "text", "text": format!("part-{idx}")}))
+            .collect();
+        many_parts.push(json!({"type": "note", "omitted_reason": "user_redacted"}));
+        let mut outcome = PluginOutcome {
+            verdict: PluginVerdict::Success,
+            output: json!({"parts": many_parts}),
+            diagnostics: String::new(),
+            fuel_used: 1,
+            wall_ms: 0,
+        };
+        session.attach_forwarded_parts(&mut outcome);
+        let merged_parts = outcome.output["parts"].as_array().unwrap();
+        assert_eq!(merged_parts.len(), 12);
+        assert_eq!(merged_parts[10]["omitted_reason"], "user_redacted");
+        assert_eq!(merged_parts[11]["type"], "image");
     }
 }
 

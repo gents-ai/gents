@@ -56,6 +56,7 @@ pub(super) async fn shutdown_runtime(
         }
         runtime_shutdown_tx.send_replace(true);
         cancel.cancel();
+        agent.plugins.begin_service_shutdown();
         let task_hook_records = agent
             .background_execution_registry
             .task_hook_records()
@@ -154,6 +155,10 @@ pub(super) async fn shutdown_runtime(
             );
             runtime_shutdown_tx.send_replace(true);
             cancel.cancel();
+            agent.plugins.begin_service_shutdown();
+            let _ =
+                nuclei::time::timeout(Duration::from_secs(5), agent.plugins.shutdown_services())
+                    .await;
             Some(anyhow!(
                 "runtime teardown exceeded {}s; remaining owned tasks were aborted",
                 TEARDOWN_DEADLINE.as_secs()

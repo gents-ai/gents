@@ -13,9 +13,11 @@ External premises:
   up newly approved permissions without restarting the runtime daemon.
 - Process-group termination (`SIGTERM`, grace wait, `SIGKILL`, reap) is owned
   by `gents_session::exec::ManagedProcess`.
-- Ephemeral `plugin-services/run-*` directories carry an exclusive advisory
-  file lock held for the lifetime of the owning `Service`, so a startup sweep
-  only removes directories whose owning process is no longer alive. -/
+- Ephemeral `plugin-services/run-*` directories are staged under `.staging-*`,
+  locked with an exclusive advisory file lock held by the runtime for the
+  lifetime of the owning `Service`, and atomically renamed into `run-*`, so a
+  startup sweep never removes directories owned by an active startup or a live
+  runtime instance. -/
 
 namespace ToolPolicy.PluginServiceLifecycle
 

@@ -6,7 +6,6 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use nuclei::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use nuclei::sync::{watch, CancellationToken};
-use nuclei::task::JoinSet;
 use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
 use serde_json::Value;
 
@@ -75,19 +74,100 @@ fn service_environment(
     filter_service_environment(access, std::env::vars_os())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InvalidationReason {
+    Recycle,
+    Reconcile,
+    Shutdown,
+}
+
+#[derive(Debug)]
+struct ActiveCallTracker {
+    active: watch::Sender<usize>,
+}
+
+impl Default for ActiveCallTracker {
+    fn default() -> Self {
+        let (active, _) = watch::channel(0);
+        Self { active }
+    }
+}
+
+impl ActiveCallTracker {
+    fn acquire(self: &Arc<Self>) -> ServiceLease {
+        self.active.send_modify(|count| *count += 1);
+        ServiceLease {
+            tracker: Arc::clone(self),
+        }
+    }
+
+    async fn wait_drained(&self, shutdown_cancel: &CancellationToken) {
+        let mut rx = self.active.subscribe();
+        if *rx.borrow_and_update() == 0 {
+            return;
+        }
+        nuclei::select! {
+            biased;
+            () = shutdown_cancel.cancelled() => {}
+            _ = rx.wait_for(|count| *count == 0) => {}
+        }
+    }
+}
+
+/// Generation-scoped lease held while a plugin invocation is actively using a
+/// prepared pack-owned native service.
+#[derive(Debug)]
+pub struct ServiceLease {
+    tracker: Arc<ActiveCallTracker>,
+}
+
+impl Drop for ServiceLease {
+    fn drop(&mut self) {
+        self.tracker
+            .active
+            .send_modify(|count| *count = count.saturating_sub(1));
+    }
+}
+
 struct StartingSlot {
+    owner_pack: String,
     plugin_coordinate: String,
     pack_digest: String,
     started_seq: u64,
-    invalidated: bool,
+    invalidated: Option<InvalidationReason>,
+    cancel: CancellationToken,
     done: watch::Sender<bool>,
+    state_dir: Option<PathBuf>,
+}
+
+struct RetiringSlot {
+    key: String,
+    owner_pack: String,
+    done: watch::Sender<bool>,
+}
+
+struct PendingCrash {
+    owner_pack: String,
+    pack_digest: String,
+    plugin_coordinates: BTreeSet<String>,
+    log_path: PathBuf,
+}
+
+struct PendingRetirement {
+    id: u64,
+    done_tx: watch::Sender<bool>,
+    service: Service,
+    already_exited: bool,
 }
 
 struct ServicesState {
     phase: RuntimePhase,
     seq: u64,
+    next_retire_id: u64,
     entries: BTreeMap<String, Service>,
     starting: RapidHashMap<String, StartingSlot>,
+    retiring: RapidHashMap<u64, RetiringSlot>,
+    pending_crash_reports: RapidHashMap<String, PendingCrash>,
 }
 
 impl Default for ServicesState {
@@ -95,31 +175,51 @@ impl Default for ServicesState {
         Self {
             phase: RuntimePhase::Active,
             seq: 0,
+            next_retire_id: 0,
             entries: BTreeMap::new(),
             starting: RapidHashMap::new(),
+            retiring: RapidHashMap::new(),
+            pending_crash_reports: RapidHashMap::new(),
         }
     }
 }
 
 #[derive(Default)]
 pub struct Services {
-    state: StdMutex<ServicesState>,
+    state: Arc<StdMutex<ServicesState>>,
     shutdown_cancel: CancellationToken,
 }
 
-struct StartGuard<'a> {
-    state: &'a StdMutex<ServicesState>,
+struct StartGuard {
+    state: Arc<StdMutex<ServicesState>>,
     key: String,
     done: Option<watch::Sender<bool>>,
 }
 
-impl Drop for StartGuard<'_> {
+impl Drop for StartGuard {
     fn drop(&mut self) {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.starting.remove(&self.key);
         drop(state);
         if let Some(done) = self.done.take() {
-            let _ = done.send(true);
+            done.send_replace(true);
+        }
+    }
+}
+
+struct RetireGuard {
+    state: Arc<StdMutex<ServicesState>>,
+    id: u64,
+    done: Option<watch::Sender<bool>>,
+}
+
+impl Drop for RetireGuard {
+    fn drop(&mut self) {
+        let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        state.retiring.remove(&self.id);
+        drop(state);
+        if let Some(done) = self.done.take() {
+            done.send_replace(true);
         }
     }
 }
@@ -135,6 +235,7 @@ struct Service {
     _owner_lock: Option<std::fs::File>,
     log_path: PathBuf,
     drains: Vec<nuclei::Task<()>>,
+    active_calls: Arc<ActiveCallTracker>,
 }
 
 impl Drop for Service {
@@ -158,61 +259,101 @@ fn service_cache_key(
 }
 
 fn obsolete_keys(
-    entries: &BTreeMap<String, Service>,
+    entries: &mut BTreeMap<String, Service>,
     owner: &str,
     digest: &str,
     plugin_coordinate: &str,
     key: &str,
 ) -> Vec<String> {
-    entries
-        .iter()
-        .filter(|(existing_key, service)| {
-            (service.owner_pack == owner && service.pack_digest != digest)
-                || (service.plugin_coordinates.contains(plugin_coordinate)
-                    && existing_key.as_str() != key)
-        })
-        .map(|(k, _)| k.clone())
-        .collect()
+    let mut keys = Vec::new();
+    for (existing_key, service) in entries.iter_mut() {
+        if service.owner_pack == owner && service.pack_digest != digest {
+            keys.push(existing_key.clone());
+            continue;
+        }
+        if existing_key.as_str() != key && service.plugin_coordinates.contains(plugin_coordinate) {
+            if service.plugin_coordinates.len() <= 1 {
+                keys.push(existing_key.clone());
+            } else {
+                service.plugin_coordinates.remove(plugin_coordinate);
+            }
+        }
+    }
+    keys
 }
 
 fn observe_cached_entry(
     entries: &mut BTreeMap<String, Service>,
+    pending_crash_reports: &RapidHashMap<String, PendingCrash>,
     key: &str,
     digest: &str,
 ) -> Result<(CachedEntry, bool)> {
-    let Some(service) = entries.get_mut(key) else {
-        return Ok((CachedEntry::Absent, false));
-    };
-    let spec_matches = service.pack_digest == digest;
-    let exited = service
-        .process
-        .as_mut()
-        .map(ManagedProcess::has_exited)
-        .transpose()?
-        .unwrap_or(true);
-    let cached = if exited {
-        CachedEntry::Exited
-    } else {
-        CachedEntry::Live
-    };
-    Ok((cached, spec_matches))
-}
-
-fn drain_keys(entries: &mut BTreeMap<String, Service>, keys: &[String]) -> Vec<Service> {
-    keys.iter().filter_map(|k| entries.remove(k)).collect()
-}
-
-async fn retire_all(services: Vec<Service>, clean: bool) {
-    if services.is_empty() {
-        return;
+    if let Some(service) = entries.get_mut(key) {
+        let spec_matches = service.pack_digest == digest;
+        let exited = service
+            .process
+            .as_mut()
+            .map(ManagedProcess::has_exited)
+            .transpose()?
+            .unwrap_or(true);
+        let cached = if exited {
+            CachedEntry::Exited
+        } else {
+            CachedEntry::Live
+        };
+        return Ok((cached, spec_matches));
     }
-    let mut set = JoinSet::new();
-    for mut service in services {
-        set.spawn(async move {
-            service.retire(clean).await;
+    if let Some(crash) = pending_crash_reports.get(key) {
+        return Ok((CachedEntry::Exited, crash.pack_digest == digest));
+    }
+    Ok((CachedEntry::Absent, false))
+}
+
+fn drain_to_retiring(
+    state: &mut ServicesState,
+    keys: &[String],
+    record_crashes: bool,
+) -> Vec<PendingRetirement> {
+    let mut pending = Vec::with_capacity(keys.len());
+    for key in keys {
+        let Some(mut service) = state.entries.remove(key) else {
+            continue;
+        };
+        let already_exited = service
+            .process
+            .as_mut()
+            .and_then(|process| process.has_exited().ok())
+            .unwrap_or(false);
+        if record_crashes && already_exited {
+            state.pending_crash_reports.insert(
+                key.clone(),
+                PendingCrash {
+                    owner_pack: service.owner_pack.clone(),
+                    pack_digest: service.pack_digest.clone(),
+                    plugin_coordinates: service.plugin_coordinates.clone(),
+                    log_path: service.log_path.clone(),
+                },
+            );
+        }
+        state.next_retire_id = state.next_retire_id.saturating_add(1);
+        let id = state.next_retire_id;
+        let (done_tx, _) = watch::channel(false);
+        state.retiring.insert(
+            id,
+            RetiringSlot {
+                key: key.clone(),
+                owner_pack: service.owner_pack.clone(),
+                done: done_tx.clone(),
+            },
+        );
+        pending.push(PendingRetirement {
+            id,
+            done_tx,
+            service,
+            already_exited,
         });
     }
-    while set.join_next().await.is_some() {}
+    pending
 }
 
 async fn remove_dir_clean(dir: PathBuf) {
@@ -253,10 +394,64 @@ async fn verify_service_archive(
     .map_err(|error| anyhow::anyhow!("opening plugin service archive task failed: {error}"))?
 }
 
+async fn revalidate_published_record(
+    pin: &gents_pack::plugin::store::StoreReadPin,
+    record: &InstalledPlugin,
+    expected_key: &str,
+) -> Result<()> {
+    let pin = pin.clone();
+    let namespace = record.namespace.clone();
+    let name = record.name.clone();
+    let expected_digest = record.digest.clone();
+    let expected_pack_digest = record.owner_pack_digest.clone();
+    let expected_key = expected_key.to_owned();
+    nuclei::task::spawn_blocking(move || -> Result<()> {
+        let (current, _guard) =
+            gents_pack::plugin::store::read_pinned_record(&pin, &namespace, &name)
+                .map_err(|error| {
+                    anyhow::anyhow!(
+                        "plugin {namespace}/{name} is unavailable while preparing its service: {error}"
+                    )
+                })?;
+        let Some(declaration) = &current.declaration.service else {
+            anyhow::bail!(
+                "plugin {namespace}/{name} no longer declares a service while starting; retry"
+            );
+        };
+        let Some(owner) = current.owner_pack_coordinate.as_deref() else {
+            anyhow::bail!(
+                "plugin {namespace}/{name} lost owner pack provenance while starting; retry"
+            );
+        };
+        let resolved_argv = gents_pack::plugin::authority::resolve_service_argv(
+            declaration,
+            &current.install_variables,
+        )?;
+        let resolved_declaration = gents_pack::pack::PluginService {
+            argv: resolved_argv,
+            ..declaration.clone()
+        };
+        let current_key =
+            service_cache_key(owner, &resolved_declaration, &current.ceiling().env)?;
+        anyhow::ensure!(
+            current.digest == expected_digest
+                && current.owner_pack_digest == expected_pack_digest
+                && current.ceiling().child_process
+                && current_key == expected_key,
+            "plugin {namespace}/{name} changed or was revoked while preparing its service; the tool request was not sent — retry"
+        );
+        Ok(())
+    })
+    .join()
+    .await
+    .map_err(|error| anyhow::anyhow!("revalidating plugin service installation failed: {error}"))?
+}
+
 struct MaterializedStart<'a> {
     home: &'a Path,
     archive: gents_pack::pack::archive::PackArchive,
     record: &'a InstalledPlugin,
+    store_pin: Option<&'a gents_pack::plugin::store::StoreReadPin>,
     declaration: &'a gents_pack::pack::PluginService,
     key: &'a str,
     owner: &'a str,
@@ -264,6 +459,8 @@ struct MaterializedStart<'a> {
     digest: &'a str,
     started_seq: u64,
     shutdown_cancel: &'a CancellationToken,
+    slot_cancel: &'a CancellationToken,
+    state: &'a Arc<StdMutex<ServicesState>>,
 }
 
 async fn spawn_materialized(params: MaterializedStart<'_>) -> Result<Service> {
@@ -273,29 +470,61 @@ async fn spawn_materialized(params: MaterializedStart<'_>) -> Result<Service> {
         nuclei::task::spawn_blocking(move || -> Result<(PathBuf, PathBuf, std::fs::File)> {
             let root = home_owned.join(gents_store::local::home::PLUGIN_SERVICES_DIR_NAME);
             std::fs::create_dir_all(&root)?;
-            let state = tempfile::Builder::new()
-                .prefix("run-")
-                .tempdir_in(root)?
+            let staging = tempfile::Builder::new()
+                .prefix(".staging-")
+                .tempdir_in(&root)?
                 .keep();
             let lock_file = std::fs::OpenOptions::new()
                 .create(true)
                 .write(true)
                 .truncate(false)
-                .open(state.join(OWNER_LOCK_FILE_NAME))?;
+                .open(staging.join(OWNER_LOCK_FILE_NAME))?;
             lock_file
                 .try_lock()
                 .context("locking new plugin service run directory")?;
-            let pack = state.join("pack");
-            gents_pack::pack::materialize::materialize(&archive, &pack)?;
-            Ok((state, pack, lock_file))
+            let staging_pack = staging.join("pack");
+            if let Err(error) = gents_pack::pack::materialize::materialize(&archive, &staging_pack)
+            {
+                drop(lock_file);
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(error);
+            }
+            let suffix = staging
+                .file_name()
+                .and_then(|name| name.to_str())
+                .and_then(|name| name.strip_prefix(".staging-"))
+                .context("unexpected staging directory name")?;
+            let published = root.join(format!("run-{suffix}"));
+            if let Err(error) = std::fs::rename(&staging, &published) {
+                drop(lock_file);
+                let _ = std::fs::remove_dir_all(&staging);
+                return Err(error).context("publishing plugin service run directory");
+            }
+            let pack = published.join("pack");
+            Ok((published, pack, lock_file))
         })
         .join()
         .await
         .map_err(|error| anyhow::anyhow!("materializing plugin service task failed: {error}"))??;
-    if params.shutdown_cancel.is_cancelled() {
+    {
+        let mut locked = params.state.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(slot) = locked.starting.get_mut(params.key) {
+            slot.state_dir = Some(state.clone());
+        }
+    }
+    if params.shutdown_cancel.is_cancelled() || params.slot_cancel.is_cancelled() {
         drop(owner_lock);
         remove_dir_clean(state).await;
-        anyhow::bail!("runtime is shutting down; managed plugin service startup cancelled");
+        anyhow::bail!(
+            "managed plugin service startup cancelled before launch; the tool request was not sent to the service"
+        );
+    }
+    if let Some(pin) = params.store_pin {
+        if let Err(error) = revalidate_published_record(pin, params.record, params.key).await {
+            drop(owner_lock);
+            remove_dir_clean(state).await;
+            return Err(error);
+        }
     }
     let pack_str = pack.to_string_lossy();
     let state_str = state.to_string_lossy();
@@ -306,8 +535,7 @@ async fn spawn_materialized(params: MaterializedStart<'_>) -> Result<Service> {
         Some(&state_str),
     )?;
     let env = service_environment(&params.record.ceiling().env);
-    let state_for_cancel = state.clone();
-    let launch_fut = Service::start_with_launch(ServiceLaunch {
+    let started = Service::start_with_launch(ServiceLaunch {
         argv,
         environment: env,
         state: &state,
@@ -319,15 +547,10 @@ async fn spawn_materialized(params: MaterializedStart<'_>) -> Result<Service> {
         digest: params.digest,
         started_seq: params.started_seq,
         timeout: params.declaration.startup_timeout_secs,
-    });
-    let started = nuclei::select! {
-        biased;
-        () = params.shutdown_cancel.cancelled() => {
-            remove_dir_clean(state_for_cancel).await;
-            anyhow::bail!("runtime is shutting down; managed plugin service startup cancelled");
-        }
-        res = launch_fut => res,
-    };
+        shutdown_cancel: Some(params.shutdown_cancel),
+        slot_cancel: Some(params.slot_cancel),
+    })
+    .await;
     started.with_context(|| {
         format!(
             "starting plugin service {}; state retained at {}. The tool request was not sent to the service",
@@ -341,20 +564,21 @@ enum SlotPlan {
     Wait(watch::Receiver<bool>),
     Reuse {
         data: Value,
-        obsolete: Vec<Service>,
+        lease: ServiceLease,
+        obsolete: Vec<PendingRetirement>,
     },
     ReportExited {
-        process: Option<Box<ManagedProcess>>,
         log_path: PathBuf,
-        done_tx: watch::Sender<bool>,
+        retiring: Vec<PendingRetirement>,
     },
     NeedsArchive,
     RejectShuttingDown,
     RejectCapacity,
     Start {
         started_seq: u64,
+        slot_cancel: CancellationToken,
         done_tx: watch::Sender<bool>,
-        obsolete: Vec<Service>,
+        obsolete: Vec<PendingRetirement>,
     },
 }
 
@@ -433,11 +657,52 @@ impl Services {
 
     pub fn has_tracked(&self) -> bool {
         let state = self.lock_state();
-        !state.entries.is_empty() || !state.starting.is_empty()
+        !state.entries.is_empty()
+            || !state.starting.is_empty()
+            || !state.retiring.is_empty()
+            || !state.pending_crash_reports.is_empty()
     }
 
     pub fn current_seq(&self) -> u64 {
         self.lock_state().seq
+    }
+
+    async fn retire_registered(
+        &self,
+        pending: Vec<PendingRetirement>,
+        clean: bool,
+        drain_leases: bool,
+    ) {
+        if pending.is_empty() {
+            return;
+        }
+        let mut waiters = Vec::with_capacity(pending.len());
+        for item in pending {
+            waiters.push(item.done_tx.subscribe());
+            let state = Arc::clone(&self.state);
+            let shutdown_cancel = self.shutdown_cancel.clone();
+            let PendingRetirement {
+                id,
+                done_tx,
+                mut service,
+                already_exited,
+            } = item;
+            nuclei::spawn(async move {
+                let _guard = RetireGuard {
+                    state,
+                    id,
+                    done: Some(done_tx),
+                };
+                if drain_leases && !already_exited {
+                    service.active_calls.wait_drained(&shutdown_cancel).await;
+                }
+                service.retire(clean && !already_exited).await;
+            })
+            .detach();
+        }
+        for mut rx in waiters {
+            let _ = rx.wait_for(|done| *done).await;
+        }
     }
 
     fn plan_slot(
@@ -448,14 +713,35 @@ impl Services {
         key: &str,
         reserve_on_start: bool,
     ) -> Result<SlotPlan> {
-        let mut state = self.lock_state();
+        let mut state_guard = self.lock_state();
+        let state = &mut *state_guard;
         if let Some(in_flight) = state.starting.get(key) {
             return Ok(SlotPlan::Wait(in_flight.done.subscribe()));
         }
-        let obsolete = obsolete_keys(&state.entries, owner, digest, plugin_coordinate, key);
-        let (cached, spec_matches) = observe_cached_entry(&mut state.entries, key, digest)?;
+        if let Some(competing) = state
+            .starting
+            .values()
+            .find(|slot| slot.owner_pack == owner && slot.pack_digest != digest)
+        {
+            return Ok(SlotPlan::Wait(competing.done.subscribe()));
+        }
+        if let Some(retiring) = state
+            .retiring
+            .values()
+            .find(|slot| slot.key == key || slot.owner_pack == owner)
+        {
+            return Ok(SlotPlan::Wait(retiring.done.subscribe()));
+        }
+        let obsolete = obsolete_keys(&mut state.entries, owner, digest, plugin_coordinate, key);
+        let (cached, spec_matches) = observe_cached_entry(
+            &mut state.entries,
+            &state.pending_crash_reports,
+            key,
+            digest,
+        )?;
         let has_capacity = state.entries.len().saturating_sub(obsolete.len())
             + state.starting.len()
+            + state.retiring.len()
             < MAX_MANAGED_SERVICES;
         match prepare_decision(state.phase, cached, spec_matches, has_capacity) {
             PrepareAction::RejectShuttingDown => Ok(SlotPlan::RejectShuttingDown),
@@ -465,52 +751,56 @@ impl Services {
                     .plugin_coordinates
                     .insert(plugin_coordinate.to_owned());
                 let data = service.data.clone();
-                let retired = drain_keys(&mut state.entries, &obsolete);
+                let lease = service.active_calls.acquire();
+                let retired = drain_to_retiring(state, &obsolete, false);
                 Ok(SlotPlan::Reuse {
                     data,
+                    lease,
                     obsolete: retired,
                 })
             }
             PrepareAction::ReportExited => {
-                let service = state.entries.get_mut(key).expect("checked present");
-                let log_path = service.log_path.clone();
-                let process = service.process.take();
-                let started_seq = service.started_seq;
-                let (done_tx, _) = watch::channel(false);
-                state.starting.insert(
-                    key.to_owned(),
-                    StartingSlot {
-                        plugin_coordinate: plugin_coordinate.to_owned(),
-                        pack_digest: digest.to_owned(),
-                        started_seq,
-                        invalidated: true,
-                        done: done_tx.clone(),
-                    },
-                );
-                Ok(SlotPlan::ReportExited {
-                    process: process.map(Box::new),
-                    log_path,
-                    done_tx,
-                })
+                if let Some(service) = state.entries.get(key) {
+                    let log_path = service.log_path.clone();
+                    let retiring = drain_to_retiring(state, &[key.to_owned()], true);
+                    Ok(SlotPlan::ReportExited { log_path, retiring })
+                } else {
+                    let crash = state
+                        .pending_crash_reports
+                        .get(key)
+                        .expect("pending crash checked present");
+                    Ok(SlotPlan::ReportExited {
+                        log_path: crash.log_path.clone(),
+                        retiring: Vec::new(),
+                    })
+                }
             }
             PrepareAction::RejectCapacity if reserve_on_start => Ok(SlotPlan::RejectCapacity),
             PrepareAction::Start if reserve_on_start => {
                 state.seq = state.seq.saturating_add(1);
                 let started_seq = state.seq;
                 let (done_tx, _) = watch::channel(false);
+                let slot_cancel = CancellationToken::new();
+                state.pending_crash_reports.retain(|crash_key, crash| {
+                    crash_key != key && !(crash.owner_pack == owner && crash.pack_digest != digest)
+                });
                 state.starting.insert(
                     key.to_owned(),
                     StartingSlot {
+                        owner_pack: owner.to_owned(),
                         plugin_coordinate: plugin_coordinate.to_owned(),
                         pack_digest: digest.to_owned(),
                         started_seq,
-                        invalidated: false,
+                        invalidated: None,
+                        cancel: slot_cancel.clone(),
                         done: done_tx.clone(),
+                        state_dir: None,
                     },
                 );
-                let retired = drain_keys(&mut state.entries, &obsolete);
+                let retired = drain_to_retiring(state, &obsolete, false);
                 Ok(SlotPlan::Start {
                     started_seq,
+                    slot_cancel,
                     done_tx,
                     obsolete: retired,
                 })
@@ -530,101 +820,126 @@ impl Services {
     async fn finish_exited(
         &self,
         key: &str,
-        process: Option<Box<ManagedProcess>>,
         log_path: PathBuf,
-        done_tx: watch::Sender<bool>,
+        retiring: Vec<PendingRetirement>,
         optional: bool,
         input: &mut serde_json::Map<String, Value>,
-    ) -> Result<()> {
-        let _guard = StartGuard {
-            state: &self.state,
-            key: key.to_owned(),
-            done: Some(done_tx),
-        };
-        if let Some(mut process) = process {
-            process.terminate().await;
-        }
-        let removed = {
-            let mut state = self.lock_state();
-            if state.entries.get(key).is_some_and(|s| s.process.is_none()) {
-                state.entries.remove(key)
-            } else {
-                None
-            }
-        };
-        if let Some(mut service) = removed {
-            service.retire(false).await;
-        }
+    ) -> Result<Option<ServiceLease>> {
+        self.retire_registered(retiring, false, false).await;
+        self.lock_state().pending_crash_reports.remove(key);
         let error = anyhow::anyhow!(
             "plugin service exited; inspect {} and retry or restart the runtime. Previous actions may have executed; do not replay writes blindly",
             log_path.display()
         );
-        optional_start(Err(error), optional, input).map(|_| ())
+        optional_start(Err(error), optional, input).map(|_| None)
     }
 
     async fn start_and_publish(
         &self,
         params: MaterializedStart<'_>,
         done_tx: watch::Sender<bool>,
-        obsolete: Vec<Service>,
+        obsolete: Vec<PendingRetirement>,
         input: &mut serde_json::Map<String, Value>,
-    ) -> Result<()> {
+    ) -> Result<StartOutcome> {
         let optional = params.declaration.optional;
         let key = params.key.to_owned();
         let guard = StartGuard {
-            state: &self.state,
+            state: Arc::clone(&self.state),
             key: key.clone(),
             done: Some(done_tx),
         };
-        retire_all(obsolete, true).await;
+        self.retire_registered(obsolete, true, false).await;
         let started = spawn_materialized(params).await;
-        let Some(service) = optional_start(started, optional, input)? else {
-            return Ok(());
+        let service = match started {
+            Ok(service) => service,
+            Err(error) => {
+                let reason = {
+                    let state = self.lock_state();
+                    if state.phase == RuntimePhase::ShuttingDown {
+                        Some(InvalidationReason::Shutdown)
+                    } else {
+                        state.starting.get(&key).and_then(|slot| slot.invalidated)
+                    }
+                };
+                drop(guard);
+                return match reason {
+                    Some(InvalidationReason::Recycle) => Ok(StartOutcome::RetryAfterRecycle),
+                    Some(InvalidationReason::Shutdown) => {
+                        shutdown_unavailable(optional, input).map(|_| StartOutcome::Ready(None))
+                    }
+                    _ => optional_start(Err(error), optional, input)
+                        .map(|_| StartOutcome::Ready(None)),
+                };
+            }
         };
         let published = {
-            let mut state = self.lock_state();
-            let reservation_valid = state
-                .starting
-                .get(&key)
-                .is_some_and(|slot| !slot.invalidated);
+            let mut state_guard = self.lock_state();
+            let state = &mut *state_guard;
+            let invalidation = state.starting.get(&key).and_then(|slot| slot.invalidated);
+            let reservation_valid = state.starting.contains_key(&key) && invalidation.is_none();
             match publish_decision(state.phase, reservation_valid) {
                 PublishAction::Publish => {
                     let data = service.data.clone();
+                    let lease = service.active_calls.acquire();
                     state.entries.insert(key, service);
-                    Ok(data)
+                    Ok((data, lease))
                 }
-                PublishAction::DiscardAndTerminate => Err(service),
+                PublishAction::DiscardAndTerminate => {
+                    let reason = if state.phase == RuntimePhase::ShuttingDown {
+                        InvalidationReason::Shutdown
+                    } else {
+                        invalidation.unwrap_or(InvalidationReason::Reconcile)
+                    };
+                    Err((service, reason))
+                }
             }
         };
         match published {
-            Ok(data) => {
+            Ok((data, lease)) => {
                 drop(guard);
                 input.insert("service".into(), data);
-                Ok(())
+                Ok(StartOutcome::Ready(Some(lease)))
             }
-            Err(mut discarded) => {
+            Err((mut discarded, reason)) => {
                 discarded.retire(true).await;
                 drop(guard);
-                optional_start(
-                    Err(anyhow::anyhow!(
-                        "plugin service was recycled or runtime is shutting down during startup"
-                    )),
-                    optional,
-                    input,
-                )
-                .map(|_| ())
+                match reason {
+                    InvalidationReason::Recycle => Ok(StartOutcome::RetryAfterRecycle),
+                    InvalidationReason::Shutdown => {
+                        shutdown_unavailable(optional, input).map(|_| StartOutcome::Ready(None))
+                    }
+                    InvalidationReason::Reconcile => optional_start(
+                        Err(anyhow::anyhow!(
+                            "plugin service installation changed or was revoked during startup; the tool request was not sent to the service — retry"
+                        )),
+                        optional,
+                        input,
+                    )
+                    .map(|_| StartOutcome::Ready(None)),
+                }
             }
         }
     }
 
+    #[cfg(test)]
     pub async fn prepare(
         &self,
         home: &Path,
         record: &InstalledPlugin,
         input: &mut Value,
-    ) -> Result<()> {
+    ) -> Result<Option<ServiceLease>> {
+        self.prepare_checked(home, record, None, input).await
+    }
+
+    pub async fn prepare_checked(
+        &self,
+        home: &Path,
+        record: &InstalledPlugin,
+        store_pin: Option<&gents_pack::plugin::store::StoreReadPin>,
+        input: &mut Value,
+    ) -> Result<Option<ServiceLease>> {
         let Some(declaration) = &record.declaration.service else {
-            return Ok(());
+            return Ok(None);
         };
         let input = input
             .as_object_mut()
@@ -641,7 +956,7 @@ impl Services {
                     .is_some_and(|v| !v.is_null())
             })
         {
-            return Ok(());
+            return Ok(None);
         }
         anyhow::ensure!(
             record.ceiling().child_process,
@@ -665,37 +980,31 @@ impl Services {
         };
         let plugin_coordinate = format!("{}/{}", record.namespace, record.name);
         let key = service_cache_key(owner, &resolved_declaration, &record.ceiling().env)?;
+        let mut recycle_retries = 0u8;
 
         loop {
             match self.plan_slot(owner, digest, &plugin_coordinate, &key, false)? {
                 SlotPlan::Wait(rx) => {
                     if !self.await_in_flight(rx).await {
-                        return shutdown_unavailable(declaration.optional, input);
+                        return shutdown_unavailable(declaration.optional, input).map(|_| None);
                     }
                     continue;
                 }
                 SlotPlan::RejectShuttingDown => {
-                    return shutdown_unavailable(declaration.optional, input);
+                    return shutdown_unavailable(declaration.optional, input).map(|_| None);
                 }
-                SlotPlan::Reuse { data, obsolete } => {
-                    retire_all(obsolete, true).await;
-                    input.insert("service".into(), data);
-                    return Ok(());
-                }
-                SlotPlan::ReportExited {
-                    process,
-                    log_path,
-                    done_tx,
+                SlotPlan::Reuse {
+                    data,
+                    lease,
+                    obsolete,
                 } => {
+                    self.retire_registered(obsolete, true, false).await;
+                    input.insert("service".into(), data);
+                    return Ok(Some(lease));
+                }
+                SlotPlan::ReportExited { log_path, retiring } => {
                     return self
-                        .finish_exited(
-                            &key,
-                            process,
-                            log_path,
-                            done_tx,
-                            declaration.optional,
-                            input,
-                        )
+                        .finish_exited(&key, log_path, retiring, declaration.optional, input)
                         .await;
                 }
                 SlotPlan::NeedsArchive => {}
@@ -703,34 +1012,30 @@ impl Services {
             }
 
             let archive = verify_service_archive(home, digest, &record.declaration).await?;
+            if let Some(pin) = store_pin {
+                revalidate_published_record(pin, record, &key).await?;
+            }
             match self.plan_slot(owner, digest, &plugin_coordinate, &key, true)? {
                 SlotPlan::Wait(rx) => {
                     if !self.await_in_flight(rx).await {
-                        return shutdown_unavailable(declaration.optional, input);
+                        return shutdown_unavailable(declaration.optional, input).map(|_| None);
                     }
                 }
                 SlotPlan::RejectShuttingDown => {
-                    return shutdown_unavailable(declaration.optional, input);
+                    return shutdown_unavailable(declaration.optional, input).map(|_| None);
                 }
-                SlotPlan::Reuse { data, obsolete } => {
-                    retire_all(obsolete, true).await;
-                    input.insert("service".into(), data);
-                    return Ok(());
-                }
-                SlotPlan::ReportExited {
-                    process,
-                    log_path,
-                    done_tx,
+                SlotPlan::Reuse {
+                    data,
+                    lease,
+                    obsolete,
                 } => {
+                    self.retire_registered(obsolete, true, false).await;
+                    input.insert("service".into(), data);
+                    return Ok(Some(lease));
+                }
+                SlotPlan::ReportExited { log_path, retiring } => {
                     return self
-                        .finish_exited(
-                            &key,
-                            process,
-                            log_path,
-                            done_tx,
-                            declaration.optional,
-                            input,
-                        )
+                        .finish_exited(&key, log_path, retiring, declaration.optional, input)
                         .await;
                 }
                 SlotPlan::RejectCapacity => {
@@ -741,19 +1046,21 @@ impl Services {
                         declaration.optional,
                         input,
                     )
-                    .map(|_| ());
+                    .map(|_| None);
                 }
                 SlotPlan::Start {
                     started_seq,
+                    slot_cancel,
                     done_tx,
                     obsolete,
                 } => {
-                    return self
+                    match self
                         .start_and_publish(
                             MaterializedStart {
                                 home,
                                 archive,
                                 record,
+                                store_pin,
                                 declaration,
                                 key: &key,
                                 owner,
@@ -761,12 +1068,31 @@ impl Services {
                                 digest,
                                 started_seq,
                                 shutdown_cancel: &self.shutdown_cancel,
+                                slot_cancel: &slot_cancel,
+                                state: &self.state,
                             },
                             done_tx,
                             obsolete,
                             input,
                         )
-                        .await;
+                        .await?
+                    {
+                        StartOutcome::Ready(lease) => return Ok(lease),
+                        StartOutcome::RetryAfterRecycle if recycle_retries < 1 => {
+                            recycle_retries += 1;
+                            continue;
+                        }
+                        StartOutcome::RetryAfterRecycle => {
+                            return optional_start(
+                                Err(anyhow::anyhow!(
+                                    "plugin service was repeatedly recycled during startup; the tool request was not sent to the service — retry"
+                                )),
+                                declaration.optional,
+                                input,
+                            )
+                            .map(|_| None);
+                        }
+                    }
                 }
                 SlotPlan::NeedsArchive => unreachable!(),
             }
@@ -774,13 +1100,21 @@ impl Services {
     }
 
     /// Explicitly retire matching cached services and invalidate matching
-    /// in-flight startups without disturbing unrelated plugins.
+    /// in-flight startups without disturbing unrelated plugins. Active tool
+    /// calls drain cleanly before their service is terminated, and unexpected
+    /// crashes are preserved for the next caller.
     pub async fn recycle(&self, plugin_coordinate: Option<&str>) -> usize {
-        let drained: Vec<Service> = {
-            let mut state = self.lock_state();
+        let (pending, invalidated_waiters): (Vec<PendingRetirement>, Vec<watch::Receiver<bool>>) = {
+            let mut state_guard = self.lock_state();
+            let state = &mut *state_guard;
+            let mut waiters = Vec::new();
             for slot in state.starting.values_mut() {
                 if plugin_coordinate.is_none_or(|target| slot.plugin_coordinate == target) {
-                    slot.invalidated = true;
+                    if slot.invalidated.is_none() {
+                        slot.invalidated = Some(InvalidationReason::Recycle);
+                    }
+                    slot.cancel.cancel();
+                    waiters.push(slot.done.subscribe());
                 }
             }
             let keys: Vec<String> = state
@@ -792,10 +1126,13 @@ impl Services {
                 })
                 .map(|(k, _)| k.clone())
                 .collect();
-            drain_keys(&mut state.entries, &keys)
+            (drain_to_retiring(state, &keys, true), waiters)
         };
-        let count = drained.len();
-        retire_all(drained, true).await;
+        let count = pending.len();
+        self.retire_registered(pending, true, true).await;
+        for mut rx in invalidated_waiters {
+            let _ = rx.wait_for(|done| *done).await;
+        }
         count
     }
 
@@ -808,9 +1145,11 @@ impl Services {
         observed_before_seq: u64,
     ) -> usize {
         let desired = build_desired_index(installed);
-        let drained: Vec<Service> = {
-            let mut state = self.lock_state();
+        let (pending, invalidated_waiters): (Vec<PendingRetirement>, Vec<watch::Receiver<bool>>) = {
+            let mut state_guard = self.lock_state();
+            let state = &mut *state_guard;
             let phase = state.phase;
+            let mut waiters = Vec::new();
             for (key, slot) in &mut state.starting {
                 if slot.started_seq > observed_before_seq {
                     continue;
@@ -818,9 +1157,20 @@ impl Services {
                 let coords = BTreeSet::from([slot.plugin_coordinate.clone()]);
                 let installed_state = classify_installed(&desired, &coords, &slot.pack_digest, key);
                 if reconcile_decision(phase, installed_state) == ReconcileAction::Retire {
-                    slot.invalidated = true;
+                    slot.invalidated = Some(InvalidationReason::Reconcile);
+                    slot.cancel.cancel();
+                    waiters.push(slot.done.subscribe());
                 }
             }
+            state.pending_crash_reports.retain(|key, crash| {
+                let installed_state = classify_installed(
+                    &desired,
+                    &crash.plugin_coordinates,
+                    &crash.pack_digest,
+                    key,
+                );
+                reconcile_decision(phase, installed_state) == ReconcileAction::Keep
+            });
             let to_retire: Vec<String> = state
                 .entries
                 .iter()
@@ -838,35 +1188,67 @@ impl Services {
                 })
                 .map(|(k, _)| k.clone())
                 .collect();
-            drain_keys(&mut state.entries, &to_retire)
+            (drain_to_retiring(state, &to_retire, false), waiters)
         };
-        let count = drained.len();
-        retire_all(drained, true).await;
+        let count = pending.len();
+        self.retire_registered(pending, true, false).await;
+        for mut rx in invalidated_waiters {
+            let _ = rx.wait_for(|done| *done).await;
+        }
         count
     }
 
-    /// Transition to shutting down, invalidate and await in-flight startups,
-    /// and gracefully terminate every owned service process group and run dir.
-    pub async fn shutdown(&self) -> usize {
-        let (drained, in_flight_waiters): (Vec<Service>, Vec<watch::Receiver<bool>>) = {
-            let mut state = self.lock_state();
+    /// Immediately close admission and cancel any in-flight service startups
+    /// when runtime teardown begins, before awaiting background joins.
+    pub fn begin_shutdown(&self) {
+        {
+            let mut state_guard = self.lock_state();
+            let state = &mut *state_guard;
             state.phase = RuntimePhase::ShuttingDown;
-            let waiters = state
-                .starting
-                .values_mut()
-                .map(|slot| {
-                    slot.invalidated = true;
-                    slot.done.subscribe()
-                })
-                .collect();
+            state.pending_crash_reports.clear();
+            for slot in state.starting.values_mut() {
+                slot.invalidated = Some(InvalidationReason::Shutdown);
+                slot.cancel.cancel();
+            }
+        }
+        self.shutdown_cancel.cancel();
+    }
+
+    /// Transition to shutting down, invalidate and await in-flight startups and
+    /// retirements, and gracefully terminate every owned service process group
+    /// and run dir.
+    pub async fn shutdown(&self) -> usize {
+        let pending = {
+            let mut state_guard = self.lock_state();
+            let state = &mut *state_guard;
+            state.phase = RuntimePhase::ShuttingDown;
+            state.pending_crash_reports.clear();
+            for slot in state.starting.values_mut() {
+                slot.invalidated = Some(InvalidationReason::Shutdown);
+                slot.cancel.cancel();
+            }
             let keys: Vec<String> = state.entries.keys().cloned().collect();
-            (drain_keys(&mut state.entries, &keys), waiters)
+            drain_to_retiring(state, &keys, false)
         };
         self.shutdown_cancel.cancel();
-        let count = drained.len();
-        retire_all(drained, true).await;
-        for mut rx in in_flight_waiters {
-            let _ = rx.wait_for(|done| *done).await;
+        let count = pending.len();
+        self.retire_registered(pending, true, false).await;
+        loop {
+            let waiters: Vec<watch::Receiver<bool>> = {
+                let state = self.lock_state();
+                state
+                    .starting
+                    .values()
+                    .map(|slot| slot.done.subscribe())
+                    .chain(state.retiring.values().map(|slot| slot.done.subscribe()))
+                    .collect()
+            };
+            if waiters.is_empty() {
+                break;
+            }
+            for mut rx in waiters {
+                let _ = rx.wait_for(|done| *done).await;
+            }
         }
         count
     }
@@ -880,6 +1262,12 @@ impl Services {
                 .entries
                 .values()
                 .filter_map(|service| service.state_dir.clone())
+                .chain(
+                    state
+                        .starting
+                        .values()
+                        .filter_map(|slot| slot.state_dir.clone()),
+                )
                 .collect()
         };
         let root = home.join(gents_store::local::home::PLUGIN_SERVICES_DIR_NAME);
@@ -899,7 +1287,7 @@ impl Services {
                     continue;
                 }
                 let lock_path = path.join(OWNER_LOCK_FILE_NAME);
-                if lock_path.exists() {
+                let _held_lock = if lock_path.exists() {
                     let Ok(lock_file) = std::fs::OpenOptions::new().write(true).open(&lock_path)
                     else {
                         continue;
@@ -907,8 +1295,18 @@ impl Services {
                     if lock_file.try_lock().is_err() {
                         continue;
                     }
-                    drop(lock_file);
-                }
+                    #[cfg(unix)]
+                    {
+                        Some(lock_file)
+                    }
+                    #[cfg(not(unix))]
+                    {
+                        drop(lock_file);
+                        None
+                    }
+                } else {
+                    None
+                };
                 if let Err(error) = std::fs::remove_dir_all(&path) {
                     tracing::warn!(path = %path.display(), %error, "failed removing stale plugin service run directory");
                 } else {
@@ -921,6 +1319,11 @@ impl Services {
         .await
         .unwrap_or(0)
     }
+}
+
+enum StartOutcome {
+    Ready(Option<ServiceLease>),
+    RetryAfterRecycle,
 }
 
 fn optional_start(
@@ -955,6 +1358,8 @@ struct ServiceLaunch<'a> {
     digest: &'a str,
     started_seq: u64,
     timeout: u32,
+    shutdown_cancel: Option<&'a CancellationToken>,
+    slot_cancel: Option<&'a CancellationToken>,
 }
 
 impl Service {
@@ -965,9 +1370,14 @@ impl Service {
     }
 
     async fn retire(&mut self, clean: bool) {
+        let already_exited = self
+            .process
+            .as_mut()
+            .and_then(|process| process.has_exited().ok())
+            .unwrap_or(false);
         self.terminate().await;
         self._owner_lock = None;
-        if state_dir_disposition(clean) == StateDirDisposition::Remove {
+        if state_dir_disposition(clean && !already_exited) == StateDirDisposition::Remove {
             if let Some(dir) = self.state_dir.take() {
                 remove_dir_clean(dir).await;
             }
@@ -996,6 +1406,8 @@ impl Service {
             digest,
             started_seq: 0,
             timeout,
+            shutdown_cancel: None,
+            slot_cancel: None,
         })
         .await
     }
@@ -1013,6 +1425,8 @@ impl Service {
             digest,
             started_seq,
             timeout,
+            shutdown_cancel,
+            slot_cancel,
         } = launch;
         let mut process = spawn_managed_process(SpawnManagedProcessRequest {
             argv,
@@ -1063,49 +1477,73 @@ impl Service {
             _owner_lock: owner_lock,
             log_path,
             drains: vec![stderr_task],
+            active_calls: Arc::new(ActiveCallTracker::default()),
         };
         let mut reader = BufReader::new(stdout);
-        let ready = nuclei::time::timeout(Duration::from_secs(u64::from(timeout)), async {
-            let mut line = Vec::new();
-            const MAX_READY_LINE: usize = 65536;
-            loop {
-                let available = reader.fill_buf().await?;
-                if available.is_empty() {
-                    break;
-                }
-                if let Some(pos) = available.iter().position(|&b| b == b'\n') {
-                    let take = (pos + 1).min(MAX_READY_LINE + 1 - line.len());
+        let ready_outcome = {
+            let ready_fut = nuclei::time::timeout(Duration::from_secs(u64::from(timeout)), async {
+                let mut line = Vec::new();
+                const MAX_READY_LINE: usize = 65536;
+                loop {
+                    let available = reader.fill_buf().await?;
+                    if available.is_empty() {
+                        break;
+                    }
+                    if let Some(pos) = available.iter().position(|&b| b == b'\n') {
+                        let take = (pos + 1).min(MAX_READY_LINE + 1 - line.len());
+                        line.extend_from_slice(&available[..take]);
+                        reader.consume(pos + 1);
+                        break;
+                    }
+                    let take = available.len().min(MAX_READY_LINE + 1 - line.len());
                     line.extend_from_slice(&available[..take]);
-                    reader.consume(pos + 1);
-                    break;
+                    let len = available.len();
+                    reader.consume(len);
+                    if line.len() > MAX_READY_LINE {
+                        break;
+                    }
                 }
-                let take = available.len().min(MAX_READY_LINE + 1 - line.len());
-                line.extend_from_slice(&available[..take]);
-                let len = available.len();
-                reader.consume(len);
-                if line.len() > MAX_READY_LINE {
-                    break;
+                anyhow::ensure!(
+                    line.len() <= 65536 && line.last() == Some(&b'\n'),
+                    "service must emit one bounded JSON readiness line on stdout"
+                );
+                let value: Value =
+                    serde_json::from_slice(&line).context("invalid service readiness JSON")?;
+                anyhow::ensure!(value.is_object(), "service readiness must be a JSON object");
+                anyhow::ensure!(
+                    !service.process.as_mut().unwrap().has_exited()?,
+                    "service exited during startup"
+                );
+                Ok::<_, anyhow::Error>(value)
+            });
+            let cancel_fut = async {
+                match (shutdown_cancel, slot_cancel) {
+                    (Some(shutdown), Some(slot)) => nuclei::select! {
+                        biased;
+                        () = shutdown.cancelled() => {}
+                        () = slot.cancelled() => {}
+                    },
+                    (Some(shutdown), None) => shutdown.cancelled().await,
+                    (None, Some(slot)) => slot.cancelled().await,
+                    (None, None) => std::future::pending().await,
                 }
+            };
+            nuclei::select! {
+                biased;
+                () = cancel_fut => None,
+                res = ready_fut => Some(
+                    res.context("service readiness timed out")
+                        .and_then(|result| result),
+                ),
             }
-            anyhow::ensure!(
-                line.len() <= 65536 && line.last() == Some(&b'\n'),
-                "service must emit one bounded JSON readiness line on stdout"
-            );
-            let value: Value =
-                serde_json::from_slice(&line).context("invalid service readiness JSON")?;
-            anyhow::ensure!(value.is_object(), "service readiness must be a JSON object");
-            anyhow::ensure!(
-                !service.process.as_mut().unwrap().has_exited()?,
-                "service exited during startup"
-            );
-            Ok::<_, anyhow::Error>(value)
-        })
-        .await
-        .context("service readiness timed out")
-        .and_then(|result| result);
-        match ready {
-            Ok(value) => service.data = value,
-            Err(error) => {
+        };
+        match ready_outcome {
+            None => {
+                service.retire(true).await;
+                anyhow::bail!("managed plugin service startup cancelled during readiness");
+            }
+            Some(Ok(value)) => service.data = value,
+            Some(Err(error)) => {
                 service.terminate().await;
                 let detail = String::from_utf8_lossy(&tail.lock().unwrap()).into_owned();
                 anyhow::bail!("{error:#}; service stderr: {detail}");
@@ -1476,7 +1914,10 @@ wait"#
         )
         .await
         .is_err());
-        assert!(services.lock_state().entries[&key].process.is_none());
+        assert!(services
+            .lock_state()
+            .pending_crash_reports
+            .contains_key(&key));
         assert_stopped(descendant).await;
         let mut input = serde_json::json!({});
         services
@@ -1881,6 +2322,8 @@ wait"#
             digest,
             started_seq,
             timeout: 2,
+            shutdown_cancel: None,
+            slot_cancel: None,
         })
         .await
         .unwrap();
@@ -1930,26 +2373,36 @@ wait"#
             state.entries.insert("k_b".into(), svc_b);
             let (tx_a, _) = watch::channel(false);
             let (tx_b, _) = watch::channel(false);
+            let cancel_a = CancellationToken::new();
+            let cancel_b = CancellationToken::new();
             state.starting.insert(
                 "start_a".into(),
                 StartingSlot {
+                    owner_pack: "test/pack_a".into(),
                     plugin_coordinate: "test/svc_a_sibling".into(),
                     pack_digest: "digest-a".into(),
                     started_seq: 1,
-                    invalidated: false,
-                    done: tx_a,
+                    invalidated: None,
+                    cancel: cancel_a,
+                    done: tx_a.clone(),
+                    state_dir: None,
                 },
             );
             state.starting.insert(
                 "start_b".into(),
                 StartingSlot {
+                    owner_pack: "test/pack_b".into(),
                     plugin_coordinate: "test/svc_b".into(),
                     pack_digest: "digest-b".into(),
                     started_seq: 3,
-                    invalidated: false,
-                    done: tx_b,
+                    invalidated: None,
+                    cancel: cancel_b,
+                    done: tx_b.clone(),
+                    state_dir: None,
                 },
             );
+            tx_a.send_replace(true);
+            tx_b.send_replace(true);
         }
 
         assert_eq!(services.recycle(Some("test/svc_a_sibling")).await, 1);
@@ -1959,19 +2412,31 @@ wait"#
         assert!(run_b.exists());
         {
             let mut state = services.lock_state();
-            assert!(state.starting["start_a"].invalidated);
-            assert!(!state.starting["start_b"].invalidated);
+            assert_eq!(
+                state.starting["start_a"].invalidated,
+                Some(InvalidationReason::Recycle)
+            );
+            assert!(state.starting["start_a"].cancel.is_cancelled());
+            assert!(state.starting["start_b"].invalidated.is_none());
             state.starting.remove("start_a");
         }
 
         assert_eq!(services.reconcile_installed(&[], 2).await, 0);
         assert_eq!(unsafe { libc::kill(pid_b, 0) }, 0);
-        assert!(!services.lock_state().starting["start_b"].invalidated);
+        assert!(services.lock_state().starting["start_b"]
+            .invalidated
+            .is_none());
 
         assert_eq!(services.reconcile_installed(&[], 3).await, 1);
         assert_ne!(unsafe { libc::kill(pid_b, 0) }, 0);
         assert!(!run_b.exists());
-        assert!(services.lock_state().starting["start_b"].invalidated);
+        assert_eq!(
+            services.lock_state().starting["start_b"].invalidated,
+            Some(InvalidationReason::Reconcile)
+        );
+        assert!(services.lock_state().starting["start_b"]
+            .cancel
+            .is_cancelled());
         services.lock_state().starting.remove("start_b");
 
         assert_eq!(services.shutdown().await, 0);
@@ -1994,5 +2459,270 @@ wait"#
             .as_str()
             .unwrap()
             .contains("shutting down"));
+    }
+
+    fn import_test_service_pack(
+        home: &Path,
+        version: &str,
+        argv: Vec<String>,
+        timeout_secs: u32,
+    ) -> InstalledPlugin {
+        let declaration = serde_json::json!({
+            "name": "svc_tool",
+            "description": "test",
+            "artifact": "plugins/plugin.afb",
+            "language": "rust",
+            "input_schema": {"type": "object"},
+            "manifold": {
+                "fs": "None",
+                "net": "None",
+                "env": "None",
+                "crypto": false,
+                "child_process": true
+            },
+            "service": {
+                "argv": argv,
+                "startup_timeout_secs": timeout_secs
+            }
+        });
+        let source = tempfile::tempdir().unwrap();
+        std::fs::create_dir(source.path().join("plugins")).unwrap();
+        std::fs::write(source.path().join("README.md"), format!("# v{version}")).unwrap();
+        std::fs::write(
+            source.path().join("plugins/plugin.afb"),
+            gents_pack::plugin::test_fixtures::build_plugin_afb(
+                gents_pack::plugin::test_fixtures::ECHO_WAT,
+            ),
+        )
+        .unwrap();
+        let manifest = serde_json::json!({
+            "manifest_version": 1,
+            "namespace": "test",
+            "name": "lifecycle",
+            "version": version,
+            "description": "test",
+            "authors": ["test"],
+            "tags": [],
+            "assets": ["README.md", "plugins/plugin.afb"],
+            "plugins": [declaration]
+        });
+        std::fs::write(
+            source.path().join("manifest.json"),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .unwrap();
+        let (bytes, _) = gents_pack::pack::archive::pack_dir(source.path()).unwrap();
+        let stored = gents_pack::pack::store::PackStore::new(home)
+            .import(bytes.as_slice(), None)
+            .unwrap();
+        let mut record: InstalledPlugin = serde_json::from_value(serde_json::json!({
+            "namespace": "test",
+            "name": "svc_tool",
+            "version": version,
+            "digest": format!("sha256:test-{version}"),
+            "language": "rust",
+            "owner_pack_coordinate": "test/lifecycle",
+            "owner_pack_digest": stored.header.digest,
+            "declaration": declaration,
+        }))
+        .unwrap();
+        record.granted = Some(
+            gents_pack::plugin::authority::resolved_manifold(
+                &record.declaration,
+                &record.install_variables,
+            )
+            .unwrap(),
+        );
+        record
+    }
+
+    #[nuclei::test]
+    async fn lease_drains_before_recycle_and_crash_survives_recycle_with_log() {
+        use gents_session::exec::ownership::{ProcessIdentity, ProcessObservation};
+
+        let home = tempfile::tempdir().unwrap();
+        let record = import_test_service_pack(
+            home.path(),
+            "1.0.0",
+            vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "printf '{\"pid\":%s}\\n' $$$$; exec sleep 60".into(),
+            ],
+            2,
+        );
+        let services = Arc::new(Services::default());
+
+        let mut input = serde_json::json!({});
+        let lease = services
+            .prepare(home.path(), &record, &mut input)
+            .await
+            .unwrap()
+            .expect("live service lease");
+        let pid1 = input["service"]["pid"].as_i64().unwrap() as i32;
+
+        let services_for_recycle = Arc::clone(&services);
+        let recycle_task = nuclei::spawn(async move { services_for_recycle.recycle(None).await });
+        while services.lock_state().retiring.is_empty() {
+            nuclei::task::yield_now().await;
+        }
+        assert!(services.lock_state().entries.is_empty());
+        assert_eq!(unsafe { libc::kill(pid1, 0) }, 0);
+
+        drop(lease);
+        assert_eq!(recycle_task.join().await.unwrap(), 1);
+        assert_ne!(unsafe { libc::kill(pid1, 0) }, 0);
+
+        let mut input2 = serde_json::json!({});
+        let lease2 = services
+            .prepare(home.path(), &record, &mut input2)
+            .await
+            .unwrap()
+            .expect("fresh service lease");
+        let pid2 = input2["service"]["pid"].as_i64().unwrap() as i32;
+        assert_ne!(pid2, pid1);
+        let log_path = services
+            .lock_state()
+            .entries
+            .values()
+            .next()
+            .unwrap()
+            .log_path
+            .clone();
+        drop(lease2);
+
+        let identity2 = ProcessIdentity::of_live(pid2).expect("live service 2");
+        assert_eq!(unsafe { libc::kill(pid2, libc::SIGKILL) }, 0);
+        assert_eq!(
+            identity2
+                .await_signalled_group_exit(Duration::from_secs(2))
+                .await,
+            ProcessObservation::Exited
+        );
+        assert_eq!(services.recycle(None).await, 1);
+        assert!(
+            log_path.exists(),
+            "crash log must be retained across recycle"
+        );
+
+        let err = services
+            .prepare(home.path(), &record, &mut serde_json::json!({}))
+            .await
+            .expect_err("pending crash must be reported after recycle");
+        assert!(err.to_string().contains("plugin service exited"), "{err:#}");
+        assert!(
+            err.to_string().contains("do not replay writes blindly"),
+            "{err:#}"
+        );
+
+        let mut input3 = serde_json::json!({});
+        let _lease3 = services
+            .prepare(home.path(), &record, &mut input3)
+            .await
+            .unwrap()
+            .expect("post-report fresh service lease");
+        assert_eq!(services.shutdown().await, 1);
+    }
+
+    #[nuclei::test]
+    async fn reconcile_cancels_in_flight_readiness_and_reaps_process() {
+        let home = tempfile::tempdir().unwrap();
+        let fifo_path = home.path().join("started.fifo");
+        let c_fifo = std::ffi::CString::new(fifo_path.as_os_str().as_encoded_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+
+        let record = import_test_service_pack(
+            home.path(),
+            "1.0.0",
+            vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                format!(
+                    "printf '%s\\n' $$$$ > '{}'; exec sleep 60",
+                    fifo_path.display()
+                ),
+            ],
+            30,
+        );
+        let services = Arc::new(Services::default());
+        let services_for_start = Arc::clone(&services);
+        let home_for_start = home.path().to_path_buf();
+        let record_for_start = record.clone();
+        let start_task = nuclei::spawn(async move {
+            let mut input = serde_json::json!({});
+            services_for_start
+                .prepare(&home_for_start, &record_for_start, &mut input)
+                .await
+                .map(|_| ())
+        });
+
+        let fifo_read = fifo_path.clone();
+        let pid_str = nuclei::task::spawn_blocking(move || std::fs::read_to_string(&fifo_read))
+            .join()
+            .await
+            .unwrap()
+            .unwrap();
+        let child_pid: i32 = pid_str.trim().parse().expect("child pid");
+        assert_eq!(unsafe { libc::kill(child_pid, 0) }, 0);
+
+        let seq = services.current_seq();
+        assert_eq!(services.reconcile_installed(&[], seq).await, 0);
+        let start_result = start_task.join().await.unwrap();
+        assert!(start_result.is_err());
+        assert_ne!(unsafe { libc::kill(child_pid, 0) }, 0);
+        assert!(!services.has_tracked());
+    }
+
+    #[nuclei::test]
+    async fn stale_record_revalidation_does_not_displace_upgraded_service() {
+        let home = tempfile::tempdir().unwrap();
+        let record_v1 = import_test_service_pack(
+            home.path(),
+            "1.0.0",
+            vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "printf '{\"pid\":%s,\"v\":1}\\n' $$$$; exec sleep 60".into(),
+            ],
+            2,
+        );
+        let record_v2 = import_test_service_pack(
+            home.path(),
+            "2.0.0",
+            vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "printf '{\"pid\":%s,\"v\":2}\\n' $$$$; exec sleep 60".into(),
+            ],
+            2,
+        );
+        gents_pack::plugin::store::write_record(home.path(), &record_v1).unwrap();
+        let pin = gents_pack::plugin::store::StoreReadPin::capture(home.path());
+        gents_pack::plugin::store::write_record(home.path(), &record_v2).unwrap();
+
+        let services = Services::default();
+        let mut input_v2 = serde_json::json!({});
+        let _lease_v2 = services
+            .prepare_checked(home.path(), &record_v2, Some(&pin), &mut input_v2)
+            .await
+            .unwrap()
+            .expect("v2 lease");
+        let v2_pid = input_v2["service"]["pid"].as_i64().unwrap() as i32;
+
+        let err = services
+            .prepare_checked(
+                home.path(),
+                &record_v1,
+                Some(&pin),
+                &mut serde_json::json!({}),
+            )
+            .await
+            .expect_err("stale v1 must not displace v2");
+        assert!(
+            err.to_string().contains("changed or was revoked"),
+            "{err:#}"
+        );
+        assert_eq!(unsafe { libc::kill(v2_pid, 0) }, 0);
+        assert_eq!(services.shutdown().await, 1);
     }
 }
