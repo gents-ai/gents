@@ -90,9 +90,13 @@ def check_shell_scripts(
         sc_cmd.append(str(full))
         sc = subprocess.run(sc_cmd, capture_output=True, text=True)
         if sc.returncode != 0:
-            for line in sc.stdout.splitlines():
-                if line.strip():
+            lines = [line for line in sc.stdout.splitlines() if line.strip()]
+            if lines:
+                for line in lines:
                     errors.append(f"[shellcheck] {line}")
+            else:
+                detail = sc.stderr.strip() or f"exit {sc.returncode}"
+                errors.append(f"[shellcheck-error] {rel}: {detail}")
 
         # Guard against masked producer exit codes in process substitutions (<(...) / >(...)).
         sc_json_cmd = [shellcheck_bin, "-o", "check-extra-masked-returns", "-f", "json1"]
@@ -100,12 +104,29 @@ def check_shell_scripts(
             sc_json_cmd.extend(["-s", "sh"])
         sc_json_cmd.append(str(full))
         scj = subprocess.run(sc_json_cmd, capture_output=True, text=True)
+        # shellcheck exits 0 (clean) or 1 (findings in JSON); any other exit code
+        # or non-JSON output means shellcheck itself failed (e.g. unsupported -o flag).
+        if scj.returncode not in (0, 1):
+            detail = (scj.stderr or scj.stdout).strip() or f"exit {scj.returncode}"
+            errors.append(
+                f"[shellcheck-error] {rel}: shellcheck -o check-extra-masked-returns failed: {detail}"
+            )
+            continue
         if scj.stdout.strip():
             try:
                 payload = json.loads(scj.stdout)
-                comments = payload.get("comments", []) if isinstance(payload, dict) else []
-            except json.JSONDecodeError:
-                comments = []
+            except json.JSONDecodeError as exc:
+                detail = scj.stderr.strip() or exc.msg
+                errors.append(
+                    f"[shellcheck-error] {rel}: invalid shellcheck JSON output: {detail}"
+                )
+                continue
+            if not isinstance(payload, dict) or not isinstance(payload.get("comments", []), list):
+                errors.append(
+                    f"[shellcheck-error] {rel}: unexpected shellcheck JSON payload shape"
+                )
+                continue
+            comments = payload.get("comments", [])
             if comments:
                 source_lines = full.read_text(encoding="utf-8", errors="replace").splitlines()
                 for item in comments:
@@ -120,6 +141,11 @@ def check_shell_scripts(
                                 f"process substitution masks producer exit code under set -e "
                                 f"(SC2312): {src_line.strip()}"
                             )
+        elif scj.returncode != 0:
+            detail = scj.stderr.strip() or f"exit {scj.returncode}"
+            errors.append(
+                f"[shellcheck-error] {rel}: shellcheck -o check-extra-masked-returns failed without JSON output: {detail}"
+            )
 
     return errors
 

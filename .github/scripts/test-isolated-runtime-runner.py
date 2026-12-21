@@ -47,7 +47,9 @@ class IsolatedRuntimeRunnerTest(unittest.TestCase):
         for permitted in (os.R_OK, os.X_OK):
             with self.subTest(permitted=permitted):
                 with patch.object(
-                    module.os, "access", side_effect=lambda path, mode: mode == permitted
+                    module.os,
+                    "access",
+                    side_effect=lambda path, mode, permitted=permitted: mode == permitted,
                 ):
                     with self.assertRaisesRegex(ValueError, "can access"):
                         module.check(self.account, self.env, self.uid, os.getuid(), self.processes)

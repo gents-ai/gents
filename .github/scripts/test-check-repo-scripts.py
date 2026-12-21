@@ -76,6 +76,30 @@ class CheckRepoScriptsTests(unittest.TestCase):
             errs = MOD.check_python_scripts(root, ["broken.py"], ruff_bin=None, require_ruff=False)
             self.assertTrue(any("[py_compile]" in e for e in errs), f"Expected py_compile error, got: {errs}")
 
+    def test_fails_closed_when_shellcheck_json_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "ok.sh"
+            script.write_text("#!/usr/bin/env bash\necho hi\n", encoding="utf-8")
+            fake_sc = root / "fake-shellcheck"
+            fake_sc.write_text(
+                "#!/bin/sh\n"
+                "case \"$*\" in\n"
+                "  *check-extra-masked-returns*)\n"
+                "    echo 'Unknown optional check: check-extra-masked-returns' >&2\n"
+                "    exit 2\n"
+                "    ;;\n"
+                "esac\n"
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            fake_sc.chmod(0o755)
+            errs = MOD.check_shell_scripts(root, ["ok.sh"], str(fake_sc), require_shellcheck=True)
+            self.assertTrue(
+                any("[shellcheck-error]" in e for e in errs),
+                f"Expected shellcheck-error when -o fails, got: {errs}",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

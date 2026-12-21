@@ -23,6 +23,7 @@ compose_projects() {
 compose_projects >"${baseline_file}"
 
 # shellcheck disable=SC2329 # invoked from cleanup trap
+# shellcheck disable=SC2317  # invoked indirectly via EXIT/INT/TERM trap
 cleanup_new_projects() {
   compose_projects | while IFS= read -r project; do
     case "${project}" in
@@ -49,6 +50,7 @@ cleanup_new_projects() {
 }
 
 # shellcheck disable=SC2329 # invoked via trap below
+# shellcheck disable=SC2317  # invoked indirectly via EXIT/INT/TERM trap
 cleanup() {
   status=$?
   trap - EXIT INT TERM
