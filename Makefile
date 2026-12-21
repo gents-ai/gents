@@ -499,6 +499,7 @@ gate-run:
 
 gate-selftest:
 	python3 scripts/ci/test_gate.py
+	python3 scripts/ci/test_runner_preflight.py
 	bash scripts/tests/macos-linker-cache.test.sh
 	bash scripts/tests/provision-lean-packages.test.sh
 	python3 scripts/test-check-ios-provisioning.py
