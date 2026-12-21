@@ -992,3 +992,97 @@ where
         .clone();
     (output, StatementCounts { statements })
 }
+
+#[cfg(feature = "embedded-node")]
+#[derive(Default)]
+struct NodeOperationCommitFaults {
+    entries: std::sync::Mutex<Vec<Arc<NodeOperationFaultState>>>,
+}
+
+#[cfg(feature = "embedded-node")]
+struct NodeOperationFaultState {
+    operation: &'static str,
+    remaining: AtomicUsize,
+    fired: AtomicUsize,
+}
+
+#[cfg(feature = "embedded-node")]
+pub struct NodeOperationFaultHandle {
+    state: Arc<NodeOperationFaultState>,
+}
+
+#[cfg(feature = "embedded-node")]
+impl NodeOperationFaultHandle {
+    pub fn injected_count(&self) -> usize {
+        self.state.fired.load(Ordering::Acquire)
+    }
+}
+
+#[cfg(feature = "embedded-node")]
+impl Drop for NodeOperationFaultHandle {
+    fn drop(&mut self) {
+        self.state.remaining.store(0, Ordering::Release);
+    }
+}
+
+/// Arms `count` transient commit timeouts (`ConfigClientError::PhaseTimeout`)
+/// on embedded transactions for `operation` across every background task using
+/// `node`. Dropping the returned handle disarms any remaining injections.
+#[cfg(feature = "embedded-node")]
+pub fn arm_node_operation_commit_timeout(
+    node: &Arc<defra_node::Node>,
+    operation: &'static str,
+    count: usize,
+) -> NodeOperationFaultHandle {
+    let state = Arc::new(NodeOperationFaultState {
+        operation,
+        remaining: AtomicUsize::new(count),
+        fired: AtomicUsize::new(0),
+    });
+    let faults = crate::node_extension::attached_or_default::<NodeOperationCommitFaults>(node);
+    let mut entries = faults
+        .entries
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    entries.retain(|entry| entry.remaining.load(Ordering::Acquire) > 0);
+    entries.push(Arc::clone(&state));
+    NodeOperationFaultHandle { state }
+}
+
+#[cfg(feature = "embedded-node")]
+pub(super) fn take_node_operation_commit_timeout_for_test(
+    node: &Arc<defra_node::Node>,
+    operation: Option<&str>,
+) -> bool {
+    let Some(operation) = operation else {
+        return false;
+    };
+    let Some(faults) = crate::node_extension::attached::<NodeOperationCommitFaults>(node) else {
+        return false;
+    };
+    let entries = faults
+        .entries
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    for entry in entries.iter() {
+        if entry.operation != operation {
+            continue;
+        }
+        let mut current = entry.remaining.load(Ordering::Acquire);
+        while current > 0 {
+            match entry.remaining.compare_exchange_weak(
+                current,
+                current - 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    entry.fired.fetch_add(1, Ordering::AcqRel);
+                    return true;
+                }
+                Err(next) => current = next,
+            }
+        }
+    }
+    false
+}

@@ -120,6 +120,13 @@ async fn handle_slot_failure(
     let Some(policy) = failure_policy else {
         return false;
     };
+    let transient_store =
+        gents_store::config_client::is_transient_store_failure_in(failure.as_ref());
+    if !crate::runtime::agent::runtime::tool_surface_failure::slot_failure_consumes_budget(
+        transient_store,
+    ) {
+        return false;
+    }
     let error = &format!(
         "{}",
         gents_protocol::error_chain::ErrorChain(failure.as_ref())
@@ -487,13 +494,13 @@ where
                     *standing = standing.step(u32::MAX, BuildOutcome::Started);
                 }
                 let delay = retry_policy.delay_for_attempt(failure_count);
-                failure_count += 1;
+                failure_count = failure_count.saturating_add(1);
                 tracing::warn!(
                     agent_did = %agent_config.agent.agent_did,
                     delay_ms = delay.as_millis() as u64,
                     "agent slot exited unexpectedly, scheduling restart"
                 );
-                if !wait_for_restart(delay, &mut shutdown).await {
+                if !wait_for_restart(delay, &mut shutdown, &mut state_rx).await {
                     return Ok(());
                 }
             }
@@ -512,14 +519,14 @@ where
                     return Ok(());
                 }
                 let delay = retry_policy.delay_for_attempt(failure_count);
-                failure_count += 1;
+                failure_count = failure_count.saturating_add(1);
                 tracing::error!(
                     agent_did = %agent_config.agent.agent_did,
                     error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
                     delay_ms = delay.as_millis() as u64,
                     "agent slot failed, scheduling restart"
                 );
-                if !wait_for_restart(delay, &mut shutdown).await {
+                if !wait_for_restart(delay, &mut shutdown, &mut state_rx).await {
                     return Ok(());
                 }
             }
@@ -538,13 +545,13 @@ where
                     return Ok(());
                 }
                 let delay = retry_policy.delay_for_attempt(failure_count);
-                failure_count += 1;
+                failure_count = failure_count.saturating_add(1);
                 tracing::error!(
                     agent_did = %agent_config.agent.agent_did,
                     delay_ms = delay.as_millis() as u64,
                     "agent slot panicked, scheduling restart"
                 );
-                if !wait_for_restart(delay, &mut shutdown).await {
+                if !wait_for_restart(delay, &mut shutdown, &mut state_rx).await {
                     return Ok(());
                 }
             }
@@ -650,9 +657,16 @@ where
 async fn wait_for_restart(
     delay: std::time::Duration,
     shutdown: &mut watch::Receiver<bool>,
+    state_rx: &mut watch::Receiver<AgentSlotState>,
 ) -> bool {
+    if *shutdown.borrow() || *state_rx.borrow() == AgentSlotState::Retiring {
+        return false;
+    }
     nuclei::select! {
         _ = nuclei::time::sleep(delay) => true,
         _ = shutdown.changed() => false,
+        changed = state_rx.changed() => {
+            changed.is_ok() && *state_rx.borrow() != AgentSlotState::Retiring
+        }
     }
 }

@@ -6,7 +6,8 @@ use super::txn::{
 use super::write_telemetry::{ConflictSource, WriteTelemetryError};
 
 /// Lean `AccessClassification.StoreTransientClass`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum StoreTransientClass {
     NotTransient,
     TransientUncommitted,

@@ -197,6 +197,43 @@ async fn resolve_startup(
     .await
 }
 
+async fn resolve_and_validate_startup_once(
+    agent: &Gents,
+    tool_runtime: &ToolRuntimeContext,
+    deadline: nuclei::time::Instant,
+) -> Result<gents_automation::triggers::runtime_snapshot::ResolvedRuntimeSnapshot> {
+    let mut resolved_snapshot = resolve_startup_snapshot(agent).await?;
+    let publication = if snapshot::depends_on_publication(&resolved_snapshot) {
+        let lease = match gents_tools::surface::publication_guard_until(
+            tool_runtime.plugin_store_pin(),
+            deadline,
+        )
+        .await
+        {
+            Ok(guard) => guard,
+            Err(gents_pack::plugin::store::PublishedPluginReadError::Busy) => None,
+            Err(gents_pack::plugin::store::PublishedPluginReadError::Absent(
+                gents_pack::plugin::store::StoreAbsent::Missing,
+            )) if tool_runtime
+                .plugin_store_pin()
+                .is_some_and(|pin| !pin.is_captured()) =>
+            {
+                None
+            }
+            Err(error) => return Err(error.into()),
+        };
+        // Re-resolve after the wait, held or not: a change committed while
+        // startup waited must not wait for the watcher's own epoch.
+        resolved_snapshot = resolve_startup_snapshot(agent).await?;
+        lease
+    } else {
+        None
+    };
+    validate_startup_snapshot(agent, tool_runtime, &mut resolved_snapshot, deadline).await?;
+    drop(publication);
+    Ok(resolved_snapshot)
+}
+
 /// Startup's configuration, read under the plugin store's publication lease
 /// when it selects plugins, waiting for an installer until `deadline`, and
 /// whether startup recovery found stuck requests.
@@ -222,55 +259,33 @@ pub(super) async fn resolve_startup_until(
             return Err(error);
         }
     };
-    let mut resolved_snapshot = match resolve_startup_snapshot(agent).await {
-        Ok(snapshot) => snapshot,
-        Err(error) => {
-            runtime_status.publish_error(&format!("{error:#}")).await;
-            return Err(error);
-        }
-    };
-    let publication = if snapshot::depends_on_publication(&resolved_snapshot) {
-        let lease = match gents_tools::surface::publication_guard_until(
-            tool_runtime.plugin_store_pin(),
-            deadline,
-        )
-        .await
-        {
-            Ok(guard) => guard,
-            Err(gents_pack::plugin::store::PublishedPluginReadError::Busy) => None,
-            Err(gents_pack::plugin::store::PublishedPluginReadError::Absent(
-                gents_pack::plugin::store::StoreAbsent::Missing,
-            )) if tool_runtime
-                .plugin_store_pin()
-                .is_some_and(|pin| !pin.is_captured()) =>
+    let publication_wait = deadline.saturating_duration_since(nuclei::time::Instant::now());
+    let mut attempt_deadline = deadline;
+    let mut attempt = 0u32;
+    let resolved_snapshot = loop {
+        match resolve_and_validate_startup_once(agent, tool_runtime, attempt_deadline).await {
+            Ok(snapshot) => break snapshot,
+            Err(error)
+                if gents_store::config_client::is_transient_store_failure_in(error.as_ref()) =>
             {
-                None
-            }
-            Err(error) => {
+                let delay = agent.retry_policy.delay_for_attempt(attempt);
+                tracing::warn!(
+                    attempt = attempt + 1,
+                    delay_ms = delay.as_millis() as u64,
+                    error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+                    "transient store failure during startup snapshot resolution; retrying"
+                );
                 runtime_status.publish_error(&format!("{error:#}")).await;
-                return Err(error.into());
+                attempt = attempt.saturating_add(1);
+                nuclei::time::sleep(delay).await;
+                attempt_deadline = nuclei::time::Instant::now() + publication_wait;
             }
-        };
-        // Re-resolve after the wait, held or not: a change committed while
-        // startup waited must not wait for the watcher's own epoch.
-        resolved_snapshot = match resolve_startup_snapshot(agent).await {
-            Ok(snapshot) => snapshot,
             Err(error) => {
                 runtime_status.publish_error(&format!("{error:#}")).await;
                 return Err(error);
             }
-        };
-        lease
-    } else {
-        None
+        }
     };
-    if let Err(error) =
-        validate_startup_snapshot(agent, tool_runtime, &mut resolved_snapshot, deadline).await
-    {
-        runtime_status.publish_error(&format!("{error:#}")).await;
-        return Err(error);
-    }
-    drop(publication);
     if resolved_snapshot
         .unavailable_agents
         .values()

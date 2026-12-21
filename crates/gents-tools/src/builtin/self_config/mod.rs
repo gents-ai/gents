@@ -217,7 +217,7 @@ pub async fn build_runtime_self_config_tools(
             &config.categories,
             config.tenant_bounded,
         )
-        .await
+        .await?
     } else {
         config.tenant_catalog_acp
     };

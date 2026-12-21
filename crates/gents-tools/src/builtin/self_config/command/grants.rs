@@ -123,17 +123,21 @@ pub(crate) async fn observe_tenant_catalog_acp(
     actor_did: Option<&str>,
     categories: &BTreeSet<String>,
     tenant_bounded: bool,
-) -> bool {
+) -> anyhow::Result<bool> {
     if !tenant_bounded || categories.contains("node") || !categories.contains("agent") {
-        return false;
+        return Ok(false);
     }
     let Some(actor) = actor_did.and_then(|did| identity::Did::new(did).ok()) else {
-        return false;
+        return Ok(false);
     };
-    gents_store::identity::observe_agent_admission(node, node_did, &actor, &[])
-        .await
-        .map(|facts| facts.catalog)
-        .unwrap_or(false)
+    match gents_store::identity::observe_agent_admission(node, node_did, &actor, &[]).await {
+        Ok(facts) => Ok(facts.catalog),
+        Err(error) if gents_store::config_client::is_transient_store_failure_in(&error) => {
+            Err(anyhow::Error::new(error)
+                .context("observing tenant catalog ACP for self-configuration tool surface"))
+        }
+        Err(_) => Ok(false),
+    }
 }
 
 /// `SelfConfig.mayEdit` composed with

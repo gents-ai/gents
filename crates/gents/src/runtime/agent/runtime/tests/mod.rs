@@ -10,5 +10,6 @@ mod router;
 mod slot_retirement;
 mod startup_recovery;
 mod support;
+mod tool_surface_failure;
 
 pub(super) use super::*;

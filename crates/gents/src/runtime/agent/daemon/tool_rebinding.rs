@@ -184,10 +184,21 @@ impl RequestToolRebinding {
         let tools = match SlotTools::build(&self.source.tool_runtime, agent, surface).await {
             Ok(tools) => tools,
             Err(error) => {
+                use crate::runtime::agent::runtime::tool_surface_failure::{
+                    classify_surface_failure, SurfaceFailureAction,
+                };
+                if classify_surface_failure(error.as_ref()) == SurfaceFailureAction::RetryWaiting {
+                    tracing::warn!(
+                        agent_did = %self.agent_did,
+                        error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+                        "transient store failure while rebinding tools; keeping current tools until next request"
+                    );
+                    return ToolsRebinding::Unpublished;
+                }
                 return ToolsRebinding::Unrunnable {
                     reason: gents_protocol::failure_text::BoundedErrorChain(error.as_ref())
                         .to_string(),
-                }
+                };
             }
         };
         let adopted = receipt::Held::offered_by(advertised(&tools.loop_tools), surface);

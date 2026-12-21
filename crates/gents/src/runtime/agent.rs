@@ -332,8 +332,35 @@ impl Gents {
             backend_health: backend_health.clone(),
             plugins: plugins.clone(),
         };
-        let resolved_snapshot =
-            resolve_document_runtime_snapshot(&node, &document_runtime_context).await?;
+        let resolved_snapshot = {
+            let max_store_retries = options
+                .retry_policy
+                .max_retries
+                .max(runtime::tool_surface_failure::STARTUP_INITIAL_STORE_MIN_RETRIES);
+            let mut attempt = 0u32;
+            loop {
+                match resolve_document_runtime_snapshot(&node, &document_runtime_context).await {
+                    Ok(snapshot) => break snapshot,
+                    Err(error)
+                        if gents_store::config_client::is_transient_store_failure_in(
+                            error.as_ref(),
+                        ) && attempt < max_store_retries =>
+                    {
+                        let delay = options.retry_policy.delay_for_attempt(attempt);
+                        tracing::warn!(
+                            attempt = attempt + 1,
+                            max_retries = max_store_retries,
+                            delay_ms = delay.as_millis() as u64,
+                            error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+                            "transient store failure while resolving initial document runtime snapshot; retrying"
+                        );
+                        attempt += 1;
+                        nuclei::time::sleep(delay).await;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        };
         let runtime_node = resolved_snapshot
             .node
             .clone()

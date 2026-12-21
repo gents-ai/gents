@@ -613,7 +613,7 @@ impl Tool for ConfigCommandTool {
         let mut call = Self {
             execution: Arc::new(super::execution::ExecutionObservation::default()),
             envelope: context.clone(),
-            tenant_catalog_acp: self.observe_tenant_catalog_acp().await,
+            tenant_catalog_acp: self.observe_tenant_catalog_acp().await?,
             ..self.clone()
         };
         let experience = args.experience.clone();
@@ -708,7 +708,7 @@ impl ConfigCommandTool {
         self.skill_pointers.failure(&request, &path)
     }
 
-    async fn observe_tenant_catalog_acp(&self) -> bool {
+    async fn observe_tenant_catalog_acp(&self) -> anyhow::Result<bool> {
         let actor_did = self.core.identity().ok().map(|did| did.to_string());
         grants::observe_tenant_catalog_acp(
             &self.node,
