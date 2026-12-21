@@ -69,10 +69,13 @@ pub(crate) fn after_set(outcome: SetOutcome) -> Next {
     }
 }
 
-pub(super) async fn with_devices<T: Send + 'static>(
+pub(super) async fn with_devices<T>(
     data: &Path,
     operation: impl FnOnce(DeviceList<'_>) -> Result<T> + Send + 'static,
-) -> Result<T> {
+) -> Result<T>
+where
+    T: Send + 'static,
+{
     let data = data.to_path_buf();
     let path = data.join(DEPLOYMENT_RECORD);
     nuclei::task::spawn_blocking(move || operation(DeviceList::of(&data)))
