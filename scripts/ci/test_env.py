@@ -8,10 +8,12 @@ unit and integration tests:
   - Pins toolchain and compiler cache locations (``CARGO_HOME``,
     ``RUSTUP_HOME``, ``ELAN_HOME``, ``SCCACHE_DIR``, ``LEAN_CACHE_ROOT``,
     ``GOPATH``, ``GOCACHE``, ``GOMODCACHE``) from the real host home before
-    redirecting ``HOME`` and ``XDG_*``.
-  - Redirects ``HOME``, ``XDG_CONFIG_HOME``, ``XDG_DATA_HOME``,
-    ``XDG_CACHE_HOME``, and ``XDG_STATE_HOME`` to a fresh per-invocation
-    temporary directory and removes it on exit.
+    redirecting ``HOME`` and scrubbing ``XDG_*``.
+  - Redirects ``HOME`` to a fresh per-invocation temporary directory (pre-creating
+    standard XDG/macOS subdirectories) and unsets ``XDG_CONFIG_HOME``,
+    ``XDG_DATA_HOME``, ``XDG_CACHE_HOME``, and ``XDG_STATE_HOME`` so top-level
+    tests resolve into the ephemeral ``HOME`` while child processes that
+    override ``HOME`` stay isolated on Linux as well as macOS.
 
 Can be imported by ``scripts/ci/gate.py`` via ``hermetic_test_env()`` or run
 as a CLI wrapper:
@@ -57,6 +59,16 @@ ALLOWED_GENTS_PREFIXES: tuple[str, ...] = (
 # Optional comma-separated list of additional GENTS_* variable names to
 # preserve for targeted local debugging; stripped from the child environment.
 PRESERVE_OVERRIDE_VAR = "GENTS_TEST_ENV_PRESERVE"
+
+# Scrubbed (unset) rather than exported so Linux processes resolve XDG paths
+# relative to HOME; tests that spawn child processes with a custom HOME then
+# isolate XDG paths automatically instead of inheriting a shared XDG_DATA_HOME.
+SCRUBBED_XDG_VARS: tuple[str, ...] = (
+    "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_CACHE_HOME",
+    "XDG_STATE_HOME",
+)
 
 
 def is_allowed_gents_var(name: str, extra_preserve: frozenset[str] = frozenset()) -> bool:
@@ -122,10 +134,6 @@ def _prepare_ephemeral_home(home_dir: Path, platform: str) -> dict[str, str]:
         directory.mkdir(parents=True, exist_ok=True)
     return {
         "HOME": str(home_dir),
-        "XDG_CONFIG_HOME": str(xdg_config),
-        "XDG_DATA_HOME": str(xdg_data),
-        "XDG_CACHE_HOME": str(xdg_cache),
-        "XDG_STATE_HOME": str(xdg_state),
     }
 
 
@@ -147,6 +155,9 @@ def build_isolated_env(
     real_home_raw = base_env.get("HOME")
     if real_home_raw:
         _pin_toolchain_caches(env, Path(real_home_raw), target_platform)
+
+    for xdg_var in SCRUBBED_XDG_VARS:
+        env.pop(xdg_var, None)
 
     env.update(_prepare_ephemeral_home(isolated_home, target_platform))
     return env

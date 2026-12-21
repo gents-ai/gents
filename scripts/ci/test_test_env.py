@@ -82,6 +82,10 @@ class TestHermeticTestEnv(unittest.TestCase):
             base = {
                 "HOME": str(real_home),
                 "CARGO_HOME": "/custom/cargo",
+                "XDG_CONFIG_HOME": str(real_home / ".config"),
+                "XDG_DATA_HOME": str(real_home / ".local" / "share"),
+                "XDG_CACHE_HOME": str(real_home / ".cache"),
+                "XDG_STATE_HOME": str(real_home / ".local" / "state"),
             }
             result = test_env.build_isolated_env(base, isolated_home, platform="linux")
 
@@ -95,16 +99,14 @@ class TestHermeticTestEnv(unittest.TestCase):
             self.assertEqual(result["GOPATH"], str(real_home / "go"))
             self.assertEqual(result["GOMODCACHE"], str(real_home / "go" / "pkg" / "mod"))
 
-            # HOME and XDG_* point inside isolated_home and exist on disk.
+            # HOME points to isolated_home, standard XDG subdirectories exist on disk,
+            # and ambient XDG_* variables are scrubbed so subprocesses overriding HOME
+            # resolve XDG paths relative to their own HOME on Linux.
             self.assertEqual(result["HOME"], str(isolated_home))
-            self.assertEqual(result["XDG_CONFIG_HOME"], str(isolated_home / ".config"))
-            self.assertEqual(result["XDG_DATA_HOME"], str(isolated_home / ".local" / "share"))
-            self.assertEqual(result["XDG_CACHE_HOME"], str(isolated_home / ".cache"))
-            self.assertEqual(result["XDG_STATE_HOME"], str(isolated_home / ".local" / "state"))
-            for key in ("HOME", "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
-                path = Path(result[key])
-                self.assertTrue(path.is_dir(), f"{key} should exist: {path}")
-                self.assertTrue(path == isolated_home or isolated_home in path.parents)
+            for key in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME"):
+                self.assertNotIn(key, result)
+            for rel in (".config", ".local/share", ".cache", ".local/state"):
+                self.assertTrue((isolated_home / rel).is_dir(), f"expected {rel} under isolated_home")
 
     def test_macos_ephemeral_home_creates_library_dirs_and_pins_sccache(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -136,6 +138,7 @@ class TestHermeticTestEnv(unittest.TestCase):
         caller_env = dict(os.environ)
         caller_env["GENTS_P2P_TRANSPORT"] = "quic"
         caller_env["GENTS_BUILD_GIT_SHA"] = "ci"
+        caller_env["XDG_DATA_HOME"] = "/host/leaked/xdg/data"
         proc = subprocess.run(
             [sys.executable, str(script), "--", sys.executable, "-c", probe],
             env=caller_env,
@@ -148,7 +151,7 @@ class TestHermeticTestEnv(unittest.TestCase):
         self.assertIsNone(observed["p2p"])
         self.assertEqual(observed["build_sha"], "ci")
         self.assertNotEqual(observed["home"], caller_env.get("HOME"))
-        self.assertTrue(observed["xdg_data"].startswith(observed["home"]))
+        self.assertIsNone(observed["xdg_data"])
         self.assertTrue(bool(observed["cargo_home"]))
         # The ephemeral temp directory must be removed after the child exits.
         self.assertFalse(Path(observed["home"]).exists())
