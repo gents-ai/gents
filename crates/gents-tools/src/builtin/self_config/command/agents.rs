@@ -365,7 +365,7 @@ impl ConfigCommandTool {
             !shared_ack,
             "shared applies only to a Context or Tools; an Agent document is not shared by reference"
         );
-        let patch = parse_patch(&rest, SelfConfigTarget::Agent)?;
+        let patch = parse_patch_entries(&rest)?;
         let agent_did = self.resolve_agent_did(agent_did).await?;
         let mut params = ConfigureAgentParams {
             action: if preview { "preview" } else { "edit" }.to_owned(),

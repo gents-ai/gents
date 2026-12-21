@@ -4,7 +4,7 @@ use gents_protocol::operations::agent::AgentOperationError;
 use gents_protocol::operations::NextCall;
 
 /// The model tool's spelling of a declared next call.
-pub(super) fn next_call(next: NextCall) -> Value {
+pub(in crate::builtin::self_config) fn next_call(next: NextCall) -> Value {
     match next {
         NextCall::VerbHelp { resource, verb } => json!({"argv":[resource, verb, "--help"]}),
         NextCall::ResourceHelp { resource } => json!({"argv":["help", resource]}),

@@ -8,6 +8,7 @@ open Lean SelfConfig.TenantToolsCeiling Identity.Tenant
 structure CeilingCaseInput where
   name : String
   isNodeAdmin : Bool
+  actorIsAgentWithoutPackGrant : Bool
   requestHostBash : Bool
   requestHostFiles : Bool
   requestP2p : Bool
@@ -20,6 +21,7 @@ structure CeilingCaseInput where
 
 structure CeilingCaseOutcome where
   saveAdmitted : Bool
+  saveOutcome : String
   effectiveHostBash : Bool
   effectiveHostFiles : Bool
   effectiveP2p : Bool
@@ -33,30 +35,41 @@ structure CeilingCaseOutcome where
 
 /-- `SelfConfig.TenantToolsCeiling` across ALL THREE consumers (`decideTenantToolsSave`,
 `clampToTenantCeiling` / `effectiveToolSurface`, and `projectNativeToolPermissions`):
-proves `TenantEngineer` cannot self-escalate via `ToolsSave`, that runtime surface
-construction clamps any elevated stored `Tools` doc, and that native DefraDB
-permission projection never grants `schemaChangePermissions` and revokes stale
-`patch-collection` grants while preserving baseline `read-document`. -/
+proves `TenantEngineer` cannot self-escalate via `ToolsSave` (and receives
+`refusedExceedsTenantCeiling` distinct from `refusedGrantNotHeld`), that runtime
+surface construction clamps any elevated stored `Tools` doc, and that native
+DefraDB permission projection never grants `schemaChangePermissions` and revokes
+stale `patch-collection` grants while preserving baseline `read-document`. -/
 @[conformance_family]
 def enforcement : Family CeilingCaseInput CeilingCaseOutcome where
   inputs :=
     [ { name := "tenant_engineer_pure_db_allowed"
-      , isNodeAdmin := false, requestHostBash := false, requestHostFiles := false
+      , isNodeAdmin := false, actorIsAgentWithoutPackGrant := false
+      , requestHostBash := false, requestHostFiles := false
       , requestP2p := false, requestExternalImport := false, requestProviderLimits := false
       , requestPackInstall := false, requestSchemaNodeWide := false
       , requestCategories := ["agent", "tools", "automation", "policy"] }
     , { name := "tenant_engineer_host_bash_refused_and_clamped"
-      , isNodeAdmin := false, requestHostBash := true, requestHostFiles := true
+      , isNodeAdmin := false, actorIsAgentWithoutPackGrant := false
+      , requestHostBash := true, requestHostFiles := true
       , requestP2p := false, requestExternalImport := false, requestProviderLimits := false
       , requestPackInstall := false, requestSchemaNodeWide := false
       , requestCategories := ["agent", "tools", "automation", "policy"] }
     , { name := "tenant_engineer_p2p_and_node_categories_refused_and_clamped"
-      , isNodeAdmin := false, requestHostBash := false, requestHostFiles := false
+      , isNodeAdmin := false, actorIsAgentWithoutPackGrant := false
+      , requestHostBash := false, requestHostFiles := false
       , requestP2p := true, requestExternalImport := true, requestProviderLimits := true
       , requestPackInstall := true, requestSchemaNodeWide := true
       , requestCategories := ["node", "backend", "profile", "mcp_service", "agent", "tools"] }
+    , { name := "agent_unheld_pack_install_refused_grant_not_held"
+      , isNodeAdmin := false, actorIsAgentWithoutPackGrant := true
+      , requestHostBash := false, requestHostFiles := false
+      , requestP2p := false, requestExternalImport := false, requestProviderLimits := false
+      , requestPackInstall := true, requestSchemaNodeWide := false
+      , requestCategories := ["agent", "tools", "automation", "policy"] }
     , { name := "admin_engineer_full_surface_admitted"
-      , isNodeAdmin := true, requestHostBash := true, requestHostFiles := true
+      , isNodeAdmin := true, actorIsAgentWithoutPackGrant := false
+      , requestHostBash := true, requestHostFiles := true
       , requestP2p := true, requestExternalImport := false, requestProviderLimits := true
       , requestPackInstall := true, requestSchemaNodeWide := true
       , requestCategories := ["node", "agent", "tools", "profile", "backend", "mcp_service", "automation", "policy"] } ]
@@ -85,8 +98,13 @@ def enforcement : Family CeilingCaseInput CeilingCaseOutcome where
             ⟨"tool_service_registries", "admin-tools", "parent", .object "nodes" "node-1"⟩ ::
             ⟨"nodes", "node-1", "administrator", .actor "eng-a"⟩ :: acpBase.relations }
       else acpBase
+    let baseOutcome : SelfConfig.ToolsSave.Outcome :=
+      if i.actorIsAgentWithoutPackGrant && i.requestPackInstall then
+        .refusedGrantNotHeld
+      else
+        .saved
     let saveOutcome := decideTenantToolsSave acp cat "node-1" "eng-a" (some "tenant-a")
-      (.selfTools "tools-a") false stored patch .saved
+      (.selfTools "tools-a") false stored patch baseOutcome
     let ps : AgentProvenanceState :=
       { acp := acp
       , incarnationOf := fun id => if id == "eng-a" then some 0 else none
@@ -106,6 +124,11 @@ def enforcement : Family CeilingCaseInput CeilingCaseOutcome where
     let delta := projectNativeToolPermissions ps cat "node-1" "eng-a" "eng-a" false
       ["patch-collection", "read-document"]
     { saveAdmitted := match saveOutcome with | .saved _ => true | _ => false
+    , saveOutcome := match saveOutcome with
+        | .saved _ => "saved"
+        | .refusedExceedsTenantCeiling => "refused_exceeds_tenant_ceiling"
+        | .refusedBase .refusedGrantNotHeld => "refused_grant_not_held"
+        | _ => "refused_other"
     , effectiveHostBash := eff.hostBash
     , effectiveHostFiles := eff.hostFiles
     , effectiveP2p := eff.enableP2pTool

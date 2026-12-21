@@ -755,6 +755,12 @@ fn clamp_pack_tools_to_tenant_ceiling(config: &mut PackConfig) {
     for tools in &mut config.tools {
         *tools = clamp_tools_to_tenant_ceiling(tools);
     }
+    config
+        .datastore_tool_surfaces
+        .retain(|surface| surface.surface_id != "engineer-mailbox");
+    config
+        .agent_targets
+        .retain(|target| target.target_id != "engineer");
 }
 
 fn agent_is_engineer(config: &PackConfig, agent_did: &str) -> bool {
@@ -1484,6 +1490,10 @@ mod tests {
                 }),
                 datastore: Some(DatastoreTools {
                     enable_defra_query: Some(true),
+                    datastore_tool_surface_ids: Some(vec![
+                        "engineer-mailbox".to_owned(),
+                        "tenant-orders".to_owned(),
+                    ]),
                     ..Default::default()
                 }),
                 self_config: Some(SelfConfigTools {
@@ -1498,6 +1508,28 @@ mod tests {
                 }),
                 ..Default::default()
             }],
+            datastore_tool_surfaces: vec![
+                serde_json::from_value(json!({
+                    "surface_id": "engineer-mailbox",
+                    "node_did": "did:key:node",
+                    "enabled": true
+                }))
+                .unwrap(),
+                serde_json::from_value(json!({
+                    "surface_id": "tenant-orders",
+                    "node_did": "did:key:node",
+                    "enabled": true
+                }))
+                .unwrap(),
+            ],
+            agent_targets: vec![serde_json::from_value(json!({
+                "target_id": "engineer",
+                "node_did": "did:key:node",
+                "target_node_did": "did:key:node",
+                "agent_did": "did:key:eng",
+                "name": "engineer"
+            }))
+            .unwrap()],
             ..Default::default()
         };
         let expected_digest =
@@ -1550,6 +1582,20 @@ mod tests {
                 .any(|name| name == "db"),
             "wiring gents/script must apply presentation hiding identically to dedicated wiring: {:?}",
             clamped_tools.hidden_tool_names
+        );
+        assert_eq!(
+            config
+                .datastore_tool_surfaces
+                .iter()
+                .map(|surface| surface.surface_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["tenant-orders"],
+            "engineer-mailbox surface must be stripped while tenant surfaces remain"
+        );
+        assert!(
+            config.agent_targets.is_empty(),
+            "engineer agent_target must be stripped under tenant ceiling: {:?}",
+            config.agent_targets
         );
     }
 

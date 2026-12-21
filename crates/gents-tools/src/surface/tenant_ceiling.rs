@@ -6,6 +6,7 @@ mod conformance {
         BashMode, BashTools, BuiltInTools, FileToolMode, FileTools, HostTools, SelfConfigTools,
     };
     use gents_protocol::operations::document::OperationActor;
+    use gents_protocol::operations::tools::ToolsOperationError;
     use gents_store::config_client::NodePermission;
     use gents_store::local::tool_permission_projection::tenant_bounded_operation_allowed;
     use gents_store::local::ToolSourcePolicy;
@@ -73,11 +74,16 @@ mod conformance {
                 "built_ins".to_owned(),
                 "self_config".to_owned(),
             ];
-            let allow_drop = BTreeSet::new();
-            let save_admitted = admit_tenant_tools_save(
+            let allow_drop = BTreeSet::from(["self_config".to_owned()]);
+            let actor = if case.actor_is_agent_without_pack_grant {
+                OperationActor::Agent
+            } else {
+                OperationActor::User
+            };
+            let save_result = admit_tenant_tools_save(
                 case.is_node_admin,
                 &ToolsActor {
-                    actor: OperationActor::User,
+                    actor,
                     agent_held: Default::default(),
                     holds_catalog: case.is_node_admin,
                     installed: None,
@@ -92,8 +98,18 @@ mod conformance {
                     own_control: Ok(()),
                 },
             )
-            .expect("admit_tenant_tools_save")
-            .is_ok();
+            .expect("admit_tenant_tools_save");
+            let save_admitted = save_result.is_ok();
+            let save_outcome = match &save_result {
+                Ok(()) => "saved".to_owned(),
+                Err(ToolsOperationError::ExceedsTenantCeiling { .. }) => {
+                    "refused_exceeds_tenant_ceiling".to_owned()
+                }
+                Err(ToolsOperationError::GrantNotHeld { .. }) => {
+                    "refused_grant_not_held".to_owned()
+                }
+                Err(other) => format!("refused_other:{other}"),
+            };
 
             // Consumer #2: REAL `AgentToolSurfaceConfig::from_tools_documents_for_tier`
             // production runtime surface + `explain_with_runtime` menu.
@@ -152,6 +168,7 @@ mod conformance {
 
             fam::CeilingCaseOutcome {
                 save_admitted,
+                save_outcome,
                 effective_host_bash,
                 effective_host_files,
                 effective_p2p,

@@ -40,10 +40,11 @@ mod validate;
 
 use args::{
     extract_agent_target, extract_allow_drop, extract_shared, parse_limit, parse_patch,
-    parse_patch_args, ParsedArgs,
+    parse_patch_args, parse_patch_entries, ParsedArgs,
 };
 use cleanup::cleanup_target;
 use contracts::help_patch_contracts;
+#[cfg(test)]
 use grants::model_resources;
 pub(crate) use grants::observe_tenant_catalog_acp;
 use observe::{append_receipt, log_config_call, observed_call};
@@ -725,6 +726,7 @@ impl ConfigCommandTool {
             &self.categories,
             self.core.held_grants().pack_install,
             self.holds_catalog_grant(),
+            self.tenant_bounded,
         )
     }
 
@@ -772,6 +774,9 @@ impl ConfigCommandTool {
     }
 
     pub(super) async fn caller_is_node_tier(&self) -> Result<bool> {
+        if self.tenant_bounded {
+            return Ok(false);
+        }
         let Ok(access) = self.core.access() else {
             return Ok(false);
         };
@@ -886,7 +891,7 @@ impl ConfigCommandTool {
         if matches!(command, "documents" | "document" | "docs" | "doc") {
             bail!(
                 "Application data documents use the db tool (query, mutate, and schema subcommands), not config (enable them in Tools.datastore / Tools.built_ins.enable_schema_tool). Granted config resources: {}. See [\"help\"]",
-                model_resources(&self.categories, self.core.held_grants().pack_install).join(", ")
+                self.enabled_resources().join(", ")
             );
         }
         if argv.get(1).is_some_and(|verb| verb == "apply") {

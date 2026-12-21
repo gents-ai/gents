@@ -322,6 +322,13 @@ where
                 }
                 .into())
             }
+            Err(error @ ToolsOperationError::ExceedsTenantCeiling { .. }) => {
+                Err(command::CommandGuidance {
+                    message: error.to_string(),
+                    next_call: command::guidance::next_call(error.recovery()),
+                }
+                .into())
+            }
             Err(other) => Err(other.into()),
         }
     });

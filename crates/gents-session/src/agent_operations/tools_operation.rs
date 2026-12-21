@@ -293,8 +293,8 @@ pub fn admit_tenant_tools_save(
     let tools: gents_documents::Tools = serde_json::from_value(normalized)
         .map_err(|err| anyhow::anyhow!("decoding merged Tools for tenant ceiling check: {err}"))?;
     if let Err(violations) = crate::surface_root::validate_tools_against_tenant_ceiling(&tools) {
-        return Ok(Err(ToolsOperationError::GrantNotHeld {
-            grants: violations,
+        return Ok(Err(ToolsOperationError::ExceedsTenantCeiling {
+            violations,
         }));
     }
     Ok(Ok(()))

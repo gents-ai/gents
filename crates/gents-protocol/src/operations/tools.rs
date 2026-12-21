@@ -67,6 +67,8 @@ pub enum ToolsOperationError {
     SharedWithoutCatalog { agents: Vec<String> },
     #[error("operator-managed {} cannot be self-granted: the acting agent does not hold {}. Save Tools without it or ask the operator to grant it", grants.join(", "), if grants.len() == 1 { "it" } else { "them" })]
     GrantNotHeld { grants: Vec<String> },
+    #[error("nothing was changed: these Tools exceed the tenant tool ceiling ({}). Save Tools using only tenant-permitted capabilities", violations.join("; "))]
+    ExceedsTenantCeiling { violations: Vec<String> },
     #[error("{source}")]
     LosesOwnControl {
         #[source]
@@ -93,9 +95,9 @@ impl ToolsOperationError {
                 verb: "update",
             },
             Self::SharedWithoutCatalog { .. } => NextCall::Inspect { resource: "agent" },
-            Self::GrantNotHeld { .. } | Self::LosesOwnControl { .. } => {
-                NextCall::Inspect { resource: RESOURCE }
-            }
+            Self::GrantNotHeld { .. }
+            | Self::ExceedsTenantCeiling { .. }
+            | Self::LosesOwnControl { .. } => NextCall::Inspect { resource: RESOURCE },
             Self::PluginNotInstalled { .. } => NextCall::List { resource: "pack" },
             Self::Document(error) => error.recovery(RESOURCE),
             Self::Delete(error) => error.recovery(RESOURCE),
@@ -109,6 +111,7 @@ impl ToolsOperationError {
                 Some(ToolsSaveOutcome::RefusedShared)
             }
             Self::GrantNotHeld { .. } => Some(ToolsSaveOutcome::RefusedGrantNotHeld),
+            Self::ExceedsTenantCeiling { .. } => None,
             Self::LosesOwnControl { .. } => Some(ToolsSaveOutcome::RefusedLosesOwnControl),
             Self::DropsSettings { .. } => Some(ToolsSaveOutcome::RefusedDropsSettings),
             Self::PluginNotInstalled { .. } => Some(ToolsSaveOutcome::RefusedPluginNotInstalled),

@@ -2862,3 +2862,198 @@ async fn task_authoring_refuses_command_and_gates_hooks_on_host_bash_write() {
         "expected target host.bash write refusal, got: {target_hook_err}"
     );
 }
+
+#[nuclei::test]
+async fn config_agent_update_edit_keys_conform_to_lean() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-agent-edit-keys").await;
+    agent_home
+        .user_access
+        .transact_write("test.grant_selected_edit_keys", |txn| {
+            let owner = agent_home.node_did();
+            let agent = agent_home.agent_did();
+            Box::pin(async move {
+                gents_documents::grant_selected_self_configuration(txn, owner, agent).await
+            })
+        })
+        .await
+        .expect("grant selected self-configuration");
+    let mut cfg = config(&["agent", "tools"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(gents_session::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build self-config tool");
+
+    let inspected: Value = serde_json::from_str(
+        &tools[0]
+            .call(
+                json!({"argv": ["agent", "get"]}).to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("agent get"),
+    )
+    .expect("parse agent get");
+    let profile_id = inspected["effective_config"]["agent"]["inference_profile_id"]
+        .as_str()
+        .expect("agent inference_profile_id")
+        .to_owned();
+    let context_id = inspected["effective_config"]["agent"]["context_id"]
+        .as_str()
+        .expect("agent context_id")
+        .to_owned();
+
+    for case in gents_lean_vocab::families::contracts_self_config_agent_edit_key::cases() {
+        let field = case.input.field.clone();
+        let value = match field.as_str() {
+            "display_name" => json!("Conformance Agent"),
+            "description" => json!("Conformance description"),
+            "system_prompt" => json!("Conformance updated prompt"),
+            "inference_profile_id" => json!(profile_id),
+            "context_id" => json!(context_id),
+            "enabled" => json!(true),
+            "tags" => json!(["conformance"]),
+            _ => json!("forged"),
+        };
+        let mut set = serde_json::Map::new();
+        set.insert(field.clone(), value);
+        let result = tools[0]
+            .call(
+                json!({
+                    "argv": ["agent", "update"],
+                    "target_id": agent_home.agent_did(),
+                    "set": set,
+                })
+                .to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await;
+        if let Err(ref error) = result {
+            assert!(
+                error.to_string().contains("unsupported agent edit field"),
+                "field {field:?} refused with unexpected error: {error}"
+            );
+        }
+        case.check(result.is_ok());
+    }
+}
+
+#[nuclei::test]
+async fn config_agent_update_sets_system_prompt_on_unshared_context() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-agent-update-prompt").await;
+    agent_home
+        .user_access
+        .transact_write("test.grant_selected_prompt", |txn| {
+            let owner = agent_home.node_did();
+            let agent = agent_home.agent_did();
+            Box::pin(async move {
+                gents_documents::grant_selected_self_configuration(txn, owner, agent).await
+            })
+        })
+        .await
+        .expect("grant selected self-configuration");
+    let mut cfg = config(&["agent", "tools"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(gents_session::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build self-config tool");
+
+    let new_prompt = "You are a concise specialist focused strictly on DefraDB queries.";
+    tools[0]
+        .call(
+            json!({
+                "argv": ["agent", "update"],
+                "target_id": agent_home.agent_did(),
+                "set": {"system_prompt": new_prompt}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("config agent update set.system_prompt must succeed");
+
+    let inspected: Value = serde_json::from_str(
+        &tools[0]
+            .call(
+                json!({"argv": ["agent", "get"]}).to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("agent get after update"),
+    )
+    .expect("parse agent get");
+    assert_eq!(
+        inspected["effective_config"]["context"]["system_prompt"].as_str(),
+        Some(new_prompt),
+        "unshared AgentContext.system_prompt must update: {inspected}"
+    );
+}
+
+#[nuclei::test]
+async fn tenant_bounded_tools_update_refuses_exceeds_tenant_ceiling_with_clean_guidance() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-tenant-ceiling-msg").await;
+    agent_home
+        .user_access
+        .transact_write("test.grant_selected_ceiling", |txn| {
+            let owner = agent_home.node_did();
+            let agent = agent_home.agent_did();
+            Box::pin(async move {
+                gents_documents::grant_selected_self_configuration(txn, owner, agent).await
+            })
+        })
+        .await
+        .expect("grant selected self-configuration");
+    let mut cfg = config(&["agent", "tools"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    cfg.tenant_bounded = true;
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(gents_session::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build tenant-bounded self-config tool");
+
+    let err = tools[0]
+        .call(
+            json!({
+                "argv": ["tools", "update"],
+                "set": {"agents": {"enabled": true, "target_ids": ["worker"]}}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("tenant-bounded agent must not enable agents delegation")
+        .to_string();
+    assert!(
+        err.contains("exceed the tenant tool ceiling"),
+        "expected dedicated ExceedsTenantCeiling wording, got: {err}"
+    );
+    assert!(
+        !err.contains("ask the operator to grant it"),
+        "tenant ceiling refusal must not tell tenant agent to ask operator to grant it: {err}"
+    );
+}
