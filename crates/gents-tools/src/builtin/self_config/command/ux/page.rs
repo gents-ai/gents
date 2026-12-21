@@ -110,7 +110,7 @@ impl ConfigCommandTool {
         let invalid = page.validate().err().map(|error| format!("{error:#}"));
         let admitted = findings.is_empty() && invalid.is_none();
         let listing = gents_documents::ux_page::listing_id(&page.page_id);
-        let renders = super::super::ux_preview::renders(self.ux_preview_assets.as_deref());
+        let renders = self.renders();
         ordered! {
             "page": page.page_id,
             "admitted": admitted,
@@ -124,7 +124,7 @@ impl ConfigCommandTool {
             } else {
                 None
             },
-            "note": (admitted && !renders).then_some("Lint is the check this build has: it has no page renderer, so ux preview renders nothing here. The page is seen in the desktop app."),
+            "note": (admitted && !renders).then_some("Lint only: no page renderer attached. Select this local node in Gents Desktop to render the page."),
         }
         .pretty()
     }

@@ -45,6 +45,11 @@ pub(crate) fn context() -> tauri::Context<tauri::Wry> {
     tauri::generate_context!()
 }
 
+#[cfg(all(desktop, feature = "custom-protocol"))]
+pub(crate) fn preview_builder() -> tauri::Builder<tauri::Wry> {
+    tauri::Builder::default().invoke_handler(tauri::generate_handler![crate::preview::preview])
+}
+
 pub fn run() {
     install_tracing(TracingConfig {
         filter: None,

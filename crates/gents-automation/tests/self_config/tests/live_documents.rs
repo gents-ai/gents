@@ -209,7 +209,7 @@ async fn a_fileless_agent_creates_edits_lints_disables_and_removes_a_page() {
         error.contains("snake_case") && error.contains(r#"use \"not_snake\""#),
         "{error}"
     );
-    if !gents_tools::ux_preview::renderer_available(None) {
+    if gents_tools::ux_preview::Renderer::resolve(Some(home.path()), None).is_err() {
         let preview_err = call(&tools, json!({"argv":["ux","preview","page/notes"]}))
             .await
             .unwrap_err();
@@ -250,7 +250,7 @@ async fn page_and_plugin_help_name_the_document_verbs() {
     ] {
         assert!(page.contains(expected), "{expected}: {page}");
     }
-    if gents_tools::ux_preview::renderer_available(None) {
+    if gents_tools::ux_preview::Renderer::resolve(Some(home.path()), None).is_ok() {
         assert!(page.contains("ux preview page/ID"), "{page}");
     } else {
         assert!(

@@ -681,7 +681,7 @@ impl ConfigCommandTool {
                 "previewing and installing the same build again writes it",
             )
             .await?;
-        let next_call = if super::super::ux_preview::renders(self.ux_preview_assets.as_deref()) {
+        let next_call = if self.renders() {
             json!({"argv":["ux","preview",format!("page/{}", at.id)]})
         } else {
             json!({"argv":["page","lint",at.id]})

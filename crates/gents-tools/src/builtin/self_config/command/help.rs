@@ -23,7 +23,7 @@ pub(super) struct Page {
 impl ConfigCommandTool {
     pub(super) fn help(&self, resource: Option<&str>, command: Vec<&str>) -> Result<String> {
         let enabled = self.enabled_resources();
-        let renders = super::ux_preview::renders(self.ux_preview_assets.as_deref());
+        let renders = self.renders();
         let Some(requested) = resource else {
             return Ok(self.help_index(&enabled, renders));
         };
@@ -345,7 +345,7 @@ impl ConfigCommandTool {
         };
         match verb {
             "preview" => {
-                anyhow::ensure!(renders, "ux preview requires a build with a page renderer");
+                anyhow::ensure!(renders, crate::ux_preview::NO_RENDERER_MESSAGE);
                 Ok("ux preview PLUGIN  render page/ID, a listed id or a page file in the real sandbox with this node's data (compiles .tsx/.ts/.jsx/.mts via oxc); ux preview --help\nPage: [\"help\",\"ux\"]".to_owned())
             }
             "lint" => {
@@ -944,7 +944,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             commands: &[
                 "ux lint FILE  the static lint on one page file inside the tool root, compiling a .tsx, .ts, .jsx or .mts entry first; page/ID lints a page document",
                 "page lint ID  the static lint on a stored page's module and stylesheet",
-                "ux preview PLUGIN  render page/ID, a listed id or a page file in the real sandbox with this node's data, on a build with a page renderer; ux preview --help",
+                "ux preview PLUGIN  render page/ID, a listed id or a page file in the real sandbox with this node's data, when a page renderer is attached; ux preview --help",
                 "ux list  options: limit, cursor; every page on this node with its door, areas and data grants",
                 "ux module ID  the module the desktop receives for a listed id, source capped at 64 KiB",
             ],
@@ -1323,7 +1323,7 @@ fn crud_page(
         }
     }
     let next = if resource == "page" && !context.renders {
-        "page lint ID (this build has no page renderer, so stop after page lint); fix what the report names before saying the page works."
+        "page lint ID (no page renderer attached; select this local node in Gents Desktop to render); fix what the report names before saying the page works."
     } else {
         page.next
     };
