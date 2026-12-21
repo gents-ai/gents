@@ -1,13 +1,13 @@
 import { spawn } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { createServer } from "node:net";
 import { dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright";
 
+import { chooseLoopbackPort } from "./loopback-port.mjs";
 import { startMockInference } from "./mock-inference.mjs";
 
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -61,7 +61,7 @@ for (const signal of ["SIGINT", "SIGTERM"]) {
 
 try {
   const viewport = parseViewport(options.viewport);
-  const port = await choosePort(options.port);
+  const port = await chooseLoopbackPort(options.port, "port");
   const baseUrl = `http://127.0.0.1:${port}`;
 
   if (options.backend === "live" && !options.inferenceUrl) {
@@ -850,27 +850,6 @@ function takeSwitch(values, name) {
   }
   values.splice(index, 1);
   return true;
-}
-
-function choosePort(rawPort) {
-  const requested = rawPort === null ? 0 : Number(rawPort);
-  if (!Number.isInteger(requested) || requested < 0 || requested > 65_535) {
-    throw new Error(`invalid port: ${rawPort}`);
-  }
-  return new Promise((resolvePort, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen({ host: "127.0.0.1", port: requested }, () => {
-      const address = server.address();
-      server.close(() => {
-        if (address && typeof address === "object") {
-          resolvePort(address.port);
-        } else {
-          reject(new Error("could not allocate a Vite port"));
-        }
-      });
-    });
-  });
 }
 
 function clampTimeout(value) {

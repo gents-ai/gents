@@ -27,16 +27,17 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
-from gate import LINUX_SYSTEM_LIBRARIES  # noqa: E402
+from gate import linux_system_library_problem  # noqa: E402
 
 GIB = 1024 ** 3
+# Pre-flight runs before setup-rust-build-cache.sh / ensure-rust-build-space.py
+# reclaims this runner's Cargo target cache, so its default floor stays at
+# 10 GiB rather than ensure-rust-build-space.py's 64 GiB post-reclaim default.
+# When CARGO_BUILD_MIN_FREE_GIB is explicitly set in the environment and
+# GENTS_PREFLIGHT_MIN_FREE_GIB is not, pre-flight honors it directly.
 DEFAULT_MIN_FREE_GIB = 10.0
 DEFAULT_MIN_TOTAL_RAM_GIB = 4.0
 DEFAULT_MIN_AVAIL_RAM_GIB = 2.0
-PROVISIONING_HINT = (
-    "install them on every host of the runner's role "
-    "(amygdala infra/services/github-runners/provision-ghrunner-root.sh)"
-)
 
 
 @dataclass(frozen=True)
@@ -68,49 +69,22 @@ def _env_float(name: str, default: float) -> float:
     return value
 
 
+def _resolve_default_min_free_gib() -> float:
+    if os.environ.get("GENTS_PREFLIGHT_MIN_FREE_GIB", "").strip():
+        return _env_float("GENTS_PREFLIGHT_MIN_FREE_GIB", DEFAULT_MIN_FREE_GIB)
+    if os.environ.get("CARGO_BUILD_MIN_FREE_GIB", "").strip():
+        return _env_float("CARGO_BUILD_MIN_FREE_GIB", DEFAULT_MIN_FREE_GIB)
+    return DEFAULT_MIN_FREE_GIB
+
+
 def check_linux_system_libraries(
     *,
     which_fn=shutil.which,
     run_fn=subprocess.run,
 ) -> list[str]:
     """Return failure messages for missing pkg-config or Linux system libraries."""
-    if not which_fn("pkg-config"):
-        packages = " ".join(dict.fromkeys(LINUX_SYSTEM_LIBRARIES.values()))
-        return [
-            f"pkg-config is not installed on this Linux runner (required to verify "
-            f"system packages: {packages}); {PROVISIONING_HINT}"
-        ]
-
-    modules = list(LINUX_SYSTEM_LIBRARIES.keys())
-    fast = run_fn(
-        ["pkg-config", "--exists", *modules],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        check=False,
-    )
-    if fast.returncode == 0:
-        return []
-
-    missing_packages: list[str] = []
-    missing_modules: list[str] = []
-    for module, package in LINUX_SYSTEM_LIBRARIES.items():
-        probe = run_fn(
-            ["pkg-config", "--exists", module],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            check=False,
-        )
-        if probe.returncode != 0:
-            missing_modules.append(module)
-            if package not in missing_packages:
-                missing_packages.append(package)
-
-    if not missing_packages:
-        return []
-    return [
-        f"this runner lacks the system packages {' '.join(missing_packages)} "
-        f"(missing pkg-config modules: {', '.join(missing_modules)}); {PROVISIONING_HINT}"
-    ]
+    problem = linux_system_library_problem(which_fn=which_fn, run_fn=run_fn)
+    return [problem] if problem else []
 
 
 def read_linux_meminfo(meminfo_path: Path = Path("/proc/meminfo")) -> tuple[float | None, float | None]:
@@ -324,8 +298,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument(
         "--min-free-gib",
         type=float,
-        default=_env_float("GENTS_PREFLIGHT_MIN_FREE_GIB", DEFAULT_MIN_FREE_GIB),
-        help="Minimum required free disk space in GiB (0 disables).",
+        default=_resolve_default_min_free_gib(),
+        help=(
+            "Minimum required free disk space in GiB before Cargo cache reclamation "
+            "(defaults to GENTS_PREFLIGHT_MIN_FREE_GIB, then CARGO_BUILD_MIN_FREE_GIB, "
+            f"else {DEFAULT_MIN_FREE_GIB:g}; 0 disables)."
+        ),
     )
     parser.add_argument(
         "--min-total-ram-gib",
