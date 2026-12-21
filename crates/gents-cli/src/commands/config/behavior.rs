@@ -244,6 +244,13 @@ fn with_target(command: &str, home: Option<&std::path::Path>, graphql: Option<&s
     command
 }
 
+fn with_node_did(mut command: String, node_did: Option<&str>) -> String {
+    if let Some(node_did) = node_did.map(str::trim).filter(|did| !did.is_empty()) {
+        command.push_str(&format!(" --node-did {node_did}"));
+    }
+    command
+}
+
 fn optional_update(value: Option<String>) -> StringUpdate {
     value.map(StringUpdate::Set).unwrap_or_default()
 }
@@ -460,11 +467,15 @@ pub(super) async fn agent_tools(args: AgentToolsArgs) -> Result<()> {
                 &refusal.runtime_owner_did,
                 access.actor_did().as_deref(),
             );
-            anyhow::bail!(
-                "{}\nNext: {}",
-                refusal.explanation(&holder),
-                refusal.command
+            let command = with_node_did(
+                with_target(
+                    &refusal.command,
+                    args.home.as_deref(),
+                    args.graphql.as_deref(),
+                ),
+                args.node_did.as_deref(),
             );
+            anyhow::bail!("{}\nNext: {command}", refusal.explanation(&holder));
         }
         return Err(error);
     }
@@ -687,6 +698,35 @@ mod tests {
         assert_eq!(
             unpublished["host_root_access"]["user_command"],
             "gents config workspace-root list --home /node/home"
+        );
+    }
+
+    #[test]
+    fn owner_tools_next_command_carries_the_selected_target() {
+        let refusal = gents_protocol::operations::agent::OwnerToolsRefusal::new(
+            "did:key:node",
+            "did:key:owner",
+            "did:key:agent",
+            "owner-tools",
+            vec!["bash".to_owned()],
+        );
+        let next = |home: Option<&std::path::Path>, graphql, node_did| {
+            super::with_node_did(
+                super::with_target(&refusal.command, home, graphql),
+                node_did,
+            )
+        };
+        assert_eq!(
+            next(None, None, None),
+            "gents config agent tools did:key:agent owner-tools"
+        );
+        assert_eq!(
+            next(Some(std::path::Path::new("/other/home")), None, None),
+            "gents config agent tools did:key:agent owner-tools --home /other/home"
+        );
+        assert_eq!(
+            next(None, Some("http://node/graphql"), Some("did:key:node")),
+            "gents config agent tools did:key:agent owner-tools --graphql http://node/graphql --node-did did:key:node"
         );
     }
 
