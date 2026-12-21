@@ -521,11 +521,39 @@ impl WriteTool {
                 })
                 .await
         } else {
-            self.access
+            let result = self
+                .access
                 .transact_write("application_write", |txn| {
                     Box::pin(self.in_transaction(txn, args, plan.clone()))
                 })
-                .await
+                .await;
+            match result {
+                Ok(value) => Ok(value),
+                Err(error) => {
+                    let deleted_id = match &error {
+                        WriteFailure::Recovery(_) => None,
+                        WriteFailure::Access(err) => {
+                            gents_store::config_client::deleted_document_id_in(err)
+                                .map(str::to_owned)
+                        }
+                        WriteFailure::Other(err) => {
+                            gents_store::config_client::deleted_document_id_in(err.as_ref())
+                                .map(str::to_owned)
+                        }
+                    };
+                    if let Some(doc_id) = deleted_id {
+                        Err(recovery(
+                            format!(
+                                "cannot recreate deleted document {doc_id} in {collection}: DefraDB permanently tombstones deleted content-addressed _docIDs (derived from initial field values). Vary at least one field value to create a new document, or update existing documents in place instead of deleting and recreating identical content"
+                            ),
+                            DB_TOOL_NAME,
+                            json!({"argv": ["help", "mutate", operation]}),
+                        ))
+                    } else {
+                        Err(error)
+                    }
+                }
+            }
         }
     }
 

@@ -22,7 +22,36 @@ use gents_loop::live_output::DeferredToolWrites;
 use gents_loop::tool::ToolCallEnvelope;
 use gents_loop::tool::{BoxFuture, ToolDefinition, ToolDispatchResult, ToolDyn, ToolError};
 use gents_pack::plugin::store::InstalledPlugin;
-use gents_pack::plugin::PluginVerdict;
+use gents_pack::plugin::{PluginOutcome, PluginVerdict};
+
+/// Format a non-success plugin outcome with a prefix matching its verdict
+/// rather than blaming every failure on a missing result.
+pub fn format_verdict_failure(coordinate: &str, outcome: &PluginOutcome) -> String {
+    match outcome.verdict {
+        PluginVerdict::Success => format!("plugin {coordinate} succeeded"),
+        PluginVerdict::Failed => format!("plugin {coordinate} failed: {}", outcome.diagnostics),
+        PluginVerdict::Timeout => format!("plugin {coordinate} timed out: {}", outcome.diagnostics),
+        PluginVerdict::OutOfFuel => {
+            format!(
+                "plugin {coordinate} ran out of fuel: {}",
+                outcome.diagnostics
+            )
+        }
+        PluginVerdict::OutOfMemory => {
+            format!(
+                "plugin {coordinate} exceeded memory limit: {}",
+                outcome.diagnostics
+            )
+        }
+        PluginVerdict::Refused => {
+            format!("plugin {coordinate} was refused: {}", outcome.diagnostics)
+        }
+        PluginVerdict::BadOutput => format!(
+            "plugin {coordinate} did not return a result: {}",
+            outcome.diagnostics
+        ),
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
@@ -295,9 +324,9 @@ impl PluginTool {
                     deferred_writes = self.defer_writes(context, &mut call.outcome.output)?;
                     Ok((call.outcome.output, call.binding_note))
                 }
-                _ => Err(tool_error(format!(
-                    "plugin {} did not return a result: {}",
-                    call.coordinate, call.outcome.diagnostics
+                _ => Err(tool_error(format_verdict_failure(
+                    &call.coordinate,
+                    &call.outcome,
                 ))),
             });
         Invoked {
@@ -580,5 +609,52 @@ mod tests {
         let mut missing = json!({"page":3});
         assert!(fill_inputs(&ToolCallEnvelope::default(), &mut missing, &fields()).is_err());
         assert_eq!(missing, json!({"page":3}));
+    }
+
+    #[test]
+    fn format_verdict_failure_uses_accurate_prefix_per_verdict() {
+        let outcome = |verdict: PluginVerdict, diagnostics: &str| PluginOutcome {
+            verdict,
+            output: serde_json::Value::Null,
+            diagnostics: diagnostics.to_owned(),
+            fuel_used: 0,
+            wall_ms: 0,
+        };
+        assert_eq!(
+            format_verdict_failure(
+                "gents/script",
+                &outcome(PluginVerdict::Failed, "TypeError: boom")
+            ),
+            "plugin gents/script failed: TypeError: boom"
+        );
+        assert_eq!(
+            format_verdict_failure("gents/script", &outcome(PluginVerdict::Timeout, "5s limit")),
+            "plugin gents/script timed out: 5s limit"
+        );
+        assert_eq!(
+            format_verdict_failure(
+                "gents/script",
+                &outcome(PluginVerdict::OutOfFuel, "exhausted")
+            ),
+            "plugin gents/script ran out of fuel: exhausted"
+        );
+        assert_eq!(
+            format_verdict_failure(
+                "gents/script",
+                &outcome(PluginVerdict::OutOfMemory, "64 MiB")
+            ),
+            "plugin gents/script exceeded memory limit: 64 MiB"
+        );
+        assert_eq!(
+            format_verdict_failure("gents/script", &outcome(PluginVerdict::Refused, "denied")),
+            "plugin gents/script was refused: denied"
+        );
+        assert_eq!(
+            format_verdict_failure(
+                "gents/script",
+                &outcome(PluginVerdict::BadOutput, "empty stdout")
+            ),
+            "plugin gents/script did not return a result: empty stdout"
+        );
     }
 }

@@ -171,19 +171,98 @@ impl CollectionScope {
         matches!(self, Self::All)
     }
 
+    pub fn partitioned_allowed(&self) -> Option<(Vec<String>, Vec<String>)> {
+        match self {
+            Self::All => None,
+            Self::None => Some((Vec::new(), Vec::new())),
+            Self::Only(allowed) => {
+                let mut app = Vec::new();
+                let mut runtime = Vec::new();
+                for name in allowed {
+                    if gents_documents::PROTECTED_DATASTORE_COLLECTIONS.contains(&name.as_str()) {
+                        continue;
+                    }
+                    if gents_store::schema::catalog::is_runtime_collection(name) {
+                        runtime.push(name.clone());
+                    } else {
+                        app.push(name.clone());
+                    }
+                }
+                Some((app, runtime))
+            }
+        }
+    }
+
+    pub(crate) fn discovery_hint(&self) -> String {
+        match self.partitioned_allowed() {
+            None => r#"discover visible collections with db {"argv":["query","fields"]}"#.to_owned(),
+            Some((app, runtime)) if app.is_empty() && runtime.is_empty() => {
+                "allowed query scope is empty (deny-all)".to_owned()
+            }
+            Some((app, runtime)) if !app.is_empty() && runtime.is_empty() => format!(
+                "allowed collections: [{}]; inspect fields with db {{\"argv\":[\"query\",\"fields\"]}}",
+                app.join(", ")
+            ),
+            Some((app, runtime)) if !app.is_empty() => format!(
+                "allowed application collections: [{}] (+{} internal runtime collections); list all with db {{\"argv\":[\"query\",\"fields\"]}}",
+                app.join(", "),
+                runtime.len()
+            ),
+            Some((_, runtime)) => format!(
+                "allowed runtime collections ({}): [{}]; list with db {{\"argv\":[\"query\",\"fields\"]}}",
+                runtime.len(),
+                summarize_names(&runtime, 5)
+            ),
+        }
+    }
+
     pub fn ensure_allowed(&self, collection: &str) -> Result<()> {
         gents_documents::reject_protected_collection_name(collection)?;
         match self {
             Self::All => Ok(()),
             Self::Only(allowed) if allowed.contains(collection) => Ok(()),
             Self::None => bail!(
-                "collection {collection:?} is not within the allowed query scope: [] (deny-all)"
+                "collection {collection:?} is not within the allowed query scope: [] (deny-all); list visible collections with db {{\"argv\":[\"query\",\"fields\"]}} or configure Tools.datastore.defra_query_collections"
             ),
-            Self::Only(allowed) => bail!(
-                "collection {collection:?} is not within the allowed query scope: [{}]",
-                allowed.iter().cloned().collect::<Vec<_>>().join(", ")
-            ),
+            Self::Only(_) => {
+                let (app, runtime) = self.partitioned_allowed().unwrap_or_default();
+                if app.is_empty() && runtime.is_empty() {
+                    bail!(
+                        "collection {collection:?} is not within the allowed query scope: [] (deny-all); configure Tools.datastore.defra_query_collections"
+                    );
+                }
+                if !app.is_empty() && runtime.is_empty() {
+                    bail!(
+                        "collection {collection:?} is not within the allowed query scope: [{}]; list with db {{\"argv\":[\"query\",\"fields\"]}} or update Tools.datastore.defra_query_collections",
+                        app.join(", ")
+                    );
+                }
+                if !app.is_empty() {
+                    bail!(
+                        "collection {collection:?} is not within the allowed query scope; application collections: [{}] (plus {} internal runtime collections); list all with db {{\"argv\":[\"query\",\"fields\"]}} or update Tools.datastore.defra_query_collections",
+                        app.join(", "),
+                        runtime.len()
+                    );
+                }
+                bail!(
+                    "collection {collection:?} is not within the allowed query scope (no application collections granted; {} internal runtime collections: [{}]); list all with db {{\"argv\":[\"query\",\"fields\"]}} or update Tools.datastore.defra_query_collections",
+                    runtime.len(),
+                    summarize_names(&runtime, 5)
+                );
+            }
         }
+    }
+}
+
+fn summarize_names(names: &[String], max_shown: usize) -> String {
+    if names.len() <= max_shown {
+        names.join(", ")
+    } else {
+        format!(
+            "{}, ... (+{} more)",
+            names[..max_shown].join(", "),
+            names.len() - max_shown
+        )
     }
 }
 
@@ -326,5 +405,32 @@ mod tests {
                 "{collection}.{field} is not a field of the current SDL"
             );
         }
+    }
+
+    #[test]
+    fn ensure_allowed_partitions_application_collections_before_runtime_collections() {
+        let mut collections: Vec<String> = AGENT_CONFIG_QUERY_COLLECTIONS
+            .iter()
+            .map(|c| (*c).to_owned())
+            .collect();
+        collections.push("Shipment".into());
+        collections.push("Invoice".into());
+        let scope = CollectionScope::restricted(collections);
+        let err = scope.ensure_allowed("Missing").unwrap_err().to_string();
+        assert!(err.contains("not within the allowed query scope"), "{err}");
+        assert!(
+            err.contains("application collections: [Invoice, Shipment]"),
+            "{err}"
+        );
+        assert!(err.contains("internal runtime collections"), "{err}");
+        assert!(err.contains(r#"["query","fields"]"#), "{err}");
+        assert!(
+            err.contains("Tools.datastore.defra_query_collections"),
+            "{err}"
+        );
+        assert!(
+            !err.contains("PeerPairingApplied"),
+            "runtime collections should be summarized rather than dumped verbatim: {err}"
+        );
     }
 }

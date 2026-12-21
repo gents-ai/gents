@@ -506,7 +506,7 @@ pub(super) fn automation_request(
                     gents_documents::reject_protected_collection_name(collection)?;
                     anyhow::ensure!(
                         gents_documents::collection_is_installed(txn, collection).await?,
-                        "event source source_collection {collection:?} is not an installed collection; install its schema first with the schema tool (argv:[\"help\",\"collection\"])"
+                        "event source source_collection {collection:?} is not an installed collection; install its schema first with db (argv:[\"help\",\"schema\",\"collection\"])"
                     );
                 }
             }

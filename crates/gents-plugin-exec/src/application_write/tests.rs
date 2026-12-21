@@ -1355,23 +1355,149 @@ mod plugin {
                         !empty_err.contains(domain),
                         "empty_err leaked {domain}: {empty_err}"
                     );
-                    let help_err = tool
-                        .call(
-                            serde_json::from_value(json!({"argv": ["help", domain]})).unwrap(),
-                            &env,
+                    if domain == "mutate" {
+                        let help_ok: Value = serde_json::from_str(
+                            &tool
+                                .call(
+                                    serde_json::from_value(json!({"argv": ["help", "mutate"]}))
+                                        .unwrap(),
+                                    &env,
+                                )
+                                .await
+                                .expect("mutate help should succeed read-only when ungranted"),
                         )
-                        .await
-                        .unwrap_err()
-                        .to_string();
-                    assert!(
-                        help_err.contains("not granted"),
-                        "help {domain}: {help_err}"
-                    );
+                        .unwrap();
+                        assert_eq!(help_ok["granted"], json!(false), "{help_ok}");
+                        assert!(
+                            help_ok["grant_guidance"]
+                                .as_str()
+                                .unwrap()
+                                .contains("not granted"),
+                            "help mutate: {help_ok}"
+                        );
+                    } else {
+                        let help_err = tool
+                            .call(
+                                serde_json::from_value(json!({"argv": ["help", domain]})).unwrap(),
+                                &env,
+                            )
+                            .await
+                            .unwrap_err()
+                            .to_string();
+                        assert!(
+                            help_err.contains("not granted"),
+                            "help {domain}: {help_err}"
+                        );
+                    }
                 }
             }
             assert!(def.description.contains("help"));
             assert!(argv_desc.contains("\"help\""));
         }
+
+        node.shutdown().await.expect("node shutdown");
+    }
+
+    #[nuclei::test]
+    async fn recreating_deleted_document_returns_actionable_tombstone_guidance() {
+        let db = gents_store::test_support::TestStore::start(
+            "mutate-tombstone-guidance",
+            gents_session::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let node = db.node.clone();
+        node.add_collection("type Parcel { code: String }")
+            .await
+            .unwrap();
+        let tool = WriteTool::new(
+            ConfigAccess::local(node.clone()),
+            BTreeSet::from(["Parcel".into()]),
+            None,
+        );
+        let env = gents_loop::tool::ToolCallEnvelope::default();
+
+        let create_preview: Value = serde_json::from_str(
+            &tool
+                .call(
+                    serde_json::from_value(json!({
+                        "argv": ["mutate", "preview", "create"],
+                        "options": {"collection": "Parcel", "input": {"code": "P-1"}}
+                    }))
+                    .unwrap(),
+                    &env,
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let created: Value = serde_json::from_str(
+            &tool
+                .call(
+                    serde_json::from_value(create_preview["next_call"]["args"].clone()).unwrap(),
+                    &env,
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let doc_id = created["effect"]["documents"][0]["_docID"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+        let del_preview: Value = serde_json::from_str(
+            &tool
+                .call(
+                    serde_json::from_value(json!({
+                        "argv": ["mutate", "preview", "delete"],
+                        "options": {
+                            "collection": "Parcel",
+                            "filter": {"_docID": {"_eq": doc_id}},
+                            "max_targets": 1
+                        }
+                    }))
+                    .unwrap(),
+                    &env,
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        tool.call(
+            serde_json::from_value(del_preview["next_call"]["args"].clone()).unwrap(),
+            &env,
+        )
+        .await
+        .unwrap();
+
+        let recreate_preview: Value = serde_json::from_str(
+            &tool
+                .call(
+                    serde_json::from_value(json!({
+                        "argv": ["mutate", "preview", "create"],
+                        "options": {"collection": "Parcel", "input": {"code": "P-1"}}
+                    }))
+                    .unwrap(),
+                    &env,
+                )
+                .await
+                .unwrap(),
+        )
+        .unwrap();
+        let err = tool
+            .call(
+                serde_json::from_value(recreate_preview["next_call"]["args"].clone()).unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains(&doc_id), "{err}");
+        assert!(
+            err.contains("tombstone") && err.contains("Vary at least one field"),
+            "{err}"
+        );
+        assert!(!err.contains("QueryResponseError"), "{err}");
 
         node.shutdown().await.expect("node shutdown");
     }

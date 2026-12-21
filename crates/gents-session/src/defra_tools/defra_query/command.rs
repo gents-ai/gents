@@ -66,15 +66,88 @@ impl From<ResolveError> for QueryCommandError {
     }
 }
 
-pub(super) fn collection_guidance(has_schema: bool, holds_tools: bool) -> String {
-    let mut parts = vec!["collection names a GraphQL type, not a datastore surface or tool"];
+pub(super) fn collection_guidance(
+    has_schema: bool,
+    holds_tools: bool,
+    scope: Option<&CollectionScope>,
+) -> String {
+    let mut parts =
+        vec!["collection names a GraphQL type, not a datastore surface or tool".to_owned()];
     if has_schema {
-        parts.push("discover names with schema collection list");
+        parts.push("discover names with db schema collection list".to_owned());
+    } else if let Some(scope) = scope {
+        parts.push(scope.discovery_hint());
     }
     if holds_tools {
-        parts.push("inspect a surface with config datastore get SURFACE_ID");
+        parts.push("inspect a surface with config datastore get SURFACE_ID".to_owned());
     }
     parts.join("; ")
+}
+
+async fn discover_visible_collections(
+    access: &dyn ConfigRead,
+    scope: &CollectionScope,
+) -> Result<(Vec<String>, Vec<String>)> {
+    if let Some(partitioned) = scope.partitioned_allowed() {
+        return Ok(partitioned);
+    }
+    let response = access
+        .execute_read(
+            "{ __schema { queryType { fields { name type { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } } }",
+        )
+        .await?;
+    let mut app = Vec::new();
+    let mut runtime = Vec::new();
+    if let Some(fields) = response
+        .pointer("/data/__schema/queryType/fields")
+        .and_then(Value::as_array)
+    {
+        for field in fields {
+            let Some(name) = field.get("name").and_then(Value::as_str) else {
+                continue;
+            };
+            if name.starts_with('_')
+                || gents_store::config_client::schema_introspection::is_aggregate_pseudo_field(name)
+                || gents_documents::PROTECTED_DATASTORE_COLLECTIONS.contains(&name)
+            {
+                continue;
+            }
+            if !returns_collection_object(field.get("type"), name) {
+                continue;
+            }
+            if gents_store::schema::catalog::is_runtime_collection(name) {
+                runtime.push(name.to_owned());
+            } else {
+                app.push(name.to_owned());
+            }
+        }
+    }
+    app.sort();
+    app.dedup();
+    runtime.sort();
+    runtime.dedup();
+    Ok((app, runtime))
+}
+
+fn returns_collection_object(ty: Option<&Value>, collection_name: &str) -> bool {
+    let mut current = ty;
+    let mut saw_list = false;
+    while let Some(node) = current {
+        let kind = node.get("kind").and_then(Value::as_str).unwrap_or_default();
+        match kind {
+            "NON_NULL" => current = node.get("ofType"),
+            "LIST" => {
+                saw_list = true;
+                current = node.get("ofType");
+            }
+            "OBJECT" => {
+                return saw_list
+                    && node.get("name").and_then(Value::as_str) == Some(collection_name);
+            }
+            _ => return false,
+        }
+    }
+    false
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -135,7 +208,7 @@ pub fn query_help(command: Option<&str>, has_schema: bool, holds_tools: bool) ->
             }
             Ok(text)
         }
-        Some("fields") => Ok("{argv:[\"query\",\"fields\"],options:{collection:\"Shipment\"}}. Returns available field names and types.".to_owned()),
+        Some("fields") => Ok("{argv:[\"query\",\"fields\"],options:{collection:\"Shipment\"}}. Returns available field names and types. Omit options.collection to list the collections visible in this agent's query scope.".to_owned()),
         Some("find") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"reference\",\"status\",\"carrier.name\"],filter:{status:{_eq:\"queued\"}},order:[{priority:\"ASC\"}],offset:0,limit:20}}. Explicit field names are required (no \"*\"; discover with argv:[\"query\",\"fields\"]); relation.field reads a related document's field, one relationship deep. A list relationship shows up to 20 per row; truncated_relations names rows with more. Grants and ACP apply to related documents. Default limit 50, maximum 1000; offset ≤100000. Orders use ASC/DESC; _docID is appended as a tie-breaker. Pagination observes the current datastore, not a retained snapshot. Filters use native DefraDB operators: _eq,_neq,_gt,_geq,_lt,_leq,_in,_nin,_like,_nlike,_ilike,_nilike; compose with _and,_or,_not; cross a relationship as {carrier:{name:{_eq:\"Ada\"}}}. A repeated key keeps only the last, so join conditions on one field with _and. Use search for BM25 keywords or vector similarity. Truncated strings: [\"help\",\"query\",\"field_page\"]. Provenance: [\"help\",\"query\",\"signer\"].".to_owned()),
         Some("field_page") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"notes\"],field_page:{doc_id:\"DOC_ID\",field:\"notes\",offset_bytes:0}}} reads a truncated string; field_recovery names the call. Later pages require expected_hash from value_hash; offsets are UTF-8 byte boundaries. Changed values require restarting at zero. Empty values and offset at end return a complete empty page. Field must remain in fields; existing filters and authorization apply. Not combinable with offset, order or signer.".to_owned()),
         Some("signer") => Ok("Set options.signer:true on find to add _signer:{created,latest,writers,unsigned}, the document's provenance from its verified version signatures: the DIDs behind its first and newest versions (null when unsigned or ambiguous), every DID that signed any version (an edit in between shows here even when created and latest agree), and unsigned:true when some version cannot be attributed (unsigned, or missing from the readable history). Not combinable with field_page.".to_owned()),
@@ -503,11 +576,58 @@ pub(super) async fn execute_typed_command(
     }
     let command = argv[0];
     if !COMMANDS.contains(&command) {
-        return Err(
-            anyhow!("unknown query command; call query with {{\"argv\":[\"help\"]}}").into(),
-        );
+        return Err(SelectionRefusal {
+            message: format!(
+                "unknown query command {command:?}; valid commands are fields, find, count, search, explain. Call db with {{\"argv\":[\"help\",\"query\"]}}"
+            ),
+            next_call: json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
+        }
+        .into());
     }
-    let guidance = collection_guidance(capabilities.has_schema, capabilities.holds_tools);
+    if command == "fields" && args.collection.is_none() {
+        if let Some(key) = args.options.keys().next() {
+            return Err(unknown_option_error(args, "fields", key, &[]));
+        }
+        let (app, runtime) = discover_visible_collections(access, scope).await?;
+        let mut collections = app.clone();
+        collections.extend(runtime.iter().cloned());
+        let first = app.first().or_else(|| runtime.first());
+        let next_call = match first {
+            Some(name) => json!({
+                "tool": DB_TOOL_NAME,
+                "args": {"argv": ["query", "fields"], "options": {"collection": name}}
+            }),
+            None if capabilities.has_schema => json!({
+                "tool": DB_TOOL_NAME,
+                "args": {"argv": ["schema", "collection", "list"]}
+            }),
+            None => json!({
+                "tool": DB_TOOL_NAME,
+                "args": {"argv": ["help", "query"]}
+            }),
+        };
+        let note = if collections.is_empty() {
+            "No collections are currently visible in this agent's query scope."
+        } else if !app.is_empty() && !runtime.is_empty() {
+            "Application collections appear first, followed by internal runtime collections. Pass options.collection with next_call to inspect a collection's fields."
+        } else {
+            "Pass options.collection with next_call to inspect a collection's fields."
+        };
+        return Ok(json!({
+            "collections": collections,
+            "application_collections": app,
+            "runtime_collections_count": runtime.len(),
+            "discovery": true,
+            "count": collections.len(),
+            "note": note,
+            "next_call": next_call,
+        }));
+    }
+    let guidance = collection_guidance(
+        capabilities.has_schema,
+        capabilities.holds_tools,
+        Some(scope),
+    );
     let collection = args
         .collection
         .as_deref()
@@ -552,6 +672,7 @@ pub(super) async fn execute_typed_command(
                 collection,
                 capabilities.has_schema,
                 capabilities.holds_tools,
+                Some(scope),
             ))
         })?;
     if command == "fields" {
@@ -707,7 +828,7 @@ pub(super) async fn execute_typed_command(
             .unwrap_or("simple");
         if !matches!(mode, "simple" | "execute") {
             return Err(anyhow!(
-                "mode must be simple or execute; call query with argv:[help,explain]"
+                "mode must be simple or execute; call db with {{\"argv\":[\"help\",\"query\",\"explain\"]}}"
             )
             .into());
         }
@@ -733,7 +854,7 @@ pub(super) async fn execute_typed_command(
         let plan = response["data"]["explain"].clone();
         if !plan.is_object() {
             return Err(anyhow!(
-                "DefraDB returned no explain plan; call query with argv:[help,explain]"
+                "DefraDB returned no explain plan; call db with {{\"argv\":[\"help\",\"query\",\"explain\"]}}"
             )
             .into());
         }
@@ -966,6 +1087,8 @@ pub fn render_result(value: Value) -> Result<String> {
                 "results",
                 "field_page",
                 "total_count",
+                "collections",
+                "application_collections",
                 "fields",
                 "truncated_fields",
                 "truncated_relations",

@@ -532,13 +532,14 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
                         Ok::<_, anyhow::Error>((response, target.is_some()))
                     })
                 })
-                .await?
+                .await
+                .map_err(|error| explain_write_error(collection, error))?
         } else {
             let response = self
                 .access
                 .write("tool.defra_write", &create)
                 .await
-                .map_err(anyhow::Error::from)?;
+                .map_err(|error| explain_write_error(collection, anyhow::Error::from(error)))?;
             (response, false)
         };
 
@@ -552,6 +553,16 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
         }
         Ok(crate::session::output_render::render(&output, &order)?)
     }
+}
+
+fn explain_write_error(collection: &str, error: anyhow::Error) -> anyhow::Error {
+    if let Some(doc_id) = gents_store::config_client::deleted_document_id_in(error.as_ref()) {
+        let doc_id = doc_id.to_owned();
+        return error.context(format!(
+            "cannot recreate deleted document {doc_id} in {collection}: DefraDB permanently tombstones deleted content-addressed _docIDs (derived from initial field values). Vary at least one field value to create a new document, or update an existing document in place instead of deleting and recreating identical content"
+        ));
+    }
+    error
 }
 
 /// The one document a create or an update returned, with its ID.

@@ -279,7 +279,10 @@ pub use held_audience::ResolveAudience;
 pub use relationship_fence::{decide_grant, CompletionDecision, GrantOrigin};
 pub use relationships::ConfigRelationshipGrant;
 pub(crate) use retry::access_owner;
-pub use retry::{is_transient_store_failure_in, transient_store_class_in, TransactionFailure};
+pub use retry::{
+    deleted_document_id_in, is_transient_store_failure_in, transient_store_class_in,
+    TransactionFailure,
+};
 
 /// The DefraDB access failure an erased error carries, if any. Callers that
 /// must classify a failure without downcasting ask this instead of naming a

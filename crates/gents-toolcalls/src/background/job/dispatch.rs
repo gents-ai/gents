@@ -163,10 +163,7 @@ pub async fn run_step0(
                 lifecycle,
                 FailureClass::ToolReturnedError,
                 None,
-                &format!(
-                    "plugin {} did not return a result: {}",
-                    call.coordinate, call.outcome.diagnostics
-                ),
+                &gents_plugin_exec::tool::format_verdict_failure(&call.coordinate, &call.outcome),
                 &format!("Next: call `{tool}` again with different arguments"),
             )
             .await

@@ -317,25 +317,29 @@ impl BoundedQueryTool {
         Ok(Some(order.clone()))
     }
 
-    async fn filled_filter_field_types(
+    async fn filter_field_types(
         &self,
+        args: &Map<String, Value>,
     ) -> Result<std::collections::BTreeMap<String, String>> {
-        let filled_names: Vec<&str> = self
-            .filled_filter_fields()
-            .filter(|field| {
-                matches!(
-                    field.fill,
-                    Some(gents_documents::WriteToolFieldFill::SourceField(_))
-                ) && field.name != SIGNER_FIELD
-                    && field.name != "_docID"
-            })
-            .map(|field| field.name.as_str())
-            .collect();
-        if filled_names.is_empty() {
+        let mut names = Vec::new();
+        for field in &self.decl.filter_fields {
+            if field.name == SIGNER_FIELD || field.name == "_docID" {
+                continue;
+            }
+            let needs_schema = match &field.fill {
+                Some(gents_documents::WriteToolFieldFill::SourceField(_)) => true,
+                Some(gents_documents::WriteToolFieldFill::Correlation) => false,
+                None => args.get(&field.name).is_some_and(|v| !v.is_null()),
+            };
+            if needs_schema {
+                names.push(field.name.as_str());
+            }
+        }
+        if names.is_empty() {
             return Ok(std::collections::BTreeMap::new());
         }
         let schema = self.collection_schema().await?;
-        filled_names
+        names
             .into_iter()
             .map(|name| {
                 Ok((
@@ -350,7 +354,7 @@ impl BoundedQueryTool {
         &self,
         call: &gents_loop::tool::ToolCallEnvelope,
         args: &Map<String, Value>,
-        filled_types: &std::collections::BTreeMap<String, String>,
+        field_types: &std::collections::BTreeMap<String, String>,
     ) -> Result<Option<Value>> {
         for key in args.keys() {
             if matches!(
@@ -399,7 +403,7 @@ impl BoundedQueryTool {
                 let typed = match fill {
                     gents_documents::WriteToolFieldFill::Correlation => Value::String(text),
                     gents_documents::WriteToolFieldFill::SourceField(_) => {
-                        match filled_types.get(&field.name) {
+                        match field_types.get(&field.name) {
                             Some(schema) => {
                                 crate::defra_tools::defra_write::filled_value(schema, text)
                                     .with_context(|| {
@@ -451,6 +455,14 @@ impl BoundedQueryTool {
                             self.decl.collection
                         );
                     }
+                    if field.fill.is_none() {
+                        validate_exact_match_filter_value(
+                            &self.decl.tool_name,
+                            &field.name,
+                            field_types.get(&field.name).map(String::as_str),
+                            &value,
+                        )?;
+                    }
                     filter.insert(field.name.clone(), json!({ "_eq": value }));
                 }
             }
@@ -476,11 +488,17 @@ impl Tool for BoundedQueryTool {
 
     async fn definition(&self, _prompt: String) -> ToolDefinition {
         let mut properties = Map::new();
+        let fields_items = if self.decl.fields.is_empty() {
+            json!({ "type": "string" })
+        } else {
+            json!({ "type": "string", "enum": self.decl.fields })
+        };
         properties.insert(
             "fields".to_string(),
             json!({
                 "type": "array",
-                "items": { "type": "string" },
+                "minItems": 1,
+                "items": fields_items,
                 "description": format!(
                     "Optional subset of allowed fields. Omit to return all of: {}.",
                     self.decl.fields.join(", ")
@@ -559,8 +577,8 @@ impl Tool for BoundedQueryTool {
     ) -> Result<Self::Output, Self::Error> {
         self.ensure_well_formed()?;
         let mut fields = self.resolve_projection(&args.0)?;
-        let filled_types = self.filled_filter_field_types().await?;
-        let mut filter = self.resolve_filter(call, &args.0, &filled_types)?;
+        let field_types = self.filter_field_types(&args.0).await?;
+        let mut filter = self.resolve_filter(call, &args.0, &field_types)?;
         let limit = self.resolve_limit(&args.0)?;
         let offset = self.resolve_offset(&args.0)?;
         let order = self.resolve_order(&args.0)?;
@@ -595,10 +613,11 @@ impl Tool for BoundedQueryTool {
         };
         let scope = CollectionScope::restricted(vec![self.decl.collection.clone()]);
         let mut command: super::QueryParams = params.into();
-        if project_signer && args.0.get("field_page").is_none() {
+        let field_page = args.0.get("field_page").filter(|v| !v.is_null());
+        if project_signer && field_page.is_none() {
             command.options.insert("signer".into(), json!(true));
         }
-        if let Some(page) = args.0.get("field_page") {
+        if let Some(page) = field_page {
             command.options.insert("field_page".into(), page.clone());
         } else {
             if offset > 0 {
@@ -707,7 +726,7 @@ impl Tool for BoundedQueryTool {
         // following page starts and the caller stops at the first short one.
         // A signer filter applies after the page is read, so the page it
         // filtered still says where the next one starts.
-        if scanned as u32 == limit && args.0.get("field_page").is_none() {
+        if scanned as u32 == limit && field_page.is_none() {
             payload["next_offset"] = json!(offset + scanned as u32);
             payload["limit_note"] = json!(format!(
                 "Result set hit the {limit}-row cap; continue with offset {} or narrow the filter.",
@@ -728,6 +747,47 @@ impl Tool for BoundedQueryTool {
         )
         .map_err(|e| DefraBoundQueryError(anyhow!("failed to serialize query results: {e}")))
     }
+}
+
+fn validate_exact_match_filter_value(
+    tool_name: &str,
+    field_name: &str,
+    schema_type: Option<&str>,
+    value: &Value,
+) -> Result<()> {
+    let expected = if field_name == SIGNER_FIELD || field_name == "_docID" {
+        Some("String")
+    } else {
+        schema_type
+    };
+    let Some(expected) = expected else {
+        return Ok(());
+    };
+    let base = expected.trim_end_matches('!');
+    if base == "JSON" {
+        return Ok(());
+    }
+    if let Some(obj) = value.as_object() {
+        if let Some(eq_val) = obj.get("_eq").filter(|_| obj.len() == 1) {
+            bail!(
+                "filter `{field_name}` on tool `{tool_name}` takes a direct `{expected}` value for exact match, not a filter operator object (`{value}`); pass `{eq_val}` directly"
+            );
+        }
+        if obj.keys().any(|k| k.starts_with('_')) {
+            bail!(
+                "filter `{field_name}` on tool `{tool_name}` takes a direct `{expected}` value for exact match, not a GraphQL filter operator object (`{value}`)"
+            );
+        }
+        bail!(
+            "filter `{field_name}` on tool `{tool_name}` expects a direct `{expected}` value for exact match, got object"
+        );
+    }
+    crate::defra_tools::defra_write::validate_field_input(expected, false, false, Some(value))
+        .with_context(|| {
+            format!(
+                "filter `{field_name}` on tool `{tool_name}` expects a direct `{expected}` value for exact match"
+            )
+        })
 }
 
 #[cfg(test)]
@@ -1345,5 +1405,59 @@ mod tests {
         }
         .await;
         assert!(err.to_string().contains("positive integer"));
+    }
+
+    #[nuclei::test]
+    async fn exact_match_filter_validates_scalar_types_schema_pins_fields_and_null_field_page_is_ignored(
+    ) {
+        let node = node_with_findings().await;
+        let mut d = plain_decl();
+        d.filter_fields = vec![WriteToolField {
+            name: "finding_id".into(),
+            required: false,
+            fill: None,
+        }];
+        let tool = BoundedQueryTool::new(ConfigAccess::local(node), d.clone());
+
+        // Definition advertises minItems: 1 and enum on fields.items.
+        let def = tool.definition(String::new()).await;
+        let fields_schema = &def.parameters["properties"]["fields"];
+        assert_eq!(fields_schema["minItems"], json!(1), "{fields_schema}");
+        assert_eq!(
+            fields_schema["items"]["enum"],
+            json!(d.fields),
+            "{fields_schema}"
+        );
+
+        // Passing a GraphQL operator object to an exact-match parameter gives a direct hint.
+        let op_err = call_unscoped(&tool, json!({"finding_id": {"_eq": "f-1"}}))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            op_err.contains("direct `String` value for exact match")
+                && op_err.contains("not a filter operator object")
+                && op_err.contains(r#"pass `"f-1"` directly"#),
+            "{op_err}"
+        );
+
+        // Wrong scalar type is rejected before wrapping in _eq.
+        let type_err = call_unscoped(&tool, json!({"finding_id": 123}))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            type_err.contains("direct `String` value for exact match"),
+            "{type_err}"
+        );
+
+        // Explicit `field_page: null` is ignored consistently with limit/offset/order.
+        let ok = call_unscoped(
+            &tool,
+            json!({"fields": ["finding_id"], "field_page": null, "limit": 1}),
+        )
+        .await
+        .expect("null field_page should be ignored");
+        assert_eq!(ok["count"], 1, "{ok}");
     }
 }

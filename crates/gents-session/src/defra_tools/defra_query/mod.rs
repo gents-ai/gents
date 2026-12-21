@@ -236,7 +236,7 @@ impl DefraQueryTool {
                 let next_argv = if self.has_schema {
                     json!(["schema", "collection", "list"])
                 } else {
-                    json!(["help", "query"])
+                    json!(["query", "fields"])
                 };
                 Err(anyhow!(
                     "{}",
