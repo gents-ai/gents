@@ -3,13 +3,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use syn::visit::{self, Visit};
-use syn::{Expr, ExprCall, ExprMethodCall, ImplItem, ItemImpl, ItemMod, ItemStruct, Meta, Type, UseTree};
+use syn::{
+    Expr, ExprCall, ExprMethodCall, ImplItem, ItemImpl, ItemMod, ItemStruct, Meta, Type, UseTree,
+};
 
 /// Intentional partial projections where a `View` decodes into a shared canonical
 /// `Row` struct whose full schema includes fields the view deliberately omits.
 /// Adding any unselected schema field to a `View::Row` struct outside this list
 /// fails `graphql_view_selections_cover_row_fields` instead of silently
-/// deserializing `Option<T>` as `None` (PR #4927).
+/// deserializing `Option<T>` as `None`.
 const PARTIAL_VIEW_PROJECTIONS: &[(&str, usize, &str)] = &[
     (
         "crates/gents-p2p/src/views.rs::EnrollmentDecisions",
@@ -33,7 +35,8 @@ fn camel_to_snake(name: &str) -> String {
     let chars: Vec<char> = name.chars().collect();
     for (index, ch) in chars.iter().enumerate() {
         if ch.is_uppercase() {
-            let prev_is_lower_or_digit = index > 0 && (chars[index - 1].is_lowercase() || chars[index - 1].is_ascii_digit());
+            let prev_is_lower_or_digit =
+                index > 0 && (chars[index - 1].is_lowercase() || chars[index - 1].is_ascii_digit());
             let next_is_lower = chars.get(index + 1).is_some_and(|next| next.is_lowercase());
             if index > 0 && (prev_is_lower_or_digit || next_is_lower) {
                 out.push('_');
@@ -159,9 +162,9 @@ fn serde_wire_field(field: &syn::Field) -> Option<String> {
         let Ok(list) = attr.meta.require_list() else {
             continue;
         };
-        let Ok(metas) = list.parse_args_with(
-            syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated,
-        ) else {
+        let Ok(metas) = list
+            .parse_args_with(syn::punctuated::Punctuated::<Meta, syn::Token![,]>::parse_terminated)
+        else {
             continue;
         };
         for meta in metas {
@@ -376,9 +379,7 @@ impl<'ast> Visit<'ast> for ViewCollector {
             return;
         }
         let is_view = item.trait_.as_ref().is_some_and(|(_, path, _)| {
-            path.segments
-                .last()
-                .is_some_and(|seg| seg.ident == "View")
+            path.segments.last().is_some_and(|seg| seg.ident == "View")
         });
         if !is_view {
             return;
@@ -452,11 +453,7 @@ fn collect_view_selection_gaps(
             if !view.uses_explicit_selection || view.uses_all_or_count {
                 continue;
             }
-            let row_name = view
-                .row_path
-                .rsplit("::")
-                .next()
-                .unwrap_or(&view.row_path);
+            let row_name = view.row_path.rsplit("::").next().unwrap_or(&view.row_path);
             let row_fields: Option<&Vec<String>> = if let Some(local) = inv.structs.get(row_name) {
                 local.as_ref()
             } else if let Some(candidates) = global_structs.get(row_name) {
@@ -593,10 +590,7 @@ fn view_selection_guard_catches_missing_row_field() {
     .expect("parse synthetic views");
 
     let mut schemas = BTreeMap::new();
-    parse_graphql_schema_fields(
-        "type AgentRequest {\n    max_turns: Int\n}\n",
-        &mut schemas,
-    );
+    parse_graphql_schema_fields("type AgentRequest {\n    max_turns: Int\n}\n", &mut schemas);
     let gaps = collect_view_selection_gaps(&[("synthetic.rs".to_owned(), source)], &schemas);
     assert_eq!(
         gaps,
