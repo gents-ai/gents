@@ -616,17 +616,59 @@ async fn served_home_admits_only_its_principal_over_http() -> Result<()> {
         )
         .with_context(|| format!("{phase}: CLI P2P administration over HTTP"))?;
         assert_eq!(replicators["status"], "ok", "{phase}: {replicators}");
+
+        let query = r#"{ CompactionEntry(filter: { node_did: { _eq: "did:test:nac" } }) { _docID compaction_key } }"#;
+        let response = net::http::Client::new(gents_store::test_support::test_edge())
+            .post(&graphql)
+            .json(&json!({ "query": query }))
+            .send()
+            .await
+            .context("anonymous raw GraphQL read")?;
+        let status = response.status();
+        let body: Value = response
+            .json()
+            .await
+            .context("decoding anonymous GraphQL")?;
+        if status != net::http::StatusCode::UNAUTHORIZED
+            && status != net::http::StatusCode::FORBIDDEN
+        {
+            assert_eq!(status, net::http::StatusCode::OK, "{phase}: {body}");
+            assert!(
+                body.pointer("/data/CompactionEntry").is_none(),
+                "{phase}: anonymous GraphQL read must not return a silent data object: {body}"
+            );
+            assert!(
+                body["errors"]
+                    .as_array()
+                    .is_some_and(|errors| errors.iter().any(|error| {
+                        error["message"].as_str().is_some_and(
+                            gents_protocol::database_error::is_node_access_refusal_message,
+                        )
+                    })),
+                "{phase}: anonymous GraphQL read must name the refusal: {body}"
+            );
+        }
         let anonymous = gents_store::config_client::ConfigAccess::graphql(graphql.clone())
-            .execute(r#"{ CompactionEntry(filter: { node_did: { _eq: "did:test:nac" } }) { compaction_key } }"#)
+            .execute(query)
             .await
             .expect_err("anonymous HTTP read must be refused");
         assert!(anonymous.is_permission_denied(), "{phase}: {anonymous:#}");
-        let owner_rows = gents_store::config_client::ConfigAccess::Graphql(
+        let owner_access = gents_store::config_client::ConfigAccess::Graphql(
             support::graphql::served_endpoint(&graphql),
-        )
-        .execute(r#"{ CompactionEntry(filter: { node_did: { _eq: "did:test:nac" } }) { compaction_key } }"#)
-        .await
-        .with_context(|| format!("{phase}: principal HTTP read"))?;
+        );
+        let owner_rows = owner_access
+            .execute(query)
+            .await
+            .with_context(|| format!("{phase}: principal HTTP read"))?;
+        let doc_id = owner_rows
+            .pointer("/data/CompactionEntry")
+            .and_then(Value::as_array)
+            .and_then(|rows| {
+                rows.iter()
+                    .find(|row| row["compaction_key"] == format!("nac-{phase}"))
+                    .and_then(|row| row["_docID"].as_str())
+            })
+            .with_context(|| format!("{phase}: principal row has no document id: {owner_rows}"))?;
         assert!(
             owner_rows["data"]["CompactionEntry"]
                 .as_array()
@@ -635,10 +677,95 @@ async fn served_home_admits_only_its_principal_over_http() -> Result<()> {
                     .any(|row| row["compaction_key"] == format!("nac-{phase}"))),
             "{phase}: principal could not read its row: {owner_rows}"
         );
-        let operator_authorization = support::graphql::node_principal_endpoint(&graphql)
+
+        let owner_authorization = support::graphql::served_endpoint(&graphql)
             .runtime_authorization()
             .await?
-            .context("served principal authorization")?;
+            .context("served owner authorization")?;
+        let node_relationship_url = format!("http://127.0.0.1:{port}/api/v0/acp/node/relationship");
+        let wildcard_relationships = [
+            json!({
+                "Relation": "get-collection",
+                "TargetActor": identity::Did::wildcard().as_str(),
+            }),
+            json!({
+                "Relation": "read-document",
+                "TargetActor": identity::Did::wildcard().as_str(),
+            }),
+        ];
+        for relationship in &wildcard_relationships {
+            let response = net::http::Client::new(gents_store::test_support::test_edge())
+                .post(&node_relationship_url)
+                .header(net::http::header::AUTHORIZATION, &owner_authorization)
+                .json(relationship)
+                .send()
+                .await
+                .with_context(|| format!("{phase}: granting wildcard node read"))?;
+            assert!(
+                response.status().is_success(),
+                "{phase}: wildcard node read grant returned {}: {}",
+                response.status(),
+                response.text().await.unwrap_or_default()
+            );
+        }
+        let filtered = gents_store::config_client::ConfigAccess::graphql(graphql.clone())
+            .execute(query)
+            .await
+            .with_context(|| format!("{phase}: wildcard collection read"))?;
+        assert_eq!(
+            filtered.pointer("/data/CompactionEntry"),
+            Some(&json!([])),
+            "{phase}: collection access without a document grant must return the field: {filtered}"
+        );
+        owner_access
+            .add_actor_relationship(
+                "CompactionEntry",
+                doc_id,
+                "reader",
+                &identity::Did::wildcard(),
+            )
+            .await
+            .with_context(|| format!("{phase}: granting wildcard document read"))?;
+        let public_rows = gents_store::config_client::ConfigAccess::graphql(graphql.clone())
+            .execute(query)
+            .await
+            .with_context(|| format!("{phase}: wildcard document read"))?;
+        assert!(
+            public_rows["data"]["CompactionEntry"]
+                .as_array()
+                .is_some_and(|rows| rows
+                    .iter()
+                    .any(|row| row["compaction_key"] == format!("nac-{phase}"))),
+            "{phase}: wildcard document reader could not read its row: {public_rows}"
+        );
+        owner_access
+            .delete_actor_relationship(
+                "CompactionEntry",
+                doc_id,
+                "reader",
+                &identity::Did::wildcard(),
+            )
+            .await
+            .with_context(|| format!("{phase}: revoking wildcard document read"))?;
+        for relationship in &wildcard_relationships {
+            let response = net::http::Client::new(gents_store::test_support::test_edge())
+                .delete(&node_relationship_url)
+                .header(net::http::header::AUTHORIZATION, &owner_authorization)
+                .json(relationship)
+                .send()
+                .await
+                .with_context(|| format!("{phase}: revoking wildcard node read"))?;
+            assert!(
+                response.status().is_success(),
+                "{phase}: wildcard node read revoke returned {}: {}",
+                response.status(),
+                response.text().await.unwrap_or_default()
+            );
+        }
+        let node_authorization = support::graphql::node_principal_endpoint(&graphql)
+            .runtime_authorization()
+            .await?
+            .context("served node authorization")?;
         for surface in ["self", "sessions"] {
             let anonymous = net::http::Client::new(gents_store::test_support::test_edge())
                 .get(format!("http://127.0.0.1:{port}/{surface}"))
@@ -651,7 +778,7 @@ async fn served_home_admits_only_its_principal_over_http() -> Result<()> {
             );
             let response = net::http::Client::new(gents_store::test_support::test_edge())
                 .get(format!("http://127.0.0.1:{port}/{surface}"))
-                .header(net::http::header::AUTHORIZATION, &operator_authorization)
+                .header(net::http::header::AUTHORIZATION, &node_authorization)
                 .send()
                 .await?;
             assert!(
