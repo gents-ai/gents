@@ -1,6 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { arch, cpus, platform, release, totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -27,7 +28,7 @@ const TYPING_REACT_BUDGET_MS_PER_CHARACTER = 12;
 
 const args = process.argv.slice(2);
 const runs = integerArgument("--runs", DEFAULT_RUNS);
-const port = integerArgument("--port", DEFAULT_PORT);
+const port = await resolvePort(portArgument("--port", DEFAULT_PORT));
 const sessionIndexCount =
   valueArgument("--sessions") == null ? null : integerArgument("--sessions", 0);
 if (
@@ -131,6 +132,15 @@ try {
       !entry.passed && (entry.policy === "hard" || artifact.responsiveBudgetsEnforced),
   );
   if (failures.length > 0) {
+    for (const entry of failures) {
+      const detail = `${entry.id}: observed max ${entry.observedMax}, limit ${entry.limit} (${entry.policy})`;
+      process.stderr.write(`FAIL ${detail}\n`);
+      if (process.env.GITHUB_ACTIONS === "true") {
+        process.stdout.write(
+          `::error title=Mobile performance assertion failed::${detail}\n`,
+        );
+      }
+    }
     throw new Error(
       `gated mobile performance assertions failed: ${failures
         .map((entry) => entry.id)
@@ -1099,6 +1109,40 @@ function integerArgument(name, fallback) {
     throw new Error(`${name} must be a positive integer`);
   }
   return parsed;
+}
+
+function portArgument(name, fallback) {
+  const value = valueArgument(name);
+  if (value == null) return fallback;
+  const parsed = Number.parseInt(value, 10);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > 65_535) {
+    throw new Error(`${name} must be an integer from 0 to 65535`);
+  }
+  return parsed;
+}
+
+async function resolvePort(requestedPort) {
+  if (requestedPort !== 0) return requestedPort;
+  return new Promise((resolvePromise, reject) => {
+    const probe = createServer();
+    probe.unref();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      if (!address || typeof address === "string") {
+        probe.close(() => reject(new Error("could not allocate an ephemeral port")));
+        return;
+      }
+      const { port: allocatedPort } = address;
+      probe.close((closeError) => {
+        if (closeError) {
+          reject(closeError);
+          return;
+        }
+        resolvePromise(allocatedPort);
+      });
+    });
+  });
 }
 
 function git(commandArgs) {
