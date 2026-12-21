@@ -323,9 +323,17 @@ where
                 .into())
             }
             Err(error @ ToolsOperationError::ExceedsTenantCeiling { .. }) => {
+                let next_call = match stored
+                    .get("tools_id")
+                    .and_then(Value::as_str)
+                    .filter(|_| qualify_tools_get)
+                {
+                    Some(tools_id) => json!({"argv": ["tools", "get"], "target_id": tools_id}),
+                    None => command::guidance::next_call(error.recovery()),
+                };
                 Err(command::CommandGuidance {
                     message: error.to_string(),
-                    next_call: command::guidance::next_call(error.recovery()),
+                    next_call,
                 }
                 .into())
             }

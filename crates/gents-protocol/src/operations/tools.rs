@@ -67,7 +67,7 @@ pub enum ToolsOperationError {
     SharedWithoutCatalog { agents: Vec<String> },
     #[error("operator-managed {} cannot be self-granted: the acting agent does not hold {}. Save Tools without it or ask the operator to grant it", grants.join(", "), if grants.len() == 1 { "it" } else { "them" })]
     GrantNotHeld { grants: Vec<String> },
-    #[error("nothing was changed: these Tools exceed the tenant tool ceiling ({}). Save Tools using only tenant-permitted capabilities", violations.join("; "))]
+    #[error("nothing was changed: {}. Save Tools using only tenant-permitted capabilities", violations.join("; "))]
     ExceedsTenantCeiling { violations: Vec<String> },
     #[error("{source}")]
     LosesOwnControl {

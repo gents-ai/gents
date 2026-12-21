@@ -143,15 +143,14 @@ impl ConfigCommandTool {
             }
             return (message, json!({"next_call":{"argv":["help","automation"]}}));
         }
+        let resources = self.enabled_resources();
         if let Some(missing) = super::ops::MissingConfigDocument::in_error(error) {
-            if let Some((resource, _)) = HELP_INDEX
-                .iter()
-                .find(|(r, _)| crud::resource_target(r) == Some(missing.target))
-            {
+            if let Some((resource, _)) = HELP_INDEX.iter().find(|(r, _)| {
+                crud::resource_target(r) == Some(missing.target) && resources.contains(r)
+            }) {
                 return (message, json!({"next_call":{"argv":[resource,"list"]}}));
             }
         }
-        let resources = self.enabled_resources();
         if super::ops::MissingAgent::in_error(error) && self.holds_catalog_grant() {
             return (message, json!({"next_call":{"argv":["agent","list"]}}));
         }

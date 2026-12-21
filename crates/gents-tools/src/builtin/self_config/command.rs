@@ -44,8 +44,6 @@ use args::{
 };
 use cleanup::cleanup_target;
 use contracts::help_patch_contracts;
-#[cfg(test)]
-use grants::model_resources;
 pub(crate) use grants::observe_tenant_catalog_acp;
 use observe::{append_receipt, log_config_call, observed_call};
 
@@ -748,6 +746,9 @@ impl ConfigCommandTool {
     }
 
     pub(super) async fn caller_is_node_admin(&self) -> Result<bool> {
+        if self.tenant_bounded {
+            return Ok(false);
+        }
         let Ok(access) = self.core.access() else {
             return Ok(false);
         };
