@@ -680,6 +680,9 @@ mod pack_schema_tests {
             registered_policies: BTreeMap::from([("PackPolicy".to_owned(), "abc123".to_owned())]),
         };
         let populated_json = serde_json::to_value(&populated).unwrap();
-        assert_eq!(populated_json["registered_policies"]["PackPolicy"], "abc123");
+        assert_eq!(
+            populated_json["registered_policies"]["PackPolicy"],
+            "abc123"
+        );
     }
 }
