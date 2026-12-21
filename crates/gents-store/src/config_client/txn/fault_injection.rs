@@ -4,10 +4,17 @@ use std::sync::Arc;
 
 use super::{ConfigApplyTxn, ConfigClientError, Result};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReceiptLoss {
+    None,
+    Once,
+    Persistent,
+}
+
 pub(super) struct SuccessfulMutationFault {
     fail_after: Option<usize>,
     count: AtomicUsize,
-    lose_receipt: bool,
+    receipt_loss: ReceiptLoss,
     receipt_operation: Option<&'static str>,
     receipt_fired: AtomicBool,
     pause: Option<SuccessfulMutationPause>,
@@ -202,14 +209,15 @@ pub(super) fn mark_cleanup_scheduled_for_test() {
 pub(super) fn post_commit_receipt_loss_for_test(operation: Option<&str>) -> bool {
     SUCCESSFUL_MUTATION_FAULT
         .try_with(|fault| {
-            if !fault.lose_receipt
+            if fault.receipt_loss == ReceiptLoss::None
                 || fault
                     .receipt_operation
                     .is_some_and(|target| Some(target) != operation)
             {
                 return false;
             }
-            !fault.receipt_fired.swap(true, Ordering::Relaxed)
+            let already_fired = fault.receipt_fired.swap(true, Ordering::Relaxed);
+            fault.receipt_loss == ReceiptLoss::Persistent || !already_fired
         })
         .unwrap_or(false)
 }
@@ -459,7 +467,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -544,10 +552,31 @@ impl ConfigApplyTxn<'_> {
     where
         F: Future,
     {
+        Self::with_receipt_loss_mode_for_operation(ReceiptLoss::Once, operation, future).await
+    }
+
+    pub async fn with_persistent_post_commit_receipt_loss_for_operation<F>(
+        operation: Option<&'static str>,
+        future: F,
+    ) -> (F::Output, bool)
+    where
+        F: Future,
+    {
+        Self::with_receipt_loss_mode_for_operation(ReceiptLoss::Persistent, operation, future).await
+    }
+
+    async fn with_receipt_loss_mode_for_operation<F>(
+        receipt_loss: ReceiptLoss,
+        operation: Option<&'static str>,
+        future: F,
+    ) -> (F::Output, bool)
+    where
+        F: Future,
+    {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: true,
+            receipt_loss,
             receipt_operation: operation,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -654,7 +683,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: Some(SuccessfulMutationPause {
@@ -715,7 +744,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -741,7 +770,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -767,7 +796,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -794,7 +823,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -847,7 +876,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -878,7 +907,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
