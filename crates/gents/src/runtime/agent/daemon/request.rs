@@ -10,6 +10,66 @@ pub(super) mod prepare;
 
 const CANCELLATION_GRACE_PERIOD: std::time::Duration = std::time::Duration::from_millis(100);
 
+/// Waits until an actual `InterruptIntent` is observed on `interrupt_rx`.
+/// Channel closure with `None` (e.g. when the interrupt observer exits on
+/// graceful shutdown) pends forever instead of firing a spurious interrupt.
+pub(super) async fn wait_for_interrupt(
+    interrupt_rx: &mut nuclei::sync::watch::Receiver<
+        Option<gents_session::request::interrupt::InterruptIntent>,
+    >,
+) {
+    loop {
+        if interrupt_rx.borrow_and_update().is_some() {
+            return;
+        }
+        if interrupt_rx.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+/// Waits until graceful shutdown is signalled (`true`). Ignores spurious
+/// `false` notifications and never fires if the sender is dropped while `false`.
+pub(super) async fn wait_for_shutdown(shutdown: &mut nuclei::sync::watch::Receiver<bool>) {
+    loop {
+        if *shutdown.borrow() {
+            return;
+        }
+        if shutdown.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+pub(super) enum PreparationOutcome<T> {
+    Ready(T),
+    Interrupted,
+    Shutdown,
+}
+
+/// Like [`prepare_unless_interrupted`], also stopping on graceful shutdown with
+/// user interruption strictly prioritized over shutdown.
+pub(super) async fn prepare_unless_stopped<T>(
+    interrupt_rx: &mut nuclei::sync::watch::Receiver<
+        Option<gents_session::request::interrupt::InterruptIntent>,
+    >,
+    shutdown: &mut nuclei::sync::watch::Receiver<bool>,
+    preparation: impl std::future::Future<Output = T>,
+) -> PreparationOutcome<T> {
+    if interrupt_rx.borrow_and_update().is_some() {
+        return PreparationOutcome::Interrupted;
+    }
+    if *shutdown.borrow() {
+        return PreparationOutcome::Shutdown;
+    }
+    nuclei::select! {
+        biased;
+        () = wait_for_interrupt(interrupt_rx) => PreparationOutcome::Interrupted,
+        () = wait_for_shutdown(shutdown) => PreparationOutcome::Shutdown,
+        result = preparation => PreparationOutcome::Ready(result),
+    }
+}
+
 /// Callers must flush received auxiliary output after interruption. The future
 /// must not own a recorded host command (task hook, tool call) or a terminal
 /// transaction, whose completion has separate drain and fencing obligations;
@@ -23,20 +83,10 @@ pub(super) async fn prepare_unless_interrupted<T>(
     if interrupt_rx.borrow_and_update().is_some() {
         return None;
     }
-    let mut preparation = std::pin::pin!(preparation);
-    loop {
-        nuclei::select! {
-            biased;
-            changed = interrupt_rx.changed() => {
-                if changed.is_err() {
-                    return Some(preparation.await);
-                }
-                if interrupt_rx.borrow_and_update().is_some() {
-                    return None;
-                }
-            }
-            result = preparation.as_mut() => return Some(result),
-        }
+    nuclei::select! {
+        biased;
+        () = wait_for_interrupt(interrupt_rx) => None,
+        result = preparation => Some(result),
     }
 }
 
@@ -164,11 +214,20 @@ impl AgentDaemon {
         )?;
         let effective_seed = effective_sampling.seed;
         let admitted = self.load_admission(&request, lifecycle.resumed_from_backend());
-        let Some(admitted) = prepare_unless_interrupted(&mut interrupt_rx, admitted).await else {
-            return Ok(HandleRequestOutcome::Interrupted(
-                RequestInterruptionSource::Claimed,
-            ));
-        };
+        let admitted =
+            match prepare_unless_stopped(&mut interrupt_rx, &mut shutdown, admitted).await {
+                PreparationOutcome::Ready(admitted) => admitted,
+                PreparationOutcome::Interrupted => {
+                    return Ok(HandleRequestOutcome::Interrupted(
+                        RequestInterruptionSource::Claimed,
+                    ));
+                }
+                PreparationOutcome::Shutdown => {
+                    return Ok(HandleRequestOutcome::Shutdown(anyhow::anyhow!(
+                        "shutdown requested before inference"
+                    )));
+                }
+            };
         let prepare::LoadedAdmission {
             resume_from_history,
             resume_same_request,
@@ -256,17 +315,35 @@ impl AgentDaemon {
                 worker,
             };
             let preparation = self.prepare_request_input(&*lifecycle, inputs);
-            let Some(prepared) = prepare_unless_interrupted(&mut interrupt_rx, preparation).await
-            else {
-                flush_received_preparation_partial(
-                    capture_scope.as_ref(),
-                    "interrupted request preparation",
-                )
-                .await?;
-                return Ok(HandleRequestOutcome::Interrupted(
-                    RequestInterruptionSource::Preparation,
-                ));
-            };
+            let prepared =
+                match prepare_unless_stopped(&mut interrupt_rx, &mut shutdown, preparation).await {
+                    PreparationOutcome::Ready(prepared) => prepared,
+                    PreparationOutcome::Interrupted => {
+                        flush_received_preparation_partial(
+                            capture_scope.as_ref(),
+                            "interrupted request preparation",
+                        )
+                        .await?;
+                        return Ok(HandleRequestOutcome::Interrupted(
+                            RequestInterruptionSource::Preparation,
+                        ));
+                    }
+                    PreparationOutcome::Shutdown => {
+                        flush_received_preparation_partial(
+                            capture_scope.as_ref(),
+                            "shutdown during request preparation",
+                        )
+                        .await?;
+                        if interrupt_rx.borrow().is_some() {
+                            return Ok(HandleRequestOutcome::Interrupted(
+                                RequestInterruptionSource::Preparation,
+                            ));
+                        }
+                        return Ok(HandleRequestOutcome::Shutdown(anyhow::anyhow!(
+                            "shutdown requested during request preparation"
+                        )));
+                    }
+                };
             let prepared = match prepared {
                 Ok(prepared) => prepared,
                 Err(error)
