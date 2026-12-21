@@ -2,8 +2,8 @@
 """The pull request gate, shared by CI and `make gate`.
 
   gate.py plan [--base REF | --files FILE]   select jobs for a change
-  gate.py run JOB                            run one job (fmt, lint, lint-variants[:<variant>], contract, ts-*,
-                                             test:<group>, build:<archive>, shard:<archive>[:<index>])
+  gate.py run JOB                            run one job (fmt, lint, lint-variants[:<variant>], lean-contract,
+                                             contract, ts-*, test:<group>, build:<archive>, shard:<archive>[:<index>])
   gate.py all [--base REF] [--skip-missing]  preflight, then run the selected jobs
   gate.py packages GROUP...                  list the crates of test groups
   gate.py verdict                            decide the `gate` job from NEEDS
@@ -1007,6 +1007,7 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
         "fmt": rust or "fmt" in tags,
         "lint": rust or lint_config,
         "lint-variants": bool(lint_variants),
+        "lean-contract": proofs,
         "contract": rust or ts or proofs or "contract" in tags or bool(tla),
         "notary-control": everything or "notary" in tags,
         "ts-packages": reach["ts_packages"],
@@ -1680,6 +1681,19 @@ def emit_contract_snapshot(proofs, lake, snapshot_path):
     if not emitted:
         print(f"::error::{label}: {verdict}", flush=True)
     return emitted
+
+
+def run_lean_contract(selection):
+    lean = LeanContract.start()
+    if lean is None:
+        problem = "lake not found on PATH; cannot build Lean contract"
+        print(f"::error::lean-contract: {problem}", flush=True)
+        results.append(("lean-contract", problem, "", 0))
+        return
+    try:
+        lean.wait()
+    finally:
+        lean.stop()
 
 
 def run_contract(selection):
@@ -2484,6 +2498,7 @@ DIRECT_JOBS = {
         "cargo clippy": (("cargo", "clippy", "--version"),),
     }),
     "lint-variants": (run_lint_variants, {}),
+    "lean-contract": (run_lean_contract, {}),
     "contract": (run_contract, {
         "Python 3.10+": (("python3", "--version"), r"^Python 3\.(\d+)", 10),
     }),
@@ -2495,7 +2510,7 @@ def local_prerequisites(selection, job):
     tools = dict(DIRECT_JOBS.get(job, (None, {}))[1])
     if job in TS_JOBS or (job == "contract" and selection["contract"].get("ts_lean")):
         tools.update(node_prerequisites())
-    if job == "contract" or job.startswith(("build:", "test:")):
+    if job in ("contract", "lean-contract") or job.startswith(("build:", "test:")):
         tools[LEAN_PREREQUISITE] = (("lake", "--version"), None, None, ROOT / PROOFS)
     if job == "contract" and (lake := os.environ.get("LAKE", "lake")) != "lake":
         tools[f"LAKE ({lake})"] = ((lake, "--version"), None, None, ROOT / PROOFS)
@@ -2579,8 +2594,8 @@ def run(selection, job):
 
 # The workflow job that runs each plan job, and the jobs every event runs.
 WORKFLOW_JOBS = {
-    "fmt": "fmt", "lint": "lint", "lint-variants": "lint-variants", "contract": "contract",
-    "notary-control": "notary-control-tests", "ts-packages": "desktop-packages",
+    "fmt": "fmt", "lint": "lint", "lint-variants": "lint-variants", "lean-contract": "lean-contract",
+    "contract": "contract", "notary-control": "notary-control-tests", "ts-packages": "desktop-packages",
     "ts-unit": "desktop-ui", "ts-mobile-perf": "desktop-ui", "ts-browser": "desktop-ui",
     "ts-fuzz": "desktop-ui-bombadil",
 }
@@ -2633,6 +2648,9 @@ def reuse_units(selection):
         closure = "lint" if entry["variant"] == "live-e2e" else "gated"
         units.append({"unit": entry["unit"], "job": "lint-variants", "slice": placed(entry),
                       "closure": closure, "runs_on": entry["runs_on"]})
+    if "lean-contract" in jobs:
+        units.append({"unit": "lean-contract", "job": "lean-contract", "slice": {}, "closure": "gated",
+                      "runs_on": routed("lean-contract")})
     if "contract" in jobs:
         units.append({"unit": "contract", "job": "contract", "slice": selection["contract"], "closure": "gated",
                       "runs_on": routed("contract")})
