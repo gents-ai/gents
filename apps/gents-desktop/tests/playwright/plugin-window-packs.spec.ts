@@ -114,6 +114,7 @@ test("agent browser opens a Page export in its own sandbox and follows the visib
     door: "document",
     file: `Page/${id}`,
     contributes: { areas: ["nav", "plugin.pages"], directives: [] },
+    defaultEnabled: true,
     digest: "test",
   };
   const document = {
@@ -143,10 +144,10 @@ test("agent browser opens a Page export in its own sandbox and follows the visib
   await expect(
     openPageExport(page, url, { listing, document: { ...document, page_id: "other" } }),
   ).rejects.toThrow(/matching/);
-  await expect(
-    openPageExport(page, url, {
-      listing: { ...listing, defaultEnabled: false },
-      document,
-    }),
-  ).rejects.toThrow(/disabled/);
+  for (const disabled of [
+    { listing: { ...listing, defaultEnabled: false }, document },
+    { listing, document: { ...document, enabled: false } },
+  ]) {
+    await expect(openPageExport(page, url, disabled)).rejects.toThrow(/disabled/);
+  }
 });

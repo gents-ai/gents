@@ -264,9 +264,10 @@ async function runCommand({
   options,
 }) {
   const command = requireString(request?.command, "command");
-  const timeout = clampTimeout(request.timeoutMs);
-
+  if (command === "close") return { closing: true };
   if (command === "frames") return visibleFrames(page);
+
+  const timeout = clampTimeout(request.timeoutMs);
   const frame = frameKey === undefined ? null : visibleFrame(page, frameKey);
   const root = frame?.contentFrame() ?? page;
   switch (command) {
@@ -401,6 +402,10 @@ async function runCommand({
         if (!["attached", "detached", "visible", "hidden"].includes(state)) {
           throw new Error(`unsupported wait state: ${state}`);
         }
+        // Playwright treats a missing frame as a hidden or detached target.
+        if (frame && (state === "hidden" || state === "detached")) {
+          await frame.waitFor({ state: "visible", timeout });
+        }
         await resolveLocator(root, request.target).waitFor({ state, timeout });
       } else {
         const milliseconds = clampNumber(request.ms, 0, MAX_WAIT_MS, 250);
@@ -455,8 +460,6 @@ async function runCommand({
       await page.setViewportSize(viewport);
       return pageState(page);
     }
-    case "close":
-      return { closing: true };
     default:
       throw new Error(`unsupported command: ${command}`);
   }
@@ -731,7 +734,7 @@ async function captureScreenshot(page, artifactDir, rawName, fullPage, frame, ti
   const path = resolve(artifactDir, `${timestamp}-${name || "screenshot"}.png`);
   await mkdir(artifactDir, { recursive: true });
   if (frame) await captureFrame(frame, path, timeout);
-  else await page.screenshot({ path, fullPage });
+  else await page.screenshot({ path, fullPage, timeout });
   return path;
 }
 
@@ -1021,6 +1024,8 @@ The process writes one JSON ready record, then accepts one JSON command per stdi
 line and writes one JSON response per stdout line. Diagnostics go to stderr.
 {"command":"frames"} lists visible UX frames. Set "frame" on a snapshot,
 inspect, screenshot or target command to work inside one. --page selects it by default.
+Frame screenshots capture only the visible frame in CSS pixels, even with fullPage.
+A failed frame command never writes a shell screenshot.
 {"command":"snapshot","frame":"page/example"}
 {"command":"click","frame":"page/example","target":{"role":"button","name":"Next"}}
 {"command":"screenshot","frame":"page/example","name":"after"}`;

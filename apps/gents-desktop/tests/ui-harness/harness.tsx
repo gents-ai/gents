@@ -37,22 +37,18 @@ const harness =
       });
 
 if (backend === "deterministic" && params.has("agentPage")) {
-  const exported = fetch(AGENT_PAGE_PATH).then(async (response) => {
-    if (!response.ok) throw new Error("No agent browser page export");
-    return (await response.json()) as {
-      listing: UxPluginListing;
-      module: UxPluginSource;
-    };
-  });
-  harness.adapter.listUxPlugins = async () => ({ plugins: [(await exported).listing] });
+  const response = await fetch(AGENT_PAGE_PATH);
+  if (!response.ok) throw new Error("No agent browser page export");
+  const { listing, module } = (await response.json()) as {
+    listing: UxPluginListing;
+    module: UxPluginSource;
+  };
+  harness.adapter.listUxPlugins = async () => ({ plugins: [listing] });
   harness.adapter.readUxPluginSource = async (id) => {
-    const { listing, module } = await exported;
     if (id !== listing.id) throw new Error(`Unknown page: ${id}`);
     return module;
   };
-}
-
-if (backend === "deterministic" && params.has("pluginWindowPacks")) {
+} else if (backend === "deterministic" && params.has("pluginWindowPacks")) {
   configurePluginWindowPacks(harness.adapter);
 }
 
