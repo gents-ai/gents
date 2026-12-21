@@ -543,12 +543,29 @@ fn did_for_secp256r1_public_key(public_key_bytes: &[u8]) -> Result<String> {
 mod tests {
     use super::*;
 
+    struct LoginItem(String);
+
+    impl Drop for LoginItem {
+        fn drop(&mut self) {
+            let _ = macos_keychain_delete(MACOS_KEYCHAIN_SERVICE, &self.0);
+        }
+    }
+
     #[test]
-    fn system_identity_opens_the_system_keychain() {
-        assert_eq!(MacosKeychain::Login.path(), None);
-        assert_eq!(
-            MacosKeychain::System.path(),
-            Some("/Library/Keychains/System.keychain")
+    fn system_probe_reads_the_system_keychain_not_the_login_keychain() {
+        use crypto::Key as _;
+
+        let label = format!("system-keychain-routing-{}", std::process::id());
+        let _cleanup = LoginItem(label.clone());
+        let key = crypto::generate_ed25519().unwrap();
+        macos_keychain_set(MACOS_KEYCHAIN_SERVICE, &label, key.raw()).unwrap();
+
+        probe_macos_keychain_identity(&label).expect("the login keychain holds the item");
+        let error = probe_macos_system_keychain_identity(&label)
+            .expect_err("the System keychain does not hold a login item");
+        assert!(
+            matches!(error, IdentityError::KeychainIdentityNotFound { label: ref found } if *found == label),
+            "{error}"
         );
     }
 }

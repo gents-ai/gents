@@ -103,6 +103,31 @@ fn system_keychain_home_uses_the_system_keychain_loader() {
     ));
 }
 
+#[cfg(target_os = "macos")]
+#[test]
+fn system_keychain_home_reads_the_system_keychain_loader() {
+    let home = tempfile::tempdir().unwrap();
+    let label = format!("system-keychain-home-{}", std::process::id());
+    let error = match super::load_recorded_home_identity(
+        home.path(),
+        super::RecordedCustody {
+            node_did: "did:key:z6Mk",
+            key_path: None,
+            identity_backend: Some(super::SYSTEM_KEYCHAIN_IDENTITY_BACKEND),
+            keychain_label: Some(&label),
+            secure_enclave_label: None,
+        },
+    ) {
+        Err(error) => error,
+        Ok(_) => panic!("the System keychain holds no item for a fresh label"),
+    };
+    assert!(matches!(
+        error,
+        super::HomeNodeIdentityError::LoadKeychain { ref source, .. }
+            if matches!(source.as_ref(), crate::identity::IdentityError::KeychainIdentityNotFound { .. })
+    ));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_lock_path_that_is_not_a_regular_file_is_refused() {
