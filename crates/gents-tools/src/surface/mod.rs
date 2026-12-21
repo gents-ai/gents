@@ -644,6 +644,7 @@ impl ToolSurface {
             )
             .with_node_did(&runtime.node_did)
             .with_schema_tool(self.enable_schema_tool)
+            .with_tenant_bounded(self.self_config.tenant_bounded)
             .with_write_collections(self.application_write_collections.clone());
             if let Some((access, _, _)) = &db_caller {
                 query = query.with_caller_access(access.clone());

@@ -181,7 +181,7 @@ fn validate_value<'a>(
                     "filtering on restricted credential field {collection}.{key} is not allowed"
                 );
             }
-            let next_path = if key.starts_with('_') {
+            let next_path = if ::query::mapper::FilterOp::parse(key).is_some() {
                 field_path.to_owned()
             } else if field_path.is_empty() {
                 key.clone()
@@ -263,6 +263,38 @@ mod tests {
             nested_wrong_type.contains(r#"field "author.name""#)
                 && nested_wrong_type.contains("got integer"),
             "{nested_wrong_type}"
+        );
+        let doc_id_wrong_type = format!(
+            "{:#}",
+            validate_filter(
+                &access,
+                "FilterBook",
+                &json!({"_docID":{"_eq":123}}),
+                &CollectionScope::all(),
+            )
+            .await
+            .unwrap_err()
+        );
+        assert!(
+            doc_id_wrong_type.contains(r#"field "_docID""#)
+                && doc_id_wrong_type.contains("got integer"),
+            "{doc_id_wrong_type}"
+        );
+        let nested_doc_id_wrong_type = format!(
+            "{:#}",
+            validate_filter(
+                &access,
+                "FilterBook",
+                &json!({"author":{"_docID":{"_eq":123}}}),
+                &CollectionScope::all(),
+            )
+            .await
+            .unwrap_err()
+        );
+        assert!(
+            nested_doc_id_wrong_type.contains(r#"field "author._docID""#)
+                && nested_doc_id_wrong_type.contains("got integer"),
+            "{nested_doc_id_wrong_type}"
         );
         node.add_collection("type OAuthCredential { credential_id: String access_token: String refresh_token: String id_token: String }").await.unwrap();
         let error = validate_filter(

@@ -171,6 +171,17 @@ impl CollectionScope {
         matches!(self, Self::All)
     }
 
+    pub fn allows(&self, collection: &str) -> bool {
+        if gents_documents::PROTECTED_DATASTORE_COLLECTIONS.contains(&collection) {
+            return false;
+        }
+        match self {
+            Self::All => true,
+            Self::Only(allowed) => allowed.contains(collection),
+            Self::None => false,
+        }
+    }
+
     pub fn partitioned_allowed(&self) -> Option<(Vec<String>, Vec<String>)> {
         match self {
             Self::All => None,
@@ -204,12 +215,12 @@ impl CollectionScope {
                 app.join(", ")
             ),
             Some((app, runtime)) if !app.is_empty() => format!(
-                "allowed application collections: [{}] (+{} internal runtime collections); list all with db {{\"argv\":[\"query\",\"fields\"]}}",
+                "allowed application collections: [{}] (+{} internal runtime collections); list visible collections with db {{\"argv\":[\"query\",\"fields\"]}}",
                 app.join(", "),
                 runtime.len()
             ),
             Some((_, runtime)) => format!(
-                "allowed runtime collections ({}): [{}]; list with db {{\"argv\":[\"query\",\"fields\"]}}",
+                "no application collections granted ({} internal runtime collections: [{}]); list visible collections with db {{\"argv\":[\"query\",\"fields\"]}}",
                 runtime.len(),
                 summarize_names(&runtime, 5)
             ),
@@ -221,33 +232,19 @@ impl CollectionScope {
         match self {
             Self::All => Ok(()),
             Self::Only(allowed) if allowed.contains(collection) => Ok(()),
-            Self::None => bail!(
-                "collection {collection:?} is not within the allowed query scope: [] (deny-all); list visible collections with db {{\"argv\":[\"query\",\"fields\"]}} or configure Tools.datastore.defra_query_collections"
-            ),
-            Self::Only(_) => {
-                let (app, runtime) = self.partitioned_allowed().unwrap_or_default();
-                if app.is_empty() && runtime.is_empty() {
+            Self::None | Self::Only(_) => {
+                let is_empty = matches!(self, Self::None)
+                    || self
+                        .partitioned_allowed()
+                        .is_some_and(|(app, runtime)| app.is_empty() && runtime.is_empty());
+                if is_empty {
                     bail!(
-                        "collection {collection:?} is not within the allowed query scope: [] (deny-all); configure Tools.datastore.defra_query_collections"
-                    );
-                }
-                if !app.is_empty() && runtime.is_empty() {
-                    bail!(
-                        "collection {collection:?} is not within the allowed query scope: [{}]; list with db {{\"argv\":[\"query\",\"fields\"]}} or update Tools.datastore.defra_query_collections",
-                        app.join(", ")
-                    );
-                }
-                if !app.is_empty() {
-                    bail!(
-                        "collection {collection:?} is not within the allowed query scope; application collections: [{}] (plus {} internal runtime collections); list all with db {{\"argv\":[\"query\",\"fields\"]}} or update Tools.datastore.defra_query_collections",
-                        app.join(", "),
-                        runtime.len()
+                        "collection {collection:?} is not within the allowed query scope: [] (deny-all)"
                     );
                 }
                 bail!(
-                    "collection {collection:?} is not within the allowed query scope (no application collections granted; {} internal runtime collections: [{}]); list all with db {{\"argv\":[\"query\",\"fields\"]}} or update Tools.datastore.defra_query_collections",
-                    runtime.len(),
-                    summarize_names(&runtime, 5)
+                    "collection {collection:?} is not within the allowed query scope; {}",
+                    self.discovery_hint()
                 );
             }
         }
@@ -419,18 +416,28 @@ mod tests {
         let err = scope.ensure_allowed("Missing").unwrap_err().to_string();
         assert!(err.contains("not within the allowed query scope"), "{err}");
         assert!(
-            err.contains("application collections: [Invoice, Shipment]"),
+            err.contains("allowed application collections: [Invoice, Shipment]"),
             "{err}"
         );
         assert!(err.contains("internal runtime collections"), "{err}");
         assert!(err.contains(r#"["query","fields"]"#), "{err}");
         assert!(
-            err.contains("Tools.datastore.defra_query_collections"),
-            "{err}"
+            !err.contains("Tools.datastore.defra_query_collections"),
+            "scope error should not tell callers without tools grants to edit Tools: {err}"
         );
         assert!(
             !err.contains("PeerPairingApplied"),
             "runtime collections should be summarized rather than dumped verbatim: {err}"
+        );
+
+        let deny_all = CollectionScope::none()
+            .ensure_allowed("Missing")
+            .unwrap_err()
+            .to_string();
+        assert!(deny_all.contains("deny-all"), "{deny_all}");
+        assert!(
+            !deny_all.contains(r#"["query","fields"]"#),
+            "deny-all scope must not suggest query fields: {deny_all}"
         );
     }
 }

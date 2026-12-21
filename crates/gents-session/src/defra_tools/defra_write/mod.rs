@@ -555,12 +555,16 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
     }
 }
 
+pub fn tombstone_recreate_guidance(collection: &str, doc_id: &str) -> String {
+    format!(
+        "cannot recreate deleted document {doc_id} in {collection}: DefraDB permanently tombstones deleted content-addressed _docIDs (derived from initial field values). Vary at least one field value to create a new document, or update an existing document in place instead of deleting and recreating identical content"
+    )
+}
+
 fn explain_write_error(collection: &str, error: anyhow::Error) -> anyhow::Error {
     if let Some(doc_id) = gents_store::config_client::deleted_document_id_in(error.as_ref()) {
-        let doc_id = doc_id.to_owned();
-        return error.context(format!(
-            "cannot recreate deleted document {doc_id} in {collection}: DefraDB permanently tombstones deleted content-addressed _docIDs (derived from initial field values). Vary at least one field value to create a new document, or update an existing document in place instead of deleting and recreating identical content"
-        ));
+        let guidance = tombstone_recreate_guidance(collection, doc_id);
+        return error.context(guidance);
     }
     error
 }

@@ -6,7 +6,9 @@ use super::relation::{self, ResolveError, SelectionRefusal};
 use super::schema::discovery_payload;
 use super::{build_query, db_query_args, CollectionScope, DefraQueryParams};
 use gents_protocol::tool_names::DB_TOOL_NAME;
-use gents_store::config_client::schema_introspection::validate_identifier;
+use gents_store::config_client::schema_introspection::{
+    parse_installed_collections, validate_identifier, INSTALLED_COLLECTIONS_QUERY,
+};
 use gents_store::config_client::{ConfigClientError, ConfigRead, RerunNote, TransactionFailure};
 
 #[derive(Debug, thiserror::Error)]
@@ -88,66 +90,23 @@ async fn discover_visible_collections(
     access: &dyn ConfigRead,
     scope: &CollectionScope,
 ) -> Result<(Vec<String>, Vec<String>)> {
-    if let Some(partitioned) = scope.partitioned_allowed() {
-        return Ok(partitioned);
+    if matches!(scope, CollectionScope::None) {
+        return Ok((Vec::new(), Vec::new()));
     }
-    let response = access
-        .execute_read(
-            "{ __schema { queryType { fields { name type { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } } }",
-        )
-        .await?;
+    let response = access.execute_read(INSTALLED_COLLECTIONS_QUERY).await?;
     let mut app = Vec::new();
     let mut runtime = Vec::new();
-    if let Some(fields) = response
-        .pointer("/data/__schema/queryType/fields")
-        .and_then(Value::as_array)
-    {
-        for field in fields {
-            let Some(name) = field.get("name").and_then(Value::as_str) else {
-                continue;
-            };
-            if name.starts_with('_')
-                || gents_store::config_client::schema_introspection::is_aggregate_pseudo_field(name)
-                || gents_documents::PROTECTED_DATASTORE_COLLECTIONS.contains(&name)
-            {
-                continue;
-            }
-            if !returns_collection_object(field.get("type"), name) {
-                continue;
-            }
-            if gents_store::schema::catalog::is_runtime_collection(name) {
-                runtime.push(name.to_owned());
-            } else {
-                app.push(name.to_owned());
-            }
+    for name in parse_installed_collections(response.get("data")) {
+        if !scope.allows(&name) {
+            continue;
+        }
+        if gents_store::schema::catalog::is_runtime_collection(&name) {
+            runtime.push(name);
+        } else {
+            app.push(name);
         }
     }
-    app.sort();
-    app.dedup();
-    runtime.sort();
-    runtime.dedup();
     Ok((app, runtime))
-}
-
-fn returns_collection_object(ty: Option<&Value>, collection_name: &str) -> bool {
-    let mut current = ty;
-    let mut saw_list = false;
-    while let Some(node) = current {
-        let kind = node.get("kind").and_then(Value::as_str).unwrap_or_default();
-        match kind {
-            "NON_NULL" => current = node.get("ofType"),
-            "LIST" => {
-                saw_list = true;
-                current = node.get("ofType");
-            }
-            "OBJECT" => {
-                return saw_list
-                    && node.get("name").and_then(Value::as_str) == Some(collection_name);
-            }
-            _ => return false,
-        }
-    }
-    false
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -578,7 +537,8 @@ pub(super) async fn execute_typed_command(
     if !COMMANDS.contains(&command) {
         return Err(SelectionRefusal {
             message: format!(
-                "unknown query command {command:?}; valid commands are fields, find, count, search, explain. Call db with {{\"argv\":[\"help\",\"query\"]}}"
+                "unknown query command {command:?}; valid commands are {}. Call db with {{\"argv\":[\"help\",\"query\"]}}",
+                COMMANDS.join(", ")
             ),
             next_call: json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
         }
@@ -589,8 +549,11 @@ pub(super) async fn execute_typed_command(
             return Err(unknown_option_error(args, "fields", key, &[]));
         }
         let (app, runtime) = discover_visible_collections(access, scope).await?;
-        let mut collections = app.clone();
-        collections.extend(runtime.iter().cloned());
+        let collections = if !app.is_empty() {
+            app.clone()
+        } else {
+            runtime.clone()
+        };
         let first = app.first().or_else(|| runtime.first());
         let next_call = match first {
             Some(name) => json!({
@@ -607,13 +570,13 @@ pub(super) async fn execute_typed_command(
             }),
         };
         let note = if collections.is_empty() {
-            "No collections are currently visible in this agent's query scope."
+            "No installed collections are currently visible in this agent's query scope."
         } else if !app.is_empty() && !runtime.is_empty() {
-            "Application collections appear first, followed by internal runtime collections. Pass options.collection with next_call to inspect a collection's fields."
+            "Showing installed application collections; internal runtime collections are summarized by count. Pass options.collection with next_call to inspect a collection's fields."
         } else {
             "Pass options.collection with next_call to inspect a collection's fields."
         };
-        return Ok(json!({
+        let mut payload = json!({
             "collections": collections,
             "application_collections": app,
             "runtime_collections_count": runtime.len(),
@@ -621,7 +584,12 @@ pub(super) async fn execute_typed_command(
             "count": collections.len(),
             "note": note,
             "next_call": next_call,
-        }));
+        });
+        if !app.is_empty() && !runtime.is_empty() {
+            payload["runtime_collections_sample"] =
+                json!(runtime.iter().take(5).cloned().collect::<Vec<_>>());
+        }
+        return Ok(payload);
     }
     let guidance = collection_guidance(
         capabilities.has_schema,
@@ -634,7 +602,13 @@ pub(super) async fn execute_typed_command(
         .ok_or_else(|| CollectionDiscoveryError(format!("collection is required; {guidance}")))?;
     validate_identifier(collection)
         .map_err(|error| CollectionDiscoveryError(format!("{error}; {guidance}")))?;
-    scope.ensure_allowed(collection)?;
+    scope.ensure_allowed(collection).map_err(|error| {
+        if capabilities.holds_tools && !capabilities.tenant_bounded {
+            anyhow!("{error}; update Tools.datastore.defra_query_collections to widen query scope")
+        } else {
+            error
+        }
+    })?;
     let allowed: &[&str] = match command {
         "fields" => &[],
         "count" => &["filter"],

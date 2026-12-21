@@ -253,11 +253,14 @@ impl DbTool {
         if domain == "mutate" {
             return json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "mutate"]}});
         }
-        if domain == "schema" && self.query.is_some() {
-            return json!({"tool": DB_TOOL_NAME, "args": {"argv": ["query", "fields"]}});
-        }
         if self.tenant_bounded && matches!(domain, "schema" | "p2p") {
+            if domain == "schema" && self.query.is_some() {
+                return json!({"tool": DB_TOOL_NAME, "args": {"argv": ["query", "fields"]}});
+            }
             return json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help"]}});
+        }
+        if domain == "schema" && !self.holds_tools && self.query.is_some() {
+            return json!({"tool": DB_TOOL_NAME, "args": {"argv": ["query", "fields"]}});
         }
         self.grant_recovery()
     }
@@ -336,11 +339,40 @@ impl DbTool {
         let mut payload = json!({"help": page});
         if self.mutate.is_none() {
             payload["granted"] = json!(false);
-            payload["grant_guidance"] = json!(
-                self.ungranted_domain_message("mutate", "Tools.datastore.write_collections",)
-            );
+            payload["grant_guidance"] =
+                json!(self.ungranted_domain_message("mutate", "Tools.datastore.write_collections"));
         }
         Ok(payload.to_string())
+    }
+
+    fn dispatch_p2p_help(
+        &self,
+        topic: Vec<&str>,
+        dash_help: bool,
+        options: &Map<String, Value>,
+    ) -> Result<String, DbError> {
+        let Some(p2p) = &self.p2p else {
+            return Err(db_error(
+                self.ungranted_domain_message("p2p", "Tools.built_ins.enable_p2p_tool"),
+                self.grant_recovery_for("p2p"),
+            ));
+        };
+        if !dash_help && !options.is_empty() {
+            let mut help_argv = vec!["help".to_owned(), "p2p".to_owned()];
+            help_argv.extend(topic.into_iter().map(str::to_owned));
+            return Err(db_error(
+                "help does not accept options",
+                json!({"tool": DB_TOOL_NAME, "args": {"argv": help_argv}}),
+            ));
+        }
+        if topic.len() > 1 {
+            return Err(db_error(
+                "help accepts at most one topic",
+                json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "p2p"]}}),
+            ));
+        }
+        crate::builtin::p2p::help_reply(topic.first().copied(), p2p.mutates_enabled())
+            .map_err(|error| DbError(error.to_string()))
     }
 
     fn dispatch_help(&self, args: DbParams) -> Result<String, DbError> {
@@ -468,12 +500,6 @@ impl DbTool {
                 self.dispatch_mutate_help(topic, dash_help, &args.options)
             }
             "p2p" => {
-                let Some(p2p) = &self.p2p else {
-                    return Err(db_error(
-                        self.ungranted_domain_message("p2p", "Tools.built_ins.enable_p2p_tool"),
-                        self.grant_recovery_for("p2p"),
-                    ));
-                };
                 let mut topic: Vec<&str> = rest
                     .iter()
                     .map(String::as_str)
@@ -484,20 +510,7 @@ impl DbTool {
                 } else if via_domain_prefix && dash_help {
                     topic.truncate(1);
                 }
-                if !dash_help && !args.options.is_empty() {
-                    return Err(db_error(
-                        "help does not accept options",
-                        json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "p2p"]}}),
-                    ));
-                }
-                if topic.len() > 1 {
-                    return Err(db_error(
-                        "help accepts at most one topic",
-                        json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "p2p"]}}),
-                    ));
-                }
-                crate::builtin::p2p::help_reply(topic.first().copied(), p2p.mutates_enabled())
-                    .map_err(|error| DbError(error.to_string()))
+                self.dispatch_p2p_help(topic, dash_help, &args.options)
             }
             topic if !via_domain_prefix && matches!(topic, "create" | "update" | "delete") => {
                 let mut words = vec![topic];
@@ -509,31 +522,13 @@ impl DbTool {
                 self.dispatch_mutate_help(words, dash_help, &args.options)
             }
             "scope" if !via_domain_prefix => {
-                let Some(p2p) = &self.p2p else {
-                    return Err(db_error(
-                        self.ungranted_domain_message("p2p", "Tools.built_ins.enable_p2p_tool"),
-                        self.grant_recovery_for("p2p"),
-                    ));
-                };
-                let extra: Vec<&str> = rest
-                    .iter()
-                    .map(String::as_str)
-                    .filter(|word| !matches!(*word, "--help" | "-h"))
-                    .collect();
-                if !dash_help && !args.options.is_empty() {
-                    return Err(db_error(
-                        "help does not accept options",
-                        json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "p2p", "scope"]}}),
-                    ));
-                }
-                if !extra.is_empty() {
-                    return Err(db_error(
-                        "help accepts at most one topic",
-                        json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "p2p"]}}),
-                    ));
-                }
-                crate::builtin::p2p::help_reply(Some("scope"), p2p.mutates_enabled())
-                    .map_err(|error| DbError(error.to_string()))
+                let mut words = vec!["scope"];
+                words.extend(
+                    rest.iter()
+                        .map(String::as_str)
+                        .filter(|word| !matches!(*word, "--help" | "-h")),
+                );
+                self.dispatch_p2p_help(words, dash_help, &args.options)
             }
             topic
                 if !via_domain_prefix
@@ -700,21 +695,12 @@ fn classify_bare_domain(argv: &[String]) -> Option<(&'static str, &'static str)>
     })
 }
 
-fn singularize_schema_resource(word: &str) -> &str {
-    match word {
-        "collections" => "collection",
-        "versions" => "version",
-        "views" => "view",
-        "migrations" => "migration",
-        other => other,
-    }
-}
-
-fn suggest_domain_argv(
+fn suggest_domain_args(
     argv: &[String],
+    options: &Map<String, Value>,
     granted: &[&str],
     p2p_mutates: bool,
-) -> Option<Vec<String>> {
+) -> Option<Value> {
     let (candidate, _) = classify_bare_domain(argv)?;
     if !granted.contains(&candidate) {
         return None;
@@ -722,21 +708,22 @@ fn suggest_domain_argv(
     if candidate == "p2p" && !p2p_mutates && !is_readonly_p2p_argv(argv) {
         return None;
     }
+    if candidate == "schema" {
+        let params = extract_schema_params(argv.to_vec(), options.clone()).ok()?;
+        return Some(crate::builtin::schema_help::suggest_db_args(params));
+    }
     let first = argv.first().map(String::as_str)?;
     let mut fixed = vec![candidate.to_owned()];
     if candidate == "mutate" && first == "write" {
         fixed.extend(argv.iter().skip(1).cloned());
-    } else if candidate == "schema" {
-        fixed.push(singularize_schema_resource(first).to_owned());
-        if argv.len() == 1 && matches!(first, "collections" | "versions" | "views") {
-            fixed.push("list".to_owned());
-        } else {
-            fixed.extend(argv.iter().skip(1).cloned());
-        }
     } else {
         fixed.extend(argv.iter().cloned());
     }
-    Some(fixed)
+    let mut args = json!({"argv": fixed});
+    if !options.is_empty() {
+        args["options"] = Value::Object(options.clone());
+    }
+    Some(args)
 }
 
 impl Tool for DbTool {
@@ -958,14 +945,10 @@ impl Tool for DbTool {
                     }
                 }
                 let p2p_mutates = self.p2p.as_ref().is_some_and(P2pTool::mutates_enabled);
-                let recovery = if let Some(fixed_argv) =
-                    suggest_domain_argv(&args.argv, &granted, p2p_mutates)
+                let recovery = if let Some(fixed_args) =
+                    suggest_domain_args(&args.argv, &args.options, &granted, p2p_mutates)
                 {
-                    let mut fixed = json!({"argv": fixed_argv});
-                    if !args.options.is_empty() {
-                        fixed["options"] = Value::Object(args.options);
-                    }
-                    json!({"tool": DB_TOOL_NAME, "args": fixed})
+                    json!({"tool": DB_TOOL_NAME, "args": fixed_args})
                 } else {
                     json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help"]}})
                 };

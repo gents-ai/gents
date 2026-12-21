@@ -218,9 +218,9 @@ pub(super) async fn execute(
     };
     let failure = match called {
         Err(error) => Some(format!("{error:#}")),
-        Ok(call) if call.outcome.verdict != PluginVerdict::Success => Some(
-            gents_plugin_exec::tool::format_verdict_failure(&call.coordinate, &call.outcome),
-        ),
+        Ok(call) if call.outcome.verdict != PluginVerdict::Success => {
+            call.outcome.failure_summary(&call.coordinate)
+        }
         Ok(mut call) => {
             let writes = match grant {
                 Some(_) => take_writes(&mut call.outcome.output),

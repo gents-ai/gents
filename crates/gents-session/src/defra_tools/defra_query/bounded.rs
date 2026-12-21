@@ -499,10 +499,7 @@ impl Tool for BoundedQueryTool {
                 "type": "array",
                 "minItems": 1,
                 "items": fields_items,
-                "description": format!(
-                    "Optional subset of allowed fields. Omit to return all of: {}.",
-                    self.decl.fields.join(", ")
-                )
+                "description": "Optional subset of allowed fields; omit to return all allowed fields."
             }),
         );
         properties.insert(
@@ -769,8 +766,20 @@ fn validate_exact_match_filter_value(
     }
     if let Some(obj) = value.as_object() {
         if let Some(eq_val) = obj.get("_eq").filter(|_| obj.len() == 1) {
+            if crate::defra_tools::defra_write::validate_field_input(
+                expected,
+                false,
+                false,
+                Some(eq_val),
+            )
+            .is_ok()
+            {
+                bail!(
+                    "filter `{field_name}` on tool `{tool_name}` takes a direct `{expected}` value for exact match, not a filter operator object (`{value}`); pass `{eq_val}` directly"
+                );
+            }
             bail!(
-                "filter `{field_name}` on tool `{tool_name}` takes a direct `{expected}` value for exact match, not a filter operator object (`{value}`); pass `{eq_val}` directly"
+                "filter `{field_name}` on tool `{tool_name}` takes a direct `{expected}` value for exact match, not a filter operator object (`{value}`)"
             );
         }
         if obj.keys().any(|k| k.starts_with('_')) {
@@ -1419,7 +1428,6 @@ mod tests {
         }];
         let tool = BoundedQueryTool::new(ConfigAccess::local(node), d.clone());
 
-        // Definition advertises minItems: 1 and enum on fields.items.
         let def = tool.definition(String::new()).await;
         let fields_schema = &def.parameters["properties"]["fields"];
         assert_eq!(fields_schema["minItems"], json!(1), "{fields_schema}");
@@ -1429,7 +1437,6 @@ mod tests {
             "{fields_schema}"
         );
 
-        // Passing a GraphQL operator object to an exact-match parameter gives a direct hint.
         let op_err = call_unscoped(&tool, json!({"finding_id": {"_eq": "f-1"}}))
             .await
             .unwrap_err()
@@ -1441,7 +1448,17 @@ mod tests {
             "{op_err}"
         );
 
-        // Wrong scalar type is rejected before wrapping in _eq.
+        let bad_eq_err = call_unscoped(&tool, json!({"finding_id": {"_eq": 123}}))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            bad_eq_err.contains("direct `String` value for exact match")
+                && bad_eq_err.contains("not a filter operator object")
+                && !bad_eq_err.contains("pass `123` directly"),
+            "{bad_eq_err}"
+        );
+
         let type_err = call_unscoped(&tool, json!({"finding_id": 123}))
             .await
             .unwrap_err()
@@ -1451,7 +1468,6 @@ mod tests {
             "{type_err}"
         );
 
-        // Explicit `field_page: null` is ignored consistently with limit/offset/order.
         let ok = call_unscoped(
             &tool,
             json!({"fields": ["finding_id"], "field_page": null, "limit": 1}),

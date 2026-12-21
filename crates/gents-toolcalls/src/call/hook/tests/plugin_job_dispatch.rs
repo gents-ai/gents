@@ -1027,9 +1027,6 @@ async fn a_script_that_throws_on_a_later_step_counts_one_failure_and_keeps_the_r
     step.finish().await;
 }
 
-/// A script that throws on step 0 answers with the engine's wording through
-/// the import, as the host runtime did: "failed: the script failed: …" plus
-/// the retry hint.
 #[nuclei::test]
 async fn a_script_that_throws_on_step_0_answers_with_the_engines_message() {
     let step = step0(
@@ -1044,10 +1041,9 @@ async fn a_script_that_throws_on_step_0_answers_with_the_engines_message() {
     let answer = step.call_as("call-1", &call.to_string()).await;
     let text = answer.to_string();
     assert!(
-        text.contains("plugin ") && text.contains(" failed:"),
+        text.contains("plugin team/plugin failed: the script failed: "),
         "{text}"
     );
-    assert!(text.contains("the script failed: "), "{text}");
     assert!(text.contains("boom"), "{text}");
     assert!(!text.contains("did not return a result"), "{text}");
     assert!(!text.contains("plugin exited with code"), "{text}");

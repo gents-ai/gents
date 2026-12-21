@@ -1429,11 +1429,18 @@ async fn bounded_write_recreating_deleted_document_returns_actionable_tombstone_
     let created: serde_json::Value =
         serde_json::from_str(&Tool::call(&tool, args(), &env).await.unwrap()).unwrap();
     let doc_id = created["document_id"].as_str().unwrap().to_owned();
+    let delete_id = doc_id.clone();
     access
-        .write(
-            "test.delete_parcel",
-            &format!(r#"mutation {{ delete_Parcel(docIDs: ["{doc_id}"]) {{ _docID }} }}"#),
-        )
+        .transact_write("test.delete_parcel", |txn| {
+            let delete_id = delete_id.clone();
+            Box::pin(async move {
+                txn.execute_with_variables(
+                    "mutation($ids: [ID!]) { delete_Parcel(docIDs: $ids) { _docID } }",
+                    &json!({"ids": [delete_id]}),
+                )
+                .await
+            })
+        })
         .await
         .unwrap();
 

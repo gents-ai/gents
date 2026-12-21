@@ -1411,11 +1411,13 @@ mod tests {
         assert_eq!(second, first, "enriched bash stub must be exact fixpoint");
         assert!(r2.is_empty(), "second pass must not report stub");
 
-        // 2. Script failure stub + exact idempotence (both new verdict prefixes and legacy prefix)
         for (call_id, prefix) in [
-            ("c2", "plugin gents/script failed:"),
+            ("c2_failed", "plugin gents/script failed:"),
             ("c2_timeout", "plugin gents/script timed out:"),
-            ("c2_legacy", "plugin gents/script did not return a result:"),
+            ("c2_fuel", "plugin gents/script ran out of fuel:"),
+            ("c2_mem", "plugin gents/script exceeded memory limit:"),
+            ("c2_refused", "plugin gents/script was refused:"),
+            ("c2_bad_out", "plugin gents/script did not return a result:"),
         ] {
             let script_out = format!("{prefix} TypeError: undefined is not a function\n{big_pad}");
             let s_msgs = make_pair(

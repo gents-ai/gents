@@ -119,8 +119,6 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
         .to_string();
     assert!(enrollment_err.contains("not granted"), "{enrollment_err}");
 
-    // Without grants, bare subcommands belonging to an ungranted domain return the domain's
-    // ungranted refusal + grant recovery rather than "unknown db subcommand".
     let ungranted_bare_err: Value = serde_json::from_str(
         &tool
             .call(
@@ -451,7 +449,12 @@ async fn db_tenant_bounded_refusals_never_suggest_schema_or_p2p_self_grants() {
 
 #[nuclei::test]
 async fn db_plural_suggest_domain_singularizes_and_ungranted_subcommands_guide_to_query_fields() {
-    let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let store = gents_store::test_support::TestStore::start(
+        "db-plural-and-discovery",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = store.node.clone();
     node.add_collection("type Shipment { reference: String }")
         .await
         .unwrap();
@@ -469,10 +472,18 @@ async fn db_plural_suggest_domain_singularizes_and_ungranted_subcommands_guide_t
             json!(["schema", "collection", "get", "Shipment"]),
         ),
         (json!(["versions"]), json!(["schema", "version", "list"])),
+        (
+            json!(["versions", "Shipment"]),
+            json!(["schema", "version", "list", "Shipment"]),
+        ),
         (json!(["views"]), json!(["schema", "view", "list"])),
         (
+            json!(["migrations"]),
+            json!(["help", "schema", "migration"]),
+        ),
+        (
             json!(["migrations", "set"]),
-            json!(["schema", "migration", "set"]),
+            json!(["help", "schema", "migration", "set"]),
         ),
     ] {
         let err: Value = serde_json::from_str(
@@ -491,15 +502,26 @@ async fn db_plural_suggest_domain_singularizes_and_ungranted_subcommands_guide_t
             json!({"tool": "db", "args": {"argv": expected_argv}}),
             "input {input}: {err}"
         );
+        with_schema
+            .call(
+                serde_json::from_value(err["recovery"]["args"].clone()).unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_or_else(|e| panic!("suggested recovery for {input} failed: {e}"));
     }
 
-    let query_only = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
-        node.clone(),
-        crate::builtin::defra_query::CollectionScope::restricted(vec![
-            "Agent".into(),
-            "Shipment".into(),
-        ]),
-    ))
+    let query_only = DbTool::for_query(
+        crate::builtin::defra_query::DefraQueryTool::new(
+            node.clone(),
+            crate::builtin::defra_query::CollectionScope::restricted(vec![
+                "Archived".into(),
+                "Agent".into(),
+                "Shipment".into(),
+            ]),
+        )
+        .with_tenant_bounded(true),
+    )
     .with_tenant_bounded(true);
 
     for bare in [json!(["collection", "list"]), json!(["collections"])] {
@@ -525,8 +547,76 @@ async fn db_plural_suggest_domain_singularizes_and_ungranted_subcommands_guide_t
         );
     }
 
-    // Following the recovery call `["query", "fields"]` without options.collection lists visible
-    // collections (application collections first) with a concrete next_call.
+    let engineer_with_query = DbTool::for_query(
+        crate::builtin::defra_query::DefraQueryTool::new(
+            node.clone(),
+            crate::builtin::defra_query::CollectionScope::restricted(vec!["Shipment".into()]),
+        )
+        .with_tools_category(true),
+    )
+    .with_tools_category(true);
+    let engineer_schema_err: Value = serde_json::from_str(
+        &engineer_with_query
+            .call(
+                serde_json::from_value(json!({"argv": ["schema", "collection", "create"]}))
+                    .unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_err()
+            .to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        engineer_schema_err["recovery"],
+        json!({"tool": "config", "args": {"argv": ["help", "tools"]}}),
+        "{engineer_schema_err}"
+    );
+    let engineer_scope_err: Value = serde_json::from_str(
+        &engineer_with_query
+            .call(
+                serde_json::from_value(json!({
+                    "argv": ["query", "find"],
+                    "options": {"collection": "Other", "fields": ["_docID"]}
+                }))
+                .unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_err()
+            .to_string(),
+    )
+    .unwrap();
+    assert!(
+        engineer_scope_err["error"]
+            .as_str()
+            .unwrap()
+            .contains("Tools.datastore.defra_query_collections"),
+        "{engineer_scope_err}"
+    );
+    let tenant_scope_err: Value = serde_json::from_str(
+        &query_only
+            .call(
+                serde_json::from_value(json!({
+                    "argv": ["query", "find"],
+                    "options": {"collection": "Other", "fields": ["_docID"]}
+                }))
+                .unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_err()
+            .to_string(),
+    )
+    .unwrap();
+    assert!(
+        !tenant_scope_err["error"]
+            .as_str()
+            .unwrap()
+            .contains("Tools.datastore.defra_query_collections"),
+        "{tenant_scope_err}"
+    );
+
     let listed: Value = serde_json::from_str(
         &query_only
             .call(
@@ -537,8 +627,9 @@ async fn db_plural_suggest_domain_singularizes_and_ungranted_subcommands_guide_t
             .expect("query fields without collection should list visible collections"),
     )
     .unwrap();
-    assert_eq!(listed["collections"], json!(["Shipment", "Agent"]));
+    assert_eq!(listed["collections"], json!(["Shipment"]));
     assert_eq!(listed["application_collections"], json!(["Shipment"]));
+    assert_eq!(listed["runtime_collections_count"], json!(1));
     assert_eq!(
         listed["next_call"],
         json!({
@@ -546,8 +637,18 @@ async fn db_plural_suggest_domain_singularizes_and_ungranted_subcommands_guide_t
             "args": {"argv": ["query", "fields"], "options": {"collection": "Shipment"}}
         })
     );
+    let followed: Value = serde_json::from_str(
+        &query_only
+            .call(
+                serde_json::from_value(listed["next_call"]["args"].clone()).unwrap(),
+                &env,
+            )
+            .await
+            .expect("following next_call from query fields must succeed"),
+    )
+    .unwrap();
+    assert_eq!(followed["collection"], json!("Shipment"));
 
-    // Unrestricted query scope discovers installed collections via GraphQL introspection too.
     let all_query = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
         node.clone(),
         crate::builtin::defra_query::CollectionScope::all(),
@@ -562,7 +663,19 @@ async fn db_plural_suggest_domain_singularizes_and_ungranted_subcommands_guide_t
             .unwrap(),
     )
     .unwrap();
+    assert_eq!(introspected["collections"], json!(["Shipment"]));
     assert_eq!(introspected["application_collections"], json!(["Shipment"]));
+    assert!(
+        introspected["runtime_collections_count"].as_u64().unwrap() > 0,
+        "{introspected}"
+    );
+    let rendered = introspected.to_string();
+    for protected in gents_documents::PROTECTED_DATASTORE_COLLECTIONS {
+        assert!(
+            !rendered.contains(protected),
+            "discovery must never expose protected collection {protected}: {rendered}"
+        );
+    }
     assert_eq!(
         introspected["next_call"],
         json!({
@@ -571,7 +684,6 @@ async fn db_plural_suggest_domain_singularizes_and_ungranted_subcommands_guide_t
         })
     );
 
-    // Missing collection on `find` without schema grant includes scope's allowlist in guidance.
     let missing_col: Value = serde_json::from_str(
         &query_only
             .call(
@@ -597,7 +709,12 @@ async fn db_plural_suggest_domain_singularizes_and_ungranted_subcommands_guide_t
 
 #[nuclei::test]
 async fn db_help_shortcuts_route_lens_singular_schema_mutate_and_p2p_scope() {
-    let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let store = gents_store::test_support::TestStore::start(
+        "db-help-shortcuts",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = store.node.clone();
     let tool = DbTool::new()
         .with_schema(crate::builtin::schema_help::SchemaTool::new(node.clone()))
         .with_query(crate::builtin::defra_query::DefraQueryTool::new(
@@ -858,4 +975,10 @@ async fn bundled_help_strings_db_and_config_help_paths_resolve_cleanly() {
             .await
             .unwrap_or_else(|e| panic!("bundled config help path {argv:?} failed: {e}"));
     }
+
+    agent_home
+        .node
+        .shutdown()
+        .await
+        .expect("shut down agent home node");
 }
