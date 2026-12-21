@@ -62,6 +62,7 @@ pub(crate) fn configured_node_operation_sources(
     if let Ok(merged) = gents_documents::merge_datastore_tool_surfaces(tools, surfaces) {
         selection.query_tools = merged.query_tools;
         selection.write_tools = merged.write_tools;
+        selection.update_tools = merged.update_tools;
     }
     let agents = AgentToolConfig::from_document(tools)?;
     let policy =
@@ -114,14 +115,16 @@ use gents_documents::{BashMode, FileToolMode};
 use gents_loop::tool::ToolDyn;
 
 use crate::builtin::defra_query::{build_defra_query_tool, BoundedQueryTool, CollectionScope};
-use crate::builtin::defra_write::BoundedWriteTool;
+use crate::builtin::defra_write::{BoundedUpdateTool, BoundedWriteTool};
 use crate::mcp::meta::build_meta_tools;
 use crate::native::{
     agent_tool_names, background_tool_names, build_agent_tools, build_background_tools,
     build_context_budget_tool, build_goal_tools, build_session_history_tool, CliToolConfig,
     ToolSet,
 };
-use gents_documents::{AgentTargetDocument, AgentToolConfig, QueryToolDecl, WriteToolDecl};
+use gents_documents::{
+    AgentTargetDocument, AgentToolConfig, QueryToolDecl, UpdateToolDecl, WriteToolDecl,
+};
 
 /// Timeout of every built-in CLI registration; `CliTool.timeout_secs` overrides it per agent.
 const DEFAULT_CLI_TIMEOUT_SECS: u64 = 10;
@@ -153,6 +156,7 @@ pub struct ToolSurface {
     pub(crate) defra_query_scope: CollectionScope,
     pub(crate) application_write_collections: Vec<String>,
     pub(crate) write_tools: Vec<WriteToolDecl>,
+    pub(crate) update_tools: Vec<UpdateToolDecl>,
     pub(crate) query_tools: Vec<QueryToolDecl>,
     pub(crate) surface_of_tool: std::collections::BTreeMap<String, String>,
     pub(crate) plugin_tools: Vec<gents_documents::PluginToolRef>,
@@ -226,6 +230,7 @@ impl ToolSurface {
             .write_tools
             .iter()
             .flat_map(|decl| decl.fields.iter())
+            .chain(self.update_tools.iter().flat_map(|decl| decl.fields.iter()))
             .chain(
                 self.query_tools
                     .iter()
@@ -263,6 +268,11 @@ impl ToolSurface {
                     .clone()
                     .map(|obligation| (decl.tool_name.clone(), obligation))
             })
+            .chain(self.update_tools.iter().filter_map(|decl| {
+                decl.output_obligation
+                    .clone()
+                    .map(|obligation| (decl.tool_name.clone(), obligation))
+            }))
             .collect()
     }
 
@@ -408,6 +418,11 @@ impl ToolSurface {
             &self.self_config,
         ));
         for decl in &self.write_tools {
+            if decl.is_well_formed() {
+                names.push(decl.tool_name.clone());
+            }
+        }
+        for decl in &self.update_tools {
             if decl.is_well_formed() {
                 names.push(decl.tool_name.clone());
             }
@@ -606,6 +621,7 @@ impl ToolSurface {
             || !self.application_write_collections.is_empty()
             || !self.query_tools.is_empty()
             || !self.write_tools.is_empty()
+            || !self.update_tools.is_empty()
         {
             let identity = runtime
                 .agent_identity
@@ -850,6 +866,51 @@ impl ToolSurface {
                 tools.push(Box::new(tool) as Box<dyn ToolDyn>);
             }
         }
+        for decl in &self.update_tools {
+            if !decl.is_well_formed() || !decl.output_obligation_is_well_formed() {
+                anyhow::bail!(
+                    "update tool `{}` reached registration with an invalid declaration",
+                    decl.tool_name
+                );
+            }
+            if !registered_names.insert(decl.tool_name.clone()) {
+                anyhow::bail!(
+                    "update tool `{}` reached registration with a duplicate tool name",
+                    decl.tool_name
+                );
+            }
+            let tool = BoundedUpdateTool::new(
+                gents_store::config_client::ConfigAccess::local_managed_agent(
+                    runtime.node.clone(),
+                    datastore_actor.clone().expect("update actor was validated"),
+                    runtime
+                        .agent_identity
+                        .as_ref()
+                        .context("update tool Agent identity missing")?
+                        .as_ref(),
+                )?,
+                decl.clone(),
+            )
+            .declared_by(Some(
+                self.surface_of_tool
+                    .get(&decl.tool_name)
+                    .context("datastore update source missing")?
+                    .clone(),
+            ))
+            .with_surface_owner(runtime.node_did.clone());
+            tool.ensure_well_formed().map_err(|error| {
+                anyhow::anyhow!(
+                    "update tool `{}` on collection `{}`: {error:#}. Declared by datastore surface `{}`; inspect with config datastore get, then use datastore update to correct its fields or schema collection update to correct the existing collection",
+                    decl.tool_name,
+                    decl.collection,
+                    self.surface_of_tool
+                        .get(&decl.tool_name)
+                        .map(String::as_str)
+                        .unwrap_or("unresolved")
+                )
+            })?;
+            tools.push(Box::new(tool) as Box<dyn ToolDyn>);
+        }
         for decl in &self.query_tools {
             let tool = BoundedQueryTool::new(
                 gents_store::config_client::ConfigAccess::local_as(
@@ -953,6 +1014,7 @@ impl std::fmt::Debug for ToolSurface {
             .field("enable_defra_query", &self.enable_defra_query)
             .field("defra_query_scope", &self.defra_query_scope)
             .field("write_tools", &self.write_tools)
+            .field("update_tools", &self.update_tools)
             .field("query_tools", &self.query_tools)
             .field("plugin_tools", &self.plugin_tools)
             .field("plugin_resolutions", &self.plugin_resolutions)

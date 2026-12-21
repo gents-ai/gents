@@ -2957,3 +2957,62 @@ fn workspace_write_does_not_satisfy_unrestricted_bash_write_gate() {
         "sandboxed WorkspaceWrite selection must not satisfy permits_host_bash_write"
     );
 }
+
+#[test]
+fn update_surface_entries_advertise_collect_source_fills_and_narrow_fail_closed() {
+    use gents_documents::{SurfaceToolDecl, UpdateToolDecl, WriteToolField, WriteToolFieldFill};
+
+    let update_decl = UpdateToolDecl {
+        tool_name: "approve_ticket".into(),
+        collection: "Ticket".into(),
+        description: "Approve a ticket".into(),
+        fields: vec![
+            WriteToolField {
+                name: "status".into(),
+                required: false,
+                fill: Some(WriteToolFieldFill::Literal(serde_json::json!("approved"))),
+            },
+            WriteToolField {
+                name: "approver".into(),
+                required: false,
+                fill: Some(WriteToolFieldFill::SourceField("actor_id".into())),
+            },
+            WriteToolField {
+                name: "notes".into(),
+                required: false,
+                fill: None,
+            },
+        ],
+        key_fields: Some(vec!["ticket_id".into()]),
+        output_obligation: None,
+    };
+    let cfg = config_for_selected_surface(
+        "did:key:zNode",
+        vec![SurfaceToolDecl::Update(update_decl.clone())],
+    );
+    let resolved = cfg.resolve_with_agent_tools_for_runtime_availability(
+        RuntimeToolAvailability::from_online_mcp_services(Vec::<String>::new()),
+        gents_documents::AgentToolConfig::default(),
+    );
+    assert!(resolved.tool_names().contains(&"approve_ticket".to_owned()));
+    assert!(resolved.source_fill_fields().contains("actor_id"));
+
+    // Narrowing policy that drops a key field or filled field drops the whole tool fail-closed.
+    let mut dropped_key_policy = ToolPolicySurface::runtime_all();
+    dropped_key_policy.write_tools = EndpointScope::Only(std::collections::BTreeMap::from([(
+        ("approve_ticket".into(), "Ticket".into()),
+        std::collections::BTreeSet::from(["status".into(), "approver".into(), "notes".into()]),
+    )]));
+    assert!(dropped_key_policy
+        .update_decls_for_runtime(&[update_decl.clone()])
+        .is_empty());
+
+    let mut dropped_fill_policy = ToolPolicySurface::runtime_all();
+    dropped_fill_policy.write_tools = EndpointScope::Only(std::collections::BTreeMap::from([(
+        ("approve_ticket".into(), "Ticket".into()),
+        std::collections::BTreeSet::from(["ticket_id".into(), "approver".into(), "notes".into()]),
+    )]));
+    assert!(dropped_fill_policy
+        .update_decls_for_runtime(&[update_decl])
+        .is_empty());
+}

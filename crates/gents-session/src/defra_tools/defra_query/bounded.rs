@@ -105,6 +105,35 @@ impl BoundedQueryTool {
                 bail!("field `{field}` is absent from `{}`", self.decl.collection);
             }
         }
+        let has_literal_filter = self.decl.filter_fields.iter().any(|field| {
+            matches!(
+                field.fill,
+                Some(gents_documents::WriteToolFieldFill::Literal(_))
+            )
+        });
+        if has_literal_filter {
+            let schema = self.collection_schema().await?;
+            for field in &self.decl.filter_fields {
+                if let Some(gents_documents::WriteToolFieldFill::Literal(literal)) = &field.fill {
+                    if field.name == SIGNER_FIELD || field.name == "_docID" {
+                        ensure!(
+                            literal.is_string(),
+                            "literal filter on `{}` must be a string",
+                            field.name
+                        );
+                    } else {
+                        let graphql_type = self.schema_field_type(&schema, &field.name)?;
+                        crate::defra_tools::defra_write::field_literal(graphql_type, literal)
+                            .with_context(|| {
+                                format!(
+                                    "literal filter on `{}` does not match `{graphql_type}`",
+                                    field.name
+                                )
+                            })?;
+                    }
+                }
+            }
+        }
         Ok(())
     }
 
@@ -325,7 +354,10 @@ impl BoundedQueryTool {
             .filter(|field| {
                 matches!(
                     field.fill,
-                    Some(gents_documents::WriteToolFieldFill::SourceField(_))
+                    Some(
+                        gents_documents::WriteToolFieldFill::SourceField(_)
+                            | gents_documents::WriteToolFieldFill::Literal(_)
+                    )
                 ) && field.name != SIGNER_FIELD
                     && field.name != "_docID"
             })
@@ -394,6 +426,34 @@ impl BoundedQueryTool {
 
         let mut filter = Map::new();
         for field in &self.decl.filter_fields {
+            if let Some(gents_documents::WriteToolFieldFill::Literal(literal)) = &field.fill {
+                if field.name == SIGNER_FIELD || field.name == "_docID" {
+                    ensure!(
+                        literal.is_string(),
+                        "invalid filter `{}` for tool `{}`: expected string literal",
+                        field.name,
+                        self.decl.tool_name
+                    );
+                } else if let Some(schema) = filled_types.get(&field.name) {
+                    crate::defra_tools::defra_write::field_literal(schema, literal).with_context(
+                        || {
+                            format!(
+                                "invalid filter `{}` for tool `{}`",
+                                field.name, self.decl.tool_name
+                            )
+                        },
+                    )?;
+                }
+                if query::is_restricted_field(&self.decl.collection, &field.name) {
+                    bail!(
+                        "filter `{}` on {:?} is restricted and cannot be queried",
+                        field.name,
+                        self.decl.collection
+                    );
+                }
+                filter.insert(field.name.clone(), json!({ "_eq": literal }));
+                continue;
+            }
             let value = if let Some(fill) = &field.fill {
                 let text = fill.resolve(call, &field.name)?;
                 let typed = match fill {
@@ -411,6 +471,9 @@ impl BoundedQueryTool {
                             }
                             None => Value::String(text),
                         }
+                    }
+                    gents_documents::WriteToolFieldFill::Literal(_) => {
+                        unreachable!("handled above")
                     }
                 };
                 Some(typed)
@@ -1283,6 +1346,105 @@ mod tests {
         .unwrap();
         assert_eq!(past_the_end["count"], 0);
         assert!(past_the_end.get("next_offset").is_none());
+    }
+
+    #[nuclei::test]
+    async fn literal_filter_is_hidden_unoverrideable_and_enforced_without_runtime_context() {
+        let node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
+        node.add_collection(
+            "type Article { title: String status: String version: Int published: Boolean }",
+        )
+        .await
+        .unwrap();
+        let access = ConfigAccess::local(Arc::clone(&node));
+        access
+            .write(
+                "test.literal_query.seed",
+                r#"mutation { create_Article(input: [
+                    { title: "draft-one", status: "draft", version: 1, published: false },
+                    { title: "pub-v1", status: "published", version: 1, published: true },
+                    { title: "pub-v2", status: "published", version: 2, published: true }
+                ]) { _docID } }"#,
+            )
+            .await
+            .unwrap();
+
+        let decl = QueryToolDecl {
+            tool_name: "list_published_v2".into(),
+            collection: "Article".into(),
+            description: "Read only published v2 articles".into(),
+            fields: vec![
+                "title".into(),
+                "status".into(),
+                "version".into(),
+                "published".into(),
+            ],
+            filter_fields: vec![
+                WriteToolField {
+                    name: "status".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::Literal(json!("published"))),
+                },
+                WriteToolField {
+                    name: "version".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::Literal(json!(2))),
+                },
+                WriteToolField {
+                    name: "published".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::Literal(json!(true))),
+                },
+                WriteToolField {
+                    name: "title".into(),
+                    required: false,
+                    fill: None,
+                },
+            ],
+        };
+        let tool = BoundedQueryTool::new(access.clone(), decl);
+        tool.validate_schema().await.unwrap();
+
+        let def = Tool::definition(&tool, String::new()).await;
+        let props = def.parameters["properties"].as_object().unwrap();
+        assert!(props.contains_key("title"));
+        assert!(!props.contains_key("status"));
+        assert!(!props.contains_key("version"));
+        assert!(!props.contains_key("published"));
+
+        // Caller cannot override any literal filter field.
+        let override_err = call_unscoped(&tool, json!({"status": "draft"}))
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(
+            override_err.contains("is runtime-filled")
+                && override_err.contains("fixed literal value"),
+            "{override_err}"
+        );
+
+        // Unscoped call (no AgentRequest/trigger context) enforces every literal filter.
+        let result = call_unscoped(&tool, json!({})).await.unwrap();
+        assert_eq!(result["count"], 1);
+        assert_eq!(result["results"][0]["title"], "pub-v2");
+
+        // Type-mismatched literal filter fails validate_schema and call cleanly.
+        let bad_tool = BoundedQueryTool::new(
+            access,
+            QueryToolDecl {
+                tool_name: "bad_literal".into(),
+                collection: "Article".into(),
+                description: String::new(),
+                fields: vec!["title".into()],
+                filter_fields: vec![WriteToolField {
+                    name: "version".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::Literal(json!("not-an-int"))),
+                }],
+            },
+        );
+        assert!(bad_tool.validate_schema().await.is_err());
+        assert!(call_unscoped(&bad_tool, json!({})).await.is_err());
     }
 
     #[nuclei::test]

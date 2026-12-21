@@ -6,10 +6,12 @@ use gents_documents::WriteToolDecl;
 use gents_store::config_client::ConfigAccess;
 
 mod input;
+mod update;
 
 pub(crate) use gents_store::config_client::schema_introspection::parameters as field_parameters;
 pub(crate) use input::filled_value;
 pub use input::validate_input as validate_field_input;
+pub use update::{BoundedUpdateParams, BoundedUpdateTool};
 
 pub fn field_literal(schema: &str, value: &Value) -> Result<String> {
     input::literal(schema, value)
@@ -165,6 +167,14 @@ impl BoundedWriteTool {
                     })?;
                 let schema = schema_field.kind.graphql_type_name();
                 field_parameters(schema)?;
+                if let Some(gents_documents::WriteToolFieldFill::Literal(literal)) = &field.fill {
+                    input::literal(schema, literal).with_context(|| {
+                        format!(
+                            "literal fill on field `{}` does not match `{schema}`",
+                            field.name
+                        )
+                    })?;
+                }
                 Ok((field.name.clone(), schema.to_owned()))
             })
             .collect()
@@ -237,6 +247,7 @@ impl BoundedWriteTool {
                     };
                     value
                 }
+                Some(gents_documents::WriteToolFieldFill::Literal(literal)) => literal,
                 Some(fill) => {
                     let schema_required = types
                         .get(&field.name)
@@ -259,6 +270,9 @@ impl BoundedWriteTool {
                         gents_documents::WriteToolFieldFill::SourceField(_) => {
                             input::filled_value(&types[&field.name], value)
                                 .with_context(|| format!("invalid field `{}`", field.name))?
+                        }
+                        gents_documents::WriteToolFieldFill::Literal(_) => {
+                            unreachable!("handled above")
                         }
                     };
                     &filled
@@ -300,6 +314,9 @@ impl BoundedWriteTool {
                 .with_context(|| format!("key field `{key}` is not declared"))?;
             let value = match &field.fill {
                 None => args.get(key).filter(|value| !value.is_null()).cloned(),
+                Some(gents_documents::WriteToolFieldFill::Literal(literal)) => {
+                    Some(literal.clone())
+                }
                 Some(fill) => {
                     let resolved = fill.resolve_non_empty(call, key)?;
                     Some(
@@ -309,6 +326,9 @@ impl BoundedWriteTool {
                             }
                             gents_documents::WriteToolFieldFill::SourceField(_) => {
                                 input::filled_value(&types[key], resolved)
+                            }
+                            gents_documents::WriteToolFieldFill::Literal(_) => {
+                                unreachable!("handled above")
                             }
                         }
                         .with_context(|| format!("invalid key field `{key}`"))?,
@@ -357,7 +377,7 @@ impl BoundedWriteTool {
                 let signers = gents_store::provenance::document_signers(txn, id).await?;
                 if !writer.is_some_and(|writer| signers.signed_only_by(writer)) {
                     bail!(
-                        "tool `{}` will not update {collection} {id}: {}; an upsert updates only a document its writer signed",
+                        "tool `{}` will not update {collection} {id}: {}; an upsert updates only a document its writer signed. For ACP-governed cross-writer updates, declare a kind \"update\" datastore surface tool instead",
                         self.decl.tool_name,
                         if signers.unsigned || signers.writers.is_empty() {
                             "no single identity signed it".to_owned()
@@ -462,11 +482,22 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
                     anyhow!("UX client signing requires a scoped remote transaction").into(),
                 );
             }
-            if self.decl.fields.iter().any(|field| field.fill.is_some()) {
+            if self.decl.fields.iter().any(|field| {
+                field
+                    .fill
+                    .as_ref()
+                    .is_some_and(gents_documents::WriteToolFieldFill::is_runtime_fill)
+            }) {
                 return Err(anyhow!("UX client writes cannot use runtime-filled fields").into());
             }
         }
-        let variables = json!({"input": &args.0});
+        let mut client_input = args.0.clone();
+        for field in &self.decl.fields {
+            if let Some(gents_documents::WriteToolFieldFill::Literal(literal)) = &field.fill {
+                client_input.insert(field.name.clone(), literal.clone());
+            }
+        }
+        let variables = json!({"input": client_input});
         let collection = &self.decl.collection;
         let selection = self.selection();
         let create =

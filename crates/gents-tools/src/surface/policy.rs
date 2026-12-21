@@ -3,7 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::builtin::defra_query::CollectionScope;
 use crate::native::{CommandExecutionMode, CommandNetworkMode};
 use gents_documents::{
-    AgentTargetDocument, AgentToolConfig, QueryToolDecl, WriteToolDecl, WriteToolField,
+    AgentTargetDocument, AgentToolConfig, QueryToolDecl, UpdateToolDecl, WriteToolDecl,
+    WriteToolField,
 };
 
 use super::selection::ResolvedToolSelection;
@@ -721,6 +722,45 @@ impl ToolPolicySurface {
             .collect()
     }
 
+    pub fn update_decls_for_runtime(&self, decls: &[UpdateToolDecl]) -> Vec<UpdateToolDecl> {
+        decls
+            .iter()
+            .filter_map(|decl| {
+                let key = (
+                    decl.tool_name.trim().to_string(),
+                    decl.collection.trim().to_string(),
+                );
+                match &self.write_tools {
+                    EndpointScope::None => None,
+                    EndpointScope::All => Some(decl.clone()),
+                    EndpointScope::Only(grants) => grants.get(&key).and_then(|fields| {
+                        // Dropping a key field or a filled field would alter
+                        // target or invariant semantics (fail-open). Drop the
+                        // whole tool instead.
+                        if decl
+                            .effective_key_fields()
+                            .iter()
+                            .any(|key| !fields.contains(key.trim()))
+                            || decl.fields.iter().any(|field| {
+                                field.fill.is_some() && !fields.contains(field.name.trim())
+                            })
+                        {
+                            return None;
+                        }
+                        let mut narrowed = decl.clone();
+                        narrowed.fields = decl
+                            .fields
+                            .iter()
+                            .filter(|field| fields.contains(field.name.trim()))
+                            .cloned()
+                            .collect::<Vec<WriteToolField>>();
+                        narrowed.is_well_formed().then_some(narrowed)
+                    }),
+                }
+            })
+            .collect()
+    }
+
     pub fn query_decls_for_runtime(&self, decls: &[QueryToolDecl]) -> Vec<QueryToolDecl> {
         decls
             .iter()
@@ -930,6 +970,27 @@ fn write_scope_from_selection(
 ) -> EndpointScope<(String, String), BTreeSet<String>> {
     let mut scope = write_scope_from_decls(&selection.write_tools);
     if let EndpointScope::Only(grants) = &mut scope {
+        for decl in &selection.update_tools {
+            let mut fields = decl
+                .fields
+                .iter()
+                .map(|field| field.name.trim().to_string())
+                .filter(|field| !field.is_empty())
+                .collect::<BTreeSet<_>>();
+            fields.extend(
+                decl.effective_key_fields()
+                    .iter()
+                    .map(|key| key.trim().to_string())
+                    .filter(|key| !key.is_empty()),
+            );
+            grants.insert(
+                (
+                    decl.tool_name.trim().to_string(),
+                    decl.collection.trim().to_string(),
+                ),
+                fields,
+            );
+        }
         for collection in &selection.application_write_collections {
             grants.insert(
                 (APPLICATION_WRITE_POLICY_KEY.into(), collection.clone()),

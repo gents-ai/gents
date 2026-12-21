@@ -223,6 +223,37 @@
         {
           "allOf": [
             {
+              "$ref": "#/$defs/UpdateToolDecl"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "update"
+                  ]
+                },
+                {
+                  "pattern": "^[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*update[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*$",
+                  "type": "string",
+                  "x-gents-note": "Surrounding whitespace is trimmed."
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "allOf": [
+            {
               "$ref": "#/$defs/QueryToolDecl"
             }
           ],
@@ -252,6 +283,53 @@
           ]
         }
       ]
+    },
+    "UpdateToolDecl": {
+      "description": "A declarative, schema-bounded, ACP-governed document-update tool. Each\ndeclaration becomes one runtime `BoundedUpdateTool` that updates one\nexisting document (found by `_docID` when `key_fields` is absent/empty, or\nby a unique `key_fields` match), writes only declared non-key `fields`,\nnever creates, never deletes, and defers authorization strictly to DefraDB\nACP.",
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "type": "string"
+        },
+        "fields": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/WriteToolField"
+          },
+          "type": "array"
+        },
+        "key_fields": {
+          "description": "Optional lookup key fields; when absent or empty, the tool exposes a\nrequired `_docID` string argument instead.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "output_obligation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteToolOutputObligation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tool_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_name",
+        "collection"
+      ],
+      "type": "object"
     },
     "WriteToolDecl": {
       "description": "A declarative, schema-bounded document-write tool. Each declaration becomes\none runtime `BoundedWriteTool` that writes exactly one validated document to\none collection. DatastoreToolSurface.entries owns these canonical declarations;\nTools.datastore selects the surfaces by their owner-scoped document IDs.\n`tool_name` and `collection` are trimmed at deserialization; `description`\nis preserved verbatim.",
@@ -371,6 +449,22 @@
           },
           "required": [
             "source_field"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "literal": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "required": [
+            "literal"
           ],
           "type": "object"
         }

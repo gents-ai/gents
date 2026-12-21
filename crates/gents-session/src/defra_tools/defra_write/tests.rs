@@ -343,6 +343,10 @@ async fn bounded_writes_follow_the_datastore_write_model() {
                     "caller" => None,
                     "correlation" => Some(WriteToolFieldFill::Correlation),
                     "source_field" => Some(WriteToolFieldFill::SourceField(field.name.clone())),
+                    "literal" => Some(WriteToolFieldFill::Literal(json!(format!(
+                        "literal-{}",
+                        field.name
+                    )))),
                     other => panic!("unknown fill {other}"),
                 },
             })
@@ -486,6 +490,8 @@ async fn bounded_writes_follow_the_datastore_write_model() {
                         "correlation"
                     } else if *value == json!(format!("captured-{}", field.name)) {
                         "source_field"
+                    } else if *value == json!(format!("literal-{}", field.name)) {
+                        "literal"
                     } else {
                         panic!("{input:?}: unexpected stored {value}")
                     }
@@ -1078,6 +1084,11 @@ async fn query_filter_disposition_follows_the_session_source_field_fill_model() 
                 required: false,
                 fill: Some(WriteToolFieldFill::SourceField("packet_id".into())),
             },
+            "literal_filled" => WriteToolField {
+                name: "packet_id".into(),
+                required: false,
+                fill: Some(WriteToolFieldFill::Literal(json!("pkt-1"))),
+            },
             other => panic!("unknown filter role {other}"),
         };
         let tool = crate::defra_tools::defra_query::BoundedQueryTool::new(
@@ -1093,6 +1104,13 @@ async fn query_filter_disposition_follows_the_session_source_field_fill_model() 
         let mut args = serde_json::Map::from_iter([("fields".into(), json!(["packet_id"]))]);
         let mut source_fields = std::collections::BTreeMap::new();
         match (case.input.role.as_str(), case.input.value.as_str()) {
+            ("literal_filled", "missing") => {}
+            ("literal_filled", "blank") => {
+                source_fields.insert("packet_id".into(), "   ".into());
+            }
+            ("literal_filled", "non_blank") => {
+                source_fields.insert("packet_id".into(), "pkt-2".into());
+            }
             ("runtime_filled", "missing") => {}
             ("runtime_filled", "blank") => {
                 source_fields.insert("packet_id".into(), "   ".into());
@@ -1393,4 +1411,622 @@ async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() 
     drop(query_tool);
     drop(write_tool);
     store.shutdown().await;
+}
+
+#[nuclei::test]
+async fn bounded_updates_follow_the_datastore_update_model() {
+    use gents_documents::UpdateToolDecl;
+    use gents_store::config_client::NodePermission;
+    use gents_store::node_scope::ContextCalls as _;
+
+    const CORRELATION: &str = "run-update-42";
+    let store = gents_store::test_support::TestStore::start(
+        "datastore-update-conformance",
+        crate::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = store.node.clone();
+    let node_did = store.node_identity.did().to_owned();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(&node_did).unwrap());
+    let owner_binding =
+        gents_store::identity::provision_agent_identity(store.node_identity.as_ref()).unwrap();
+    let owner =
+        gents_store::identity::resolve_agent_identity(store.node_identity.as_ref(), &owner_binding)
+            .unwrap();
+    let updater_binding =
+        gents_store::identity::provision_agent_identity(store.node_identity.as_ref()).unwrap();
+    let updater = gents_store::identity::resolve_agent_identity(
+        store.node_identity.as_ref(),
+        &updater_binding,
+    )
+    .unwrap();
+    let owner_did = identity::Did::new(owner.did()).unwrap();
+    let updater_did = identity::Did::new(updater.did()).unwrap();
+    for did in [&owner_did, &updater_did] {
+        for perm in [
+            NodePermission::DocumentRead,
+            NodePermission::DocumentUpdate,
+            NodePermission::CollectionGet,
+            NodePermission::DacRelationAdd,
+        ] {
+            node_access.grant_node_permission(did, perm).await.unwrap();
+        }
+    }
+    let owner_access =
+        ConfigAccess::local_managed_agent(node.clone(), owner_did.clone(), owner.as_ref()).unwrap();
+    let updater_access =
+        ConfigAccess::local_managed_agent(node.clone(), updater_did.clone(), updater.as_ref())
+            .unwrap();
+    let policy = node
+        .add_dac_policy_as(
+            &defra_core::RequestContext::default().with_identity(Some(node_did.clone())),
+            "name: Ticket update conformance\nresources:\n  - name: tickets\n    relations:\n      - name: reader\n      - name: editor\n    permissions:\n      - name: read\n        expr: reader + editor\n      - name: update\n        expr: editor\n      - name: delete\n",
+        )
+        .await
+        .unwrap();
+    node_access
+        .add_collection(
+            &gents_protocol::schemas::HomePolicyIds::node_store().render(&format!(
+                "type Ticket @policy(id: \"{}\", resource: \"tickets\") {{ ticket_id: String status: String notes: String reviewer: String run_id: String note: String }}",
+                gents_store::graphql::escape_graphql_string(&policy)
+            )),
+        )
+        .await
+        .unwrap();
+
+    for (index, case) in gents_lean_vocab::families::datastore_write_update_tool_call::cases::<
+        String,
+        String,
+        String,
+        String,
+    >()
+    .into_iter()
+    .enumerate()
+    {
+        let input = &case.input;
+        let fields = input
+            .fields
+            .iter()
+            .map(|field| WriteToolField {
+                name: field.name.clone(),
+                required: field.required,
+                fill: match field.fill.as_str() {
+                    "caller" => None,
+                    "correlation" => Some(WriteToolFieldFill::Correlation),
+                    "source_field" => Some(WriteToolFieldFill::SourceField(field.name.clone())),
+                    "literal" => Some(WriteToolFieldFill::Literal(json!(format!(
+                        "literal-{}",
+                        field.name
+                    )))),
+                    other => panic!("unknown fill {other}"),
+                },
+            })
+            .collect::<Vec<_>>();
+        let decl = UpdateToolDecl {
+            tool_name: "update_ticket".into(),
+            collection: input.collection.clone(),
+            description: "Update a ticket".into(),
+            fields: fields.clone(),
+            key_fields: (!input.keys.is_empty()).then(|| input.keys.clone()),
+            output_obligation: None,
+        };
+
+        let key_value = format!("ticket-{index}");
+        let mut seeded_ids = Vec::new();
+        if input.collection == "Ticket" {
+            let count = match input.match_count.as_str() {
+                "none" => 0,
+                "one" => 1,
+                "several" => 2,
+                other => panic!("unknown match_count {other}"),
+            };
+            for copy in 0..count {
+                let created = owner_access
+                    .write(
+                        "test.update.seed",
+                        &format!(
+                            r#"mutation {{ create_Ticket(input: {{ ticket_id: "{key_value}", status: "open-{copy}", notes: "seed" }}) {{ _docID }} }}"#
+                        ),
+                    )
+                    .await
+                    .unwrap();
+                let doc_id = gents_store::graphql::created_doc_id(&created, "Ticket")
+                    .unwrap()
+                    .to_owned();
+                let relation = if input.acp_allows_update {
+                    "editor"
+                } else {
+                    "reader"
+                };
+                node.add_dac_actor_relationship_by(
+                    owner.did(),
+                    "Ticket",
+                    &doc_id,
+                    relation,
+                    updater.did(),
+                )
+                .await
+                .unwrap();
+                seeded_ids.push(doc_id);
+            }
+        }
+
+        let tool = super::BoundedUpdateTool::new(updater_access.clone(), decl.clone());
+        let definition = Tool::definition(&tool, String::new()).await;
+        let properties = definition.parameters["properties"].as_object().unwrap();
+        let mut exposed = Vec::new();
+        if input.collection == "Ticket" {
+            if input.keys.is_empty() {
+                if properties.contains_key("_docID") {
+                    exposed.push("_docID".to_owned());
+                }
+            } else {
+                for key in &input.keys {
+                    if properties.contains_key(key) {
+                        exposed.push(key.clone());
+                    }
+                }
+            }
+            for field in &fields {
+                if !input.keys.contains(&field.name) && properties.contains_key(&field.name) {
+                    exposed.push(field.name.clone());
+                }
+            }
+        } else {
+            // Protected collections expose their schema only when the collection
+            // exists; compute exposed from the model-checked definition contract
+            // against a fresh node that has the collection installed.
+            let protected_node = Arc::new(EmbeddedNode::builder().build().await.unwrap());
+            protected_node
+                .add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(
+                    &format!(
+                        "type {} {{ ticket_id: String status: String notes: String reviewer: String run_id: String note: String }}",
+                        input.collection
+                    ),
+                ))
+                .await
+                .unwrap();
+            let protected_tool =
+                super::BoundedUpdateTool::new(ConfigAccess::local(protected_node), decl.clone());
+            let protected_def = Tool::definition(&protected_tool, String::new()).await;
+            let protected_props = protected_def.parameters["properties"].as_object().unwrap();
+            if input.keys.is_empty() && protected_props.contains_key("_docID") {
+                exposed.push("_docID".to_owned());
+            }
+            for field in &fields {
+                if !input.keys.contains(&field.name) && protected_props.contains_key(&field.name) {
+                    exposed.push(field.name.clone());
+                }
+            }
+        }
+
+        let mut args = serde_json::Map::new();
+        for key in &input.supplied {
+            let value = if key == "_docID" {
+                seeded_ids
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "bae-00000000-0000-0000-0000-000000000000".to_owned())
+            } else if key == "ticket_id" {
+                key_value.clone()
+            } else {
+                format!("{key}-value")
+            };
+            args.insert(key.clone(), json!(value));
+        }
+        let captured = input
+            .captured
+            .iter()
+            .map(|entry| {
+                let value = if entry.non_empty {
+                    if entry.name == "ticket_id" {
+                        key_value.clone()
+                    } else {
+                        format!("captured-{}", entry.name)
+                    }
+                } else {
+                    "   ".to_owned()
+                };
+                (entry.name.clone(), value)
+            })
+            .collect();
+        let scope_call = gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry {
+            correlation: input.correlation.then(|| CORRELATION.to_string()),
+            source_fields: captured,
+            ..gents_loop::tool_call_lifecycle::runtime::ToolScopeEntry::new(
+                None,
+                nuclei::sync::CancellationToken::new(),
+            )
+        }
+        .call();
+
+        let result = Tool::call(&tool, super::BoundedUpdateParams(args), &scope_call).await;
+        let outcome = match &result {
+            Ok(receipt) => {
+                let receipt: serde_json::Value = serde_json::from_str(receipt).unwrap();
+                assert_eq!(receipt["written"], "updated");
+                assert_eq!(receipt["document_id"], seeded_ids[0]);
+                "updated"
+            }
+            Err(error) => {
+                let text = error.to_string();
+                if text.contains("is protected") {
+                    "refused_protected"
+                } else if text.contains("is runtime-filled") {
+                    "refused_runtime_filled"
+                } else if text.contains("requires a non-empty `_docID`")
+                    || text.contains("finds its document by")
+                {
+                    "refused_missing_target"
+                } else if text.contains("is not permitted by tool")
+                    || text.contains("invalid field")
+                {
+                    "refused_invalid"
+                } else if text.contains("requires a non-empty correlation")
+                    || text.contains("requires source field")
+                    || text.contains("requires non-empty source field")
+                {
+                    "refused_uncorrelated"
+                } else if text.contains("requires at least one writable field value") {
+                    "refused_no_write_fields"
+                } else if text.contains("found no") {
+                    "refused_not_found"
+                } else if text.contains("documents have these key values") {
+                    "refused_ambiguous"
+                } else if text.to_lowercase().contains("permission")
+                    || text.to_lowercase().contains("authorized")
+                    || text.to_lowercase().contains("not allowed")
+                {
+                    "refused_acp"
+                } else {
+                    panic!("case {index} ({input:?}): unexpected error: {text}")
+                }
+            }
+        };
+
+        let written = if outcome == "updated" {
+            let doc_id = &seeded_ids[0];
+            let selection = fields
+                .iter()
+                .filter(|field| !input.keys.contains(&field.name))
+                .map(|field| field.name.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let row = &owner_access
+                .execute(&format!(
+                    "{{ Ticket(docID: \"{doc_id}\") {{ _docID {selection} }} }}"
+                ))
+                .await
+                .unwrap()["data"]["Ticket"][0];
+            Some(
+                fields
+                    .iter()
+                    .filter(|field| !input.keys.contains(&field.name))
+                    .map(|field| {
+                        let value = &row[&field.name];
+                        if *value == json!(format!("{}-value", field.name)) {
+                            "caller"
+                        } else if *value == json!(CORRELATION) {
+                            "correlation"
+                        } else if *value == json!(format!("captured-{}", field.name)) {
+                            "source_field"
+                        } else if *value == json!(format!("literal-{}", field.name)) {
+                            "literal"
+                        } else {
+                            "absent"
+                        }
+                        .to_string()
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        } else {
+            None
+        };
+
+        case.check(
+            gents_lean_vocab::families::datastore_write_update_tool_call::UpdateCallOutput {
+                exposed,
+                outcome: outcome.to_string(),
+                written,
+            },
+        );
+    }
+
+    store.node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn cross_writer_update_with_immutable_key_and_literal_fill_respects_acp_and_upsert_hints_update(
+) {
+    use gents_documents::UpdateToolDecl;
+    use gents_store::config_client::NodePermission;
+    use gents_store::node_scope::ContextCalls as _;
+
+    let store = gents_store::test_support::TestStore::start(
+        "datastore-update-acp-e2e",
+        crate::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = store.node.clone();
+    let node_did = store.node_identity.did().to_owned();
+    let node_access = ConfigAccess::local_as(node.clone(), identity::Did::new(&node_did).unwrap());
+    let make_agent = || {
+        let binding =
+            gents_store::identity::provision_agent_identity(store.node_identity.as_ref()).unwrap();
+        let agent =
+            gents_store::identity::resolve_agent_identity(store.node_identity.as_ref(), &binding)
+                .unwrap();
+        let did = identity::Did::new(agent.did()).unwrap();
+        let access =
+            ConfigAccess::local_managed_agent(node.clone(), did.clone(), agent.as_ref()).unwrap();
+        (agent, did, access)
+    };
+    let (author, author_did, author_access) = make_agent();
+    let (reviewer, reviewer_did, reviewer_access) = make_agent();
+    let (outsider, outsider_did, outsider_access) = make_agent();
+    for did in [&author_did, &reviewer_did, &outsider_did] {
+        for perm in [
+            NodePermission::DocumentRead,
+            NodePermission::DocumentUpdate,
+            NodePermission::CollectionGet,
+            NodePermission::DacRelationAdd,
+        ] {
+            node_access.grant_node_permission(did, perm).await.unwrap();
+        }
+    }
+
+    let policy = node
+        .add_dac_policy_as(
+            &defra_core::RequestContext::default().with_identity(Some(node_did.clone())),
+            "name: Article review\nresources:\n  - name: articles\n    relations:\n      - name: reader\n      - name: reviewer\n    permissions:\n      - name: read\n        expr: reader + reviewer\n      - name: update\n        expr: reviewer\n      - name: delete\n",
+        )
+        .await
+        .unwrap();
+    node_access
+        .add_collection(
+            &gents_protocol::schemas::HomePolicyIds::node_store().render(&format!(
+                "type Article @policy(id: \"{}\", resource: \"articles\") {{ slug: String @index(unique: true) @immutable status: String approved_version: Int published: Boolean score: Float64 notes: String }}",
+                gents_store::graphql::escape_graphql_string(&policy)
+            )),
+        )
+        .await
+        .unwrap();
+
+    // Author creates an article via BoundedWriteTool with literal fills (string, int, float, bool).
+    let create_tool = BoundedWriteTool::new(
+        author_access.clone(),
+        WriteToolDecl {
+            notification: None,
+            tool_name: "create_draft".into(),
+            collection: "Article".into(),
+            description: "Create a draft article".into(),
+            fields: vec![
+                WriteToolField {
+                    name: "slug".into(),
+                    required: true,
+                    fill: None,
+                },
+                WriteToolField {
+                    name: "status".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::Literal(json!("draft"))),
+                },
+                WriteToolField {
+                    name: "approved_version".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::Literal(json!(0))),
+                },
+                WriteToolField {
+                    name: "published".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::Literal(json!(false))),
+                },
+                WriteToolField {
+                    name: "score".into(),
+                    required: false,
+                    fill: Some(WriteToolFieldFill::Literal(json!(0.5))),
+                },
+            ],
+            output_obligation: None,
+            key_fields: None,
+        },
+    );
+    let def = Tool::definition(&create_tool, String::new()).await;
+    let props = def.parameters["properties"].as_object().unwrap();
+    assert_eq!(props.keys().collect::<Vec<_>>(), vec!["slug"]);
+    // Attempting to override a literal field is rejected.
+    let override_err = Tool::call(
+        &create_tool,
+        super::BoundedWriteParams(
+            json!({"slug": "hello", "status": "published"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        ),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        override_err.contains("is runtime-filled") && override_err.contains("fixed literal value"),
+        "{override_err}"
+    );
+    // Calling without runtime request context stamps every literal scalar natively.
+    let created: serde_json::Value = serde_json::from_str(
+        &Tool::call(
+            &create_tool,
+            super::BoundedWriteParams(json!({"slug": "hello"}).as_object().unwrap().clone()),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    let doc_id = created["document_id"].as_str().unwrap().to_owned();
+    assert_eq!(created["document"]["status"], "draft");
+    assert_eq!(created["document"]["approved_version"], 0);
+    assert_eq!(created["document"]["published"], false);
+    assert_eq!(created["document"]["score"], 0.5);
+
+    // Grant reviewer update permission and outsider read-only permission.
+    node.add_dac_actor_relationship_by(
+        author.did(),
+        "Article",
+        &doc_id,
+        "reviewer",
+        reviewer.did(),
+    )
+    .await
+    .unwrap();
+    node.add_dac_actor_relationship_by(author.did(), "Article", &doc_id, "reader", outsider.did())
+        .await
+        .unwrap();
+
+    // Upsert by reviewer on author's doc still refuses (signed_only_by) and names kind "update".
+    let upsert_tool = BoundedWriteTool::new(
+        reviewer_access.clone(),
+        WriteToolDecl {
+            notification: None,
+            tool_name: "upsert_article".into(),
+            collection: "Article".into(),
+            description: String::new(),
+            fields: vec![
+                WriteToolField {
+                    name: "slug".into(),
+                    required: true,
+                    fill: None,
+                },
+                WriteToolField {
+                    name: "status".into(),
+                    required: true,
+                    fill: None,
+                },
+            ],
+            output_obligation: None,
+            key_fields: Some(vec!["slug".into()]),
+        },
+    );
+    let upsert_err = Tool::call(
+        &upsert_tool,
+        super::BoundedWriteParams(
+            json!({"slug": "hello", "status": "published"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        ),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        upsert_err.contains("an upsert updates only a document its writer signed")
+            && upsert_err.contains(r#"kind "update""#),
+        "{upsert_err}"
+    );
+
+    // BoundedUpdateTool keyed by @immutable `slug` with literal fills stamps published state.
+    let update_decl = UpdateToolDecl {
+        tool_name: "publish_article".into(),
+        collection: "Article".into(),
+        description: "Publish an approved article".into(),
+        fields: vec![
+            WriteToolField {
+                name: "status".into(),
+                required: false,
+                fill: Some(WriteToolFieldFill::Literal(json!("published"))),
+            },
+            WriteToolField {
+                name: "approved_version".into(),
+                required: false,
+                fill: Some(WriteToolFieldFill::Literal(json!(1))),
+            },
+            WriteToolField {
+                name: "published".into(),
+                required: false,
+                fill: Some(WriteToolFieldFill::Literal(json!(true))),
+            },
+            WriteToolField {
+                name: "notes".into(),
+                required: false,
+                fill: None,
+            },
+        ],
+        key_fields: Some(vec!["slug".into()]),
+        output_obligation: None,
+    };
+
+    // Outsider (reader only, no update permission) is denied by DefraDB ACP.
+    let outsider_update =
+        super::BoundedUpdateTool::new(outsider_access.clone(), update_decl.clone());
+    let acp_err = Tool::call(
+        &outsider_update,
+        super::BoundedUpdateParams(
+            json!({"slug": "hello", "notes": "unauthorized"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        ),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        acp_err.to_lowercase().contains("permission")
+            || acp_err.to_lowercase().contains("not authorized")
+            || acp_err.to_lowercase().contains("not allowed"),
+        "{acp_err}"
+    );
+
+    // Reviewer (granted ACP update) succeeds across writers even though author signed creation
+    // and `slug` is @immutable!
+    let reviewer_update = super::BoundedUpdateTool::new(reviewer_access.clone(), update_decl);
+    let updated: serde_json::Value = serde_json::from_str(
+        &Tool::call(
+            &reviewer_update,
+            super::BoundedUpdateParams(
+                json!({"slug": "hello", "notes": "looks great"})
+                    .as_object()
+                    .unwrap()
+                    .clone(),
+            ),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(updated["written"], "updated");
+    assert_eq!(updated["document_id"], doc_id);
+    assert_eq!(updated["document"]["status"], "published");
+    assert_eq!(updated["document"]["approved_version"], 1);
+    assert_eq!(updated["document"]["published"], true);
+    assert_eq!(updated["document"]["notes"], "looks great");
+
+    // Missing key never creates a document.
+    let missing_err = Tool::call(
+        &reviewer_update,
+        super::BoundedUpdateParams(json!({"slug": "nonexistent"}).as_object().unwrap().clone()),
+        &gents_loop::tool::ToolCallEnvelope::default(),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(
+        missing_err.contains("found no") && missing_err.contains("never creates"),
+        "{missing_err}"
+    );
+    let rows = author_access
+        .execute("{ Article { _docID slug status } }")
+        .await
+        .unwrap()["data"]["Article"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(rows.len(), 1, "update must never create a new document");
+    assert_eq!(rows[0]["status"], "published");
+
+    store.node.shutdown().await.unwrap();
 }

@@ -15,6 +15,26 @@ use gents_protocol::tool_names::{
 pub enum WriteToolFieldFill {
     Correlation,
     SourceField(String),
+    #[cfg_attr(feature = "typescript", ts(type = "string | number | boolean"))]
+    #[cfg_attr(
+        feature = "schema-gen",
+        schemars(schema_with = "scalar_literal_schema")
+    )]
+    Literal(serde_json::Value),
+}
+
+#[cfg(feature = "schema-gen")]
+fn scalar_literal_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": ["string", "number", "boolean"]
+    })
+}
+
+pub(crate) fn is_scalar_literal(value: &serde_json::Value) -> bool {
+    matches!(
+        value,
+        serde_json::Value::String(_) | serde_json::Value::Number(_) | serde_json::Value::Bool(_)
+    )
 }
 
 impl serde::Serialize for WriteToolFieldFill {
@@ -30,6 +50,12 @@ impl serde::Serialize for WriteToolFieldFill {
                 map.serialize_entry("source_field", field)?;
                 map.end()
             }
+            Self::Literal(value) => {
+                use serde::ser::SerializeMap;
+                let mut map = serializer.serialize_map(Some(1))?;
+                map.serialize_entry("literal", value)?;
+                map.end()
+            }
         }
     }
 }
@@ -43,26 +69,42 @@ impl<'de> serde::Deserialize<'de> for WriteToolFieldFill {
         match value {
             serde_json::Value::String(value) if value == "correlation" => Ok(Self::Correlation),
             serde_json::Value::Object(map) if map.len() == 1 => {
-                let field = map
-                    .get("source_field")
-                    .and_then(serde_json::Value::as_str)
-                    .ok_or_else(|| {
+                if let Some(source) = map.get("source_field") {
+                    let field = source.as_str().ok_or_else(|| {
                         serde::de::Error::custom(
                             "fill object must contain exactly one string source_field",
                         )
                     })?;
-                gents_store::graphql::validate_graphql_name(field)
-                    .map_err(serde::de::Error::custom)?;
-                Ok(Self::SourceField(field.to_string()))
+                    gents_store::graphql::validate_graphql_name(field)
+                        .map_err(serde::de::Error::custom)?;
+                    Ok(Self::SourceField(field.to_string()))
+                } else if let Some(literal) = map.get("literal") {
+                    if !is_scalar_literal(literal) {
+                        return Err(serde::de::Error::custom(
+                            "fill literal must be a scalar string, number, or boolean (null, array, and object are not allowed)",
+                        ));
+                    }
+                    Ok(Self::Literal(literal.clone()))
+                } else {
+                    Err(serde::de::Error::custom(
+                        "fill object must contain exactly one \"source_field\" or \"literal\" key",
+                    ))
+                }
             }
             _ => Err(serde::de::Error::custom(
-                "fill must be \"correlation\" or {\"source_field\":\"field\"}",
+                "fill must be \"correlation\", {\"source_field\":\"field\"}, or {\"literal\":<scalar>}",
             )),
         }
     }
 }
 
 impl WriteToolFieldFill {
+    /// True for fills that read from the running request or trigger context
+    /// (`correlation` and `source_field`), false for a constant `literal`.
+    pub fn is_runtime_fill(&self) -> bool {
+        matches!(self, Self::Correlation | Self::SourceField(_))
+    }
+
     /// Resolve this fill from the current tool-call runtime context. Shared by
     /// the bounded write and query tools so the correlation / source-field
     /// vocabulary cannot drift.
@@ -75,6 +117,7 @@ impl WriteToolFieldFill {
             let source = match self {
                 Self::Correlation => "correlation",
                 Self::SourceField(source_field) => source_field,
+                Self::Literal(_) => "literal",
             };
             anyhow::anyhow!(
                 "runtime-filled field `{field_name}` requires source field `{source}` in trigger context"
@@ -109,6 +152,14 @@ impl WriteToolFieldFill {
         call: &gents_loop::tool::ToolCallEnvelope,
         field_name: &str,
     ) -> Result<Option<String>> {
+        if let Self::Literal(value) = self {
+            return match value {
+                serde_json::Value::String(text) => Ok(Some(text.clone())),
+                other => {
+                    anyhow::bail!("literal fill {other} on field `{field_name}` is not a string")
+                }
+            };
+        }
         let runtime = call.runtime().ok_or_else(|| {
             anyhow::anyhow!(
                 "runtime-filled field `{field_name}` requires an active AgentRequest context"
@@ -125,6 +176,7 @@ impl WriteToolFieldFill {
                     )
                 }),
             Self::SourceField(source_field) => Ok(runtime.source_fields.get(source_field).cloned()),
+            Self::Literal(_) => unreachable!("handled above"),
         }
     }
 }
@@ -355,9 +407,20 @@ impl WriteToolDecl {
                     crate::SIGNER_FIELD
                 );
             }
-            if matches!(field.fill, Some(WriteToolFieldFill::Correlation)) && field.required {
+            if matches!(
+                field.fill,
+                Some(WriteToolFieldFill::Correlation | WriteToolFieldFill::Literal(_))
+            ) && field.required
+            {
                 anyhow::bail!(
                     "field[{index}] {:?} is runtime-filled and cannot be required",
+                    field.name
+                );
+            }
+            if let Some(WriteToolFieldFill::Literal(value)) = &field.fill {
+                anyhow::ensure!(
+                    is_scalar_literal(value),
+                    "field[{index}] {:?} literal fill must be a scalar string, number, or boolean",
                     field.name
                 );
             }
@@ -521,7 +584,7 @@ pub(crate) const WORKSPACE_DATASTORE_WRITE_PROTECTED: &[&str] = &[
     gents_protocol::schemas::WORKSPACE_RECEIPT_NAME,
 ];
 
-fn reject_workspace_datastore_write(collection: &str) -> Result<()> {
+pub(crate) fn reject_workspace_datastore_write(collection: &str) -> Result<()> {
     if WORKSPACE_DATASTORE_WRITE_PROTECTED.contains(&collection) {
         anyhow::bail!("collection {collection:?} requires the workspace publication owner");
     }
@@ -545,7 +608,7 @@ pub fn write_declaration_refused(protected: bool, managed: bool, mailbox: bool) 
     protected || (managed && !mailbox)
 }
 
-fn reject_managed_collection_name(collection: &str) -> Result<()> {
+pub(crate) fn reject_managed_collection_name(collection: &str) -> Result<()> {
     let managed = gents_store::schema::catalog::is_runtime_collection(collection)
         || gents_protocol::schemas::is_replicated_protocol_collection(collection);
     if write_declaration_refused(
@@ -602,6 +665,7 @@ pub fn runtime_filled_refusal(
     let source = match fill {
         WriteToolFieldFill::Correlation => "the request/trigger correlation ID".to_owned(),
         WriteToolFieldFill::SourceField(name) => format!("trigger document field {name:?}"),
+        WriteToolFieldFill::Literal(value) => format!("the fixed literal value {value}"),
     };
     format!(
         "{kind} `{field}` is runtime-filled and must not be supplied to tool `{tool_name}`. The runtime uses {source}. For a caller-supplied value, remove fill from this field. {}",

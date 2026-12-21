@@ -10,6 +10,8 @@ deriving instance ToJson for Field
 deriving instance ToJson for Captured
 deriving instance ToJson for Outcome
 deriving instance ToJson for Stored
+deriving instance ToJson for Update.MatchCount
+deriving instance ToJson for Update.Outcome
 
 structure Input where
   collection : String
@@ -40,6 +42,9 @@ private def sourced : List Field :=
 private def requiredSourced : List Field :=
   [⟨"summary", true, .caller⟩, ⟨"expected_total", true, .sourceField⟩]
 
+private def fixedLiteral : List Field :=
+  [⟨"summary", true, .caller⟩, ⟨"status", false, .literal⟩]
+
 private def nonEmpty (name : String) : Captured := ⟨name, true⟩
 private def blank (name : String) : Captured := ⟨name, false⟩
 
@@ -60,12 +65,97 @@ def toolCall : Family Input Output where
     , ⟨"ActionRequest", sourced, ["summary"], none, true, [nonEmpty "expected_total"]⟩
     , ⟨"ActionRequest", requiredSourced, ["summary"], none, true, []⟩
     , ⟨"ActionRequest", requiredSourced, ["summary"], none, true, [blank "expected_total"]⟩
-    , ⟨"ActionRequest", requiredSourced, ["summary"], none, true, [nonEmpty "expected_total"]⟩ ]
+    , ⟨"ActionRequest", requiredSourced, ["summary"], none, true, [nonEmpty "expected_total"]⟩
+    , ⟨"ActionRequest", fixedLiteral, ["summary"], none, false, []⟩
+    , ⟨"ActionRequest", fixedLiteral, ["summary", "status"], none, false, []⟩
+    , ⟨"ActionRequest", fixedLiteral, ["summary", "status"], some "results", false, []⟩ ]
   model := fun i =>
     let request : Request := ⟨i.correlation, i.captured⟩
     { wellFormed := wellFormed i.collection
       exposed := exposed i.fields
       outcome := _root_.DatastoreWrite.call i.collection i.fields i.supplied request
       written := written i.collection i.fields i.supplied request }
+
+structure UpdateDeclarationInput where
+  collection : String
+  fields : List Field
+  keys : List String
+  deriving ToJson
+
+@[conformance_family]
+def updateDeclaration : Family UpdateDeclarationInput Bool where
+  inputs :=
+    [ ⟨"Ticket", [⟨"status", true, .caller⟩], []⟩
+    , ⟨"Ticket", [⟨"status", false, .literal⟩], []⟩
+    , ⟨"Ticket", [⟨"status", true, .caller⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", [⟨"ticket_id", false, .caller⟩, ⟨"status", true, .caller⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", [⟨"ticket_id", false, .correlation⟩, ⟨"status", false, .literal⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", [], []⟩
+    , ⟨"Ticket", [⟨"ticket_id", true, .caller⟩], ["ticket_id"]⟩
+    , ⟨"Ticket", [⟨"status", true, .caller⟩], ["ticket_id", "ticket_id"]⟩
+    , ⟨"Ticket", [⟨"_docID", true, .caller⟩, ⟨"status", true, .caller⟩], []⟩
+    , ⟨"Ticket", [⟨"_signer", true, .caller⟩, ⟨"status", true, .caller⟩], []⟩
+    , ⟨"Ticket", [⟨"status", true, .caller⟩], ["_docID"]⟩
+    , ⟨"Ticket", [⟨"status", true, .caller⟩], ["_signer"]⟩
+    , ⟨"Ticket", [⟨"status", true, .caller⟩, ⟨"status", false, .caller⟩], []⟩
+    , ⟨"EvalRun", [⟨"status", true, .caller⟩], []⟩ ]
+  model := fun d => Update.wellFormedDeclaration d.collection d.fields d.keys
+
+structure UpdateCallInput where
+  collection : String
+  fields : List Field
+  keys : List String
+  supplied : List String
+  correlation : Bool
+  captured : List Captured
+  matchCount : Update.MatchCount
+  acpAllowsUpdate : Bool
+  deriving ToJson
+
+structure UpdateCallOutput where
+  exposed : List String
+  outcome : Update.Outcome
+  written : Option (List Stored)
+  deriving ToJson
+
+private def byDocIdFields : List Field :=
+  [⟨"status", false, .caller⟩, ⟨"notes", false, .caller⟩]
+
+private def litApproveFields : List Field :=
+  [⟨"status", false, .literal⟩, ⟨"reviewer", true, .caller⟩]
+
+private def updateStampedFields : List Field :=
+  [⟨"status", false, .literal⟩, ⟨"run_id", false, .correlation⟩, ⟨"note", false, .sourceField⟩]
+
+private def keyedWithFilledKey : List Field :=
+  [⟨"ticket_id", false, .sourceField⟩, ⟨"status", false, .literal⟩]
+
+@[conformance_family]
+def updateToolCall : Family UpdateCallInput UpdateCallOutput where
+  inputs :=
+    [ ⟨"EvalRun", byDocIdFields, [], ["_docID", "status"], false, [], .one, true⟩
+    , ⟨"Ticket", byDocIdFields, [], ["status"], false, [], .one, true⟩
+    , ⟨"Ticket", byDocIdFields, [], ["_docID"], false, [], .one, true⟩
+    , ⟨"Ticket", byDocIdFields, [], ["_docID", "status"], false, [], .none, true⟩
+    , ⟨"Ticket", byDocIdFields, [], ["_docID", "status"], false, [], .one, true⟩
+    , ⟨"Ticket", byDocIdFields, [], ["_docID", "status"], false, [], .one, false⟩
+    , ⟨"Ticket", litApproveFields, [], ["_docID", "reviewer"], false, [], .one, true⟩
+    , ⟨"Ticket", litApproveFields, [], ["_docID", "reviewer", "status"], false, [], .one, true⟩
+    , ⟨"Ticket", litApproveFields, [], ["_docID"], false, [], .one, true⟩
+    , ⟨"Ticket", litApproveFields, ["ticket_id"], ["reviewer"], false, [], .one, true⟩
+    , ⟨"Ticket", litApproveFields, ["ticket_id"], ["ticket_id", "reviewer"], false, [], .none, true⟩
+    , ⟨"Ticket", litApproveFields, ["ticket_id"], ["ticket_id", "reviewer"], false, [], .several, true⟩
+    , ⟨"Ticket", litApproveFields, ["ticket_id"], ["ticket_id", "reviewer"], false, [], .one, true⟩
+    , ⟨"Ticket", litApproveFields, ["ticket_id"], ["ticket_id", "reviewer"], false, [], .one, false⟩
+    , ⟨"Ticket", updateStampedFields, ["ticket_id"], ["ticket_id"], true, [nonEmpty "note"], .one, true⟩
+    , ⟨"Ticket", updateStampedFields, ["ticket_id"], ["ticket_id"], false, [nonEmpty "note"], .one, true⟩
+    , ⟨"Ticket", keyedWithFilledKey, ["ticket_id"], [], false, [nonEmpty "ticket_id"], .one, true⟩
+    , ⟨"Ticket", keyedWithFilledKey, ["ticket_id"], [], false, [], .one, true⟩
+    , ⟨"Ticket", keyedWithFilledKey, ["ticket_id"], ["ticket_id"], false, [nonEmpty "ticket_id"], .one, true⟩ ]
+  model := fun i =>
+    let request : Request := ⟨i.correlation, i.captured⟩
+    { exposed := Update.exposed i.fields i.keys
+      outcome := Update.call i.collection i.fields i.keys i.supplied request i.matchCount i.acpAllowsUpdate
+      written := Update.written i.collection i.fields i.keys i.supplied request i.matchCount i.acpAllowsUpdate }
 
 end Conformance.DatastoreWrite

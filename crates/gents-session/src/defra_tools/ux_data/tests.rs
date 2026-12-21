@@ -1034,3 +1034,100 @@ async fn a_page_upserts_its_own_document_and_never_one_another_identity_signed()
     );
     fixture.node.shutdown().await.expect("node shutdown");
 }
+
+#[nuclei::test]
+async fn a_page_updates_across_writers_with_literal_fill_and_queries_with_literal_filter() {
+    let fixture = Fixture::new().await;
+    fixture
+        .write_board_page(vec![declared(
+            "board",
+            &["list_tasks", "add_task", "complete_task", "list_done"],
+        )])
+        .await;
+    let mut surface = board_surface(&fixture.node_did, "board", true);
+    let entries = surface["entries"]["entries"].as_array_mut().unwrap();
+    entries.push(json!({
+        "kind": "update",
+        "tool_name": "complete_task",
+        "collection": "BoardTask",
+        "description": "Mark any readable task done.",
+        "key_fields": ["title"],
+        "fields": [
+            {"name": "lane", "fill": {"literal": "done"}},
+        ],
+    }));
+    entries.push(json!({
+        "kind": "query",
+        "tool_name": "list_done",
+        "collection": "BoardTask",
+        "description": "Only completed tasks.",
+        "fields": ["title", "lane"],
+        "filter_fields": [
+            {"name": "lane", "fill": {"literal": "done"}},
+        ],
+    }));
+    fixture.write_surface(surface).await;
+
+    // Created by node identity (NOT client_access).
+    fixture
+        .call("board", "add_task", json!({"title": "t1", "lane": "todo"}))
+        .await
+        .unwrap();
+    fixture
+        .call("board", "add_task", json!({"title": "t2", "lane": "doing"}))
+        .await
+        .unwrap();
+
+    // Page updates the node-signed document via kind: "update" (literal stamps lane = "done").
+    let updated = call(
+        &fixture.client_access,
+        UxDataCall {
+            ux: BOARD.into(),
+            node_did: fixture.node_did.clone(),
+            surface: "board".into(),
+            tool: "complete_task".into(),
+            args: json!({"title": "t1"}),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(updated["kind"], "update");
+    assert_eq!(updated["output"]["written"], "updated");
+    assert_eq!(updated["output"]["document"]["lane"], "done");
+
+    // Page queries with literal filter: only "done" tasks are returned, and caller cannot override.
+    let done = call(
+        &fixture.client_access,
+        UxDataCall {
+            ux: BOARD.into(),
+            node_did: fixture.node_did.clone(),
+            surface: "board".into(),
+            tool: "list_done".into(),
+            args: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(done["kind"], "query");
+    assert_eq!(done["output"]["count"], 1);
+    assert_eq!(done["output"]["results"][0]["title"], "t1");
+
+    let override_err = call(
+        &fixture.client_access,
+        UxDataCall {
+            ux: BOARD.into(),
+            node_did: fixture.node_did.clone(),
+            surface: "board".into(),
+            tool: "list_done".into(),
+            args: json!({"lane": "doing"}),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        format!("{override_err:#}").contains("is runtime-filled"),
+        "{override_err:#}"
+    );
+
+    fixture.node.shutdown().await.expect("node shutdown");
+}
