@@ -619,14 +619,23 @@ mod tests {
                 },
             )
         };
-        let ambiguous_create = anyhow::anyhow!("unique constraint violation");
+        let ambiguous_create =
+            anyhow::anyhow!("unique constraint violation").context("creating rendered request");
         let combined = anyhow::Error::new(sink::CaptureReconcileError::new(
             ambiguous_create,
-            timeout(),
+            timeout().context("reconciling rendered request"),
         ));
         assert!(gents_store::config_client::is_transient_store_failure_in(
             combined.as_ref()
         ));
+        let rendered = combined.to_string();
+        assert!(
+            rendered.contains("unique constraint violation")
+                && rendered.contains("creating rendered request")
+                && rendered.contains("query execution timed out after 30 seconds")
+                && rendered.contains("reconciling rendered request"),
+            "display must preserve full error chains on both causes: {rendered}"
+        );
 
         let denied_create =
             anyhow::Error::new(gents_store::config_client::ConfigClientError::Database(

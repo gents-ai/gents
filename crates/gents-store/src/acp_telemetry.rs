@@ -406,49 +406,63 @@ fn field_access_shape(after_field: &str) -> &'static str {
     let mut nesting = 0usize;
     let mut has_doc_id = false;
     let mut has_filter = false;
-    let mut token_start: Option<usize> = None;
+    let mut ident: Option<(usize, usize)> = None;
+    let mut in_ident = false;
     while i < bytes.len() {
         match bytes[i] {
             b'#' => {
-                token_start = None;
+                in_ident = false;
                 while i < bytes.len() && bytes[i] != b'\n' {
                     i += 1;
                 }
             }
             b'"' => {
-                token_start = None;
+                ident = None;
+                in_ident = false;
                 i = skip_graphql_string(bytes, i);
             }
             b'(' | b'{' | b'[' => {
                 nesting += 1;
-                token_start = None;
+                ident = None;
+                in_ident = false;
                 i += 1;
             }
             b')' if nesting == 0 => break,
             b')' | b'}' | b']' => {
                 nesting = nesting.saturating_sub(1);
-                token_start = None;
+                ident = None;
+                in_ident = false;
                 i += 1;
             }
             b':' if nesting == 0 => {
-                if let Some(start) = token_start.take() {
-                    match args[start..i].trim() {
+                if let Some((start, end)) = ident.take() {
+                    match &args[start..end] {
                         "docID" | "docIDs" => has_doc_id = true,
                         "filter" => has_filter = true,
                         _ => {}
                     }
                 }
+                in_ident = false;
                 i += 1;
             }
             b if nesting == 0 && (b.is_ascii_alphanumeric() || b == b'_') => {
-                token_start.get_or_insert(i);
+                if in_ident {
+                    if let Some((_, end)) = &mut ident {
+                        *end = i + 1;
+                    }
+                } else {
+                    ident = Some((i, i + 1));
+                    in_ident = true;
+                }
                 i += 1;
             }
             b if nesting == 0 && b.is_ascii_whitespace() => {
+                in_ident = false;
                 i += 1;
             }
             _ => {
-                token_start = None;
+                ident = None;
+                in_ident = false;
                 i += 1;
             }
         }
@@ -652,6 +666,18 @@ mod tests {
                 r#"query DynamicClientOp123($did: String = "{not a selection}") { AgentSession(filter: { node_did: { _eq: $did } }) { _docID } }"#
             ),
             "query.AgentSession[filter]"
+        );
+        assert_eq!(
+            graphql_operation_label(
+                r#"{ AgentSession(limit: 10 filter: { node_did: { _eq: "did:key:secret" } }) { _docID } }"#
+            ),
+            "query.AgentSession[filter]"
+        );
+        assert_eq!(
+            graphql_operation_label(
+                r#"{ AgentSession(distinct: true docID : "bae-1") { _docID } }"#
+            ),
+            "query.AgentSession[docID]"
         );
         assert_eq!(
             graphql_operation_label(

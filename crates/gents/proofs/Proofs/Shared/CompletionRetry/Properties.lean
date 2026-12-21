@@ -241,6 +241,10 @@ theorem compact_issue_at_most_once_across_trace {before after later : State}
     (compact_issue_consumes_capability hcompact).2.1
   simp [step?, hlater]
 
+theorem default_store_transient_backoff_within_ceiling :
+    defaultStoreTransientBackoff.all (· ≤ defaultStoreTransientBackoffCeilingSecs) = true := by
+  decide
+
 theorem capture_transient_store_failure_is_store_transient :
     (captureFailureOrigin .persistTransientStore).class = .captureStoreTransient := rfl
 

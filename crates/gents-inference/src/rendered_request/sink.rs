@@ -607,15 +607,16 @@ pub(crate) fn stored_blocks_query(
     use gents_protocol::document_query::{
         fields::rendered_request_block as fields, Filter, Query, Selection,
     };
+    let (session_doc_id, _) = scope.key("");
     // Composite unique index `(content_key, session_doc_id)` plans `_in` on
     // `content_key` + `_eq` on `session_doc_id` as exact composite lookups
     // (`InScan { values, suffix_values }` / `ExactMatch`).
     Query::select(Selection::doc_id().field(fields::CONTENT_KEY))
-        .filter(Filter::any_of(fields::CONTENT_KEY, keys.iter().copied()))
-        .filter(Filter::eq(
-            fields::SESSION_DOC_ID,
-            scope.session_doc_id.as_str(),
+        .filter(Filter::any_of(
+            fields::CONTENT_KEY,
+            keys.iter().map(|key| scope.key(key).1),
         ))
+        .filter(Filter::eq(fields::SESSION_DOC_ID, session_doc_id))
         .render()
 }
 
@@ -916,7 +917,8 @@ impl std::fmt::Display for CaptureReconcileError {
         write!(
             f,
             "re-reading the RenderedRequest by capture key after the failed create also failed (create: {}; lookup: {})",
-            self.create, self.lookup
+            gents_protocol::error_chain::ErrorChain(&self.create),
+            gents_protocol::error_chain::ErrorChain(&self.lookup),
         )
     }
 }

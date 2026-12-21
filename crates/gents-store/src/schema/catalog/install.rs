@@ -304,7 +304,7 @@ async fn register_file_image_owner(
 
 async fn reconcile_ordinary_indexes(node: &EmbeddedNode, catalog: &Catalog<'_>) -> Result<()> {
     for index in catalog.ordinary_indexes {
-        let fields = index
+        let fields: Vec<schema::IndexedFieldDescription> = index
             .fields
             .iter()
             .map(|field| schema::IndexedFieldDescription {
@@ -312,6 +312,21 @@ async fn reconcile_ordinary_indexes(node: &EmbeddedNode, catalog: &Catalog<'_>) 
                 descending: field.descending,
             })
             .collect();
+        // A fresh collection whose SDL already declares a unique index on the
+        // exact same field sequence needs no duplicate ordinary index; existing
+        // homes with an older SDL layout still reconcile and backfill it.
+        if node
+            .get_collection(index.collection)?
+            .is_some_and(|collection| {
+                collection.indexes.iter().any(|existing| {
+                    existing.name != index.name
+                        && existing.resolved_unique()
+                        && existing.fields == fields
+                })
+            })
+        {
+            continue;
+        }
         node.ensure_ordinary_index(index.collection, index.name, fields)
             .await?;
     }

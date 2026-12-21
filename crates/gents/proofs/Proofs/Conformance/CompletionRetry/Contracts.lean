@@ -47,8 +47,9 @@ def captureTimeout : Family Nat (List CaptureTimeoutOutcome) :=
     { origin := "interactive", transport := none, interactive := none, resample := none
       repair := none, delays := none, hops := 0, deadline := none }
   let backoff := ((config.map (·.delays)).getD []).map (· / 1000)
-  { inputs := [1, defaultStoreTransientBackoff.length + 1]
-    model := captureTimeouts { interactive with backoff } }
+  let storeTransientBackoff := ((config.map (·.storeDelays)).getD []).map (· / 1000)
+  { inputs := [1, storeTransientBackoff.length + 1]
+    model := captureTimeouts { interactive with backoff, storeTransientBackoff } }
 
 private def pre (failure : FailureClass) (error : String) : Step :=
   { entry := .preStream, failure, error, effects := false }

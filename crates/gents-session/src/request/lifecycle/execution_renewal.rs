@@ -238,38 +238,48 @@ async fn run_renewal_loop(
         .await;
         min_backoff_ms = 0;
         let started = std::time::Instant::now();
-        let remaining_ms = known_deadline_ms.saturating_sub(Utc::now().timestamp_millis());
-        let renewal = renew_once_observed(
-            &node,
-            Some(actor.clone()),
-            signer.clone(),
-            &request_doc_id,
-            &generation,
-            RenewalTimeOverride::default(),
-            Some(&task_gate),
-            trigger,
-        );
-        let result = if remaining_ms > 0 {
+        let now_ms = Utc::now().timestamp_millis();
+        let remaining_ms = known_deadline_ms.saturating_sub(now_ms);
+        if remaining_ms <= 0 {
+            tracing::warn!(
+                %request_doc_id, %generation,
+                expired_by_ms = now_ms.saturating_sub(known_deadline_ms),
+                lease_duration_ms = duration_ms,
+                "execution lease confirmed deadline already passed before renewal attempt; revoking owner"
+            );
+            observed_lost.cancel();
+            break;
+        }
+        let outcome = {
+            let renewal = renew_once_observed(
+                &node,
+                Some(actor.clone()),
+                signer.clone(),
+                &request_doc_id,
+                &generation,
+                RenewalTimeOverride::default(),
+                Some(&task_gate),
+                trigger,
+            );
             let deadline_timer = nuclei::time::sleep_until(
                 nuclei::time::Instant::now() + Duration::from_millis(remaining_ms as u64),
             );
             futures::pin_mut!(renewal);
             futures::pin_mut!(deadline_timer);
             match futures::future::select(renewal, deadline_timer).await {
-                futures::future::Either::Left((result, _)) => result,
-                futures::future::Either::Right((_, _)) => {
-                    tracing::warn!(
-                        %request_doc_id, %generation,
-                        elapsed_ms = started.elapsed().as_millis() as u64,
-                        lease_duration_ms = duration_ms,
-                        "execution lease renewal did not finish before confirmed deadline passed; revoking owner"
-                    );
-                    observed_lost.cancel();
-                    break;
-                }
+                futures::future::Either::Left((result, _)) => Some(result),
+                futures::future::Either::Right((_, _)) => None,
             }
-        } else {
-            renewal.await
+        };
+        let Some(result) = outcome else {
+            tracing::warn!(
+                %request_doc_id, %generation,
+                elapsed_ms = started.elapsed().as_millis() as u64,
+                lease_duration_ms = duration_ms,
+                "execution lease renewal did not finish before confirmed deadline passed; revoking owner"
+            );
+            observed_lost.cancel();
+            break;
         };
         let elapsed = started.elapsed();
         if elapsed >= slow_threshold {
@@ -749,7 +759,11 @@ async fn renew_in_transaction_observed(
 
 #[cfg(test)]
 mod tests {
-    use super::LeaseHeartbeat;
+    use std::sync::Arc;
+
+    use chrono::Utc;
+
+    use super::{run_renewal_loop, LeaseHeartbeat};
 
     /// A busy turn must not drive a write per finished call: the owner admits at
     /// most one renewal per half renewal interval.
@@ -761,5 +775,85 @@ mod tests {
         assert!(!heartbeat.pulse_at(1_000 + 14_999));
         assert!(heartbeat.pulse_at(1_000 + 15_000));
         assert!(!heartbeat.pulse_at(1_000 + 15_001));
+    }
+
+    #[nuclei::test]
+    async fn renewal_loop_revokes_immediately_when_deadline_already_passed() {
+        let store = gents_store::test_support::TestStore::start(
+            "renewal-deadline-passed",
+            gents_store::node_extension::Extensions::default(),
+        )
+        .await;
+        let node = store.node.clone();
+        let actor = identity::Did::new(
+            node.node_identity_did()
+                .expect("test store node has an identity"),
+        )
+        .unwrap();
+        let gate = Arc::new(nuclei::sync::Mutex::new(()));
+        // Hold the gate so an unbounded `renewal.await` fallback would stall forever.
+        let _held = gate.lock().await;
+        let lost = nuclei::sync::CancellationToken::new();
+        let heartbeat = LeaseHeartbeat::for_duration_ms(60_000);
+        let past_deadline_ms = Utc::now().timestamp_millis() - 1_000;
+
+        let runner = nuclei::spawn(run_renewal_loop(
+            node,
+            actor,
+            None,
+            "bae-expired".to_owned(),
+            "gen-expired".to_owned(),
+            60_000,
+            past_deadline_ms,
+            lost.clone(),
+            Arc::clone(&gate),
+            heartbeat,
+        ));
+        nuclei::time::timeout(gents_store::test_support::STALL_CEILING, lost.cancelled())
+            .await
+            .expect("expired deadline must revoke ownership without blocking on renewal");
+        nuclei::time::timeout(gents_store::test_support::STALL_CEILING, runner)
+            .await
+            .expect("renewal loop must exit after revoking ownership");
+    }
+
+    #[nuclei::test]
+    async fn renewal_loop_revokes_when_attempt_stalls_past_deadline() {
+        let store = gents_store::test_support::TestStore::start(
+            "renewal-stalled-past-deadline",
+            gents_store::node_extension::Extensions::default(),
+        )
+        .await;
+        let node = store.node.clone();
+        let actor = identity::Did::new(
+            node.node_identity_did()
+                .expect("test store node has an identity"),
+        )
+        .unwrap();
+        let gate = Arc::new(nuclei::sync::Mutex::new(()));
+        // Hold the gate so `renew_once_observed` enters and blocks until the deadline timer fires.
+        let _held = gate.lock().await;
+        let lost = nuclei::sync::CancellationToken::new();
+        let heartbeat = LeaseHeartbeat::for_duration_ms(60_000);
+        let near_deadline_ms = Utc::now().timestamp_millis() + 100;
+
+        let runner = nuclei::spawn(run_renewal_loop(
+            node,
+            actor,
+            None,
+            "bae-stalled".to_owned(),
+            "gen-stalled".to_owned(),
+            60_000,
+            near_deadline_ms,
+            lost.clone(),
+            Arc::clone(&gate),
+            heartbeat,
+        ));
+        nuclei::time::timeout(gents_store::test_support::STALL_CEILING, lost.cancelled())
+            .await
+            .expect("stalled renewal must revoke ownership once the confirmed deadline passes");
+        nuclei::time::timeout(gents_store::test_support::STALL_CEILING, runner)
+            .await
+            .expect("renewal loop must exit after deadline timeout");
     }
 }
