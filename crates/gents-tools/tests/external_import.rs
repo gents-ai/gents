@@ -1630,11 +1630,34 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
         ),
     );
 
+    // 5. Oh My Pi: pi-ai `usage.input` excludes cacheRead and cacheWrite.
+    let omp_dir = base.join("omp");
+    write_file(
+        &omp_dir.join("sessions/-dev-repo/2026-11-01T14-00-00-000Z_omp-usage-001.jsonl"),
+        &format!(
+            "{}\n{}\n{}\n",
+            json!({ "type": "session", "version": 3, "id": "omp-usage-001", "timestamp": "2026-11-01T14:00:00.000Z", "cwd": repo_str }),
+            json!({
+                "type": "message", "id": "u1", "parentId": null, "timestamp": "2026-11-01T14:00:01.000Z",
+                "message": { "role": "user", "content": "Check omp usage" }
+            }),
+            json!({
+                "type": "message", "id": "a1", "parentId": "u1", "timestamp": "2026-11-01T14:00:05.000Z",
+                "message": {
+                    "role": "assistant", "provider": "anthropic", "model": "claude-sonnet-4-5",
+                    "content": [{ "type": "text", "text": "Checked." }],
+                    "usage": { "input": 300, "output": 40, "cacheRead": 1200, "cacheWrite": 100, "totalTokens": 1640 }
+                }
+            }),
+        ),
+    );
+
     let roots = ImportRoots {
         claude_dir: Some(claude_dir),
         codex_dir: Some(codex_dir),
         agy_dir: Some(agy_dir),
         grok_dir: Some(grok_dir.clone()),
+        omp_dir: Some(omp_dir),
         ..Default::default()
     };
     let options = ImportOptions {
@@ -1652,8 +1675,8 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
         .await
         .expect("import with usage succeeds");
     assert!(report.errors.is_empty(), "errors: {:?}", report.errors);
-    assert_eq!(report.sessions_imported, 4);
-    assert_eq!(report.inference_calls_written, 4);
+    assert_eq!(report.sessions_imported, 5);
+    assert_eq!(report.inference_calls_written, 5);
 
     // Query as the managed agent to verify ACP parent linkage + exact per-source counters.
     let rows = agent_access
@@ -1668,8 +1691,8 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
         .unwrap_or_default();
     assert_eq!(
         rows.len(),
-        4,
-        "expected 4 deduplicated InferenceCall rows: {rows:?}"
+        5,
+        "expected 5 deduplicated InferenceCall rows: {rows:?}"
     );
 
     let by_session = |sid: &str| {
@@ -1731,6 +1754,13 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
     assert_eq!(grok_call["reasoning_output_tokens"], 80);
     assert_eq!(grok_call["provider_total_tokens"], 9300);
     assert_eq!(grok_call["model_name"], "grok-4.6");
+
+    let omp_call = by_session("ext:omp:omp-usage-001");
+    assert_eq!(omp_call["prompt_tokens"], 1600);
+    assert_eq!(omp_call["completion_tokens"], 40);
+    assert_eq!(omp_call["cached_input_tokens"], 1200);
+    assert_eq!(omp_call["cache_creation_input_tokens"], 100);
+    assert_eq!(omp_call["model_name"], "claude-sonnet-4-5");
 
     // Re-running with force=true must be idempotent (0 duplicate InferenceCall/messages/chunks).
     let force_options = ImportOptions {
