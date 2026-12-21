@@ -418,6 +418,21 @@ class Selection(unittest.TestCase):
         self.assertIn("if: matrix.variant != 'desktop-capabilities'", block)
         self.assertIn("unit: ${{ matrix.unit }}", block)
 
+    def test_makefile_check_variants_mirrors_ci_lint_variants(self):
+        makefile = (gate.ROOT / "Makefile").read_text()
+        self.assertIn("make check-variants", makefile)
+        self.assertRegex(makefile, r"(?m)^\.PHONY:.*\bcheck-variants\b")
+        match = re.search(r"(?ms)^check-variants:\n((?:\t.*\n)+)", makefile)
+        self.assertIsNotNone(match, "Makefile must define a check-variants target")
+        recipe = match.group(1)
+        for expected in (
+            "clippy -p gents -p gents-cli --tests --features gents/live-e2e,gents-cli/live-e2e",
+            "check -p gents-cli --tests --features vera",
+            "build -p gents-loop --target wasm32-wasip1",
+            "./scripts/check-desktop-capabilities.sh",
+        ):
+            self.assertIn(expected, recipe)
+
     def test_the_live_suites_are_linted_only_when_they_or_their_crates_changed(self):
         self.assertEqual(select("crates/gents-store/src/graphql.rs")["live_e2e_lint"], ["gents", "gents-cli"])
         self.assertEqual(select("crates/gents-cli/src/lib.rs")["live_e2e_lint"], ["gents-cli"])
