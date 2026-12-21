@@ -1,7 +1,7 @@
 ---- MODULE RecoveryModeCrashLoop ----
 \* lean: none
 \* crates: gents, gents-host, gents-service
-\* models: Recovery.Mode.postureAfterExit, Recovery.Mode.nextBootPosture, Recovery.Mode.postureAfterSoak, Recovery.Mode.promoteFromRecovery, Recovery.Mode.subsystemPolicy
+\* models: Recovery.Mode.postureAfterExit, Recovery.Mode.nextBootPosture, Recovery.Mode.postureAfterSoak, Recovery.Mode.promoteFromRecovery
 EXTENDS Naturals
 
 \* Interleaving of the OS service supervisor, the runtime process (including

@@ -162,3 +162,5 @@ theorem soak_pass_promotes_trial_to_normal :
     postureAfterSoak .normalTrial true = .normal := by
   rfl
 
+end Recovery.Mode
+
