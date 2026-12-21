@@ -963,3 +963,104 @@ where
         .clone();
     (output, StatementCounts { statements })
 }
+
+#[cfg(feature = "embedded-node")]
+#[derive(Default)]
+struct NodeOperationCommitFaults {
+    entries: std::sync::Mutex<Vec<Arc<NodeOperationFaultState>>>,
+}
+
+#[cfg(feature = "embedded-node")]
+struct NodeOperationFaultState {
+    operation: &'static str,
+    remaining: AtomicUsize,
+    fired: AtomicUsize,
+    notify: nuclei::sync::Notify,
+}
+
+#[cfg(feature = "embedded-node")]
+pub struct NodeOperationFaultHandle {
+    state: Arc<NodeOperationFaultState>,
+}
+
+#[cfg(feature = "embedded-node")]
+impl NodeOperationFaultHandle {
+    pub fn injected_count(&self) -> usize {
+        self.state.fired.load(Ordering::Acquire)
+    }
+
+    pub async fn wait_injected(&self, count: usize) {
+        loop {
+            let notified = self.state.notify.notified();
+            let mut notified = std::pin::pin!(notified);
+            notified.as_mut().enable();
+            if self.injected_count() >= count {
+                return;
+            }
+            notified.await;
+        }
+    }
+}
+
+/// Arms `count` transient commit timeouts (`ConfigClientError::PhaseTimeout`)
+/// on embedded transactions for `operation` across every background task using
+/// `node`.
+#[cfg(feature = "embedded-node")]
+pub fn arm_node_operation_commit_timeout(
+    node: &Arc<defra_node::Node>,
+    operation: &'static str,
+    count: usize,
+) -> NodeOperationFaultHandle {
+    let state = Arc::new(NodeOperationFaultState {
+        operation,
+        remaining: AtomicUsize::new(count),
+        fired: AtomicUsize::new(0),
+        notify: nuclei::sync::Notify::new(),
+    });
+    let faults = crate::node_extension::attached_or_default::<NodeOperationCommitFaults>(node);
+    faults
+        .entries
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .push(Arc::clone(&state));
+    NodeOperationFaultHandle { state }
+}
+
+#[cfg(feature = "embedded-node")]
+pub(super) fn take_node_operation_commit_timeout_for_test(
+    node: &Arc<defra_node::Node>,
+    operation: Option<&str>,
+) -> bool {
+    let Some(operation) = operation else {
+        return false;
+    };
+    let Some(faults) = crate::node_extension::attached::<NodeOperationCommitFaults>(node) else {
+        return false;
+    };
+    let entries = faults
+        .entries
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    for entry in entries.iter() {
+        if entry.operation != operation {
+            continue;
+        }
+        let mut current = entry.remaining.load(Ordering::Acquire);
+        while current > 0 {
+            match entry.remaining.compare_exchange_weak(
+                current,
+                current - 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    entry.fired.fetch_add(1, Ordering::AcqRel);
+                    entry.notify.notify_waiters();
+                    return true;
+                }
+                Err(next) => current = next,
+            }
+        }
+    }
+    false
+}

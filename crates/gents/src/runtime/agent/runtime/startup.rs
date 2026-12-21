@@ -222,55 +222,124 @@ pub(super) async fn resolve_startup_until(
             return Err(error);
         }
     };
-    let mut resolved_snapshot = match resolve_startup_snapshot(agent).await {
-        Ok(snapshot) => snapshot,
-        Err(error) => {
-            runtime_status.publish_error(&format!("{error:#}")).await;
-            return Err(error);
-        }
-    };
-    let publication = if snapshot::depends_on_publication(&resolved_snapshot) {
-        let lease = match gents_tools::surface::publication_guard_until(
-            tool_runtime.plugin_store_pin(),
-            deadline,
-        )
-        .await
-        {
-            Ok(guard) => guard,
-            Err(gents_pack::plugin::store::PublishedPluginReadError::Busy) => None,
-            Err(gents_pack::plugin::store::PublishedPluginReadError::Absent(
-                gents_pack::plugin::store::StoreAbsent::Missing,
-            )) if tool_runtime
-                .plugin_store_pin()
-                .is_some_and(|pin| !pin.is_captured()) =>
-            {
-                None
-            }
-            Err(error) => {
-                runtime_status.publish_error(&format!("{error:#}")).await;
-                return Err(error.into());
-            }
-        };
-        // Re-resolve after the wait, held or not: a change committed while
-        // startup waited must not wait for the watcher's own epoch.
-        resolved_snapshot = match resolve_startup_snapshot(agent).await {
+    let mut attempt = 0u32;
+    let mut attempt_deadline = deadline;
+    let resolved_snapshot = loop {
+        let mut resolved_snapshot = match resolve_startup_snapshot(agent).await {
             Ok(snapshot) => snapshot,
+            Err(error)
+                if gents_store::config_client::is_transient_store_failure_in(error.as_ref()) =>
+            {
+                let delay = agent.retry_policy.delay_for_attempt(attempt);
+                tracing::warn!(
+                    attempt = attempt + 1,
+                    delay_ms = delay.as_millis() as u64,
+                    error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+                    "transient store failure while resolving startup snapshot; retrying"
+                );
+                runtime_status.publish_error(&format!("{error:#}")).await;
+                attempt = attempt.saturating_add(1);
+                nuclei::time::sleep(delay).await;
+                attempt_deadline = attempt_deadline
+                    .max(nuclei::time::Instant::now() + gents_tools::surface::PUBLICATION_WAIT);
+                continue;
+            }
             Err(error) => {
                 runtime_status.publish_error(&format!("{error:#}")).await;
                 return Err(error);
             }
         };
-        lease
-    } else {
-        None
+        let publication = if snapshot::depends_on_publication(&resolved_snapshot) {
+            let lease = match gents_tools::surface::publication_guard_until(
+                tool_runtime.plugin_store_pin(),
+                attempt_deadline,
+            )
+            .await
+            {
+                Ok(guard) => guard,
+                Err(gents_pack::plugin::store::PublishedPluginReadError::Busy) => None,
+                Err(gents_pack::plugin::store::PublishedPluginReadError::Absent(
+                    gents_pack::plugin::store::StoreAbsent::Missing,
+                )) if tool_runtime
+                    .plugin_store_pin()
+                    .is_some_and(|pin| !pin.is_captured()) =>
+                {
+                    None
+                }
+                Err(error) => {
+                    runtime_status.publish_error(&format!("{error:#}")).await;
+                    return Err(error.into());
+                }
+            };
+            // Re-resolve after the wait, held or not: a change committed while
+            // startup waited must not wait for the watcher's own epoch.
+            resolved_snapshot = match resolve_startup_snapshot(agent).await {
+                Ok(snapshot) => snapshot,
+                Err(error)
+                    if gents_store::config_client::is_transient_store_failure_in(
+                        error.as_ref(),
+                    ) =>
+                {
+                    drop(lease);
+                    let delay = agent.retry_policy.delay_for_attempt(attempt);
+                    tracing::warn!(
+                        attempt = attempt + 1,
+                        delay_ms = delay.as_millis() as u64,
+                        error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+                        "transient store failure while re-resolving startup snapshot; retrying"
+                    );
+                    runtime_status.publish_error(&format!("{error:#}")).await;
+                    attempt = attempt.saturating_add(1);
+                    nuclei::time::sleep(delay).await;
+                    attempt_deadline = attempt_deadline
+                        .max(nuclei::time::Instant::now() + gents_tools::surface::PUBLICATION_WAIT);
+                    continue;
+                }
+                Err(error) => {
+                    runtime_status.publish_error(&format!("{error:#}")).await;
+                    return Err(error);
+                }
+            };
+            lease
+        } else {
+            None
+        };
+        match validate_startup_snapshot(
+            agent,
+            tool_runtime,
+            &mut resolved_snapshot,
+            attempt_deadline,
+        )
+        .await
+        {
+            Ok(()) => {
+                drop(publication);
+                break resolved_snapshot;
+            }
+            Err(error)
+                if gents_store::config_client::is_transient_store_failure_in(error.as_ref()) =>
+            {
+                drop(publication);
+                let delay = agent.retry_policy.delay_for_attempt(attempt);
+                tracing::warn!(
+                    attempt = attempt + 1,
+                    delay_ms = delay.as_millis() as u64,
+                    error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+                    "transient store failure while validating startup tool surfaces; retrying"
+                );
+                runtime_status.publish_error(&format!("{error:#}")).await;
+                attempt = attempt.saturating_add(1);
+                nuclei::time::sleep(delay).await;
+                attempt_deadline = attempt_deadline
+                    .max(nuclei::time::Instant::now() + gents_tools::surface::PUBLICATION_WAIT);
+            }
+            Err(error) => {
+                drop(publication);
+                runtime_status.publish_error(&format!("{error:#}")).await;
+                return Err(error);
+            }
+        }
     };
-    if let Err(error) =
-        validate_startup_snapshot(agent, tool_runtime, &mut resolved_snapshot, deadline).await
-    {
-        runtime_status.publish_error(&format!("{error:#}")).await;
-        return Err(error);
-    }
-    drop(publication);
     if resolved_snapshot
         .unavailable_agents
         .values()

@@ -256,6 +256,8 @@ pub use txn::{
     ReceiptWriteError, ReentrantEmbeddedWrite, RequiredAuthority, RuntimeActorAuthorityError,
     RuntimePath, TransactionFinalityError,
 };
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
+pub use txn::{arm_node_operation_commit_timeout, NodeOperationFaultHandle};
 #[cfg(feature = "embedded-node")]
 pub use txn::{classify_acting_principal, ensure_runtime_path_actor, LocalConfigAccess};
 #[cfg(any(test, feature = "test-fixtures"))]

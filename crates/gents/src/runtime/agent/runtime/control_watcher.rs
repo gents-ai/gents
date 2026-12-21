@@ -14,9 +14,9 @@ use gents_tools::surface::ToolRuntimeContext;
 use super::super::document_view;
 use super::super::DocumentResolveContext;
 use super::surface_publication::{
-    epoch_deadline, reconcile, retry_after_failure, send_proposal, watch_store, Disposition,
-    StoreWatch,
+    epoch_deadline, reconcile, send_proposal, watch_store, Disposition, StoreWatch,
 };
+use super::tool_surface_failure::retry_reconcile_resolve;
 use gents_pack::plugin::store::{PublishedPluginReadError, ReadOutcome, StoreReadPin};
 use gents_protocol::error_chain::ErrorChain;
 use gents_store::config_client::placement_fence::PlacementBasis;
@@ -231,14 +231,25 @@ pub(super) async fn run_control_watcher_with_timing(
                             resync_required = false;
                         }
                         Err(error) => {
+                            let transient_store =
+                                gents_store::config_client::is_transient_store_failure_in(
+                                    error.as_ref(),
+                                );
                             tracing::error!(
                                 node_did = %node_did,
                                 error = %error,
+                                transient_store,
                                 "runtime control watcher failed to refresh document view during settle window"
                             );
                             runtime_status.publish_error(&format!("{error:#}")).await;
                             if resync_required
-                                || settle_deadline.is_some_and(|deadline| nuclei::time::Instant::now() < deadline)
+                                || retry_reconcile_resolve(
+                                    settle_deadline.is_some_and(|deadline| {
+                                        nuclei::time::Instant::now() < deadline
+                                    }),
+                                    recovery_pending,
+                                    transient_store,
+                                )
                             {
                                 dirty = true;
                                 sleep.as_mut().reset(nuclei::time::Instant::now() + timing.settle_retry);
@@ -282,6 +293,7 @@ pub(super) async fn run_control_watcher_with_timing(
                 }
                 let mut proposed_update = false;
                 let mut resolve_failed = false;
+                let mut resolve_transient_store = false;
                 match async {
                     let mut snapshot = document_view::resolve_document_runtime_snapshot_from_view(
                         &node,
@@ -325,9 +337,17 @@ pub(super) async fn run_control_watcher_with_timing(
                     }
                     Err(error) => {
                         resolve_failed = true;
+                        resolve_transient_store =
+                            gents_store::config_client::is_transient_store_failure_in(
+                                error.as_ref(),
+                            );
+                        if resolve_transient_store {
+                            resync_required = true;
+                        }
                         tracing::error!(
                             node_did = %node_did,
                             error = %error,
+                            transient_store = resolve_transient_store,
                             "runtime reconcile resolve failed; keeping previous active generation"
                         );
                         runtime_status.publish_error(&format!("{error:#}")).await;
@@ -341,9 +361,11 @@ pub(super) async fn run_control_watcher_with_timing(
                 }
                 drop(publication);
                 if resolve_failed {
-                    if retry_after_failure(
+                    phase_transition_pending |= phase_announced;
+                    if retry_reconcile_resolve(
                         settle_deadline.is_some_and(|deadline| nuclei::time::Instant::now() < deadline),
                         recovery_pending,
+                        resolve_transient_store,
                     ) {
                         dirty = true;
                         sleep

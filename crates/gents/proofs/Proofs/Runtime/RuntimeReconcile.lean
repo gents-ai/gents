@@ -9,3 +9,4 @@ import Proofs.Runtime.RuntimeReconcile.ReplayedAccept
 import Proofs.Runtime.RuntimeReconcile.ToolRebinding
 import Proofs.Runtime.RuntimeReconcile.InFlightSelection
 import Proofs.Runtime.RuntimeReconcile.Placement
+import Proofs.Runtime.RuntimeReconcile.ToolSurfaceFailure

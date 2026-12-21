@@ -165,8 +165,11 @@ async fn handle_slot_failure(
     }
     match policy.try_demote(agent_did, generation, error).await {
         Ok(true) => policy.on_slot_parked(
-            gents_pack::plugin::store::PublishedPluginReadError::error_chain_is_busy(
-                failure.as_ref(),
+            crate::runtime::agent::runtime::tool_surface_failure::slot_parks_for_recovery(
+                gents_pack::plugin::store::PublishedPluginReadError::error_chain_is_busy(
+                    failure.as_ref(),
+                ),
+                gents_store::config_client::is_transient_store_failure_in(failure.as_ref()),
             ),
         ),
         Ok(false) => tracing::warn!(

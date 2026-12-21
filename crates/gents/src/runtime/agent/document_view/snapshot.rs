@@ -188,7 +188,7 @@ pub(crate) async fn resolve_document_runtime_snapshot_from_view(
         agents,
         &mut unavailable_agents,
     )
-    .await;
+    .await?;
     let (agents, tool_surfaces) =
         resolution::retain_active_agent_targets(&own_node_did, behavior_surfaces);
     resolution::attach_watcher_identities(context, view, &mut unavailable_agents);
@@ -295,13 +295,55 @@ async fn resolve_agent_factories(
 
         match resolved_result {
             Ok((inference, resolved_context, compaction, summary, tool_selection, agent_tools)) => {
-                let tier = gents_store::identity::resolve_agent_tier(
+                let tier = match gents_store::identity::resolve_agent_tier(
                     node,
                     &agent_config.node_did,
                     &agent_config.agent_did,
                 )
                 .await
-                .unwrap_or_else(|_| gents_store::identity::AgentTenantTier::fail_closed());
+                {
+                    Ok(tier) => tier,
+                    Err(error) => {
+                        use crate::runtime::agent::runtime::tool_surface_failure::{
+                            classify_surface_failure, SurfaceFailureAction,
+                        };
+                        match classify_surface_failure(&error) {
+                            SurfaceFailureAction::RetryWaiting => {
+                                return Err(anyhow::Error::new(error).context(format!(
+                                    "resolving agent tier for agent_config {}",
+                                    agent_config.agent_did
+                                )));
+                            }
+                            SurfaceFailureAction::DemoteTransientPublication => {
+                                unavailable_agents.insert(
+                                    agent_config.agent_did.clone(),
+                                    UnavailableAgent::new(
+                                        AgentReadinessUnavailableReason::ToolSurfaceUnavailable,
+                                        format!(
+                                            "resolving agent tier: {}",
+                                            gents_protocol::error_chain::ErrorChain(&error)
+                                        ),
+                                    )
+                                    .with_publication_busy(true),
+                                );
+                                continue;
+                            }
+                            SurfaceFailureAction::RefusePermanent => {
+                                unavailable_agents.insert(
+                                    agent_config.agent_did.clone(),
+                                    UnavailableAgent::new(
+                                        AgentReadinessUnavailableReason::ToolSurfaceUnavailable,
+                                        format!(
+                                            "resolving agent tier: {}",
+                                            gents_protocol::error_chain::ErrorChain(&error)
+                                        ),
+                                    ),
+                                );
+                                continue;
+                            }
+                        }
+                    }
+                };
                 let tenant_bounded = tier.is_tenant_bounded() || !agent_tenant.is_empty();
                 let (tool_selection, agent_tools) = if tenant_bounded {
                     (
