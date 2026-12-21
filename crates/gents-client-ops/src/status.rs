@@ -111,6 +111,9 @@ fn status_summary(output: &Value, home_flag: &str) -> Vec<String> {
         },
         format!("backends   {backends}"),
     ];
+    if let Some(p2p_line) = p2p_summary_line(output) {
+        lines.push(p2p_line);
+    }
     if readiness == "unknown" {
         let reason = output["node_readiness"]["reason"]
             .as_str()
@@ -148,6 +151,32 @@ fn status_summary(output: &Value, home_flag: &str) -> Vec<String> {
         "Every field: gents status{home_flag} --output json"
     ));
     lines
+}
+
+fn p2p_summary_line(output: &Value) -> Option<String> {
+    let transport = output["p2p_transport"].as_str();
+    let broadcast_state = output["p2p_broadcast_state"].as_str();
+    if transport.is_none() && broadcast_state.is_none() {
+        return None;
+    }
+    let transport = transport.unwrap_or("unknown");
+    match broadcast_state {
+        Some("disabled") => Some(format!("p2p        disabled (transport: {transport})")),
+        Some("idle_no_peers") => Some(format!(
+            "p2p        {transport} (no peers; periodic heartbeats idle, ready to accept peers)"
+        )),
+        Some("active") => {
+            let connected = output["p2p_connected_peers"].as_array().map_or(0, Vec::len);
+            let enrolled = output["p2p_enrolled_peer_count"].as_u64().unwrap_or(0);
+            let replicators = output["p2p_replicator_count"].as_u64().unwrap_or(0);
+            let hubs = output["p2p_hub_count"].as_u64().unwrap_or(0);
+            Some(format!(
+                "p2p        {transport} (active: {connected} connected, {enrolled} enrolled, {replicators} replicators, {hubs} hubs)"
+            ))
+        }
+        _ if transport == "none" => Some("p2p        disabled (transport: none)".to_owned()),
+        _ => Some(format!("p2p        {transport}")),
+    }
 }
 
 pub async fn load_runtime_status_output(
@@ -571,5 +600,54 @@ mod tests {
             }),
             "unclean startup should surface recovery line: {unclean_lines:?}"
         );
+    }
+
+    #[test]
+    fn summary_reports_p2p_disabled_idle_no_peers_and_active_states() {
+        let base = |extra: Value| {
+            let mut output = json!({
+                "home": "/h",
+                "graphql": "http://127.0.0.1:9191/api/v0/graphql",
+                "node_did": "did:key:node",
+                "runtime_state": {"node_name": "default"},
+                "readiness_status": "ready",
+                "runnable_agent_count": 1,
+                "unavailable_agent_count": 0,
+                "backend_probes": {"claude": {"state": "healthy"}},
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                output[k] = v.clone();
+            }
+            status_summary(&output, "")
+        };
+
+        assert!(base(json!({
+            "p2p_transport": "none",
+            "p2p_broadcast_state": "disabled",
+        }))
+        .iter()
+        .any(|line| line == "p2p        disabled (transport: none)"));
+
+        assert!(base(json!({
+            "p2p_transport": "pinc",
+            "p2p_broadcast_state": "idle_no_peers",
+        }))
+        .iter()
+        .any(|line| {
+            line == "p2p        pinc (no peers; periodic heartbeats idle, ready to accept peers)"
+        }));
+
+        assert!(base(json!({
+            "p2p_transport": "pinc",
+            "p2p_broadcast_state": "active",
+            "p2p_connected_peers": ["peer-1"],
+            "p2p_enrolled_peer_count": 1,
+            "p2p_replicator_count": 2,
+            "p2p_hub_count": 0,
+        }))
+        .iter()
+        .any(|line| {
+            line == "p2p        pinc (active: 1 connected, 1 enrolled, 2 replicators, 0 hubs)"
+        }));
     }
 }

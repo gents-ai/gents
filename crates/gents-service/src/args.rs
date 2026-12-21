@@ -6,6 +6,23 @@ use clap::ValueEnum;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+#[cfg_attr(feature = "cli", derive(ValueEnum))]
+pub enum P2pTransportArg {
+    None,
+    Pinc,
+}
+
+impl P2pTransportArg {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Pinc => "pinc",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[cfg_attr(feature = "cli", derive(ValueEnum))]
 pub enum ToolCeilingArg {
     MetaOnly,
@@ -76,6 +93,15 @@ pub struct ServiceNetworkArgs {
     pub http_addr: Option<IpAddr>,
     #[cfg_attr(feature = "cli", arg(long, help = "HTTP listen port"))]
     pub http_port: Option<u16>,
+    #[cfg_attr(
+        feature = "cli",
+        arg(
+            long,
+            value_enum,
+            help = "P2P transport (`pinc` or `none`). Persists into network.json without changing the service definition"
+        )
+    )]
+    pub p2p_transport: Option<P2pTransportArg>,
     #[cfg_attr(feature = "cli", arg(long, help = "P2P listen address"))]
     pub p2p_bind_addr: Option<IpAddr>,
     #[cfg_attr(

@@ -6,7 +6,11 @@ use gents_store::config_client::GraphqlEndpoint;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::args::P2pTransportArg;
+use gents_p2p::p2p::broadcast_gating::{
+    count_active_enrolled_peers, decide_broadcast_activity, BroadcastActivity, BroadcastAudience,
+    TransportMode,
+};
+use gents_service::args::P2pTransportArg;
 use gents_service::state::StoredRuntimeState;
 
 use crate::http_client::{http_get_json, normalize_optional_string};
@@ -83,7 +87,11 @@ pub fn flatten_p2p_fields(map: &mut serde_json::Map<String, Value>, p2p: &Value)
         "p2p_listen_addresses",
         "p2p_shareable_address",
         "p2p_connected_peers",
+        "p2p_enrolled_peer_count",
         "p2p_replicator_count",
+        "p2p_hub_count",
+        "p2p_broadcast_state",
+        "p2p_broadcast_note",
         "p2p_admission",
         "p2p_sync_status",
         "p2p_error",
@@ -147,6 +155,13 @@ pub async fn fetch_live_http_p2p_status(
         .map(|state| state.p2p_transport.as_str())
         .filter(|transport| !transport.is_empty())
         .unwrap_or(P2pTransportArg::None.as_str());
+    if identity.is_some()
+        && runtime_state
+            .as_ref()
+            .is_some_and(|state| state.p2p_transport == P2pTransportArg::None.as_str())
+    {
+        return Ok(persisted_p2p_status(runtime_state.as_ref()));
+    }
     let listen_addresses: Vec<String> =
         get_authorized_json(graphql, &format!("{api_base}/p2p/info")).await?;
     let shareable_address: P2pShareableAddressResponse =
@@ -173,6 +188,27 @@ pub async fn fetch_live_http_p2p_status(
             Ok(rows) => rows.len(),
             Err(_) => 0,
         };
+    let enrolled_peer_count = count_active_enrolled_peers(
+        &gents_store::config_client::ConfigAccess::Graphql(graphql.clone()),
+    )
+    .await;
+    let hub_count = runtime_state
+        .as_ref()
+        .map(|state| state.p2p_hub_count)
+        .unwrap_or_else(|| {
+            home.and_then(|path| gents_service::network_settings::NetworkSettings::read(path).ok())
+                .map_or(0, |settings| settings.p2p_hubs.len())
+        });
+    let broadcast_activity = decide_broadcast_activity(
+        TransportMode::Enabled,
+        BroadcastAudience {
+            has_connected_peers: !connected_peers.is_empty(),
+            has_enrolled_peers: enrolled_peer_count > 0,
+            has_replicators: replicator_count > 0,
+            has_hub: hub_count > 0,
+        },
+    );
+    let broadcast_note = broadcast_note(broadcast_activity);
     let sync_status = get_authorized_json::<Value>(graphql, &format!("{api_base}/p2p/sync/status"))
         .await
         .unwrap_or(Value::Null);
@@ -192,11 +228,24 @@ pub async fn fetch_live_http_p2p_status(
         "p2p_listen_addresses": listen_addresses,
         "p2p_shareable_address": shareable_address,
         "p2p_connected_peers": connected_peers,
+        "p2p_enrolled_peer_count": enrolled_peer_count,
         "p2p_replicator_count": replicator_count,
+        "p2p_hub_count": hub_count,
+        "p2p_broadcast_state": broadcast_activity.as_str(),
+        "p2p_broadcast_note": broadcast_note,
         "p2p_admission": p2p_admission,
         "p2p_sync_status": sync_status,
         "p2p_error": Value::Null,
     }))
+}
+
+fn broadcast_note(activity: BroadcastActivity) -> Option<&'static str> {
+    match activity {
+        BroadcastActivity::IdleNoPeers => Some(
+            "no connected peers, enrolled peers, replicators, or hubs; periodic peer heartbeats are idle while P2P stays ready to accept peers (DefraDB write-path gossip skip requires upstream defradb.rs hook; use --p2p-transport none or network.json to disable P2P)",
+        ),
+        BroadcastActivity::Disabled | BroadcastActivity::Active => None,
+    }
 }
 
 pub async fn fetch_connected_peer_ids(graphql: &GraphqlEndpoint) -> Result<Vec<String>> {
@@ -206,22 +255,41 @@ pub async fn fetch_connected_peer_ids(graphql: &GraphqlEndpoint) -> Result<Vec<S
 
 pub fn persisted_p2p_status(runtime_state: Option<&StoredRuntimeState>) -> Value {
     match runtime_state {
-        Some(runtime_state) => json!({
-            "enabled": runtime_state.p2p_transport != P2pTransportArg::None.as_str(),
-            "p2p_transport": runtime_state.p2p_transport,
-            "p2p_peer_id": runtime_state.p2p_peer_id,
-            "p2p_listen_addresses": runtime_state.p2p_listen_addresses,
-            "p2p_shareable_address": Value::Null,
-            "p2p_connected_peers": [],
-            "p2p_replicator_count": 0,
-            "p2p_admission": runtime_state
-                .p2p_admission
-                .as_ref()
-                .map(|admission| admission.to_json())
-                .unwrap_or(Value::Null),
-            "p2p_sync_status": Value::Null,
-            "p2p_error": Value::Null,
-        }),
+        Some(runtime_state) => {
+            let enabled = runtime_state.p2p_transport != P2pTransportArg::None.as_str();
+            let transport_mode = if enabled {
+                TransportMode::Enabled
+            } else {
+                TransportMode::Disabled
+            };
+            let broadcast_activity = decide_broadcast_activity(
+                transport_mode,
+                BroadcastAudience {
+                    has_hub: runtime_state.p2p_hub_count > 0,
+                    ..BroadcastAudience::default()
+                },
+            );
+            json!({
+                "enabled": enabled,
+                "p2p_transport": runtime_state.p2p_transport,
+                "p2p_peer_id": runtime_state.p2p_peer_id,
+                "p2p_listen_addresses": runtime_state.p2p_listen_addresses,
+                "p2p_shareable_address": Value::Null,
+                "p2p_connected_peers": [],
+                "p2p_enrolled_peer_count": 0,
+                "p2p_replicator_count": 0,
+                "p2p_hub_count": runtime_state.p2p_hub_count,
+                "p2p_broadcast_state": broadcast_activity.as_str(),
+                "p2p_broadcast_note": broadcast_note(broadcast_activity),
+                "p2p_admission": runtime_state
+                    .p2p_admission
+                    .as_ref()
+                    .map(|admission| admission.to_json())
+                    .unwrap_or(Value::Null),
+                "p2p_sync_status": Value::Null,
+                "p2p_error": Value::Null,
+            })
+        }
         None => json!({
             "enabled": false,
             "p2p_transport": P2pTransportArg::None.as_str(),
@@ -229,7 +297,11 @@ pub fn persisted_p2p_status(runtime_state: Option<&StoredRuntimeState>) -> Value
             "p2p_listen_addresses": [],
             "p2p_shareable_address": Value::Null,
             "p2p_connected_peers": [],
+            "p2p_enrolled_peer_count": 0,
             "p2p_replicator_count": 0,
+            "p2p_hub_count": 0,
+            "p2p_broadcast_state": BroadcastActivity::Disabled.as_str(),
+            "p2p_broadcast_note": Value::Null,
             "p2p_admission": Value::Null,
             "p2p_sync_status": Value::Null,
             "p2p_error": Value::Null,
@@ -318,6 +390,7 @@ mod tests {
             p2p_peer_id: Some(peer_id.to_string()),
             p2p_listen_addresses: Vec::new(),
             p2p_admission: None,
+            p2p_hub_count: 0,
         }
     }
 

@@ -18,7 +18,8 @@ use gents_protocol::serve_lifecycle::{
 use gents_store::config_client::GraphqlEndpoint;
 use nuclei::io::AsyncWriteExt as _;
 
-use crate::args::{P2pTransportArg, PrepareRuntimeArgs};
+use crate::args::PrepareRuntimeArgs;
+use gents_service::args::P2pTransportArg;
 use gents_service::home_state::load_initialized_home_identity;
 use gents_service::home_state::read_init_config;
 use gents_service::home_state::read_runtime_state;
@@ -176,8 +177,17 @@ async fn prepare_inner(
     let mut outcome = RuntimePreparationOutcome::Started;
     let mut recorded_endpoint = None;
     let mut credentials_checked = false;
+    let network = nuclei::task::spawn_blocking({
+        let home = home.clone();
+        move || gents_service::network_settings::NetworkSettings::read(&home)
+    })
+    .await?;
+    let recorded = state
+        .as_ref()
+        .map(|state| recorded_transport(&home, state))
+        .transpose()?;
+    args.p2p_transport = Some(args.resolve_p2p_transport(&network, recorded));
     if let Some(state) = &state {
-        args.p2p_transport = recorded_transport(&home, state)?;
         let endpoint = local_endpoint(&state.graphql)?;
         let observation = control(
             &client,

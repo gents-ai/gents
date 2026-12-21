@@ -100,8 +100,10 @@ pub(super) async fn apply(
             .with_client_signing_capability(identity.client_signing_capability()?)?;
         let deadline = deadline(&directory, "drain", plan.intent.drain_timeout_secs).await?;
         let peers_path = directory.join("expected-peers.json");
+        let target_p2p_enabled = plan.p2p_enabled
+            && plan.intent.network.p2p_transport != Some(crate::args::P2pTransportArg::None);
         if !nuclei::fs::try_exists(&peers_path).await? {
-            let peers = if plan.p2p_enabled {
+            let peers = if target_p2p_enabled {
                 active_peers(&client, &authorization).await?
             } else {
                 Vec::new()
@@ -312,7 +314,10 @@ pub(super) async fn apply(
             );
             if observed.lifecycle == ServeLifecycle::Ready && !observed.retiring {
                 ready_seen = true;
-                let connected = if plan.p2p_enabled {
+                let target_p2p_enabled = plan.p2p_enabled
+                    && plan.intent.network.p2p_transport
+                        != Some(crate::args::P2pTransportArg::None);
+                let connected = if target_p2p_enabled {
                     active_peers(&client, &authorization).await
                 } else {
                     Ok(Vec::new())

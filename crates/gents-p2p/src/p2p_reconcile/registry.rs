@@ -224,14 +224,140 @@ async fn registry_heartbeat(
     interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
     let renewal_interval = intervals.lease_renewal_interval();
     let mut published = None;
+    let mut idle_logged = false;
+    let mut connections = node.subscribe(&[events::EventName::PeerConnection]);
+    let mut connections_open = true;
+    let mut audience_changes = gents_store::subscription_source::subscribe_collections(
+        &node,
+        crate::p2p::broadcast_gating::BROADCAST_AUDIENCE_COLLECTIONS,
+    )
+    .ok();
 
-    if let Err(error) = tick_registry(
+    maybe_tick_registry(
         &node,
         &p2p,
         &node_did,
         &network_id,
-        "online",
         &mut published,
+        &mut idle_logged,
+        renewal_interval,
+        "registry heartbeat: initial self-registration failed; will retry",
+    )
+    .await;
+
+    interval.tick().await;
+
+    loop {
+        nuclei::select! {
+            _ = cancel.cancelled() => {
+                if published.is_some() {
+                    if let Err(error) = tick_registry(
+                        &node,
+                        &p2p,
+                        &node_did,
+                        &network_id,
+                        "offline",
+                        &mut published,
+                        renewal_interval,
+                    )
+                    .await
+                    {
+                        tracing::warn!(
+                            node_did = %node_did,
+                            error = %error,
+                            "registry heartbeat: offline status write failed during shutdown"
+                        );
+                    }
+                }
+                return Ok(());
+            }
+            _ = interval.tick() => {
+                maybe_tick_registry(
+                    &node,
+                    &p2p,
+                    &node_did,
+                    &network_id,
+                    &mut published,
+                    &mut idle_logged,
+                    renewal_interval,
+                    "registry heartbeat: heartbeat tick failed; will retry next interval",
+                )
+                .await;
+            }
+            connection = connections.recv(), if connections_open => {
+                if connection.is_none() {
+                    connections_open = false;
+                    continue;
+                }
+                maybe_tick_registry(
+                    &node,
+                    &p2p,
+                    &node_did,
+                    &network_id,
+                    &mut published,
+                    &mut idle_logged,
+                    renewal_interval,
+                    "registry heartbeat: peer-connection tick failed; will retry next interval",
+                )
+                .await;
+            }
+            change = async {
+                match audience_changes.as_mut() {
+                    Some(subscription) => subscription.recv().await,
+                    None => std::future::pending().await,
+                }
+            }, if audience_changes.is_some() => {
+                if change.is_none() {
+                    audience_changes = None;
+                    continue;
+                }
+                maybe_tick_registry(
+                    &node,
+                    &p2p,
+                    &node_did,
+                    &network_id,
+                    &mut published,
+                    &mut idle_logged,
+                    renewal_interval,
+                    "registry heartbeat: audience-change tick failed; will retry next interval",
+                )
+                .await;
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn maybe_tick_registry(
+    node: &Arc<EmbeddedNode>,
+    p2p: &Arc<dyn defra_p2p_adapter::P2POperations>,
+    node_did: &str,
+    network_id: &str,
+    published: &mut Option<PublishedRegistryEntry>,
+    idle_logged: &mut bool,
+    renewal_interval: Duration,
+    failure_message: &'static str,
+) {
+    if crate::p2p::broadcast_gating::observe_node_broadcast_activity(node).await
+        != crate::p2p::broadcast_gating::BroadcastActivity::Active
+    {
+        if !*idle_logged {
+            tracing::debug!(
+                node_did = %node_did,
+                "registry heartbeat idle: no connected peers, enrolled peers, replicators, or hubs"
+            );
+            *idle_logged = true;
+        }
+        return;
+    }
+    *idle_logged = false;
+    if let Err(error) = tick_registry(
+        node,
+        p2p,
+        node_did,
+        network_id,
+        "online",
+        published,
         renewal_interval,
     )
     .await
@@ -240,54 +366,8 @@ async fn registry_heartbeat(
             node_did = %node_did,
             network_id = %network_id,
             error = %error,
-            "registry heartbeat: initial self-registration failed; will retry"
+            "{failure_message}"
         );
-    }
-
-    interval.tick().await;
-
-    loop {
-        nuclei::select! {
-            _ = cancel.cancelled() => {
-                if let Err(error) =
-                    tick_registry(
-                        &node,
-                        &p2p,
-                        &node_did,
-                        &network_id,
-                        "offline",
-                        &mut published,
-                        renewal_interval,
-                    ).await
-                {
-                    tracing::warn!(
-                        node_did = %node_did,
-                        error = %error,
-                        "registry heartbeat: offline status write failed during shutdown"
-                    );
-                }
-                return Ok(());
-            }
-            _ = interval.tick() => {
-                if let Err(error) =
-                    tick_registry(
-                        &node,
-                        &p2p,
-                        &node_did,
-                        &network_id,
-                        "online",
-                        &mut published,
-                        renewal_interval,
-                    ).await
-                {
-                    tracing::warn!(
-                        node_did = %node_did,
-                        error = %error,
-                        "registry heartbeat: heartbeat tick failed; will retry next interval"
-                    );
-                }
-            }
-        }
     }
 }
 

@@ -48,6 +48,9 @@ async fn start_with_transport(
             &gents_session::test_support::no_lifecycle_plugins(),
         )
         .await?;
+    // This test isolates `Identity.NodePublication.periodic` (Local vs Vera)
+    // under an active P2P audience; peerless idling is tested by `broadcast_gating`.
+    gents_p2p::p2p::broadcast_gating::set_configured_hub_count(&node, 1);
     Ok(node)
 }
 

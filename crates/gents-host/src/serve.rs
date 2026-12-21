@@ -1,4 +1,4 @@
-use gents_service::args::ToolCeilingArg;
+use gents_service::args::{P2pTransportArg, ToolCeilingArg};
 use gents_service::state::StoredInitConfig;
 use gents_service::state::StoredRuntimeState;
 use std::collections::BTreeSet;
@@ -735,6 +735,7 @@ async fn serve_foreground(
     };
     let listed_hubs = shared_home_hubs(&data_dir, identity.did(), device_hub.as_ref()).await?;
     let p2p_config = resolve_server_p2p_config(&home_dir, &args, &listed_hubs)?;
+    let p2p_hub_count = p2p_config.as_ref().map_or(0, |config| config.hubs.len());
     if let Some(config) = p2p_config.as_ref() {
         log_p2p_admission_config(config);
     }
@@ -1032,7 +1033,8 @@ async fn serve_foreground(
                 graphql_url: &graphql_url,
                 node_name: &node_name,
                 node_did: identity.did(),
-                p2p_transport: args.p2p_transport,
+                p2p_transport: args.effective_p2p_transport(),
+                p2p_hub_count,
                 p2p_admission: p2p_admission.clone(),
                 p2p_admission_state: p2p_admission_state.clone(),
                 effective_tool_ceiling,
@@ -1172,9 +1174,12 @@ async fn serve_foreground(
                 }
             }
 
-            let p2p_status =
-                load_local_server_p2p_status(node.as_ref(), args.p2p_transport, p2p_admission)
-                    .await?;
+            let p2p_status = load_local_server_p2p_status(
+                node.as_ref(),
+                args.effective_p2p_transport(),
+                p2p_admission,
+            )
+            .await?;
             let enrollment_network = match enrollment_network {
                 Some(network) => Some(network),
                 None => enrollment_network_once_active(&node, identity.as_ref(), &node_name).await?,
@@ -1348,6 +1353,7 @@ async fn serve_foreground(
                         })
                         .unwrap_or_default(),
                     p2p_admission: p2p_admission_state,
+                    p2p_hub_count,
                 },
             )?;
             if let Some((expected, updated)) = startup.as_ref().and_then(|startup| startup.pending_config.as_ref()) {
@@ -1413,7 +1419,7 @@ async fn serve_foreground(
                     client.report(&output)?;
                 }
             }
-            if args.p2p_transport == P2pTransportArg::Pinc {
+            if args.effective_p2p_transport() == P2pTransportArg::Pinc {
                 if let Some(admission) = output.get("p2p_admission") {
                     tracing::info!(
                         "P2P admission: pending_dags={} push_tasks={} dag_fetches={} rate_burst={} rate/s={}",
@@ -1807,6 +1813,7 @@ struct BackupStandby<'a> {
     node_name: &'a str,
     node_did: &'a str,
     p2p_transport: P2pTransportArg,
+    p2p_hub_count: usize,
     p2p_admission: Option<Value>,
     p2p_admission_state: Option<P2pAdmissionState>,
     effective_tool_ceiling: ToolCeilingArg,
@@ -1966,6 +1973,7 @@ async fn report_standby(standby: &mut BackupStandby<'_>, readiness_status: &str)
                 })
                 .unwrap_or_default(),
             p2p_admission: standby.p2p_admission_state.clone(),
+            p2p_hub_count: standby.p2p_hub_count,
         },
     )?;
     if let Some((expected, updated)) = standby
@@ -2059,7 +2067,7 @@ async fn serve_backup_until_active(standby: &mut BackupStandby<'_>) -> Result<bo
 fn stated_reach(args: &ServeArgs) -> gents_shared_home::StatedReach {
     gents_shared_home::StatedReach {
         interface: args.p2p_bind_addr.filter(|interface| {
-            args.p2p_transport != P2pTransportArg::None && !interface.is_loopback()
+            args.effective_p2p_transport() != P2pTransportArg::None && !interface.is_loopback()
         }),
         address: args.reach_me_at,
     }
@@ -2095,7 +2103,7 @@ fn resolve_server_p2p_config(
     args: &ServeArgs,
     listed_hubs: &[String],
 ) -> Result<Option<defra_node::PincConfig>> {
-    if args.p2p_transport == P2pTransportArg::None {
+    if args.effective_p2p_transport() == P2pTransportArg::None {
         return Ok(None);
     }
 
@@ -2465,15 +2473,39 @@ mod server_key_tests {
 
     #[test]
     fn p2p_transport_is_read_from_the_environment_when_the_flag_is_absent() {
+        let persisted_none = gents_service::network_settings::NetworkSettings {
+            p2p_transport: Some(P2pTransportArg::None),
+            ..Default::default()
+        };
+        {
+            let _unset = gents_store::test_support::EnvVarGuard::unset("GENTS_P2P_TRANSPORT");
+            let unset = parse_server(&[]);
+            assert_eq!(unset.p2p_transport, None);
+            assert_eq!(unset.effective_p2p_transport(), P2pTransportArg::Pinc);
+            let mut filled = parse_server(&[]);
+            filled.fill_unset_network(&persisted_none);
+            assert_eq!(filled.effective_p2p_transport(), P2pTransportArg::None);
+            let mut cli_override = parse_server(&["--p2p-transport", "pinc"]);
+            cli_override.fill_unset_network(&persisted_none);
+            assert_eq!(
+                cli_override.effective_p2p_transport(),
+                P2pTransportArg::Pinc
+            );
+        }
         {
             let _none = gents_store::test_support::EnvVarGuard::set("GENTS_P2P_TRANSPORT", "none");
-            assert_eq!(parse_server(&[]).p2p_transport, P2pTransportArg::None);
+            assert_eq!(
+                parse_server(&[]).effective_p2p_transport(),
+                P2pTransportArg::None
+            );
         }
-        assert_eq!(parse_server(&[]).p2p_transport, P2pTransportArg::Pinc);
         {
             let _pinc = gents_store::test_support::EnvVarGuard::set("GENTS_P2P_TRANSPORT", "pinc");
+            let mut from_env = parse_server(&[]);
+            from_env.fill_unset_network(&persisted_none);
+            assert_eq!(from_env.effective_p2p_transport(), P2pTransportArg::Pinc);
             assert_eq!(
-                parse_server(&["--p2p-transport", "none"]).p2p_transport,
+                parse_server(&["--p2p-transport", "none"]).effective_p2p_transport(),
                 P2pTransportArg::None
             );
         }

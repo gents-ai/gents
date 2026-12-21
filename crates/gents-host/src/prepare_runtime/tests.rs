@@ -490,6 +490,7 @@ fn record_home(node: &ControlNode, home: &Path) -> StoredInitConfig {
             p2p_peer_id: None,
             p2p_listen_addresses: Vec::new(),
             p2p_admission: None,
+            p2p_hub_count: 0,
         },
     )
     .unwrap();
@@ -543,6 +544,82 @@ async fn a_runtime_recorded_on_iroh_is_refused_before_it_is_observed() {
     );
     assert!(node.seen.lock().unwrap().is_empty());
     assert_eq!(std::fs::read(&state_path).unwrap(), state_before);
+}
+
+#[test]
+fn prepare_runtime_transport_precedence_respects_cli_env_network_then_recorded() {
+    let network_none = gents_service::network_settings::NetworkSettings {
+        p2p_transport: Some(gents_service::args::P2pTransportArg::None),
+        ..Default::default()
+    };
+    let network_empty = gents_service::network_settings::NetworkSettings::default();
+    let parse_prepare = |argv: &[&str]| {
+        let mut full = vec!["gents", "prepare-runtime"];
+        full.extend_from_slice(argv);
+        let cli = crate::test_support::cli::Cli::try_parse_from(full).unwrap();
+        let Some(crate::test_support::cli::Command::PrepareRuntime(args)) = cli.command else {
+            panic!("prepare-runtime command");
+        };
+        args.serve
+    };
+
+    {
+        let _unset = gents_store::test_support::EnvVarGuard::unset("GENTS_P2P_TRANSPORT");
+        // Explicit CLI overrides both network.json and recorded runtime.json.
+        assert_eq!(
+            parse_prepare(&["--p2p-transport", "pinc"]).resolve_p2p_transport(
+                &network_none,
+                Some(gents_service::args::P2pTransportArg::None)
+            ),
+            gents_service::args::P2pTransportArg::Pinc
+        );
+        assert_eq!(
+            parse_prepare(&["--p2p-transport", "none"]).resolve_p2p_transport(
+                &network_empty,
+                Some(gents_service::args::P2pTransportArg::Pinc)
+            ),
+            gents_service::args::P2pTransportArg::None
+        );
+        // network.json overrides stale runtime.json.
+        assert_eq!(
+            parse_prepare(&[]).resolve_p2p_transport(
+                &network_none,
+                Some(gents_service::args::P2pTransportArg::Pinc)
+            ),
+            gents_service::args::P2pTransportArg::None
+        );
+        // Recorded runtime.json applies when CLI, env, and network.json are unset.
+        assert_eq!(
+            parse_prepare(&[]).resolve_p2p_transport(
+                &network_empty,
+                Some(gents_service::args::P2pTransportArg::None)
+            ),
+            gents_service::args::P2pTransportArg::None
+        );
+        // Default is pinc when everything is unset.
+        assert_eq!(
+            parse_prepare(&[]).resolve_p2p_transport(&network_empty, None),
+            gents_service::args::P2pTransportArg::Pinc
+        );
+    }
+
+    {
+        let _env = gents_store::test_support::EnvVarGuard::set("GENTS_P2P_TRANSPORT", "pinc");
+        assert_eq!(
+            parse_prepare(&[]).resolve_p2p_transport(
+                &network_none,
+                Some(gents_service::args::P2pTransportArg::None)
+            ),
+            gents_service::args::P2pTransportArg::Pinc
+        );
+        assert_eq!(
+            parse_prepare(&["--p2p-transport", "none"]).resolve_p2p_transport(
+                &network_empty,
+                Some(gents_service::args::P2pTransportArg::Pinc)
+            ),
+            gents_service::args::P2pTransportArg::None
+        );
+    }
 }
 
 #[nuclei::test]
