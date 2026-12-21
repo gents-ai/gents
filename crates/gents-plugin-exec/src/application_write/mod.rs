@@ -434,7 +434,7 @@ impl WriteTool {
         if !self.collections.contains(collection) {
             return Err(recovery(
                 format!(
-                    "collection {collection:?} is outside the exact write grant {:?}; datastore.write_collections is operator-managed and cannot be self-widened, so use only your granted collections or ask an operator/Engineer. Note: edits to own Tools take effect on your next top-level turn (exit script), not within the same script call",
+                    "collection {collection:?} is outside the exact write grant {:?}; datastore.write_collections is operator-managed and cannot be self-widened, so use only your granted collections or ask an operator/Engineer",
                     self.collections
                 ),
                 DB_TOOL_NAME,

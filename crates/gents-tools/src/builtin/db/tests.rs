@@ -39,17 +39,23 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
     let tool = DbTool::new().with_tools_category(true);
     let env = ToolCallEnvelope::default();
 
-    for (argv, expected_grant) in [
+    for (argv, expected_grant, self_grantable) in [
         (
             json!(["schema", "collection", "list"]),
             "Tools.built_ins.enable_schema_tool",
+            true,
         ),
-        (json!(["query", "find"]), "Tools.datastore"),
+        (json!(["query", "find"]), "Tools.datastore", true),
         (
             json!(["mutate", "preview", "create"]),
             "Tools.datastore.write_collections",
+            false,
         ),
-        (json!(["p2p", "status"]), "Tools.built_ins.enable_p2p_tool"),
+        (
+            json!(["p2p", "status"]),
+            "Tools.built_ins.enable_p2p_tool",
+            true,
+        ),
     ] {
         let err = tool
             .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
@@ -59,6 +65,15 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
         assert!(
             err.contains(expected_grant),
             "expected refusal naming {expected_grant}, got: {err}"
+        );
+        assert_eq!(
+            err.contains("After editing your own Tools, check the receipt; if applied, exit `script` and call the tool again without ending your reply"),
+            self_grantable,
+            "unexpected own-Tools timing hint for {argv}: {err}"
+        );
+        assert!(
+            !err.contains("next top-level turn"),
+            "refusal for {argv} must not invite ending the reply: {err}"
         );
     }
 
@@ -503,30 +518,24 @@ async fn db_help_routes_query_verb_topics_when_granted_and_refuses_when_ungrante
         );
     }
 
-    node.shutdown().await.expect("shut down test node");
-}
-
-#[nuclei::test]
-async fn db_ungranted_refusals_explain_own_tools_next_turn_timing() {
-    let env = ToolCallEnvelope::default();
-    let tool = DbTool::new().with_tools_category(true);
-
-    for argv in [
-        json!(["schema", "collection", "list"]),
-        json!(["query", "find"]),
-        json!(["mutate", "preview", "create"]),
-        json!(["p2p", "status"]),
-    ] {
-        let err = tool
-            .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+    let fields_dash: Value = serde_json::from_str(
+        &granted
+            .call(
+                serde_json::from_value(json!({"argv": ["fields", "--help"]})).unwrap(),
+                &env,
+            )
             .await
-            .unwrap_err()
-            .to_string();
-        assert!(
-            err.contains("next top-level turn")
-                && err.contains("exit script")
-                && err.contains("not within the same script call"),
-            "refusal for {argv} must clarify own-Tools timing: {err}"
-        );
-    }
+            .expect("db fields --help routes to query fields help"),
+    )
+    .unwrap();
+    assert_eq!(
+        fields_dash["help"].as_str(),
+        Some(
+            crate::builtin::defra_query::query_help(Some("fields"), true, true)
+                .unwrap()
+                .as_str()
+        )
+    );
+
+    node.shutdown().await.expect("shut down test node");
 }

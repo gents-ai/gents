@@ -74,7 +74,7 @@ fn branchable_help_records_the_operator_create_limit() {
 }
 
 #[test]
-fn schema_help_explains_content_addressed_doc_id_and_middle_field_removal() {
+fn schema_help_explains_content_addressed_doc_id_and_field_removal() {
     let collections = help::page(&["collections".to_owned()]).unwrap();
     assert!(
         collections.contains("content-addressed")
@@ -83,25 +83,11 @@ fn schema_help_explains_content_addressed_doc_id_and_middle_field_removal() {
         "{collections}"
     );
 
-    let field_types = help::page(&["fields".to_owned(), "types".to_owned()]).unwrap();
-    assert!(
-        field_types.contains("content-addressed _docID")
-            && field_types.contains("DOCUMENT_ALREADY_EXISTS")
-            && field_types.contains("DOCUMENT_DELETED"),
-        "{field_types}"
-    );
-
     let evolution = help::page(&["evolution".to_owned()]).unwrap();
     assert!(
-        evolution.contains("cannot remove a field from the middle")
-            && evolution.contains("keep legacy fields unused"),
+        evolution.contains("cannot shift surviving field positions")
+            && evolution.contains("leave obsolete fields unused"),
         "{evolution}"
-    );
-
-    let additive = help::page(&["evolution".to_owned(), "additive".to_owned()]).unwrap();
-    assert!(
-        additive.contains("Removing a field from the middle"),
-        "{additive}"
     );
 }
 

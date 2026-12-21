@@ -1153,13 +1153,26 @@ impl ConfigCommandTool {
                     collection,
                     doc_id,
                     relation,
-                } => guidance(
-                    format!(
-                        "policy {verb} refused for {}: {error}. Granting or revoking document relation {relation} on {collection}/{doc_id} requires the acting identity to own the document or hold a `manages` relation for {relation} in {collection}'s @policy (document relations are authorized per-document, not by node permissions). Inspect direct relationships with policy get --collection {collection} --doc {doc_id}, or inspect {collection}'s schema/@policy with db schema collection get.",
-                        target_words(target)
-                    ),
-                    json!({"argv": ["policy", "get", "--collection", collection, "--doc", doc_id]}),
-                ),
+                } => {
+                    let check_permission =
+                        gents_protocol::schemas::identity_policy_resource(collection)
+                            .and_then(|resource| {
+                                policy_names::permissions_given_by(resource, relation)
+                                    .ok()
+                                    .and_then(|perms| perms.into_iter().next())
+                            })
+                            .unwrap_or_else(|| "read".to_owned());
+                    guidance(
+                        format!(
+                            "policy {verb} refused for {}: {error}. Changing a document relation requires owning the document or holding a relation whose `manages` list includes `{relation}` (alongside the native `add-dac-relation`/`delete-dac-relation` operation). Ask the document's owner or a manager of `{relation}` to apply it, or check your own access on this document.",
+                            target_words(target)
+                        ),
+                        json!({"argv": [
+                            "policy", "check", "--collection", collection, "--doc", doc_id,
+                            "--permission", check_permission,
+                        ]}),
+                    )
+                }
             });
         }
         tracing::info!(
@@ -1705,7 +1718,6 @@ mod tests {
             check_perm("explain", "read")
         );
 
-        // Node permission refusal explains held-bounded delegation and names node permissions.
         let node_refusal = call(
             analyst_tool.as_ref(),
             json!({"argv": [
@@ -1725,8 +1737,6 @@ mod tests {
             json!({"argv": ["policy", "get"]})
         );
 
-        // Document relation refusal explains per-document ownership / `manages` @policy rules
-        // without misleading node-permission delegation boilerplate.
         for verb in ["grant", "revoke"] {
             let rel_refusal = call(
                 analyst_tool.as_ref(),
@@ -1741,22 +1751,32 @@ mod tests {
             ));
             let rel_msg = rel_refusal["error"].as_str().unwrap();
             assert!(
-                rel_msg.contains("document relation reader")
-                    && rel_msg.contains(&format!("ShopOrder/{order}"))
-                    && rel_msg.contains("manages")
-                    && rel_msg.contains("@policy")
-                    && rel_msg.contains("not by node permissions"),
-                "document relation {verb} refusal must give document-ACP guidance: {rel_refusal}"
+                rel_msg.contains("owning the document or holding a relation whose `manages` list includes `reader`")
+                    && rel_msg.contains("add-dac-relation")
+                    && rel_msg.contains("delete-dac-relation"),
+                "document relation {verb} refusal must explain ownership, manages, and native DAC ops: {rel_refusal}"
             );
             assert!(
                 !rel_msg.contains("Delegation accepts only permissions")
                     && !rel_msg.contains("You hold:")
-                    && !rel_msg.contains("no node permissions"),
-                "document relation {verb} refusal must not emit node-permission boilerplate: {rel_refusal}"
+                    && !rel_msg.contains("no node permissions")
+                    && !rel_msg.contains("not by node permissions"),
+                "document relation {verb} refusal must not emit misleading node-permission text: {rel_refusal}"
             );
+            let next_call = rel_refusal["recovery"]["next_call"].clone();
             assert_eq!(
-                rel_refusal["recovery"]["next_call"],
-                json!({"argv": ["policy", "get", "--collection", "ShopOrder", "--doc", order.as_str()]})
+                next_call,
+                json!({"argv": [
+                    "policy", "check", "--collection", "ShopOrder", "--doc", order.as_str(),
+                    "--permission", "read",
+                ]})
+            );
+            let checked = call(analyst_tool.as_ref(), next_call)
+                .await
+                .expect("returned recovery next_call must succeed for non-owner analyst");
+            assert!(
+                checked["answer"].as_str().unwrap().starts_with("no:"),
+                "{checked}"
             );
         }
     }
