@@ -228,8 +228,8 @@ pub use command_task_run::{fail_manual_command_run, record_manual_command_run};
 pub use event_trigger::count_trigger_cursor_batch_queries;
 #[cfg(feature = "embedded-node")]
 pub use event_trigger::{
-    load_trigger_next_run_at_batch, record_trigger_command_run, stop_trigger_for_budget,
-    update_trigger_runtime_fields,
+    load_trigger_next_run_at_batch, lock_trigger_delivery, record_trigger_command_run,
+    stop_trigger_for_budget, update_trigger_runtime_fields,
 };
 pub use event_trigger::{EventGroup, EventGroupCount, EventSource};
 pub use event_trigger::{TriggerRuntimeUpdate, TRIGGER_CURSOR_BATCH_SIZE};

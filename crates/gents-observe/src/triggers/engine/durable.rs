@@ -656,6 +656,18 @@ pub async fn write_task_delivery(
     continue_existing: bool,
     create: &gents_protocol::request_admission::AgentRequestCreate,
 ) -> Result<TaskDeliveryAdmission> {
+    #[cfg(feature = "embedded-node")]
+    let _trigger_guard = match access {
+        gents_store::config_client::ConfigAccess::Local(local) => Some(
+            gents_documents::lock_trigger_delivery(
+                local.node(),
+                &fire.identity.owner_did,
+                &fire.identity.trigger_id,
+            )
+            .await,
+        ),
+        _ => None,
+    };
     access
         .transact_write("lifecycle.admit_task_delivery", |txn| {
             Box::pin(async move { stage_task_delivery(txn, fire, continue_existing, create).await })
@@ -700,51 +712,59 @@ pub async fn admit_trigger_delivery(
         actor,
         identity,
     )?;
-    let admitted = access
-        .transact_write("lifecycle.admit_trigger_delivery", |txn| {
-            Box::pin(async move {
-                if let Some(stop) = prepared.stage_budget(txn).await? {
-                    return Ok::<_, anyhow::Error>(Err(stop));
-                }
-                let fresh = stage_fire_receipt(txn, &prepared.receipt).await?;
-                let mut create = create.clone();
-                if fresh {
-                    if prepared.target_existing && prepared.receipt.goal_id.is_none() {
-                        create.input = crate::goal::prepare_goal_input_in_txn(
+    let admitted = {
+        let _trigger_guard = gents_documents::lock_trigger_delivery(
+            node,
+            &prepared.receipt.identity.owner_did,
+            &prepared.receipt.identity.trigger_id,
+        )
+        .await;
+        access
+            .transact_write("lifecycle.admit_trigger_delivery", |txn| {
+                Box::pin(async move {
+                    if let Some(stop) = prepared.stage_budget(txn).await? {
+                        return Ok::<_, anyhow::Error>(Err(stop));
+                    }
+                    let fresh = stage_fire_receipt(txn, &prepared.receipt).await?;
+                    let mut create = create.clone();
+                    if fresh {
+                        if prepared.target_existing && prepared.receipt.goal_id.is_none() {
+                            create.input = crate::goal::prepare_goal_input_in_txn(
+                                txn,
+                                &create.node_did,
+                                &create.session_id,
+                                &create.agent_did,
+                                Some(&create.requester_did),
+                                create.input,
+                            )
+                            .await?;
+                        }
+                        sign_request(&mut create, RequestSigner::Identity(identity)).await?;
+                    }
+                    let admitted = stage_task_delivery_with_receipt(
+                        txn,
+                        &prepared.receipt,
+                        prepared.target_existing,
+                        prepared.create_session,
+                        &create,
+                        fresh,
+                        prepared.event_source_generation.as_ref(),
+                    )
+                    .await?;
+                    if prepared.replace_prior && !admitted.duplicate {
+                        supersede_trigger_requests_in_txn(
                             txn,
-                            &create.node_did,
-                            &create.session_id,
-                            &create.agent_did,
-                            Some(&create.requester_did),
-                            create.input,
+                            &prepared.receipt.identity.owner_did,
+                            prepared.receipt.identity.logical_trigger_id(),
+                            Some(&prepared.receipt.request_id),
                         )
                         .await?;
                     }
-                    sign_request(&mut create, RequestSigner::Identity(identity)).await?;
-                }
-                let admitted = stage_task_delivery_with_receipt(
-                    txn,
-                    &prepared.receipt,
-                    prepared.target_existing,
-                    prepared.create_session,
-                    &create,
-                    fresh,
-                    prepared.event_source_generation.as_ref(),
-                )
-                .await?;
-                if prepared.replace_prior && !admitted.duplicate {
-                    supersede_trigger_requests_in_txn(
-                        txn,
-                        &prepared.receipt.identity.owner_did,
-                        prepared.receipt.identity.logical_trigger_id(),
-                        Some(&prepared.receipt.request_id),
-                    )
-                    .await?;
-                }
-                Ok(Ok(admitted))
+                    Ok(Ok(admitted))
+                })
             })
-        })
-        .await?;
+            .await?
+    };
     match admitted {
         Ok(admitted) => Ok(Ok(admitted)),
         Err(stop) => {

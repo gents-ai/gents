@@ -65,6 +65,28 @@ fn scoped_trigger_filter(
     }
 }
 
+#[cfg(feature = "embedded-node")]
+struct TriggerDeliveryGates;
+
+/// Serializes embedded store transactions contending on one Trigger's document
+/// (`validate_event_admission`, `update_trigger_runtime_fields`,
+/// `stop_trigger_for_budget`, `record_trigger_command_run`, arrival
+/// checkpoints) and its `TriggerFire` sequence partition
+/// (`tla/FireBudgetAdmission.tla`).
+#[cfg(feature = "embedded-node")]
+pub async fn lock_trigger_delivery(
+    node: &std::sync::Arc<EmbeddedNode>,
+    owner_did: &str,
+    trigger_id: &str,
+) -> nuclei::sync::OwnedMutexGuard<()> {
+    let (_, logical_trigger_id) =
+        gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
+    let key = format!("{owner_did}\0{logical_trigger_id}");
+    gents_store::node_extension::keyed_gate::<TriggerDeliveryGates>(node, &key)
+        .lock_owned()
+        .await
+}
+
 /// Disables a Trigger whose fire budget is spent and records why. Document
 /// ACP gives the admitting Agent no write on the Trigger, so the stop is
 /// written here, by the owner of the Trigger's runtime fields.
@@ -76,6 +98,7 @@ pub async fn stop_trigger_for_budget(
     reason: &str,
 ) -> Result<()> {
     use gents_protocol::document_query::{fields::trigger as fields, Input, Update};
+    let _trigger_guard = lock_trigger_delivery(node, node_did, trigger_id).await;
     let rendered = Update::matching(
         scoped_trigger_filter(node_did, trigger_id),
         Input::new()
@@ -104,6 +127,7 @@ pub async fn record_trigger_command_run(
     run: &super::CommandRun,
 ) -> Result<()> {
     use gents_protocol::document_query::{fields::trigger as fields, Input, Update};
+    let _trigger_guard = lock_trigger_delivery(node, node_did, trigger_id).await;
     let rendered = Update::matching(
         scoped_trigger_filter(node_did, trigger_id),
         Input::new().set(fields::LAST_RUN, serde_json::to_value(run)?),
@@ -309,6 +333,7 @@ pub async fn update_trigger_runtime_fields(
 
     // Build the input with only the requested fields so apply-owned
     // fields are never overwritten.
+    let _trigger_guard = lock_trigger_delivery(node, node_did, trigger_id).await;
     let Some(fire_count_delta) = updates.fire_count_delta else {
         let rendered = Update::matching(scoped_filter(), trigger_runtime_input(&updates)).render();
         gents_store::config_client::ConfigAccess::write_local_rendered(

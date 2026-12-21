@@ -637,6 +637,7 @@ impl MaterializerHandle for ProductionMaterializer {
         excluded_request_id: Option<&str>,
     ) -> Pin<Box<dyn std::future::Future<Output = Result<usize>> + Send + '_>> {
         let access = self.trigger_access(trigger_id);
+        let node = self.node.clone();
         let owner = node_did.to_owned();
         let logical_trigger_id =
             gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id)
@@ -644,6 +645,8 @@ impl MaterializerHandle for ProductionMaterializer {
                 .to_owned();
         let excluded = excluded_request_id.map(str::to_owned);
         Box::pin(async move {
+            let _trigger_guard =
+                gents_documents::lock_trigger_delivery(&node, &owner, &logical_trigger_id).await;
             access?
                 .transact_write("trigger.supersede_requests", |txn| {
                     let owner = &owner;

@@ -159,6 +159,7 @@ pub struct EventSource {
     startup_deferred_documents: RapidHashSet<SourceDocumentKey>,
     pub(super) deferrals: super::deferred_delivery::DeferralWatch,
     pending_intents: Mutex<VecDeque<FireIntent>>,
+    pending_runtime_writes: Arc<Mutex<Vec<nuclei::sync::oneshot::Receiver<()>>>>,
     group_timers: Arc<Mutex<RapidHashMap<GroupTrackingKey, GroupTimer>>>,
     group_due_cursor: usize,
     group_recovery_cursor: usize,
@@ -347,6 +348,7 @@ impl EventSource {
             startup_deferred_documents: RapidHashSet::new(),
             deferrals: Default::default(),
             pending_intents: Mutex::new(VecDeque::new()),
+            pending_runtime_writes: Arc::new(Mutex::new(Vec::new())),
             group_timers: Arc::new(Mutex::new(RapidHashMap::new())),
             group_due_cursor: 0,
             group_recovery_cursor: 0,
@@ -1431,6 +1433,7 @@ impl EventSource {
         let trigger_id_for_callback = trigger.trigger_id.clone();
         let source_doc_id_for_callback = source_doc_id.clone();
         let node_for_callback = self.node.clone();
+        let runtime_writes = self.pending_runtime_writes.clone();
         let timers = self.group_timers.clone();
         let key_for_callback = key.clone();
 
@@ -1466,13 +1469,17 @@ impl EventSource {
                         .expect("group_timers mutex poisoned")
                         .remove(&key_for_callback);
                 }
-                EventSource::spawn_runtime_field_write(
+                let done = EventSource::spawn_runtime_field_write(
                     node_for_callback,
                     owner_for_callback,
                     trigger_id_for_callback,
                     source_doc_id_for_callback,
                     result,
                 );
+                runtime_writes
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push(done);
             }),
         })
     }
@@ -1787,13 +1794,30 @@ impl EventSource {
         self.take_first_and_queue_rest(intents)
     }
 
+    pub(super) async fn await_pending_runtime_writes(&self) {
+        let receivers = std::mem::take(
+            &mut *self
+                .pending_runtime_writes
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        );
+        for rx in receivers {
+            nuclei::select! {
+                biased;
+                _ = self.cancel.cancelled() => return,
+                _ = rx => {}
+            }
+        }
+    }
+
     pub(super) fn spawn_runtime_field_write(
         node: Arc<EmbeddedNode>,
         node_did: String,
         trigger_id: String,
         source_doc_id: String,
         result: crate::triggers::engine::FireResult,
-    ) {
+    ) -> nuclei::sync::oneshot::Receiver<()> {
+        let (done_tx, done_rx) = nuclei::sync::oneshot::channel();
         nuclei::spawn(async move {
             let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Nanos, true);
             let (status, error_value, fire_delta) = match &result {
@@ -1845,8 +1869,10 @@ impl EventSource {
                     "event trigger runtime-field update failed"
                 );
             }
+            let _ = done_tx.send(());
         })
         .detach();
+        done_rx
     }
 
     /// A fire whose result never reached the acknowledgment channel has no
@@ -2229,6 +2255,7 @@ impl EventSource {
             let trigger_id_for_callback = trigger.trigger_id.clone();
             let source_doc_id_for_callback = source_doc_id.to_string();
             let node_for_callback = self.node.clone();
+            let runtime_writes = self.pending_runtime_writes.clone();
 
             build.intents.push(FireIntent {
                 trigger_id: Some(trigger.trigger_id.clone()),
@@ -2251,13 +2278,17 @@ impl EventSource {
                 ),
                 manual_command_run: None,
                 on_result: Box::new(move |result| {
-                    EventSource::spawn_runtime_field_write(
+                    let done = EventSource::spawn_runtime_field_write(
                         node_for_callback,
                         owner_for_callback,
                         trigger_id_for_callback,
                         source_doc_id_for_callback,
                         result,
                     );
+                    runtime_writes
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .push(done);
                 }),
             });
             build
