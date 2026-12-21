@@ -1038,19 +1038,13 @@ async fn scenario_runtime_fields_and_fanout(node: &Arc<defra_node::Node>, owner:
             })
         })
         .collect::<Vec<_>>();
-    let mut committed = 0;
     for update in updates {
-        match update.await {
-            Ok(()) => committed += 1,
-            Err(error) => assert!(
-                gents_store::config_client::is_classified_transaction_conflict(&error),
-                "only bounded conflict exhaustion may refuse a concurrent update: {error:#}"
-            ),
-        }
+        update
+            .await
+            .expect("serialized trigger runtime update commits");
     }
-    assert!(committed > 0, "at least one concurrent update commits");
     let trigger = observed_trigger(node.as_ref(), &node_did, trigger_id).await;
-    assert_eq!(trigger["fire_count"].as_i64(), Some(committed));
+    assert_eq!(trigger["fire_count"].as_i64(), Some(12));
 
     // event_source_on_result_writes_runtime_fields_on_fired
     add_webhook_collection(node, "WebhookFired", "external_id: String payload: String").await;
@@ -2281,47 +2275,100 @@ async fn event_source_captures_float_and_scalar_fields_into_trigger_context() {
     cancel.cancel();
 }
 
-#[nuclei::test]
-async fn event_source_burst_materializes_all_documents_without_conflicts_and_preserves_budget_stop_status(
-) {
-    let db = configured_event_node().await;
-    let node = &db.node;
-    let owner = db.node_identity.did();
+async fn wait_for_trigger_state<F>(
+    node: &defra_node::Node,
+    owner_did: &str,
+    id: &str,
+    what: &str,
+    predicate: F,
+) -> serde_json::Value
+where
+    F: Fn(&serde_json::Value) -> bool,
+{
+    gents_store::test_support::read_when_changed(node, "Trigger", what, async || {
+        let trigger = observed_trigger(node, owner_did, id).await;
+        if predicate(&trigger) {
+            Ok(trigger)
+        } else {
+            Err(trigger)
+        }
+    })
+    .await
+}
 
-    // Part A: 10 documents inserted in one concurrent burst on a Parallel Trigger.
-    add_webhook_collection(node, "BurstItem", "seq: Int payload: String").await;
+struct EventBurstHarness {
+    _db: gents_store::test_support::TestStore,
+    node: Arc<defra_node::Node>,
+    owner: String,
+    snapshot_tx: watch::Sender<Arc<ActiveRuntimeSnapshot>>,
+    source: EventSource,
+    engine: TriggerEngine,
+    listen_rx: watch::Receiver<usize>,
+    cancel: CancellationToken,
+}
+
+async fn start_event_burst_harness(
+    collection: &str,
+    trigger_id: &str,
+    task_id: &str,
+    max_fires_per_hour: u32,
+) -> EventBurstHarness {
+    let db = configured_event_node().await;
+    let node = db.node.clone();
+    let owner = db.node_identity.did().to_owned();
+    add_webhook_collection(&node, collection, "seq: Int payload: String").await;
     let task = ResolvedTask {
         emit_outcome: false,
-        task_id: "task-burst-item".to_string(),
+        task_id: task_id.to_owned(),
         ..resolved_task("process item {{ doc.seq }}")
     };
-    let mut trigger = resolved_event_trigger("trigger-burst-item", "BurstItem", task);
+    let mut trigger = resolved_event_trigger(trigger_id, collection, task);
     trigger.concurrency = ConcurrencyMode::Parallel;
+    trigger.max_fires_per_hour = max_fires_per_hour;
     let snapshot = configured_event_snapshot(
-        node,
+        &node,
         1,
-        RapidHashMap::from_iter([("trigger-burst-item".to_string(), trigger)]),
+        RapidHashMap::from_iter([(trigger_id.to_owned(), trigger)]),
     )
     .await;
-    let (_tx, rx) = watch::channel(snapshot.clone());
+    let (snapshot_tx, rx) = watch::channel(snapshot.clone());
     let cancel = CancellationToken::new();
-    let (mut source, mut listen_rx) =
+    let (mut source, listen_rx) =
         event_source_with_listen_signal(rx.clone(), node.clone(), cancel.clone());
     source.reconcile_subscriptions(snapshot.as_ref()).await;
     let materializer = Arc::new(ProductionMaterializer::new(node.clone(), rx.clone()));
     let engine = TriggerEngine::new(rx, materializer);
+    EventBurstHarness {
+        _db: db,
+        node,
+        owner,
+        snapshot_tx,
+        source,
+        engine,
+        listen_rx,
+        cancel,
+    }
+}
 
-    let writer_node = node.clone();
-    let writer = nuclei::spawn(async move {
-        listen_rx.wait_for(|&c| c >= 1).await.unwrap();
-        let results = futures::future::join_all((0..10).map(|seq| {
-            let n = writer_node.clone();
+fn spawn_concurrent_burst_inserts(
+    node: Arc<defra_node::Node>,
+    mut listen_rx: watch::Receiver<usize>,
+    collection: &'static str,
+    count: usize,
+) -> nuclei::Task<()> {
+    nuclei::spawn(async move {
+        listen_rx
+            .wait_for(|&c| c >= 1)
+            .await
+            .expect("event source subscribed");
+        let results = futures::future::join_all((0..count).map(|seq| {
+            let n = node.clone();
             async move {
                 gents_store::config_client::ConfigAccess::write_local(
                     &n,
                     "test.burst_item.create",
                     &format!(
-                        r#"mutation {{ create_BurstItem(input: {{ seq: {seq}, payload: "p-{seq}" }}) {{ _docID }} }}"#
+                        r#"mutation {{ create_{collection}(input: {{ seq: {seq}, payload: "p-{seq}" }}) {{ _docID }} }}"#
                     ),
                 )
                 .await
@@ -2331,115 +2378,232 @@ async fn event_source_burst_materializes_all_documents_without_conflicts_and_pre
         for result in results {
             result.expect("insert burst source document");
         }
-    });
+    })
+}
+
+#[nuclei::test]
+async fn event_source_burst_materializes_all_documents_without_conflicts() {
+    use gents_protocol::document_query::{
+        fields::agent_request as req_fields, fields::trigger_fire as fire_fields, Filter, Query,
+        Selection,
+    };
+
+    let mut harness = start_event_burst_harness(
+        "BurstItem",
+        "trigger-burst-item",
+        "task-burst-item",
+        gents_documents::DEFAULT_MAX_FIRES_PER_HOUR,
+    )
+    .await;
+    let writer =
+        spawn_concurrent_burst_inserts(harness.node.clone(), harness.listen_rx, "BurstItem", 10);
 
     for idx in 0..10 {
-        let intent = nuclei::time::timeout(STALL_CEILING, source.next_fire())
+        let intent = nuclei::time::timeout(STALL_CEILING, harness.source.next_fire())
             .await
             .unwrap_or_else(|_| panic!("timed out waiting for burst fire {idx}"))
             .unwrap_or_else(|| panic!("event source ended before burst fire {idx}"));
-        let result = engine.dispatch(intent).await;
+        let result = harness.engine.dispatch(intent).await;
         assert!(
             matches!(result, FireResult::Fired { .. }),
             "burst fire {idx} must materialize without conflict, got: {result:?}"
         );
     }
-    let _ = source.conformance_rescan().await;
     writer.await;
 
-    let agent_access = fixture_agent_access(node, FIXTURE_AGENT_NONCE);
-    let counts = agent_access
-        .execute(
-            r#"{ TriggerFire(filter: { trigger_id: { _eq: "trigger-burst-item" } }) { fire_key } AgentRequest(filter: { caused_by_trigger_id: { _eq: "trigger-burst-item" } }) { request_id } }"#,
-        )
+    let agent_access = fixture_agent_access(&harness.node, FIXTURE_AGENT_NONCE);
+    let fires_query = Query::select(Selection::new().field(fire_fields::FIRE_KEY))
+        .filter(Filter::eq(fire_fields::TRIGGER_ID, "trigger-burst-item"))
+        .render();
+    let fires = agent_access
+        .read(&fires_query)
         .await
-        .unwrap();
-    assert_eq!(counts["data"]["TriggerFire"].as_array().unwrap().len(), 10);
-    assert_eq!(counts["data"]["AgentRequest"].as_array().unwrap().len(), 10);
-    let trigger_row = observed_trigger(node.as_ref(), owner, "trigger-burst-item").await;
-    assert_eq!(trigger_row["fire_count"].as_i64(), Some(10));
-    assert_eq!(trigger_row["last_status"].as_str(), Some("fired"));
-    assert_eq!(trigger_row["last_error"], serde_json::Value::Null);
-    cancel.cancel();
+        .expect("query TriggerFire");
+    assert_eq!(
+        fires["data"]["TriggerFire"]
+            .as_array()
+            .expect("TriggerFire rows")
+            .len(),
+        10
+    );
+    let requests_query = Query::select(Selection::new().field(req_fields::REQUEST_ID))
+        .filter(Filter::eq(
+            req_fields::CAUSED_BY_TRIGGER_ID,
+            "trigger-burst-item",
+        ))
+        .render();
+    let requests = agent_access
+        .read(&requests_query)
+        .await
+        .expect("query AgentRequest");
+    assert_eq!(
+        requests["data"]["AgentRequest"]
+            .as_array()
+            .expect("AgentRequest rows")
+            .len(),
+        10
+    );
 
-    // Part B: 5 documents inserted against max_fires_per_hour = 3 preserves budget_exhausted status.
-    add_webhook_collection(node, "BurstBudgetItem", "seq: Int").await;
-    let budget_task = ResolvedTask {
-        emit_outcome: false,
-        task_id: "task-burst-budget".to_string(),
-        ..resolved_task("budget item {{ doc.seq }}")
-    };
-    let mut budget_trigger =
-        resolved_event_trigger("trigger-burst-budget", "BurstBudgetItem", budget_task);
-    budget_trigger.concurrency = ConcurrencyMode::Parallel;
-    budget_trigger.max_fires_per_hour = 3;
-    let budget_snapshot = configured_event_snapshot(
-        node,
-        2,
-        RapidHashMap::from_iter([("trigger-burst-budget".to_string(), budget_trigger)]),
+    let trigger_row = wait_for_trigger_state(
+        harness.node.as_ref(),
+        &harness.owner,
+        "trigger-burst-item",
+        "Trigger.fire_count reached 10",
+        |row| row["fire_count"].as_i64() == Some(10),
     )
     .await;
-    let (_tx_b, rx_b) = watch::channel(budget_snapshot.clone());
-    let cancel_b = CancellationToken::new();
-    let (mut source_b, mut listen_rx_b) =
-        event_source_with_listen_signal(rx_b.clone(), node.clone(), cancel_b.clone());
-    source_b
-        .reconcile_subscriptions(budget_snapshot.as_ref())
-        .await;
-    let materializer_b = Arc::new(ProductionMaterializer::new(node.clone(), rx_b.clone()));
-    let engine_b = TriggerEngine::new(rx_b, materializer_b);
+    assert_eq!(trigger_row["last_status"].as_str(), Some("fired"));
+    assert_eq!(trigger_row["last_error"], serde_json::Value::Null);
+    harness.cancel.cancel();
+}
 
-    let writer_node_b = node.clone();
-    let writer_b = nuclei::spawn(async move {
-        listen_rx_b.wait_for(|&c| c >= 1).await.unwrap();
-        let results = futures::future::join_all((0..5).map(|seq| {
-            let n = writer_node_b.clone();
-            async move {
-                gents_store::config_client::ConfigAccess::write_local(
-                    &n,
-                    "test.burst_budget_item.create",
-                    &format!(
-                        r#"mutation {{ create_BurstBudgetItem(input: {{ seq: {seq} }}) {{ _docID }} }}"#
-                    ),
-                )
-                .await
-            }
-        }))
-        .await;
-        for result in results {
-            result.expect("insert budget burst source document");
-        }
-    });
+#[nuclei::test]
+async fn event_source_burst_preserves_budget_stop_status() {
+    let mut harness = start_event_burst_harness(
+        "BurstBudgetItem",
+        "trigger-burst-budget",
+        "task-burst-budget",
+        3,
+    )
+    .await;
+    let writer = spawn_concurrent_burst_inserts(
+        harness.node.clone(),
+        harness.listen_rx,
+        "BurstBudgetItem",
+        5,
+    );
 
     for idx in 0..3 {
-        let intent = nuclei::time::timeout(STALL_CEILING, source_b.next_fire())
+        let intent = nuclei::time::timeout(STALL_CEILING, harness.source.next_fire())
             .await
-            .unwrap()
-            .unwrap();
-        let result = engine_b.dispatch(intent).await;
+            .unwrap_or_else(|_| panic!("timed out waiting for budget fire {idx}"))
+            .unwrap_or_else(|| panic!("event source ended before budget fire {idx}"));
+        let result = harness.engine.dispatch(intent).await;
         assert!(
             matches!(result, FireResult::Fired { .. }),
             "budget fire {idx} within limit must succeed, got: {result:?}"
         );
     }
-    let fourth = nuclei::time::timeout(STALL_CEILING, source_b.next_fire())
+    let fourth = nuclei::time::timeout(STALL_CEILING, harness.source.next_fire())
         .await
-        .unwrap()
-        .unwrap();
-    let fourth_result = engine_b.dispatch(fourth).await;
+        .expect("timed out waiting for fourth budget fire")
+        .expect("event source ended before fourth budget fire");
+    let fourth_result = harness.engine.dispatch(fourth).await;
     assert!(
         matches!(fourth_result, FireResult::BudgetExhausted { .. }),
         "fourth fire must trip budget stop, got: {fourth_result:?}"
     );
-    let _ = source_b.conformance_rescan().await;
-    writer_b.await;
+    writer.await;
 
-    let stopped_row = observed_trigger(node.as_ref(), owner, "trigger-burst-budget").await;
-    assert_eq!(stopped_row["enabled"].as_bool(), Some(false));
-    assert_eq!(stopped_row["fire_count"].as_i64(), Some(3));
+    let stopped_row = wait_for_trigger_state(
+        harness.node.as_ref(),
+        &harness.owner,
+        "trigger-burst-budget",
+        "Trigger stopped with fire_count == 3 and budget_exhausted",
+        |row| {
+            row["enabled"].as_bool() == Some(false)
+                && row["fire_count"].as_i64() == Some(3)
+                && row["last_status"].as_str() == Some(gents_documents::BUDGET_EXHAUSTED_STATUS)
+        },
+    )
+    .await;
+    assert!(
+        stopped_row["last_error"]
+            .as_str()
+            .is_some_and(|error| !error.is_empty()),
+        "budget stop must retain its reason: {stopped_row}"
+    );
+    harness.cancel.cancel();
+}
+
+#[nuclei::test]
+async fn event_source_post_stop_skipped_and_lagging_fired_preserve_budget_stop_status() {
+    let mut harness = start_event_burst_harness(
+        "BurstPostStopItem",
+        "trigger-post-stop",
+        "task-post-stop",
+        1,
+    )
+    .await;
+    let writer = spawn_concurrent_burst_inserts(
+        harness.node.clone(),
+        harness.listen_rx,
+        "BurstPostStopItem",
+        1,
+    );
+
+    let queued_intent = nuclei::time::timeout(STALL_CEILING, harness.source.next_fire())
+        .await
+        .expect("timed out waiting for queued post-stop intent")
+        .expect("event source ended before queued intent");
+    writer.await;
+
+    let stop_reason = "Trigger exceeded max_fires_per_hour (1)";
+    gents_documents::stop_trigger_for_budget(
+        &harness.node,
+        &harness.owner,
+        "trigger-post-stop",
+        stop_reason,
+    )
+    .await
+    .expect("stop_trigger_for_budget succeeds");
+
+    // Advance the runtime snapshot to reflect the disabled Trigger before
+    // dispatching the already-queued intent so TriggerEngine returns Skipped.
+    let disabled_snapshot = configured_event_snapshot(&harness.node, 2, RapidHashMap::new()).await;
+    harness
+        .snapshot_tx
+        .send(disabled_snapshot)
+        .expect("publish disabled snapshot");
+    let skipped = harness.engine.dispatch(queued_intent).await;
+    assert!(
+        matches!(skipped, FireResult::Skipped { .. }),
+        "queued intent after budget stop must be skipped, got: {skipped:?}"
+    );
+
+    // Explicitly await both a post-stop Skipped write and a lagging Fired write
+    // with fire_count_delta to prove status/error stay budget_exhausted while
+    // fire_count still increments.
+    gents_documents::update_trigger_runtime_fields(
+        &harness.node,
+        &harness.owner,
+        "trigger-post-stop",
+        gents_documents::TriggerRuntimeUpdate {
+            last_attempt_at: Some("2030-06-01T00:00:01Z".to_owned()),
+            last_status: Some("skipped".to_owned()),
+            last_error: Some("trigger disabled".to_owned()),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("post-stop skipped runtime write succeeds");
+    gents_documents::update_trigger_runtime_fields(
+        &harness.node,
+        &harness.owner,
+        "trigger-post-stop",
+        gents_documents::TriggerRuntimeUpdate {
+            last_attempt_at: Some("2030-06-01T00:00:02Z".to_owned()),
+            last_status: Some("fired".to_owned()),
+            fire_count_delta: Some(1),
+            ..Default::default()
+        },
+    )
+    .await
+    .expect("lagging fired runtime write succeeds");
+
+    let row = wait_for_trigger_state(
+        harness.node.as_ref(),
+        &harness.owner,
+        "trigger-post-stop",
+        "Trigger retained budget_exhausted with fire_count == 1",
+        |row| row["fire_count"].as_i64() == Some(1),
+    )
+    .await;
+    assert_eq!(row["enabled"].as_bool(), Some(false));
     assert_eq!(
-        stopped_row["last_status"].as_str(),
+        row["last_status"].as_str(),
         Some(gents_documents::BUDGET_EXHAUSTED_STATUS)
     );
-    cancel_b.cancel();
+    assert_eq!(row["last_error"].as_str(), Some(stop_reason));
+    harness.cancel.cancel();
 }

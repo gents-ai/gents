@@ -712,6 +712,7 @@ pub async fn admit_trigger_delivery(
         actor,
         identity,
     )?;
+    // Drop the trigger gate before stop_trigger_for_budget acquires it.
     let admitted = {
         let _trigger_guard = gents_documents::lock_trigger_delivery(
             node,

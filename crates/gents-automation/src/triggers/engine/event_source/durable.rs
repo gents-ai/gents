@@ -188,14 +188,12 @@ impl EventSource {
             result,
         }) = self.durable_checkpoint.take()
         else {
-            self.await_pending_runtime_writes().await;
             return;
         };
         let result = nuclei::select! {
             _ = self.cancel.cancelled() => return,
             result = result => result,
         };
-        self.await_pending_runtime_writes().await;
         let refusal = match &result {
             Ok(super::super::FireResult::Rejected { error }) => Some(error.clone()),
             Ok(super::super::FireResult::BudgetExhausted { reason }) => Some(reason.clone()),
@@ -211,6 +209,7 @@ impl EventSource {
             Ok(super::super::FireResult::Fired { .. } | super::super::FireResult::Duplicate { .. })
         ) || matches!(&result, Ok(super::super::FireResult::Skipped { reason }) if reason == super::super::SERIAL_BUSY);
         if acknowledged {
+            // Release the trigger gate once the arrival checkpoint commits.
             let advanced = {
                 let _trigger_guard = gents_documents::lock_trigger_delivery(
                     &self.node,
