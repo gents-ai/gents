@@ -608,6 +608,39 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn capture_reconcile_error_preserves_transient_lookup_classification() {
+        let timeout = || {
+            anyhow::Error::new(
+                gents_store::config_client::ConfigClientError::EmbeddedGraphqlErrors {
+                    errors: vec![query::QueryResponseError::new(
+                        "query execution timed out after 30 seconds; raise or turn off the node's query timeout: api.query_timeout",
+                    )],
+                },
+            )
+        };
+        let ambiguous_create = anyhow::anyhow!("unique constraint violation");
+        let combined = anyhow::Error::new(sink::CaptureReconcileError::new(
+            ambiguous_create,
+            timeout(),
+        ));
+        assert!(gents_store::config_client::is_transient_store_failure_in(
+            combined.as_ref()
+        ));
+
+        let denied_create =
+            anyhow::Error::new(gents_store::config_client::ConfigClientError::Database(
+                gents_protocol::database_error::GraphqlFailure::new(
+                    "create",
+                    serde_json::json!([{"message": "not authorized to perform operation"}]),
+                ),
+            ));
+        let denied = anyhow::Error::new(sink::CaptureReconcileError::new(denied_create, timeout()));
+        assert!(!gents_store::config_client::is_transient_store_failure_in(
+            denied.as_ref()
+        ));
+    }
+
     #[nuclei::test]
     async fn capture_block_content_key_lookup_uses_in_scan_instead_of_session_prefix_scan() {
         use gents_store::config_client::ConfigAccess;
@@ -623,28 +656,47 @@ mod tests {
             .await
             .unwrap();
 
-        let session_doc_id = "bae-session-large";
-        let mut target_key = String::new();
-        for index in 0..24 {
-            let text = format!("session-block-payload-{index}");
+        async fn seed_block(
+            node: &std::sync::Arc<defra_node::Node>,
+            session_doc_id: Option<&str>,
+            text: &str,
+        ) -> (String, String) {
             let key = encoding::block_content_key(text.as_bytes());
-            if index == 23 {
-                target_key = key.clone();
-            }
+            let session_field = session_doc_id
+                .map(|id| format!(r#"session_doc_id: "{}","#, escape_graphql_string(id)))
+                .unwrap_or_default();
             let mutation = format!(
                 r#"mutation {{ create_RenderedRequestBlock(input: {{
-                    session_doc_id: "{session_doc_id}",
+                    {session_field}
                     content_key: "{key}",
                     payload: "{}",
                     byte_len: {}
                 }}) {{ _docID }} }}"#,
-                escape_graphql_string(&text),
+                escape_graphql_string(text),
                 text.len(),
             );
-            ConfigAccess::write_local_response(&node, "test.block_scan_seed", &mutation)
-                .await
-                .unwrap();
+            let created =
+                ConfigAccess::write_local_response(node, "test.block_scan_seed", &mutation)
+                    .await
+                    .unwrap();
+            let data = created.data.unwrap();
+            let doc_id = data.as_object().unwrap().values().next().unwrap()[0]["_docID"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            (doc_id, key)
         }
+
+        let session_a = "bae-session-a";
+        let session_b = "bae-session-b";
+        for index in 0..24 {
+            seed_block(&node, Some(session_a), &format!("unrelated-block-{index}")).await;
+        }
+        let (doc_a1, key_1) = seed_block(&node, Some(session_a), "shared-system-prompt").await;
+        let (doc_a2, key_2) = seed_block(&node, Some(session_a), "shared-tool-schema").await;
+        let (_doc_b1, _) = seed_block(&node, Some(session_b), "shared-system-prompt").await;
+        let (_doc_b2, _) = seed_block(&node, Some(session_b), "shared-tool-schema").await;
+        let (_unbound, _) = seed_block(&node, None, "shared-system-prompt").await;
 
         fn sum_metric(value: &Value, key: &str) -> u64 {
             match value {
@@ -657,24 +709,82 @@ mod tests {
             }
         }
 
+        fn explain_document(rendered: &gents_protocol::document_query::Rendered) -> String {
+            let trimmed = rendered.document.trim_start();
+            if let Some(rest) = trimmed.strip_prefix("query") {
+                if let Some(brace) = rest.find('{') {
+                    return format!(
+                        "query {} @explain(type: execute) {}",
+                        rest[..brace].trim(),
+                        &rest[brace..]
+                    );
+                }
+            }
+            format!("query @explain(type: execute) {trimmed}")
+        }
+
         let access = ConfigAccess::local(node.clone());
+        let scope = sink::BlockScope {
+            session_doc_id: session_a.to_owned(),
+            agent_did: String::new(),
+        };
+
+        // Multi-key lookup: exact composite (content_key, session_doc_id) InScan
+        // — neither the 24 unrelated session_a blocks, nor session_b's copies,
+        // nor the unbound row are fetched.
+        let multi = sink::stored_blocks_query(&scope, &[key_1.as_str(), key_2.as_str()]);
+        let rows = access.read(&multi).await.unwrap();
+        let found: std::collections::BTreeMap<String, String> = rows["data"]
+            ["RenderedRequestBlock"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                (
+                    row["content_key"].as_str().unwrap().to_owned(),
+                    row["_docID"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            std::collections::BTreeMap::from([
+                (key_1.clone(), doc_a1.clone()),
+                (key_2.clone(), doc_a2)
+            ])
+        );
         let explained = access
-            .execute(&format!(
-                r#"query @explain(type: execute) {{
-                    RenderedRequestBlock(filter: {{ content_key: {{ _in: ["{target_key}"] }} }}) {{
-                        _docID content_key session_doc_id
-                    }}
-                }}"#,
-            ))
+            .execute_with_variables(&explain_document(&multi), &multi.variables)
             .await
             .unwrap();
         let explain = &explained["data"]["explain"];
         let doc_fetches = sum_metric(explain, "docFetches");
         let index_fetches = sum_metric(explain, "indexFetches");
         assert!(
-            index_fetches >= 1 && doc_fetches <= 2,
-            "content_key _in lookup must use the content_key index rather than scanning all 24 session blocks (docFetches={doc_fetches}, indexFetches={index_fetches}): {explain:#}"
+            doc_fetches == 2 && index_fetches == 2,
+            "multi-key lookup must fetch only the 2 matching composite entries (docFetches={doc_fetches}, indexFetches={index_fetches}): {explain:#}"
         );
+
+        // Singleton lookup (Filter::any_of lowers to _eq): exact composite match.
+        let single = sink::stored_blocks_query(&scope, &[key_1.as_str()]);
+        let single_rows = access.read(&single).await.unwrap();
+        let single_arr = single_rows["data"]["RenderedRequestBlock"]
+            .as_array()
+            .unwrap();
+        assert_eq!(single_arr.len(), 1);
+        assert_eq!(single_arr[0]["_docID"].as_str(), Some(doc_a1.as_str()));
+        let single_explained = access
+            .execute_with_variables(&explain_document(&single), &single.variables)
+            .await
+            .unwrap();
+        let single_explain = &single_explained["data"]["explain"];
+        let single_docs = sum_metric(single_explain, "docFetches");
+        let single_idx = sum_metric(single_explain, "indexFetches");
+        assert!(
+            single_docs == 1 && single_idx == 1,
+            "singleton lookup must fetch only 1 composite entry (docFetches={single_docs}, indexFetches={single_idx}): {single_explain:#}"
+        );
+
         node.shutdown().await.expect("node shutdown");
     }
 }

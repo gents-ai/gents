@@ -131,6 +131,7 @@ fn class_name(class: FailureClass) -> &'static str {
 
 #[nuclei::test]
 async fn provider_failure_origins_classify_as_the_lean_model() {
+    gents_lean_vocab::snapshot().await;
     for case in gents_lean_vocab::families::completion_retry_contracts_origin_class::cases::<
         String,
         String,

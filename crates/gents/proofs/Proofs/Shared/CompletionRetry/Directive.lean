@@ -35,12 +35,6 @@ inductive Entry
   | compactionIssued
   deriving DecidableEq, Repr
 
-/-- Default growing backoff ladder (in seconds) for pre-send capture transient
-store errors: 8 retries spanning 157 s of backoff plus attempt time, capped at
-30 s per wait so a recovered store resumes promptly and execution leases stay
-healthy. -/
-def defaultStoreTransientBackoff : List Nat := [2, 5, 10, 20, 30, 30, 30, 30]
-
 /-- The native retry policy: a transport backoff ladder in seconds, whose
 length is the transport budget, the resample, empty-sample, repair and account
 budgets, and the dedicated store-transient backoff ladder. -/
@@ -50,7 +44,7 @@ structure Policy where
   maxEmptyResample : Nat
   allowRepair : Bool
   accountHops : Nat
-  storeTransientBackoff : List Nat := defaultStoreTransientBackoff
+  storeTransientBackoff : List Nat := CompletionRetry.defaultStoreTransientBackoff
   deriving DecidableEq, Repr
 
 def Policy.budget (p : Policy) : Budget :=

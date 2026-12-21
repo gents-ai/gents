@@ -126,6 +126,7 @@ def failureClass : String → FailureClass
   | "reasoning" => .reasoningRejected
   | "permanent" => .permanent
   | "overflow" => .contextOverflow
+  | "capture_store" => .captureStoreTransient
   | _ => .transport
 
 def structuredValid (text : List String) : Bool :=
@@ -136,7 +137,7 @@ def structuredValid (text : List String) : Bool :=
 /-- A transient failure ends the run as its exhausted retry budget. A rejection
 the provider would repeat ends it as that rejection, also after its one repair. -/
 def terminalFailure : FailureClass → Failure
-  | .transport | .emptySample => .retryExhausted
+  | .transport | .emptySample | .captureStoreTransient => .retryExhausted
   | _ => .refused
 
 def transition (state : State) (action : Action) : State :=
@@ -234,7 +235,14 @@ def run (input : Input) : Observation := Id.run do
       dirty := dirty || call.poison
       streak := streak.record [{ tool := "echo", arguments := "note", result := "ECHOED" }] (rebind || repairAttempt) 0
       repairAttempt := false
-      state := { state with phase := .issuing, turn := state.turn + 1, attempt := 0, emptyUsed := 0, compactUsed := false }
+      state := { state with
+        phase := .issuing
+        turn := state.turn + 1
+        attempt := 0
+        emptyUsed := 0
+        emptyWithoutFinishUsed := 0
+        storeTransientUsed := 0
+        compactUsed := false }
     else if call.failure.isNone && !call.text.isEmpty && (!input.structured || structuredValid call.text) then
       result := { result with finalText := some (String.join call.text) }
       if wrapUp == some state.turn then result := { result with stopReason := some .turnBudget }

@@ -13,7 +13,7 @@ use super::fault_injection::after_successful_mutation_for_test;
 use super::native::execute_owned_native;
 use super::{graphql, retry, ConfigApplyTxn, ConfigClientError, Result};
 use crate::config_client::user_write::{self, Carrier, WriteKind};
-use crate::config_client::write_telemetry::{record_slow_native_phase, ConflictSource};
+use crate::config_client::write_telemetry::{record_slow_native_statement, ConflictSource};
 
 enum VerifiedGraph {
     Create(Arc<db::block::builder::VerifiedClientCreate>),
@@ -206,7 +206,7 @@ impl ConfigApplyTxn<'_> {
                 self.operation,
             )
             .await;
-            record_slow_native_phase(self.operation, "execute", started.elapsed());
+            record_slow_native_statement(self.operation, "execute", document, started.elapsed());
             let response = response?;
             if response.is_transaction_conflict() {
                 return Err(retry::transaction_conflict(ConflictSource::StructuredCode));

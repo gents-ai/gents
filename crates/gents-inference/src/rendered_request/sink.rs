@@ -447,8 +447,9 @@ impl DefraRenderedRequestSink {
                 Ok(None) => Err(create_error.context(
                     "no RenderedRequest matches the capture key to reconcile with the failed create",
                 )),
-                Err(lookup_error) => Err(create_error.context(format!(
-                    "re-reading the RenderedRequest by capture key after the failed create also failed: {lookup_error:#}"
+                Err(lookup_error) => Err(anyhow::Error::new(CaptureReconcileError::new(
+                    create_error,
+                    lookup_error,
                 ))),
             },
         }
@@ -599,6 +600,25 @@ impl BlockScope {
     }
 }
 
+pub(crate) fn stored_blocks_query(
+    scope: &BlockScope,
+    keys: &[&str],
+) -> gents_protocol::document_query::Rendered {
+    use gents_protocol::document_query::{
+        fields::rendered_request_block as fields, Filter, Query, Selection,
+    };
+    // Composite unique index `(content_key, session_doc_id)` plans `_in` on
+    // `content_key` + `_eq` on `session_doc_id` as exact composite lookups
+    // (`InScan { values, suffix_values }` / `ExactMatch`).
+    Query::select(Selection::doc_id().field(fields::CONTENT_KEY))
+        .filter(Filter::any_of(fields::CONTENT_KEY, keys.iter().copied()))
+        .filter(Filter::eq(
+            fields::SESSION_DOC_ID,
+            scope.session_doc_id.as_str(),
+        ))
+        .render()
+}
+
 async fn stored_block_doc_ids_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     scope: &BlockScope,
@@ -608,26 +628,7 @@ async fn stored_block_doc_ids_in_txn(
     if keys.is_empty() {
         return Ok(stored);
     }
-    let session_doc_id = scope.key("").0;
-    let query = {
-        use gents_protocol::document_query::{
-            fields::rendered_request_block as fields, Filter, Query, Selection,
-        };
-        // Filter on `content_key` alone so DefraDB executes an `InScan` on the
-        // single-field `content_key` index rather than selecting the composite
-        // `(session_doc_id, content_key)` index and falling back to a
-        // `PrefixScan` over every block ever written in this session.
-        Query::select(
-            Selection::doc_id()
-                .field(fields::CONTENT_KEY)
-                .field(fields::SESSION_DOC_ID),
-        )
-        .filter(Filter::any_of(
-            fields::CONTENT_KEY,
-            keys.iter().map(|key| scope.key(key).1),
-        ))
-        .render()
-    };
+    let query = stored_blocks_query(scope, keys);
     let response = txn.run(&query).await?;
     let rows = response
         .get("data")
@@ -635,13 +636,6 @@ async fn stored_block_doc_ids_in_txn(
         .and_then(Value::as_array)
         .context("reading stored capture blocks returned an unexpected shape")?;
     for row in rows {
-        let row_session = row
-            .get("session_doc_id")
-            .and_then(Value::as_str)
-            .context("stored capture block row lacks session_doc_id")?;
-        if row_session != session_doc_id {
-            continue;
-        }
         let content_key = row
             .get("content_key")
             .and_then(Value::as_str)
@@ -886,6 +880,55 @@ pub fn defra_rendered_request_capture_factory_for_signer(
         node,
         agent_signer: Some(signer),
     }))
+}
+
+/// Both causes when persisting a rendered request and reconciling its durable
+/// fact both fail. When `create` failed neither transiently nor permanently on
+/// permissions/storage exhaustion and `lookup` hit a transient store timeout,
+/// `Error::source` exposes `lookup` so the store's transient classifier sees it.
+#[derive(Debug)]
+pub(crate) struct CaptureReconcileError {
+    create: gents_protocol::error_chain::PassedThrough,
+    lookup: gents_protocol::error_chain::PassedThrough,
+    source_is_lookup: bool,
+}
+
+impl CaptureReconcileError {
+    pub(crate) fn new(create: anyhow::Error, lookup: anyhow::Error) -> Self {
+        let create_transient =
+            gents_store::config_client::is_transient_store_failure_in(create.as_ref());
+        let create_hard_permanent =
+            gents_store::config_client::is_permission_denied_in(create.as_ref())
+                || gents_store::graphql::is_storage_full(create.as_ref());
+        let source_is_lookup = !create_transient
+            && !create_hard_permanent
+            && gents_store::config_client::is_transient_store_failure_in(lookup.as_ref());
+        Self {
+            create: gents_protocol::error_chain::PassedThrough::new(create),
+            lookup: gents_protocol::error_chain::PassedThrough::new(lookup),
+            source_is_lookup,
+        }
+    }
+}
+
+impl std::fmt::Display for CaptureReconcileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "re-reading the RenderedRequest by capture key after the failed create also failed (create: {}; lookup: {})",
+            self.create, self.lookup
+        )
+    }
+}
+
+impl std::error::Error for CaptureReconcileError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if self.source_is_lookup {
+            Some(&self.lookup)
+        } else {
+            Some(&self.create)
+        }
+    }
 }
 
 fn capture_factory(sink: DefraRenderedRequestSink) -> RenderedRequestCaptureFactory {

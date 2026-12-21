@@ -169,7 +169,7 @@ pub fn failure_class(failure: &ClassifiedFailure) -> FailureClass {
     }
 }
 
-/// Lean `CompletionRetry.Directive.defaultStoreTransientBackoff`.
+/// Lean `CompletionRetry.defaultStoreTransientBackoff`.
 pub const DEFAULT_STORE_TRANSIENT_BACKOFF: &[Duration] = &[
     Duration::from_secs(2),
     Duration::from_secs(5),
@@ -180,6 +180,9 @@ pub const DEFAULT_STORE_TRANSIENT_BACKOFF: &[Duration] = &[
     Duration::from_secs(30),
     Duration::from_secs(30),
 ];
+
+/// Lean `CompletionRetry.defaultStoreTransientBackoffCeilingSecs`.
+pub const DEFAULT_STORE_TRANSIENT_BACKOFF_CEILING: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompletionRetryPolicy {
@@ -519,7 +522,8 @@ impl CompletionRetryState {
                         ),
                     },
                     Some(base_delay) => {
-                        let delay = jitter(base_delay, &mut rand::rng());
+                        let cap = base_delay.max(DEFAULT_STORE_TRANSIENT_BACKOFF_CEILING);
+                        let delay = jitter(base_delay, &mut rand::rng()).min(cap);
                         if exceeds_deadline(now, delay, deadline) {
                             return PreStreamDirective::Fail {
                                 reason: deadline_reason(delay, deadline),

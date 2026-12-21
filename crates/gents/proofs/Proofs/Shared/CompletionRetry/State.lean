@@ -128,6 +128,14 @@ def EmptyCompletionKind.terminalDisposition : EmptyCompletionKind → EmptyTermi
   | .withStopFinish => .noVisibleOutput
   | .atOutputLimit => .outputLimit
 
+/-- Default growing backoff ladder (in seconds) for pre-send capture transient
+store errors: 8 retries spanning 157 s of backoff plus attempt time, capped at
+30 s per wait so recovery resumes promptly once store overload clears. -/
+def defaultStoreTransientBackoff : List Nat := [2, 5, 10, 20, 30, 30, 30, 30]
+
+/-- Maximum wait (in seconds) for any single store-transient backoff step. -/
+def defaultStoreTransientBackoffCeilingSecs : Nat := 30
+
 structure Budget where
   transportRetries : Nat
   resampleRetries : Nat
@@ -136,8 +144,9 @@ structure Budget where
   /-- Other eligible accounts when the attempt was issued; one rotation each. -/
   accountHops : Nat := 0
   /-- Bounded retries for pre-send capture transient store errors, independent
-  of the provider transport ladder. -/
-  storeTransientRetries : Nat := 8
+  of the provider transport ladder. Scoped per completion; an accepted turn
+  restores it (`CompletionLoop.run`). -/
+  storeTransientRetries : Nat := defaultStoreTransientBackoff.length
   /-- Longest transport wait the policy holds before a retry, and the single
   threshold between a provider throttle and the provider's usage limit. The
   policy's own backoff never exceeds it (configured steps are validated against

@@ -238,7 +238,8 @@ async fn run_renewal_loop(
         .await;
         min_backoff_ms = 0;
         let started = std::time::Instant::now();
-        let result = renew_once_observed(
+        let remaining_ms = known_deadline_ms.saturating_sub(Utc::now().timestamp_millis());
+        let renewal = renew_once_observed(
             &node,
             Some(actor.clone()),
             signer.clone(),
@@ -247,8 +248,29 @@ async fn run_renewal_loop(
             RenewalTimeOverride::default(),
             Some(&task_gate),
             trigger,
-        )
-        .await;
+        );
+        let result = if remaining_ms > 0 {
+            let deadline_timer = nuclei::time::sleep_until(
+                nuclei::time::Instant::now() + Duration::from_millis(remaining_ms as u64),
+            );
+            futures::pin_mut!(renewal);
+            futures::pin_mut!(deadline_timer);
+            match futures::future::select(renewal, deadline_timer).await {
+                futures::future::Either::Left((result, _)) => result,
+                futures::future::Either::Right((_, _)) => {
+                    tracing::warn!(
+                        %request_doc_id, %generation,
+                        elapsed_ms = started.elapsed().as_millis() as u64,
+                        lease_duration_ms = duration_ms,
+                        "execution lease renewal did not finish before confirmed deadline passed; revoking owner"
+                    );
+                    observed_lost.cancel();
+                    break;
+                }
+            }
+        } else {
+            renewal.await
+        };
         let elapsed = started.elapsed();
         if elapsed >= slow_threshold {
             tracing::warn!(

@@ -746,7 +746,7 @@ mod tests {
     }
 
     #[nuclei::test]
-    async fn capture_timeouts_follow_the_lean_transport_retry_budget() {
+    async fn capture_timeouts_follow_the_lean_store_transient_retry_budget() {
         use crate::completion_retry::{
             CompletionRetryPolicy, CompletionRetryState, PreStreamDirective, RetryKind,
         };
