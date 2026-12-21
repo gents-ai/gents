@@ -6,7 +6,8 @@
 use std::sync::{Arc, Mutex};
 
 use gents_protocol::owner_staged::{
-    OwnerStagedChange, OwnerStagedCommand, OWNER_STAGED_COMMAND_VERSION, OWNER_STAGED_PATH,
+    OwnerStagedChange, OwnerStagedCommand, SeedEventCursorCommand, SeedEventCursorRequest,
+    EVENT_CURSOR_SEED_PATH, OWNER_STAGED_COMMAND_VERSION, OWNER_STAGED_PATH,
 };
 use net::http::StatusCode;
 use serde_json::Value;
@@ -270,6 +271,47 @@ impl Fixture {
         };
         command.sig = signer.sign(&command.signing_payload()).await.unwrap();
         command
+    }
+
+    async fn seed_command(
+        &self,
+        signer: &dyn NodeIdentity,
+        seed: SeedEventCursorRequest,
+    ) -> SeedEventCursorCommand {
+        let mut command = SeedEventCursorCommand {
+            version: OWNER_STAGED_COMMAND_VERSION,
+            audience: endpoint(&self.graphql, signer).audience().unwrap(),
+            seed,
+            signer_did: signer.did().to_owned(),
+            issued_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            nonce: uuid::Uuid::new_v4().simple().to_string(),
+            sig: Vec::new(),
+        };
+        command.sig = signer.sign(&command.signing_payload()).await.unwrap();
+        command
+    }
+
+    async fn post_seed(
+        &self,
+        command: &SeedEventCursorCommand,
+        bearer: Option<&dyn NodeIdentity>,
+    ) -> (StatusCode, Value) {
+        let mut url = url::Url::parse(&self.graphql).unwrap();
+        url.set_path(EVENT_CURSOR_SEED_PATH);
+        let request = net::http::Client::new(crate::test_support::test_edge())
+            .post(url)
+            .json(command);
+        let request = match bearer {
+            Some(key) => endpoint(&self.graphql, key)
+                .authorize_runtime(request)
+                .await
+                .unwrap(),
+            None => request,
+        };
+        let response = request.send().await.unwrap();
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        let status = response.status();
+        (status, response.json().await.unwrap())
     }
 
     async fn post(
@@ -1459,110 +1501,566 @@ async fn owner_staged_plan_guards_and_unauthorized_nonce_protection() {
 }
 
 /// Lean `Conformance.OwnerStaged.cursorSeed`
-/// (`Identity.OwnerStaged.seedCursorDecision`): Node-scoped cursor seeding
-/// stages the cursor under the runtime identity for authorized Node operators
-/// with a controlled Agent writer, refuses unauthorized callers and out-of-kind
-/// writers, and leaves every seeded cursor revocable by a Node administrator
-/// (such as the Engineer Agent), across both HTTP and embedded transports.
+/// (`Identity.OwnerStaged.seedCursorDecision`): replays the production embedded
+/// dispatch (`seed_node_event_source_cursor` with `force = false`) across
+/// runtime, User, Node-admin, controlled Agent, outsider, and tenant-scoped
+/// seeds, plus signed HTTP `/config/event-cursor/seed`, verifying writer read
+/// authority, admin revocation, and idempotent re-seed preservation.
 #[nuclei::test]
 async fn cursor_seed_matches_lean_across_transports() {
     let f = Fixture::start().await;
     let runtime = f.runtime.clone();
-    let runtime_access = ConfigAccess::local_as(f.node.clone(), did(runtime.did()));
+    let runtime_did = did(runtime.did());
+    let runtime_access = ConfigAccess::local_as(f.node.clone(), runtime_did.clone())
+        .with_runtime_agent_proof(crate::identity::RuntimeAgentProof::new(runtime.clone()));
+    let node_doc = runtime_node_doc(&f).await;
+    let tenant_doc = create_linked(
+        &runtime_access,
+        "Tenant",
+        serde_json::json!({
+            "tenant_id": "tenant-a",
+            "node_did": runtime.did(),
+            "display_name": "Tenant A",
+            "created_at": "2026-01-01T00:00:00Z",
+        }),
+        &node_doc,
+    )
+    .await;
+    runtime_access
+        .add_actor_relationship("Tenant", &tenant_doc, "tenant_owner", &did(f.user.did()))
+        .await
+        .unwrap();
     let agent = genuine_agent(&f, &runtime_access).await;
+    let sibling = genuine_agent(&f, &runtime_access).await;
     let agent_did = did(agent.did());
+    let sibling_did = did(sibling.did());
     let outsider_did = did(f.outsider.did());
-    for transport in ["http", "embedded"] {
-        for (index, case) in generated(gents_lean_vocab::families::owner_staged_cursor_seed::cases)
-            .await
-            .into_iter()
-            .enumerate()
+    let agent_access = ConfigAccess::local_with_agent_signer(
+        f.node.clone(),
+        agent_did.clone(),
+        agent.managed_agent_signer().unwrap(),
+    )
+    .unwrap();
+    let seed_direct = |access: &ConfigAccess,
+                       seed: &SeedEventCursorRequest,
+                       parent_res: &'static str,
+                       parent_doc: &str| {
+        let access = access.clone();
+        let seed = seed.clone();
+        let parent_doc = parent_doc.to_owned();
+        async move {
+            let cursor = gents_protocol::trigger_delivery::EventSourceCursor {
+                cursor_key: seed.cursor_key(),
+                owner_did: seed.owner_did.clone(),
+                consumer: seed.consumer.clone(),
+                source_collection: seed.source_collection.clone(),
+                after: seed.after.clone(),
+            };
+            let existing = access
+                .execute(&format!(
+                    r#"{{ EventSourceCursor(filter: {{cursor_key: {{_eq: "{}"}}}}, limit: 2) {{ _docID }} }}"#,
+                    crate::graphql::escape_graphql_string(&cursor.cursor_key),
+                ))
+                .await
+                .unwrap();
+            if let Some(doc_id) = existing["data"]["EventSourceCursor"]
+                .as_array()
+                .and_then(|rows| rows.first())
+                .and_then(|row| row["_docID"].as_str())
+                .filter(|id| !id.is_empty())
+            {
+                return doc_id.to_owned();
+            }
+            let writer = did(&seed.writer_agent_did);
+            access
+                .transact_write("test.owner_staged_route.direct_seed", |txn| {
+                    let (cursor, parent_doc, writer) = (&cursor, &parent_doc, &writer);
+                    Box::pin(async move {
+                        let created = txn
+                            .execute_client_signed_create(
+                                "mutation($input: EventSourceCursorMutationInputArg!) { create_EventSourceCursor(input: $input) { _docID } }",
+                                &serde_json::json!({ "input": cursor }),
+                                gents_protocol::schemas::EVENT_SOURCE_CURSOR,
+                            )
+                            .await?;
+                        let doc_id =
+                            crate::graphql::created_doc_id(&created, "EventSourceCursor")?;
+                        let parent_rel = if parent_res == "tenants" {
+                            "tenant_parent"
+                        } else {
+                            "parent"
+                        };
+                        txn.add_resource_relationship(
+                            "EventSourceCursor",
+                            &doc_id,
+                            parent_rel,
+                            parent_res,
+                            parent_doc,
+                        )
+                        .await?;
+                        txn.add_actor_relationship("EventSourceCursor", &doc_id, "writer", writer)
+                            .await?;
+                        Ok::<_, anyhow::Error>(doc_id)
+                    })
+                })
+                .await
+                .unwrap()
+        }
+    };
+
+    for (index, case) in generated(gents_lean_vocab::families::owner_staged_cursor_seed::cases)
+        .await
+        .into_iter()
+        .enumerate()
+    {
+        let input = &case.input;
+        let writer_did = match input.writer.as_str() {
+            "agent" => &agent_did,
+            "sibling" => &sibling_did,
+            "outsider" => &outsider_did,
+            other => panic!("unknown modeled writer {other}"),
+        };
+        let trigger_id = if input.tenant_scoped {
+            gents_protocol::trigger_delivery::scoped_automation_key(
+                "tenant-a",
+                &format!("seed-emb-{index}"),
+            )
+        } else {
+            format!("seed-emb-{index}")
+        };
+        let seed = SeedEventCursorRequest {
+            owner_did: runtime.did().to_owned(),
+            consumer: gents_protocol::event_delivery::EventConsumer::Trigger { trigger_id },
+            source_collection: "Node".into(),
+            after: "0".into(),
+            writer_agent_did: writer_did.to_string(),
+        };
+
+        let run_embedded = |seed: &SeedEventCursorRequest| {
+            let seed = seed.clone();
+            let runtime_access = runtime_access.clone();
+            let agent_access = agent_access.clone();
+            let node = f.node.clone();
+            let runtime = runtime.clone();
+            let requester_did = match input.requester.as_str() {
+                "runtime" => runtime_did.clone(),
+                "agent" => agent_did.clone(),
+                "user" => did(f.user.did()),
+                "admin" => did(f.admin.did()),
+                "outsider" => outsider_did.clone(),
+                other => panic!("unknown modeled requester {other}"),
+            };
+            async move {
+                match input.requester.as_str() {
+                    "runtime" => {
+                        runtime_access
+                            .transact_write("test.owner_staged_route.seed_runtime", |txn| {
+                                let seed = &seed;
+                                Box::pin(
+                                    async move { txn.seed_node_event_source_cursor(seed).await },
+                                )
+                            })
+                            .await
+                    }
+                    "agent" => {
+                        agent_access
+                            .transact_write("test.owner_staged_route.seed_agent", |txn| {
+                                let seed = &seed;
+                                Box::pin(
+                                    async move { txn.seed_node_event_source_cursor(seed).await },
+                                )
+                            })
+                            .await
+                    }
+                    "user" | "admin" | "outsider" => {
+                        let outcome = std::sync::Arc::new(std::sync::Mutex::new(None));
+                        let outcome_ref = outcome.clone();
+                        let result = ConfigAccess::local_as(node, requester_did)
+                            .with_runtime_agent_proof(crate::identity::RuntimeAgentProof::new(
+                                runtime,
+                            ))
+                            .transact_verified_client_owner_staged(
+                                "test.owner_staged_route.seed_verified",
+                                |txn| {
+                                    let seed = &seed;
+                                    let outcome_ref = outcome_ref.clone();
+                                    Box::pin(async move {
+                                        let res = txn.seed_node_event_source_cursor(seed).await?;
+                                        *outcome_ref.lock().unwrap() = Some(res);
+                                        Ok(())
+                                    })
+                                },
+                            )
+                            .await;
+                        result.map(|()| outcome.lock().unwrap().take().unwrap())
+                    }
+                    other => panic!("unknown modeled requester {other}"),
+                }
+            }
+        };
+
+        let embedded_result = run_embedded(&seed).await;
+        let outcome = match &embedded_result {
+            Ok(crate::config_client::EventCursorSeedOutcome::Direct) => "direct",
+            Ok(crate::config_client::EventCursorSeedOutcome::Staged { .. }) => "staged",
+            Ok(crate::config_client::EventCursorSeedOutcome::Deferred) => {
+                panic!("embedded transaction never defers cursor seed")
+            }
+            Err(ConfigClientError::OwnerStagedRelationshipDenied { .. }) => "denied",
+            Err(ConfigClientError::OwnerStagedTargetRefused { .. }) => "out_of_kind",
+            Err(error) => panic!("{input:?}: unexpected embedded error {error:#}"),
+        };
+        let cursor_doc = match embedded_result {
+            Ok(crate::config_client::EventCursorSeedOutcome::Staged { doc_id, .. }) => Some(doc_id),
+            Ok(crate::config_client::EventCursorSeedOutcome::Direct) => {
+                let (access, parent_res, parent_doc) =
+                    match (input.requester.as_str(), input.tenant_scoped) {
+                        ("runtime", false) => (runtime_access.clone(), "nodes", node_doc.as_str()),
+                        ("agent", false) => (agent_access.clone(), "nodes", node_doc.as_str()),
+                        ("user", true) => {
+                            (f.client(f.user.as_ref()), "tenants", tenant_doc.as_str())
+                        }
+                        other => panic!("unexpected direct seed requester/scope {other:?}"),
+                    };
+                Some(seed_direct(&access, &seed, parent_res, parent_doc).await)
+            }
+            Ok(crate::config_client::EventCursorSeedOutcome::Deferred) => unreachable!(),
+            Err(_) => None,
+        };
+        let (writer_readable, admin_can_revoke, reseed_preserves_revocation) = match cursor_doc {
+            Some(doc_id) => {
+                let readable = f.reads(writer_did, "EventSourceCursor", &doc_id).await;
+                let change = OwnerStagedChange::EventCursorWriter {
+                    cursor_doc_id: doc_id.clone(),
+                    agent_did: writer_did.to_string(),
+                };
+                let _ = ConfigAccess::local_as(f.node.clone(), did(f.admin.did()))
+                    .with_runtime_agent_proof(crate::identity::RuntimeAgentProof::new(
+                        runtime.clone(),
+                    ))
+                    .request_verified_client_owner_staged(&change, false)
+                    .await;
+                let after_revoke = f.reads(writer_did, "EventSourceCursor", &doc_id).await;
+                let reseed_result = run_embedded(&seed).await;
+                if let Ok(crate::config_client::EventCursorSeedOutcome::Direct) = reseed_result {
+                    let (access, parent_res, parent_doc) =
+                        match (input.requester.as_str(), input.tenant_scoped) {
+                            ("runtime", false) => {
+                                (runtime_access.clone(), "nodes", node_doc.as_str())
+                            }
+                            ("agent", false) => (agent_access.clone(), "nodes", node_doc.as_str()),
+                            ("user", true) => {
+                                (f.client(f.user.as_ref()), "tenants", tenant_doc.as_str())
+                            }
+                            other => panic!("unexpected direct reseed requester/scope {other:?}"),
+                        };
+                    let _ = seed_direct(&access, &seed, parent_res, parent_doc).await;
+                }
+                let after_reseed = f.reads(writer_did, "EventSourceCursor", &doc_id).await;
+                (readable, !after_revoke, after_reseed == after_revoke)
+            }
+            None => (false, false, true),
+        };
+        case.check(
+            gents_lean_vocab::families::owner_staged_cursor_seed::CursorSeedOutput {
+                outcome: outcome.to_owned(),
+                writer_readable,
+                admin_can_revoke,
+                reseed_preserves_revocation,
+            },
+        );
+
+        if !input.tenant_scoped && matches!(input.requester.as_str(), "user" | "admin" | "outsider")
         {
-            let input = &case.input;
             let requester: &dyn NodeIdentity = match input.requester.as_str() {
                 "user" => f.user.as_ref(),
                 "admin" => f.admin.as_ref(),
                 "outsider" => f.outsider.as_ref(),
-                other => panic!("unknown modeled requester {other}"),
+                _ => unreachable!(),
             };
-            let writer_did = match input.writer.as_str() {
-                "agent" => &agent_did,
-                "outsider" => &outsider_did,
-                other => panic!("unknown modeled writer {other}"),
-            };
-            let seed = gents_protocol::owner_staged::SeedEventCursorRequest {
+            let http_seed = SeedEventCursorRequest {
                 owner_did: runtime.did().to_owned(),
                 consumer: gents_protocol::event_delivery::EventConsumer::Trigger {
-                    trigger_id: format!("seed-{transport}-{index}"),
+                    trigger_id: format!("seed-http-{index}"),
                 },
                 source_collection: "Node".into(),
                 after: "0".into(),
                 writer_agent_did: writer_did.to_string(),
             };
-            let result = if transport == "http" {
-                f.client(requester).request_seed_event_cursor(&seed).await
-            } else {
-                ConfigAccess::local_as(f.node.clone(), did(requester.did()))
-                    .with_runtime_agent_proof(crate::identity::RuntimeAgentProof::new(
-                        runtime.clone(),
-                    ))
-                    .request_verified_client_seed_event_cursor(&seed)
-                    .await
-            };
-            let outcome = match result {
+            let http_outcome = match f
+                .client(requester)
+                .request_seed_event_cursor(&http_seed)
+                .await
+            {
                 Ok(()) => "staged",
                 Err(ConfigClientError::OwnerStagedRelationshipDenied { .. }) => "denied",
-                Err(ConfigClientError::OwnerStagedRelationshipUnmanaged { .. }) => "unmanaged",
                 Err(ConfigClientError::OwnerStagedTargetRefused { .. }) => "out_of_kind",
-                Err(error) => panic!("{input:?} {transport}: unexpected error {error:#}"),
+                Err(error) => panic!("{input:?} http: unexpected error {error:#}"),
             };
-            let cursor_key = seed.cursor_key();
-            let rows = runtime_access
-                .execute(&format!(
-                    r#"{{ EventSourceCursor(filter: {{cursor_key: {{_eq: "{}"}}}}, limit: 2) {{ _docID }} }}"#,
-                    crate::graphql::escape_graphql_string(&cursor_key),
-                ))
-                .await
-                .unwrap();
-            let cursor_doc = rows["data"]["EventSourceCursor"]
-                .as_array()
-                .unwrap()
-                .first()
-                .and_then(|row| row["_docID"].as_str())
-                .map(str::to_owned);
-            let (writer_readable, admin_can_revoke) = match cursor_doc {
-                Some(doc_id) => {
-                    let readable = f.reads(writer_did, "EventSourceCursor", &doc_id).await;
-                    let change = OwnerStagedChange::EventCursorWriter {
-                        cursor_doc_id: doc_id.clone(),
-                        agent_did: writer_did.to_string(),
-                    };
-                    let revoke = if transport == "http" {
-                        f.client(f.admin.as_ref())
-                            .request_owner_staged(&change, false)
-                            .await
-                    } else {
-                        ConfigAccess::local_as(f.node.clone(), did(f.admin.did()))
-                            .with_runtime_agent_proof(crate::identity::RuntimeAgentProof::new(
-                                runtime.clone(),
-                            ))
-                            .request_verified_client_owner_staged(&change, false)
-                            .await
-                    };
-                    let revoked =
-                        revoke.is_ok() && !f.reads(writer_did, "EventSourceCursor", &doc_id).await;
-                    (readable, revoked)
-                }
-                None => (false, false),
-            };
-            case.check(
-                gents_lean_vocab::families::owner_staged_cursor_seed::CursorSeedOutput {
-                    outcome: outcome.to_owned(),
-                    writer_readable,
-                    admin_can_revoke,
-                },
-            );
+            assert_eq!(http_outcome, outcome, "HTTP parity for {input:?}");
         }
     }
+    f.node.shutdown().await.unwrap();
+}
+
+#[nuclei::test]
+async fn cursor_seed_route_enforces_nonces_idempotency_tenant_rejection_and_hosted_pack_upgrade() {
+    let f = Fixture::start().await;
+    let runtime = f.runtime.clone();
+    let runtime_did = did(runtime.did());
+    let runtime_access = ConfigAccess::local_as(f.node.clone(), runtime_did.clone())
+        .with_runtime_agent_proof(crate::identity::RuntimeAgentProof::new(runtime.clone()));
+    let agent = genuine_agent(&f, &runtime_access).await;
+    let agent_did = did(agent.did());
+
+    let nonces = || async {
+        let response = runtime_access
+            .execute("{ EnrollmentOperatorNonce { _docID } }")
+            .await
+            .unwrap();
+        gents_protocol::graphql::graphql_rows_from_response(&response, "EnrollmentOperatorNonce")
+            .len()
+    };
+
+    let seed = SeedEventCursorRequest {
+        owner_did: runtime.did().to_owned(),
+        consumer: gents_protocol::event_delivery::EventConsumer::Trigger {
+            trigger_id: "nonce-test-trigger".into(),
+        },
+        source_collection: "Node".into(),
+        after: "0".into(),
+        writer_agent_did: agent_did.to_string(),
+    };
+    let before = nonces().await;
+    let outsider_cmd = f.seed_command(f.outsider.as_ref(), seed.clone()).await;
+    let (status, body) = f.post_seed(&outsider_cmd, Some(f.outsider.as_ref())).await;
+    assert_eq!(route_outcome(status, &body), "denied", "{body}");
+    assert_eq!(nonces().await, before);
+
+    let tenant_seed = SeedEventCursorRequest {
+        consumer: gents_protocol::event_delivery::EventConsumer::Trigger {
+            trigger_id: gents_protocol::trigger_delivery::scoped_automation_key(
+                "tenant-a",
+                "tenant-trig",
+            ),
+        },
+        ..seed.clone()
+    };
+    let tenant_cmd = f.seed_command(f.user.as_ref(), tenant_seed.clone()).await;
+    let (status, body) = f.post_seed(&tenant_cmd, Some(f.user.as_ref())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["code"], "invalidCommand", "{body}");
+    assert_eq!(nonces().await, before);
+    assert!(matches!(
+        runtime_access.request_seed_event_cursor(&tenant_seed).await,
+        Err(ConfigClientError::OwnerStagedRelationshipDenied { .. })
+    ));
+
+    let user_cmd = f.seed_command(f.user.as_ref(), seed.clone()).await;
+    let (status, body) = f.post_seed(&user_cmd, Some(f.user.as_ref())).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(nonces().await, before + 1);
+    let (status, body) = f.post_seed(&user_cmd, Some(f.user.as_ref())).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "replayed nonce: {body}");
+
+    let cursor_key = seed.cursor_key();
+    let rows = runtime_access
+        .execute(&format!(
+            r#"{{ EventSourceCursor(filter: {{cursor_key: {{_eq: "{}"}}}}, limit: 2) {{ _docID after }} }}"#,
+            crate::graphql::escape_graphql_string(&cursor_key),
+        ))
+        .await
+        .unwrap();
+    let doc_id = rows["data"]["EventSourceCursor"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    runtime_access
+        .write(
+            "test.owner_staged_route.advance_cursor_after",
+            &format!(
+                r#"mutation {{ update_EventSourceCursor(docID: "{}", input: {{ after: "5" }}) {{ _docID }} }}"#,
+                crate::graphql::escape_graphql_string(&doc_id),
+            ),
+        )
+        .await
+        .unwrap();
+    f.client(f.admin.as_ref())
+        .request_owner_staged(
+            &OwnerStagedChange::EventCursorWriter {
+                cursor_doc_id: doc_id.clone(),
+                agent_did: agent_did.to_string(),
+            },
+            false,
+        )
+        .await
+        .unwrap();
+    assert!(!f.reads(&agent_did, "EventSourceCursor", &doc_id).await);
+
+    f.client(f.user.as_ref())
+        .request_seed_event_cursor(&seed)
+        .await
+        .unwrap();
+    let after_reseed = runtime_access
+        .execute(&format!(
+            r#"{{ EventSourceCursor(filter: {{cursor_key: {{_eq: "{}"}}}}, limit: 2) {{ _docID after }} }}"#,
+            crate::graphql::escape_graphql_string(&cursor_key),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(after_reseed["data"]["EventSourceCursor"][0]["after"], "5");
+    assert!(!f.reads(&agent_did, "EventSourceCursor", &doc_id).await);
+
+    let local_seed = SeedEventCursorRequest {
+        consumer: gents_protocol::event_delivery::EventConsumer::Trigger {
+            trigger_id: "local-request-seed".into(),
+        },
+        ..seed.clone()
+    };
+    runtime_access
+        .request_seed_event_cursor(&local_seed)
+        .await
+        .unwrap();
+    let local_rows = runtime_access
+        .execute(&format!(
+            r#"{{ EventSourceCursor(filter: {{cursor_key: {{_eq: "{}"}}}}, limit: 2) {{ _docID }} }}"#,
+            crate::graphql::escape_graphql_string(&local_seed.cursor_key()),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        local_rows["data"]["EventSourceCursor"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1,
+        "Local request_seed_event_cursor must create the runtime-owned cursor"
+    );
+
+    let pack_user = ConfigAccess::local_as(f.node.clone(), did(f.user.did()))
+        .with_runtime_agent_proof(crate::identity::RuntimeAgentProof::new(runtime.clone()));
+    let scope = crate::config_client::PackApprovalScope {
+        node_did: runtime.did().to_owned(),
+        pack_digests: vec!["sha256:pack".into()],
+        nonce: "pack-nonce".into(),
+    };
+    let approver = Arc::new(crate::test_support::doubles::UnusedPackApprover);
+    let legacy_seed = SeedEventCursorRequest {
+        owner_did: runtime.did().to_owned(),
+        consumer: gents_protocol::event_delivery::EventConsumer::Trigger {
+            trigger_id: "hosted-pack-trigger".into(),
+        },
+        source_collection: "Node".into(),
+        after: "0".into(),
+        writer_agent_did: agent_did.to_string(),
+    };
+    let legacy_doc_id = pack_user
+        .transact_verified_pack_with_approver(
+            "test.owner_staged_route.hosted_pack_install",
+            scope.clone(),
+            approver.clone(),
+            |txn| {
+                let legacy_seed = &legacy_seed;
+                Box::pin(async move {
+                    match txn
+                        .approved_interpreter()?
+                        .seed_node_event_source_cursor(legacy_seed)
+                        .await?
+                    {
+                        crate::config_client::EventCursorSeedOutcome::Staged { doc_id, .. } => {
+                            Ok::<_, ConfigClientError>(doc_id)
+                        }
+                        other => {
+                            panic!("expected Staged cursor on hosted pack install, got {other:?}")
+                        }
+                    }
+                })
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        f.reads(&agent_did, "EventSourceCursor", &legacy_doc_id)
+            .await
+    );
+
+    let migrated_seed = SeedEventCursorRequest {
+        source_collection: "Agent".into(),
+        ..legacy_seed.clone()
+    };
+    let migrated_doc_id = pack_user
+        .transact_verified_pack_with_approver(
+            "test.owner_staged_route.hosted_pack_upgrade",
+            scope,
+            approver,
+            |txn| {
+                let legacy_doc_id = &legacy_doc_id;
+                let agent_did = &agent_did;
+                let migrated_seed = &migrated_seed;
+                Box::pin(async move {
+                    let interpreter = txn.approved_interpreter()?;
+                    interpreter
+                        .request_owner_staged(
+                            &OwnerStagedChange::EventCursorWriter {
+                                cursor_doc_id: legacy_doc_id.clone(),
+                                agent_did: agent_did.to_string(),
+                            },
+                            false,
+                        )
+                        .await?;
+                    match interpreter
+                        .seed_node_event_source_cursor(migrated_seed)
+                        .await?
+                    {
+                        crate::config_client::EventCursorSeedOutcome::Staged { doc_id, .. } => {
+                            Ok::<_, ConfigClientError>(doc_id)
+                        }
+                        other => {
+                            panic!("expected Staged cursor on hosted pack upgrade, got {other:?}")
+                        }
+                    }
+                })
+            },
+        )
+        .await
+        .unwrap();
+    assert!(
+        !f.reads(&agent_did, "EventSourceCursor", &legacy_doc_id)
+            .await
+    );
+    assert!(
+        f.reads(&agent_did, "EventSourceCursor", &migrated_doc_id)
+            .await
+    );
+
+    let replay_client = ConfigAccess::Graphql(
+        endpoint(&f.graphql, f.user.as_ref())
+            .with_pack_replay(Arc::new(crate::test_support::doubles::UnusedPackReplay))
+            .unwrap(),
+    );
+    replay_client
+        .transact_write("test.owner_staged_route.pack_replay_lockstep", |txn| {
+            let legacy_doc_id = &legacy_doc_id;
+            let agent_did = &agent_did;
+            let migrated_seed = &migrated_seed;
+            Box::pin(async move {
+                txn.request_owner_staged(
+                    &OwnerStagedChange::EventCursorWriter {
+                        cursor_doc_id: legacy_doc_id.clone(),
+                        agent_did: agent_did.to_string(),
+                    },
+                    false,
+                )
+                .await?;
+                assert_eq!(
+                    txn.seed_node_event_source_cursor(migrated_seed).await?,
+                    crate::config_client::EventCursorSeedOutcome::Deferred
+                );
+                Ok::<_, ConfigClientError>(())
+            })
+        })
+        .await
+        .unwrap();
+
     f.node.shutdown().await.unwrap();
 }

@@ -54,6 +54,7 @@ pub(super) enum TransactionStarter<'a> {
     VerifiedPack {
         node: &'a Arc<EmbeddedNode>,
         actor: Did,
+        proof: Option<crate::identity::RuntimeAgentProof>,
         approval: Option<Arc<super::super::pack_effect::PackInterpreterApproval>>,
         presented: Option<crate::config_client::user_write::PresentedDelegation>,
     },
@@ -145,11 +146,13 @@ impl<'a> TransactionStarter<'a> {
             Self::VerifiedPack {
                 node,
                 actor,
+                proof,
                 approval,
                 presented,
             } => {
                 let node = *node;
                 let actor = actor.clone();
+                let proof = proof.clone();
                 let approval = approval.clone();
                 let presented = presented.clone();
                 Box::pin(async move {
@@ -161,6 +164,7 @@ impl<'a> TransactionStarter<'a> {
                         EmbeddedTransactionPurpose::VerifiedClient,
                     )
                     .await?;
+                    txn.agent_proof = proof;
                     txn.pack_approval = approval;
                     txn.presented_delegation = presented;
                     Ok(txn)

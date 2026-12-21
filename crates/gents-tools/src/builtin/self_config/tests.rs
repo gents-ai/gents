@@ -2989,7 +2989,6 @@ async fn engineer_updates_user_installed_event_source_collection_and_trigger() {
     .await
     .expect("build Engineer self-config tool");
 
-    // Engineer updates User-installed EventSource.source_collection -> MigratedEvents.
     let migrated = tools[0]
         .call(
             json!({
@@ -3023,7 +3022,6 @@ async fn engineer_updates_user_installed_event_source_collection_and_trigger() {
         "LegacyEvents cursor writer must be revoked and MigratedEvents seeded: {after_migrate}"
     );
 
-    // Engineer also updates the User-installed Trigger.
     tools[0]
         .call(
             json!({
@@ -3037,7 +3035,6 @@ async fn engineer_updates_user_installed_event_source_collection_and_trigger() {
         .await
         .expect("Engineer must update User-installed Trigger");
 
-    // Engineer migrates EventSource.source_collection back to existing runtime-owned LegacyEvents cursor.
     tools[0]
         .call(
             json!({

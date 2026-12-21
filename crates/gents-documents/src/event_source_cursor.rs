@@ -363,6 +363,13 @@ pub struct CursorRecord {
     pub cursor: EventSourceCursor,
 }
 
+/// Outcome of seeding an `EventSourceCursor` inside a configuration
+/// transaction.
+pub(crate) enum SeededCursor {
+    Immediate(CursorRecord),
+    Deferred,
+}
+
 /// The consumer configuration a checkpoint is admitted against, resolved by
 /// the documents owner inside the same transaction as the journal reads.
 pub(crate) struct ResolvedConsumerBinding {
@@ -372,30 +379,13 @@ pub(crate) struct ResolvedConsumerBinding {
     pub filter: Option<String>,
 }
 
-fn cursor_key(owner: &str, consumer: &EventConsumer, collection: &str) -> String {
-    match consumer {
-        EventConsumer::Trigger { trigger_id } => {
-            gents_protocol::trigger_delivery::durable_fire_key(
-                "arrival-cursor",
-                &[owner, trigger_id, collection],
-            )
-        }
-        EventConsumer::CallbackBinding { binding_id } => {
-            gents_protocol::trigger_delivery::durable_fire_key(
-                "callback-arrival-cursor",
-                &[owner, binding_id, collection],
-            )
-        }
-    }
-}
-
 pub async fn load_for_source(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
     consumer: &EventConsumer,
     collection: &str,
 ) -> Result<Option<CursorRecord>> {
-    let key = cursor_key(owner, consumer, collection);
+    let key = consumer.cursor_key(owner, collection);
     let response = txn.execute(&format!("{{ EventSourceCursor(filter: {{cursor_key: {{_eq: \"{}\"}}}}, limit: 2) {{ _docID cursor_key owner_did consumer source_collection after }} }}", escape_graphql_string(&key))).await?;
     let rows = response["data"]["EventSourceCursor"]
         .as_array()
@@ -428,15 +418,6 @@ pub(crate) fn seed_after(head: Option<&str>) -> String {
     head.unwrap_or("0").to_owned()
 }
 
-fn consumer_tenant_id(consumer: &EventConsumer) -> Option<&str> {
-    let key = match consumer {
-        EventConsumer::Trigger { trigger_id } => trigger_id.as_str(),
-        EventConsumer::CallbackBinding { binding_id } => binding_id.as_str(),
-    };
-    let (tenant_id, _) = gents_protocol::trigger_delivery::split_scoped_automation_key(key);
-    (!tenant_id.is_empty()).then_some(tenant_id)
-}
-
 /// The caller has checked that no cursor exists and resolved
 /// `writer_agent_did`, the consumer's selected Agent, in this transaction.
 pub(crate) async fn seed_for_source(
@@ -446,8 +427,8 @@ pub(crate) async fn seed_for_source(
     collection: &str,
     writer_agent_did: &str,
     node_binding: Option<&super::ConfigurationNodeBinding>,
-) -> Result<CursorRecord> {
-    let key = cursor_key(owner, consumer, collection);
+) -> Result<SeededCursor> {
+    let key = consumer.cursor_key(owner, collection);
     let schema = txn
         .execute(
             &gents_store::config_client::schema_introspection::introspection_query(collection)?,
@@ -474,14 +455,14 @@ pub(crate) async fn seed_for_source(
         None
     };
     let after = seed_after(head.as_deref());
-    let cursor = EventSourceCursor {
+    let mut cursor = EventSourceCursor {
         cursor_key: key,
         owner_did: owner.into(),
         consumer: consumer.clone(),
         source_collection: collection.into(),
         after: after.clone(),
     };
-    if consumer_tenant_id(consumer).is_none() {
+    if consumer.tenant_id().is_none() {
         let seed = gents_protocol::owner_staged::SeedEventCursorRequest {
             owner_did: owner.into(),
             consumer: consumer.clone(),
@@ -490,15 +471,12 @@ pub(crate) async fn seed_for_source(
             writer_agent_did: writer_agent_did.into(),
         };
         match txn.seed_node_event_source_cursor(&seed).await? {
-            gents_store::config_client::EventCursorSeedOutcome::Staged(doc_id) => {
-                return Ok(CursorRecord { doc_id, cursor });
+            gents_store::config_client::EventCursorSeedOutcome::Staged { doc_id, after } => {
+                cursor.after = after;
+                return Ok(SeededCursor::Immediate(CursorRecord { doc_id, cursor }));
             }
-            gents_store::config_client::EventCursorSeedOutcome::Queued
-            | gents_store::config_client::EventCursorSeedOutcome::ServerStaged => {
-                return Ok(CursorRecord {
-                    doc_id: String::new(),
-                    cursor,
-                });
+            gents_store::config_client::EventCursorSeedOutcome::Deferred => {
+                return Ok(SeededCursor::Deferred);
             }
             gents_store::config_client::EventCursorSeedOutcome::Direct => {}
         }
@@ -512,7 +490,7 @@ pub(crate) async fn seed_for_source(
         super::desired_state::resolve_parent_resource_in_txn(
             txn,
             owner,
-            consumer_tenant_id(consumer),
+            consumer.tenant_id(),
             node_binding,
         )
         .await?;
@@ -527,7 +505,7 @@ pub(crate) async fn seed_for_source(
     .await?;
     txn.add_actor_relationship("EventSourceCursor", &doc_id, "writer", &agent)
         .await?;
-    Ok(CursorRecord { doc_id, cursor })
+    Ok(SeededCursor::Immediate(CursorRecord { doc_id, cursor }))
 }
 
 pub(crate) async fn load_or_seed_for_source_as(
@@ -541,7 +519,7 @@ pub(crate) async fn load_or_seed_for_source_as(
     if let Some(record) = load_for_source(txn, owner, consumer, collection).await? {
         return Ok(record);
     }
-    seed_for_source(
+    match seed_for_source(
         txn,
         owner,
         consumer,
@@ -549,7 +527,15 @@ pub(crate) async fn load_or_seed_for_source_as(
         writer_agent_did,
         node_binding,
     )
-    .await
+    .await?
+    {
+        SeededCursor::Immediate(record) => Ok(record),
+        SeededCursor::Deferred => {
+            anyhow::bail!(
+                "arrival cursor seed was deferred over HTTP before document ID was available"
+            )
+        }
+    }
 }
 
 pub(crate) async fn persist_checkpoint(

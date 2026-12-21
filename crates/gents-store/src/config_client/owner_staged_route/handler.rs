@@ -59,63 +59,75 @@ pub(super) async fn seed_event_cursor_handler(
     response
 }
 
-async fn decide_seed_event_cursor(
-    route: OwnerStagedRoute,
+struct AdmittedCommand {
+    node: std::sync::Arc<defra_node::Node>,
+    requester: identity::Did,
+    access: ConfigAccess,
+    now: chrono::DateTime<chrono::Utc>,
+}
+
+struct SignedCommandEnvelope<'a> {
+    audience: &'a str,
+    signer_did: &'a str,
+    sig: &'a [u8],
+    payload: Vec<u8>,
+    validation: std::result::Result<(), gents_protocol::owner_staged::OwnerStagedCommandError>,
+}
+
+fn admit_signed_command(
+    route: &OwnerStagedRoute,
     headers: &HeaderMap,
-    actor: ExtractIdentity,
-    command: SeedEventCursorCommand,
-) -> Response {
+    actor: &ExtractIdentity,
+    now: chrono::DateTime<chrono::Utc>,
+    envelope: SignedCommandEnvelope<'_>,
+) -> std::result::Result<AdmittedCommand, Box<Response>> {
     let Some((node, proof)) = route.node() else {
-        return failure(
+        return Err(Box::new(failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "starting",
             "The runtime is still starting.",
-        );
+        )));
     };
     if headers
         .get(header::HOST)
         .and_then(|host| host.to_str().ok())
-        != Some(command.audience.as_str())
+        != Some(envelope.audience)
     {
-        return failure(
+        return Err(Box::new(failure(
             StatusCode::MISDIRECTED_REQUEST,
             "misdirected",
             "This command addresses a different endpoint.",
-        );
+        )));
     }
-    if actor.did().map(identity::Did::as_str) != Some(command.signer_did.as_str()) {
-        return failure(
+    if actor.did().map(identity::Did::as_str) != Some(envelope.signer_did) {
+        return Err(Box::new(failure(
             StatusCode::FORBIDDEN,
             "signerMismatch",
             "The authenticated client did not sign this command.",
-        );
+        )));
     }
-    let now = chrono::Utc::now();
-    if let Err(invalid) = command.validate_at(now) {
-        return failure(
+    if let Err(invalid) = envelope.validation {
+        return Err(Box::new(failure(
             StatusCode::FORBIDDEN,
             "invalidCommand",
             &invalid.to_string(),
-        );
+        )));
     }
-    let Ok(requester) = identity::Did::new(&command.signer_did) else {
-        return failure(
+    let Ok(requester) = identity::Did::new(envelope.signer_did) else {
+        return Err(Box::new(failure(
             StatusCode::FORBIDDEN,
             "invalidCommand",
             "The command names an invalid signer.",
-        );
+        )));
     };
-    let verified = crate::identity::verify_did_signature(
-        requester.as_str(),
-        &command.signing_payload(),
-        &command.sig,
-    );
+    let verified =
+        crate::identity::verify_did_signature(requester.as_str(), &envelope.payload, envelope.sig);
     if !matches!(verified, Ok(true)) {
-        return failure(
+        return Err(Box::new(failure(
             StatusCode::FORBIDDEN,
             "invalidSignature",
             "The command signature is invalid or was already used.",
-        );
+        )));
     }
     let presented = crate::config_client::user_write::PresentedDelegation::of_request(
         &node,
@@ -124,10 +136,10 @@ async fn decide_seed_event_cursor(
     );
     let authorization =
         match crate::config_client::client_authentication::ClientAuthorization::from_http(
-            &actor, headers,
+            actor, headers,
         ) {
             Ok(authorization) => authorization,
-            Err(_) => return denied(),
+            Err(_) => return Err(Box::new(denied())),
         };
     let access = match ConfigAccess::local_as(node.clone(), requester.clone())
         .with_runtime_agent_proof(proof)
@@ -135,9 +147,78 @@ async fn decide_seed_event_cursor(
         .with_client_authorization(authorization)
     {
         Ok(access) => access,
-        Err(_) => return denied(),
+        Err(_) => return Err(Box::new(denied())),
     };
-    match access.verified_client_may_seed_event_cursor().await {
+    Ok(AdmittedCommand {
+        node,
+        requester,
+        access,
+        now,
+    })
+}
+
+fn map_owner_staged_error(
+    error: ConfigClientError,
+    allow_unmanaged: bool,
+    log_label: &'static str,
+    unavailable_message: &'static str,
+) -> Response {
+    match error {
+        // The refusal text is fixed so the response reveals neither whether
+        // the document exists nor who owns it.
+        ConfigClientError::OwnerStagedRelationshipDenied { .. } => denied(),
+        ConfigClientError::OwnerStagedTargetRefused { .. } => failure(
+            StatusCode::FORBIDDEN,
+            OwnerStagedRefusal::OutOfKind,
+            "This operation may not grant that target.",
+        ),
+        ConfigClientError::UserWrite(refusal) => {
+            tracing::info!(%refusal, "{log_label} refused for its User");
+            failure(
+                StatusCode::FORBIDDEN,
+                "updateRequired",
+                gents_protocol::failure_text::REFUSED_FOR_A_PERSON,
+            )
+        }
+        ConfigClientError::OwnerStagedRelationshipUnmanaged { .. } if allow_unmanaged => failure(
+            StatusCode::CONFLICT,
+            OwnerStagedRefusal::Unmanaged,
+            "This document is not owned by this runtime or one of its Agents.",
+        ),
+        error => {
+            tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "{log_label} failed");
+            failure(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "unavailable",
+                unavailable_message,
+            )
+        }
+    }
+}
+
+async fn decide_seed_event_cursor(
+    route: OwnerStagedRoute,
+    headers: &HeaderMap,
+    actor: ExtractIdentity,
+    command: SeedEventCursorCommand,
+) -> Response {
+    let now = chrono::Utc::now();
+    let envelope = SignedCommandEnvelope {
+        audience: &command.audience,
+        signer_did: &command.signer_did,
+        sig: &command.sig,
+        payload: command.signing_payload(),
+        validation: command.validate_at(now),
+    };
+    let admitted = match admit_signed_command(&route, headers, &actor, now, envelope) {
+        Ok(admitted) => admitted,
+        Err(response) => return *response,
+    };
+    match admitted
+        .access
+        .verified_client_may_seed_event_cursor()
+        .await
+    {
         Ok(true) => {}
         Ok(false) => return denied(),
         Err(error) => {
@@ -149,8 +230,13 @@ async fn decide_seed_event_cursor(
             );
         }
     }
-    if let Err(refused) =
-        super::consume_signed_command_nonce(&node, requester.as_str(), &command.nonce, now).await
+    if let Err(refused) = super::consume_signed_command_nonce(
+        &admitted.node,
+        admitted.requester.as_str(),
+        &command.nonce,
+        admitted.now,
+    )
+    .await
     {
         tracing::debug!(error = %refused, "event cursor seed command nonce refused");
         return failure(
@@ -159,40 +245,32 @@ async fn decide_seed_event_cursor(
             "The command signature is invalid or was already used.",
         );
     }
-    match access
+    let _detached_gate =
+        if crate::config_client::relationship_fence::parse_detached_epoch(headers).is_some() {
+            Some(
+                crate::config_client::relationship_fence::RelationshipRevocationFence::for_node(
+                    &admitted.node,
+                )
+                .lock_gate()
+                .await,
+            )
+        } else {
+            None
+        };
+    match admitted
+        .access
         .request_verified_client_seed_event_cursor(&command.seed)
         .await
     {
         Ok(()) => {
             Json(serde_json::json!({ "cursor_key": command.seed.cursor_key() })).into_response()
         }
-        Err(ConfigClientError::OwnerStagedRelationshipDenied { .. }) => denied(),
-        Err(ConfigClientError::OwnerStagedTargetRefused { .. }) => failure(
-            StatusCode::FORBIDDEN,
-            OwnerStagedRefusal::OutOfKind,
-            "This operation may not grant that target.",
+        Err(error) => map_owner_staged_error(
+            error,
+            false,
+            "event cursor seed",
+            "The event cursor could not be seeded.",
         ),
-        Err(ConfigClientError::UserWrite(refusal)) => {
-            tracing::info!(%refusal, "event cursor seed refused for its User");
-            failure(
-                StatusCode::FORBIDDEN,
-                "updateRequired",
-                gents_protocol::failure_text::REFUSED_FOR_A_PERSON,
-            )
-        }
-        Err(ConfigClientError::OwnerStagedRelationshipUnmanaged { .. }) => failure(
-            StatusCode::CONFLICT,
-            OwnerStagedRefusal::Unmanaged,
-            "This document is not owned by this runtime or one of its Agents.",
-        ),
-        Err(error) => {
-            tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "event cursor seed failed");
-            failure(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "unavailable",
-                "The event cursor could not be seeded.",
-            )
-        }
     }
 }
 
@@ -202,81 +280,22 @@ async fn decide(
     actor: ExtractIdentity,
     command: OwnerStagedCommand,
 ) -> Response {
-    let Some((node, proof)) = route.node() else {
-        return failure(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "starting",
-            "The runtime is still starting.",
-        );
-    };
-    if headers
-        .get(header::HOST)
-        .and_then(|host| host.to_str().ok())
-        != Some(command.audience.as_str())
-    {
-        return failure(
-            StatusCode::MISDIRECTED_REQUEST,
-            "misdirected",
-            "This command addresses a different endpoint.",
-        );
-    }
-    if actor.did().map(identity::Did::as_str) != Some(command.signer_did.as_str()) {
-        return failure(
-            StatusCode::FORBIDDEN,
-            "signerMismatch",
-            "The authenticated client did not sign this command.",
-        );
-    }
     let now = chrono::Utc::now();
-    if let Err(invalid) = command.validate_at(now) {
-        return failure(
-            StatusCode::FORBIDDEN,
-            "invalidCommand",
-            &invalid.to_string(),
-        );
-    }
-    let Ok(requester) = identity::Did::new(&command.signer_did) else {
-        return failure(
-            StatusCode::FORBIDDEN,
-            "invalidCommand",
-            "The command names an invalid signer.",
-        );
+    let envelope = SignedCommandEnvelope {
+        audience: &command.audience,
+        signer_did: &command.signer_did,
+        sig: &command.sig,
+        payload: command.signing_payload(),
+        validation: command.validate_at(now),
     };
-    let verified = crate::identity::verify_did_signature(
-        requester.as_str(),
-        &command.signing_payload(),
-        &command.sig,
-    );
-    if !matches!(verified, Ok(true)) {
-        return failure(
-            StatusCode::FORBIDDEN,
-            "invalidSignature",
-            "The command signature is invalid or was already used.",
-        );
-    }
-    let presented = crate::config_client::user_write::PresentedDelegation::of_request(
-        &node,
-        &actor.context(),
-        requester.as_str(),
-    );
-    let authorization =
-        match crate::config_client::client_authentication::ClientAuthorization::from_http(
-            &actor, headers,
-        ) {
-            Ok(authorization) => authorization,
-            Err(_) => return denied(),
-        };
-    let access = match ConfigAccess::local_as(node.clone(), requester.clone())
-        .with_runtime_agent_proof(proof)
-        .with_presented_delegation(presented)
-        .with_client_authorization(authorization)
-    {
-        Ok(access) => access,
-        Err(_) => return denied(),
+    let admitted = match admit_signed_command(&route, headers, &actor, now, envelope) {
+        Ok(admitted) => admitted,
+        Err(response) => return *response,
     };
     // Authority before the nonce: an unauthorized signer is refused with the
     // decision's own fixed denial and makes the runtime write nothing.
-    match access
+    match admitted
+        .access
         .verified_client_may_request_owner_staged(&command.change)
         .await
     {
@@ -291,8 +310,13 @@ async fn decide(
             );
         }
     }
-    if let Err(refused) =
-        super::consume_signed_command_nonce(&node, requester.as_str(), &command.nonce, now).await
+    if let Err(refused) = super::consume_signed_command_nonce(
+        &admitted.node,
+        admitted.requester.as_str(),
+        &command.nonce,
+        admitted.now,
+    )
+    .await
     {
         tracing::debug!(error = %refused, "owner-staged command nonce refused");
         return failure(
@@ -308,7 +332,7 @@ async fn decide(
             if let Ok(staged) = crate::config_client::txn::StagedRelation::of(&command.change) {
                 let fence =
                     crate::config_client::relationship_fence::RelationshipRevocationFence::for_node(
-                        &node,
+                        &admitted.node,
                     );
                 let gate = fence.lock_gate().await;
                 let revoked = fence.is_revoked_since(&staged.tuple(), baseline_epoch);
@@ -337,41 +361,19 @@ async fn decide(
     } else {
         None
     };
-    match access
+    match admitted
+        .access
         .request_verified_client_owner_staged(&command.change, command.grant)
         .await
     {
         Ok(()) => Json(serde_json::json!({ "change": command.change, "grant": command.grant }))
             .into_response(),
-        // The refusal text is fixed so the response reveals neither whether
-        // the document exists nor who owns it.
-        Err(ConfigClientError::OwnerStagedRelationshipDenied { .. }) => denied(),
-        Err(ConfigClientError::OwnerStagedTargetRefused { .. }) => failure(
-            StatusCode::FORBIDDEN,
-            OwnerStagedRefusal::OutOfKind,
-            "This operation may not grant that target.",
+        Err(error) => map_owner_staged_error(
+            error,
+            true,
+            "owner-staged change",
+            "The relationship change could not be applied.",
         ),
-        Err(ConfigClientError::UserWrite(refusal)) => {
-            tracing::info!(%refusal, "owner-staged change refused for its User");
-            failure(
-                StatusCode::FORBIDDEN,
-                "updateRequired",
-                gents_protocol::failure_text::REFUSED_FOR_A_PERSON,
-            )
-        }
-        Err(ConfigClientError::OwnerStagedRelationshipUnmanaged { .. }) => failure(
-            StatusCode::CONFLICT,
-            OwnerStagedRefusal::Unmanaged,
-            "This document is not owned by this runtime or one of its Agents.",
-        ),
-        Err(error) => {
-            tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "owner-staged change failed");
-            failure(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "unavailable",
-                "The relationship change could not be applied.",
-            )
-        }
     }
 }
 

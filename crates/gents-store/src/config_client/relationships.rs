@@ -110,7 +110,8 @@ impl ConfigAccess {
                         .await
                 }
                 ConfigRelationshipGrant::SeedEventCursor { seed } => {
-                    self.request_seed_event_cursor(seed).await
+                    self.complete_seed_event_cursor_grant(seed, baseline_epoch)
+                        .await
                 }
             };
             if let Err(source) = result {
@@ -177,10 +178,33 @@ impl ConfigAccess {
         }
     }
 
+    async fn complete_seed_event_cursor_grant(
+        &self,
+        seed: &gents_protocol::owner_staged::SeedEventCursorRequest,
+        baseline_epoch: u64,
+    ) -> Result<(), ConfigClientError> {
+        match self.write_route() {
+            WriteRoute::Http(endpoint) => {
+                super::owner_staged_route::request_seed_event_cursor_detached(
+                    endpoint,
+                    seed,
+                    baseline_epoch,
+                )
+                .await
+            }
+            #[cfg(feature = "embedded-node")]
+            WriteRoute::Local(local) => {
+                let fence = RelationshipRevocationFence::for_node(local.node());
+                let _gate = fence.lock_gate().await;
+                self.request_seed_event_cursor(seed).await
+            }
+        }
+    }
+
     /// Seed one Node-scoped runtime-owned `EventSourceCursor` as this access's
     /// actor (`Identity.OwnerStaged.seedCursorDecision`). Over HTTP it is one
-    /// signed command to the runtime's cursor-seed route; locally it is decided
-    /// in its own transaction.
+    /// signed command to the runtime's cursor-seed route; locally it stages the
+    /// cursor under the runtime identity in its own transaction.
     pub async fn request_seed_event_cursor(
         &self,
         seed: &gents_protocol::owner_staged::SeedEventCursorRequest,
@@ -192,9 +216,11 @@ impl ConfigAccess {
             #[cfg(feature = "embedded-node")]
             WriteRoute::Local(_) => {
                 self.transact_write("config.request_seed_event_cursor", |txn| {
-                    Box::pin(
-                        async move { txn.seed_node_event_source_cursor(seed).await.map(|_| ()) },
-                    )
+                    Box::pin(async move {
+                        txn.seed_node_event_source_cursor_forced(seed)
+                            .await
+                            .map(|_| ())
+                    })
                 })
                 .await
             }

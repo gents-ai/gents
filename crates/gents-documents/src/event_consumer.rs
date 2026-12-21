@@ -233,22 +233,13 @@ pub async fn load_or_seed(
     owner: &str,
     consumer: &EventConsumer,
 ) -> Result<CursorRecord> {
-    load_or_seed_with_node_binding(txn, owner, consumer, None).await
-}
-
-pub(crate) async fn load_or_seed_with_node_binding(
-    txn: &ConfigApplyTxn<'_>,
-    owner: &str,
-    consumer: &EventConsumer,
-    node_binding: Option<&ConfigurationNodeBinding>,
-) -> Result<CursorRecord> {
     let binding = event_binding(txn, owner, consumer).await?;
     load_or_seed_for_source_with_node_binding(
         txn,
         owner,
         consumer,
         &binding.source.source_collection,
-        node_binding,
+        None,
     )
     .await
 }
@@ -277,8 +268,53 @@ pub(crate) async fn load_or_seed_for_source_with_node_binding(
         return Ok(record);
     }
     let writer = consumer_agent(txn, owner, consumer).await?;
-    event_source_cursor::seed_for_source(txn, owner, consumer, collection, &writer, node_binding)
-        .await
+    match event_source_cursor::seed_for_source(
+        txn,
+        owner,
+        consumer,
+        collection,
+        &writer,
+        node_binding,
+    )
+    .await?
+    {
+        event_source_cursor::SeededCursor::Immediate(record) => Ok(record),
+        event_source_cursor::SeededCursor::Deferred => {
+            anyhow::bail!(
+                "arrival cursor seed was deferred over HTTP before document ID was available"
+            )
+        }
+    }
+}
+
+async fn seed_once(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &str,
+    consumer: &EventConsumer,
+    node_binding: Option<&ConfigurationNodeBinding>,
+    seeded: &mut rapidhash::RapidHashSet<String>,
+) -> Result<()> {
+    let binding = event_binding(txn, owner, consumer).await?;
+    let collection = &binding.source.source_collection;
+    if !seeded.insert(consumer.cursor_key(owner, collection)) {
+        return Ok(());
+    }
+    if event_source_cursor::load_for_source(txn, owner, consumer, collection)
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let _ = event_source_cursor::seed_for_source(
+        txn,
+        owner,
+        consumer,
+        collection,
+        &binding.agent_did,
+        node_binding,
+    )
+    .await?;
+    Ok(())
 }
 
 /// Cursor creation belongs to the configuration transaction, including a
@@ -290,7 +326,7 @@ async fn seed_referencing_consumers(
     event_source_tenant_id: &str,
     event_source_id: &str,
     node_binding: Option<&ConfigurationNodeBinding>,
-    seeded: &mut rapidhash::RapidHashSet<(String, &'static str, String)>,
+    seeded: &mut rapidhash::RapidHashSet<String>,
 ) -> Result<()> {
     use gents_protocol::document_query::{
         fields::{callback_binding as callback_fields, trigger as trigger_fields},
@@ -335,15 +371,12 @@ async fn seed_referencing_consumers(
             if tenant_id != event_source_tenant_id {
                 continue;
             }
-            let scoped_id =
-                gents_protocol::trigger_delivery::scoped_automation_key(tenant_id, trigger_id);
-            if !seeded.insert((owner.to_owned(), "trigger", scoped_id.clone())) {
-                continue;
-            }
             let consumer = EventConsumer::Trigger {
-                trigger_id: scoped_id,
+                trigger_id: gents_protocol::trigger_delivery::scoped_automation_key(
+                    tenant_id, trigger_id,
+                ),
             };
-            load_or_seed_with_node_binding(txn, owner, &consumer, node_binding).await?;
+            seed_once(txn, owner, &consumer, node_binding, seeded).await?;
         }
     }
     for row in response["data"]["CallbackBinding"]
@@ -360,15 +393,12 @@ async fn seed_referencing_consumers(
         if tenant_id != event_source_tenant_id {
             continue;
         }
-        let scoped_id =
-            gents_protocol::trigger_delivery::scoped_automation_key(tenant_id, binding_id);
-        if !seeded.insert((owner.to_owned(), "callback_binding", scoped_id.clone())) {
-            continue;
-        }
         let consumer = EventConsumer::CallbackBinding {
-            binding_id: scoped_id,
+            binding_id: gents_protocol::trigger_delivery::scoped_automation_key(
+                tenant_id, binding_id,
+            ),
         };
-        load_or_seed_with_node_binding(txn, owner, &consumer, node_binding).await?;
+        seed_once(txn, owner, &consumer, node_binding, seeded).await?;
     }
     Ok(())
 }
@@ -393,27 +423,21 @@ pub(crate) async fn seed_planned_consumers(
             Collection::Trigger => {
                 let trigger: Trigger = crate::decode_desired_state_document(&document.update)?;
                 if matches!(trigger.source, TriggerSource::Event { .. }) {
-                    let scoped_id =
-                        gents_protocol::trigger_delivery::scoped_automation_key(tenant_id, id);
-                    if !seeded.insert((owner.to_owned(), "trigger", scoped_id.clone())) {
-                        continue;
-                    }
                     let consumer = EventConsumer::Trigger {
-                        trigger_id: scoped_id,
+                        trigger_id: gents_protocol::trigger_delivery::scoped_automation_key(
+                            tenant_id, id,
+                        ),
                     };
-                    load_or_seed_with_node_binding(txn, owner, &consumer, node_binding).await?;
+                    seed_once(txn, owner, &consumer, node_binding, &mut seeded).await?;
                 }
             }
             Collection::CallbackBinding => {
-                let scoped_id =
-                    gents_protocol::trigger_delivery::scoped_automation_key(tenant_id, id);
-                if !seeded.insert((owner.to_owned(), "callback_binding", scoped_id.clone())) {
-                    continue;
-                }
                 let consumer = EventConsumer::CallbackBinding {
-                    binding_id: scoped_id,
+                    binding_id: gents_protocol::trigger_delivery::scoped_automation_key(
+                        tenant_id, id,
+                    ),
                 };
-                load_or_seed_with_node_binding(txn, owner, &consumer, node_binding).await?;
+                seed_once(txn, owner, &consumer, node_binding, &mut seeded).await?;
             }
             _ => {}
         }

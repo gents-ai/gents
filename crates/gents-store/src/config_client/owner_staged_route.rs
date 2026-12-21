@@ -57,6 +57,72 @@ pub(super) async fn request_detached(
     request_with_detached_epoch(endpoint, change, true, Some(baseline_epoch)).await
 }
 
+struct SignedCommandPost<'a> {
+    path: &'a str,
+    detached_epoch: Option<u64>,
+    collection: String,
+    doc_id: String,
+    allow_unmanaged: bool,
+}
+
+async fn post_signed_command<T>(
+    endpoint: &GraphqlEndpoint,
+    command: &T,
+    target: SignedCommandPost<'_>,
+) -> Result<()>
+where
+    T: serde::Serialize + Sync,
+{
+    let mut url = url::Url::parse(endpoint.url().trim()).map_err(|source| {
+        ConfigClientError::ParseEndpoint {
+            url: endpoint.url().to_owned(),
+            source,
+        }
+    })?;
+    url.set_path(target.path);
+    url.set_query(None);
+    url.set_fragment(None);
+    let client = super::graphql::http_client().await?;
+    let response = endpoint
+        .send_resolving(|endpoint| {
+            let mut request = client.post(url.clone()).json(command);
+            if let Some(epoch) = target.detached_epoch {
+                request = request.header(
+                    super::relationship_fence::DETACHED_GRANT_EPOCH_HEADER,
+                    epoch.to_string(),
+                );
+            }
+            endpoint.authorize(request)
+        })
+        .await??;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let body = response.text().await?;
+    let code = serde_json::from_str::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|body| serde_json::from_value::<OwnerStagedRefusal>(body["code"].clone()).ok());
+    let SignedCommandPost {
+        collection,
+        doc_id,
+        allow_unmanaged,
+        ..
+    } = target;
+    Err(match code {
+        Some(OwnerStagedRefusal::Denied) => {
+            ConfigClientError::OwnerStagedRelationshipDenied { collection, doc_id }
+        }
+        Some(OwnerStagedRefusal::Unmanaged) if allow_unmanaged => {
+            ConfigClientError::OwnerStagedRelationshipUnmanaged { collection, doc_id }
+        }
+        Some(OwnerStagedRefusal::OutOfKind) => {
+            ConfigClientError::OwnerStagedTargetRefused { collection, doc_id }
+        }
+        _ => ConfigClientError::OwnerStagedRouteStatus { status, body },
+    })
+}
+
 async fn request_with_detached_epoch(
     endpoint: &GraphqlEndpoint,
     change: &OwnerStagedChange,
@@ -76,49 +142,18 @@ async fn request_with_detached_epoch(
         sig: Vec::new(),
     };
     command.sig = capability.sign(command.signing_payload()).await?;
-    let mut url = url::Url::parse(endpoint.url().trim()).map_err(|source| {
-        ConfigClientError::ParseEndpoint {
-            url: endpoint.url().to_owned(),
-            source,
-        }
-    })?;
-    url.set_path(OWNER_STAGED_PATH);
-    url.set_query(None);
-    url.set_fragment(None);
-    let client = super::graphql::http_client().await?;
-    let response = endpoint
-        .send_resolving(|endpoint| {
-            let mut request = client.post(url.clone()).json(&command);
-            if let Some(epoch) = detached_epoch {
-                request = request.header(
-                    super::relationship_fence::DETACHED_GRANT_EPOCH_HEADER,
-                    epoch.to_string(),
-                );
-            }
-            endpoint.authorize(request)
-        })
-        .await??;
-    let status = response.status();
-    if status.is_success() {
-        return Ok(());
-    }
-    let body = response.text().await?;
-    let code = serde_json::from_str::<serde_json::Value>(&body)
-        .ok()
-        .and_then(|body| serde_json::from_value::<OwnerStagedRefusal>(body["code"].clone()).ok());
-    let (collection, doc_id) = (staged.collection.to_owned(), staged.doc_id);
-    Err(match code {
-        Some(OwnerStagedRefusal::Denied) => {
-            ConfigClientError::OwnerStagedRelationshipDenied { collection, doc_id }
-        }
-        Some(OwnerStagedRefusal::Unmanaged) => {
-            ConfigClientError::OwnerStagedRelationshipUnmanaged { collection, doc_id }
-        }
-        Some(OwnerStagedRefusal::OutOfKind) => {
-            ConfigClientError::OwnerStagedTargetRefused { collection, doc_id }
-        }
-        None => ConfigClientError::OwnerStagedRouteStatus { status, body },
-    })
+    post_signed_command(
+        endpoint,
+        &command,
+        SignedCommandPost {
+            path: OWNER_STAGED_PATH,
+            detached_epoch,
+            collection: staged.collection.to_owned(),
+            doc_id: staged.doc_id,
+            allow_unmanaged: true,
+        },
+    )
+    .await
 }
 
 /// Send `seed` as one signed command to the runtime's cursor-seed route so the
@@ -126,6 +161,22 @@ async fn request_with_detached_epoch(
 pub(super) async fn request_seed_event_cursor(
     endpoint: &GraphqlEndpoint,
     seed: &SeedEventCursorRequest,
+) -> Result<()> {
+    request_seed_event_cursor_with_epoch(endpoint, seed, None).await
+}
+
+pub(super) async fn request_seed_event_cursor_detached(
+    endpoint: &GraphqlEndpoint,
+    seed: &SeedEventCursorRequest,
+    baseline_epoch: u64,
+) -> Result<()> {
+    request_seed_event_cursor_with_epoch(endpoint, seed, Some(baseline_epoch)).await
+}
+
+async fn request_seed_event_cursor_with_epoch(
+    endpoint: &GraphqlEndpoint,
+    seed: &SeedEventCursorRequest,
+    detached_epoch: Option<u64>,
 ) -> Result<()> {
     let capability = endpoint.held_client_signing_capability()?.clone();
     let mut command = SeedEventCursorCommand {
@@ -138,40 +189,18 @@ pub(super) async fn request_seed_event_cursor(
         sig: Vec::new(),
     };
     command.sig = capability.sign(command.signing_payload()).await?;
-    let mut url = url::Url::parse(endpoint.url().trim()).map_err(|source| {
-        ConfigClientError::ParseEndpoint {
-            url: endpoint.url().to_owned(),
-            source,
-        }
-    })?;
-    url.set_path(EVENT_CURSOR_SEED_PATH);
-    url.set_query(None);
-    url.set_fragment(None);
-    let client = super::graphql::http_client().await?;
-    let response = endpoint
-        .send_resolving(|endpoint| endpoint.authorize(client.post(url.clone()).json(&command)))
-        .await??;
-    let status = response.status();
-    if status.is_success() {
-        return Ok(());
-    }
-    let body = response.text().await?;
-    let code = serde_json::from_str::<serde_json::Value>(&body)
-        .ok()
-        .and_then(|body| serde_json::from_value::<OwnerStagedRefusal>(body["code"].clone()).ok());
-    let (collection, doc_id) = ("EventSourceCursor".to_owned(), seed.cursor_key());
-    Err(match code {
-        Some(OwnerStagedRefusal::Denied) => {
-            ConfigClientError::OwnerStagedRelationshipDenied { collection, doc_id }
-        }
-        Some(OwnerStagedRefusal::Unmanaged) => {
-            ConfigClientError::OwnerStagedRelationshipUnmanaged { collection, doc_id }
-        }
-        Some(OwnerStagedRefusal::OutOfKind) => {
-            ConfigClientError::OwnerStagedTargetRefused { collection, doc_id }
-        }
-        None => ConfigClientError::OwnerStagedRouteStatus { status, body },
-    })
+    post_signed_command(
+        endpoint,
+        &command,
+        SignedCommandPost {
+            path: EVENT_CURSOR_SEED_PATH,
+            detached_epoch,
+            collection: "EventSourceCursor".to_owned(),
+            doc_id: seed.cursor_key(),
+            allow_unmanaged: false,
+        },
+    )
+    .await
 }
 
 /// The owner-staged route of one node. The node owns the HTTP server that

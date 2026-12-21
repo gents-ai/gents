@@ -53,18 +53,14 @@ use gents_protocol::owner_staged::{OwnerStagedChange, SeedEventCursorRequest};
 /// `EventSourceCursor` seed (`Identity.OwnerStaged.seedCursorDecision`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EventCursorSeedOutcome {
-    /// The caller is the runtime or a controlled Agent (or tenant-scoped), so
-    /// the caller creates the cursor directly in its own transaction.
+    /// The caller creates the cursor directly in its own transaction.
     Direct,
-    /// The runtime staged and linked the cursor inside this embedded
-    /// transaction as the runtime identity; carries the created/existing doc ID.
-    Staged(String),
-    /// Over HTTP, queued to run via the runtime's cursor-seed route once this
-    /// transaction commits.
-    Queued,
-    /// Over HTTP pack replay, the server's embedded transaction stages the
-    /// cursor as the runtime identity directly.
-    ServerStaged,
+    /// The runtime staged and linked (or found an existing) cursor inside this
+    /// embedded transaction as the runtime identity.
+    Staged { doc_id: String, after: String },
+    /// Over HTTP (direct or pack replay), the runtime's route or server-side
+    /// pack transaction stages the cursor outside this client attempt.
+    Deferred,
 }
 
 /// Which Agents a Callback's own configuration selects, read by the
@@ -314,7 +310,10 @@ impl ConfigApplyTxn<'_> {
             let staged = StagedRelation::of(change)?;
             match &self.backend {
                 #[cfg(feature = "embedded-node")]
-                TxnBackend::Embedded { .. } if !self.has_pack_interpreter() => {
+                TxnBackend::Embedded { .. }
+                    if !self.has_pack_interpreter()
+                        || matches!(change, OwnerStagedChange::EventCursorWriter { .. }) =>
+                {
                     self.change_owner_staged(
                         staged.collection,
                         &staged.doc_id,
@@ -324,6 +323,12 @@ impl ConfigApplyTxn<'_> {
                         &staged.authority,
                     )
                     .await
+                }
+                TxnBackend::Http { endpoint, .. }
+                    if endpoint.replays_pack()
+                        && matches!(change, OwnerStagedChange::EventCursorWriter { .. }) =>
+                {
+                    Ok(())
                 }
                 TxnBackend::Http { endpoint, .. } if !endpoint.replays_pack() => {
                     if grant {
@@ -374,7 +379,7 @@ impl ConfigApplyTxn<'_> {
 
     /// Seed one Node-scoped `EventSourceCursor` according to
     /// `Identity.OwnerStaged.seedCursorDecision`: when the actor is the runtime
-    /// or one of its controlled Agents (or the consumer is tenant-scoped), the
+    /// or a non-admin controlled Agent (or the consumer is tenant-scoped), the
     /// caller creates the cursor directly; otherwise the runtime owns the
     /// cursor so authorized Node administrators (such as the Engineer Agent)
     /// can later rebind or move it via `OwnerStaged`.
@@ -392,15 +397,24 @@ impl ConfigApplyTxn<'_> {
                     .await
             }
             TxnBackend::Http { endpoint, .. } if endpoint.replays_pack() => {
-                Ok(EventCursorSeedOutcome::ServerStaged)
+                Ok(EventCursorSeedOutcome::Deferred)
             }
             TxnBackend::Http { .. } => {
                 self.queue_relationship_grant(ConfigRelationshipGrant::SeedEventCursor {
                     seed: seed.clone(),
                 })?;
-                Ok(EventCursorSeedOutcome::Queued)
+                Ok(EventCursorSeedOutcome::Deferred)
             }
         }
+    }
+
+    #[cfg(feature = "embedded-node")]
+    pub(in crate::config_client) async fn seed_node_event_source_cursor_forced(
+        &self,
+        seed: &SeedEventCursorRequest,
+    ) -> Result<EventCursorSeedOutcome> {
+        self.seed_node_event_source_cursor_embedded(seed, true)
+            .await
     }
 }
 
@@ -568,6 +582,14 @@ impl ConfigApplyTxn<'_> {
         seed: &SeedEventCursorRequest,
         force_runtime_owner: bool,
     ) -> Result<EventCursorSeedOutcome> {
+        let cursor_key = seed.cursor_key();
+        if seed.is_tenant_scoped() {
+            return Err(ConfigClientError::OwnerStagedRelationshipDenied {
+                collection: "EventSourceCursor".to_owned(),
+                doc_id: cursor_key,
+            });
+        }
+        crate::graphql::validate_collection_identifier(&seed.source_collection)?;
         let TxnBackend::Embedded {
             node,
             handle,
@@ -586,32 +608,39 @@ impl ConfigApplyTxn<'_> {
         let requester = identity
             .as_ref()
             .ok_or(ConfigClientError::RelationshipActorRequired)?;
-        if !force_runtime_owner
-            && (requester == &runtime || self.controls_agent(&runtime, requester).await?)
-        {
+        if !force_runtime_owner && requester == &runtime {
             return Ok(EventCursorSeedOutcome::Direct);
         }
-        let cursor_key = seed.cursor_key();
         let authority = Authority::Configuration(TargetKind::ControlledAgent);
-        if seed.owner_did != runtime.as_str()
-            || !self
-                .owner_staged_request_allowed(requester, &runtime, "EventSourceCursor", &authority)
-                .await?
-        {
+        let allowed = seed.owner_did == runtime.as_str()
+            && (requester == &runtime
+                || self
+                    .owner_staged_request_allowed(
+                        requester,
+                        &runtime,
+                        "EventSourceCursor",
+                        &authority,
+                    )
+                    .await?);
+        if !allowed {
+            if !force_runtime_owner
+                && seed.owner_did == runtime.as_str()
+                && self.controls_agent(&runtime, requester).await?
+            {
+                return Ok(EventCursorSeedOutcome::Direct);
+            }
             return Err(ConfigClientError::OwnerStagedRelationshipDenied {
                 collection: "EventSourceCursor".to_owned(),
                 doc_id: cursor_key,
             });
         }
-        if !self
-            .admits_target(
-                &runtime,
-                "",
-                &seed.writer_agent_did,
-                &TargetKind::ControlledAgent,
-            )
-            .await?
-        {
+        let Ok(writer_did) = identity::Did::new(&seed.writer_agent_did) else {
+            return Err(ConfigClientError::OwnerStagedTargetRefused {
+                collection: "EventSourceCursor".to_owned(),
+                doc_id: cursor_key,
+            });
+        };
+        if !self.controls_agent(&runtime, &writer_did).await? {
             return Err(ConfigClientError::OwnerStagedTargetRefused {
                 collection: "EventSourceCursor".to_owned(),
                 doc_id: cursor_key,
@@ -626,7 +655,7 @@ impl ConfigApplyTxn<'_> {
         let existing = self
             .execute_local_response_with_actor(
                 &format!(
-                    r#"{{ EventSourceCursor(filter: {{cursor_key: {{_eq: "{}"}}}}, limit: 2) {{ _docID }} }}"#,
+                    r#"{{ EventSourceCursor(filter: {{cursor_key: {{_eq: "{}"}}}}, limit: 2) {{ _docID after }} }}"#,
                     escape_graphql_string(&cursor_key),
                 ),
                 None,
@@ -634,16 +663,30 @@ impl ConfigApplyTxn<'_> {
                 None,
             )
             .await?;
-        if let Some(doc_id) = existing
+        let existing_rows = existing
             .data
             .as_ref()
             .and_then(|data| data.get("EventSourceCursor"))
             .and_then(Value::as_array)
-            .and_then(|rows| rows.first())
-            .and_then(|row| row["_docID"].as_str())
-            .filter(|id| !id.is_empty())
-        {
-            return Ok(EventCursorSeedOutcome::Staged(doc_id.to_owned()));
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        match existing_rows {
+            [] => {}
+            [row] => {
+                if let Some(doc_id) = row["_docID"].as_str().filter(|id| !id.is_empty()) {
+                    let after = row["after"]
+                        .as_str()
+                        .unwrap_or(seed.after.as_str())
+                        .to_owned();
+                    return Ok(EventCursorSeedOutcome::Staged {
+                        doc_id: doc_id.to_owned(),
+                        after,
+                    });
+                }
+            }
+            _ => {
+                return Err(ConfigClientError::DuplicateEventCursor { cursor_key });
+            }
         }
         let cursor = gents_protocol::trigger_delivery::EventSourceCursor {
             cursor_key: cursor_key.clone(),
@@ -663,8 +706,6 @@ impl ConfigApplyTxn<'_> {
         let envelope = crate::graphql::into_data_envelope(created.data);
         let doc_id = crate::graphql::created_doc_id(&envelope, "EventSourceCursor")?;
         let parent_target = super::super::relationships::resource_target("nodes", &node_doc)?;
-        let writer_did = identity::Did::new(&seed.writer_agent_did)
-            .map_err(ConfigClientError::RelationshipTargetIdentity)?;
         let context = self.request_context(Some(runtime));
         for (relation, target) in [
             ("parent", parent_target),
@@ -695,7 +736,10 @@ impl ConfigApplyTxn<'_> {
         }
         self.changed_relationships
             .store(true, std::sync::atomic::Ordering::Release);
-        Ok(EventCursorSeedOutcome::Staged(doc_id))
+        Ok(EventCursorSeedOutcome::Staged {
+            doc_id,
+            after: seed.after.clone(),
+        })
     }
 
     /// `authorized`: `update` on the runtime's own Node row, and a pairing
