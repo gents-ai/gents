@@ -71,3 +71,6 @@ portable-pty = "0.9"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
+
+[lints]
+workspace = true

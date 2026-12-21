@@ -26,6 +26,8 @@ mod fixtures;
 mod layers;
 #[path = "write_owner_structure/lean_runtime.rs"]
 mod lean_runtime;
+#[path = "write_owner_structure/lints.rs"]
+mod lints;
 #[path = "write_owner_structure/oauth.rs"]
 mod oauth;
 #[path = "write_owner_structure/one_owner.rs"]
