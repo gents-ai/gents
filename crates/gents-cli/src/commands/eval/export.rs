@@ -1,14 +1,11 @@
 use std::collections::BTreeMap;
 use std::io::Write;
-use std::path::Path;
 
 use anyhow::{Context, Result};
 use futures_util::stream::{self, StreamExt};
 use gents::eval::{load_run, load_trials, load_verdicts, RunRecord, VerdictRecord};
-use gents_eval::export::nemo_gym::{
-    build_metadata, project_rollout, write_nemo_gym_export, NemoGymCellExport,
-};
-use gents_eval::export::{ExportRecord, ExportStage, ExportVerdict};
+use gents_eval::export::nemo_gym::{project_rollout_with_model, NemoGymExportWriter};
+use gents_eval::export::{redact_diagnostic, ExportRecord, ExportStage, ExportVerdict};
 use gents_eval::report::{load_report, AttemptSummary, RunSummary, SlotReport};
 use gents_eval::runner::embedded::{
     export_retained_transcript, TranscriptCalls, TranscriptOptions,
@@ -38,6 +35,12 @@ pub(crate) fn validate_args(args: &EvalExportArgs) -> Result<(), String> {
             if args.output_file.is_some() {
                 return Err(
                     "--output-file cannot be used with --format nemo-gym; use --output-dir"
+                        .to_owned(),
+                );
+            }
+            if args.calls == Some(EvalExportCallsArg::Final) {
+                return Err(
+                    "--calls final is not supported with --format nemo-gym; NeMo Gym export requires all provider calls"
                         .to_owned(),
                 );
             }
@@ -71,16 +74,21 @@ pub(super) async fn export(
         "retained trial export requires the evaluator identity that created the run"
     );
     let trials = load_trials(&ctx.access, &ctx.owner, &args.run_id).await?;
-    let verdicts_by_id: RapidHashMap<String, VerdictRecord> =
+    let verdicts_by_key: RapidHashMap<(String, String), VerdictRecord> =
         load_verdicts(&ctx.access, &ctx.owner, &args.run_id)
             .await?
             .into_iter()
-            .map(|verdict| (verdict.verdict_id.clone(), verdict))
+            .map(|verdict| {
+                (
+                    (verdict.trial_id.clone(), verdict.verdict_id.clone()),
+                    verdict,
+                )
+            })
             .collect();
     let options = TranscriptOptions {
         calls: match args.format {
             EvalExportFormatArg::NemoGym => TranscriptCalls::All,
-            EvalExportFormatArg::Jsonl => match args.calls {
+            EvalExportFormatArg::Jsonl => match args.calls.unwrap_or(EvalExportCallsArg::Final) {
                 EvalExportCallsArg::Final => TranscriptCalls::Final,
                 EvalExportCallsArg::All => TranscriptCalls::All,
             },
@@ -131,13 +139,62 @@ pub(super) async fn export(
             tasks.push((cell.cell_id.as_str(), slot, latest));
         }
     }
+
+    if tasks.is_empty() {
+        anyhow::bail!(
+            "run {} has no finished trial matching the selection",
+            args.run_id
+        );
+    }
+
+    let nemo_writer = if args.format == EvalExportFormatArg::NemoGym {
+        let output_dir = args
+            .output_dir
+            .clone()
+            .context("--format nemo-gym requires --output-dir")?;
+        let single_cell_layout = args.cell.is_some() || run.origin.cells.len() == 1;
+        let selected_cells: Vec<(String, Option<String>)> = run
+            .origin
+            .cells
+            .iter()
+            .filter(|cell| args.cell.as_deref().is_none_or(|id| id == cell.cell_id))
+            .map(|cell| {
+                (
+                    cell.cell_id.clone(),
+                    Some(cell.inference_profile_id.clone()),
+                )
+            })
+            .collect();
+        let definition_id = run.origin.definition.definition_id.clone();
+        let comparability_version = run.origin.definition.comparability_version;
+        let split = run.origin.split;
+        let writer = nuclei::task::spawn_blocking(move || {
+            let cell_refs: Vec<(&str, Option<&str>)> = selected_cells
+                .iter()
+                .map(|(id, profile)| (id.as_str(), profile.as_deref()))
+                .collect();
+            NemoGymExportWriter::create(
+                &output_dir,
+                single_cell_layout,
+                &definition_id,
+                comparability_version,
+                split,
+                &cell_refs,
+            )
+        })
+        .await?;
+        Some(writer)
+    } else {
+        None
+    };
+
     let concurrency = std::thread::available_parallelism()
         .map(usize::from)
         .unwrap_or(4)
         .clamp(1, MAX_EXPORT_CONCURRENCY);
     let tasks_ref = &tasks;
     let run_summary = &report.run;
-    let verdicts_ref = &verdicts_by_id;
+    let verdicts_ref = &verdicts_by_key;
     let mut completed = stream::iter(grouped_indices)
         .map(|group| async move {
             let mut records = Vec::with_capacity(group.len());
@@ -164,23 +221,8 @@ pub(super) async fn export(
             write_jsonl_stream(args, out, &mut completed).await?;
         }
         EvalExportFormatArg::NemoGym => {
-            let output_dir = args
-                .output_dir
-                .as_deref()
-                .context("--format nemo-gym requires --output-dir")?;
-            let mut ordered: BTreeMap<usize, ExportRecord> = BTreeMap::new();
-            while let Some(group_records) = completed.next().await {
-                for (task_index, record) in group_records {
-                    ordered.insert(task_index, record);
-                }
-            }
-            let records: Vec<ExportRecord> = ordered.into_values().collect();
-            anyhow::ensure!(
-                !records.is_empty(),
-                "run {} has no finished trial matching the selection",
-                args.run_id
-            );
-            write_nemo_gym_output(output_dir, args.cell.is_some(), &run, &records, out)?;
+            let writer = nemo_writer.expect("nemo-gym writer initialized");
+            write_nemo_gym_stream(args, &run, writer, &mut completed, out).await?;
         }
     }
     Ok(())
@@ -242,13 +284,16 @@ where
     Ok(())
 }
 
-fn write_nemo_gym_output(
-    output_dir: &Path,
-    cell_filter_specified: bool,
+async fn write_nemo_gym_stream<S>(
+    args: &EvalExportArgs,
     run: &RunRecord,
-    records: &[ExportRecord],
+    writer: NemoGymExportWriter,
+    completed: &mut S,
     out: &mut dyn Write,
-) -> Result<()> {
+) -> Result<()>
+where
+    S: futures_util::Stream<Item = Vec<(usize, ExportRecord)>> + Unpin,
+{
     let mut case_ordinals: RapidHashMap<String, usize> = run
         .origin
         .case_ids
@@ -256,64 +301,130 @@ fn write_nemo_gym_output(
         .enumerate()
         .map(|(index, case_id)| (case_id.clone(), index))
         .collect();
-    let profile_by_cell: RapidHashMap<&str, &str> = run
+    let profile_by_cell: RapidHashMap<String, String> = run
         .origin
         .cells
         .iter()
-        .map(|cell| (cell.cell_id.as_str(), cell.inference_profile_id.as_str()))
+        .map(|cell| (cell.cell_id.clone(), cell.inference_profile_id.clone()))
         .collect();
 
-    let mut cell_order: Vec<String> = Vec::new();
-    let mut by_cell: RapidHashMap<String, Vec<&ExportRecord>> = RapidHashMap::default();
-    for record in records {
-        if !by_cell.contains_key(&record.cell_id) {
-            cell_order.push(record.cell_id.clone());
+    let mut writer = Some(writer);
+    let mut pending: BTreeMap<usize, ExportRecord> = BTreeMap::new();
+    let mut next_to_write = 0usize;
+    let mut written = 0usize;
+    let mut skipped_unavailable = 0usize;
+
+    while let Some(group_records) = completed.next().await {
+        for (task_index, record) in group_records {
+            pending.insert(task_index, record);
         }
-        by_cell
-            .entry(record.cell_id.clone())
-            .or_default()
-            .push(record);
+        let mut ready = Vec::new();
+        while let Some(record) = pending.remove(&next_to_write) {
+            ready.push(record);
+            next_to_write += 1;
+        }
+        if !ready.is_empty() {
+            let (returned_writer, batch_written, batch_skipped) = write_nemo_gym_batch(
+                writer.take().expect("writer available"),
+                ready,
+                &mut case_ordinals,
+                &profile_by_cell,
+            )
+            .await?;
+            writer = Some(returned_writer);
+            written += batch_written;
+            skipped_unavailable += batch_skipped;
+        }
+    }
+    if !pending.is_empty() {
+        let remaining: Vec<ExportRecord> = pending.into_values().collect();
+        let (returned_writer, batch_written, batch_skipped) = write_nemo_gym_batch(
+            writer.take().expect("writer available"),
+            remaining,
+            &mut case_ordinals,
+            &profile_by_cell,
+        )
+        .await?;
+        writer = Some(returned_writer);
+        written += batch_written;
+        skipped_unavailable += batch_skipped;
     }
 
-    let mut exports = Vec::with_capacity(cell_order.len());
-    for cell_id in cell_order {
-        let cell_records = by_cell.remove(&cell_id).unwrap_or_default();
-        let fallback_model = profile_by_cell.get(cell_id.as_str()).copied();
-        let mut rollouts = Vec::with_capacity(cell_records.len());
-        for record in cell_records {
-            let next_ordinal = case_ordinals.len();
-            let ordinal = *case_ordinals
-                .entry(record.case_id.clone())
-                .or_insert(next_ordinal);
-            rollouts.push(project_rollout(record, ordinal, fallback_model));
+    if written == 0 {
+        drop(writer);
+        if skipped_unavailable > 0 {
+            anyhow::bail!(
+                "run {} had no exportable rollouts ({skipped_unavailable} skipped with unavailable transcripts)",
+                args.run_id
+            );
         }
-        let metadata = build_metadata(
-            &run.origin.definition.definition_id,
-            run.origin.definition.comparability_version,
-            run.origin.split,
-            &cell_id,
-            &rollouts,
-            fallback_model,
+        anyhow::bail!(
+            "run {} has no finished trial matching the selection",
+            args.run_id
         );
-        exports.push(NemoGymCellExport {
-            cell_id,
-            metadata,
-            rollouts,
-        });
     }
 
-    let single_cell_layout = cell_filter_specified || exports.len() == 1;
-    let written_dirs = write_nemo_gym_export(output_dir, single_cell_layout, &exports)?;
-    for (cell, dir) in exports.iter().zip(written_dirs) {
+    let writer = writer.take().expect("writer available");
+    let summaries = nuclei::task::spawn_blocking(move || writer.finish()).await?;
+    for summary in &summaries {
         writeln!(
             out,
             "exported {} rollout(s) for cell {} to {}",
-            cell.rollouts.len(),
-            cell.cell_id,
-            dir.display()
+            summary.rollout_count,
+            summary.cell_id,
+            summary.output_dir.display()
+        )?;
+    }
+    if skipped_unavailable > 0 {
+        writeln!(
+            out,
+            "skipped {skipped_unavailable} rollout(s) with unavailable transcripts"
         )?;
     }
     Ok(())
+}
+
+async fn write_nemo_gym_batch(
+    mut writer: NemoGymExportWriter,
+    records: Vec<ExportRecord>,
+    case_ordinals: &mut RapidHashMap<String, usize>,
+    profile_by_cell: &RapidHashMap<String, String>,
+) -> Result<(NemoGymExportWriter, usize, usize)> {
+    let mut prepared = Vec::with_capacity(records.len());
+    let mut skipped_unavailable = 0usize;
+    for record in records {
+        if record.has_unavailable_transcript() {
+            tracing::warn!(
+                cell_id = %record.cell_id,
+                case_id = %record.case_id,
+                trial_index = record.trial_index,
+                trial_id = %record.trial_id,
+                "skipping rollout with unavailable transcript for nemo-gym export"
+            );
+            skipped_unavailable += 1;
+            continue;
+        }
+        let next_ordinal = case_ordinals.len();
+        let ordinal = *case_ordinals
+            .entry(record.case_id.clone())
+            .or_insert(next_ordinal);
+        let fallback_model = profile_by_cell.get(&record.cell_id).cloned();
+        prepared.push((record, ordinal, fallback_model));
+    }
+    if prepared.is_empty() {
+        return Ok((writer, 0, skipped_unavailable));
+    }
+    let written = prepared.len();
+    let writer = nuclei::task::spawn_blocking(move || -> Result<NemoGymExportWriter> {
+        for (record, ordinal, fallback_model) in prepared {
+            let (rollout, observed_model) =
+                project_rollout_with_model(&record, ordinal, fallback_model.as_deref());
+            writer.write_rollout(&record.cell_id, &rollout, observed_model.as_deref())?;
+        }
+        Ok(writer)
+    })
+    .await?;
+    Ok((writer, written, skipped_unavailable))
 }
 
 async fn export_slot(
@@ -322,30 +433,39 @@ async fn export_slot(
     cell_id: &str,
     slot: &SlotReport,
     latest: &AttemptSummary,
-    verdicts_by_id: &RapidHashMap<String, VerdictRecord>,
+    verdicts_by_key: &RapidHashMap<(String, String), VerdictRecord>,
     options: TranscriptOptions,
 ) -> ExportRecord {
-    let transcript = export_retained_transcript(
-        &ctx.runtime,
-        &ctx.runs_dir(),
-        &TrialLocator {
-            trial_node_did: latest.trial_node_did.clone(),
-            peer_node_dids: Vec::new(),
-            session_id: latest.session_id.clone(),
-            home_hint: latest.home_hint.clone(),
-        },
-        ctx.evaluator.as_ref(),
-        latest
-            .stages
-            .iter()
-            .filter_map(|stage| stage.request_id.clone())
-            .collect(),
-        options,
-    )
-    .await;
-    let (mut transcripts, transcript_usage, transcript_error) = match transcript {
-        Ok(transcript) => (transcript.stages, Some(transcript.usage), None),
-        Err(error) => (Vec::new(), None, Some(format!("{error:#}"))),
+    let stage_request_ids: Vec<String> = latest
+        .stages
+        .iter()
+        .filter_map(|stage| stage.request_id.clone())
+        .collect();
+    let (mut transcripts, transcript_usage, transcript_error) = if stage_request_ids.is_empty() {
+        (Vec::new(), None, None)
+    } else {
+        match export_retained_transcript(
+            &ctx.runtime,
+            &ctx.runs_dir(),
+            &TrialLocator {
+                trial_node_did: latest.trial_node_did.clone(),
+                peer_node_dids: Vec::new(),
+                session_id: latest.session_id.clone(),
+                home_hint: latest.home_hint.clone(),
+            },
+            ctx.evaluator.as_ref(),
+            stage_request_ids,
+            options,
+        )
+        .await
+        {
+            Ok(transcript) => (transcript.stages, Some(transcript.usage), None),
+            Err(error) => (
+                Vec::new(),
+                None,
+                Some(redact_diagnostic(format!("{error:#}"), options.redaction)),
+            ),
+        }
     };
     let stages = latest
         .stages
@@ -359,7 +479,8 @@ async fn export_slot(
                 .map(|verdict| {
                     ExportVerdict::from_slot_and_record(
                         verdict.clone(),
-                        verdicts_by_id.get(&verdict.verdict_id),
+                        verdicts_by_key.get(&(latest.trial_id.clone(), verdict.verdict_id.clone())),
+                        options.redaction,
                     )
                 })
                 .collect(),
@@ -406,7 +527,7 @@ mod tests {
             cases: Vec::new(),
             trial: None,
             format,
-            calls: EvalExportCallsArg::Final,
+            calls: None,
             redaction: TraceProjectionRedactionArg::Full,
             output_file: None,
             output_dir: None,
@@ -433,13 +554,18 @@ mod tests {
         nemo_with_both.output_file = Some(PathBuf::from("/tmp/out.jsonl"));
         assert!(validate_args(&nemo_with_both).is_err());
 
+        let mut nemo_with_final = base_args(EvalExportFormatArg::NemoGym);
+        nemo_with_final.output_dir = Some(PathBuf::from("/tmp/out"));
+        nemo_with_final.calls = Some(EvalExportCallsArg::Final);
+        assert!(validate_args(&nemo_with_final).is_err());
+
         let mut nemo_ok = base_args(EvalExportFormatArg::NemoGym);
         nemo_ok.output_dir = Some(PathBuf::from("/tmp/out"));
         assert!(validate_args(&nemo_ok).is_ok());
     }
 
     #[nuclei::test]
-    async fn export_enriches_verdicts_and_writes_single_and_multi_cell_nemo_gym_layouts() {
+    async fn export_enriches_verdicts_respects_redaction_and_writes_nemo_gym_layouts() {
         use super::super::testing::{eval, executor, Fixture};
         use nuclei::sync::CancellationToken;
         use serde_json::Value;
@@ -461,8 +587,41 @@ mod tests {
         let first_verdict = &records[0]["stages"][0]["verdicts"][0];
         assert!(
             first_verdict.get("raw").is_some_and(|raw| !raw.is_null()),
-            "jsonl export preserves VerdictRecord.raw: {first_verdict}"
+            "jsonl export preserves VerdictRecord.raw in full mode: {first_verdict}"
         );
+
+        let redacted_jsonl = eval(
+            &fixture,
+            &[
+                "export",
+                "run-ng",
+                "--cell",
+                "baseline",
+                "--redaction",
+                "public",
+            ],
+        )
+        .await
+        .unwrap();
+        for line in redacted_jsonl.lines() {
+            let record: Value = serde_json::from_str(line).unwrap();
+            for stage in record["stages"].as_array().unwrap() {
+                for verdict in stage["verdicts"].as_array().unwrap() {
+                    assert!(
+                        verdict.get("raw").is_none(),
+                        "public redaction omits raw verdict payload: {verdict}"
+                    );
+                    assert!(
+                        verdict.get("feedback").is_none(),
+                        "public redaction omits verdict feedback: {verdict}"
+                    );
+                    assert!(
+                        verdict.get("detail").is_none_or(Value::is_null),
+                        "public redaction clears verdict detail: {verdict}"
+                    );
+                }
+            }
+        }
 
         let tempdir = tempfile::tempdir().unwrap();
         let multi_dir = tempdir.path().join("multi");
@@ -499,6 +658,24 @@ mod tests {
             );
         }
 
+        let reuse_err = eval(
+            &fixture,
+            &[
+                "export",
+                "run-ng",
+                "--format",
+                "nemo-gym",
+                "--output-dir",
+                &multi_str,
+            ],
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            reuse_err.to_string().contains("not empty"),
+            "unexpected error: {reuse_err:#}"
+        );
+
         let single_dir = tempdir.path().join("single");
         let single_str = single_dir.display().to_string();
         eval(
@@ -527,6 +704,7 @@ mod tests {
             .iter()
             .find(|row| row["_ng_task_id"]["task_id"] == "val-a")
             .expect("failing val-a rollout");
+        assert_eq!(failed["_ng_task_id"]["taskset"], "cli-def@v1:validation");
         assert_eq!(failed["reward"], Value::from(0.0));
         assert_eq!(failed["evaluation_completed"], Value::Bool(true));
         assert!(failed["test_results"]["stages"][0]["verdicts"][0]["raw"].is_object());

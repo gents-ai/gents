@@ -362,7 +362,7 @@ pub(crate) struct EvalTrialArgs {
     pub(crate) scope: EvalScopeArgs,
 }
 
-const EVAL_EXPORT_AFTER_HELP: &str = "Default (--format jsonl): one JSON line per finished trial (its slot's latest attempt): the run, case and trial, its class, score and report usage, and per stage its verdicts (including raw detail and feedback) and transcript. A stage's transcript holds the exact provider request body of its last inference call (every provider call with --calls all), whose messages and tools are what the model saw, and its final assistant message as that provider's history renders it, beside the request's usage, tool calls, compactions and the tool outputs its history carries as stubs. Requests a stage caused or continued into — a background tool's completion, an in-stage follow-up prod, or a delegated agent's request — carry transcripts of their own under child_requests. With --format nemo-gym --output-dir <DIR>, writes AutoFA-compatible NeMo Gym directories (eval_metadata.json + rollouts.jsonl; one directory for a single cell or one subdirectory per cell). Requires the evaluator identity that created the run. --redaction training-safe or public blanks every message, reasoning and tool argument or result string, keeping roles, part kinds, ids and tool names; it is not for fine-tuning text.";
+const EVAL_EXPORT_AFTER_HELP: &str = "Default (--format jsonl): one JSON line per finished trial (its slot's latest attempt): the run, case and trial, its class, score and report usage, and per stage its verdicts (including raw detail and feedback in full mode) and transcript. A stage's transcript holds the exact provider request body of its last inference call (every provider call with --calls all), whose messages and tools are what the model saw, and its final assistant message as that provider's history renders it, beside the request's usage, tool calls, compactions and the tool outputs its history carries as stubs. Requests a stage caused or continued into — a background tool's completion, an in-stage follow-up prod, or a delegated agent's request — carry transcripts of their own under child_requests. With --format nemo-gym --output-dir <DIR>, writes AutoFA-compatible NeMo Gym directories (eval_metadata.json + rollouts.jsonl; flat layout when --cell is set or the run has one cell, one subdirectory per cell otherwise) into a new or empty directory using all provider calls (--calls final is refused). Requires the evaluator identity that created the run. --redaction training-safe or public blanks every message, reasoning, tool argument or result string, and free-form verdict raw/feedback/detail text, keeping roles, part kinds, ids, tool names, and structured verdict codes; it is not for fine-tuning text.";
 
 #[derive(clap::Args)]
 pub(crate) struct EvalExportArgs {
@@ -379,9 +379,10 @@ pub(crate) struct EvalExportArgs {
     /// Output format: raw Gents JSONL or NeMo Gym rollout directory.
     #[arg(long, value_enum, default_value_t = EvalExportFormatArg::Jsonl)]
     pub(crate) format: EvalExportFormatArg,
-    /// Each stage's last inference call, or every provider call it made.
-    #[arg(long, value_enum, default_value_t = EvalExportCallsArg::Final)]
-    pub(crate) calls: EvalExportCallsArg,
+    /// Each stage's last inference call, or every provider call it made
+    /// (defaults to `final` for jsonl and `all` for nemo-gym).
+    #[arg(long, value_enum)]
+    pub(crate) calls: Option<EvalExportCallsArg>,
     #[arg(long, value_enum, default_value_t = super::TraceProjectionRedactionArg::Full)]
     pub(crate) redaction: super::TraceProjectionRedactionArg,
     /// Write the JSONL here instead of stdout (only with --format jsonl).
@@ -401,7 +402,7 @@ pub(crate) enum EvalExportFormatArg {
     NemoGym,
 }
 
-#[derive(Clone, Copy, Debug, ValueEnum)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 pub(crate) enum EvalExportCallsArg {
     Final,
     All,

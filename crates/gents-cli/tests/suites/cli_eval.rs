@@ -184,7 +184,7 @@ fn eval_export_format_and_output_flags_validate_usage() -> Result<()> {
     assert!(help.contains("nemo-gym"), "{help}");
     assert!(help.contains("--output-dir"), "{help}");
 
-    let cases: [(&[&str], &str); 3] = [
+    let cases: [(&[&str], &str); 4] = [
         (
             &["utils", "eval", "export", "r1", "--format", "nemo-gym"],
             "--format nemo-gym requires --output-dir",
@@ -216,6 +216,21 @@ fn eval_export_format_and_output_flags_validate_usage() -> Result<()> {
                 "out.jsonl",
             ],
             "--output-file cannot be used with --format nemo-gym",
+        ),
+        (
+            &[
+                "utils",
+                "eval",
+                "export",
+                "r1",
+                "--format",
+                "nemo-gym",
+                "--output-dir",
+                "out",
+                "--calls",
+                "final",
+            ],
+            "--calls final is not supported with --format nemo-gym",
         ),
     ];
     for (argv, message) in cases {

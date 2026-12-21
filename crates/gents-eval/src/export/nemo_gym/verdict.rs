@@ -1,4 +1,6 @@
 use gents::eval::{classify, EvidenceClass, OutcomeKind, ProviderReason};
+use gents_documents::EvalTier;
+use gents_observe::observe::adapter_projection::ProjectionRedactionMode;
 use serde_json::{json, Value};
 
 use crate::export::{ExportRecord, ExportStage, ExportVerdict};
@@ -24,22 +26,28 @@ pub(super) fn error_kind(record: &ExportRecord) -> Option<String> {
     if binary_reward(record.class).is_some() {
         return None;
     }
-    for stage in &record.stages {
-        if let Some(kind) = stage.completion.failure_kind {
-            return Some(format_outcome_kind(kind, stage.completion.provider_reason));
+    let acceptance_verdicts = record.stages.iter().flat_map(|stage| {
+        stage.verdicts.iter().filter(|verdict| {
+            verdict.summary.tier == EvalTier::Acceptance && verdict.summary.weight > 0
+        })
+    });
+    for target in [EvidenceClass::NotEvidence, EvidenceClass::Unknown] {
+        if let Some(verdict) = acceptance_verdicts.clone().find(|verdict| {
+            classify(verdict.summary.kind, verdict.summary.provider_reason) == target
+        }) {
+            return Some(format_outcome_kind(
+                verdict.summary.kind,
+                verdict.summary.provider_reason,
+            ));
         }
     }
-    for stage in &record.stages {
-        for verdict in &stage.verdicts {
-            if matches!(
-                classify(verdict.summary.kind, verdict.summary.provider_reason),
-                EvidenceClass::NotEvidence | EvidenceClass::Unknown
-            ) {
-                return Some(format_outcome_kind(
-                    verdict.summary.kind,
-                    verdict.summary.provider_reason,
-                ));
-            }
+    for target in [EvidenceClass::NotEvidence, EvidenceClass::Unknown] {
+        if let Some((kind, reason)) = record.stages.iter().find_map(|stage| {
+            let kind = stage.completion.failure_kind?;
+            (classify(kind, stage.completion.provider_reason) == target)
+                .then_some((kind, stage.completion.provider_reason))
+        }) {
+            return Some(format_outcome_kind(kind, reason));
         }
     }
     Some(slot_class_slug(record.class).to_owned())
@@ -57,6 +65,7 @@ pub(super) fn slot_class_slug(class: SlotClass) -> &'static str {
 }
 
 pub(super) fn format_test_output(record: &ExportRecord) -> String {
+    let redacted = record.redaction != ProjectionRedactionMode::Full;
     let mut lines = Vec::new();
     let score_label = record
         .score_bp
@@ -70,16 +79,21 @@ pub(super) fn format_test_output(record: &ExportRecord) -> String {
     for stage in &record.stages {
         lines.push(stage_header(stage));
         for verdict in &stage.verdicts {
-            append_verdict_lines(verdict, &mut lines);
+            append_verdict_lines(verdict, redacted, &mut lines);
         }
     }
     if let Some(error) = record.transcript_error.as_deref() {
-        lines.push(format!("transcript_error: {error}"));
+        if redacted {
+            lines.push("transcript_error: [redacted]".to_owned());
+        } else {
+            lines.push(format!("transcript_error: {error}"));
+        }
     }
     lines.join("\n")
 }
 
 pub(super) fn build_test_results(record: &ExportRecord) -> Value {
+    let redacted = record.redaction != ProjectionRedactionMode::Full;
     let stages: Vec<Value> = record
         .stages
         .iter()
@@ -101,14 +115,16 @@ pub(super) fn build_test_results(record: &ExportRecord) -> Value {
                     if let Some(code) = verdict.summary.reason_code.as_deref() {
                         entry.insert("reason_code".to_owned(), json!(code));
                     }
-                    if let Some(detail) = verdict.summary.detail.as_deref() {
-                        entry.insert("detail".to_owned(), json!(detail));
-                    }
-                    if !verdict.raw.is_null() {
-                        entry.insert("raw".to_owned(), verdict.raw.clone());
-                    }
-                    if let Some(feedback) = verdict.feedback.as_deref() {
-                        entry.insert("feedback".to_owned(), json!(feedback));
+                    if !redacted {
+                        if let Some(detail) = verdict.summary.detail.as_deref() {
+                            entry.insert("detail".to_owned(), json!(detail));
+                        }
+                        if !verdict.raw.is_null() {
+                            entry.insert("raw".to_owned(), verdict.raw.clone());
+                        }
+                        if let Some(feedback) = verdict.feedback.as_deref() {
+                            entry.insert("feedback".to_owned(), json!(feedback));
+                        }
                     }
                     Value::Object(entry)
                 })
@@ -150,7 +166,7 @@ fn stage_header(stage: &ExportStage) -> String {
     parts.join(" ")
 }
 
-fn append_verdict_lines(verdict: &ExportVerdict, lines: &mut Vec<String>) {
+fn append_verdict_lines(verdict: &ExportVerdict, redacted: bool, lines: &mut Vec<String>) {
     let mut header = format!(
         "  - {} [{}]",
         verdict.summary.check,
@@ -162,10 +178,15 @@ fn append_verdict_lines(verdict: &ExportVerdict, lines: &mut Vec<String>) {
     if let Some(code) = verdict.summary.reason_code.as_deref() {
         header.push_str(&format!(" reason={code}"));
     }
-    if let Some(detail) = verdict.summary.detail.as_deref() {
-        header.push_str(&format!(" detail={detail}"));
+    if !redacted {
+        if let Some(detail) = verdict.summary.detail.as_deref() {
+            header.push_str(&format!(" detail={detail}"));
+        }
     }
     lines.push(header);
+    if redacted {
+        return;
+    }
     if let Some(unmet) = verdict.raw.get("unmet").and_then(Value::as_array) {
         for item in unmet {
             let text = match item {

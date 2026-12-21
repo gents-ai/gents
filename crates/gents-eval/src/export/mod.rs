@@ -2,7 +2,7 @@ pub mod nemo_gym;
 
 use gents::eval::{StageCompletion, TrialUsage, VerdictRecord};
 use gents_documents::EvalSplit;
-use gents_observe::observe::adapter_projection::ProjectionRedactionMode;
+use gents_observe::observe::adapter_projection::{redact_conversation, ProjectionRedactionMode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -20,12 +20,34 @@ pub struct ExportVerdict {
 }
 
 impl ExportVerdict {
-    pub fn from_slot_and_record(summary: SlotVerdict, record: Option<&VerdictRecord>) -> Self {
+    pub fn from_slot_and_record(
+        mut summary: SlotVerdict,
+        record: Option<&VerdictRecord>,
+        redaction: ProjectionRedactionMode,
+    ) -> Self {
+        if redaction != ProjectionRedactionMode::Full {
+            summary.detail = None;
+            return Self {
+                summary,
+                raw: Value::Null,
+                feedback: None,
+            };
+        }
         Self {
             summary,
             raw: record.map(|item| item.raw.clone()).unwrap_or(Value::Null),
             feedback: record.and_then(|item| item.feedback.clone()),
         }
+    }
+}
+
+pub fn redact_diagnostic(text: String, redaction: ProjectionRedactionMode) -> String {
+    if redaction == ProjectionRedactionMode::Full {
+        return text;
+    }
+    match redact_conversation(Value::String(text), redaction) {
+        Value::String(redacted) => redacted,
+        other => other.to_string(),
     }
 }
 
@@ -56,4 +78,14 @@ pub struct ExportRecord {
     pub redaction: ProjectionRedactionMode,
     pub stages: Vec<ExportStage>,
     pub transcript_error: Option<String>,
+}
+
+impl ExportRecord {
+    pub fn has_unavailable_transcript(&self) -> bool {
+        self.transcript_error.is_some()
+            || self
+                .stages
+                .iter()
+                .any(|stage| stage.completion.request_id.is_some() && stage.transcript.is_none())
+    }
 }
