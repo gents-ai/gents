@@ -383,6 +383,14 @@ async fn finish_inference_stream(
                     anyhow::Error::new(error).context("agent stream failed"),
                 ));
             }
+            _ if error
+                .capture_refusal()
+                .is_some_and(gents_loop::completion_retry::capture_refusal_parks) =>
+            {
+                return Ok(HandleRequestOutcome::StoreUnavailable(
+                    anyhow::Error::new(error).context("agent stream failed"),
+                ));
+            }
             _ => {}
         }
         return Ok(HandleRequestOutcome::FailedAfterResponse(anyhow!(
