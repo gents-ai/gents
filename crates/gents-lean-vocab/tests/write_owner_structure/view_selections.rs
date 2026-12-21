@@ -431,7 +431,7 @@ fn graphql_view_selections_cover_row_fields() {
     let schemas = load_graphql_schemas();
     assert!(
         !schemas.is_empty(),
-        "expected GraphQL schema definitions from gents_schemas::ALL_COLLECTION_FIELDS"
+        "expected GraphQL schema definitions from gents_protocol::document_query::fields::ALL_COLLECTION_FIELDS"
     );
     let parsed = parse_production(&root, production_sources(&root));
     let gaps = collect_view_selection_gaps(&parsed, &schemas);

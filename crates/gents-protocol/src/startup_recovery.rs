@@ -171,7 +171,7 @@ impl StartupRecoveryReport {
     /// emit an operator/XO notice iff the prior run ended uncleanly, recovery
     /// repaired stuck work, or a recovery pass failed.
     pub const fn should_notify(&self) -> bool {
-        self.previous_run_unclean || self.recovered_any || self.recovery_failed
+        self.previous_exit.is_unclean() || self.recovered_any || self.recovery_failed
     }
 
     /// Whether startup recovery repaired work a predecessor left or failed to
@@ -447,13 +447,9 @@ mod tests {
 
     #[test]
     fn report_round_trips_atomically_on_disk() {
-        let dir = std::env::temp_dir().join(format!(
-            "gents-startup-recovery-test-{}",
-            std::process::id()
-        ));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        assert_eq!(read_startup_recovery_report(&dir).unwrap(), None);
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        assert_eq!(read_startup_recovery_report(dir).unwrap(), None);
 
         let counts = StartupRecoveryLayerCounts {
             requests_recovered: 2,
@@ -484,9 +480,8 @@ mod tests {
             errors: Vec::new(),
             summary,
         };
-        write_startup_recovery_report(&dir, &report).unwrap();
-        let loaded = read_startup_recovery_report(&dir).unwrap().unwrap();
+        write_startup_recovery_report(dir, &report).unwrap();
+        let loaded = read_startup_recovery_report(dir).unwrap().unwrap();
         assert_eq!(loaded, report);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

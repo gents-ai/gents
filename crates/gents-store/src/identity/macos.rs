@@ -288,56 +288,39 @@ fn macos_keychain_add_in(
 }
 
 #[cfg(target_os = "macos")]
+type SecTrustedApplicationRef = *mut std::ffi::c_void;
+
+// FourCC constants from `<Security/SecKeychainItem.h>`.
+#[cfg(target_os = "macos")]
+const K_SEC_GENERIC_PASSWORD_ITEM_CLASS: u32 = u32::from_be_bytes(*b"genp");
+#[cfg(target_os = "macos")]
+const K_SEC_SERVICE_ITEM_ATTR: u32 = u32::from_be_bytes(*b"svce");
+#[cfg(target_os = "macos")]
+const K_SEC_ACCOUNT_ITEM_ATTR: u32 = u32::from_be_bytes(*b"acct");
+#[cfg(target_os = "macos")]
+const K_SEC_LABEL_ITEM_ATTR: u32 = u32::from_be_bytes(*b"labl");
+
+#[cfg(target_os = "macos")]
 #[allow(non_snake_case)]
-mod system_keychain_ffi {
-    use core_foundation::base::CFTypeRef;
-    use security_framework_sys::base::{
-        SecAccessRef, SecKeychainAttributeList, SecKeychainItemRef, SecKeychainRef,
-    };
-    use std::ffi::{c_char, c_void};
-
-    pub type SecTrustedApplicationRef = *mut c_void;
-
-    // FourCC constants from `<Security/SecKeychainItem.h>`.
-    pub const K_SEC_GENERIC_PASSWORD_ITEM_CLASS: u32 = u32::from_be_bytes(*b"genp");
-    pub const K_SEC_SERVICE_ITEM_ATTR: u32 = u32::from_be_bytes(*b"svce");
-    pub const K_SEC_ACCOUNT_ITEM_ATTR: u32 = u32::from_be_bytes(*b"acct");
-    pub const K_SEC_LABEL_ITEM_ATTR: u32 = u32::from_be_bytes(*b"labl");
-
-    extern "C" {
-        pub fn SecTrustedApplicationCreateFromPath(
-            path: *const c_char,
-            app: *mut SecTrustedApplicationRef,
-        ) -> i32;
-        pub fn SecAccessCreate(
-            descriptor: CFTypeRef,
-            trustedlist: CFTypeRef,
-            access: *mut SecAccessRef,
-        ) -> i32;
-        pub fn SecKeychainItemCreateFromContent(
-            itemClass: u32,
-            attrList: *mut SecKeychainAttributeList,
-            length: u32,
-            data: *const c_void,
-            keychainRef: SecKeychainRef,
-            initialAccess: SecAccessRef,
-            itemRef: *mut SecKeychainItemRef,
-        ) -> i32;
-    }
-}
-
-#[cfg(target_os = "macos")]
-struct OwnedTrustedApplication(system_keychain_ffi::SecTrustedApplicationRef);
-
-#[cfg(target_os = "macos")]
-impl Drop for OwnedTrustedApplication {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe {
-                core_foundation::base::CFRelease(self.0.cast());
-            }
-        }
-    }
+extern "C" {
+    fn SecTrustedApplicationCreateFromPath(
+        path: *const std::ffi::c_char,
+        app: *mut SecTrustedApplicationRef,
+    ) -> i32;
+    fn SecAccessCreate(
+        descriptor: core_foundation::base::CFTypeRef,
+        trustedlist: core_foundation::base::CFTypeRef,
+        access: *mut security_framework_sys::base::SecAccessRef,
+    ) -> i32;
+    fn SecKeychainItemCreateFromContent(
+        itemClass: u32,
+        attrList: *mut security_framework_sys::base::SecKeychainAttributeList,
+        length: u32,
+        data: *const std::ffi::c_void,
+        keychainRef: security_framework_sys::base::SecKeychainRef,
+        initialAccess: security_framework_sys::base::SecAccessRef,
+        itemRef: *mut security_framework_sys::base::SecKeychainItemRef,
+    ) -> i32;
 }
 
 #[cfg(target_os = "macos")]
@@ -345,12 +328,12 @@ fn build_system_keychain_access(
     service: &str,
 ) -> Result<security_framework::os::macos::access::SecAccess> {
     use core_foundation::array::CFArray;
-    use core_foundation::base::TCFType;
+    use core_foundation::base::{CFType, TCFType};
     use core_foundation::string::CFString;
     use security_framework::base::Error as SecurityError;
     use security_framework::os::macos::access::SecAccess;
-    use security_framework_sys::base::errSecSuccess;
-    use std::ffi::{c_void, CString};
+    use security_framework_sys::base::{errSecInternalComponent, errSecSuccess};
+    use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     use std::ptr;
 
@@ -359,21 +342,23 @@ fn build_system_keychain_access(
         .map_err(|_| IdentityError::SystemKeychainExecutablePath)?;
     let mut trusted_application = ptr::null_mut();
     let status = unsafe {
-        system_keychain_ffi::SecTrustedApplicationCreateFromPath(
-            executable.as_ptr(),
-            &mut trusted_application,
-        )
+        SecTrustedApplicationCreateFromPath(executable.as_ptr(), &mut trusted_application)
     };
     if status != errSecSuccess {
         return Err(IdentityError::Keychain(SecurityError::from_code(status)));
     }
-    let trusted_application = OwnedTrustedApplication(trusted_application);
+    if trusted_application.is_null() {
+        return Err(IdentityError::Keychain(SecurityError::from_code(
+            errSecInternalComponent,
+        )));
+    }
+    let trusted_application = unsafe { CFType::wrap_under_create_rule(trusted_application.cast()) };
 
-    let trusted = CFArray::from_copyable(&[trusted_application.0 as *const c_void]);
+    let trusted = CFArray::from_CFTypes(&[trusted_application]);
     let descriptor = CFString::new(service);
     let mut access = ptr::null_mut();
     let status = unsafe {
-        system_keychain_ffi::SecAccessCreate(
+        SecAccessCreate(
             descriptor.as_CFTypeRef(),
             trusted.as_CFTypeRef(),
             &mut access,
@@ -381,6 +366,11 @@ fn build_system_keychain_access(
     };
     if status != errSecSuccess {
         return Err(IdentityError::Keychain(SecurityError::from_code(status)));
+    }
+    if access.is_null() {
+        return Err(IdentityError::Keychain(SecurityError::from_code(
+            errSecInternalComponent,
+        )));
     }
     Ok(unsafe { SecAccess::wrap_under_create_rule(access) })
 }
@@ -409,17 +399,17 @@ fn create_generic_password_with_access(
 
     let mut attrs = [
         SecKeychainAttribute {
-            tag: system_keychain_ffi::K_SEC_SERVICE_ITEM_ATTR,
+            tag: K_SEC_SERVICE_ITEM_ATTR,
             length: service_len,
             data: service.as_ptr().cast_mut().cast(),
         },
         SecKeychainAttribute {
-            tag: system_keychain_ffi::K_SEC_ACCOUNT_ITEM_ATTR,
+            tag: K_SEC_ACCOUNT_ITEM_ATTR,
             length: label_len,
             data: label.as_ptr().cast_mut().cast(),
         },
         SecKeychainAttribute {
-            tag: system_keychain_ffi::K_SEC_LABEL_ITEM_ATTR,
+            tag: K_SEC_LABEL_ITEM_ATTR,
             length: service_len,
             data: service.as_ptr().cast_mut().cast(),
         },
@@ -429,8 +419,8 @@ fn create_generic_password_with_access(
         attr: attrs.as_mut_ptr(),
     };
     let status = unsafe {
-        system_keychain_ffi::SecKeychainItemCreateFromContent(
-            system_keychain_ffi::K_SEC_GENERIC_PASSWORD_ITEM_CLASS,
+        SecKeychainItemCreateFromContent(
+            K_SEC_GENERIC_PASSWORD_ITEM_CLASS,
             &mut attr_list,
             secret_len,
             secret.as_ptr().cast(),

@@ -296,7 +296,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=_resolve_default_min_free_gib(),
         help=(
             "Minimum required free disk space in GiB before Cargo cache reclamation "
-            "(defaults to GENTS_PREFLIGHT_MIN_FREE_GIB, then CARGO_BUILD_MIN_FREE_GIB, "
+            "(defaults to GENTS_PREFLIGHT_MIN_FREE_GIB, "
             f"else {DEFAULT_MIN_FREE_GIB:g}; 0 disables)."
         ),
     )

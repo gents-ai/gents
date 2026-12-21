@@ -444,7 +444,7 @@ class Selection(unittest.TestCase):
         self.assertEqual(groups(selection), {"store": ["gents-store"], gate.MACOS_ONLY: []})
         self.assertEqual(
             gate.macos_only_tests("gents-store"),
-            {("--lib",): ["macos_system_keychain_tests::", "system_keychain_ffi::"]},
+            {("--lib",): ["macos_system_keychain_tests::"]},
         )
         self.assertIn("gents-cli", selection["built"])
         self.assertIn("lint", selection["jobs"])
