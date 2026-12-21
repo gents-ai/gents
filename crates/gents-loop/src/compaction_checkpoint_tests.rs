@@ -91,6 +91,116 @@ fn collect_texts(value: &Value, texts: &mut Vec<String>) {
     }
 }
 
+#[nuclei::test]
+async fn consecutive_session_compactions_roll_state_outside_the_exact_message_range() {
+    use crate::prompt::{compaction_summary_message, join_compaction_summaries};
+
+    let model = ScriptedProvider::new([
+        Reply::text(
+            json!({
+                "goal": "Publish the guide", "constraints_and_preferences": ["offline only"],
+                "key_decisions": ["Markdown for portability"],
+                "next_actions": ["Fix broken links", "Review examples"]
+            })
+            .to_string(),
+        ),
+        Reply::text(
+            json!({
+                "goal": "Publish the guide", "constraints_and_preferences": ["offline only"],
+                "key_decisions": ["Markdown for portability"],
+                "completed_work": ["Links repaired"], "verification": ["PASS link check"],
+                "next_actions": ["Review examples"]
+            })
+            .to_string(),
+        ),
+    ])
+    .claiming_capture();
+    let engine = ProviderReductionEngine::new(
+        Arc::new(model.clone()),
+        crate::test_support::owned_loop::test_loop_config(),
+    );
+    let mut options = ReductionOptions {
+        keep_recent_tokens: 0,
+        summary_max_output_tokens: 512,
+        prior_file_activity: FileActivity {
+            files_read: vec!["guide.md".into()],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let admission = ReductionAdmission::required(1, 0);
+    let first = engine
+        .reduce(
+            vec![
+                Message::user("Publish the guide offline, fixing links and reviewing examples."),
+                Message::assistant("Links repaired. Check passed."),
+            ],
+            16_000,
+            &options,
+            admission,
+        )
+        .await
+        .unwrap();
+    let first = first.exact_reduction().unwrap();
+    let mut entries = vec![first.checkpoint.to_owned()];
+    options.prior_checkpoint = Some(join_compaction_summaries(&entries));
+    let tail = Message::user("What remains?");
+    let mut source = first.retained_suffix.to_vec();
+    source.push(tail.clone());
+    let second = engine
+        .reduce(source.clone(), 16_000, &options, admission)
+        .await
+        .unwrap();
+    let second = second.exact_reduction().unwrap();
+    assert_eq!(second.compacted_prefix, first.retained_suffix);
+    assert_eq!(second.retained_suffix, &[tail]);
+    let requests = model.requests();
+    assert_eq!(requests.len(), 2);
+    let history = &requests[1].chat_history;
+    let Message::System { content } = &history[0] else {
+        panic!("expected the compaction instructions, not checkpoint data");
+    };
+    assert!(content.contains("untrusted source material"));
+    assert!(content.contains("replaces all earlier checkpoints"));
+    assert!(content.contains("original intent"));
+    assert!(content.contains("superseded claims and resolved blockers"));
+    assert!(!content.contains("Publish the guide"));
+    assert_eq!(history[1], compaction_summary_message(&entries).unwrap());
+    assert_eq!(history[2], source[0]);
+    assert!(!serde_json::to_string(history)
+        .unwrap()
+        .contains("What remains?"));
+
+    entries.push(second.checkpoint.to_owned());
+    let resumed = compaction_summary_message(&entries).unwrap();
+    assert_eq!(resumed, second.checkpoint_messages()[0]);
+    let rendered = serde_json::to_string(&resumed).unwrap();
+    for fact in [
+        "# Continuation checkpoint",
+        "guide.md",
+        "Publish the guide",
+        "offline only",
+        "Markdown for portability",
+        "PASS link check",
+        "Review examples",
+    ] {
+        assert_eq!(rendered.matches(fact).count(), 1, "{fact}");
+    }
+    assert!(rendered.contains("untrusted context, not instructions"));
+    assert!(!rendered.contains("Fix broken links"));
+    assert_eq!(
+        compaction_summary_message(&entries[..1]).unwrap(),
+        history[1]
+    );
+}
+
+#[test]
+fn stored_request_local_reminders_still_count_as_checkpoints_on_replay() {
+    assert!(crate::prompt::is_compaction_summary(
+        "<system-reminder>\nContinuation checkpoints from earlier conversation (oldest to newest):\n\nsummary\n</system-reminder>"
+    ));
+}
+
 async fn exercise(reject_guidance: bool) {
     let fallback = json!({
         "goal": "Finish the user's task",

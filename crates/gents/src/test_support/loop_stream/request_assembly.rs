@@ -96,10 +96,10 @@ pub fn classify_slot(message: &Message, is_last: bool, conversation_index: &mut 
         return "prompt".to_string();
     }
     let text = sole_user_text(message);
+    if gents_loop::prompt::is_compaction_summary(&text) {
+        return "summaryReminder".to_string();
+    }
     if let Some(body) = text.strip_prefix("<system-reminder>\n") {
-        if body.starts_with("Continuation checkpoints from earlier conversation") {
-            return "summaryReminder".to_string();
-        }
         if let Some(rest) = body.strip_prefix("skill-") {
             let digits = rest
                 .chars()
