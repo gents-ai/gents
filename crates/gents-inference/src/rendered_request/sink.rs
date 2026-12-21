@@ -608,17 +608,25 @@ async fn stored_block_doc_ids_in_txn(
     if keys.is_empty() {
         return Ok(stored);
     }
+    let session_doc_id = scope.key("").0;
     let query = {
         use gents_protocol::document_query::{
             fields::rendered_request_block as fields, Filter, Query, Selection,
         };
-        Query::select(Selection::doc_id().field(fields::CONTENT_KEY))
-            .filter(Filter::eq(fields::SESSION_DOC_ID, scope.key("").0))
-            .filter(Filter::any_of(
-                fields::CONTENT_KEY,
-                keys.iter().map(|key| scope.key(key).1),
-            ))
-            .render()
+        // Filter on `content_key` alone so DefraDB executes an `InScan` on the
+        // single-field `content_key` index rather than selecting the composite
+        // `(session_doc_id, content_key)` index and falling back to a
+        // `PrefixScan` over every block ever written in this session.
+        Query::select(
+            Selection::doc_id()
+                .field(fields::CONTENT_KEY)
+                .field(fields::SESSION_DOC_ID),
+        )
+        .filter(Filter::any_of(
+            fields::CONTENT_KEY,
+            keys.iter().map(|key| scope.key(key).1),
+        ))
+        .render()
     };
     let response = txn.run(&query).await?;
     let rows = response
@@ -627,6 +635,13 @@ async fn stored_block_doc_ids_in_txn(
         .and_then(Value::as_array)
         .context("reading stored capture blocks returned an unexpected shape")?;
     for row in rows {
+        let row_session = row
+            .get("session_doc_id")
+            .and_then(Value::as_str)
+            .context("stored capture block row lacks session_doc_id")?;
+        if row_session != session_doc_id {
+            continue;
+        }
         let content_key = row
             .get("content_key")
             .and_then(Value::as_str)

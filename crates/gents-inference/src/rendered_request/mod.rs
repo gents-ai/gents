@@ -584,6 +584,99 @@ mod tests {
             first.key(&i.first_digest) == second.key(&i.second_digest)
         });
     }
+
+    #[test]
+    fn capture_store_read_error_preserves_transient_store_classification() {
+        let timeout = gents_store::config_client::ConfigClientError::EmbeddedGraphqlErrors {
+            errors: vec![query::QueryResponseError::new(
+                "query execution timed out after 30 seconds; raise or turn off the node's query timeout: api.query_timeout",
+            )],
+        };
+        let wrapped =
+            CaptureReadError::Store(CaptureStoreReadError::new(anyhow::Error::new(timeout)));
+        assert_eq!(
+            gents_store::config_client::transient_store_class_in(&wrapped),
+            gents_store::config_client::StoreTransientClass::TransientUnknownOutcome
+        );
+        let erased = wrapped.into_anyhow();
+        assert_eq!(
+            gents_store::config_client::transient_store_class_in(erased.as_ref()),
+            gents_store::config_client::StoreTransientClass::TransientUnknownOutcome
+        );
+        assert!(gents_store::config_client::is_transient_store_failure_in(
+            erased.as_ref()
+        ));
+    }
+
+    #[nuclei::test]
+    async fn capture_block_content_key_lookup_uses_in_scan_instead_of_session_prefix_scan() {
+        use gents_store::config_client::ConfigAccess;
+        use gents_store::graphql::escape_graphql_string;
+
+        let node = std::sync::Arc::new(
+            gents_store::test_support::node_builder()
+                .build()
+                .await
+                .unwrap(),
+        );
+        gents_store::schema::ensure_runtime_schemas(&node)
+            .await
+            .unwrap();
+
+        let session_doc_id = "bae-session-large";
+        let mut target_key = String::new();
+        for index in 0..24 {
+            let text = format!("session-block-payload-{index}");
+            let key = encoding::block_content_key(text.as_bytes());
+            if index == 23 {
+                target_key = key.clone();
+            }
+            let mutation = format!(
+                r#"mutation {{ create_RenderedRequestBlock(input: {{
+                    session_doc_id: "{session_doc_id}",
+                    content_key: "{key}",
+                    payload: "{}",
+                    byte_len: {}
+                }}) {{ _docID }} }}"#,
+                escape_graphql_string(&text),
+                text.len(),
+            );
+            ConfigAccess::write_local_response(&node, "test.block_scan_seed", &mutation)
+                .await
+                .unwrap();
+        }
+
+        fn sum_metric(value: &Value, key: &str) -> u64 {
+            match value {
+                Value::Object(map) => {
+                    let direct = map.get(key).and_then(Value::as_u64).unwrap_or(0);
+                    direct + map.values().map(|v| sum_metric(v, key)).sum::<u64>()
+                }
+                Value::Array(items) => items.iter().map(|v| sum_metric(v, key)).sum(),
+                _ => 0,
+            }
+        }
+
+        let access = ConfigAccess::local(node.clone());
+        let explained = access
+            .execute(&format!(
+                r#"query @explain(type: execute) {{
+                    RenderedRequestBlock(filter: {{ content_key: {{ _in: ["{target_key}"] }} }}) {{
+                        _docID content_key session_doc_id
+                    }}
+                }}"#,
+            ))
+            .await
+            .unwrap();
+        let explain = &explained["data"]["explain"];
+        let doc_fetches = sum_metric(explain, "docFetches");
+        let index_fetches = sum_metric(explain, "indexFetches");
+        assert!(
+            index_fetches >= 1 && doc_fetches <= 2,
+            "content_key _in lookup must use the content_key index rather than scanning all 24 session blocks (docFetches={doc_fetches}, indexFetches={index_fetches}): {explain:#}"
+        );
+        node.shutdown().await.expect("node shutdown");
+    }
 }
 
 use anyhow::{Context, Result};
@@ -591,8 +684,14 @@ pub use encoding::CapturePayloadKind;
 use serde_json::Value;
 
 #[derive(Debug, thiserror::Error)]
-#[error("reading a rendered-request capture dependency from the store: {0:#}")]
-pub struct CaptureStoreReadError(pub anyhow::Error);
+#[error("reading a rendered-request capture dependency from the store")]
+pub struct CaptureStoreReadError(#[source] pub gents_protocol::error_chain::PassedThrough);
+
+impl CaptureStoreReadError {
+    pub fn new(error: anyhow::Error) -> Self {
+        Self(gents_protocol::error_chain::PassedThrough::new(error))
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum CaptureReadError {
@@ -776,7 +875,7 @@ async fn read_manifest_blocks(
     let response = reader
         .execute_capture_query(&query)
         .await
-        .map_err(CaptureStoreReadError)?;
+        .map_err(CaptureStoreReadError::new)?;
     let rows = response
         .get("data")
         .and_then(|data| data.get("RenderedRequestBlock"))
@@ -822,7 +921,7 @@ async fn read_manifest_blocks(
         reader.execute_capture_query(&query).await
     })
     .await
-    .map_err(CaptureStoreReadError)?;
+    .map_err(CaptureStoreReadError::new)?;
     for ((entry, bytes), commit) in found.into_iter().zip(witnesses) {
         let commit = commit.with_context(|| {
             format!(

@@ -271,6 +271,154 @@ pub(crate) fn graphql_op_summary(query: &str) -> (&'static str, &str) {
     ("query_documents", cap_collection(field))
 }
 
+/// Best-effort low-cardinality operation label derived directly from a GraphQL
+/// document (never carrying document IDs or filter values), so slow-query logs
+/// identify the collection and access shape rather than a generic placeholder.
+pub(crate) fn graphql_operation_label(query: &str) -> String {
+    let trimmed = skip_ws_and_comments(query);
+    let Some(body_start) = trimmed.find('{') else {
+        return "query.unknown".to_owned();
+    };
+    let header = &trimmed[..body_start];
+    let is_mutation = starts_with_graphql_keyword(header, "mutation");
+    let kind = if is_mutation { "mutation" } else { "query" };
+    if let Some(op_name) = explicit_operation_name(header) {
+        return format!("{kind}.{}", cap_collection(op_name));
+    }
+    let after_brace = skip_ws_and_comments(&trimmed[body_start + 1..]);
+    let (field, after_field) = first_graphql_field_and_rest(after_brace);
+    if field.is_empty() {
+        return format!("{kind}.unknown");
+    }
+    if is_mutation {
+        return format!("mutation.{}", cap_collection(field));
+    }
+    if field == "_cursor" {
+        if let Some(nested) = after_field.find('{') {
+            let (inner, _) =
+                first_graphql_field_and_rest(skip_ws_and_comments(&after_field[nested + 1..]));
+            if !inner.is_empty() {
+                return format!("query.cursor.{}", cap_collection(inner));
+            }
+        }
+        return "query.cursor".to_owned();
+    }
+    let shape = field_access_shape(after_field);
+    format!("query.{}{shape}", cap_collection(field))
+}
+
+fn explicit_operation_name(header: &str) -> Option<&str> {
+    let rest = if let Some(rest) = header.strip_prefix("mutation") {
+        rest
+    } else if let Some(rest) = header.strip_prefix("query") {
+        rest
+    } else if let Some(rest) = header.strip_prefix("subscription") {
+        rest
+    } else {
+        return None;
+    };
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let rest = skip_ws_and_comments(rest);
+    let name = rest
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .next()
+        .unwrap_or("");
+    (!name.is_empty()).then_some(name)
+}
+
+fn field_access_shape(after_field: &str) -> &'static str {
+    let rest = skip_ws_and_comments(after_field);
+    let Some(args) = rest.strip_prefix('(') else {
+        return "";
+    };
+    let mut depth = 1usize;
+    let mut in_string = false;
+    let mut escaped = false;
+    let mut end = None;
+    for (idx, ch) in args.char_indices() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => in_string = true,
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    end = Some(idx);
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+    let args = end.map_or(args, |idx| &args[..idx]);
+    let mut has_doc_id = false;
+    let mut has_filter = false;
+    let mut nesting = 0usize;
+    let mut in_str = false;
+    let mut esc = false;
+    let mut token_start: Option<usize> = None;
+    for (idx, ch) in args.char_indices() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if ch == '\\' {
+                esc = true;
+            } else if ch == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match ch {
+            '"' => {
+                in_str = true;
+                token_start = None;
+            }
+            '{' | '[' | '(' => {
+                nesting += 1;
+                token_start = None;
+            }
+            '}' | ']' | ')' => {
+                nesting = nesting.saturating_sub(1);
+                token_start = None;
+            }
+            ':' if nesting == 0 => {
+                if let Some(start) = token_start.take() {
+                    match args[start..idx].trim() {
+                        "docID" | "docIDs" => has_doc_id = true,
+                        "filter" => has_filter = true,
+                        _ => {}
+                    }
+                }
+            }
+            c if nesting == 0 && (c.is_ascii_alphanumeric() || c == '_') => {
+                token_start.get_or_insert(idx);
+            }
+            c if nesting == 0 && c.is_whitespace() => {}
+            _ => {
+                token_start = None;
+            }
+        }
+    }
+    if has_doc_id {
+        "[docID]"
+    } else if has_filter {
+        "[filter]"
+    } else {
+        ""
+    }
+}
+
 fn skip_ws_and_comments(mut input: &str) -> &str {
     loop {
         input = input.trim_start();
@@ -297,6 +445,10 @@ fn cap_collection(name: &str) -> &str {
 }
 
 fn first_graphql_field(input: &str) -> &str {
+    first_graphql_field_and_rest(input).0
+}
+
+fn first_graphql_field_and_rest(input: &str) -> (&str, &str) {
     let mut rest = skip_ws_and_comments(input);
     loop {
         let token = rest
@@ -308,7 +460,7 @@ fn first_graphql_field(input: &str) -> &str {
             rest = skip_ws_and_comments(aliased);
             continue;
         }
-        return token;
+        return (token, after);
     }
 }
 
@@ -430,6 +582,49 @@ mod tests {
         let (op, col) = graphql_op_summary(&query);
         assert_eq!(op, "create_document");
         assert_eq!(col.len(), MAX_COLLECTION_LEN);
+    }
+
+    #[test]
+    fn graphql_operation_label_derives_low_cardinality_read_and_mutation_labels() {
+        assert_eq!(
+            graphql_operation_label(
+                r#"{ AgentSession(filter: { node_did: { _eq: "did:key:secret" } }, limit: 2) { _docID } }"#
+            ),
+            "query.AgentSession[filter]"
+        );
+        assert_eq!(
+            graphql_operation_label(
+                r#"{ RenderedRequestBlock(docIDs: ["bae-secret-id"]) { _docID payload } }"#
+            ),
+            "query.RenderedRequestBlock[docID]"
+        );
+        assert_eq!(
+            graphql_operation_label(
+                r#"query { w0: _commits(docID: "bae-1") { cid } w1: _commits(docID: "bae-2") { cid } }"#
+            ),
+            "query._commits[docID]"
+        );
+        assert_eq!(
+            graphql_operation_label(r#"{ _cursor { AgentRequest(first: 64) { _docID } } }"#),
+            "query.cursor.AgentRequest"
+        );
+        assert_eq!(
+            graphql_operation_label(
+                r#"query ListActiveSessions($did: String!) { AgentSession(filter: { node_did: { _eq: $did } }) { _docID } }"#
+            ),
+            "query.ListActiveSessions"
+        );
+        assert_eq!(
+            graphql_operation_label(
+                r#"mutation($input: [RenderedRequestBlockMutationInputArg!]!) { create_RenderedRequestBlock(input: $input) { _docID } }"#
+            ),
+            "mutation.create_RenderedRequestBlock"
+        );
+        assert_eq!(
+            graphql_operation_label(r#"{ AgentRequest { _docID } }"#),
+            "query.AgentRequest"
+        );
+        assert_eq!(graphql_operation_label("not graphql"), "query.unknown");
     }
 
     #[test]

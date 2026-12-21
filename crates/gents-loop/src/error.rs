@@ -352,10 +352,11 @@ fn classify_cause(
                     PERMANENT_HTTP_STATUSES.contains(&status)
                 })
         }
-        CompletionFailure::Capture(kind) => {
-            crate::completion_retry::capture_failure_origin(*kind)
-                != crate::completion_retry::FailureOrigin::RetryableTransport
-        }
+        CompletionFailure::Capture(kind) => !matches!(
+            crate::completion_retry::capture_failure_origin(*kind),
+            crate::completion_retry::FailureOrigin::RetryableTransport
+                | crate::completion_retry::FailureOrigin::CaptureStoreTransient
+        ),
         CompletionFailure::Provider(_) => {
             !report.malformed_tool_call
                 && (report.permanent_status

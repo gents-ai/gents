@@ -155,7 +155,13 @@ requests, so a reply is text and the run reports `turnBudget` beside it; a
 wrap-up turn without a reply ends as the budget's `turnLimit`, and a streak of
 turns without progress ends the run as `noProgress`. -/
 def run (input : Input) : Observation := Id.run do
-  let budget : Budget := ⟨input.transport, input.resample, 1, input.repair, 0, none⟩
+  let budget : Budget :=
+    { transportRetries := input.transport
+      resampleRetries := input.resample
+      emptyRetries := 1
+      allowRepair := input.repair
+      accountHops := 0
+      maxWait := none }
   let mut state := { baseState with phase := .issuing, turn := input.priorTurns, now := 0, budget := budget, deadline := if input.deadlineFits then none else some 0 }
   let mut result : Observation := {}
   let mut dirty := input.initialDirty

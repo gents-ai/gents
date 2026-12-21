@@ -227,6 +227,7 @@ fn config(
         context_calibration: Default::default(),
         retry_policy: CompletionRetryPolicy {
             transport_backoff: vec![Duration::from_millis(5); input.transport as usize],
+            store_transient_backoff: Vec::new(),
             max_resample: input.resample as u32,
             max_empty_resample: 1,
             allow_repair: input.repair,

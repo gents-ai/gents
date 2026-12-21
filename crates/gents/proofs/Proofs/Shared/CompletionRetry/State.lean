@@ -33,6 +33,13 @@ inductive FailureClass
   (`AccountRotation.attempt`) holds another eligible account. The next attempt
   goes to that account at once: no backoff, no transport budget. -/
   | accountLimited
+  /-- Pre-send rendered-request capture hit a transient store error (commit
+  timeout, query timeout, contention). Retries on its own bounded store-wait
+  budget with growing backoff so a single slow commit does not spend the
+  provider's short transport ladder or kill a long-running request, and
+  terminates honestly on exhaustion rather than parking as backend
+  unavailability. -/
+  | captureStoreTransient
   | permanent
   deriving DecidableEq, Repr
 
@@ -43,6 +50,9 @@ their existing separate interpretation. -/
 inductive FailureOrigin
   | localRequestBuild
   | retryableTransport
+  /-- Pre-send rendered-request capture failed on a transient store error
+  before any provider send. -/
+  | captureStoreTransient
   /-- A malformed or truncated provider-delivered stream is not a malformed
   local request. This origin applies whether or not a preview item arrived. -/
   | providerStreamMalformed
@@ -53,18 +63,20 @@ inductive FailureOrigin
 def FailureOrigin.class : FailureOrigin → FailureClass
   | .localRequestBuild => .permanent
   | .retryableTransport => .transport
+  | .captureStoreTransient => .captureStoreTransient
   | .providerStreamMalformed => .transport
   | .providerReasoningRejected => .reasoningRejected
   | .providerAccountLimited => .accountLimited
 
 /-- Classify a pre-send rendered-request capture failure into its completion
-failure origin. Transient store timeouts before any provider send are retryable
-transport failures; decode, build and integrity failures are permanent. -/
+failure origin. Transient store timeouts before any provider send route through
+the dedicated store-transient lane; decode, build and integrity failures are
+permanent. -/
 def captureFailureOrigin : RenderedCapture.CaptureFailureKind → FailureOrigin
   | .decodeBody => .localRequestBuild
   | .buildFact => .localRequestBuild
   | .persistIntegrity => .localRequestBuild
-  | .persistTransientStore => .retryableTransport
+  | .persistTransientStore => .captureStoreTransient
 
 /-- How a run that spent its retry budget on a failure of this class ends.
 Only an unanswered provider parks the request as backend unavailability; a
@@ -123,6 +135,9 @@ structure Budget where
   allowRepair : Bool
   /-- Other eligible accounts when the attempt was issued; one rotation each. -/
   accountHops : Nat := 0
+  /-- Bounded retries for pre-send capture transient store errors, independent
+  of the provider transport ladder. -/
+  storeTransientRetries : Nat := 8
   /-- Longest transport wait the policy holds before a retry, and the single
   threshold between a provider throttle and the provider's usage limit. The
   policy's own backoff never exceeds it (configured steps are validated against
@@ -168,6 +183,7 @@ structure State where
   /-- The forced overflow reduction is a one-shot capability per completion. -/
   compactUsed : Bool := false
   accountUsed : Nat := 0
+  storeTransientUsed : Nat := 0
   lastParseError : Option String
   now : Time
   deadline : Option Time

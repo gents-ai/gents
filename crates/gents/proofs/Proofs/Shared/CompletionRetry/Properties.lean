@@ -241,8 +241,60 @@ theorem compact_issue_at_most_once_across_trace {before after later : State}
     (compact_issue_consumes_capability hcompact).2.1
   simp [step?, hlater]
 
-theorem capture_transient_store_failure_is_transport :
-    (captureFailureOrigin .persistTransientStore).class = .transport := rfl
+theorem capture_transient_store_failure_is_store_transient :
+    (captureFailureOrigin .persistTransientStore).class = .captureStoreTransient := rfl
+
+theorem capture_store_transient_exhausted_is_terminal (is_capture : Bool) :
+    exhaustedVerdict .captureStoreTransient is_capture = .terminalFailure := by
+  cases is_capture <;> rfl
+
+theorem store_transient_schedules_independent_of_transport (s : State) (error : String)
+    (wake : Time)
+    (hphase : s.phase = .retracted .captureStoreTransient error wake)
+    (hbudget : s.storeTransientUsed < s.budget.storeTransientRetries)
+    (hdeadline : fitsDeadline wake s.deadline)
+    (hnow : s.now ≤ wake) :
+    step? s .schedule =
+      some { s with phase := .backingOff wake,
+                    storeTransientUsed := s.storeTransientUsed + 1,
+                    attempt := s.attempt + 1 } := by
+  simp [step?, hphase, hbudget, hdeadline, hnow]
+
+theorem store_transient_exhaustion_is_terminal (s : State) (error : String) (wake : Time)
+    (hphase : s.phase = .retracted .captureStoreTransient error wake)
+    (hexhausted : s.budget.storeTransientRetries ≤ s.storeTransientUsed) :
+    step? s .schedule = some { s with phase := .exhausted } := by
+  have hnotlt : ¬ s.storeTransientUsed < s.budget.storeTransientRetries := Nat.not_lt.mpr hexhausted
+  simp [step?, hphase, hnotlt]
+
+theorem store_transient_past_deadline_exhausts (s : State) (error : String) (wake d : Time)
+    (hphase : s.phase = .retracted .captureStoreTransient error wake)
+    (hdeadline : s.deadline = some d)
+    (hpast : d < wake) :
+    step? s .schedule = some { s with phase := .exhausted } := by
+  have hnotle : ¬ wake ≤ d := Nat.not_le.mpr hpast
+  simp [step?, hphase, hdeadline, fitsDeadline, hnotle]
+
+theorem store_transient_budget_cap_preserved {s s' : State} {action : Action}
+    (hcap : s.storeTransientUsed ≤ s.budget.storeTransientRetries)
+    (h : step? s action = some s') :
+    s'.storeTransientUsed ≤ s'.budget.storeTransientRetries := by
+  cases action <;> simp only [step?] at h
+  all_goals repeat' first | split at h
+  all_goals try contradiction
+  all_goals simp only [Option.some.injEq] at h
+  all_goals subst s'
+  all_goals simp_all <;> omega
+
+theorem store_transient_trace_budget_cap_preserved {s s' : State}
+    (htrace : Trace s s')
+    (hcap : s.storeTransientUsed ≤ s.budget.storeTransientRetries) :
+    s'.storeTransientUsed ≤ s'.budget.storeTransientRetries := by
+  induction htrace with
+  | refl => exact hcap
+  | step transition rest ih =>
+      obtain ⟨action, hstep⟩ := transition
+      exact ih (store_transient_budget_cap_preserved hcap hstep)
 
 theorem capture_non_transient_failures_are_permanent (k : RenderedCapture.CaptureFailureKind)
     (h : k ≠ .persistTransientStore) :

@@ -21,6 +21,25 @@ pub(super) fn record_slow_native_phase(
     }
 }
 
+pub(super) fn record_slow_native_statement(
+    operation: Option<&'static str>,
+    phase: &'static str,
+    document: &str,
+    elapsed: Duration,
+) {
+    if elapsed >= Duration::from_secs(1) {
+        let statement = crate::acp_telemetry::graphql_operation_label(document);
+        tracing::warn!(
+            target: "gents.defradb.transaction_phase",
+            operation = operation.unwrap_or("unlabeled"),
+            phase,
+            statement = statement.as_str(),
+            elapsed_ms = millis(elapsed),
+            "slow native transaction phase"
+        );
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum WriteTelemetryError {
     #[error("invalid static write operation name")]

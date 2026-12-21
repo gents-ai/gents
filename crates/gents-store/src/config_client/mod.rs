@@ -1199,15 +1199,16 @@ impl ConfigAccess {
                 Self::Graphql(graphql) => post_graphql(graphql, query).await,
                 #[cfg(feature = "embedded-node")]
                 Self::Local(local) => {
+                    let operation = crate::acp_telemetry::graphql_operation_label(query);
                     let response = Self::read_local_response_owned(
                         local,
                         query,
                         None,
-                        "config GraphQL",
+                        &operation,
                         txn::ReadAccess::Partial,
                     )
                     .await?;
-                    crate::graphql::ensure_no_errors(&response, "config GraphQL")?;
+                    crate::graphql::ensure_no_errors(&response, &operation)?;
                     Ok(crate::graphql::into_data_envelope(response.data))
                 }
             }
@@ -1239,15 +1240,16 @@ impl ConfigAccess {
                 }
                 #[cfg(feature = "embedded-node")]
                 Self::Local(local) => {
+                    let operation = crate::acp_telemetry::graphql_operation_label(query);
                     let response = Self::read_local_response_owned(
                         local,
                         query,
                         Some(variables),
-                        "config GraphQL",
+                        &operation,
                         access,
                     )
                     .await?;
-                    crate::graphql::ensure_no_errors(&response, "config GraphQL")?;
+                    crate::graphql::ensure_no_errors(&response, &operation)?;
                     Ok(crate::graphql::into_data_envelope(response.data))
                 }
             }

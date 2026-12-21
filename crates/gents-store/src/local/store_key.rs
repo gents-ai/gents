@@ -463,6 +463,12 @@ pub async fn open_home_store_key_with_custody(
     Ok(key)
 }
 
+/// Query timeout for persistent embedded DefraDB nodes, raised above DefraDB's
+/// 30 s default so internal runtime reads survive load spikes while still
+/// bounding wedged queries.
+#[cfg(feature = "embedded-node")]
+pub const EMBEDDED_QUERY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// A node builder over the persistent store at `data_path`, registering the
 /// field CRDT types this binary composes.
 ///
@@ -482,7 +488,8 @@ pub fn persistent_builder(
             defra_node::Node::builder()
                 .data_path(data_path)
                 .with_storage_backend(defra_node::StorageBackend::Regolith)
-                .with_regolith_options(crate::local::storage_backend::regolith_options(memory)),
+                .with_regolith_options(crate::local::storage_backend::regolith_options(memory))
+                .with_query_timeout(EMBEDDED_QUERY_TIMEOUT),
         ),
     ))
 }
