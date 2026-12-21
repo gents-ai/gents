@@ -232,6 +232,18 @@ impl LoopStreamError {
     pub fn classify(&self) -> InferenceError {
         classify_loop_failure(&self.cause, &self.error.to_string()).error
     }
+
+    /// The rendered-request capture refusal that ended the run, when the
+    /// provider call was never issued.
+    pub fn capture_refusal(&self) -> Option<crate::rendered_request::scope::CaptureFailureKind> {
+        match &self.cause {
+            LoopFailureCause::Completion {
+                failure: CompletionFailure::Capture(kind),
+                ..
+            } => Some(*kind),
+            _ => None,
+        }
+    }
 }
 
 impl std::fmt::Display for LoopStreamError {

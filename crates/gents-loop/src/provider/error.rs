@@ -20,6 +20,39 @@ pub enum CompletionError {
     /// The provider refused or failed the call.
     #[error("ProviderError: {0}")]
     ProviderError(String),
+    /// Pre-send rendered-request capture refused the send; the message carries
+    /// the rendered reason, the kind stays typed for chain classifiers.
+    #[error("{message}")]
+    CaptureRefusal {
+        kind: crate::rendered_request::scope::CaptureFailureKind,
+        message: String,
+    },
+}
+
+impl CompletionError {
+    /// The rendered-request capture refusal carried by `error`'s chain.
+    pub fn capture_refusal_in(
+        error: &(dyn std::error::Error + 'static),
+    ) -> Option<crate::rendered_request::scope::CaptureFailureKind> {
+        gents_protocol::error_chain::find_map_source(error, |cause| {
+            match gents_protocol::error_chain::as_owner::<Self>(cause)? {
+                Self::CaptureRefusal { kind, .. } => Some(*kind),
+                _ => None,
+            }
+        })
+    }
+}
+
+/// The terminal error of a failed provider call: the refusal keeps its typed
+/// capture kind, every other failure keeps the provider error text.
+pub fn terminal_completion_error(
+    capture: Option<crate::rendered_request::scope::CaptureFailureKind>,
+    message: String,
+) -> StreamingError {
+    StreamingError::Completion(match capture {
+        Some(kind) => CompletionError::CaptureRefusal { kind, message },
+        None => CompletionError::ProviderError(message),
+    })
 }
 
 /// Why the loop stopped prompting.
@@ -75,6 +108,7 @@ pub fn loop_failure_cause(error: &StreamingError) -> LoopFailureCause {
                     CompletionFailure::Request
                 }
                 CompletionError::ResponseError(_) => CompletionFailure::Response,
+                CompletionError::CaptureRefusal { kind, .. } => CompletionFailure::Capture(*kind),
             },
             reason: completion.to_string(),
         },
