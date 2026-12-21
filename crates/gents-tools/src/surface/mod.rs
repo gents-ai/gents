@@ -748,7 +748,7 @@ impl ToolSurface {
                 &self.self_config.categories,
                 self.self_config.tenant_bounded,
             )
-            .await
+            .await?
         } else {
             false
         };

@@ -494,7 +494,7 @@ where
                     *standing = standing.step(u32::MAX, BuildOutcome::Started);
                 }
                 let delay = retry_policy.delay_for_attempt(failure_count);
-                failure_count += 1;
+                failure_count = failure_count.saturating_add(1);
                 tracing::warn!(
                     agent_did = %agent_config.agent.agent_did,
                     delay_ms = delay.as_millis() as u64,
@@ -519,7 +519,7 @@ where
                     return Ok(());
                 }
                 let delay = retry_policy.delay_for_attempt(failure_count);
-                failure_count += 1;
+                failure_count = failure_count.saturating_add(1);
                 tracing::error!(
                     agent_did = %agent_config.agent.agent_did,
                     error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
@@ -545,7 +545,7 @@ where
                     return Ok(());
                 }
                 let delay = retry_policy.delay_for_attempt(failure_count);
-                failure_count += 1;
+                failure_count = failure_count.saturating_add(1);
                 tracing::error!(
                     agent_did = %agent_config.agent.agent_did,
                     delay_ms = delay.as_millis() as u64,

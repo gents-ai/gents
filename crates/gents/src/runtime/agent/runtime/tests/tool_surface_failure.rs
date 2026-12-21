@@ -448,6 +448,70 @@ async fn control_watcher_retries_transient_store_failure_without_settle_window()
     watcher.stop().await;
 }
 
+/// A transient store timeout during `control_watcher` initialization
+/// (`load_document_runtime_view_as`) must retry until recovery instead of
+/// exiting `run_control_watcher_with_timing` with `Err` and tearing down the
+/// runtime.
+#[nuclei::test(threads = 2)]
+async fn control_watcher_retries_transient_store_failure_during_initialization() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    let backend = ScriptedBackend::start("default", Vec::new()).unwrap();
+    let home = AgentRuntimeHome::start(
+        "tool-surface-watcher-init-retry",
+        None,
+        backend.endpoint(),
+        1,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let agent_did = home.binding.agent_did.clone();
+    publish_workspace_root(&home, &root, std::slice::from_ref(&agent_did)).await;
+    write_coder_tools(
+        &home,
+        &agent_did,
+        &root,
+        FileToolMode::ReadOnly,
+        BashMode::Off,
+    )
+    .await;
+
+    let watched = WatchedAgent::start(&home, ToolCeiling::readwrite(&root), None).await;
+    let subscription = watched.subscribe();
+    let fault = arm_node_operation_commit_timeout(&home.home.node, "load_runtime_document_view", 2);
+    let mut watcher = watched.spawn(
+        subscription,
+        ControlWatcherTiming {
+            debounce: Duration::from_millis(1),
+            local_debounce: Duration::from_millis(1),
+            settle_retry: Duration::from_millis(5),
+            settle_window: Duration::from_millis(0),
+            ..TEST_CONTROL_WATCHER_TIMING
+        },
+        None,
+    );
+
+    watcher.health.send(()).await.unwrap();
+    let proposal = watcher
+        .next_proposal("watcher must survive transient store timeout during initialization")
+        .await;
+    assert!(
+        fault.injected_count() >= 2,
+        "expected both transient timeouts during watcher initialization, saw {}",
+        fault.injected_count()
+    );
+    assert!(
+        proposal.agents.contains_key(&agent_did),
+        "agent must remain runnable after watcher initialization retry"
+    );
+    assert!(
+        !proposal.unavailable_agents.contains_key(&agent_did),
+        "agent must not be demoted after watcher initialization retry: {:?}",
+        proposal.unavailable_agents
+    );
+    watcher.stop().await;
+}
+
 /// A permanent tool-surface error (installed plugin digest does not match the
 /// pinned digest) must surface visibly on `NodeReadiness` and fail the agent's
 /// requests visibly with the pin-mismatch reason rather than running the agent
@@ -737,11 +801,20 @@ async fn booted_runtime_tenant_ceiling_holds_across_transient_tier_recovery() {
         );
     }
 
-    // Exercise `Drop` disarming on a handle dropped before firing.
+    // Verify `Drop` genuinely disarms remaining faults by executing the targeted
+    // operation immediately after dropping the handle.
     let disarmed =
         arm_node_operation_commit_timeout(&home.home.node, "workspace_root.execution", 5);
     assert_eq!(disarmed.injected_count(), 0);
     drop(disarmed);
+    gents_store::config_client::ConfigAccess::transact_local_readonly(
+        &home.home.node,
+        Some(node_did.parse().unwrap()),
+        "workspace_root.execution",
+        |_txn| Box::pin(async { Ok::<_, gents_store::config_client::ConfigClientError>(()) }),
+    )
+    .await
+    .expect("dropped fault handle must stop injecting commit timeouts");
 
     runtime.shutdown().await.expect("clean shutdown");
 }

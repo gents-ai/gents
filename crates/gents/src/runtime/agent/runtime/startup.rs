@@ -259,9 +259,11 @@ pub(super) async fn resolve_startup_until(
             return Err(error);
         }
     };
+    let publication_wait = deadline.saturating_duration_since(nuclei::time::Instant::now());
+    let mut attempt_deadline = deadline;
     let mut attempt = 0u32;
     let resolved_snapshot = loop {
-        match resolve_and_validate_startup_once(agent, tool_runtime, deadline).await {
+        match resolve_and_validate_startup_once(agent, tool_runtime, attempt_deadline).await {
             Ok(snapshot) => break snapshot,
             Err(error)
                 if gents_store::config_client::is_transient_store_failure_in(error.as_ref()) =>
@@ -276,6 +278,7 @@ pub(super) async fn resolve_startup_until(
                 runtime_status.publish_error(&format!("{error:#}")).await;
                 attempt = attempt.saturating_add(1);
                 nuclei::time::sleep(delay).await;
+                attempt_deadline = nuclei::time::Instant::now() + publication_wait;
             }
             Err(error) => {
                 runtime_status.publish_error(&format!("{error:#}")).await;

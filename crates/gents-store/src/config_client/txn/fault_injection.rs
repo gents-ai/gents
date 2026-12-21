@@ -975,7 +975,6 @@ struct NodeOperationFaultState {
     operation: &'static str,
     remaining: AtomicUsize,
     fired: AtomicUsize,
-    notify: nuclei::sync::Notify,
 }
 
 #[cfg(feature = "embedded-node")]
@@ -987,18 +986,6 @@ pub struct NodeOperationFaultHandle {
 impl NodeOperationFaultHandle {
     pub fn injected_count(&self) -> usize {
         self.state.fired.load(Ordering::Acquire)
-    }
-
-    pub async fn wait_injected(&self, count: usize) {
-        loop {
-            let notified = self.state.notify.notified();
-            let mut notified = std::pin::pin!(notified);
-            notified.as_mut().enable();
-            if self.injected_count() >= count {
-                return;
-            }
-            notified.await;
-        }
     }
 }
 
@@ -1022,7 +1009,6 @@ pub fn arm_node_operation_commit_timeout(
         operation,
         remaining: AtomicUsize::new(count),
         fired: AtomicUsize::new(0),
-        notify: nuclei::sync::Notify::new(),
     });
     let faults = crate::node_extension::attached_or_default::<NodeOperationCommitFaults>(node);
     let mut entries = faults
@@ -1063,7 +1049,6 @@ pub(super) fn take_node_operation_commit_timeout_for_test(
             ) {
                 Ok(_) => {
                     entry.fired.fetch_add(1, Ordering::AcqRel);
-                    entry.notify.notify_waiters();
                     return true;
                 }
                 Err(next) => current = next,
