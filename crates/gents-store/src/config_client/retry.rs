@@ -105,6 +105,12 @@ pub fn deleted_document_id_in<'a>(error: &'a (dyn std::error::Error + 'static)) 
     access_error_in(error).and_then(ConfigClientError::deleted_document_id)
 }
 
+/// Whether an erased error carries a permission denial owned by
+/// [`ConfigClientError`].
+pub fn is_permission_denied_in(error: &(dyn std::error::Error + 'static)) -> bool {
+    access_error_in(error).is_some_and(ConfigClientError::is_permission_denied)
+}
+
 /// The access error `cause` carries when it is an access owner, held directly
 /// or through a box. Both owners wrap each other transparently, so each is
 /// asked for its access error rather than found by `source()` alone. No other

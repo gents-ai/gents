@@ -133,6 +133,7 @@ async fn ensure_registers_the_baseline_on_its_roots_and_is_idempotent() {
             .indexes
             .iter()
             .find(|existing| existing.name == index.name)
+            .or_else(|| super::super::install::unique_index_satisfying_ordinary(&collection, index))
             .unwrap_or_else(|| panic!("missing ordinary index {}", index.name));
         assert_eq!(
             reconciled

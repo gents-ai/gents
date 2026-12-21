@@ -156,15 +156,30 @@ def retryCases : List RetryCase :=
       { baseState with
           phase := .retracted .transport "rate limited" 10
           budget := { defaultBudget with maxWait := some 0 } } .schedule
+  , failureOriginWitness "capture_store_transient_requires_retraction"
+      baseState .captureStoreTransient "embedded transaction commit timed out after 60s" 12
+  , witness "store_transient_retry_independent_of_transport"
+      { baseState with
+          phase := .retracted .captureStoreTransient "commit timed out" 12
+          transportUsed := defaultBudget.transportRetries } .schedule
+  , witness "store_transient_retry_exhausted"
+      { baseState with
+          phase := .retracted .captureStoreTransient "commit timed out" 12
+          storeTransientUsed := defaultBudget.storeTransientRetries } .schedule
+  , witness "store_transient_retry_respects_deadline"
+      { baseState with
+          phase := .retracted .captureStoreTransient "commit timed out" 12
+          deadline := some 11 } .schedule
   ]
 
-theorem retryCases_count : retryCases.length = 37 := by decide
+theorem retryCases_count : retryCases.length = 41 := by decide
 
 theorem retry_cases_pin_publication_boundary :
     retryCases.map (fun c => c.post.isSome) =
       [true, false, false, true, true, true, true, true, false, true, false, true, true,
        true, true, true, true, false, true, true, true, true, true, true, true, true,
-       true, true, true, true, true, true, true, true, true, true, true] := by
+       true, true, true, true, true, true, true, true, true, true, true, true, true,
+       true, true] := by
   native_decide
 
 theorem retry_cases_pin_exhaustion_and_single_repair :
@@ -240,6 +255,15 @@ theorem max_wait_cases_cap_the_held_wait :
       [some (.failedPermanent, 0, 0), some (.backingOff 300, 1, 1),
        some (.failedPermanent, defaultBudget.transportRetries, 0),
        some (.backingOff 10, 1, 1)] := by
+  native_decide
+
+theorem store_transient_cases_are_independent_of_transport_and_bounded :
+    ((retryCases.drop 37).take 4).map (fun c => c.post.map (fun state =>
+      (state.phase, state.transportUsed, state.storeTransientUsed))) =
+      [some (.retractRequired .captureStoreTransient "embedded transaction commit timed out after 60s" 12, 0, 0),
+       some (.backingOff 12, defaultBudget.transportRetries, 1),
+       some (.exhausted, 0, defaultBudget.storeTransientRetries),
+       some (.exhausted, 0, 0)] := by
   native_decide
 
 end CompletionRetry

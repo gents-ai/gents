@@ -236,20 +236,30 @@ impl ConfigAccess {
             let response = node.execute_request(request).await;
             acp_timer.finish_for_node(node, &acp_collection, "", !response.has_errors());
             let elapsed = started.elapsed();
-            if elapsed > Duration::from_secs(1) {
-                tracing::warn!(
-                    target: super::TRACING_TARGET,
-                    operation,
-                    elapsed_ms = elapsed.as_millis() as u64,
-                    "DefraDB GraphQL completed"
-                );
-            } else {
-                tracing::debug!(
-                    target: super::TRACING_TARGET,
-                    operation,
-                    elapsed_ms = elapsed.as_millis() as u64,
-                    "DefraDB GraphQL completed"
-                );
+            let slow = elapsed > Duration::from_secs(1);
+            if slow || tracing::enabled!(target: super::TRACING_TARGET, tracing::Level::DEBUG) {
+                let derived;
+                let label = if operation.is_empty() {
+                    derived = crate::acp_telemetry::graphql_operation_label(document);
+                    derived.as_str()
+                } else {
+                    operation
+                };
+                if slow {
+                    tracing::warn!(
+                        target: super::TRACING_TARGET,
+                        operation = label,
+                        elapsed_ms = elapsed.as_millis() as u64,
+                        "DefraDB GraphQL completed"
+                    );
+                } else {
+                    tracing::debug!(
+                        target: super::TRACING_TARGET,
+                        operation = label,
+                        elapsed_ms = elapsed.as_millis() as u64,
+                        "DefraDB GraphQL completed"
+                    );
+                }
             }
             Ok(response)
         })

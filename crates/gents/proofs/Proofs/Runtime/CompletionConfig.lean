@@ -2,6 +2,7 @@ import Lean
 import Proofs.Runtime.CompletionParameters
 import Proofs.Runtime.ReasoningCapabilities
 import Proofs.Shared.CompletionParametersMerge
+import Proofs.Shared.CompletionRetry.State
 
 namespace Runtime.CompletionConfig
 open Lean
@@ -28,6 +29,7 @@ structure Input where
 
 structure Observation where
   delays : List Nat
+  storeDelays : List Nat
   resample : Nat
   empty : Nat
   repair : Bool
@@ -103,7 +105,8 @@ def resolve (input : Input) : Option Observation := do
       | some maximum => (List.range maximum).map fun index => (delays[index]?).getD (delays.getLast!)
     let resample := (nonnegative input.resample).getD (if interactive then 0 else 1)
     let empty := (nonnegative input.resample).getD 1
-    some ⟨delays, resample, empty, input.repair.getD true, input.hops, input.deadline,
+    let storeDelays := CompletionRetry.defaultStoreTransientBackoff.map (· * 1000)
+    some ⟨delays, storeDelays, resample, empty, input.repair.getD true, input.hops, input.deadline,
       input.budget, params input, maxWaitMs input.maxWait⟩
 
 end Runtime.CompletionConfig
