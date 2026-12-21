@@ -123,10 +123,7 @@ async fn page_create_schema(access: &ConfigAccess, collection: &str) -> Result<S
 }
 
 fn has_runtime_fill(entry: &SurfaceToolDecl) -> bool {
-    match entry {
-        SurfaceToolDecl::Create(decl) => decl.fields.iter().any(|field| field.fill.is_some()),
-        SurfaceToolDecl::Query(decl) => decl.filter_fields.iter().any(|field| field.fill.is_some()),
-    }
+    entry.has_runtime_fill()
 }
 
 fn args_object(args: Value) -> Result<Map<String, Value>> {

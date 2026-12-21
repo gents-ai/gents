@@ -4405,8 +4405,10 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
     .unwrap();
     assert_eq!(status["installed"]["version"], "2.0.0");
 
-    // A rebuilt artifact meets the pin: the refusal is the Tools edit that
-    // moves it, and after that edit the same update goes through.
+    // A rebuilt artifact meets the pin: preview surfaces pin_conflicts and
+    // puts move-pin-tools in apply_with, and an un-opted update refuses with
+    // an atomic pack update carrying options["move-pin-tools"] that migrates
+    // the pin and installs the replacement in one transaction.
     let (_rebuilt_dir, rebuilt_path, rebuilt) =
         gents_pack::pack::plugin_lifecycle::tests::fixture_with_output(
             "3.0.0",
@@ -4414,6 +4416,26 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
             br#"{"native_pack_echo":"rebuilt"}"#,
         );
     std::fs::copy(rebuilt_path, &artifact).unwrap();
+    let preview_rebuilt: Value = serde_json::from_str(
+        &config_call(&tools, &["pack", "preview", "update", path])
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(preview_rebuilt["ready"], true, "{preview_rebuilt}");
+    assert_eq!(
+        preview_rebuilt["pin_conflicts"][0]["plugin"], "fixture/native_echo",
+        "{preview_rebuilt}"
+    );
+    let conflict_tools_id = preview_rebuilt["pin_conflicts"][0]["tools"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        preview_rebuilt["apply_with"]["options"]["move-pin-tools"],
+        json!([conflict_tools_id]),
+        "{preview_rebuilt}"
+    );
     let pinned = config_call(
         &tools,
         &["pack", "update", path, "--digest", rebuilt.digest()],
@@ -4423,14 +4445,26 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
     let failure: Value = serde_json::from_str(&pinned[pinned.find('{').unwrap()..]).unwrap();
     let message = failure["error"].as_str().unwrap();
     assert!(
-        message.contains("nothing was installed") && message.contains("fixture/native_echo"),
+        message.contains("nothing was installed")
+            && message.contains("fixture/native_echo")
+            && message.contains("move-pin-tools"),
         "{failure}"
     );
-    let move_pin = &failure["recovery"]["next_call"];
-    assert_eq!(move_pin["argv"], json!(["tools", "update"]), "{failure}");
+    let atomic_update = &failure["recovery"]["next_call"];
     assert_eq!(
-        move_pin["set"]["integrations"]["lsp"]["timeout_secs"], 31,
-        "the pin move keeps the other integrations: {failure}"
+        atomic_update["argv"],
+        json!(["pack", "update", rebuilt.digest()]),
+        "{failure}"
+    );
+    assert_eq!(
+        atomic_update["options"]["digest"],
+        rebuilt.digest(),
+        "{failure}"
+    );
+    assert_eq!(
+        atomic_update["options"]["move-pin-tools"],
+        json!([conflict_tools_id]),
+        "{failure}"
     );
     assert_eq!(
         gents_pack::pack::read_home_install(home.path(), "fixture/native_echo_pack")
@@ -4439,18 +4473,19 @@ async fn native_pack_local_install_inspection_selection_and_digest_fence() {
             .version,
         "2.0.0"
     );
-    config_request(&tools, move_pin.clone()).await.unwrap();
-    config_call(
-        &tools,
-        &["pack", "update", path, "--digest", rebuilt.digest()],
-    )
-    .await
-    .unwrap();
+    config_request(&tools, atomic_update.clone()).await.unwrap();
     let rebuilt_record =
         gents_pack::plugin::store::read_record(home.path(), "fixture", "native_echo").unwrap();
+    let updated_tools: Value =
+        serde_json::from_str(&config_call(&tools, &["tools", "get"]).await.unwrap()).unwrap();
     assert_eq!(
-        move_pin["set"]["integrations"]["plugins"][0]["digest"],
-        rebuilt_record.digest.as_str()
+        updated_tools["document"]["integrations"]["lsp"]["timeout_secs"], 31,
+        "atomic pin migration keeps the other integrations: {updated_tools}"
+    );
+    assert_eq!(
+        updated_tools["document"]["integrations"]["plugins"][0]["digest"],
+        rebuilt_record.digest.as_str(),
+        "{updated_tools}"
     );
     let removal = config_call(&tools, &["pack", "remove", "fixture/native_echo_pack"])
         .await

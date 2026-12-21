@@ -830,17 +830,38 @@ impl ConfigCommandTool {
                 "the view is published, and the node keeps no record of which install published it, so the receipt cannot be written later",
             )
             .await?;
+        let view_fields: Vec<String> = created
+            .versions
+            .first()
+            .and_then(|version| version.get("Fields"))
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|field| field.get("Name").and_then(Value::as_str))
+            .filter(|name| !name.starts_with('_'))
+            .map(str::to_owned)
+            .collect();
         let view_query = collections
             .first()
             .and_then(Value::as_str)
             .map(|collection| {
-                json!({
-                    "tool": gents_protocol::tool_names::DB_TOOL_NAME,
-                    "args": {
-                        "argv": ["query", "find"],
-                        "options": {"collection": collection},
-                    },
-                })
+                if view_fields.is_empty() {
+                    json!({
+                        "tool": gents_protocol::tool_names::DB_TOOL_NAME,
+                        "args": {
+                            "argv": ["query", "fields"],
+                            "options": {"collection": collection},
+                        },
+                    })
+                } else {
+                    json!({
+                        "tool": gents_protocol::tool_names::DB_TOOL_NAME,
+                        "args": {
+                            "argv": ["query", "find"],
+                            "options": {"collection": collection, "fields": view_fields},
+                        },
+                    })
+                }
             });
         ordered! {
             "committed": true,
@@ -852,7 +873,7 @@ impl ConfigCommandTool {
             "receipt_id": attested.document.receipt_id,
             "build_receipt_id": at.receipt.document.receipt_id,
             "next_call": view_query,
-            "guidance": "Query the view by its collection name with db [\"query\",\"find\"] and options.collection.",
+            "guidance": "Query the view by its collection name with db [\"query\",\"find\"] and options.collection and options.fields.",
         }
         .pretty()
     }
@@ -1029,6 +1050,7 @@ impl ConfigCommandTool {
             .with_context(|| {
                 format!("{coordinate} is installed, but the node's record does not name this install; preview {id} again")
             })?;
+        let pins_moved = !pins.moving().is_empty();
         ordered! {
             "committed": true,
             "installed": true,
@@ -1037,10 +1059,14 @@ impl ConfigCommandTool {
             "installed_ref": installed_ref,
             "receipt_id": attested.document.receipt_id,
             "build_receipt_id": receipt.document.receipt_id,
-            "selections_moved": (!pins.moving().is_empty()).then_some(pins.moving()),
+            "selections_moved": pins_moved.then_some(pins.moving()),
             "selection": json!({"plugin": coordinate, "digest": sealed.artifact_digest}),
-            "next_call": json!({"argv":["pack","preview","wire",coordinate]}),
-            "guidance": "Installed is not selected: pack wire selects it on your Tools.",
+            "next_call": (!pins_moved).then(|| json!({"argv":["pack","preview","wire",coordinate]})),
+            "guidance": if pins_moved {
+                "Existing Tools pins were migrated to the new build (selections_moved); pack wire is only needed to select it on additional Tools."
+            } else {
+                "Installed is not selected: pack wire selects it on your Tools."
+            },
         }
         .pretty()
     }

@@ -208,8 +208,9 @@ pub use datastore_tool_surface::{list_datastore_tool_surfaces, DatastoreToolSurf
 pub use page::{
     is_snake_case_name, is_valid_ux_data_tool_name, list_pages, page_capability_allowed,
     page_eval_mutation_allowed, suggest_snake_case_name, validate_page_capabilities,
-    validate_ux_data, PageDocument, UxDataSurface, MAX_PAGE_SOURCE_BYTES,
-    MAX_UX_DATA_SURFACE_ID_LEN, PAGE_AREAS, PAGE_CAPABILITIES, PAGE_CAPABILITY_EVAL,
+    validate_page_data_against_surfaces, validate_ux_data, PageDataProblem, PageDocument,
+    UxDataSurface, MAX_PAGE_SOURCE_BYTES, MAX_UX_DATA_SURFACE_ID_LEN, PAGE_AREAS,
+    PAGE_CAPABILITIES, PAGE_CAPABILITY_EVAL,
 };
 pub use skill::{SkillDocument, SKILL_FIELDS};
 pub use voice_dictionary::{

@@ -111,8 +111,15 @@ async fn a_shell_less_agent_takes_a_data_pack_from_scaffold_to_installed() {
     .await;
     assert_eq!(preview["ready"], true, "{preview}");
     assert_eq!(preview["artifact_digest"], digest.as_str(), "{preview}");
+    let apply_argv = preview["apply_with"]["argv"].as_array().unwrap();
     assert_eq!(
-        preview["apply_with"]["argv_prefix"][3], "--digest",
+        &apply_argv[0..2],
+        &[json!("pack"), json!("install")],
+        "{preview}"
+    );
+    assert_eq!(
+        preview["apply_with"]["options"]["digest"],
+        digest.as_str(),
         "{preview}"
     );
     assert_eq!(preview["inference"]["profiles"], Value::Null, "{preview}");

@@ -52,14 +52,37 @@ impl ConfigCommandTool {
                         errors.push(json!({"error":format!("{error:#}")}));
                     }
                 }
+                let all_surfaces = references.documents()
+                    .filter(|((collection, _), _)| *collection == gents_store::collection::Collection::DatastoreToolSurface)
+                    .filter_map(|(_, value)| serde_json::from_value::<gents_documents::DatastoreToolSurfaceDocument>(gents_documents::strip_tenant_metadata(value)).ok())
+                    .collect::<Vec<_>>();
+                for page in references.documents()
+                    .filter(|((collection, _), _)| *collection == gents_store::collection::Collection::Page)
+                    .filter_map(|(_, value)| serde_json::from_value::<gents_documents::PageDocument>(gents_documents::strip_tenant_metadata(value)).ok())
+                {
+                    for problem in gents_documents::validate_page_data_against_surfaces(&page, &all_surfaces) {
+                        let mut diagnostic = json!({
+                            "collection": "Page",
+                            "id": page.page_id,
+                            "field": "data",
+                            "surface": problem.surface,
+                            "error": problem.message,
+                            "inspect_with": {"argv": ["page", "get"], "target_id": page.page_id},
+                        });
+                        if let Some(tool) = problem.tool {
+                            diagnostic["tool"] = json!(tool);
+                        }
+                        errors.push(diagnostic);
+                    }
+                }
                 let selected: std::collections::BTreeSet<String> = references.documents()
                     .filter(|((collection, _), _)| *collection == gents_store::collection::Collection::Tools)
                     .filter_map(|(_, value)| serde_json::from_value::<gents_documents::Tools>(gents_documents::strip_tenant_metadata(value)).ok())
                     .flat_map(|tools| tools.datastore.and_then(|d| d.datastore_tool_surface_ids).unwrap_or_default())
                     .collect();
-                let surfaces = references.documents()
-                    .filter(|((collection, id), _)| *collection == gents_store::collection::Collection::DatastoreToolSurface && selected.contains(id))
-                    .filter_map(|(_, value)| serde_json::from_value::<gents_documents::DatastoreToolSurfaceDocument>(gents_documents::strip_tenant_metadata(value)).ok())
+                let surfaces = all_surfaces
+                    .into_iter()
+                    .filter(|surface| selected.contains(&surface.surface_id))
                     .collect::<Vec<_>>();
                 Ok((counts, errors, surfaces))
             }),

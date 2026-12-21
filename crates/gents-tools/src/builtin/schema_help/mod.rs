@@ -888,6 +888,14 @@ impl SchemaTool {
             _ => unreachable!(),
         };
         let mut response = json!({"committed":true,"result":result});
+        if words.as_slice() == ["collection", "update"] && migration.is_some() {
+            response["next_call"] = json!({
+                "tool": DB_TOOL_NAME,
+                "args": {
+                    "argv": ["schema", "collection", "preview", "materialize", target()?],
+                },
+            });
+        }
         if !sdl_warnings.is_empty() {
             response["warnings"] = json!(sdl_warnings);
         }

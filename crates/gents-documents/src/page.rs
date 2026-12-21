@@ -317,6 +317,76 @@ impl PageDocument {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageDataProblem {
+    pub surface: String,
+    pub tool: Option<String>,
+    pub message: String,
+}
+
+/// Checks each `(surface, tool)` pair in `page.data()` against the node's live
+/// `DatastoreToolSurface` documents, matching the runtime gates enforced by
+/// `ux_data` (surface exists, enabled, tool declared, no runtime-filled fields).
+pub fn validate_page_data_against_surfaces(
+    page: &PageDocument,
+    surfaces: &[super::DatastoreToolSurfaceDocument],
+) -> Vec<PageDataProblem> {
+    let by_id: rapidhash::RapidHashMap<&str, &super::DatastoreToolSurfaceDocument> = surfaces
+        .iter()
+        .map(|surface| (surface.surface_id.as_str(), surface))
+        .collect();
+    let mut problems = Vec::new();
+    for grant in page.data() {
+        let Some(surface) = by_id.get(grant.surface.as_str()).copied() else {
+            problems.push(PageDataProblem {
+                surface: grant.surface.clone(),
+                tool: None,
+                message: format!(
+                    "data grant names surface {:?}, which does not exist on this node",
+                    grant.surface
+                ),
+            });
+            continue;
+        };
+        if !surface.enabled {
+            problems.push(PageDataProblem {
+                surface: grant.surface.clone(),
+                tool: None,
+                message: format!(
+                    "data grant names surface {:?}, which is disabled",
+                    grant.surface
+                ),
+            });
+            continue;
+        }
+        let entries = surface.entries.as_deref().unwrap_or(&[]);
+        for tool in &grant.tools {
+            let Some(entry) = entries.iter().find(|entry| entry.tool_name() == tool) else {
+                problems.push(PageDataProblem {
+                    surface: grant.surface.clone(),
+                    tool: Some(tool.clone()),
+                    message: format!(
+                        "data grant names tool {:?} on surface {:?}, which has no such tool",
+                        tool, grant.surface
+                    ),
+                });
+                continue;
+            };
+            if entry.has_runtime_fill() {
+                problems.push(PageDataProblem {
+                    surface: grant.surface.clone(),
+                    tool: Some(tool.clone()),
+                    message: format!(
+                        "data grant names tool {:?} on surface {:?}, which has runtime-filled fields and is not callable from a page",
+                        tool, grant.surface
+                    ),
+                });
+            }
+        }
+    }
+    problems
+}
+
 /// Every page document `node_did` owns that `access` may read, by id. Through
 /// the embedded node or a served node's GraphQL endpoint, so document ACP
 /// decides what the reader sees.

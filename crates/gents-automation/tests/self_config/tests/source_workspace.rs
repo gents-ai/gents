@@ -321,6 +321,14 @@ async fn a_plugin_workspace_builds_is_attested_and_installs_only_its_verified_bu
         moved["selections_moved"], previewed["selections_to_move"],
         "{moved}"
     );
+    assert_eq!(moved["next_call"], Value::Null, "{moved}");
+    assert!(
+        moved["guidance"]
+            .as_str()
+            .is_some_and(|text| text.contains("selections_moved")
+                && !text.contains("Installed is not selected")),
+        "{moved}"
+    );
     assert!(moved.get("pins_moved").is_none(), "{moved}");
     assert_eq!(moved["digest"], second["artifact_digest"], "{moved}");
     let after = ok(&tools, json!({"argv":["tools","get"]})).await;
@@ -747,6 +755,20 @@ async fn a_preset_lens_builds_installs_and_migrates_old_documents() {
     .await;
     let built = verified(&tools, "heading").await;
     let cid = built["artifact_digest"].clone();
+    assert_eq!(
+        built["next_call"],
+        json!({
+            "tool": "db",
+            "args": {"argv": ["help", "schema", "collection", "update"]},
+        }),
+        "a verified lens must never suggest source preview install: {built}"
+    );
+    assert!(
+        built["note"]
+            .as_str()
+            .is_some_and(|note| note.contains("options.migration") && note.contains("heading")),
+        "{built}"
+    );
     let checks = built["checks"].to_string();
     assert!(
         checks.contains("abi_admitted") && checks.contains("preset_admits_use"),
@@ -760,6 +782,14 @@ async fn a_preset_lens_builds_installs_and_migrates_old_documents() {
     assert_eq!(ran["output"], json!([{"heading":"x"}]), "{ran}");
     assert_eq!(ran["dry_run"], json!(true), "{ran}");
     assert_eq!(ran["writes_applied"], json!(false), "{ran}");
+    assert_eq!(
+        ran["next_call"],
+        json!({
+            "tool": "db",
+            "args": {"argv": ["help", "schema", "collection", "update"]},
+        }),
+        "source run on a lens must never suggest source preview install: {ran}"
+    );
     assert!(
         ran["note"]
             .as_str()
@@ -836,6 +866,14 @@ async fn a_preset_lens_builds_installs_and_migrates_old_documents() {
         .await
         .unwrap();
     assert_eq!(patched["committed"], true, "{patched}");
+    assert_eq!(
+        patched["next_call"],
+        json!({
+            "tool": "db",
+            "args": {"argv": ["schema", "collection", "preview", "materialize", "Note"]},
+        }),
+        "{patched}"
+    );
     assert_eq!(
         rows(&fixture, "Note", "heading").await,
         json!([{"heading":"old"}])
@@ -1286,17 +1324,23 @@ async fn a_materialized_view_workspace_over_a_policy_collection_is_refused_while
             "files":{"tests/one.json":case}}}),
     )
     .await;
-    verified(&tools, "secret_copy").await;
+    let build_refused = call(&tools, json!({"argv":["source","build","secret_copy"]}))
+        .await
+        .unwrap_err();
+    assert!(
+        build_refused.contains("view_admitted")
+            && build_refused.contains("SecretNote")
+            && build_refused.contains("@policy")
+            && build_refused.contains(r#""argv":["help","schema","views","virtual"]"#),
+        "materialized view over @policy must fail fast at build time: {build_refused}"
+    );
     let refused = call(
         &tools,
         json!({"argv":["source","preview","install","secret_copy"]}),
     )
     .await
     .unwrap_err();
-    assert!(
-        refused.contains("SecretNote") && refused.contains("@policy"),
-        "{refused}"
-    );
+    assert!(refused.contains("not verified"), "{refused}");
     assert!(node_access
         .collection_version("SecretCopy")
         .await
@@ -1968,7 +2012,7 @@ async fn source_install_receipts_and_recovery_guidance_are_coherent() {
             "tool": "db",
             "args": {
                 "argv": ["query", "find"],
-                "options": {"collection": "ItemsA"}
+                "options": {"collection": "ItemsA", "fields": ["label"]}
             }
         }),
         "{installed_view}"
@@ -2039,5 +2083,92 @@ async fn plugin_source_with_node_data_collections_installs_and_binds_pack_identi
         )
         .unwrap(),
         binding.pack_did
+    );
+}
+
+#[nuclei::test]
+async fn verified_view_lens_build_never_suggests_source_preview_install_and_relation_view_source_fails_as_check(
+) {
+    let home = tempfile::tempdir().unwrap();
+    let home_path = std::fs::canonicalize(home.path()).unwrap();
+    let (fixture, tools) = fileless_schema_tool("source-lens-and-relation-view", &home_path).await;
+    fixture
+        .grant_agent_node_permissions(&SCHEMA_PERMISSIONS)
+        .await;
+
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "create", "only_open"],
+            "set": {
+                "kind": "lens",
+                "spec": {"mode": "preset", "preset": "filter", "arguments": {"src": "status", "value": "open"}, "use": "view"},
+                "files": {"tests/keep.json": "{\"input\":[{\"status\":\"open\"},{\"status\":\"closed\"}],\"expect\":[{\"status\":\"open\"}]}"}
+            }
+        }),
+    )
+    .await;
+    for install_flag in [false, true] {
+        let built = ok(
+            &tools,
+            json!({
+                "argv": ["source", "build", "only_open"],
+                "options": {"install": install_flag}
+            }),
+        )
+        .await;
+        assert_eq!(built["verified"], true, "{built}");
+        assert_eq!(
+            built["next_call"],
+            json!({"argv": ["help", "source", "view"]}),
+            "view lens build must never suggest source preview install: {built}"
+        );
+        let cid = built["artifact_digest"].as_str().unwrap();
+        assert!(
+            built["note"]
+                .as_str()
+                .is_some_and(|note| note.contains("spec.lens") && note.contains(cid)),
+            "{built}"
+        );
+    }
+
+    // A source collection with a relation cannot be exported to an unserved
+    // store; source build records a structured sources_copied check failure
+    // instead of bailing without a receipt.
+    fixture
+        .add_collection("type Author { name: String }\ntype Book { title: String author: Author }")
+        .await;
+    ok(
+        &tools,
+        json!({
+            "argv": ["source", "create", "book_titles"],
+            "set": {
+                "kind": "view",
+                "spec": {
+                    "query": "Book { title }",
+                    "sdl": "type BookTitles { title: String }"
+                },
+                "files": {"tests/one.json": "{\"documents\":{\"Book\":[{\"title\":\"a\"}]},\"expect\":[{\"title\":\"a\"}]}"}
+            }
+        }),
+    )
+    .await;
+    let err = call(&tools, json!({"argv": ["source", "build", "book_titles"]}))
+        .await
+        .unwrap_err();
+    assert!(
+        err.contains("a check failed")
+            && err.contains("sources_copied")
+            && err.contains("relation"),
+        "unsupported relation source must fail as a structured check: {err}"
+    );
+    let receipts = ok(
+        &tools,
+        json!({"argv": ["source", "receipts", "book_titles"], "options": {"phase": "build"}}),
+    )
+    .await;
+    assert_eq!(
+        receipts["items"][0]["outcome"], "checks_failed",
+        "{receipts}"
     );
 }

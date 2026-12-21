@@ -179,12 +179,15 @@ impl PackInstaller {
     }
 
     /// Refuses an install that replaces a plugin some Tools pins to another
-    /// digest, as the Tools edit that moves the first such pin. Tools explicitly
-    /// named in `move_pin_tools` are migrated atomically inside the install
-    /// transaction instead.
+    /// digest, naming the atomic `pack` call with `options["move-pin-tools"]`
+    /// that migrates those pins inside the install transaction (Lean
+    /// `Pack.PinMigration`).
     async fn require_pins_follow(
         &self,
+        operation: PackOperation,
+        args: &PackChangeInput,
         distribution: &Distribution,
+        edited: EditedDocuments,
         move_pin_tools: &[String],
     ) -> anyhow::Result<()> {
         let conflicts: Vec<_> = self
@@ -202,9 +205,24 @@ impl PackInstaller {
             .filter(|conflict| conflict.tools != first.tools)
             .map(|conflict| format!("Tools {:?} of agent {}", conflict.tools, conflict.agent))
             .collect::<BTreeSet<_>>();
+        let all_tools: Vec<String> = move_pin_tools
+            .iter()
+            .cloned()
+            .chain(conflicts.iter().map(|conflict| conflict.tools.clone()))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let next_call = pack_apply_call(
+            operation.as_str(),
+            &distribution.pinned_spec(&args.package),
+            distribution.digest(),
+            args,
+            Some(edited),
+            &all_tools,
+        );
         Err(command::CommandGuidance {
             message: format!(
-                "nothing was installed: Tools {:?} of agent {} pins {} at {}, and this install replaces it with {}. Move the pin with the tools update below, then repeat this call.{}",
+                "nothing was installed: Tools {:?} of agent {} pins {} at {}, and this install replaces it with {}.{} Repeat the pack {} with options[\"move-pin-tools\"] = {} to migrate those pins atomically in the install transaction without pre-editing Tools.",
                 first.tools,
                 first.agent,
                 first.plugin,
@@ -214,12 +232,14 @@ impl PackInstaller {
                     String::new()
                 } else {
                     format!(
-                        " The same is then asked for {}.",
+                        " Also pinned by {}.",
                         others.into_iter().collect::<Vec<_>>().join(", ")
                     )
-                }
+                },
+                operation.as_str(),
+                json!(all_tools),
             ),
-            next_call: pin_move_call(first),
+            next_call,
         }
         .into())
     }
@@ -306,7 +326,7 @@ impl PackInstaller {
             distribution.digest(),
         )
         .map_err(|error| Self::refusal(operation, &args.package, words, error))?;
-        self.require_pins_follow(&distribution, move_pin_tools)
+        self.require_pins_follow(operation, &args, &distribution, edited, move_pin_tools)
             .await?;
         if distribution.is_documents() {
             let access = self.core.access()?;
@@ -328,12 +348,89 @@ impl PackInstaller {
     }
 }
 
-/// The `tools update` that moves `conflict`'s pins to the replacement. The
-/// whole `integrations` field is sent because `set` replaces a field.
-pub fn pin_move_call(conflict: &PluginPinConflict) -> Value {
+/// The supplied variables as the `--var` values that repeat them.
+pub(super) fn repeat_variables(
+    variables: &gents_protocol::operations::pack::PackVariables,
+) -> Vec<String> {
+    let shared = variables
+        .shared
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"));
+    let scoped = variables.scoped.iter().flat_map(|(coordinate, values)| {
+        values
+            .iter()
+            .map(move |(name, value)| format!("{coordinate}:{name}={value}"))
+    });
+    shared.chain(scoped).collect()
+}
+
+/// Renders conflicting plugin pins for a preview and collects the unique
+/// `Tools` IDs that `options["move-pin-tools"]` migrates atomically.
+pub(super) fn pin_conflict_summary(conflicts: &[PluginPinConflict]) -> (Vec<Value>, Vec<String>) {
+    let rows = conflicts
+        .iter()
+        .map(|conflict| {
+            json!({
+                "tools": conflict.tools,
+                "agent": conflict.agent,
+                "plugin": conflict.plugin,
+                "pin": conflict.pin,
+                "replacement": conflict.replacement,
+            })
+        })
+        .collect();
+    let tools = conflicts
+        .iter()
+        .map(|conflict| conflict.tools.clone())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    (rows, tools)
+}
+
+/// Directly callable `config` tool payload for `pack install` / `pack update`,
+/// omitting empty option arrays so `ConfigCommandTool` forwards every field
+/// verbatim.
+pub(super) fn pack_apply_call(
+    operation: &str,
+    package: &str,
+    digest: &str,
+    args: &PackChangeInput,
+    edited: Option<EditedDocuments>,
+    move_pin_tools: &[String],
+) -> Value {
+    let mut options = serde_json::Map::new();
+    options.insert("digest".to_owned(), json!(digest));
+    if !args.inference_slots.is_empty() {
+        options.insert(
+            "inference-slot".to_owned(),
+            json!(args
+                .inference_slots
+                .iter()
+                .map(|(name, profile)| format!("{name}={profile}"))
+                .collect::<Vec<_>>()),
+        );
+    }
+    let vars = repeat_variables(&args.variables);
+    if !vars.is_empty() {
+        options.insert("var".to_owned(), json!(vars));
+    }
+    if let Some(edited) = edited {
+        match edited {
+            EditedDocuments::Keep => {
+                options.insert("edited".to_owned(), json!("keep"));
+            }
+            EditedDocuments::Overwrite => {
+                options.insert("edited".to_owned(), json!("overwrite"));
+            }
+            EditedDocuments::Refuse => {}
+        }
+    }
+    if !move_pin_tools.is_empty() {
+        options.insert("move-pin-tools".to_owned(), json!(move_pin_tools));
+    }
     json!({
-        "argv": ["tools", "update"],
-        "options": {"agent": conflict.agent, "shared": "acknowledge"},
-        "set": {"integrations": conflict.integrations},
+        "argv": ["pack", operation, package],
+        "options": options,
     })
 }

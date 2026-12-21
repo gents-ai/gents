@@ -276,11 +276,15 @@ pub async fn run_sealed_case(
             Some(outcome.output),
         ),
         Ok((outcome, expect)) => match unmet_expectation(&outcome.output, expect) {
-            Some(expect) => finished(
-                CaseOutcome::Failed,
-                Some(describe_mismatch(&outcome.output, &expect).0),
-                Some(outcome.output),
-            ),
+            Some(expect) => {
+                let mut detail = describe_mismatch(&outcome.output, &expect).0;
+                if outcome.output.get("data_calls").is_some() {
+                    detail.push_str(
+                        " (note: tests/*.json cases run single-round without DefraDB; assert the data_calls output in round 1 and pass mocked data_results in input for round 2, or test live DB execution after install with plugin run)",
+                    );
+                }
+                finished(CaseOutcome::Failed, Some(detail), Some(outcome.output))
+            }
             None => finished(CaseOutcome::Passed, None, Some(outcome.output)),
         },
     }
@@ -388,5 +392,52 @@ mod mismatch_tests {
             assert!(text.contains(part), "{part}: {text}");
         }
         assert!(text.len() <= 1_500, "{} chars", text.len());
+    }
+
+    #[nuclei::test]
+    async fn run_sealed_case_appends_single_round_hint_when_data_calls_mismatch() {
+        let canned = json!({
+            "data_calls": {
+                "requests": [{
+                    "id": "q1",
+                    "query": {
+                        "collection": "Note",
+                        "filter": {},
+                        "limit": 10,
+                        "fields": ["title"]
+                    }
+                }]
+            }
+        });
+        let wat = gents_pack::test_support::asking_plugin_wat(
+            "data_calls",
+            "data_results",
+            &canned,
+            false,
+        );
+        let (home, record) = gents_pack::test_support::installed_plugin(&wat, None);
+        let hex = record
+            .digest
+            .strip_prefix("sha256:")
+            .unwrap_or(&record.digest);
+        let artifact = gents_pack::plugin::store::read_bytes(home.path(), hex).unwrap();
+        let sealed = gents_pack::source::SealedPlugin {
+            coordinate: "node/data_probe",
+            plugin: &record.declaration,
+            artifact: &artifact,
+        };
+        let case = gents_pack::source::SourceCase {
+            name: "first".to_owned(),
+            text: json!({"input": {"data_calls": true}, "expect": {"rows": []}}).to_string(),
+        };
+        let result = super::run_sealed_case(sealed, &case).await;
+        assert_eq!(result.outcome, gents_pack::source::CaseOutcome::Failed);
+        let detail = result.detail.as_deref().unwrap_or_default();
+        assert!(
+            detail.contains("single-round without DefraDB")
+                && detail.contains("data_calls")
+                && detail.contains("data_results"),
+            "{detail}"
+        );
     }
 }

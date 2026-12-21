@@ -121,6 +121,10 @@ pub struct ViewBuildRequest<'a> {
     /// reports.
     pub sources: &'a BTreeMap<String, Result<String, String>>,
     pub lens: Option<BoundLens>,
+    /// Live node admission check (`check_schema_view`, Lean `SchemaView`),
+    /// run before staging against an unserved store so `@policy` refusals
+    /// fail fast at build time.
+    pub view_admitted: Option<CheckResult>,
 }
 
 /// `tests/NAME.json` of a view: documents per source collection, and the
@@ -379,6 +383,9 @@ pub async fn build_view_workspace(
         }
         None => None,
     };
+    if let Some(view_admitted) = request.view_admitted {
+        checks.push(view_admitted);
+    }
     let mut sources = BTreeMap::new();
     let copied: Result<(), String> = request.sources.iter().try_for_each(|(name, sdl)| {
         let sdl = sdl

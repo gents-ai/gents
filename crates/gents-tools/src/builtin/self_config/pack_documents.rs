@@ -106,13 +106,21 @@ impl PackInstaller {
             "version": dependency.manifest().version, "artifact_digest": dependency.digest(),
         })).collect::<Vec<_>>();
         if !commit {
+            let pin_conflicts = self.pin_conflicts(distribution).await?;
+            let (conflict_rows, conflict_tools) =
+                pack_installer::pin_conflict_summary(&pin_conflicts);
             return ordered! {
                 "ready": blockers.is_empty(), "committed": false,
-                "apply_with": blockers.is_empty().then(|| json!({
-                    "argv_prefix": ["pack", operation, distribution.pinned_spec(&args.package), "--digest", distribution.digest()],
-                    "repeat_inference_slots": args.inference_slots, "repeat_variables": repeat_variables(&args.variables),
-                })),
+                "apply_with": blockers.is_empty().then(|| pack_installer::pack_apply_call(
+                    operation,
+                    &distribution.pinned_spec(&args.package),
+                    distribution.digest(),
+                    args,
+                    None,
+                    &conflict_tools,
+                )),
                 "installation_blockers": blockers,
+                "pin_conflicts": (!conflict_rows.is_empty()).then_some(&conflict_rows),
                 "edited_documents": self.edited_documents(&distribution.coordinate(), false).await?,
                 "would_grant": authority,
                 "job_blocks": (!job_blocks.is_empty()).then_some(&job_blocks),
@@ -188,20 +196,6 @@ impl PackInstaller {
         }
         .pretty()
     }
-}
-
-/// The supplied variables as the `--var` values that repeat them.
-fn repeat_variables(variables: &gents_protocol::operations::pack::PackVariables) -> Vec<String> {
-    let shared = variables
-        .shared
-        .iter()
-        .map(|(name, value)| format!("{name}={value}"));
-    let scoped = variables.scoped.iter().flat_map(|(coordinate, values)| {
-        values
-            .iter()
-            .map(move |(name, value)| format!("{coordinate}:{name}={value}"))
-    });
-    shared.chain(scoped).collect()
 }
 
 /// Every slot is bound, so the receipt keeps the bindings and slots and leaves

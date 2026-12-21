@@ -46,13 +46,24 @@ impl PackInstaller {
             .await?;
         let ready = plan.blockers.is_empty() && plan.missing_slots.is_empty();
         if !commit {
+            let pin_conflicts = self.pin_conflicts(distribution).await?;
+            let (conflict_rows, conflict_tools) =
+                pack_installer::pin_conflict_summary(&pin_conflicts);
             return Ok(ordered! {
                 "committed": false,
                 "ready": ready,
                 "operation": operation,
-                "apply_with": ready.then(|| json!({"argv":["pack",operation,distribution.pinned_spec(&args.package)],"options":{"digest":distribution.digest(),"inference-slot":args.inference_slots.iter().map(|(name,profile)|format!("{name}={profile}")).collect::<Vec<_>>()}})),
+                "apply_with": ready.then(|| pack_installer::pack_apply_call(
+                    operation,
+                    &distribution.pinned_spec(&args.package),
+                    distribution.digest(),
+                    args,
+                    None,
+                    &conflict_tools,
+                )),
                 "operator_action": (!plan.blockers.is_empty()).then_some("Resolve installation_blockers through their existing owners. Plugin authority or increased limits require operator approval of this exact artifact through the plugin grant owner; model input cannot grant it. Repeat this pinned preview after approval."),
                 "installation_blockers": plan.blockers,
+                "pin_conflicts": (!conflict_rows.is_empty()).then_some(&conflict_rows),
                 "missing_inference_slots": plan.missing_slots,
                 "installed": plan.installed,
                 "would_grant": plan.authority,
