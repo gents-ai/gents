@@ -355,7 +355,7 @@ fn append_non_prefix_turn_results(
             out.push(item.clone());
         }
     }
-    let tail_start = last_matched_pos.map_or(next_items.len(), |pos| pos + 1);
+    let tail_start = last_matched_pos.map_or(0, |pos| pos + 1);
     if tail_start < next_items.len() {
         let trailing = trailing_user_slice(&next_items[tail_start..]);
         out.extend(trailing);
@@ -675,6 +675,10 @@ pub(super) fn non_empty_content(value: Option<&Value>) -> Option<Value> {
                     .get("text")
                     .and_then(Value::as_str)
                     .is_some_and(|text| !text.is_empty())
+                    || block
+                        .get("refusal")
+                        .and_then(Value::as_str)
+                        .is_some_and(|text| !text.is_empty())
                     || block.get("image_url").is_some()
             });
             has_content.then(|| Value::Array(blocks.clone()))

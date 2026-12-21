@@ -355,7 +355,7 @@ pub(super) async fn export_trial_transcript_with_access(
                             caused_by_tool_call_id: None,
                             same_session: Some(true),
                             transcript: None,
-                            transcript_error: Some(redact_error_text(
+                            transcript_error: Some(crate::export::redact_diagnostic(
                                 format!("{error:#}"),
                                 options.redaction,
                             )),
@@ -421,21 +421,12 @@ fn apply_transcript_options(stage: &mut StageTranscript, options: TranscriptOpti
     }
     for child in &mut stage.child_requests {
         if let Some(error) = child.transcript_error.take() {
-            child.transcript_error = Some(redact_error_text(error, options.redaction));
+            child.transcript_error =
+                Some(crate::export::redact_diagnostic(error, options.redaction));
         }
         if let Some(transcript) = child.transcript.as_deref_mut() {
             apply_transcript_options(transcript, options);
         }
-    }
-}
-
-fn redact_error_text(text: String, redaction: ProjectionRedactionMode) -> String {
-    if redaction == ProjectionRedactionMode::Full {
-        return text;
-    }
-    match redact_conversation(Value::String(text), redaction) {
-        Value::String(redacted) => redacted,
-        other => other.to_string(),
     }
 }
 
@@ -677,7 +668,7 @@ impl<'a> TranscriptBuilder<'a> {
                     {
                         Ok(exported) => child.transcript = Some(Box::new(exported)),
                         Err(error) => {
-                            child.transcript_error = Some(redact_error_text(
+                            child.transcript_error = Some(crate::export::redact_diagnostic(
                                 format!("{error:#}"),
                                 self.options.redaction,
                             ));
@@ -685,7 +676,7 @@ impl<'a> TranscriptBuilder<'a> {
                     }
                 }
                 None => {
-                    child.transcript_error = Some(redact_error_text(
+                    child.transcript_error = Some(crate::export::redact_diagnostic(
                         format!(
                             "loading request {child_request_id}: timeline root AgentRequest has no _docID"
                         ),
@@ -731,7 +722,14 @@ impl<'a> TranscriptBuilder<'a> {
                 Some(Err(error)) => anyhow::bail!("{error}"),
                 None => &[],
             };
-        let tool_call_provider_ids = collect_tool_call_provider_ids(assistant_rows);
+        let uses_responses_wire = captures.iter().any(|capture| {
+            capture_source(capture.row).ok() == Some(RenderedRequestSource::OpenAiResponses)
+        });
+        let tool_call_provider_ids = if uses_responses_wire {
+            collect_tool_call_provider_ids(assistant_rows)
+        } else {
+            BTreeMap::new()
+        };
         let (outputs, outputs_by_coord) = stage_assistant_outputs(
             assistant_rows,
             doc_id,

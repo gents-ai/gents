@@ -1774,3 +1774,225 @@ fn multimodal_chat_and_anthropic_blocks_normalize_to_responses_parts() {
         json!("[tool_error] permission denied")
     );
 }
+
+#[test]
+fn streaming_writer_enforces_single_cell_symlink_toctou_and_drop_cleanup() {
+    let dir = tempfile::tempdir().unwrap();
+    let pass = base_record("case-1", 0, SlotClass::Pass, Some(10_000), Vec::new());
+    let rollout = project_rollout(&pass, 0, Some("gpt-5"));
+
+    let multi_in_single = dir.path().join("single-multi");
+    let err = NemoGymExportWriter::create(
+        &multi_in_single,
+        true,
+        "crew-suite",
+        3,
+        EvalSplit::Validation,
+        &[("baseline", Some("local")), ("candidate", Some("local"))],
+    )
+    .err()
+    .expect("multiple cells in single layout must fail");
+    assert!(matches!(
+        err,
+        NemoGymExportError::MultipleCellsInSingleLayout { count: 2 }
+    ));
+
+    #[cfg(unix)]
+    {
+        let target = dir.path().join("real-target");
+        std::fs::create_dir_all(&target).unwrap();
+        let link = dir.path().join("link-out");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let trailing = std::path::PathBuf::from(format!("{}/", link.display()));
+        let err = NemoGymExportWriter::create(
+            &trailing,
+            true,
+            "crew-suite",
+            3,
+            EvalSplit::Validation,
+            &[("baseline", Some("local"))],
+        )
+        .err()
+        .expect("trailing-slash symlink must be refused");
+        assert!(matches!(err, NemoGymExportError::SymlinkOutputPath { .. }));
+    }
+
+    let toctou_dir = dir.path().join("toctou");
+    std::fs::create_dir_all(&toctou_dir).unwrap();
+    let mut writer = NemoGymExportWriter::create(
+        &toctou_dir,
+        true,
+        "crew-suite",
+        3,
+        EvalSplit::Validation,
+        &[("baseline", Some("fallback-prof"))],
+    )
+    .unwrap();
+    writer
+        .write_rollout("baseline", &rollout, Some("unknown"))
+        .unwrap();
+    let sentinel = toctou_dir.join("appeared-concurrently.txt");
+    std::fs::write(&sentinel, b"keep-me").unwrap();
+    let err = writer
+        .finish()
+        .expect_err("non-empty directory at publish must fail");
+    assert!(matches!(err, NemoGymExportError::NonEmptyOutputDir { .. }));
+    assert_eq!(std::fs::read(&sentinel).unwrap(), b"keep-me");
+    assert!(!toctou_dir.join("rollouts.jsonl").exists());
+
+    let drop_parent = dir.path().join("drop-parent");
+    std::fs::create_dir_all(&drop_parent).unwrap();
+    let drop_target = drop_parent.join("aborted");
+    {
+        let mut aborted = NemoGymExportWriter::create(
+            &drop_target,
+            true,
+            "crew-suite",
+            3,
+            EvalSplit::Validation,
+            &[("baseline", Some("fallback-prof"))],
+        )
+        .unwrap();
+        aborted
+            .write_rollout("baseline", &rollout, Some("gpt-5.4"))
+            .unwrap();
+    }
+    assert!(!drop_target.exists());
+    assert_eq!(std::fs::read_dir(&drop_parent).unwrap().count(), 0);
+
+    let ok_dir = dir.path().join("ok-stream");
+    std::fs::create_dir_all(&ok_dir).unwrap();
+    let mut ok_writer = NemoGymExportWriter::create(
+        &ok_dir,
+        true,
+        "crew-suite",
+        3,
+        EvalSplit::Validation,
+        &[("baseline", Some("fallback-prof"))],
+    )
+    .unwrap();
+    ok_writer
+        .write_rollout("baseline", &rollout, Some("unknown"))
+        .unwrap();
+    ok_writer
+        .write_rollout("baseline", &rollout, Some("gpt-5.4"))
+        .unwrap();
+    let summaries = ok_writer.finish().unwrap();
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(summaries[0].metadata.model, "gpt-5.4");
+    assert!(ok_dir.join("eval_metadata.json").is_file());
+    assert!(ok_dir.join("rollouts.jsonl").is_file());
+}
+
+#[test]
+fn child_sort_key_orders_timestamped_continuations_before_missing_timestamps() {
+    let mut call_timed = provider_call(
+        "c-timed",
+        "gpt-5",
+        "openai_chat_completions",
+        json!({"model": "gpt-5", "messages": [{"role": "user", "content": "First"}]}),
+        Some(assistant_output(
+            0,
+            vec![json!({"role": "assistant", "content": "Timed reply"})],
+            None,
+        )),
+        usage(50, 10, Some(0), Some(0)),
+    );
+    call_timed.created_at = Some("2026-01-01T00:00:01Z".to_owned());
+
+    let mut call_untimed = provider_call(
+        "c-untimed",
+        "gpt-5",
+        "openai_chat_completions",
+        json!({"model": "gpt-5", "messages": [{"role": "user", "content": "Second"}]}),
+        Some(assistant_output(
+            1,
+            vec![json!({"role": "assistant", "content": "Untimed reply"})],
+            None,
+        )),
+        usage(50, 10, Some(0), Some(0)),
+    );
+    call_untimed.created_at = None;
+    call_untimed.call_seq = None;
+
+    let root_call = provider_call(
+        "c-root",
+        "gpt-5",
+        "openai_chat_completions",
+        json!({"model": "gpt-5", "messages": [{"role": "user", "content": "Root"}]}),
+        Some(assistant_output(
+            0,
+            vec![json!({"role": "assistant", "content": "Root reply"})],
+            None,
+        )),
+        usage(50, 10, Some(0), Some(0)),
+    );
+    let root_transcript = stage_transcript(
+        "req-root",
+        "sess-order",
+        vec![root_call],
+        Vec::new(),
+        usage(50, 10, Some(0), Some(0)),
+        vec![
+            ChildRequest {
+                request_id: "req-untimed".to_owned(),
+                session_id: Some("sess-order".to_owned()),
+                lifecycle_state: Some("completed".to_owned()),
+                caused_by_tool_call_id: None,
+                same_session: Some(true),
+                transcript: Some(Box::new(stage_transcript(
+                    "req-untimed",
+                    "sess-order",
+                    vec![call_untimed],
+                    Vec::new(),
+                    usage(50, 10, Some(0), Some(0)),
+                    Vec::new(),
+                ))),
+                transcript_error: None,
+            },
+            ChildRequest {
+                request_id: "req-timed".to_owned(),
+                session_id: Some("sess-order".to_owned()),
+                lifecycle_state: Some("completed".to_owned()),
+                caused_by_tool_call_id: None,
+                same_session: Some(true),
+                transcript: Some(Box::new(stage_transcript(
+                    "req-timed",
+                    "sess-order",
+                    vec![call_timed],
+                    Vec::new(),
+                    usage(50, 10, Some(0), Some(0)),
+                    Vec::new(),
+                ))),
+                transcript_error: None,
+            },
+        ],
+    );
+    let record = base_record(
+        "case-order",
+        0,
+        SlotClass::Pass,
+        Some(10_000),
+        vec![ExportStage {
+            completion: StageCompletion {
+                stage_id: "s0".to_owned(),
+                request_id: Some("req-root".to_owned()),
+                terminal_state: Some(RequestLifecycleState::Completed),
+                failure_kind: None,
+                provider_reason: None,
+            },
+            verdicts: Vec::new(),
+            transcript: Some(root_transcript),
+        }],
+    );
+    let rollout = project_rollout(&record, 0, None);
+    assert_eq!(rollout.ng_steps.len(), 2);
+    assert_eq!(
+        rollout.ng_steps[0].responses_create_params["input"][0]["content"],
+        json!("First")
+    );
+    assert_eq!(
+        rollout.ng_steps[1].responses_create_params["input"][0]["content"],
+        json!("Second")
+    );
+}

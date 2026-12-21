@@ -351,7 +351,9 @@ where
     }
 
     if written == 0 {
-        drop(writer);
+        if let Some(writer) = writer.take() {
+            nuclei::task::spawn_blocking(move || drop(writer)).await;
+        }
         if skipped_unavailable > 0 {
             anyhow::bail!(
                 "run {} had no exportable rollouts ({skipped_unavailable} skipped with unavailable transcripts)",

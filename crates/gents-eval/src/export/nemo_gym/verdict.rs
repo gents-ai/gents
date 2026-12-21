@@ -3,7 +3,7 @@ use gents_documents::EvalTier;
 use gents_observe::observe::adapter_projection::ProjectionRedactionMode;
 use serde_json::{json, Value};
 
-use crate::export::{ExportRecord, ExportStage, ExportVerdict};
+use crate::export::{redact_diagnostic, ExportRecord, ExportStage, ExportVerdict};
 use crate::report::SlotClass;
 
 /// Binary reward aligned with `SlotClass`; continuous `score_bp` stays only in
@@ -83,11 +83,10 @@ pub(super) fn format_test_output(record: &ExportRecord) -> String {
         }
     }
     if let Some(error) = record.transcript_error.as_deref() {
-        if redacted {
-            lines.push("transcript_error: [redacted]".to_owned());
-        } else {
-            lines.push(format!("transcript_error: {error}"));
-        }
+        lines.push(format!(
+            "transcript_error: {}",
+            redact_diagnostic(error.to_owned(), record.redaction)
+        ));
     }
     lines.join("\n")
 }

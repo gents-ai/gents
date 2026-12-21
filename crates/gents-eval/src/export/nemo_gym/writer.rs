@@ -5,7 +5,10 @@ use gents_documents::EvalSplit;
 use rapidhash::RapidHashMap;
 use thiserror::Error;
 
-use super::{build_metadata_from_model, NemoGymCellExport, NemoGymMetadata, NemoGymRollout};
+use super::{
+    build_metadata_from_model, NemoGymCellExport, NemoGymMetadata, NemoGymRollout,
+    DEFAULT_MODEL_FALLBACK,
+};
 use crate::runner::validate_directory_name;
 
 #[derive(Debug, Error)]
@@ -14,6 +17,8 @@ pub enum NemoGymExportError {
     UnsafeCellId { cell_id: String },
     #[error("cell ids {first:?} and {second:?} collide on case-insensitive filesystems")]
     CollidingCellIds { first: String, second: String },
+    #[error("single-cell layout cannot export {count} cells into one directory")]
+    MultipleCellsInSingleLayout { count: usize },
     #[error("output directory {} already exists and is not empty", path.display())]
     NonEmptyOutputDir { path: PathBuf },
     #[error("output path {} exists and is not a directory", path.display())]
@@ -72,7 +77,6 @@ struct StagedCellWriter {
 /// have flushed cleanly.
 pub struct NemoGymExportWriter {
     output_dir: PathBuf,
-    single_cell_layout: bool,
     definition_id: String,
     comparability_version: i64,
     split: EvalSplit,
@@ -90,10 +94,11 @@ impl NemoGymExportWriter {
         split: EvalSplit,
         cells: &[(&str, Option<&str>)],
     ) -> Result<Self, NemoGymExportError> {
-        validate_output_dir(output_dir)?;
+        let output_dir = normalize_output_dir(output_dir);
+        validate_output_dir(&output_dir)?;
         validate_cell_ids(single_cell_layout, cells.iter().map(|(id, _)| *id))?;
 
-        let parent = staging_parent(output_dir)?;
+        let parent = staging_parent(&output_dir);
         std::fs::create_dir_all(&parent).map_err(|source| NemoGymExportError::CreateDir {
             path: parent.clone(),
             source,
@@ -115,7 +120,7 @@ impl NemoGymExportWriter {
                 staging.path().join(cell_id)
             };
             let final_dir = if single_cell_layout {
-                output_dir.to_path_buf()
+                output_dir.clone()
             } else {
                 output_dir.join(cell_id)
             };
@@ -136,8 +141,7 @@ impl NemoGymExportWriter {
         }
 
         Ok(Self {
-            output_dir: output_dir.to_path_buf(),
-            single_cell_layout,
+            output_dir,
             definition_id: definition_id.to_owned(),
             comparability_version,
             split,
@@ -162,7 +166,7 @@ impl NemoGymExportWriter {
         if cell.observed_model.is_none() {
             if let Some(model) = observed_model
                 .map(str::trim)
-                .filter(|name| !name.is_empty())
+                .filter(|name| !name.is_empty() && *name != DEFAULT_MODEL_FALLBACK)
             {
                 cell.observed_model = Some(model.to_owned());
             }
@@ -218,7 +222,7 @@ impl NemoGymExportWriter {
                 metadata,
             });
         }
-        publish_staging(self.staging, &self.output_dir, self.single_cell_layout)?;
+        publish_staging(self.staging, &self.output_dir)?;
         Ok(summaries)
     }
 }
@@ -228,10 +232,11 @@ pub fn write_nemo_gym_export(
     single_cell_layout: bool,
     cells: &[NemoGymCellExport],
 ) -> Result<Vec<PathBuf>, NemoGymExportError> {
-    validate_output_dir(output_dir)?;
+    let output_dir = normalize_output_dir(output_dir);
+    validate_output_dir(&output_dir)?;
     validate_cell_ids(single_cell_layout, cells.iter().map(|c| c.cell_id.as_str()))?;
 
-    let parent = staging_parent(output_dir)?;
+    let parent = staging_parent(&output_dir);
     std::fs::create_dir_all(&parent).map_err(|source| NemoGymExportError::CreateDir {
         path: parent.clone(),
         source,
@@ -247,7 +252,7 @@ pub fn write_nemo_gym_export(
     let mut written = Vec::with_capacity(cells.len());
     for cell in cells {
         let (staged_dir, final_dir) = if single_cell_layout {
-            (staging.path().to_path_buf(), output_dir.to_path_buf())
+            (staging.path().to_path_buf(), output_dir.clone())
         } else {
             (
                 staging.path().join(&cell.cell_id),
@@ -257,30 +262,17 @@ pub fn write_nemo_gym_export(
         write_cell_files(&staged_dir, &cell.metadata, &cell.rollouts)?;
         written.push(final_dir);
     }
-    publish_staging(staging, output_dir, single_cell_layout)?;
+    publish_staging(staging, &output_dir)?;
     Ok(written)
 }
 
-pub fn write_nemo_gym_dir(
-    output_dir: &Path,
-    metadata: &NemoGymMetadata,
-    rollouts: &[NemoGymRollout],
-) -> Result<(), NemoGymExportError> {
-    validate_output_dir(output_dir)?;
-    let parent = staging_parent(output_dir)?;
-    std::fs::create_dir_all(&parent).map_err(|source| NemoGymExportError::CreateDir {
-        path: parent.clone(),
-        source,
-    })?;
-    let staging = tempfile::Builder::new()
-        .prefix(".nemo-gym-export-")
-        .tempdir_in(&parent)
-        .map_err(|source| NemoGymExportError::CreateDir {
-            path: parent,
-            source,
-        })?;
-    write_cell_files(staging.path(), metadata, rollouts)?;
-    publish_staging(staging, output_dir, true)
+fn normalize_output_dir(output_dir: &Path) -> PathBuf {
+    let normalized: PathBuf = output_dir.components().collect();
+    if normalized.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        normalized
+    }
 }
 
 fn ensure_rollout_writer(
@@ -377,30 +369,38 @@ fn validate_output_dir(output_dir: &Path) -> Result<(), NemoGymExportError> {
                     path: output_dir.to_path_buf(),
                 });
             }
-            let mut entries =
-                std::fs::read_dir(output_dir).map_err(|source| NemoGymExportError::CreateDir {
-                    path: output_dir.to_path_buf(),
-                    source,
-                })?;
-            if entries.next().is_some() {
-                return Err(NemoGymExportError::NonEmptyOutputDir {
-                    path: output_dir.to_path_buf(),
-                });
-            }
-            Ok(())
+            ensure_dir_empty(output_dir)
         }
     }
+}
+
+fn ensure_dir_empty(output_dir: &Path) -> Result<(), NemoGymExportError> {
+    let mut entries =
+        std::fs::read_dir(output_dir).map_err(|source| NemoGymExportError::CreateDir {
+            path: output_dir.to_path_buf(),
+            source,
+        })?;
+    if entries.next().is_some() {
+        return Err(NemoGymExportError::NonEmptyOutputDir {
+            path: output_dir.to_path_buf(),
+        });
+    }
+    Ok(())
 }
 
 fn validate_cell_ids<'a, I>(single_cell_layout: bool, cell_ids: I) -> Result<(), NemoGymExportError>
 where
     I: IntoIterator<Item = &'a str>,
 {
+    let ids: Vec<&'a str> = cell_ids.into_iter().collect();
     if single_cell_layout {
+        if ids.len() > 1 {
+            return Err(NemoGymExportError::MultipleCellsInSingleLayout { count: ids.len() });
+        }
         return Ok(());
     }
     let mut seen_folded: RapidHashMap<String, String> = RapidHashMap::default();
-    for cell_id in cell_ids {
+    for cell_id in ids {
         validate_directory_name("cell_id", cell_id).map_err(|_| {
             NemoGymExportError::UnsafeCellId {
                 cell_id: cell_id.to_owned(),
@@ -417,33 +417,44 @@ where
     Ok(())
 }
 
-fn staging_parent(output_dir: &Path) -> Result<PathBuf, NemoGymExportError> {
-    let parent = output_dir
+fn staging_parent(output_dir: &Path) -> PathBuf {
+    output_dir
         .parent()
         .filter(|path| !path.as_os_str().is_empty())
         .map(Path::to_path_buf)
-        .unwrap_or_else(|| PathBuf::from("."));
-    Ok(parent)
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn publish_staging(
     staging: tempfile::TempDir,
     output_dir: &Path,
-    _single_cell_layout: bool,
 ) -> Result<(), NemoGymExportError> {
     match std::fs::symlink_metadata(output_dir) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            let staged_path = staging.keep();
-            if let Err(source) = std::fs::rename(&staged_path, output_dir) {
-                let _ = std::fs::remove_dir_all(&staged_path);
-                return Err(NemoGymExportError::Publish {
-                    path: output_dir.to_path_buf(),
-                    source,
-                });
-            }
-            Ok(())
+            rename_staged_into_place(staging, output_dir)
         }
-        Ok(meta) if meta.is_dir() && !meta.file_type().is_symlink() => {
+        Ok(meta) if meta.file_type().is_symlink() => Err(NemoGymExportError::SymlinkOutputPath {
+            path: output_dir.to_path_buf(),
+        }),
+        Ok(meta) if !meta.is_dir() => Err(NemoGymExportError::OutputPathNotDir {
+            path: output_dir.to_path_buf(),
+        }),
+        Ok(_) => {
+            // Atomically verify and remove an existing empty target directory
+            // before renaming staging into place; fall back to a re-checked
+            // entry move only when the directory itself cannot be unlinked.
+            if output_dir != Path::new(".") && output_dir != Path::new("/") {
+                match std::fs::remove_dir(output_dir) {
+                    Ok(()) => return rename_staged_into_place(staging, output_dir),
+                    Err(err) if err.kind() == std::io::ErrorKind::DirectoryNotEmpty => {
+                        return Err(NemoGymExportError::NonEmptyOutputDir {
+                            path: output_dir.to_path_buf(),
+                        });
+                    }
+                    Err(_) => {}
+                }
+            }
+            ensure_dir_empty(output_dir)?;
             let entries = std::fs::read_dir(staging.path()).map_err(|source| {
                 NemoGymExportError::Publish {
                     path: output_dir.to_path_buf(),
@@ -465,15 +476,24 @@ fn publish_staging(
             }
             Ok(())
         }
-        Ok(meta) if meta.file_type().is_symlink() => Err(NemoGymExportError::SymlinkOutputPath {
-            path: output_dir.to_path_buf(),
-        }),
-        Ok(_) => Err(NemoGymExportError::OutputPathNotDir {
-            path: output_dir.to_path_buf(),
-        }),
         Err(source) => Err(NemoGymExportError::Publish {
             path: output_dir.to_path_buf(),
             source,
         }),
     }
+}
+
+fn rename_staged_into_place(
+    staging: tempfile::TempDir,
+    output_dir: &Path,
+) -> Result<(), NemoGymExportError> {
+    let staged_path = staging.keep();
+    if let Err(source) = std::fs::rename(&staged_path, output_dir) {
+        let _ = std::fs::remove_dir_all(&staged_path);
+        return Err(NemoGymExportError::Publish {
+            path: output_dir.to_path_buf(),
+            source,
+        });
+    }
+    Ok(())
 }

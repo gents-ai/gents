@@ -20,15 +20,14 @@ use self::verdict::{
     binary_reward, build_test_results, error_kind, evaluation_completed, format_test_output,
 };
 pub use self::writer::{
-    write_nemo_gym_dir, write_nemo_gym_export, CellWriteSummary, NemoGymExportError,
-    NemoGymExportWriter,
+    write_nemo_gym_export, CellWriteSummary, NemoGymExportError, NemoGymExportWriter,
 };
 use crate::authoring::write::split_name;
 use crate::export::{redact_diagnostic, ExportRecord, ExportStage};
 use crate::runner::embedded::{ChildRequest, StageTranscript, TokenUsage};
 
 const SUBAGENT_MODEL_REF: &str = "subagent_model";
-const DEFAULT_MODEL_FALLBACK: &str = "unknown";
+pub(super) const DEFAULT_MODEL_FALLBACK: &str = "unknown";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NemoGymMetadata {
@@ -506,29 +505,22 @@ fn collect_delegated_child(
                 .unwrap_or_else(|| native_id.to_owned())
         });
 
-    let mut conv_items = extract_subagent_conversation(transcript);
-    let mut model_calls = collect_subagent_model_calls(transcript, fallback_model, acc);
-    let mut nested_delegations: Vec<(&ChildRequest, RapidHashMap<String, String>)> = Vec::new();
-    let mut own_tool_ids = wire_tool_call_provider_ids(transcript);
-    let mut final_lifecycle_state = transcript.lifecycle_state.as_deref();
+    let mut builder = SubagentInvocationBuilder {
+        conv_items: extract_subagent_conversation(transcript),
+        model_calls: collect_subagent_model_calls(transcript, fallback_model, acc),
+        own_tool_ids: wire_tool_call_provider_ids(transcript),
+        nested_delegations: Vec::new(),
+        final_lifecycle_state: transcript.lifecycle_state.as_deref(),
+    };
+    builder.fold_continuations(transcript, fallback_model, acc);
 
-    collect_subagent_continuations(
-        transcript,
-        fallback_model,
-        &mut conv_items,
-        &mut model_calls,
-        &mut own_tool_ids,
-        &mut nested_delegations,
-        &mut final_lifecycle_state,
-        acc,
-    );
-
-    let conversation: Vec<Value> = conv_items
+    let conversation: Vec<Value> = builder
+        .conv_items
         .iter()
         .enumerate()
         .map(|(idx, item)| item.to_output_value(Some(format!("{invocation_id}:item:{idx}"))))
         .collect();
-    let status = invocation_status(final_lifecycle_state, !conversation.is_empty());
+    let status = invocation_status(builder.final_lifecycle_state, !conversation.is_empty());
 
     acc.invocations.push(NemoGymInvocation {
         invocation_id: invocation_id.clone(),
@@ -545,10 +537,10 @@ fn collect_delegated_child(
             .filter(|did| !did.trim().is_empty()),
         status: status.to_owned(),
         conversation,
-        model_calls,
+        model_calls: builder.model_calls,
     });
 
-    for (nested, nested_parent_tool_ids) in nested_delegations {
+    for (nested, nested_parent_tool_ids) in builder.nested_delegations {
         collect_delegated_child(
             nested,
             &invocation_id,
@@ -559,67 +551,65 @@ fn collect_delegated_child(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn collect_subagent_continuations<'a>(
-    transcript: &'a StageTranscript,
-    fallback_model: &str,
-    conv_items: &mut Vec<NormalizedItem>,
-    model_calls: &mut Vec<NemoGymModelCallRef>,
-    own_tool_ids: &mut RapidHashMap<String, String>,
-    nested_delegations: &mut Vec<(&'a ChildRequest, RapidHashMap<String, String>)>,
-    final_lifecycle_state: &mut Option<&'a str>,
-    acc: &mut TrajectoryAccumulator,
-) {
-    let mut same_session: Vec<(&'a ChildRequest, usize)> = Vec::new();
-    for (order_idx, nested) in transcript.child_requests.iter().enumerate() {
-        if is_same_session_child(nested, transcript.session_id.as_deref()) {
-            same_session.push((nested, order_idx));
-        } else {
-            nested_delegations.push((nested, own_tool_ids.clone()));
-        }
-    }
-    same_session.sort_by(|(left, left_idx), (right, right_idx)| {
-        child_sort_key(left)
-            .cmp(&child_sort_key(right))
-            .then_with(|| left_idx.cmp(right_idx))
-    });
-    for (cont, _) in same_session {
-        let Some(cont_transcript) = cont.transcript.as_deref() else {
-            if let Some(error) = cont.transcript_error.as_ref() {
-                acc.record_gap(
-                    "child_transcript_unavailable",
-                    Some(cont.request_id.clone()),
-                    Some(error.clone()),
-                );
-            }
-            continue;
-        };
-        let (step_input, outputs) = extract_continuation_activation(cont_transcript);
-        for item in step_input {
-            if let Some(content) = item.get("content").cloned() {
-                conv_items.push(NormalizedItem::User { content });
+struct SubagentInvocationBuilder<'a> {
+    conv_items: Vec<NormalizedItem>,
+    model_calls: Vec<NemoGymModelCallRef>,
+    own_tool_ids: RapidHashMap<String, String>,
+    nested_delegations: Vec<(&'a ChildRequest, RapidHashMap<String, String>)>,
+    final_lifecycle_state: Option<&'a str>,
+}
+
+impl<'a> SubagentInvocationBuilder<'a> {
+    fn fold_continuations(
+        &mut self,
+        transcript: &'a StageTranscript,
+        fallback_model: &str,
+        acc: &mut TrajectoryAccumulator,
+    ) {
+        let mut same_session: Vec<(&'a ChildRequest, usize)> = Vec::new();
+        for (order_idx, nested) in transcript.child_requests.iter().enumerate() {
+            if is_same_session_child(nested, transcript.session_id.as_deref()) {
+                same_session.push((nested, order_idx));
+            } else {
+                self.nested_delegations
+                    .push((nested, self.own_tool_ids.clone()));
             }
         }
-        conv_items.extend(outputs);
-        model_calls.extend(collect_subagent_model_calls(
-            cont_transcript,
-            fallback_model,
-            acc,
-        ));
-        own_tool_ids.extend(wire_tool_call_provider_ids(cont_transcript));
-        if cont_transcript.lifecycle_state.is_some() {
-            *final_lifecycle_state = cont_transcript.lifecycle_state.as_deref();
+        same_session.sort_by(|(left, left_idx), (right, right_idx)| {
+            child_sort_key(left)
+                .cmp(&child_sort_key(right))
+                .then_with(|| left_idx.cmp(right_idx))
+        });
+        for (cont, _) in same_session {
+            let Some(cont_transcript) = cont.transcript.as_deref() else {
+                if let Some(error) = cont.transcript_error.as_ref() {
+                    acc.record_gap(
+                        "child_transcript_unavailable",
+                        Some(cont.request_id.clone()),
+                        Some(error.clone()),
+                    );
+                }
+                continue;
+            };
+            let (step_input, outputs) = extract_continuation_activation(cont_transcript);
+            for item in step_input {
+                if let Some(content) = item.get("content").cloned() {
+                    self.conv_items.push(NormalizedItem::User { content });
+                }
+            }
+            self.conv_items.extend(outputs);
+            self.model_calls.extend(collect_subagent_model_calls(
+                cont_transcript,
+                fallback_model,
+                acc,
+            ));
+            self.own_tool_ids
+                .extend(wire_tool_call_provider_ids(cont_transcript));
+            if cont_transcript.lifecycle_state.is_some() {
+                self.final_lifecycle_state = cont_transcript.lifecycle_state.as_deref();
+            }
+            self.fold_continuations(cont_transcript, fallback_model, acc);
         }
-        collect_subagent_continuations(
-            cont_transcript,
-            fallback_model,
-            conv_items,
-            model_calls,
-            own_tool_ids,
-            nested_delegations,
-            final_lifecycle_state,
-            acc,
-        );
     }
 }
 
@@ -641,15 +631,20 @@ fn is_distinct_session(child_session: Option<&str>, parent_session: Option<&str>
     }
 }
 
-fn child_sort_key(child: &ChildRequest) -> (Option<&str>, Option<i64>) {
+fn child_sort_key(child: &ChildRequest) -> (bool, Option<&str>, bool, Option<i64>) {
     let Some(transcript) = child.transcript.as_deref() else {
-        return (None, None);
+        return (true, None, true, None);
     };
     let calls = inference_calls(transcript);
     let first = calls.first().copied().or_else(|| transcript.calls.first());
     match first {
-        Some(call) => (call.created_at.as_deref(), call.call_seq),
-        None => (None, None),
+        Some(call) => (
+            call.created_at.is_none(),
+            call.created_at.as_deref(),
+            call.call_seq.is_none(),
+            call.call_seq,
+        ),
+        None => (true, None, true, None),
     }
 }
 
