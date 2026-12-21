@@ -136,6 +136,8 @@ pub struct ImportOptions {
     pub include_missing_roots: bool,
     pub include_tool_outputs: bool,
     pub archive_imported: bool,
+    #[serde(default)]
+    pub share_with_archive_workers: bool,
     pub force: bool,
     pub project_filter: Option<String>,
     pub since: Option<String>,
@@ -155,6 +157,7 @@ impl Default for ImportOptions {
             include_missing_roots: false,
             include_tool_outputs: false,
             archive_imported: true,
+            share_with_archive_workers: false,
             force: false,
             project_filter: None,
             since: None,

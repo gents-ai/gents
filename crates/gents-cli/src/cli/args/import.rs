@@ -93,6 +93,9 @@ pub(crate) struct ImportCommonArgs {
     /// Leave imported sessions unarchived so they appear in the active sidebar
     #[arg(long)]
     pub(crate) unarchived: bool,
+    /// Share newly created archived sessions with current and future archive workers of this Agent. They can read and update the whole session, including later turns if reopened. Off by default.
+    #[arg(long, conflicts_with = "unarchived")]
+    pub(crate) share_with_archive_workers: bool,
     /// Force full re-import/reindex even when stored cursors match
     #[arg(long)]
     pub(crate) force: bool,

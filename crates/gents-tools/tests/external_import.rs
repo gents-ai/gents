@@ -12,6 +12,9 @@ use gents_tools::external_import::{
 use gents_tools::native::build_session_history_tool;
 use serde_json::{json, Value};
 
+#[path = "external_import/archive.rs"]
+mod archive;
+
 fn write_file(path: &Path, content: &str) {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).expect("create parent dirs");

@@ -401,6 +401,7 @@ pub async fn apply_import_with_progress(
             requester_did: target.requester_did,
             include_tool_outputs: options.include_tool_outputs,
             archive_imported: options.archive_imported,
+            share_with_archive_workers: options.share_with_archive_workers,
         };
         let session_ctx_ref = &session_ctx;
         let mut results = stream::iter(active_sessions.into_iter().map(
