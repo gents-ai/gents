@@ -17,6 +17,7 @@ fn classified(error: &InferenceError, text: &str) -> crate::error::ClassifiedFai
         error: error.clone(),
         report: crate::error::ProviderReport::classify_failure_text(&format!("{text}\n{error}")),
         text: text.to_string(),
+        capture: None,
     }
 }
 
@@ -429,6 +430,31 @@ fn capture_failure_origin_follows_the_lean_model() {
                 FailureOrigin::ProviderStreamMalformed => "provider_stream_malformed",
                 FailureOrigin::ProviderReasoningRejected => "provider_reasoning_rejected",
                 FailureOrigin::ProviderAccountLimited => "provider_account_limited",
+            }
+            .to_owned()
+        },
+    );
+}
+
+#[test]
+fn exhausted_verdict_follows_the_lean_model() {
+    gents_lean_vocab::families::completion_retry_exhausted_verdict::replay::<String, String>(
+        |input| {
+            let class = match input.failure_class.as_str() {
+                "transport" => FailureClass::Transport,
+                "empty_sample" => FailureClass::EmptySample,
+                "empty_without_finish" => FailureClass::EmptyWithoutFinish,
+                "output_limit" => FailureClass::OutputLimit,
+                "parse_bad_request" => FailureClass::ParseBadRequest,
+                "reasoning_rejected" => FailureClass::ReasoningRejected,
+                "context_overflow" => FailureClass::ContextOverflow,
+                "account_limited" => FailureClass::AccountLimited,
+                "permanent" => FailureClass::Permanent,
+                other => panic!("unknown failure class {other}"),
+            };
+            match exhausted_verdict(class, input.is_capture) {
+                ExhaustedVerdict::BackendUnavailable => "backend_unavailable",
+                ExhaustedVerdict::TerminalFailure => "terminal_failure",
             }
             .to_owned()
         },

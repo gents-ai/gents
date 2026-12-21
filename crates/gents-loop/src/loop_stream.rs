@@ -683,8 +683,10 @@ fn owned_loop_stream(
                             let failure = retry.read_failure(failure.classify(), Utc::now());
                             let directive =
                                 retry.on_pre_stream_failure(&failure, Utc::now(), config.deadline);
-                            let backend_unavailable = crate::completion_retry::failure_class(&failure)
-                                == crate::completion_retry::FailureClass::Transport;
+                            let backend_unavailable = crate::completion_retry::exhausted_verdict(
+                                crate::completion_retry::failure_class(&failure),
+                                failure.capture.is_some(),
+                            ) == crate::completion_retry::ExhaustedVerdict::BackendUnavailable;
                             let crate::error::ClassifiedFailure {
                                 error: classified,
                                 text: error_text,
@@ -972,8 +974,10 @@ fn owned_loop_stream(
                         let directive = pre_stream.then(|| {
                             retry.on_pre_stream_failure(&failure, Utc::now(), config.deadline)
                         });
-                        let backend_unavailable = crate::completion_retry::failure_class(&failure)
-                            == crate::completion_retry::FailureClass::Transport;
+                        let backend_unavailable = crate::completion_retry::exhausted_verdict(
+                            crate::completion_retry::failure_class(&failure),
+                            failure.capture.is_some(),
+                        ) == crate::completion_retry::ExhaustedVerdict::BackendUnavailable;
                         let crate::error::ClassifiedFailure {
                             error: classified,
                             text: error_text,

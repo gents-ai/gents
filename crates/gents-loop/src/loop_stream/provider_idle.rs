@@ -44,6 +44,7 @@ impl ProviderAttemptFailure {
                 },
                 report: ProviderReport::default(),
                 text: stall.reason(),
+                capture: None,
             },
         }
     }
