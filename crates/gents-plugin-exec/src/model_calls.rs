@@ -9,6 +9,7 @@ use futures::StreamExt;
 use serde_json::{json, Map, Value};
 
 use gents_documents::InferenceBackend;
+use gents_inference::resolved::{advertised_model_for_profile, ResolvedInference};
 use gents_inference::usage_observation::UsageCache;
 use gents_pack::plugin::model_binding::{ModelEndpoint, ModelProfileVisibility, ModelTarget};
 use gents_store::collection::Collection;
@@ -20,7 +21,11 @@ pub const MAX_ANSWER_BYTES_PER_CALL: usize = 32 * 1024 * 1024;
 /// Output cap of a plugin model call when neither the guest nor the bound profile's `InferenceProfile.max_output_tokens` sets one.
 pub const DEFAULT_MAX_TOKENS: u64 = 8192;
 pub const DEAD_ENDPOINT_ROUNDS: u32 = 2;
-async fn check_profile_visibility(visibility: &ModelProfileVisibility) -> Result<InferenceBackend> {
+
+async fn check_profile_visibility(
+    visibility: &ModelProfileVisibility,
+    target: &ModelTarget,
+) -> Result<ResolvedInference> {
     visibility
         .access
         .transact_readonly("plugin.model_recheck", |txn| {
@@ -48,7 +53,29 @@ async fn check_profile_visibility(visibility: &ModelProfileVisibility) -> Result
                         && backend.1 == visibility.backend_value,
                     "selected model configuration changed"
                 );
-                Ok::<_, anyhow::Error>(serde_json::from_value::<InferenceBackend>(backend.1)?)
+                let backend: InferenceBackend = serde_json::from_value(backend.1)?;
+                let profile = gents_documents::decode_desired_state_document(&profile.1)?;
+                let advertised_model = match target {
+                    ModelTarget::Native => {
+                        let observation =
+                            gents_inference::backends::registry::lookup_backend_observation_in_txn(
+                                txn,
+                                &visibility.owner,
+                                &visibility.backend_id,
+                            )
+                            .await?;
+                        advertised_model_for_profile(&backend, &profile, observation.as_ref())?
+                    }
+                    ModelTarget::ChatCompletions { .. } => None,
+                };
+                Ok::<_, anyhow::Error>(ResolvedInference {
+                    backend,
+                    profile,
+                    advertised_model,
+                    sampling: None,
+                    execution: None,
+                    retry_policy: None,
+                })
             })
         })
         .await
@@ -321,8 +348,9 @@ impl Session {
             Err(_) => return Err("the model request timed out".to_owned()),
         };
         let selected = if let Some(visibility) = &endpoint.profile_visibility {
-            match nuclei::time::timeout_at(wall, check_profile_visibility(visibility)).await {
-                Ok(Ok(backend)) => Some((visibility, backend)),
+            let check = check_profile_visibility(visibility, &endpoint.target);
+            match nuclei::time::timeout_at(wall, check).await {
+                Ok(Ok(inference)) => Some((visibility, inference)),
                 Ok(Err(_)) => return Err("the selected model profile is unavailable".to_owned()),
                 Err(_) => return Err("the model request timed out".to_owned()),
             }
@@ -332,15 +360,24 @@ impl Session {
         let exchange = async {
             match &endpoint.target {
                 ModelTarget::Native => {
-                    let (visibility, backend) =
+                    let (visibility, inference) =
                         selected.ok_or("the selected model profile is unavailable")?;
-                    native::ask(endpoint, visibility, &backend, request, self.usage.clone()).await
+                    native::ask(
+                        endpoint,
+                        visibility,
+                        &inference,
+                        request,
+                        self.usage.clone(),
+                    )
+                    .await
                 }
                 ModelTarget::ChatCompletions { url, api_key } => {
                     let key = match selected {
-                        Some((visibility, backend)) => runtime_key(visibility, &backend)
-                            .await
-                            .map_err(|_| "the selected model profile is unavailable")?,
+                        Some((visibility, inference)) => {
+                            runtime_key(visibility, &inference.backend)
+                                .await
+                                .map_err(|_| "the selected model profile is unavailable")?
+                        }
                         None => None,
                     };
                     self.chat(request, url, key.as_deref().or(api_key.as_deref()))

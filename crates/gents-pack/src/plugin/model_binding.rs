@@ -31,22 +31,41 @@ enum Route {
     Native,
 }
 
-fn model_route(kind: BackendProviderKind, wire: OpenAiWireApi, runtime: bool) -> Option<Route> {
+#[derive(Debug, thiserror::Error)]
+pub enum ModelRouteError {
+    #[error("native plugin models are runtime-only")]
+    RuntimeOnly,
+    #[error("no supported plugin model adapter on the executing node")]
+    Unsupported,
+}
+
+impl ModelRouteError {
+    pub fn is_runtime_only(error: &(dyn std::error::Error + 'static)) -> bool {
+        matches!(
+            gents_protocol::error_chain::find_source::<Self>(error),
+            Some(Self::RuntimeOnly)
+        )
+    }
+}
+
+fn model_route(
+    kind: BackendProviderKind,
+    wire: OpenAiWireApi,
+    runtime: bool,
+) -> Result<Route, ModelRouteError> {
     use BackendProviderKind::*;
     match kind {
-        OpenRouter => Some(Route::Chat),
-        OpenAiCompatible | Vllm if wire == OpenAiWireApi::ChatCompletions => Some(Route::Chat),
+        OpenRouter => Ok(Route::Chat),
+        OpenAiCompatible | Vllm if wire == OpenAiWireApi::ChatCompletions => Ok(Route::Chat),
         OpenAiCompatible
         | Vllm
         | ChatGptCodex
         | ClaudeCliSubscription
         | AnthropicApiKey
-        | AnthropicCompatible
-            if runtime =>
-        {
-            Some(Route::Native)
-        }
-        _ => None,
+        | AnthropicCompatible => runtime
+            .then_some(Route::Native)
+            .ok_or(ModelRouteError::RuntimeOnly),
+        _ => Err(ModelRouteError::Unsupported),
     }
 }
 
@@ -225,7 +244,7 @@ fn endpoint_for_selected(
     let wire = OpenAiWireApi::effective_for_provider(kind, backend.openai_wire_api);
     let route = model_route(kind, wire, allow_runtime_credential).with_context(|| {
         format!(
-            "profile {:?} requires a supported plugin model adapter on the executing node",
+            "cannot use profile {:?} as a plugin model",
             profile.profile_id
         )
     })?;

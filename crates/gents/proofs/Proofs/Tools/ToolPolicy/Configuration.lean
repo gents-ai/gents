@@ -304,30 +304,33 @@ theorem plugin_model_slot_optional (declared optional agentFree : Bool)
 /-- After backend, credential and caller checks. A native adapter needs the
 executing node, never a credential supplied by the requesting plugin. The
 wire is the backend's effective wire, not a plugin request parameter. -/
-def pluginModelRoute (provider : String) (responses runtime : Bool) : Option String :=
+def pluginModelRoute (provider : String) (responses runtime : Bool) : String :=
   match provider with
-  | "OpenRouter" => some "chat"
+  | "OpenRouter" => "chat"
   | "OpenAiCompatible" | "Vllm" =>
-    if !responses then some "chat" else if runtime then some "native" else none
+    if !responses then "chat" else if runtime then "native" else "runtime_only"
   | "ChatGptCodex" | "ClaudeCliSubscription" | "AnthropicApiKey" | "AnthropicCompatible" =>
-    if runtime then some "native" else none
-  | _ => none
+    if runtime then "native" else "runtime_only"
+  | _ => "unsupported"
 
 theorem plugin_native_requires_runtime (provider : String) (responses : Bool)
-    (h : pluginModelRoute provider responses false = some "native") : False := by
-  unfold pluginModelRoute at h
-  split at h <;> simp_all
+    (h : pluginModelRoute provider responses false = "native") : False := by
+  cases responses <;> unfold pluginModelRoute at h <;> split at h <;> simp_all
 
-/-- External premise: Codex rejects max_output_tokens. Only release an
-answer when the final usage demonstrates compliance. Other adapters also
-set the provider cap and may not report usage. -/
-def pluginModelWithinLimit (codex : Bool) (reported : Option Nat) (limit : Nat) : Bool :=
-  match reported with
+/-- External premise: a token-limit termination is a partial answer even
+when the reported count fits. Codex rejects max_output_tokens, so require
+final usage there. Other adapters set the cap and may not report usage. -/
+def pluginModelWithinLimit (codex truncated : Bool) (reported : Option Nat) (limit : Nat) : Bool :=
+  !truncated && match reported with
   | none => !codex
   | some n => decide (n ≤ limit)
 
-theorem plugin_over_budget_refused (codex : Bool) (n limit : Nat) (h : limit < n) :
-    pluginModelWithinLimit codex (some n) limit = false := by
+theorem plugin_truncated_answer_refused (codex : Bool) (reported : Option Nat) (limit : Nat) :
+    pluginModelWithinLimit codex true reported limit = false := by
+  simp [pluginModelWithinLimit]
+
+theorem plugin_over_budget_refused (codex truncated : Bool) (n limit : Nat) (h : limit < n) :
+    pluginModelWithinLimit codex truncated (some n) limit = false := by
   simp [pluginModelWithinLimit, Nat.not_le.mpr h]
 
 inductive PluginAccess where

@@ -49,7 +49,7 @@ structure ModelRouteInput where
   deriving ToJson
 
 @[conformance_family]
-def modelRoute : Family ModelRouteInput (Option String) where
+def modelRoute : Family ModelRouteInput String where
   inputs := ["OpenAiCompatible", "Vllm", "OpenRouter", "ChatGptCodex", "ClaudeCliSubscription",
     "AnthropicApiKey", "AnthropicCompatible", "ClaudeGateway", "XaiGrokOAuth"].flatMap fun provider =>
     [false, true].flatMap fun responses =>
@@ -58,6 +58,7 @@ def modelRoute : Family ModelRouteInput (Option String) where
 
 structure ModelLimitInput where
   codex : Bool
+  truncated : Bool
   reported : Option Nat
   limit : Nat
   deriving ToJson
@@ -65,9 +66,10 @@ structure ModelLimitInput where
 @[conformance_family]
 def modelLimit : Family ModelLimitInput Bool where
   inputs := [false, true].flatMap fun codex =>
+    [false, true].flatMap fun truncated =>
     [none, some 1, some 4096, some 8192].flatMap fun reported =>
-    [1, 4096, 8192].map fun limit => {codex, reported, limit}
-  model := fun i => pluginModelWithinLimit i.codex i.reported i.limit
+    [1, 4096, 8192].map fun limit => {codex, truncated, reported, limit}
+  model := fun i => pluginModelWithinLimit i.codex i.truncated i.reported i.limit
 
 section Network
 open ToolPolicy.PluginNetwork

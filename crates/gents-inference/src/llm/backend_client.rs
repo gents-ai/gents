@@ -99,15 +99,16 @@ fn api_key_http(
     cache: &Arc<crate::usage_observation::UsageCache>,
     node: &Arc<EmbeddedNode>,
     account: Option<crate::usage_observation::UsageAccount>,
-) -> Result<crate::clients::provider_http::ProviderHttpClient> {
-    let client = crate::clients::provider_http::ProviderHttpClient::credential_client()?;
-    Ok(match account {
-        Some(account) => crate::clients::provider_http::ProviderHttpClient::with_usage(
+    client: net::http::Client,
+) -> SessionTaggingHttpClient<Captured> {
+    let http = match account {
+        Some(account) => ProviderHttpClient::with_usage(
             client,
             crate::usage_observation::UsageReporter::new(cache.clone(), node.clone(), account),
         ),
-        None => crate::clients::provider_http::ProviderHttpClient::new(client),
-    })
+        None => ProviderHttpClient::new(client),
+    };
+    SessionTaggingHttpClient::new(RenderedRequestCapturingHttpClient::new(http))
 }
 
 /// OAuth-branch construction hits DefraDB for the agent's `OAuthCredential`
@@ -137,6 +138,7 @@ pub async fn build_backend_client(
         },
         api_key,
         build_timeout,
+        ProviderHttpClient::credential_client,
     )
     .await
 }
@@ -149,7 +151,28 @@ pub async fn build_profile_client(
     backend: &gents_documents::InferenceBackend,
     profile: &gents_documents::InferenceProfile,
     caller: &str,
-    build_timeout: Duration,
+    connect_timeout: Duration,
+) -> Result<BackendClient> {
+    build_profile_client_with_http(
+        cache,
+        node,
+        backend,
+        profile,
+        caller,
+        connect_timeout,
+        ProviderHttpClient::credential_client_builder,
+    )
+    .await
+}
+
+pub(crate) async fn build_profile_client_with_http(
+    cache: Arc<crate::usage_observation::UsageCache>,
+    node: Arc<EmbeddedNode>,
+    backend: &gents_documents::InferenceBackend,
+    profile: &gents_documents::InferenceProfile,
+    caller: &str,
+    connect_timeout: Duration,
+    http: fn() -> net::Result<net::http::ClientBuilder>,
 ) -> Result<BackendClient> {
     let api_key = if backend.auth.uses_node_oauth()
         || matches!(
@@ -183,7 +206,8 @@ pub async fn build_profile_client(
             )),
         },
         api_key.as_deref().unwrap_or("no-key"),
-        build_timeout,
+        connect_timeout,
+        || http()?.connect_timeout(connect_timeout).build(),
     )
     .await
 }
@@ -202,13 +226,17 @@ struct ClientSettings<'a> {
     account: Option<crate::usage_observation::UsageAccount>,
 }
 
-async fn build_client(
+async fn build_client<F>(
     cache: Arc<crate::usage_observation::UsageCache>,
     node: Arc<EmbeddedNode>,
     settings: ClientSettings<'_>,
     api_key: &str,
     build_timeout: Duration,
-) -> Result<BackendClient> {
+    credential_client: F,
+) -> Result<BackendClient>
+where
+    F: FnOnce() -> net::Result<net::http::Client>,
+{
     let resolved_auth = crate::auth::credential::resolve_runtime_backend_auth(
         &node,
         settings.node_did,
@@ -236,23 +264,16 @@ async fn build_client(
                 "building OpenAI-compatible completion client for agent {}",
                 settings.caller
             );
+            let http = api_key_http(&cache, &node, settings.account, credential_client()?);
             if settings.openai_wire_api == gents_loop::openai_wire::OpenAiWireApi::ChatCompletions {
-                let client = OpenAiChatClient::new(
-                    api_key,
-                    settings.backend_endpoint,
-                    SessionTaggingHttpClient::new(RenderedRequestCapturingHttpClient::new(
-                        api_key_http(&cache, &node, settings.account)?,
-                    )),
-                )
-                .with_context(|| build_context.clone())?;
+                let client = OpenAiChatClient::new(api_key, settings.backend_endpoint, http)
+                    .with_context(|| build_context.clone())?;
                 Ok(BackendClient::OpenAiChatCompletions(client))
             } else {
                 let client = OpenAiResponsesClient::new(
                     api_key,
                     settings.backend_endpoint,
-                    SessionTaggingHttpClient::new(RenderedRequestCapturingHttpClient::new(
-                        api_key_http(&cache, &node, settings.account)?,
-                    )),
+                    http,
                     Default::default(),
                     ResponsesDialect::OpenAi,
                 )
@@ -269,9 +290,7 @@ async fn build_client(
             let client = OpenAiChatClient::openrouter(
                 api_key,
                 settings.backend_endpoint,
-                SessionTaggingHttpClient::new(RenderedRequestCapturingHttpClient::new(
-                    api_key_http(&cache, &node, settings.account)?,
-                )),
+                api_key_http(&cache, &node, settings.account, credential_client()?),
             )
             .with_context(|| build_context.clone())?;
             Ok(BackendClient::OpenRouter(client))

@@ -2,9 +2,9 @@
 use std::sync::Arc;
 
 use futures::StreamExt;
-use gents_documents::{InferenceBackend, InferenceProfile};
 use gents_inference::llm::backend_client::{build_profile_client, with_backend_client};
 use gents_inference::llm::reasoning::profile_call_params;
+use gents_inference::resolved::ResolvedInference;
 use gents_inference::usage_observation::UsageCache;
 use gents_loop::backend_provider::BackendProviderKind;
 use gents_loop::provider::completion::CompletionRequest;
@@ -18,21 +18,19 @@ use super::{token_limit, ModelEndpoint, ModelProfileVisibility, Request, MAX_RES
 pub(super) async fn ask(
     endpoint: &ModelEndpoint,
     visibility: &ModelProfileVisibility,
-    backend: &InferenceBackend,
+    inference: &ResolvedInference,
     request: &Request,
     usage: Arc<UsageCache>,
 ) -> Result<String, String> {
     const UNAVAILABLE: &str = "the selected model profile is unavailable";
     let node = visibility.access.local_node().ok_or(UNAVAILABLE)?;
     let actor = visibility.access.actor_did().ok_or(UNAVAILABLE)?;
-    let profile: InferenceProfile =
-        gents_documents::decode_desired_state_document(&visibility.profile_value)
-            .map_err(|_| UNAVAILABLE)?;
+    let backend = &inference.backend;
     let client = build_profile_client(
         usage,
         node.clone(),
         backend,
-        &profile,
+        &inference.profile,
         &actor,
         endpoint.connect_timeout,
     )
@@ -51,8 +49,7 @@ pub(super) async fn ask(
     let completion = CompletionRequest {
         chat_history: vec![Message::User { content }],
         max_tokens: Some(limit),
-        additional_params: profile_call_params(backend, &profile, limit)
-            .map_err(|_| UNAVAILABLE)?,
+        additional_params: profile_call_params(inference, limit).map_err(|_| UNAVAILABLE)?,
         ..Default::default()
     };
     // Session already holds the shared backend permit. No tools, capture,
@@ -70,8 +67,8 @@ pub(super) async fn ask(
 
 // Codex strips max_output_tokens; require its terminal usage rather than
 // passing through an answer whose output budget cannot be verified.
-fn within_limit(codex: bool, reported: Option<u64>, limit: u64) -> bool {
-    reported.map_or(!codex, |tokens| tokens <= limit)
+fn within_limit(codex: bool, truncated: bool, reported: Option<u64>, limit: u64) -> bool {
+    !truncated && reported.map_or(!codex, |tokens| tokens <= limit)
 }
 
 async fn answer(mut stream: ModelStream, codex: bool, limit: u64) -> Result<String, String> {
@@ -90,7 +87,12 @@ async fn answer(mut stream: ModelStream, codex: bool, limit: u64) -> Result<Stri
                 return Err("the model requested a tool".to_owned())
             }
             FinalResponse(end) => {
-                if !within_limit(codex, end.token_usage.output_tokens, limit) {
+                if !within_limit(
+                    codex,
+                    end.token_limit_reached,
+                    end.token_usage.output_tokens,
+                    limit,
+                ) {
                     return Err("the model answer did not meet the token budget".to_owned());
                 }
                 if text.trim().is_empty() {
@@ -106,6 +108,6 @@ async fn answer(mut stream: ModelStream, codex: bool, limit: u64) -> Result<Stri
 #[test]
 fn plugin_output_limits_follow_the_lean_model() {
     gents_lean_vocab::families::plugin_resources_model_limit::replay(|i| {
-        within_limit(i.codex, i.reported, i.limit)
+        within_limit(i.codex, i.truncated, i.reported, i.limit)
     });
 }

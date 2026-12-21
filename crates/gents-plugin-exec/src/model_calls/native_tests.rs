@@ -16,6 +16,16 @@ async fn native_home() -> SignedHome {
 }
 
 async fn publish(home: &SignedHome, server: &ScriptedBackend, kind: &str) -> Result<ModelBinding> {
+    publish_profile(home, server.endpoint(), kind, "test-model", None).await
+}
+
+async fn publish_profile(
+    home: &SignedHome,
+    endpoint: &str,
+    kind: &str,
+    model: &str,
+    effort: Option<&str>,
+) -> Result<ModelBinding> {
     let owner = home.node_did();
     let (auth, wire) = match kind {
         "ChatGptCodex" | "ClaudeCliSubscription" => (json!({"kind":"node_oauth"}), None),
@@ -25,11 +35,11 @@ async fn publish(home: &SignedHome, server: &ScriptedBackend, kind: &str) -> Res
     };
     let backend = json!({
         "node_did": owner, "backend_id": kind, "name": kind, "provider_kind": kind,
-        "endpoint": server.endpoint(), "auth": auth, "openai_wire_api": wire, "enabled": true,
+        "endpoint": endpoint, "auth": auth, "openai_wire_api": wire, "enabled": true,
     });
     let profile = json!({
         "node_did":owner, "profile_id":kind, "backend_id":kind,
-        "model_name":"test-model", "max_output_tokens":32,
+        "model_name":model, "max_output_tokens":32, "reasoning_effort":effort,
     });
     let plan = gents_documents::DesiredStateApplyPlan::new(vec![
         config(Collection::InferenceBackend, backend),
@@ -200,6 +210,180 @@ async fn messages_and_responses_return_only_text_and_send_the_tighter_limit() ->
         assert_eq!(limits, [17, 32]);
         server.shutdown().await;
     }
+    Ok(())
+}
+
+#[nuclei::test]
+async fn messages_preserve_explicit_effort_and_the_unset_catalog_default() -> Result<()> {
+    let home = native_home().await;
+    let server = ScriptedBackend::builder("claude-sonnet-5")
+        .replies("ok")
+        .start()?;
+    for (effort, sent) in [(Some("low"), "low"), (None, "high")] {
+        let binding = publish_profile(
+            &home,
+            server.endpoint(),
+            "AnthropicCompatible",
+            "claude-sonnet-5",
+            effort,
+        )
+        .await?;
+        let results = invoke(&home, binding, "verify", vec![request("effort")]).await?;
+        assert_eq!(results["effort"], json!({"text":"ok"}));
+        let recorded = server.recorded_requests();
+        let body: Value = serde_json::from_str(&recorded.last().unwrap().body)?;
+        assert_eq!(body["output_config"]["effort"], sent);
+    }
+    assert_eq!(server.observed_completion_requests(), 2);
+    server.shutdown().await;
+    Ok(())
+}
+
+#[nuclei::test]
+async fn xai_responses_render_only_currently_advertised_effort() -> Result<()> {
+    use gents_inference::backends::{
+        registry::record_model_catalog_in_txn, setup::XAI_API_ENDPOINT,
+    };
+    use gents_inference::llm::reasoning::profile_call_params;
+    use gents_loop::openai_responses_wire::{request_body, ResponsesDialect};
+    use gents_loop::provider::completion::CompletionRequest;
+
+    let home = native_home().await;
+    let binding = publish_profile(
+        &home,
+        XAI_API_ENDPOINT,
+        "OpenAiCompatible",
+        "test-model",
+        Some("low"),
+    )
+    .await?;
+    let actor = identity::Did::new(home.user.did())?;
+    let endpoint = AccessModels(ConfigAccess::local(home.node.clone()))
+        .resolve(&binding, Some(&actor))
+        .await?;
+    let visibility = endpoint.profile_visibility.as_ref().unwrap();
+    let backend = InferenceBackend::from_value(&visibility.backend_value)?;
+    for (day, support, sent) in [
+        (1, None, None),
+        (2, Some(json!(["low", "high"])), Some("low")),
+        (3, Some(json!(["high"])), None),
+        (4, Some(json!([])), None),
+    ] {
+        if let Some(support) = support {
+            let catalog: gents_documents::BackendModelCatalog = serde_json::from_value(json!({
+                "observed_at":format!("2026-01-{day:02}T00:00:00Z"),
+                "models":[{"model_name":"test-model", "reasoning_efforts":support}],
+            }))?;
+            home.node_access()
+                .transact_write("test.plugin.catalog", |txn| {
+                    let catalog = catalog.clone();
+                    let backend = &backend;
+                    Box::pin(
+                        async move { record_model_catalog_in_txn(txn, backend, catalog).await },
+                    )
+                })
+                .await?;
+        }
+        let selected = super::check_profile_visibility(visibility, &endpoint.target).await?;
+        let mut request = CompletionRequest::prompt("render locally");
+        request.additional_params = profile_call_params(&selected, 32)?;
+        let body = request_body(&endpoint.model, &request, ResponsesDialect::OpenAi)?;
+        assert_eq!(
+            body.get("reasoning").cloned(),
+            sent.map(|effort| json!({"effort":effort}))
+        );
+        assert_eq!(body["store"], false);
+    }
+    Ok(())
+}
+
+fn text_at_limit(messages: bool, truncated: bool) -> StreamResponse {
+    let events = if messages {
+        let reason = if truncated { "max_tokens" } else { "end_turn" };
+        vec![
+            json!({"type":"message_start","message":{"usage":{"input_tokens":4}}}),
+            json!({"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}),
+            json!({"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"answer"}}),
+            json!({"type":"content_block_stop","index":0}),
+            json!({"type":"message_delta","delta":{"stop_reason":reason},"usage":{"output_tokens":3}}),
+            json!({"type":"message_stop"}),
+        ]
+    } else {
+        let status = if truncated { "incomplete" } else { "completed" };
+        vec![
+            json!({"type":"response.output_text.delta","delta":"answer","item_id":"msg_1","content_index":0,"output_index":0}),
+            json!({"type":format!("response.{status}"),"response":{
+                "status":status, "usage":{"input_tokens":4,"output_tokens":3,"total_tokens":7},
+                "incomplete_details":truncated.then(|| json!({"reason":"max_output_tokens"})),
+            }}),
+        ]
+    };
+    StreamResponse::Events(
+        events
+            .into_iter()
+            .map(|event| format!("data: {event}\n\n"))
+            .collect(),
+    )
+}
+
+#[nuclei::test]
+async fn only_a_complete_answer_is_released_at_the_exact_token_limit() -> Result<()> {
+    let home = native_home().await;
+    codex_login(&home).await?;
+    for kind in ["OpenAiCompatible", "AnthropicCompatible", "ChatGptCodex"] {
+        let server = ScriptedBackend::builder("test-model")
+            .respond(move |body| {
+                Some(text_at_limit(
+                    kind == "AnthropicCompatible",
+                    body.to_string().contains("prompt-cut"),
+                ))
+            })
+            .start()?;
+        let binding = publish(&home, &server, kind).await?;
+        let batch = ["cut", "complete"]
+            .into_iter()
+            .map(|id| json!({"id": id,"prompt":format!("prompt-{id}"),"max_tokens":3}))
+            .collect();
+        let results = invoke(&home, binding, "verify", batch).await?;
+        assert_eq!(server.observed_completion_requests(), 2);
+        assert_eq!(results["complete"], json!({"text":"answer"}), "{kind}");
+        assert!(results["cut"]["error"].is_string(), "{kind}: {results}");
+        assert!(results["cut"].get("text").is_none(), "{kind}: {results}");
+        server.shutdown().await;
+    }
+    Ok(())
+}
+
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn a_connected_responses_call_can_outlast_the_connect_timeout() -> Result<()> {
+    let home = native_home().await;
+    let server = ScriptedBackend::builder("test-model")
+        .replies("done")
+        .start()?;
+    let binding = publish(&home, &server, "OpenAiCompatible").await?;
+    let actor = identity::Did::new(home.user.did())?;
+    let endpoint = AccessModels(ConfigAccess::local(home.node.clone()))
+        .resolve(&binding, Some(&actor))
+        .await?;
+    let elapsed = endpoint.connect_timeout * 2;
+    assert!(elapsed < endpoint.request_timeout);
+    let mut session = Session::new(endpoint)?;
+    let mut batch = requests(&["slow"]);
+    batch[0].prompt = "hold-until-connected".to_owned();
+    let held = server.hold(&batch[0].prompt);
+    let deadline = Instant::now() + gents_store::test_support::UNREACHED_DEADLINE;
+    let mut call = std::pin::pin!(session.serve(batch, deadline));
+    nuclei::select! {
+        () = held.entered() => {}
+        result = &mut call => panic!("call ended before the backend received it: {result:?}"),
+    }
+    nuclei::time::pause();
+    nuclei::time::advance(elapsed).await;
+    assert!(futures::poll!(&mut call).is_pending());
+    nuclei::time::resume();
+    held.release();
+    assert_eq!(call.await["slow"], json!({"text":"done"}));
+    server.shutdown().await;
     Ok(())
 }
 

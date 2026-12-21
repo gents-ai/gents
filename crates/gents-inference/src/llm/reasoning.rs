@@ -5,26 +5,28 @@ use gents_loop::openai_wire::OpenAiWireApi;
 /// Parameters for an isolated, tool-free call. No agent sampling extensions
 /// or session history are carried into the request.
 pub fn profile_call_params(
-    backend: &gents_documents::InferenceBackend,
-    profile: &gents_documents::InferenceProfile,
+    inference: &crate::resolved::ResolvedInference,
     limit: u64,
 ) -> anyhow::Result<Option<serde_json::Value>> {
     use gents_loop::claude_messages_body::{
         ClaudeRequestContext, CLAUDE_REQUEST_PARAM, MAX_TOKENS_OVERRIDE_PARAM, SESSION_KEY_PARAM,
     };
+    let backend = &inference.backend;
     let kind = backend.provider_kind;
     let wire = OpenAiWireApi::effective_for_provider(kind, backend.openai_wire_api);
+    let advertised = inference.resolved_reasoning_efforts();
     let effort = crate::backends::setup::sent_reasoning_effort(
         kind,
         wire,
         &backend.endpoint,
-        None,
-        profile.reasoning_effort,
+        advertised.as_deref(),
+        inference.profile.reasoning_effort,
     );
     let params = gents_loop::compaction::merge_optional_params(
         reasoning_profile_params(kind, wire, effort),
         provider_additional_params(kind, wire, &backend.endpoint),
     );
+    let params = authoritative_reasoning_capabilities(params, kind, advertised.as_deref());
     if !kind.uses_messages_wire() {
         return Ok(params);
     }

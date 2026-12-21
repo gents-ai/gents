@@ -11,10 +11,13 @@ fn plugin_model_routes_follow_the_lean_model() {
         } else {
             OpenAiWireApi::ChatCompletions
         };
-        model_route(kind, wire, i.runtime).map(|route| match route {
-            Route::Chat => "chat".to_owned(),
-            Route::Native => "native".to_owned(),
-        })
+        match model_route(kind, wire, i.runtime) {
+            Ok(Route::Chat) => "chat",
+            Ok(Route::Native) => "native",
+            Err(ModelRouteError::RuntimeOnly) => "runtime_only",
+            Err(ModelRouteError::Unsupported) => "unsupported",
+        }
+        .to_owned()
     });
 }
 

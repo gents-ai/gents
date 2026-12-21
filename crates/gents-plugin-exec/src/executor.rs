@@ -16,7 +16,7 @@ use super::rounds::{self, HostCalls};
 use gents_documents::plugin_allowed as allowed;
 use gents_loop::tool::ToolCallEnvelope;
 use gents_pack::plugin::http_calls;
-use gents_pack::plugin::model_binding::ModelResolver;
+use gents_pack::plugin::model_binding::{ModelResolver, ModelRouteError};
 use gents_pack::plugin::store::{self, InstalledPlugin};
 use gents_pack::plugin::{BoundDir, Manifold, PluginBudget, PluginOutcome, PluginRunner};
 use gents_session::plugin_approval as approval;
@@ -465,6 +465,12 @@ impl PluginExecutor {
                 )?),
                 None,
             )),
+            Err(error) if ModelRouteError::is_runtime_only(error.as_ref()) => {
+                anyhow::bail!(
+                    "plugin {coordinate} is bound to profile {:?}, whose native model is runtime-only. `gents config pack plugin run` cannot use it over GraphQL; invoke the plugin as an agent tool on the serving runtime instead",
+                    binding.profile_id
+                );
+            }
             Err(_) => {
                 // Not logged: the error may name an endpoint or a key variable.
                 tracing::warn!(
