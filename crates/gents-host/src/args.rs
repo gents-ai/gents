@@ -413,11 +413,6 @@ pub struct ServeArgs {
 }
 
 impl ServeArgs {
-    /// Effective P2P transport once persisted network settings have been filled in.
-    pub fn effective_p2p_transport(&self) -> P2pTransportArg {
-        gents_service::network_settings::resolve_p2p_transport(self.p2p_transport, None, None, None)
-    }
-
     /// Resolve P2P transport across explicit CLI/env, `network.json`, and an optional
     /// recorded `runtime.json` transport (`Proofs/Clients/P2pTransportConfig.lean`).
     pub fn resolve_p2p_transport(
@@ -440,7 +435,6 @@ impl ServeArgs {
     ) {
         self.http_addr = self.http_addr.or(settings.http_addr);
         self.http_port = self.http_port.or(settings.http_port);
-        self.p2p_transport = self.p2p_transport.or(settings.p2p_transport);
         self.p2p_bind_addr = self.p2p_bind_addr.or(settings.p2p_bind_addr);
         self.p2p_port = self.p2p_port.or(settings.p2p_port);
         self.reach_me_at = self.reach_me_at.or(settings.reach_me_at);

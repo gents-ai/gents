@@ -121,6 +121,11 @@ where
         executable(self.platform, bytes)
     }
 
+    pub fn definition_env_value(&self, bytes: &[u8], key: &str) -> Result<Option<String>> {
+        self.ensure_owned_definition(bytes)?;
+        super::environment::read_definition_env_value(self.platform, bytes, key)
+    }
+
     pub fn restore_unstarted_definition(&self, expected: &[u8], prior: &[u8]) -> Result<()> {
         self.install_update_definition(expected, prior)
     }

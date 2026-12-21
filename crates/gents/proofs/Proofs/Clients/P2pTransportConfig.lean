@@ -66,8 +66,13 @@ theorem recorded_runtime_applies_when_higher_sources_unset :
 theorem default_is_pinc :
     resolve .unset .unset .unset .unset = .pinc := rfl
 
-/-- Folding CLI over env before resolving (as clap's `env = "GENTS_P2P_TRANSPORT"`
-does) agrees with resolving all four sources separately. -/
+/-- Folding CLI over env before resolving agrees with resolving all four
+sources separately.
+External premise: clap's `#[arg(long, env = "GENTS_P2P_TRANSPORT")]` on
+`ServeArgs::p2p_transport` applies the CLI flag over `GENTS_P2P_TRANSPORT`
+before `resolve_p2p_transport` runs for `gents server` and `prepare-runtime`;
+managed service updates supply the service definition's `GENTS_P2P_TRANSPORT`
+variable directly as `env`. -/
 theorem coalesce_cli_env (cli env net rec : TransportChoice) :
     resolve (firstSet cli env) .unset net rec = resolve cli env net rec := by
   cases cli <;> cases env <;> cases net <;> cases rec <;> rfl

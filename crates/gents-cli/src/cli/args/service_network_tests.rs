@@ -94,11 +94,13 @@ fn server_network_flags_default_to_unset_so_persisted_settings_can_fill_them() {
 #[test]
 fn explicit_server_flags_win_over_persisted_settings() {
     let _unset = gents_store::test_support::EnvVarGuard::unset("GENTS_P2P_TRANSPORT");
+    let settings = tailnet_settings();
     let mut args = serve_args(&["--http-addr", "127.0.0.1", "--p2p-port", "5000"]);
-    args.fill_unset_network(&tailnet_settings());
+    let resolved_transport = args.resolve_p2p_transport(&settings, None);
+    args.fill_unset_network(&settings);
     assert_eq!(args.http_addr, Some(DEFAULT_HTTP_ADDR));
     assert_eq!(args.http_port, Some(9393));
-    assert_eq!(args.p2p_transport, Some(P2pTransportArg::None));
+    assert_eq!(resolved_transport, P2pTransportArg::None);
     assert_eq!(args.p2p_bind_addr, Some("0.0.0.0".parse().unwrap()));
     assert_eq!(args.p2p_port, Some(5000));
     assert_eq!(
@@ -117,8 +119,9 @@ fn explicit_server_flags_win_over_persisted_settings() {
         "--p2p-hub",
         override_hub,
     ]);
-    overridden.fill_unset_network(&tailnet_settings());
-    assert_eq!(overridden.p2p_transport, Some(P2pTransportArg::Pinc));
+    let overridden_transport = overridden.resolve_p2p_transport(&settings, None);
+    overridden.fill_unset_network(&settings);
+    assert_eq!(overridden_transport, P2pTransportArg::Pinc);
     assert_eq!(
         overridden.p2p_public_addrs,
         vec!["198.51.100.8:4455".parse().unwrap()]

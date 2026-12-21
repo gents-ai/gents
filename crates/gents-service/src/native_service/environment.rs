@@ -268,3 +268,113 @@ fn split_directives(text: &str) -> Result<Vec<String>> {
     }
     Ok(directives)
 }
+
+/// Read the effective value of `key` from a rendered native service definition.
+pub(super) fn read_definition_env_value(
+    platform: NativeServicePlatform,
+    definition: &[u8],
+    key: &str,
+) -> Result<Option<String>> {
+    match platform {
+        NativeServicePlatform::Macos => {
+            let plist = plist::Value::from_reader_xml(definition)
+                .context("parsing service definition environment")?;
+            let Some(env) = plist
+                .as_dictionary()
+                .and_then(|dictionary| dictionary.get("EnvironmentVariables"))
+                .and_then(plist::Value::as_dictionary)
+            else {
+                return Ok(None);
+            };
+            match env.get(key) {
+                None => Ok(None),
+                Some(value) => Ok(Some(
+                    value
+                        .as_string()
+                        .with_context(|| {
+                            format!("service environment variable {key:?} must be a string")
+                        })?
+                        .to_owned(),
+                )),
+            }
+        }
+        NativeServicePlatform::Linux => {
+            let text =
+                std::str::from_utf8(definition).context("service definition is not UTF-8")?;
+            let mut lines = text.lines();
+            let mut in_service = false;
+            let mut found = None;
+            while let Some(line) = lines.next() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
+                    continue;
+                }
+                if trimmed.starts_with('[') {
+                    in_service = trimmed == "[Service]";
+                    continue;
+                }
+                let directive = logical_line(line, &mut lines)?;
+                if !in_service {
+                    continue;
+                }
+                let Some((directive_key, raw_value)) = directive.split_once('=') else {
+                    continue;
+                };
+                match directive_key.trim() {
+                    "Environment" => {
+                        for assignment in parse_systemd_assignments(raw_value.trim()) {
+                            if let Some((var, val)) = assignment.split_once('=') {
+                                if var == key {
+                                    found = Some(val.to_owned());
+                                }
+                            }
+                        }
+                    }
+                    "UnsetEnvironment" => {
+                        for token in parse_systemd_assignments(raw_value.trim()) {
+                            if token == key || token.starts_with(&format!("{key}=")) {
+                                found = None;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(found)
+        }
+    }
+}
+
+fn parse_systemd_assignments(raw: &str) -> Vec<String> {
+    let mut items = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut escaped = false;
+    for ch in raw.chars() {
+        if escaped {
+            if ch != '\n' {
+                current.push(ch);
+            }
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' => {
+                escaped = true;
+            }
+            '"' => {
+                in_quotes = !in_quotes;
+            }
+            c if c.is_whitespace() && !in_quotes => {
+                if !current.is_empty() {
+                    items.push(std::mem::take(&mut current));
+                }
+            }
+            c => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        items.push(current);
+    }
+    items
+}

@@ -100,10 +100,10 @@ pub(super) async fn apply(
             .with_client_signing_capability(identity.client_signing_capability()?)?;
         let deadline = deadline(&directory, "drain", plan.intent.drain_timeout_secs).await?;
         let peers_path = directory.join("expected-peers.json");
-        let target_p2p_enabled = plan.p2p_enabled
-            && plan.intent.network.p2p_transport != Some(crate::args::P2pTransportArg::None);
+        let expect_peer_reconnect =
+            plan.p2p_enabled && plan.target_p2p_transport == crate::args::P2pTransportArg::Pinc;
         if !nuclei::fs::try_exists(&peers_path).await? {
-            let peers = if target_p2p_enabled {
+            let peers = if expect_peer_reconnect {
                 active_peers(&client, &authorization).await?
             } else {
                 Vec::new()
@@ -314,10 +314,9 @@ pub(super) async fn apply(
             );
             if observed.lifecycle == ServeLifecycle::Ready && !observed.retiring {
                 ready_seen = true;
-                let target_p2p_enabled = plan.p2p_enabled
-                    && plan.intent.network.p2p_transport
-                        != Some(crate::args::P2pTransportArg::None);
-                let connected = if target_p2p_enabled {
+                let expect_peer_reconnect = plan.p2p_enabled
+                    && plan.target_p2p_transport == crate::args::P2pTransportArg::Pinc;
+                let connected = if expect_peer_reconnect {
                     active_peers(&client, &authorization).await
                 } else {
                     Ok(Vec::new())
@@ -357,16 +356,61 @@ pub(super) async fn apply(
             .join(gents_store::local::home::RUNTIME_STATE_FILE_NAME),
     )
     .await?;
-    anyhow::ensure!(
-        state.p2p_peer_id == plan.prior_peer_id,
-        "runtime P2P identity changed during update"
-    );
+    verify_p2p_transition(
+        plan.p2p_enabled,
+        plan.prior_peer_id.as_deref(),
+        plan.target_p2p_transport,
+        &state,
+    )?;
     let message = if peers_pending {
         "Updated build ready; previously connected peers are still pending or unobservable. No store rollback is needed.".to_owned()
     } else {
         "Updated build ready with the original node identity and expected peers reconnected; cold backup retained".into()
     };
     receipt.transition(Action::Verify(true), &message).await
+}
+
+pub(super) fn verify_p2p_transition(
+    prior_p2p_enabled: bool,
+    prior_peer_id: Option<&str>,
+    target_transport: crate::args::P2pTransportArg,
+    restarted: &crate::state::StoredRuntimeState,
+) -> Result<()> {
+    match target_transport {
+        crate::args::P2pTransportArg::None => {
+            anyhow::ensure!(
+                restarted.p2p_transport == crate::args::P2pTransportArg::None.as_str(),
+                "restarted runtime reported P2P transport {:?} despite target \"none\"",
+                restarted.p2p_transport
+            );
+            anyhow::ensure!(
+                restarted.p2p_peer_id.is_none(),
+                "restarted runtime reported a P2P peer ID despite target transport \"none\""
+            );
+        }
+        crate::args::P2pTransportArg::Pinc => {
+            anyhow::ensure!(
+                restarted.p2p_transport == crate::args::P2pTransportArg::Pinc.as_str(),
+                "restarted runtime reported P2P transport {:?} despite target \"pinc\"",
+                restarted.p2p_transport
+            );
+            if prior_p2p_enabled {
+                anyhow::ensure!(
+                    restarted.p2p_peer_id.as_deref() == prior_peer_id,
+                    "runtime P2P identity changed during update"
+                );
+            } else {
+                anyhow::ensure!(
+                    restarted
+                        .p2p_peer_id
+                        .as_deref()
+                        .is_some_and(|peer_id| !peer_id.trim().is_empty()),
+                    "restarted PINC runtime reported no P2P peer ID"
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn client() -> Result<net::http::Client> {

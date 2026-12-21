@@ -218,72 +218,24 @@ pub async fn run_directory_projection(
         DIRECTORY_SOURCE_COLLECTIONS,
     )?;
     let mut subscription_open = true;
-    let mut audience_changes = gents_store::subscription_source::subscribe_collections(
-        &node,
-        crate::p2p::broadcast_gating::BROADCAST_AUDIENCE_COLLECTIONS,
-    )
-    .ok();
-    let mut connections = node.subscribe(&[events::EventName::PeerConnection]);
-    let mut connections_open = true;
     let mut interval = nuclei::time::interval(intervals.pairing_sweep);
     interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
-    let mut idle_logged = false;
 
-    maybe_sweep_directory(&store, &source_did, &mut idle_logged).await;
+    sweep_directory(&store, &source_did).await;
     loop {
         nuclei::select! {
             _ = cancel.cancelled() => return Ok(()),
-            _ = interval.tick() => maybe_sweep_directory(&store, &source_did, &mut idle_logged).await,
-            connection = connections.recv(), if connections_open => {
-                if connection.is_none() {
-                    connections_open = false;
-                    continue;
-                }
-                maybe_sweep_directory(&store, &source_did, &mut idle_logged).await;
-            }
-            change = async {
-                match audience_changes.as_mut() {
-                    Some(subscription) => subscription.recv().await,
-                    None => std::future::pending().await,
-                }
-            }, if audience_changes.is_some() => {
-                if change.is_none() {
-                    audience_changes = None;
-                    continue;
-                }
-                maybe_sweep_directory(&store, &source_did, &mut idle_logged).await;
-            }
+            _ = interval.tick() => sweep_directory(&store, &source_did).await,
             batch = subscription.recv(), if subscription_open => {
                 if batch.is_none() {
                     tracing::warn!("directory projection change subscription closed; continuing with periodic sweeps");
                     subscription_open = false;
                     continue;
                 }
-                maybe_sweep_directory(&store, &source_did, &mut idle_logged).await;
+                sweep_directory(&store, &source_did).await;
             }
         }
     }
-}
-
-async fn maybe_sweep_directory(
-    store: &GraphqlDirectoryStore,
-    source_did: &str,
-    idle_logged: &mut bool,
-) {
-    if crate::p2p::broadcast_gating::observe_node_broadcast_activity(&store.node).await
-        != crate::p2p::broadcast_gating::BroadcastActivity::Active
-    {
-        if !*idle_logged {
-            tracing::debug!(
-                source_did = %source_did,
-                "directory projection idle: no connected peers, enrolled peers, replicators, or hubs"
-            );
-            *idle_logged = true;
-        }
-        return;
-    }
-    *idle_logged = false;
-    sweep_directory(store, source_did).await;
 }
 
 async fn sweep_directory(store: &GraphqlDirectoryStore, source_did: &str) {

@@ -28,7 +28,7 @@ use gents_store::graphql::rows;
 const SOURCE_ENROLLMENT: &str = "enrollment";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum EnrollmentAuthorityState {
+pub(crate) enum EnrollmentAuthorityState {
     Pending,
     Ready(Arc<EnrollmentProjection>),
     Failed(Arc<str>),
@@ -93,6 +93,28 @@ impl EnrollmentAuthorityHandle {
             EnrollmentAuthorityState::Failed(error) => {
                 anyhow::bail!("enrollment authority projection failed: {error}")
             }
+        }
+    }
+
+    pub(crate) fn subscribe_changes(&self) -> watch::Receiver<EnrollmentAuthorityState> {
+        self.receiver.clone()
+    }
+
+    /// Count distinct active enrolled members from the verified projection:
+    /// `None` while the initial projection is still pending, `Some(Ok(n))`
+    /// once verified, or `Some(Err(reason))` when projection failed.
+    pub(crate) fn active_enrolled_peer_count(&self) -> Option<Result<usize, Arc<str>>> {
+        match &*self.receiver.borrow() {
+            EnrollmentAuthorityState::Pending => None,
+            EnrollmentAuthorityState::Ready(projection) => {
+                let distinct: RapidHashSet<&str> = projection
+                    .active
+                    .iter()
+                    .map(|entry| entry.request.candidate_did.as_str())
+                    .collect();
+                Some(Ok(distinct.len()))
+            }
+            EnrollmentAuthorityState::Failed(error) => Some(Err(Arc::clone(error))),
         }
     }
 

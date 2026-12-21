@@ -48,6 +48,7 @@ struct Plan {
     enabled: bool,
     accepted_deadline: String,
     p2p_enabled: bool,
+    target_p2p_transport: crate::args::P2pTransportArg,
     prior_peer_id: Option<String>,
     service_config_dir: PathBuf,
     user_home: PathBuf,

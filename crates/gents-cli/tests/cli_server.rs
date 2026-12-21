@@ -2175,8 +2175,7 @@ async fn server_disables_p2p_when_persisted_network_settings_choose_none() -> Re
             .start()?;
     let port = allocate_port()?;
     let agent_name = format!("cli-network-none-{}", Uuid::new_v4().simple());
-    let graphql = graphql_url(port);
-    let init = run_init_json(
+    let _init = run_init_json(
         &home_dir,
         &[
             "--node-name",
@@ -2187,7 +2186,6 @@ async fn server_disables_p2p_when_persisted_network_settings_choose_none() -> Re
             mock_endpoint.endpoint(),
         ],
     )?;
-    let node_did = node_did_from_init(&init)?;
     fs::write(
         home_dir.join(".gents").join("network.json"),
         serde_json::to_vec(&json!({
@@ -2197,8 +2195,6 @@ async fn server_disables_p2p_when_persisted_network_settings_choose_none() -> Re
 
     let (mut serve, readiness) = spawn_server_with_ready_json(&home_dir, port, &[], &[])?;
     wait_for_port(port, &mut serve)?;
-    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
-    wait_for_runtime_state_graphql(&home_dir, &graphql, Duration::from_secs(30)).await?;
 
     assert_eq!(
         readiness.get("p2p_transport").and_then(Value::as_str),

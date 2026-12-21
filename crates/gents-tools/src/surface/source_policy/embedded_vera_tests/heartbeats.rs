@@ -48,9 +48,6 @@ async fn start_with_transport(
             &gents_session::test_support::no_lifecycle_plugins(),
         )
         .await?;
-    // This test isolates `Identity.NodePublication.periodic` (Local vs Vera)
-    // under an active P2P audience; peerless idling is tested by `broadcast_gating`.
-    gents_p2p::p2p::broadcast_gating::set_configured_hub_count(&node, 1);
     Ok(node)
 }
 
@@ -74,6 +71,27 @@ async fn publish(document_acp: DocumentAcp) -> anyhow::Result<Published> {
         .initialize(&home.key, &home.node, &home.owner, document_acp)
         .await?;
     let node = start_with_transport(&home, document_acp).await?;
+    let peer_store = gents_store::test_support::TestStore::start_configured(
+        "heartbeats-peer",
+        gents_store::node_extension::Extensions::none(),
+        Arc::new(|home, builder| {
+            builder.with_pinc(gents_store::test_support::transport::test_p2p_config(
+                &gents_store::test_support::transport::TestP2pAdmission::default(),
+                home,
+            ))
+        }),
+    )
+    .await;
+    let node_p2p = gents_store::node_access::operations(&node).expect("node has PINC transport");
+    let peer_p2p_ops =
+        gents_store::node_access::operations(&peer_store.node).expect("peer has PINC transport");
+    let addr = node_p2p
+        .listen_addresses()
+        .await?
+        .into_iter()
+        .next()
+        .expect("node has listen address");
+    peer_p2p_ops.connect_peer(&addr).await?;
     let node_did = home.node.did().to_owned();
     ConfigAccess::local_as(node.clone(), identity::Did::new(&node_did)?)
         .write_with_variables(
@@ -94,6 +112,8 @@ async fn publish(document_acp: DocumentAcp) -> anyhow::Result<Published> {
             node_did.clone(),
             gents_p2p::p2p_reconcile::DEFAULT_NETWORK_ID.to_owned(),
             intervals(),
+            None,
+            Some(home.node.clone()),
             cancel.child_token(),
         )),
         nuclei::spawn(gents_p2p::p2p_reconcile::run_endpoint_heartbeat(
@@ -101,6 +121,7 @@ async fn publish(document_acp: DocumentAcp) -> anyhow::Result<Published> {
             home.node.clone(),
             None,
             intervals(),
+            None,
             cancel.child_token(),
         )),
         nuclei::spawn(gents_p2p::directory_projection::run_directory_projection(
@@ -140,6 +161,7 @@ async fn publish(document_acp: DocumentAcp) -> anyhow::Result<Published> {
     for running in loops {
         ended.push(running.await.map_err(|error| format!("{error:#}")));
     }
+    peer_store.node.shutdown().await?;
     node.shutdown().await?;
     Ok(Published {
         registry_updates,

@@ -186,7 +186,9 @@ async fn prepare_inner(
         .as_ref()
         .map(|state| recorded_transport(&home, state))
         .transpose()?;
-    args.p2p_transport = Some(args.resolve_p2p_transport(&network, recorded));
+    let desired_transport = args.resolve_p2p_transport(&network, recorded);
+    args.p2p_transport = Some(desired_transport);
+    let transport_matches = recorded.is_none_or(|running| running == desired_transport);
     if let Some(state) = &state {
         let endpoint = local_endpoint(&state.graphql)?;
         let observation = control(
@@ -198,7 +200,11 @@ async fn prepare_inner(
         )
         .await?;
         if let Some(observation) = observation {
-            if observation.build == build && !observation.retiring && requested_root.is_none() {
+            if observation.build == build
+                && !observation.retiring
+                && requested_root.is_none()
+                && transport_matches
+            {
                 if observation.lifecycle != ServeLifecycle::Ready {
                     return Err(anyhow::Error::from(refusal(
                         RuntimePreparationRefusal::Starting,

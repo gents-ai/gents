@@ -410,22 +410,80 @@ pub fn keyed_node_builder() -> (
     )
 }
 
+struct EnvLockState {
+    owner: Option<std::thread::ThreadId>,
+    depth: usize,
+}
+
+static ENV_LOCK: (std::sync::Mutex<EnvLockState>, std::sync::Condvar) = (
+    std::sync::Mutex::new(EnvLockState {
+        owner: None,
+        depth: 0,
+    }),
+    std::sync::Condvar::new(),
+);
+
+struct ReentrantEnvLock;
+
+impl ReentrantEnvLock {
+    fn acquire() -> Self {
+        let current = std::thread::current().id();
+        let (mutex, condvar) = &ENV_LOCK;
+        let mut state = mutex
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        while state.owner.is_some() && state.owner != Some(current) {
+            state = condvar
+                .wait(state)
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        }
+        state.owner = Some(current);
+        state.depth += 1;
+        Self
+    }
+}
+
+impl Drop for ReentrantEnvLock {
+    fn drop(&mut self) {
+        let (mutex, condvar) = &ENV_LOCK;
+        let mut state = mutex
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.depth = state.depth.saturating_sub(1);
+        if state.depth == 0 {
+            state.owner = None;
+            condvar.notify_all();
+        }
+    }
+}
+
 pub struct EnvVarGuard {
     key: &'static str,
     previous: Option<String>,
+    _lock: ReentrantEnvLock,
 }
 
 impl EnvVarGuard {
     pub fn set(key: &'static str, value: impl AsRef<std::ffi::OsStr>) -> Self {
+        let lock = ReentrantEnvLock::acquire();
         let previous = std::env::var(key).ok();
         std::env::set_var(key, value);
-        Self { key, previous }
+        Self {
+            key,
+            previous,
+            _lock: lock,
+        }
     }
 
     pub fn unset(key: &'static str) -> Self {
+        let lock = ReentrantEnvLock::acquire();
         let previous = std::env::var(key).ok();
         std::env::remove_var(key);
-        Self { key, previous }
+        Self {
+            key,
+            previous,
+            _lock: lock,
+        }
     }
 }
 

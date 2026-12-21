@@ -154,16 +154,35 @@ fn status_summary(output: &Value, home_flag: &str) -> Vec<String> {
 }
 
 fn p2p_summary_line(output: &Value) -> Option<String> {
+    let error = output["p2p_error"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
     let transport = output["p2p_transport"].as_str();
     let broadcast_state = output["p2p_broadcast_state"].as_str();
-    if transport.is_none() && broadcast_state.is_none() {
+    if error.is_none() && transport.is_none() && broadcast_state.is_none() {
         return None;
+    }
+    if let Some(error) = error {
+        return Some(match transport {
+            Some(transport) => format!("p2p        {transport} (unavailable: {error})"),
+            None => format!("p2p        unavailable ({error})"),
+        });
     }
     let transport = transport.unwrap_or("unknown");
     match broadcast_state {
         Some("disabled") => Some(format!("p2p        disabled (transport: {transport})")),
         Some("idle_no_peers") => Some(format!(
             "p2p        {transport} (no peers; periodic heartbeats idle, ready to accept peers)"
+        )),
+        Some("standby") => Some(format!(
+            "p2p        {transport} (standby; periodic heartbeats start on promotion)"
+        )),
+        Some("awaits_transport_grants") => Some(format!(
+            "p2p        {transport} (awaiting transport grants; periodic heartbeats idle)"
+        )),
+        Some("observation_unavailable") => Some(format!(
+            "p2p        {transport} (audience observation unavailable)"
         )),
         Some("active") => {
             let connected = output["p2p_connected_peers"].as_array().map_or(0, Vec::len);
@@ -270,8 +289,15 @@ pub async fn load_runtime_status_output(
             .unwrap_or(Value::Null)
         }
     };
-    let p2p_status =
-        gents_host::p2p_status::load_live_http_p2p_status(Some(&home_dir), graphql).await;
+    let p2p_status = match runtime_status
+        .as_ref()
+        .and_then(|status| status.get("p2p"))
+        .filter(|p2p| p2p.is_object() && p2p.get("enabled").is_some())
+        .cloned()
+    {
+        Some(p2p) => p2p,
+        None => gents_host::p2p_status::load_live_http_p2p_status(Some(&home_dir), graphql).await,
+    };
     let background_completion =
         match gents_session::background_diagnostics::load_background_completion_diagnostics(
             &ConfigAccess::Graphql(graphql.clone()),
@@ -649,5 +675,31 @@ mod tests {
         .any(|line| {
             line == "p2p        pinc (active: 1 connected, 1 enrolled, 2 replicators, 0 hubs)"
         }));
+
+        assert!(base(json!({
+            "p2p_transport": "pinc",
+            "p2p_broadcast_state": "standby",
+        }))
+        .iter()
+        .any(|line| {
+            line == "p2p        pinc (standby; periodic heartbeats start on promotion)"
+        }));
+
+        assert!(base(json!({
+            "p2p_transport": "pinc",
+            "p2p_broadcast_state": "awaits_transport_grants",
+        }))
+        .iter()
+        .any(|line| {
+            line == "p2p        pinc (awaiting transport grants; periodic heartbeats idle)"
+        }));
+
+        assert!(base(json!({
+            "p2p_transport": "pinc",
+            "p2p_broadcast_state": "idle_no_peers",
+            "p2p_error": "connection refused",
+        }))
+        .iter()
+        .any(|line| line == "p2p        pinc (unavailable: connection refused)"));
     }
 }

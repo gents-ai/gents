@@ -1571,7 +1571,10 @@ fn definition_matches(
     })
 }
 
-fn render(platform: NativeServicePlatform, config: &NativeServiceConfig) -> Result<String> {
+pub(crate) fn render(
+    platform: NativeServicePlatform,
+    config: &NativeServiceConfig,
+) -> Result<String> {
     match platform {
         NativeServicePlatform::Macos => render_launchd(config),
         NativeServicePlatform::Linux => render_systemd(config),

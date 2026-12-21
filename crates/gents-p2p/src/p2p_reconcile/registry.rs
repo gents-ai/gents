@@ -188,14 +188,28 @@ pub(super) async fn publish_registry_heartbeat(
     .await
 }
 
+struct RegistryHeartbeatContext {
+    node: Arc<EmbeddedNode>,
+    p2p: Arc<dyn defra_p2p_adapter::P2POperations>,
+    node_did: String,
+    network_id: String,
+    renewal_interval: Duration,
+    published: Option<PublishedRegistryEntry>,
+}
+
 pub async fn run_registry_heartbeat(
     node: Arc<EmbeddedNode>,
     node_did: String,
     network_id: String,
     intervals: P2pIntervals,
+    enrollment: Option<crate::p2p_reconcile::enrollment_reconcile::EnrollmentAuthorityHandle>,
+    identity: Option<Arc<dyn gents_store::identity::NodeIdentity>>,
     cancel: CancellationToken,
 ) -> Result<()> {
-    registry_heartbeat(node, node_did, network_id, intervals, cancel).await
+    registry_heartbeat(
+        node, node_did, network_id, intervals, enrollment, identity, cancel,
+    )
+    .await
 }
 
 async fn registry_heartbeat(
@@ -203,8 +217,16 @@ async fn registry_heartbeat(
     node_did: String,
     network_id: String,
     intervals: P2pIntervals,
+    enrollment: Option<crate::p2p_reconcile::enrollment_reconcile::EnrollmentAuthorityHandle>,
+    identity: Option<Arc<dyn gents_store::identity::NodeIdentity>>,
     cancel: CancellationToken,
 ) -> Result<()> {
+    let mut gate = crate::peer_publication::PeerPublicationGate::new(
+        node.clone(),
+        gents_store::local::document_acp::Periodic::RegistryHeartbeat,
+        enrollment,
+        identity,
+    );
     if crate::peer_publication::idles(
         &node,
         gents_store::local::document_acp::Periodic::RegistryHeartbeat,
@@ -215,6 +237,7 @@ async fn registry_heartbeat(
         return Ok(());
     }
     let Some(p2p) = gents_store::node_access::operations(&node) else {
+        let _ = gate.evaluate(&cancel).await;
         tracing::debug!("registry heartbeat idle because embedded node has no P2P transport");
         cancel.cancelled().await;
         return Ok(());
@@ -222,25 +245,19 @@ async fn registry_heartbeat(
 
     let mut interval = nuclei::time::interval(intervals.registry_heartbeat);
     interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
-    let renewal_interval = intervals.lease_renewal_interval();
-    let mut published = None;
-    let mut idle_logged = false;
-    let mut connections = node.subscribe(&[events::EventName::PeerConnection]);
-    let mut connections_open = true;
-    let mut audience_changes = gents_store::subscription_source::subscribe_collections(
-        &node,
-        crate::p2p::broadcast_gating::BROADCAST_AUDIENCE_COLLECTIONS,
-    )
-    .ok();
+    let mut ctx = RegistryHeartbeatContext {
+        node,
+        p2p,
+        node_did,
+        network_id,
+        renewal_interval: intervals.lease_renewal_interval(),
+        published: None,
+    };
 
     maybe_tick_registry(
-        &node,
-        &p2p,
-        &node_did,
-        &network_id,
-        &mut published,
-        &mut idle_logged,
-        renewal_interval,
+        &mut gate,
+        &mut ctx,
+        &cancel,
         "registry heartbeat: initial self-registration failed; will retry",
     )
     .await;
@@ -250,20 +267,22 @@ async fn registry_heartbeat(
     loop {
         nuclei::select! {
             _ = cancel.cancelled() => {
-                if published.is_some() {
+                let should_mark_offline = ctx.published.is_some()
+                    || has_owned_online_registry_row(&ctx.node, &ctx.node_did, &ctx.network_id).await;
+                if should_mark_offline {
                     if let Err(error) = tick_registry(
-                        &node,
-                        &p2p,
-                        &node_did,
-                        &network_id,
+                        &ctx.node,
+                        &ctx.p2p,
+                        &ctx.node_did,
+                        &ctx.network_id,
                         "offline",
-                        &mut published,
-                        renewal_interval,
+                        &mut ctx.published,
+                        ctx.renewal_interval,
                     )
                     .await
                     {
                         tracing::warn!(
-                            node_did = %node_did,
+                            node_did = %ctx.node_did,
                             error = %error,
                             "registry heartbeat: offline status write failed during shutdown"
                         );
@@ -273,52 +292,18 @@ async fn registry_heartbeat(
             }
             _ = interval.tick() => {
                 maybe_tick_registry(
-                    &node,
-                    &p2p,
-                    &node_did,
-                    &network_id,
-                    &mut published,
-                    &mut idle_logged,
-                    renewal_interval,
+                    &mut gate,
+                    &mut ctx,
+                    &cancel,
                     "registry heartbeat: heartbeat tick failed; will retry next interval",
                 )
                 .await;
             }
-            connection = connections.recv(), if connections_open => {
-                if connection.is_none() {
-                    connections_open = false;
-                    continue;
-                }
+            _ = gate.wait_for_wake() => {
                 maybe_tick_registry(
-                    &node,
-                    &p2p,
-                    &node_did,
-                    &network_id,
-                    &mut published,
-                    &mut idle_logged,
-                    renewal_interval,
-                    "registry heartbeat: peer-connection tick failed; will retry next interval",
-                )
-                .await;
-            }
-            change = async {
-                match audience_changes.as_mut() {
-                    Some(subscription) => subscription.recv().await,
-                    None => std::future::pending().await,
-                }
-            }, if audience_changes.is_some() => {
-                if change.is_none() {
-                    audience_changes = None;
-                    continue;
-                }
-                maybe_tick_registry(
-                    &node,
-                    &p2p,
-                    &node_did,
-                    &network_id,
-                    &mut published,
-                    &mut idle_logged,
-                    renewal_interval,
+                    &mut gate,
+                    &mut ctx,
+                    &cancel,
                     "registry heartbeat: audience-change tick failed; will retry next interval",
                 )
                 .await;
@@ -327,48 +312,59 @@ async fn registry_heartbeat(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 async fn maybe_tick_registry(
-    node: &Arc<EmbeddedNode>,
-    p2p: &Arc<dyn defra_p2p_adapter::P2POperations>,
-    node_did: &str,
-    network_id: &str,
-    published: &mut Option<PublishedRegistryEntry>,
-    idle_logged: &mut bool,
-    renewal_interval: Duration,
+    gate: &mut crate::peer_publication::PeerPublicationGate,
+    ctx: &mut RegistryHeartbeatContext,
+    cancel: &CancellationToken,
     failure_message: &'static str,
 ) {
-    if crate::p2p::broadcast_gating::observe_node_broadcast_activity(node).await
-        != crate::p2p::broadcast_gating::BroadcastActivity::Active
-    {
-        if !*idle_logged {
-            tracing::debug!(
-                node_did = %node_did,
-                "registry heartbeat idle: no connected peers, enrolled peers, replicators, or hubs"
-            );
-            *idle_logged = true;
-        }
+    if !gate.evaluate(cancel).await.activity.writes_peer_record() {
         return;
     }
-    *idle_logged = false;
     if let Err(error) = tick_registry(
-        node,
-        p2p,
-        node_did,
-        network_id,
+        &ctx.node,
+        &ctx.p2p,
+        &ctx.node_did,
+        &ctx.network_id,
         "online",
-        published,
-        renewal_interval,
+        &mut ctx.published,
+        ctx.renewal_interval,
     )
     .await
     {
         tracing::warn!(
-            node_did = %node_did,
-            network_id = %network_id,
+            node_did = %ctx.node_did,
+            network_id = %ctx.network_id,
             error = %error,
             "{failure_message}"
         );
     }
+}
+
+async fn has_owned_online_registry_row(
+    node: &Arc<EmbeddedNode>,
+    node_did: &str,
+    network_id: &str,
+) -> bool {
+    use gents_protocol::document_query::{
+        fields::peer_registry as fields, Filter, Query, Selection,
+    };
+
+    let query = Query::select(Selection::new().field(fields::STATUS))
+        .filter(
+            Filter::eq(fields::NODE_DID, node_did)
+                .and(Filter::eq(fields::NETWORK_ID, network_id))
+                .and(Filter::eq(fields::STATUS, "online")),
+        )
+        .limit(1)
+        .render();
+    let Ok(response) =
+        gents_store::graphql::read_rendered(node, &query, "query owned online PeerRegistry").await
+    else {
+        return false;
+    };
+    gents_store::graphql::rows::<serde_json::Value>(&response, "PeerRegistry")
+        .is_ok_and(|rows| !rows.is_empty())
 }
 
 async fn tick_registry(

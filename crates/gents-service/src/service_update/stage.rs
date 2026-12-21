@@ -124,12 +124,23 @@ pub(super) fn prepare(
         old_executable.clone()
     };
     let config = NativeServiceConfig::new(home.clone(), target.clone())?;
-    let next_definition = NativeServiceManager::new(config.clone())?
-        .update_definition(&definition, intent.environment.as_ref())?;
+    let next_manager = NativeServiceManager::new(config.clone())?;
+    let next_definition =
+        next_manager.update_definition(&definition, intent.environment.as_ref())?;
     anyhow::ensure!(
-        NativeServiceManager::new(config.clone())?.definition_executable(&next_definition)?
-            == target,
+        next_manager.definition_executable(&next_definition)? == target,
         "rendered service executable does not match the verified target"
+    );
+    let env_p2p_transport = next_manager
+        .definition_env_value(&next_definition, "GENTS_P2P_TRANSPORT")?
+        .as_deref()
+        .map(parse_p2p_transport_env)
+        .transpose()?;
+    let target_p2p_transport = crate::network_settings::resolve_p2p_transport(
+        None,
+        env_p2p_transport,
+        intent.network.p2p_transport,
+        None,
     );
     // The asynchronous owner verifies that the installed executable's digest
     // equals the signed live build before registering any updater.
@@ -147,7 +158,8 @@ pub(super) fn prepare(
         prior_definition: definition,
         next_definition,
         enabled,
-        p2p_enabled: state.p2p_transport != "none",
+        p2p_enabled: state.p2p_transport != crate::args::P2pTransportArg::None.as_str(),
+        target_p2p_transport,
         prior_peer_id: state.p2p_peer_id,
         accepted_deadline: (chrono::Utc::now() + chrono::Duration::seconds(300)).to_rfc3339(),
     };
@@ -229,4 +241,14 @@ pub(super) fn reject_pending(root: &Path) -> Result<()> {
         anyhow::ensure!(matches!(receipt.phase, Phase::Healthy | Phase::Failed), "update {} already pending; inspect service update-status before submitting another operation", receipt.operation_id);
     }
     Ok(())
+}
+
+pub(super) fn parse_p2p_transport_env(raw: &str) -> Result<crate::args::P2pTransportArg> {
+    match raw.trim() {
+        "none" => Ok(crate::args::P2pTransportArg::None),
+        "pinc" => Ok(crate::args::P2pTransportArg::Pinc),
+        other => anyhow::bail!(
+            "service environment GENTS_P2P_TRANSPORT has unsupported value {other:?}; expected \"none\" or \"pinc\""
+        ),
+    }
 }

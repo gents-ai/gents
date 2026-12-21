@@ -144,17 +144,26 @@ struct EndpointBinding {
     graphql_url: Option<String>,
 }
 
+struct EndpointHeartbeatContext {
+    node: Arc<EmbeddedNode>,
+    p2p: Arc<dyn defra_p2p_adapter::P2POperations>,
+    identity: Arc<dyn NodeIdentity>,
+    graphql_url: Option<String>,
+    published: Option<EndpointBinding>,
+}
+
 pub async fn run_endpoint_heartbeat(
     node: Arc<EmbeddedNode>,
     identity: Arc<dyn NodeIdentity>,
     graphql_url: Option<String>,
     intervals: P2pIntervals,
+    enrollment: Option<crate::p2p_reconcile::enrollment_reconcile::EnrollmentAuthorityHandle>,
     cancel: CancellationToken,
 ) -> Result<()> {
     if let Some(url) = &graphql_url {
         validate_advertised_graphql_url(url)?;
     }
-    endpoint_heartbeat(node, identity, graphql_url, intervals, cancel).await
+    endpoint_heartbeat(node, identity, graphql_url, intervals, enrollment, cancel).await
 }
 
 async fn endpoint_heartbeat(
@@ -162,8 +171,15 @@ async fn endpoint_heartbeat(
     identity: Arc<dyn NodeIdentity>,
     graphql_url: Option<String>,
     intervals: P2pIntervals,
+    enrollment: Option<crate::p2p_reconcile::enrollment_reconcile::EnrollmentAuthorityHandle>,
     cancel: CancellationToken,
 ) -> Result<()> {
+    let mut gate = crate::peer_publication::PeerPublicationGate::new(
+        node.clone(),
+        gents_store::local::document_acp::Periodic::EndpointHeartbeat,
+        enrollment,
+        Some(identity.clone()),
+    );
     if crate::peer_publication::idles(
         &node,
         gents_store::local::document_acp::Periodic::EndpointHeartbeat,
@@ -174,6 +190,7 @@ async fn endpoint_heartbeat(
         return Ok(());
     }
     let Some(p2p) = gents_store::node_access::operations(&node) else {
+        let _ = gate.evaluate(&cancel).await;
         tracing::debug!(
             "PeerRegistry endpoint heartbeat idle because embedded node has no P2P transport"
         );
@@ -183,23 +200,18 @@ async fn endpoint_heartbeat(
 
     let mut interval = nuclei::time::interval(intervals.endpoint_heartbeat);
     interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
-    let mut published = None;
-    let mut idle_logged = false;
-    let mut connections = node.subscribe(&[events::EventName::PeerConnection]);
-    let mut connections_open = true;
-    let mut audience_changes = gents_store::subscription_source::subscribe_collections(
-        &node,
-        crate::p2p::broadcast_gating::BROADCAST_AUDIENCE_COLLECTIONS,
-    )
-    .ok();
+    let mut ctx = EndpointHeartbeatContext {
+        node,
+        p2p,
+        identity,
+        graphql_url,
+        published: None,
+    };
 
     maybe_tick_endpoint(
-        &node,
-        &p2p,
-        identity.as_ref(),
-        graphql_url.as_deref(),
-        &mut published,
-        &mut idle_logged,
+        &mut gate,
+        &mut ctx,
+        &cancel,
         "PeerRegistry endpoint heartbeat: initial signed endpoint publish failed; will retry",
     )
     .await;
@@ -211,49 +223,18 @@ async fn endpoint_heartbeat(
             _ = cancel.cancelled() => return Ok(()),
             _ = interval.tick() => {
                 maybe_tick_endpoint(
-                    &node,
-                    &p2p,
-                    identity.as_ref(),
-                    graphql_url.as_deref(),
-                    &mut published,
-                    &mut idle_logged,
+                    &mut gate,
+                    &mut ctx,
+                    &cancel,
                     "PeerRegistry endpoint heartbeat: signed endpoint publish failed; will retry next interval",
                 )
                 .await;
             }
-            connection = connections.recv(), if connections_open => {
-                if connection.is_none() {
-                    connections_open = false;
-                    continue;
-                }
+            _ = gate.wait_for_wake() => {
                 maybe_tick_endpoint(
-                    &node,
-                    &p2p,
-                    identity.as_ref(),
-                    graphql_url.as_deref(),
-                    &mut published,
-                    &mut idle_logged,
-                    "PeerRegistry endpoint heartbeat: signed endpoint publish failed after peer connection; will retry next interval",
-                )
-                .await;
-            }
-            change = async {
-                match audience_changes.as_mut() {
-                    Some(subscription) => subscription.recv().await,
-                    None => std::future::pending().await,
-                }
-            }, if audience_changes.is_some() => {
-                if change.is_none() {
-                    audience_changes = None;
-                    continue;
-                }
-                maybe_tick_endpoint(
-                    &node,
-                    &p2p,
-                    identity.as_ref(),
-                    graphql_url.as_deref(),
-                    &mut published,
-                    &mut idle_logged,
+                    &mut gate,
+                    &mut ctx,
+                    &cancel,
                     "PeerRegistry endpoint heartbeat: signed endpoint publish failed after audience change; will retry next interval",
                 )
                 .await;
@@ -263,30 +244,25 @@ async fn endpoint_heartbeat(
 }
 
 async fn maybe_tick_endpoint(
-    node: &Arc<EmbeddedNode>,
-    p2p: &Arc<dyn defra_p2p_adapter::P2POperations>,
-    identity: &dyn NodeIdentity,
-    graphql_url: Option<&str>,
-    published: &mut Option<EndpointBinding>,
-    idle_logged: &mut bool,
+    gate: &mut crate::peer_publication::PeerPublicationGate,
+    ctx: &mut EndpointHeartbeatContext,
+    cancel: &CancellationToken,
     failure_message: &'static str,
 ) {
-    if crate::p2p::broadcast_gating::observe_node_broadcast_activity(node).await
-        != crate::p2p::broadcast_gating::BroadcastActivity::Active
-    {
-        if !*idle_logged {
-            tracing::debug!(
-                did = %identity.did(),
-                "PeerRegistry endpoint heartbeat idle: no connected peers, enrolled peers, replicators, or hubs"
-            );
-            *idle_logged = true;
-        }
+    if !gate.evaluate(cancel).await.activity.writes_peer_record() {
         return;
     }
-    *idle_logged = false;
-    if let Err(error) = tick_endpoint(node, p2p, identity, graphql_url, published).await {
+    if let Err(error) = tick_endpoint(
+        &ctx.node,
+        &ctx.p2p,
+        ctx.identity.as_ref(),
+        ctx.graphql_url.as_deref(),
+        &mut ctx.published,
+    )
+    .await
+    {
         tracing::warn!(
-            did = %identity.did(),
+            did = %ctx.identity.did(),
             error = %error,
             "{failure_message}"
         );
