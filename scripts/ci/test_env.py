@@ -100,9 +100,10 @@ def _pin_toolchain_caches(env: dict[str, str], real_home: Path, platform: str) -
     # remain usable without creating new directories under the real home.
     optional_paths: list[tuple[str, Path]] = [
         ("LEAN_CACHE_ROOT", real_home / ".cache" / "gents-lean"),
-        ("GOPATH", real_home / "go"),
-        ("GOMODCACHE", real_home / "go" / "pkg" / "mod"),
     ]
+    if not env.get("GOPATH"):
+        optional_paths.append(("GOPATH", real_home / "go"))
+        optional_paths.append(("GOMODCACHE", real_home / "go" / "pkg" / "mod"))
     if platform == "darwin":
         optional_paths.append(("SCCACHE_DIR", real_home / "Library" / "Caches" / "Mozilla.sccache"))
         optional_paths.append(("GOCACHE", real_home / "Library" / "Caches" / "go-build"))
@@ -171,7 +172,10 @@ def hermetic_test_env(
 ) -> Iterator[dict[str, str]]:
     """Context manager yielding a scrubbed, HOME/XDG-isolated test environment."""
     source = os.environ if base_env is None else base_env
-    with tempfile.TemporaryDirectory(prefix="gents-test-home-") as scratch:
+    with tempfile.TemporaryDirectory(
+        prefix="gents-test-home-",
+        ignore_cleanup_errors=True,
+    ) as scratch:
         home_dir = Path(scratch) / "home"
         yield build_isolated_env(source, home_dir, platform=platform)
 
@@ -187,22 +191,39 @@ def _parse_cli_args(argv: list[str]) -> list[str]:
 def main(argv: list[str] | None = None) -> int:
     command = _parse_cli_args(list(sys.argv[1:] if argv is None else argv))
     with hermetic_test_env() as env:
-        process = subprocess.Popen(command, env=env)
+        use_process_group = os.name == "posix"
+        process: subprocess.Popen[bytes] | None = None
+        pending_signals: list[int] = []
 
         def _forward_signal(signum: int, _frame: object) -> None:
+            if process is None:
+                pending_signals.append(signum)
+                return
             if process.poll() is None:
                 try:
-                    process.send_signal(signum)
+                    if use_process_group:
+                        os.killpg(process.pid, signum)
+                    else:
+                        process.send_signal(signum)
                 except ProcessLookupError:
                     pass
 
-        previous_int = signal.signal(signal.SIGINT, _forward_signal)
-        previous_term = signal.signal(signal.SIGTERM, _forward_signal)
+        forwarded = [signal.SIGINT, signal.SIGTERM]
+        if use_process_group:
+            for sig_name in ("SIGHUP", "SIGQUIT"):
+                sig = getattr(signal, sig_name, None)
+                if sig is not None:
+                    forwarded.append(sig)
+        previous = {sig: signal.signal(sig, _forward_signal) for sig in forwarded}
         try:
-            return process.wait()
+            process = subprocess.Popen(command, env=env, start_new_session=use_process_group)
+            for sig in pending_signals:
+                _forward_signal(sig, None)
+            rc = process.wait()
+            return 128 + (-rc) if rc < 0 else rc
         finally:
-            signal.signal(signal.SIGINT, previous_int)
-            signal.signal(signal.SIGTERM, previous_term)
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
 
 
 if __name__ == "__main__":

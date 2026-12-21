@@ -1,7 +1,5 @@
 use super::support::{cfg_test, named_exceptions, parse_production, production_sources, repo_root};
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
 use syn::visit::{self, Visit};
 use syn::{
     Expr, ExprCall, ExprMethodCall, ImplItem, ItemImpl, ItemMod, ItemStruct, Meta, Type, UseTree,
@@ -30,98 +28,15 @@ const PARTIAL_VIEW_PROJECTIONS: &[(&str, usize, &str)] = &[
     ),
 ];
 
-fn camel_to_snake(name: &str) -> String {
-    let mut out = String::with_capacity(name.len() + 4);
-    let chars: Vec<char> = name.chars().collect();
-    for (index, ch) in chars.iter().enumerate() {
-        if ch.is_uppercase() {
-            let prev_is_lower_or_digit =
-                index > 0 && (chars[index - 1].is_lowercase() || chars[index - 1].is_ascii_digit());
-            let next_is_lower = chars.get(index + 1).is_some_and(|next| next.is_lowercase());
-            if index > 0 && (prev_is_lower_or_digit || next_is_lower) {
-                out.push('_');
-            }
-            for lower in ch.to_lowercase() {
-                out.push(lower);
-            }
-        } else {
-            out.push(*ch);
-        }
-    }
-    out
-}
-
-fn collect_graphql_files(dir: &Path, output: &mut Vec<std::path::PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_graphql_files(&path, output);
-        } else if path.extension().is_some_and(|ext| ext == "graphql") {
-            output.push(path);
-        }
-    }
-}
-
-fn parse_graphql_schema_fields(source: &str, schemas: &mut BTreeMap<String, BTreeSet<String>>) {
-    let mut current_type: Option<String> = None;
-    for raw_line in source.lines() {
-        let line = raw_line.split('#').next().unwrap_or("").trim();
-        if line.is_empty() {
-            continue;
-        }
-        if current_type.is_none() {
-            if let Some(rest) = line.strip_prefix("type ") {
-                let type_name = rest
-                    .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
-                    .next()
-                    .unwrap_or("");
-                if !type_name.is_empty() && line.contains('{') {
-                    let snake = camel_to_snake(type_name);
-                    schemas
-                        .entry(snake.clone())
-                        .or_default()
-                        .insert("_docID".to_owned());
-                    if !line.contains('}') {
-                        current_type = Some(snake);
-                    }
-                }
-            }
-            continue;
-        }
-        if line.starts_with('}') {
-            current_type = None;
-            continue;
-        }
-        if let Some(snake) = &current_type {
-            if let Some((field_part, _)) = line.split_once(':') {
-                let field_name = field_part.trim();
-                if !field_name.is_empty()
-                    && field_name
-                        .chars()
-                        .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
-                {
-                    schemas
-                        .entry(snake.clone())
-                        .or_default()
-                        .insert(field_name.to_owned());
-                }
-            }
-        }
-    }
-}
-
-fn load_graphql_schemas(root: &Path) -> BTreeMap<String, BTreeSet<String>> {
-    let mut files = Vec::new();
-    collect_graphql_files(&root.join("crates/gents-schemas/schemas"), &mut files);
-    files.sort();
+fn load_graphql_schemas() -> BTreeMap<String, BTreeSet<String>> {
     let mut schemas = BTreeMap::new();
-    for path in files {
-        if let Ok(source) = fs::read_to_string(&path) {
-            parse_graphql_schema_fields(&source, &mut schemas);
+    for (module, fields) in gents_protocol::document_query::fields::ALL_COLLECTION_FIELDS {
+        let mut set = BTreeSet::new();
+        set.insert("_docID".to_owned());
+        for field in *fields {
+            set.insert((*field).to_owned());
         }
+        schemas.insert((*module).to_owned(), set);
     }
     schemas
 }
@@ -317,11 +232,21 @@ impl<'ast> Visit<'ast> for SelectionVisitor {
                 .map(|seg| seg.ident.to_string())
                 .collect::<Vec<_>>()
                 .join("::");
-            if joined.ends_with("Selection::all")
-                || joined.ends_with("Selection::owned")
-                || joined.ends_with("Query::count")
-            {
+            if joined.ends_with("Selection::all") || joined.ends_with("Query::count") {
                 self.uses_all_or_count = true;
+            } else if joined.ends_with("Selection::owned") {
+                if let Some(Expr::Lit(syn::ExprLit {
+                    lit: syn::Lit::Str(literal),
+                    ..
+                })) = call.args.first()
+                {
+                    self.uses_explicit_selection = true;
+                    for token in literal.value().split_whitespace() {
+                        self.selected_fields.insert(token.to_owned());
+                    }
+                } else {
+                    self.uses_all_or_count = true;
+                }
             } else if joined.ends_with("Selection::new") {
                 self.uses_explicit_selection = true;
             } else if joined.ends_with("Selection::doc_id") {
@@ -503,10 +428,10 @@ fn collect_view_selection_gaps(
 #[test]
 fn graphql_view_selections_cover_row_fields() {
     let root = repo_root();
-    let schemas = load_graphql_schemas(&root);
+    let schemas = load_graphql_schemas();
     assert!(
         !schemas.is_empty(),
-        "expected GraphQL schema definitions under crates/gents-schemas/schemas"
+        "expected GraphQL schema definitions from gents_schemas::ALL_COLLECTION_FIELDS"
     );
     let parsed = parse_production(&root, production_sources(&root));
     let gaps = collect_view_selection_gaps(&parsed, &schemas);
@@ -589,8 +514,10 @@ fn view_selection_guard_catches_missing_row_field() {
     )
     .expect("parse synthetic views");
 
-    let mut schemas = BTreeMap::new();
-    parse_graphql_schema_fields("type AgentRequest {\n    max_turns: Int\n}\n", &mut schemas);
+    let schemas = BTreeMap::from([(
+        "agent_request".to_owned(),
+        BTreeSet::from(["_docID".to_owned(), "max_turns".to_owned()]),
+    )]);
     let gaps = collect_view_selection_gaps(&[("synthetic.rs".to_owned(), source)], &schemas);
     assert_eq!(
         gaps,

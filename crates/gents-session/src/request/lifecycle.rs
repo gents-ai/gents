@@ -837,8 +837,11 @@ impl RequestLifecycle {
 #[derive(Debug, Default)]
 pub struct RecoveryReport {
     pub requests_recovered: usize,
+    pub requests_failed: usize,
     pub requests_awaiting_outcome: usize,
     pub background_wakes_redriven: usize,
+    pub background_wakes_failed: usize,
+    pub background_wake_error: Option<String>,
     pub responses_recovered: usize,
     pub signing_skipped: usize,
 }

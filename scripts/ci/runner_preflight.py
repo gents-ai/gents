@@ -31,11 +31,10 @@ from gate import linux_system_library_problem  # noqa: E402
 
 GIB = 1024 ** 3
 # Pre-flight runs before setup-rust-build-cache.sh / ensure-rust-build-space.py
-# reclaims this runner's Cargo target cache, so its default floor stays at
-# 10 GiB rather than ensure-rust-build-space.py's 64 GiB post-reclaim default.
-# When CARGO_BUILD_MIN_FREE_GIB is explicitly set in the environment and
-# GENTS_PREFLIGHT_MIN_FREE_GIB is not, pre-flight honors it directly.
-DEFAULT_MIN_FREE_GIB = 10.0
+# reclaims this runner's Cargo target cache, so it checks only an emergency
+# pre-reclaim floor (controlled by GENTS_PREFLIGHT_MIN_FREE_GIB) and never
+# falls back to ensure-rust-build-space.py's post-reclaim CARGO_BUILD_MIN_FREE_GIB.
+DEFAULT_MIN_FREE_GIB = 4.0
 DEFAULT_MIN_TOTAL_RAM_GIB = 4.0
 DEFAULT_MIN_AVAIL_RAM_GIB = 2.0
 
@@ -70,11 +69,7 @@ def _env_float(name: str, default: float) -> float:
 
 
 def _resolve_default_min_free_gib() -> float:
-    if os.environ.get("GENTS_PREFLIGHT_MIN_FREE_GIB", "").strip():
-        return _env_float("GENTS_PREFLIGHT_MIN_FREE_GIB", DEFAULT_MIN_FREE_GIB)
-    if os.environ.get("CARGO_BUILD_MIN_FREE_GIB", "").strip():
-        return _env_float("CARGO_BUILD_MIN_FREE_GIB", DEFAULT_MIN_FREE_GIB)
-    return DEFAULT_MIN_FREE_GIB
+    return _env_float("GENTS_PREFLIGHT_MIN_FREE_GIB", DEFAULT_MIN_FREE_GIB)
 
 
 def check_linux_system_libraries(

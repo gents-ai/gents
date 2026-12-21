@@ -1044,7 +1044,9 @@ async fn serve_foreground(
                 shutdown_rx: runtime.shutdown_tx.subscribe(),
                 reported: false,
             };
-            if !hold_until_agent(&mut standby, started_as_backup).await? {
+            if !hold_until_agent(&mut standby, started_as_backup, &mut prior_run_observation)
+                .await?
+            {
                 return Ok(());
             }
         }
@@ -1881,18 +1883,23 @@ async fn demoted_during_startup(desk: Option<&gents_shared_home::HomeDesk>) -> b
 /// device that starts active in a term another device already superseded is
 /// demoted once its node asks the other devices, and waits as a backup.
 #[cfg(feature = "vera")]
-async fn hold_until_agent(standby: &mut BackupStandby<'_>, mut backup: bool) -> Result<bool> {
+async fn hold_until_agent(
+    standby: &mut BackupStandby<'_>,
+    mut backup: bool,
+    prior_run_observation: &mut Option<gents_protocol::startup_recovery::PriorRunObservation>,
+) -> Result<bool> {
     loop {
         if backup {
             if !serve_backup_until_active(standby).await? {
                 return Ok(false);
             }
-            let _ = gents::runtime::startup_readiness::claim_startup_readiness(
+            let observation = gents::runtime::startup_readiness::claim_startup_readiness(
                 standby.node,
                 standby.node_did,
             )
             .await
             .context("claiming readiness after shared home promotion")?;
+            *prior_run_observation = Some(observation);
         }
         if gents_documents::load_node(standby.node, standby.node_did)
             .await

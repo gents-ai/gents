@@ -32,6 +32,7 @@ pub(super) async fn run_and_record_recovery(
         )
         .await;
 
+    let mut counts = StartupRecoveryLayerCounts::default();
     let mut errors = Vec::new();
     for identity in identities {
         let agent_did = identity.did();
@@ -47,57 +48,81 @@ pub(super) async fn run_and_record_recovery(
         let (actor, access) = match resolved {
             Ok(resolved) => resolved,
             Err(error) => {
-                tracing::warn!(%agent_did, %error, "agent recovery signing capability unavailable");
+                tracing::warn!(%agent_did, error = %format!("{error:#}"), "agent recovery signing capability unavailable");
                 errors.push(StartupRecoveryLayerError {
                     layer: "agent_signing".to_owned(),
                     agent_did: Some(agent_did.to_owned()),
-                    error: error.to_string(),
+                    error: format!("{error:#}"),
                 });
                 continue;
             }
         };
-        if let Err(error) =
-            gents_store::config_client::session_children::recover_agent_session_child_relationships_with_access(
-                &access, node_did, &actor,
-            )
-            .await
-        {
-            tracing::warn!(%agent_did, %error, "session child relationship recovery failed");
-            errors.push(StartupRecoveryLayerError {
-                layer: "session_children".to_owned(),
-                agent_did: Some(agent_did.to_owned()),
-                error: error.to_string(),
-            });
-        }
-        if let Err(error) = gents_session::session::recover_agent_session_relationships_with_access(
+        match gents_store::config_client::session_children::recover_agent_session_child_relationships_with_access(
             &access, node_did, &actor,
         )
         .await
         {
-            tracing::warn!(%agent_did, %error, "session relationship recovery failed");
-            errors.push(StartupRecoveryLayerError {
-                layer: "session_relationships".to_owned(),
-                agent_did: Some(agent_did.to_owned()),
-                error: error.to_string(),
-            });
+            Ok(repaired) => {
+                counts.session_children_repaired += repaired;
+                if repaired > 0 {
+                    tracing::info!(%agent_did, count = repaired, "repaired agent session child relationships");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%agent_did, error = %format!("{error:#}"), "session child relationship recovery failed");
+                errors.push(StartupRecoveryLayerError {
+                    layer: "session_children".to_owned(),
+                    agent_did: Some(agent_did.to_owned()),
+                    error: format!("{error:#}"),
+                });
+            }
         }
-        if let Err(error) = gents_observe::triggers::engine::durable::recover_outcomes_with_access(
+        match gents_session::session::recover_agent_session_relationships_with_access(
+            &access, node_did, &actor,
+        )
+        .await
+        {
+            Ok(repaired) => {
+                counts.session_relationships_repaired += repaired;
+                if repaired > 0 {
+                    tracing::info!(%agent_did, count = repaired, "repaired agent session relationships");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%agent_did, error = %format!("{error:#}"), "session relationship recovery failed");
+                errors.push(StartupRecoveryLayerError {
+                    layer: "session_relationships".to_owned(),
+                    agent_did: Some(agent_did.to_owned()),
+                    error: format!("{error:#}"),
+                });
+            }
+        }
+        match gents_observe::triggers::engine::durable::recover_outcomes_with_access(
             &access, node_did, agent_did,
         )
         .await
         {
-            tracing::warn!(%agent_did, %error, "agent trigger outcome recovery failed");
-            errors.push(StartupRecoveryLayerError {
-                layer: "trigger_outcomes".to_owned(),
-                agent_did: Some(agent_did.to_owned()),
-                error: error.to_string(),
-            });
+            Ok(repaired) => {
+                counts.trigger_outcomes_repaired += repaired;
+                if repaired > 0 {
+                    tracing::info!(%agent_did, count = repaired, "recovered agent trigger outcomes");
+                }
+            }
+            Err(error) => {
+                tracing::warn!(%agent_did, error = %format!("{error:#}"), "agent trigger outcome recovery failed");
+                errors.push(StartupRecoveryLayerError {
+                    layer: "trigger_outcomes".to_owned(),
+                    agent_did: Some(agent_did.to_owned()),
+                    error: format!("{error:#}"),
+                });
+            }
         }
     }
 
-    let mut report = build_recovery_report(node_did, outcome, prior_run, errors);
+    let mut report = build_recovery_report(node_did, outcome, prior_run, counts, errors);
+    let decision = report.decision();
 
-    if report.should_notify() {
+    if decision.emit_notice {
         tracing::warn!(
             node_did = %node_did,
             default_agent_did = %default_agent_did,
@@ -126,7 +151,7 @@ pub(super) async fn run_and_record_recovery(
             Err(error) => {
                 tracing::warn!(
                     node_did = %node_did,
-                    error = %error,
+                    error = %format!("{error:#}"),
                     "failed to file XO startup recovery mailbox notice"
                 );
             }
@@ -140,14 +165,22 @@ pub(super) async fn run_and_record_recovery(
         );
     }
 
-    if let Some(home_dir) = home_dir {
-        if let Err(error) = write_startup_recovery_report(home_dir, &report) {
-            tracing::warn!(
-                node_did = %node_did,
-                home = %home_dir.display(),
-                error = %error,
-                "failed to persist startup recovery report"
-            );
+    if decision.persist_report {
+        if let Some(home_dir) = home_dir {
+            let persist_home = home_dir.to_path_buf();
+            let persist_report = report.clone();
+            let write_result = nuclei::task::spawn_blocking(move || {
+                write_startup_recovery_report(&persist_home, &persist_report)
+            })
+            .await;
+            if let Err(error) = write_result {
+                tracing::warn!(
+                    node_did = %node_did,
+                    home = %home_dir.display(),
+                    error = %error,
+                    "failed to persist startup recovery report"
+                );
+            }
         }
     }
 
@@ -158,13 +191,13 @@ fn build_recovery_report(
     node_did: &str,
     outcome: crate::runtime::startup_recovery::StartupRecoveryOutcome,
     prior_run: PriorRunObservation,
+    mut counts: StartupRecoveryLayerCounts,
     mut errors: Vec<StartupRecoveryLayerError>,
 ) -> StartupRecoveryReport {
-    let mut counts = StartupRecoveryLayerCounts::default();
-
     match outcome.tool_calls {
         Ok(report) => {
             counts.tool_calls_recovered = report.tool_calls_recovered;
+            counts.tool_call_notifications_repaired = report.notifications_repaired;
             if report.tool_calls_recovered > 0 {
                 tracing::info!(
                     node_did = %node_did,
@@ -172,17 +205,24 @@ fn build_recovery_report(
                     "recovered stuck tool calls"
                 );
             }
+            if report.notifications_repaired > 0 {
+                tracing::info!(
+                    node_did = %node_did,
+                    count = report.notifications_repaired,
+                    "repaired tool-call notifications"
+                );
+            }
         }
         Err(error) => {
             tracing::warn!(
                 node_did = %node_did,
-                error = %error,
+                error = %format!("{error:#}"),
                 "startup tool-call recovery failed"
             );
             errors.push(StartupRecoveryLayerError {
                 layer: "tool_calls".to_owned(),
                 agent_did: None,
-                error: error.to_string(),
+                error: format!("{error:#}"),
             });
         }
     }
@@ -201,13 +241,13 @@ fn build_recovery_report(
         Err(error) => {
             tracing::warn!(
                 node_did = %node_did,
-                error = %error,
+                error = %format!("{error:#}"),
                 "startup inference-call recovery failed"
             );
             errors.push(StartupRecoveryLayerError {
                 layer: "inference_calls".to_owned(),
                 agent_did: None,
-                error: error.to_string(),
+                error: format!("{error:#}"),
             });
         }
     }
@@ -224,11 +264,15 @@ fn build_recovery_report(
             }
         }
         Err(error) => {
-            tracing::warn!(node_did = %node_did, error = %error, "startup task hook recovery failed");
+            tracing::warn!(
+                node_did = %node_did,
+                error = %format!("{error:#}"),
+                "startup task hook recovery failed"
+            );
             errors.push(StartupRecoveryLayerError {
                 layer: "task_hooks".to_owned(),
                 agent_did: None,
-                error: error.to_string(),
+                error: format!("{error:#}"),
             });
         }
     }
@@ -236,6 +280,7 @@ fn build_recovery_report(
     match outcome.requests {
         Ok(report) => {
             counts.requests_recovered = report.requests_recovered;
+            counts.requests_awaiting_outcome = report.requests_awaiting_outcome;
             counts.background_wakes_redriven = report.background_wakes_redriven;
             counts.responses_recovered = report.responses_recovered;
             if report.requests_recovered > 0 {
@@ -263,10 +308,53 @@ fn build_recovery_report(
                 tracing::info!(
                     node_did = %node_did,
                     count = report.requests_awaiting_outcome,
-                    "startup recovery deferred requests with unexpired leases"
+                    "startup recovery left requests awaiting outcome"
                 );
             }
-            if report.signing_skipped > 0 {
+            if report.requests_failed > 0 {
+                tracing::warn!(
+                    node_did = %node_did,
+                    count = report.requests_failed,
+                    "startup request recovery failed to repair stuck requests"
+                );
+                errors.push(StartupRecoveryLayerError {
+                    layer: "requests".to_owned(),
+                    agent_did: None,
+                    error: format!("{} request(s) failed recovery", report.requests_failed),
+                });
+            }
+            if report.background_wakes_failed > 0 {
+                tracing::warn!(
+                    node_did = %node_did,
+                    count = report.background_wakes_failed,
+                    "startup background-wake recovery failed to redrive wakes"
+                );
+                errors.push(StartupRecoveryLayerError {
+                    layer: "background_wakes".to_owned(),
+                    agent_did: None,
+                    error: format!(
+                        "{} background wake(s) failed redrive",
+                        report.background_wakes_failed
+                    ),
+                });
+            }
+            if let Some(wake_error) = report.background_wake_error {
+                tracing::warn!(
+                    node_did = %node_did,
+                    error = %wake_error,
+                    "startup background-wake recovery failed"
+                );
+                errors.push(StartupRecoveryLayerError {
+                    layer: "background_wakes".to_owned(),
+                    agent_did: None,
+                    error: wake_error,
+                });
+            }
+            let recorded_signing_errors = errors
+                .iter()
+                .filter(|error| error.layer == "agent_signing")
+                .count();
+            if report.signing_skipped > recorded_signing_errors {
                 tracing::warn!(
                     node_did = %node_did,
                     count = report.signing_skipped,
@@ -283,11 +371,15 @@ fn build_recovery_report(
             }
         }
         Err(error) => {
-            tracing::warn!(node_did = %node_did, error = %error, "startup recovery failed");
+            tracing::warn!(
+                node_did = %node_did,
+                error = %format!("{error:#}"),
+                "startup recovery failed"
+            );
             errors.push(StartupRecoveryLayerError {
                 layer: "requests".to_owned(),
                 agent_did: None,
-                error: error.to_string(),
+                error: format!("{error:#}"),
             });
         }
     }
@@ -329,8 +421,15 @@ async fn emit_xo_startup_recovery_notice(
     };
     let Some(agent_identity) = identities
         .iter()
-        .find(|identity| identity.did() == default_agent_did)
-        .or_else(|| identities.first())
+        .find(|identity| {
+            identity.did() == default_agent_did && identity.managed_agent_signer().is_some()
+        })
+        .or_else(|| {
+            identities
+                .iter()
+                .filter(|identity| identity.managed_agent_signer().is_some())
+                .min_by_key(|identity| identity.did())
+        })
     else {
         return Ok(false);
     };
@@ -356,7 +455,7 @@ async fn emit_xo_startup_recovery_notice(
     };
     let mut notice_report = report.clone();
     notice_report.notice_emitted = true;
-    let source_id = format!("startup-recovery:{node_did}");
+    let source_id = format!("startup-recovery:{node_did}:{agent_did}");
     let args = FileMailboxItemArgs {
         kind: MailboxKind::Flag,
         action: MailboxAction::Ack,
@@ -401,6 +500,7 @@ mod tests {
             "did:node",
             clean_outcome(),
             PriorRunObservation::first_start(),
+            StartupRecoveryLayerCounts::default(),
             Vec::new(),
         );
         assert!(!neither.recovered_any);
@@ -416,6 +516,7 @@ mod tests {
             "did:node",
             repaired_only_input,
             PriorRunObservation::first_start(),
+            StartupRecoveryLayerCounts::default(),
             Vec::new(),
         );
         assert!(repaired_only.recovered_any);
@@ -428,6 +529,7 @@ mod tests {
             "did:node",
             failed_only_input,
             PriorRunObservation::first_start(),
+            StartupRecoveryLayerCounts::default(),
             Vec::new(),
         );
         assert!(!failed_only.recovered_any);
@@ -441,6 +543,7 @@ mod tests {
             "did:node",
             both_input,
             PriorRunObservation::first_start(),
+            StartupRecoveryLayerCounts::default(),
             Vec::new(),
         );
         assert!(both.recovered_any);
@@ -459,6 +562,7 @@ mod tests {
             "did:node",
             signing_skip_input,
             PriorRunObservation::first_start(),
+            StartupRecoveryLayerCounts::default(),
             Vec::new(),
         );
         assert!(!signing_skip.recovered_any);
@@ -469,6 +573,7 @@ mod tests {
             "did:node",
             clean_outcome(),
             PriorRunObservation::first_start(),
+            StartupRecoveryLayerCounts::default(),
             vec![StartupRecoveryLayerError {
                 layer: "agent_signing".to_owned(),
                 agent_did: Some("did:agent".to_owned()),
@@ -491,11 +596,34 @@ mod tests {
             "did:node",
             awaiting_input,
             PriorRunObservation::first_start(),
+            StartupRecoveryLayerCounts::default(),
             Vec::new(),
         );
         assert!(!report.recovered_any);
         assert!(!report.recovery_failed);
         assert!(!report.stuck_or_failed());
+        assert_eq!(report.counts.requests_awaiting_outcome, 3);
+    }
+
+    #[test]
+    fn failed_request_and_wake_rows_mark_recovery_failed() {
+        let mut input = clean_outcome();
+        input.requests = Ok(RecoveryReport {
+            requests_failed: 1,
+            background_wakes_failed: 2,
+            ..Default::default()
+        });
+        let report = build_recovery_report(
+            "did:node",
+            input,
+            PriorRunObservation::first_start(),
+            StartupRecoveryLayerCounts::default(),
+            Vec::new(),
+        );
+        assert!(!report.recovered_any);
+        assert!(report.recovery_failed);
+        assert!(report.should_notify());
+        assert_eq!(report.errors.len(), 2);
     }
 
     async fn setup_recovery_store() -> (
@@ -674,7 +802,8 @@ mod tests {
 
         // Escalating from an unclean startup notice to a failed-sweep startup
         // notice must still update the single open mailbox item in place.
-        let bad_agent: Arc<dyn gents_store::identity::NodeIdentity> = Arc::new(InvalidDidIdentity);
+        let bad_agent: Arc<dyn gents_store::identity::NodeIdentity> =
+            Arc::new(gents_store::identity::KeyIdentity::generate().unwrap());
         let failed = run_and_record_recovery(
             &node,
             &node_did,

@@ -130,23 +130,14 @@ fn status_summary(output: &Value, home_flag: &str) -> Vec<String> {
     }
     if let Some(recovery) = output
         .get(gents_protocol::startup_recovery::STARTUP_RECOVERY_STATUS_FIELD)
-        .and_then(Value::as_object)
+        .filter(|value| !value.is_null())
     {
-        let noteworthy = recovery
-            .get("previous_run_unclean")
-            .and_then(Value::as_bool)
-            .unwrap_or(false)
-            || recovery
-                .get("recovered_any")
-                .and_then(Value::as_bool)
-                .unwrap_or(false)
-            || recovery
-                .get("recovery_failed")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-        if noteworthy {
-            if let Some(summary) = recovery.get("summary").and_then(Value::as_str) {
-                lines.push(format!("recovery   {summary}"));
+        if let Ok(report) = serde_json::from_value::<
+            gents_protocol::startup_recovery::StartupRecoveryReport,
+        >(recovery.clone())
+        {
+            if report.should_notify() {
+                lines.push(format!("recovery   {}", report.summary));
             }
         }
     }
@@ -221,7 +212,7 @@ pub async fn load_runtime_status_output(
         .unwrap_or(Value::Null);
     let home_dir = resolve_home_dir(home);
     let runtime_state = read_runtime_state(&home_dir)?;
-    let startup_recovery = runtime_status
+    let startup_recovery = match runtime_status
         .as_ref()
         .and_then(|status| {
             status
@@ -229,13 +220,27 @@ pub async fn load_runtime_status_output(
                 .cloned()
         })
         .filter(|value| !value.is_null())
-        .or_else(|| {
-            gents_protocol::startup_recovery::read_startup_recovery_report(&home_dir)
-                .ok()
-                .flatten()
-                .and_then(|report| serde_json::to_value(report).ok())
-        })
-        .unwrap_or(Value::Null);
+        .filter(|value| {
+            value
+                .get("node_did")
+                .and_then(Value::as_str)
+                .is_none_or(|did| did == node_did)
+        }) {
+        Some(value) => value,
+        None => {
+            let fallback_home = home_dir.clone();
+            let expected_node_did = node_did.to_owned();
+            nuclei::task::spawn_blocking(move || {
+                gents_protocol::startup_recovery::read_startup_recovery_report(&fallback_home)
+                    .ok()
+                    .flatten()
+                    .filter(|report| report.node_did == expected_node_did)
+                    .and_then(|report| serde_json::to_value(report).ok())
+            })
+            .await
+            .unwrap_or(Value::Null)
+        }
+    };
     let p2p_status =
         gents_host::p2p_status::load_live_http_p2p_status(Some(&home_dir), graphql).await;
     let background_completion =
@@ -517,9 +522,21 @@ mod tests {
             "unavailable_agents": {},
             "backend_probes": {"claude": {"state": "healthy"}},
             "startup_recovery": {
+                "node_did": "did:key:node",
+                "recorded_at": "2026-12-20T00:00:00Z",
+                "previous_exit": "clean_shutdown",
                 "previous_run_unclean": false,
                 "recovered_any": false,
                 "recovery_failed": false,
+                "notice_emitted": false,
+                "counts": {
+                    "tool_calls_recovered": 0,
+                    "requests_recovered": 0,
+                    "background_wakes_redriven": 0,
+                    "responses_recovered": 0,
+                    "inference_calls_recovered": 0,
+                    "task_hooks_recovered": 0,
+                },
                 "summary": "Clean startup after graceful shutdown; no stuck work found.",
             },
         });
@@ -530,9 +547,21 @@ mod tests {
         );
 
         output["startup_recovery"] = json!({
+            "node_did": "did:key:node",
+            "recorded_at": "2026-12-20T00:00:00Z",
+            "previous_exit": "unclean",
             "previous_run_unclean": true,
             "recovered_any": false,
             "recovery_failed": false,
+            "notice_emitted": true,
+            "counts": {
+                "tool_calls_recovered": 0,
+                "requests_recovered": 0,
+                "background_wakes_redriven": 0,
+                "responses_recovered": 0,
+                "inference_calls_recovered": 0,
+                "task_hooks_recovered": 0,
+            },
             "summary": "Previous runtime exited uncleanly (last process state: ready). No stuck work found.",
         });
         let unclean_lines = status_summary(&output, "");

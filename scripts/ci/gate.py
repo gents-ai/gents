@@ -1332,19 +1332,19 @@ def cargo_test(label, arguments, harness=(), expect_tests=True, capture=True, is
         process.wait()
         reader.join()
         process.stdout.close()
-    ran = state["passed"] + state["failed"]
-    if state.get("pipe_held"):
-        verdict = pipe_held_verdict(process)
-    elif hung:
-        verdict = f"hung after {TEST_TIMEOUT}s: {', '.join(hung)}"
-    elif process.returncode != 0:
-        verdict = f"exit {process.returncode}"
-    elif expect_tests and ran == 0:
-        verdict = "selected zero tests"
-    elif not expect_tests and ran > 0:
-        verdict = "ran tests but is listed in NO_TESTS; remove it from the list"
-    else:
-        verdict = "ok"
+        ran = state["passed"] + state["failed"]
+        if state.get("pipe_held"):
+            verdict = pipe_held_verdict(process)
+        elif hung:
+            verdict = f"hung after {TEST_TIMEOUT}s: {', '.join(hung)}"
+        elif process.returncode != 0:
+            verdict = f"exit {process.returncode}"
+        elif expect_tests and ran == 0:
+            verdict = "selected zero tests"
+        elif not expect_tests and ran > 0:
+            verdict = "ran tests but is listed in NO_TESTS; remove it from the list"
+        else:
+            verdict = "ok"
     counts = f"{state['passed']} passed, {state['failed']} failed, {state['ignored']} ignored"
     results.append((label, verdict, counts, time.time() - started))
     if verdict != "ok":
@@ -2118,10 +2118,10 @@ def nextest(arguments, cwd=ROOT, label=None, expect=None, extra_env=None, drop_e
                     counts = f"{match.group(2)} run: {match.group(3).strip()}"
             process.wait()
             process.stdout.close()
-    if state.get("pipe_held"):
-        verdict = pipe_held_verdict(process)
-    else:
-        verdict = "ok" if process.returncode == 0 else f"exit {process.returncode}"
+        if state.get("pipe_held"):
+            verdict = pipe_held_verdict(process)
+        else:
+            verdict = "ok" if process.returncode == 0 else f"exit {process.returncode}"
     results.append((label or shlex.join(command), verdict, counts, time.time() - started))
     if verdict != "ok":
         print(f"::error::{label}: {verdict} ({counts})", flush=True)
@@ -2280,6 +2280,7 @@ class LeanContract:
         code = self.process.wait()
         self.log.close()
         target = self.TARGET
+        exe_built = code == 0
         proofs = ROOT / PROOFS
         if code != 0:
             print(f"gate: lake build {self.TARGET} exited {code}; falling back to {self.FALLBACK_TARGET}", flush=True)
@@ -2288,6 +2289,7 @@ class LeanContract:
                                           stdout=handle, stderr=subprocess.STDOUT, check=False)
             code = fallback.returncode
             target = self.FALLBACK_TARGET
+        emit_failed = False
         if code == 0 and not contract_cache_fresh(proofs):
             # Materialize the snapshot once into gents-lean-contract's shared cache
             # so parallel test processes hit the warm cache immediately.
@@ -2297,7 +2299,7 @@ class LeanContract:
                 exe_name = "contracts.exe" if sys.platform == "win32" else "contracts"
                 exe_path = proofs / ".lake/build/bin" / exe_name
                 emitted = False
-                if exe_path.is_file():
+                if exe_built and exe_path.is_file():
                     with open(snap_path, "wb") as handle:
                         ran = subprocess.run([str(exe_path)], cwd=proofs, stdout=handle, check=False)
                     emitted = ran.returncode == 0 and snapshot_has_sentinels(snap_path)
@@ -2308,14 +2310,21 @@ class LeanContract:
                     emitted = ran.returncode == 0 and snapshot_has_sentinels(snap_path)
                 if emitted:
                     write_contract_cache(proofs, snap_path)
+                else:
+                    emit_failed = True
             finally:
                 snap_path.unlink(missing_ok=True)
-        verdict = "ok" if code == 0 else f"exit {code}"
-        results.append((f"lake build {target}", verdict, "", time.time() - self.started))
         if code != 0:
+            verdict = f"exit {code}"
+        elif emit_failed:
+            verdict = "failed to emit lean contract snapshot"
+        else:
+            verdict = "ok"
+        results.append((f"lake build {target}", verdict, "", time.time() - self.started))
+        if verdict != "ok":
             sys.stdout.write(Path(self.log.name).read_text(errors="replace")[-20000:])
             print(f"::error::lake build {target}: {verdict}", flush=True)
-        return code == 0
+        return verdict == "ok"
 
     def stop(self):
         if self.process is not None and self.process.poll() is None:

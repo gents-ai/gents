@@ -40,6 +40,11 @@ pub fn load_macos_keychain_identity(
     register_macos_keychain_identity(MacosKeychain::Login, label, false, service_account)
 }
 
+/// Loads or creates a software Ed25519 identity in `/Library/Keychains/System.keychain`.
+///
+/// The System keychain is shared across local macOS accounts and grants access
+/// by trusted executable (`current_exe()`), not per-user Unix permissions; use
+/// this backend only on single-user or dedicated daemon hosts.
 pub fn load_or_create_macos_system_keychain_identity(
     label: &str,
     service_account: Option<ServiceAccount>,
@@ -47,6 +52,7 @@ pub fn load_or_create_macos_system_keychain_identity(
     register_macos_keychain_identity(MacosKeychain::System, label, true, service_account)
 }
 
+/// Loads an existing software Ed25519 identity from `/Library/Keychains/System.keychain`.
 pub fn load_macos_system_keychain_identity(
     label: &str,
     service_account: Option<ServiceAccount>,
@@ -182,18 +188,39 @@ fn load_or_create_macos_keychain_raw_identity(
             }
             let private_key = crypto::generate_ed25519()?;
             let bytes = private_key.raw();
-            macos_keychain_set_in(keychain, MACOS_KEYCHAIN_SERVICE, label, bytes).map_err(
-                |source| IdentityError::StoreKeychainIdentity {
+            match macos_keychain_add_in(keychain, MACOS_KEYCHAIN_SERVICE, label, bytes) {
+                Ok(()) => RawIdentity::from_private_key(private_key).map_err(|source| {
+                    IdentityError::ConstructKeychainIdentity {
+                        label: label.to_owned(),
+                        source,
+                    }
+                }),
+                Err(IdentityError::Keychain(error))
+                    if error.code() == security_framework_sys::base::errSecDuplicateItem =>
+                {
+                    match macos_keychain_find_in(keychain, MACOS_KEYCHAIN_SERVICE, label)? {
+                        Ok(password) => {
+                            RawIdentity::from_bytes(crypto::KeyType::Ed25519, &password).map_err(
+                                |source| IdentityError::LoadKeychainIdentity {
+                                    label: label.to_owned(),
+                                    source,
+                                },
+                            )
+                        }
+                        Err(code) => Err(IdentityError::KeychainReadFailed {
+                            label: label.to_owned(),
+                            source: IdentityKeyUnavailable {
+                                label: label.to_owned(),
+                                code,
+                            },
+                        }),
+                    }
+                }
+                Err(source) => Err(IdentityError::StoreKeychainIdentity {
                     label: label.to_owned(),
                     source: Box::new(source),
-                },
-            )?;
-            RawIdentity::from_private_key(private_key).map_err(|source| {
-                IdentityError::ConstructKeychainIdentity {
-                    label: label.to_owned(),
-                    source,
-                }
-            })
+                }),
+            }
         }
         Err(code) => Err(IdentityError::KeychainReadFailed {
             label: label.to_owned(),
@@ -239,31 +266,43 @@ pub(crate) fn macos_keychain_find(
 }
 
 #[cfg(target_os = "macos")]
-fn macos_keychain_set_in(
+fn macos_keychain_add_in(
     keychain: MacosKeychain,
     service: &str,
     label: &str,
     secret: &[u8],
 ) -> Result<()> {
-    let keychain_kind = keychain;
-    let keychain = open_macos_keychain(keychain_kind)?;
-    keychain
-        .set_generic_password(service, label, secret)
-        .map_err(IdentityError::Keychain)?;
-    if keychain_kind == MacosKeychain::System {
-        set_system_keychain_item_access(&keychain, service, label)?;
+    match keychain {
+        MacosKeychain::Login => {
+            let keychain = open_macos_keychain(MacosKeychain::Login)?;
+            keychain
+                .add_generic_password(service, label, secret)
+                .map_err(IdentityError::Keychain)
+        }
+        MacosKeychain::System => {
+            let access = build_system_keychain_access(service)?;
+            let keychain = open_macos_keychain(MacosKeychain::System)?;
+            create_generic_password_with_access(&keychain, &access, service, label, secret)
+        }
     }
-    Ok(())
 }
 
 #[cfg(target_os = "macos")]
 #[allow(non_snake_case)]
 mod system_keychain_ffi {
     use core_foundation::base::CFTypeRef;
-    use security_framework_sys::base::{SecAccessRef, SecKeychainItemRef};
+    use security_framework_sys::base::{
+        SecAccessRef, SecKeychainAttributeList, SecKeychainItemRef, SecKeychainRef,
+    };
     use std::ffi::{c_char, c_void};
 
     pub type SecTrustedApplicationRef = *mut c_void;
+
+    // FourCC constants from `<Security/SecKeychainItem.h>`.
+    pub const K_SEC_GENERIC_PASSWORD_ITEM_CLASS: u32 = u32::from_be_bytes(*b"genp");
+    pub const K_SEC_SERVICE_ITEM_ATTR: u32 = u32::from_be_bytes(*b"svce");
+    pub const K_SEC_ACCOUNT_ITEM_ATTR: u32 = u32::from_be_bytes(*b"acct");
+    pub const K_SEC_LABEL_ITEM_ATTR: u32 = u32::from_be_bytes(*b"labl");
 
     extern "C" {
         pub fn SecTrustedApplicationCreateFromPath(
@@ -275,18 +314,38 @@ mod system_keychain_ffi {
             trustedlist: CFTypeRef,
             access: *mut SecAccessRef,
         ) -> i32;
-        pub fn SecKeychainItemSetAccess(item: SecKeychainItemRef, access: SecAccessRef) -> i32;
+        pub fn SecKeychainItemCreateFromContent(
+            itemClass: u32,
+            attrList: *mut SecKeychainAttributeList,
+            length: u32,
+            data: *const c_void,
+            keychainRef: SecKeychainRef,
+            initialAccess: SecAccessRef,
+            itemRef: *mut SecKeychainItemRef,
+        ) -> i32;
     }
 }
 
 #[cfg(target_os = "macos")]
-fn set_system_keychain_item_access(
-    keychain: &security_framework::os::macos::keychain::SecKeychain,
+struct OwnedTrustedApplication(system_keychain_ffi::SecTrustedApplicationRef);
+
+#[cfg(target_os = "macos")]
+impl Drop for OwnedTrustedApplication {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                core_foundation::base::CFRelease(self.0.cast());
+            }
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn build_system_keychain_access(
     service: &str,
-    label: &str,
-) -> Result<()> {
+) -> Result<security_framework::os::macos::access::SecAccess> {
     use core_foundation::array::CFArray;
-    use core_foundation::base::{CFRelease, TCFType};
+    use core_foundation::base::TCFType;
     use core_foundation::string::CFString;
     use security_framework::base::Error as SecurityError;
     use security_framework::os::macos::access::SecAccess;
@@ -308,8 +367,9 @@ fn set_system_keychain_item_access(
     if status != errSecSuccess {
         return Err(IdentityError::Keychain(SecurityError::from_code(status)));
     }
+    let trusted_application = OwnedTrustedApplication(trusted_application);
 
-    let trusted = CFArray::from_copyable(&[trusted_application as *const c_void]);
+    let trusted = CFArray::from_copyable(&[trusted_application.0 as *const c_void]);
     let descriptor = CFString::new(service);
     let mut access = ptr::null_mut();
     let status = unsafe {
@@ -319,21 +379,64 @@ fn set_system_keychain_item_access(
             &mut access,
         )
     };
-    unsafe {
-        CFRelease(trusted_application.cast());
-    }
     if status != errSecSuccess {
         return Err(IdentityError::Keychain(SecurityError::from_code(status)));
     }
+    Ok(unsafe { SecAccess::wrap_under_create_rule(access) })
+}
 
-    let access = unsafe { SecAccess::wrap_under_create_rule(access) };
-    let (_, item) = keychain
-        .find_generic_password(service, label)
-        .map_err(IdentityError::Keychain)?;
+#[cfg(target_os = "macos")]
+fn create_generic_password_with_access(
+    keychain: &security_framework::os::macos::keychain::SecKeychain,
+    access: &security_framework::os::macos::access::SecAccess,
+    service: &str,
+    label: &str,
+    secret: &[u8],
+) -> Result<()> {
+    use core_foundation::base::TCFType;
+    use security_framework::base::Error as SecurityError;
+    use security_framework_sys::base::{
+        errSecParam, errSecSuccess, SecKeychainAttribute, SecKeychainAttributeList,
+    };
+    use std::ptr;
+
+    let service_len = u32::try_from(service.len())
+        .map_err(|_| IdentityError::Keychain(SecurityError::from_code(errSecParam)))?;
+    let label_len = u32::try_from(label.len())
+        .map_err(|_| IdentityError::Keychain(SecurityError::from_code(errSecParam)))?;
+    let secret_len = u32::try_from(secret.len())
+        .map_err(|_| IdentityError::Keychain(SecurityError::from_code(errSecParam)))?;
+
+    let mut attrs = [
+        SecKeychainAttribute {
+            tag: system_keychain_ffi::K_SEC_SERVICE_ITEM_ATTR,
+            length: service_len,
+            data: service.as_ptr().cast_mut().cast(),
+        },
+        SecKeychainAttribute {
+            tag: system_keychain_ffi::K_SEC_ACCOUNT_ITEM_ATTR,
+            length: label_len,
+            data: label.as_ptr().cast_mut().cast(),
+        },
+        SecKeychainAttribute {
+            tag: system_keychain_ffi::K_SEC_LABEL_ITEM_ATTR,
+            length: service_len,
+            data: service.as_ptr().cast_mut().cast(),
+        },
+    ];
+    let mut attr_list = SecKeychainAttributeList {
+        count: attrs.len() as u32,
+        attr: attrs.as_mut_ptr(),
+    };
     let status = unsafe {
-        system_keychain_ffi::SecKeychainItemSetAccess(
-            item.as_concrete_TypeRef(),
+        system_keychain_ffi::SecKeychainItemCreateFromContent(
+            system_keychain_ffi::K_SEC_GENERIC_PASSWORD_ITEM_CLASS,
+            &mut attr_list,
+            secret_len,
+            secret.as_ptr().cast(),
+            keychain.as_concrete_TypeRef(),
             access.as_concrete_TypeRef(),
+            ptr::null_mut(),
         )
     };
     if status != errSecSuccess {
@@ -344,7 +447,9 @@ fn set_system_keychain_item_access(
 
 #[cfg(target_os = "macos")]
 pub(crate) fn macos_keychain_set(service: &str, label: &str, secret: &[u8]) -> Result<()> {
-    macos_keychain_set_in(MacosKeychain::Login, service, label, secret)
+    open_macos_keychain(MacosKeychain::Login)?
+        .set_generic_password(service, label, secret)
+        .map_err(IdentityError::Keychain)
 }
 
 /// `security-framework` discards `SecKeychainItemDelete`'s status, so
@@ -540,15 +645,28 @@ fn did_for_secp256r1_public_key(public_key_bytes: &[u8]) -> Result<String> {
 }
 
 #[cfg(all(test, target_os = "macos"))]
-mod tests {
+mod macos_system_keychain_tests {
     use super::*;
 
     #[test]
-    fn system_identity_opens_the_system_keychain() {
+    fn system_keychain_path_and_readonly_probe() {
         assert_eq!(MacosKeychain::Login.path(), None);
         assert_eq!(
             MacosKeychain::System.path(),
             Some("/Library/Keychains/System.keychain")
         );
+        let missing = format!("gents-nonexistent-system-probe-{}", std::process::id());
+        let err = probe_macos_system_keychain_identity(&missing)
+            .expect_err("probing an absent System keychain label must fail");
+        assert!(
+            matches!(err, IdentityError::KeychainIdentityNotFound { .. }),
+            "expected KeychainIdentityNotFound from System.keychain probe, got: {err:?}"
+        );
+    }
+
+    #[test]
+    fn system_keychain_access_builder_succeeds_for_current_executable() {
+        let _access = build_system_keychain_access(MACOS_KEYCHAIN_SERVICE)
+            .expect("SecAccess construction for current_exe should succeed");
     }
 }

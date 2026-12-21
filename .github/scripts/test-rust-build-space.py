@@ -379,7 +379,13 @@ def starts_with(text, prefix):
     return str(text or "").lower().startswith(str(prefix or "").lower())
 
 
-FUNCTIONS = {"contains": contains, "startsWith": starts_with, "fromJSON": json.loads, "always": lambda: True}
+FUNCTIONS = {
+    "contains": contains,
+    "startsWith": starts_with,
+    "fromJSON": json.loads,
+    "always": lambda: True,
+    "cancelled": lambda: False,
+}
 
 
 def keep_condition(workflow=WORKFLOW):
@@ -510,7 +516,8 @@ def pull_request_context(head_repository, repository="gents-ai/gents", labels=("
                                                   "head": head}}},
             "inputs": {}, "vars": {},
             "needs": {"plan": {"result": "success", "outputs": outputs},
-                      "lean-contract": {"result": "success"}},
+                      "lean-contract": {"result": "success"},
+                      "build": {"result": "success"}},
             "matrix_entries": matrix}
 
 

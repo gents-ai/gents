@@ -441,7 +441,11 @@ class Selection(unittest.TestCase):
 
     def test_a_draft_tests_what_it_changes_and_lints_what_depends_on_it(self):
         selection = select("crates/gents-store/src/graphql.rs", tier="draft")
-        self.assertEqual(groups(selection), {"store": ["gents-store"]})
+        self.assertEqual(groups(selection), {"store": ["gents-store"], gate.MACOS_ONLY: []})
+        self.assertEqual(
+            gate.macos_only_tests("gents-store"),
+            {("--lib",): ["macos_system_keychain_tests::", "system_keychain_ffi::"]},
+        )
         self.assertIn("gents-cli", selection["built"])
         self.assertIn("lint", selection["jobs"])
         self.assertTrue(selection["contract"]["ratchets"])
@@ -2170,13 +2174,17 @@ class ContractBuilds(unittest.TestCase):
 
         for downstream in ("test", "build"):
             with self.subTest(downstream=downstream):
-                self.assertIn("needs: [plan, lean-contract]", jobs[downstream])
-                self.assertIn("always()", jobs[downstream])
-                self.assertIn("needs.plan.result == 'success'", jobs[downstream])
+                job_header = jobs[downstream].split("runs-on:", 1)[0]
+                self.assertIn("needs: [plan, lean-contract]", job_header)
+                self.assertIn("!cancelled()", job_header)
+                self.assertNotIn("always()", job_header)
+                self.assertIn("needs.plan.result == 'success'", job_header)
                 self.assertIn(
                     "(needs.lean-contract.result == 'success' || needs.lean-contract.result == 'skipped')",
-                    jobs[downstream],
+                    job_header,
                 )
+        self.assertIn("!cancelled()", jobs["shard"].split("runs-on:", 1)[0])
+        self.assertIn("needs.build.result == 'success'", jobs["shard"].split("runs-on:", 1)[0])
 
     def test_run_lean_contract_builds_contract_and_fails_without_lake(self):
         self.assertIn(gate.LEAN_PREREQUISITE, gate.local_prerequisites({}, "lean-contract"))

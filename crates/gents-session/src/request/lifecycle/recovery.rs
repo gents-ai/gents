@@ -36,15 +36,23 @@ impl RequestLifecycle {
         now: chrono::DateTime<chrono::Utc>,
     ) -> Result<RecoveryReport> {
         let active = recover_active_requests_at(node, node_did, identities, now).await?;
-        let background_wakes_redriven =
-            Self::redrive_failed_background_wakeups_with_identities(node, node_did, identities)
-                .await?
-                .redriven;
+        let (background_wakes_redriven, background_wakes_failed, background_wake_error) =
+            match Self::redrive_failed_background_wakeups_with_identities(
+                node, node_did, identities,
+            )
+            .await
+            {
+                Ok(wakes) => (wakes.redriven, wakes.failed, None),
+                Err(error) => (0, 0, Some(format!("{error:#}"))),
+            };
         Ok(RecoveryReport {
             responses_recovered: active.responses_recovered,
             requests_recovered: active.requests.repaired,
+            requests_failed: active.requests.failed,
             requests_awaiting_outcome: active.requests.awaiting_outcome,
             background_wakes_redriven,
+            background_wakes_failed,
+            background_wake_error,
             signing_skipped: active.signing_skipped,
         })
     }

@@ -674,7 +674,7 @@ jobs:
     name: ${{ matrix.job }}
     needs: [plan, lean-contract]
     if: >-
-      always() &&
+      !cancelled() &&
       needs.plan.result == 'success' &&
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository) &&
@@ -755,7 +755,7 @@ jobs:
     name: build (${{ matrix.archive }}${{ matrix.partitions && format(' {0}/{1}', matrix.partition, matrix.partitions) || (matrix.partition && format(' {0}', matrix.partition) || '') }})
     needs: [plan, lean-contract]
     if: >-
-      always() &&
+      !cancelled() &&
       needs.plan.result == 'success' &&
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository) &&
@@ -827,6 +827,9 @@ jobs:
     name: test (${{ matrix.archive }} ${{ matrix.index }}/${{ matrix.count }})
     needs: [plan, build]
     if: >-
+      !cancelled() &&
+      needs.plan.result == 'success' &&
+      needs.build.result == 'success' &&
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository) &&
       contains(fromJSON(needs.plan.outputs.jobs), 'shard:portable')

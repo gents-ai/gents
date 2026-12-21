@@ -625,13 +625,22 @@ async fn served_home_admits_only_its_principal_over_http() -> Result<()> {
             .await
             .context("anonymous raw GraphQL read")?;
         let status = response.status();
-        let body: Value = response
-            .json()
+        let raw_body = response
+            .text()
             .await
-            .context("decoding anonymous GraphQL")?;
-        if status != net::http::StatusCode::UNAUTHORIZED
-            && status != net::http::StatusCode::FORBIDDEN
+            .context("reading anonymous GraphQL response")?;
+        if status == net::http::StatusCode::UNAUTHORIZED
+            || status == net::http::StatusCode::FORBIDDEN
         {
+            if let Ok(body) = serde_json::from_str::<Value>(&raw_body) {
+                assert!(
+                    body.pointer("/data/CompactionEntry").is_none(),
+                    "{phase}: anonymous 401/403 GraphQL response must not leak rows: {body}"
+                );
+            }
+        } else {
+            let body: Value =
+                serde_json::from_str(&raw_body).context("decoding anonymous GraphQL")?;
             assert_eq!(status, net::http::StatusCode::OK, "{phase}: {body}");
             assert!(
                 body.pointer("/data/CompactionEntry").is_none(),
@@ -747,6 +756,15 @@ async fn served_home_admits_only_its_principal_over_http() -> Result<()> {
             )
             .await
             .with_context(|| format!("{phase}: revoking wildcard document read"))?;
+        let after_doc_revoke = gents_store::config_client::ConfigAccess::graphql(graphql.clone())
+            .execute(query)
+            .await
+            .with_context(|| format!("{phase}: wildcard read after document revoke"))?;
+        assert_eq!(
+            after_doc_revoke.pointer("/data/CompactionEntry"),
+            Some(&json!([])),
+            "{phase}: revoking wildcard document reader must hide row before node revoke: {after_doc_revoke}"
+        );
         for relationship in &wildcard_relationships {
             let response = net::http::Client::new(gents_store::test_support::test_edge())
                 .delete(&node_relationship_url)

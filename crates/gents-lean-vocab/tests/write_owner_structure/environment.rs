@@ -355,10 +355,20 @@ impl TestDirsVisitor {
     }
 }
 
+fn has_test_attr(attrs: &[syn::Attribute]) -> bool {
+    attrs.iter().any(|attr| {
+        attr.path()
+            .segments
+            .last()
+            .is_some_and(|seg| seg.ident == "test")
+    })
+}
+
 impl<'ast> Visit<'ast> for TestDirsVisitor {
     fn visit_item(&mut self, item: &'ast syn::Item) {
         let was_in_test = self.in_test;
-        if item_cfg_test(item) {
+        let is_test_fn = matches!(item, syn::Item::Fn(func) if has_test_attr(&func.attrs));
+        if item_cfg_test(item) || is_test_fn {
             self.in_test = true;
         }
         visit::visit_item(self, item);
@@ -505,10 +515,11 @@ fn test_dirs_site_counts() -> BTreeMap<String, usize> {
     parsed
         .into_iter()
         .filter_map(|(path, syntax)| {
-            let is_test_file = path
+            let relative_path = path.strip_prefix(&root).expect("source is in repository");
+            let is_test_file = relative_path
                 .components()
                 .any(|component| component.as_os_str() == "tests")
-                || path
+                || relative_path
                     .file_name()
                     .is_some_and(|name| name.to_string_lossy().ends_with("tests.rs"))
                 || test_modules.iter().any(|module| path.starts_with(module));
@@ -516,11 +527,7 @@ fn test_dirs_site_counts() -> BTreeMap<String, usize> {
             if sites == 0 {
                 return None;
             }
-            let relative = path
-                .strip_prefix(&root)
-                .expect("source is in repository")
-                .to_string_lossy()
-                .replace('\\', "/");
+            let relative = relative_path.to_string_lossy().replace('\\', "/");
             Some((relative, sites))
         })
         .collect()

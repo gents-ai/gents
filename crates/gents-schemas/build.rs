@@ -73,6 +73,16 @@ fn main() {
     for def in types.values() {
         render_type(&mut out, def);
     }
+    writeln!(
+        out,
+        "pub const ALL_COLLECTION_FIELDS: &[(&str, &[&str])] = &["
+    )
+    .unwrap();
+    for def in types.values() {
+        let module = module_name(&def.name);
+        writeln!(out, "    ({module:?}, {module}::FIELD_NAMES),").unwrap();
+    }
+    writeln!(out, "];").unwrap();
     fs::write(out_dir.join("fields.rs"), out).expect("write generated fields");
     fs::write(
         out_dir.join("collections.rs"),

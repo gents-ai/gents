@@ -87,11 +87,6 @@ edition = "2021"
 license = "Apache-2.0"
 repository = "https://github.com/gents-ai/gents"
 
-# Workspace-wide Clippy safety ratchet. Every workspace member (except the
-# cargo-hakari generated `gents-workspace-hack`) inherits these lints via
-# `[lints] workspace = true` (enforced by `write_owner_structure::lints`).
-# Add stricter lints here once existing call sites are cleared so `-D warnings`
-# gates them mechanically without regressing CI.
 [workspace.lints.clippy]
 dbg_macro = "warn"
 empty_drop = "warn"

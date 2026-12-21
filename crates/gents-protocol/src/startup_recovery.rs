@@ -1,4 +1,6 @@
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -85,26 +87,47 @@ impl PriorRunObservation {
     }
 }
 
-/// Counts of stuck items repaired across the four core recovery layers.
+/// Counts of stuck items repaired across the recovery layers.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartupRecoveryLayerCounts {
     pub tool_calls_recovered: usize,
+    #[serde(default)]
+    pub tool_call_notifications_repaired: usize,
     pub requests_recovered: usize,
+    #[serde(default)]
+    pub requests_awaiting_outcome: usize,
     pub background_wakes_redriven: usize,
     pub responses_recovered: usize,
     pub inference_calls_recovered: usize,
     pub task_hooks_recovered: usize,
+    #[serde(default)]
+    pub session_children_repaired: usize,
+    #[serde(default)]
+    pub session_relationships_repaired: usize,
+    #[serde(default)]
+    pub trigger_outcomes_repaired: usize,
 }
 
 impl StartupRecoveryLayerCounts {
     pub const fn total_recovered(&self) -> usize {
         self.tool_calls_recovered
+            + self.tool_call_notifications_repaired
             + self.requests_recovered
             + self.background_wakes_redriven
             + self.responses_recovered
             + self.inference_calls_recovered
             + self.task_hooks_recovered
+            + self.session_children_repaired
+            + self.session_relationships_repaired
+            + self.trigger_outcomes_repaired
     }
+}
+
+/// Lean `Recovery.CrashAwareness.StartupRecoveryDecision`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StartupRecoveryDecision {
+    pub persist_report: bool,
+    pub emit_notice: bool,
 }
 
 /// Failure recorded by a core or per-agent startup recovery sweep.
@@ -136,6 +159,14 @@ pub struct StartupRecoveryReport {
 }
 
 impl StartupRecoveryReport {
+    /// Lean `Recovery.CrashAwareness.decideStartupRecovery`.
+    pub const fn decision(&self) -> StartupRecoveryDecision {
+        StartupRecoveryDecision {
+            persist_report: true,
+            emit_notice: self.should_notify(),
+        }
+    }
+
     /// Lean `Recovery.CrashAwareness.decideStartupRecovery.emitNotice`:
     /// emit an operator/XO notice iff the prior run ended uncleanly, recovery
     /// repaired stuck work, or a recovery pass failed.
@@ -187,6 +218,13 @@ impl StartupRecoveryReport {
                 "tool calls",
             ));
         }
+        if counts.tool_call_notifications_repaired > 0 {
+            parts.push(plural(
+                counts.tool_call_notifications_repaired,
+                "tool-call notification",
+                "tool-call notifications",
+            ));
+        }
         if counts.inference_calls_recovered > 0 {
             parts.push(plural(
                 counts.inference_calls_recovered,
@@ -201,9 +239,48 @@ impl StartupRecoveryReport {
                 "task hooks",
             ));
         }
+        if counts.session_children_repaired > 0 {
+            parts.push(plural(
+                counts.session_children_repaired,
+                "session child link",
+                "session child links",
+            ));
+        }
+        if counts.session_relationships_repaired > 0 {
+            parts.push(plural(
+                counts.session_relationships_repaired,
+                "session link",
+                "session links",
+            ));
+        }
+        if counts.trigger_outcomes_repaired > 0 {
+            parts.push(plural(
+                counts.trigger_outcomes_repaired,
+                "trigger outcome",
+                "trigger outcomes",
+            ));
+        }
+
+        if parts.is_empty() && !errors.is_empty() {
+            return format!(
+                "{exit_phrase}; startup recovery failed ({} encountered errors).",
+                plural(errors.len(), "recovery pass", "recovery passes")
+            );
+        }
 
         let recovery_phrase = if parts.is_empty() {
-            "startup recovery found no stuck work".to_owned()
+            if counts.requests_awaiting_outcome > 0 {
+                format!(
+                    "startup recovery deferred {}",
+                    plural(
+                        counts.requests_awaiting_outcome,
+                        "request awaiting outcome",
+                        "requests awaiting outcome"
+                    )
+                )
+            } else {
+                "startup recovery found no stuck work".to_owned()
+            }
         } else {
             format!("startup recovery repaired {}", parts.join(", "))
         };
@@ -238,14 +315,50 @@ pub fn write_startup_recovery_report(
 ) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(home_dir)?;
     let path = startup_recovery_report_path(home_dir);
-    let tmp = home_dir.join(format!(
-        ".{STARTUP_RECOVERY_REPORT_FILE}.{}.tmp",
-        std::process::id()
-    ));
     let payload = serde_json::to_vec_pretty(report)
         .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
-    std::fs::write(&tmp, payload)?;
-    std::fs::rename(&tmp, &path)?;
+    let pid = std::process::id();
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let parent = path.parent().unwrap_or(home_dir);
+    let (tmp, mut file) = (0u32..1024)
+        .find_map(|attempt| {
+            let candidate = parent.join(format!(
+                ".{STARTUP_RECOVERY_REPORT_FILE}.{pid}.{nanos}.{attempt}.tmp"
+            ));
+            match std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&candidate)
+            {
+                Ok(file) => Some(Ok((candidate, file))),
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => None,
+                Err(error) => Some(Err(error)),
+            }
+        })
+        .transpose()?
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::AlreadyExists,
+                "could not allocate unique startup recovery temp file",
+            )
+        })?;
+    let write_result = (|| -> std::io::Result<()> {
+        file.write_all(&payload)?;
+        file.sync_all()?;
+        Ok(())
+    })();
+    drop(file);
+    if let Err(error) = write_result {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(error);
+    }
+    if let Err(error) = std::fs::rename(&tmp, &path) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(error);
+    }
     Ok(path)
 }
 
@@ -297,7 +410,8 @@ mod tests {
         };
         family::replay(|case: &PriorExitInput<LeanPriorProcessState>| {
             let exit = PreviousRunExit::from_prior_process_state(
-                case.prior_state.map(LeanPriorProcessState::into_process_state),
+                case.prior_state
+                    .map(LeanPriorProcessState::into_process_state),
             );
             assert_eq!(exit.is_unclean(), matches!(exit, PreviousRunExit::Unclean));
             exit
@@ -307,7 +421,7 @@ mod tests {
     #[test]
     fn should_notify_matches_lean_crash_awareness() {
         use gents_lean_vocab::families::recovery_crash_awareness_decide_startup_recovery_case::{
-            self as family, Input, StartupRecoveryDecision,
+            self as family, Input, StartupRecoveryDecision as LeanDecision,
         };
         family::replay(|case: &Input<PreviousRunExit>| {
             let report = StartupRecoveryReport {
@@ -323,9 +437,10 @@ mod tests {
                 errors: Vec::new(),
                 summary: String::new(),
             };
-            StartupRecoveryDecision {
-                persist_report: true,
-                emit_notice: report.should_notify(),
+            let decision = report.decision();
+            LeanDecision {
+                persist_report: decision.persist_report,
+                emit_notice: decision.emit_notice,
             }
         });
     }
