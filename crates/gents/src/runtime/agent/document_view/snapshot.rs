@@ -295,63 +295,56 @@ async fn resolve_agent_factories(
 
         match resolved_result {
             Ok((inference, resolved_context, compaction, summary, tool_selection, agent_tools)) => {
-                let tier = match gents_store::identity::resolve_agent_tier(
+                use crate::runtime::agent::runtime::tool_surface_failure::{
+                    tier_lookup_decision, unavailable_from_surface_failure,
+                    EffectiveSurfaceDecision,
+                };
+                let tier_result = gents_store::identity::resolve_agent_tier(
                     node,
                     &agent_config.node_did,
                     &agent_config.agent_did,
                 )
-                .await
-                {
-                    Ok(tier) => tier,
-                    Err(error) => {
-                        use crate::runtime::agent::runtime::tool_surface_failure::{
-                            classify_surface_failure, SurfaceFailureAction,
-                        };
-                        match classify_surface_failure(&error) {
-                            SurfaceFailureAction::RetryWaiting => {
-                                return Err(anyhow::Error::new(error).context(format!(
-                                    "resolving agent tier for agent_config {}",
-                                    agent_config.agent_did
-                                )));
-                            }
-                            SurfaceFailureAction::DemoteTransientPublication => {
-                                unavailable_agents.insert(
-                                    agent_config.agent_did.clone(),
-                                    UnavailableAgent::new(
-                                        AgentReadinessUnavailableReason::ToolSurfaceUnavailable,
-                                        format!(
-                                            "resolving agent tier: {}",
-                                            gents_protocol::error_chain::ErrorChain(&error)
-                                        ),
-                                    )
-                                    .with_publication_busy(true),
-                                );
-                                continue;
-                            }
-                            SurfaceFailureAction::RefusePermanent => {
-                                unavailable_agents.insert(
-                                    agent_config.agent_did.clone(),
-                                    UnavailableAgent::new(
-                                        AgentReadinessUnavailableReason::ToolSurfaceUnavailable,
-                                        format!(
-                                            "resolving agent tier: {}",
-                                            gents_protocol::error_chain::ErrorChain(&error)
-                                        ),
-                                    ),
-                                );
-                                continue;
-                            }
-                        }
-                    }
+                .await;
+                let decision = match &tier_result {
+                    Ok(tier) => tier_lookup_decision(Ok(
+                        tier.is_tenant_bounded() || !agent_tenant.is_empty()
+                    )),
+                    Err(error) => tier_lookup_decision(Err(error)),
                 };
-                let tenant_bounded = tier.is_tenant_bounded() || !agent_tenant.is_empty();
-                let (tool_selection, agent_tools) = if tenant_bounded {
-                    (
+                let (tool_selection, agent_tools) = match decision {
+                    EffectiveSurfaceDecision::AdmitFull => (tool_selection, agent_tools),
+                    EffectiveSurfaceDecision::AdmitTenantClamped => (
                         gents_session::surface_root::tenant_ceiling::clamp_selection_to_tenant_ceiling(tool_selection),
                         gents_documents::AgentToolConfig::default(),
-                    )
-                } else {
-                    (tool_selection, agent_tools)
+                    ),
+                    EffectiveSurfaceDecision::RetryWaiting => {
+                        let error = tier_result.expect_err("retry decision came from tier error");
+                        return Err(anyhow::Error::new(error).context(format!(
+                            "resolving agent tier for agent_config {}",
+                            agent_config.agent_did
+                        )));
+                    }
+                    EffectiveSurfaceDecision::DemoteTransientPublication
+                    | EffectiveSurfaceDecision::RefusePermanent => {
+                        let error = tier_result.expect_err("refusal decision came from tier error");
+                        let diagnostic = format!(
+                            "resolving agent tier: {}",
+                            gents_protocol::error_chain::ErrorChain(&error)
+                        );
+                        tracing::error!(
+                            agent_did = %agent_config.agent_did,
+                            diagnostic = %diagnostic,
+                            "agent_config tier lookup failed permanently; refusing agent instead of clamping"
+                        );
+                        unavailable_agents.insert(
+                            agent_config.agent_did.clone(),
+                            unavailable_from_surface_failure(
+                                decision == EffectiveSurfaceDecision::DemoteTransientPublication,
+                                diagnostic,
+                            ),
+                        );
+                        continue;
+                    }
                 };
                 let agent_did = agent_config.agent_did.clone();
                 let behavior_value = agent_config.clone();

@@ -545,8 +545,10 @@ pub(super) async fn run_control_watcher_with_timing(
                             tracing::warn!(
                                 node_did,
                                 %error,
-                                "could not measure MCP availability after health-state update"
+                                "could not measure MCP availability after health-state update; scheduling reconcile"
                             );
+                            batch_relevant = true;
+                            batch_has_remote |= mcp_health_has_remote;
                         }
                     }
                 }

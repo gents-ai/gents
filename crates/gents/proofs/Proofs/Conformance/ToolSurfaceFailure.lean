@@ -6,12 +6,17 @@ namespace Conformance.ToolSurfaceFailure
 
 open Lean RuntimeReconcile.ToolSurfaceFailure
 
-deriving instance ToJson for SurfaceErrorKind, SurfaceFailureAction
+deriving instance ToJson for
+  SurfaceErrorKind,
+  SurfaceFailureAction,
+  TierLookupObservation,
+  EffectiveSurfaceDecision
 
 attribute [conformance_function]
   classifyError
   surfaceFailureAction
+  decideTierLookup
   retryReconcileResolve
-  slotParksForRecovery
+  slotFailureConsumesBudget
 
 end Conformance.ToolSurfaceFailure

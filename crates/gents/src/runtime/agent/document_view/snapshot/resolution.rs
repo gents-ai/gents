@@ -5,7 +5,6 @@ use super::{
 use anyhow::{anyhow, Result};
 use defra_node::Node as EmbeddedNode;
 use gents_documents::Agent as AgentDocument;
-use gents_protocol::node_readiness::AgentReadinessUnavailableReason;
 use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
 use std::sync::Arc;
 
@@ -242,7 +241,7 @@ pub(super) async fn resolve_behavior_surfaces(
     unavailable_agents: &mut RapidHashMap<String, UnavailableAgent>,
 ) -> Result<Vec<(AgentWithTools, ToolSurface)>> {
     use crate::runtime::agent::runtime::tool_surface_failure::{
-        classify_surface_failure, SurfaceFailureAction,
+        classify_surface_failure, unavailable_from_surface_failure, SurfaceFailureAction,
     };
 
     let candidate_agent_dids = agents
@@ -269,24 +268,12 @@ pub(super) async fn resolve_behavior_surfaces(
                         agent_config.agent.agent_did
                     )));
                 }
-                SurfaceFailureAction::DemoteTransientPublication => {
+                action @ (SurfaceFailureAction::DemoteTransientPublication
+                | SurfaceFailureAction::RefusePermanent) => {
                     unavailable_agents.insert(
                         agent_config.agent.agent_did.clone(),
-                        UnavailableAgent::new(
-                            AgentReadinessUnavailableReason::ToolSurfaceUnavailable,
-                            format!(
-                                "{}",
-                                gents_protocol::error_chain::ErrorChain(error.as_ref())
-                            ),
-                        )
-                        .with_publication_busy(true),
-                    );
-                }
-                SurfaceFailureAction::RefusePermanent => {
-                    unavailable_agents.insert(
-                        agent_config.agent.agent_did.clone(),
-                        UnavailableAgent::new(
-                            AgentReadinessUnavailableReason::ToolSurfaceUnavailable,
+                        unavailable_from_surface_failure(
+                            action == SurfaceFailureAction::DemoteTransientPublication,
                             format!(
                                 "{}",
                                 gents_protocol::error_chain::ErrorChain(error.as_ref())

@@ -1002,9 +1002,16 @@ impl NodeOperationFaultHandle {
     }
 }
 
+#[cfg(feature = "embedded-node")]
+impl Drop for NodeOperationFaultHandle {
+    fn drop(&mut self) {
+        self.state.remaining.store(0, Ordering::Release);
+    }
+}
+
 /// Arms `count` transient commit timeouts (`ConfigClientError::PhaseTimeout`)
 /// on embedded transactions for `operation` across every background task using
-/// `node`.
+/// `node`. Dropping the returned handle disarms any remaining injections.
 #[cfg(feature = "embedded-node")]
 pub fn arm_node_operation_commit_timeout(
     node: &Arc<defra_node::Node>,
@@ -1018,11 +1025,12 @@ pub fn arm_node_operation_commit_timeout(
         notify: nuclei::sync::Notify::new(),
     });
     let faults = crate::node_extension::attached_or_default::<NodeOperationCommitFaults>(node);
-    faults
+    let mut entries = faults
         .entries
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
-        .push(Arc::clone(&state));
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    entries.retain(|entry| entry.remaining.load(Ordering::Acquire) > 0);
+    entries.push(Arc::clone(&state));
     NodeOperationFaultHandle { state }
 }
 

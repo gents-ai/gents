@@ -1,17 +1,25 @@
 use std::collections::BTreeSet;
+use std::time::Duration;
 
 use gents_documents::{
     BashMode, BashTools, BuiltInTools, FileToolMode, FileTools, HostTools, Tools,
 };
 use gents_inference::test_support::scripted_backend::{ScriptedBackend, StreamResponse};
-use gents_protocol::node_readiness::{AgentReadinessState, AgentReadinessUnavailableReason};
+use gents_protocol::node_readiness::{
+    unavailable_rejection_reason, AgentReadinessState, AgentReadinessUnavailableReason,
+};
+use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::config_client::arm_node_operation_commit_timeout;
 use gents_store::graphql::escape_graphql_string;
-use gents_store::test_support::{read_when_changed, STALL_CEILING};
+use gents_store::identity::NodeIdentity;
+use gents_store::test_support::read_when_changed;
 use gents_tools::surface::ToolCeiling;
 
+use super::control_watcher::{WatchedAgent, TEST_CONTROL_WATCHER_TIMING};
 use crate::runtime::agent::retry::RetryPolicy;
+use crate::runtime::agent::runtime::control_watcher::ControlWatcherTiming;
 use crate::runtime::agent::DocumentRuntimeOptions;
+use crate::runtime::startup_readiness::StartupReadinessOptions;
 use crate::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
 
 fn fast_retry_policy() -> RetryPolicy {
@@ -97,10 +105,8 @@ async fn wait_for_request_terminal_row(
                 .cloned();
             match row {
                 Some(row)
-                    if matches!(
-                        row["lifecycle_state"].as_str(),
-                        Some("completed" | "failed" | "cancelled")
-                    ) =>
+                    if RequestLifecycleState::parse_opt(row["lifecycle_state"].as_str())
+                        .is_some_and(RequestLifecycleState::is_terminal) =>
                 {
                     Ok(row)
                 }
@@ -129,8 +135,10 @@ fn offered_tool_names(backend: &ScriptedBackend) -> BTreeSet<String> {
 
 /// Injecting a transient store commit timeout (`embedded transaction commit
 /// timed out after 60s`) into tool-surface building (`workspace_root.execution`)
-/// during `BootedRuntime` startup must retry rather than demoting or degrading
-/// the agent; once the store clears, a request receives the agent's full tool set.
+/// during `BootedRuntime` startup (and slot building, even with
+/// `build_failure_budget = 1` and provider `max_retries = 0`) must retry rather
+/// than demoting or degrading the agent; once the store clears, a request
+/// receives the agent's full tool set.
 #[nuclei::test(threads = 2)]
 async fn booted_runtime_retries_transient_store_failure_in_tool_surface_build_and_offers_full_tools(
 ) {
@@ -159,20 +167,31 @@ async fn booted_runtime_retries_transient_store_failure_in_tool_surface_build_an
     )
     .await;
 
-    let fault = arm_node_operation_commit_timeout(&home.home.node, "workspace_root.execution", 2);
+    // 3 faults cover both startup tool-surface validation and slot worker
+    // `SlotTools::build`, proving `slotFailureConsumesBudget(true) == false`
+    // even with `build_failure_budget = 1` and provider `max_retries = 0`.
+    let fault = arm_node_operation_commit_timeout(&home.home.node, "workspace_root.execution", 3);
     let runtime = BootedRuntime::boot(
         &home,
         DocumentRuntimeOptions {
             tool_ceiling: ToolCeiling::readwrite(&root),
-            retry_policy: fast_retry_policy(),
+            retry_policy: RetryPolicy {
+                max_retries: 0,
+                base_delay_ms: 5,
+                max_delay_ms: 10,
+            },
+            startup_readiness: StartupReadinessOptions {
+                build_failure_budget: 1,
+                ..Default::default()
+            },
             ..Default::default()
         },
     )
     .await;
 
     assert!(
-        fault.injected_count() >= 2,
-        "expected both transient store timeouts during tool-surface build, saw {}",
+        fault.injected_count() >= 3,
+        "expected all 3 transient store timeouts during tool-surface/slot build, saw {}",
         fault.injected_count()
     );
     let readiness = runtime.readiness().await.expect("readiness published");
@@ -325,9 +344,16 @@ async fn booted_runtime_live_reconcile_retries_transient_store_failure_and_prese
     )
     .await;
 
-    nuclei::time::timeout(STALL_CEILING, fault.wait_injected(1))
-        .await
-        .expect("live reconcile must hit the injected transient store timeout");
+    // Submit the request immediately after writing the updated Tools: while the
+    // transient store failure delays generation 2, configuration admission
+    // defers the request until generation 2 activates with the full tool set.
+    home.submit_request(
+        &agent_did,
+        "req-live-reconcile",
+        "sess-live-reconcile",
+        "hi",
+    )
+    .await;
 
     let updated = runtime
         .readiness_when("generation 2 ready after transient store retry", |r| {
@@ -338,14 +364,11 @@ async fn booted_runtime_live_reconcile_retries_transient_store_failure_and_prese
         })
         .await;
     assert!(updated.active_generation >= 2);
+    assert!(
+        fault.injected_count() >= 1,
+        "live reconcile must have hit the injected transient store timeout"
+    );
 
-    home.submit_request(
-        &agent_did,
-        "req-live-reconcile",
-        "sess-live-reconcile",
-        "hi",
-    )
-    .await;
     let terminal = wait_for_request_terminal_row(&home, "req-live-reconcile").await;
     assert_eq!(terminal["lifecycle_state"], "completed", "{terminal}");
 
@@ -360,9 +383,75 @@ async fn booted_runtime_live_reconcile_retries_transient_store_failure_and_prese
     runtime.shutdown().await.expect("clean shutdown");
 }
 
+/// Even when `control_watcher` reconciles outside any settle window (e.g. a
+/// health-event wake with `settle_deadline = None`), a transient store timeout
+/// during `demote_unbuildable_agents` retries via `retryReconcileResolve` and
+/// proposes the healthy snapshot instead of demoting or going idle.
+#[nuclei::test(threads = 2)]
+async fn control_watcher_retries_transient_store_failure_without_settle_window() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    let backend = ScriptedBackend::start("default", Vec::new()).unwrap();
+    let home = AgentRuntimeHome::start(
+        "tool-surface-watcher-no-settle",
+        None,
+        backend.endpoint(),
+        1,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let agent_did = home.binding.agent_did.clone();
+    publish_workspace_root(&home, &root, std::slice::from_ref(&agent_did)).await;
+    write_coder_tools(
+        &home,
+        &agent_did,
+        &root,
+        FileToolMode::ReadOnly,
+        BashMode::Off,
+    )
+    .await;
+
+    let watched = WatchedAgent::start(&home, ToolCeiling::readwrite(&root), None).await;
+    let mut watcher = watched.spawn(
+        watched.subscribe(),
+        ControlWatcherTiming {
+            debounce: Duration::from_millis(1),
+            local_debounce: Duration::from_millis(1),
+            settle_retry: Duration::from_millis(5),
+            settle_window: Duration::from_millis(0),
+            ..TEST_CONTROL_WATCHER_TIMING
+        },
+        None,
+    );
+
+    let fault = arm_node_operation_commit_timeout(&home.home.node, "workspace_root.execution", 2);
+    // Health wake sets `settle_deadline = None`, so only `transient_store = true`
+    // keeps the watcher retrying after the 2 injected commit timeouts.
+    watcher.health.send(()).await.unwrap();
+    let proposal = watcher
+        .next_proposal("watcher must retry transient store timeout without a settle window")
+        .await;
+    assert!(
+        fault.injected_count() >= 2,
+        "expected both transient timeouts before healthy proposal, saw {}",
+        fault.injected_count()
+    );
+    assert!(
+        proposal.agents.contains_key(&agent_did),
+        "agent must remain runnable after transient retry"
+    );
+    assert!(
+        !proposal.unavailable_agents.contains_key(&agent_did),
+        "agent must not be demoted on transient store timeout: {:?}",
+        proposal.unavailable_agents
+    );
+    watcher.stop().await;
+}
+
 /// A permanent tool-surface error (installed plugin digest does not match the
 /// pinned digest) must surface visibly on `NodeReadiness` and fail the agent's
-/// requests visibly rather than running the agent with a reduced tool set.
+/// requests visibly with the pin-mismatch reason rather than running the agent
+/// with a reduced tool set.
 #[nuclei::test(threads = 2)]
 async fn booted_runtime_permanent_plugin_pin_mismatch_fails_requests_visibly() {
     let plugin_home = tempfile::tempdir().unwrap();
@@ -433,15 +522,226 @@ async fn booted_runtime_permanent_plugin_pin_mismatch_fails_requests_visibly() {
         .await;
     let terminal = wait_for_request_terminal_row(&home, "req-pin-mismatch").await;
     assert_eq!(terminal["lifecycle_state"], "failed", "{terminal}");
+    let failure_reason = terminal["failure_reason"]
+        .as_str()
+        .expect("failure_reason present");
     assert_eq!(
-        terminal["failure_reason"],
-        AgentReadinessUnavailableReason::ToolSurfaceUnavailable.public_message(),
-        "{terminal}"
+        unavailable_rejection_reason(failure_reason),
+        Some(AgentReadinessUnavailableReason::ToolSurfaceUnavailable),
+        "client reason classifier must still recognize ToolSurfaceUnavailable: {failure_reason}"
+    );
+    assert!(
+        failure_reason.contains("fixture/list_files") && failure_reason.contains("not the pinned"),
+        "client failure_reason must name the pin mismatch: {failure_reason}"
     );
     assert!(
         backend.observed_completion_bodies().is_empty(),
         "an agent with a permanent tool-surface error must never run degraded"
     );
+
+    runtime.shutdown().await.expect("clean shutdown");
+}
+
+/// A tenant-bounded agent whose tier resolution hits a transient store timeout
+/// must still be clamped by `TenantToolsCeiling` once the store recovers:
+/// forbidden host tools (`bash`, `read`, `write`, `edit`) never leak across
+/// transient failure recovery.
+#[nuclei::test(threads = 2)]
+async fn booted_runtime_tenant_ceiling_holds_across_transient_tier_recovery() {
+    use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
+    use gents_store::collection::Collection;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    let backend = ScriptedBackend::builder("default")
+        .respond(|_| Some(StreamResponse::completes("default", ["tenant done"])))
+        .start()
+        .unwrap();
+    let home = AgentRuntimeHome::start(
+        "tool-surface-tenant-recovery",
+        None,
+        backend.endpoint(),
+        1,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let node_did = home.home.node_did().to_owned();
+    let default_backend_id = format!("{}:backend", home.binding.agent_did);
+
+    let (_tenant_owner, tenant_owner_access, _created) = home
+        .home
+        .create_tenant_with_shared_backend(
+            "acme",
+            &default_backend_id,
+            &gents_inference::resolved::ProviderProfilePolicy,
+        )
+        .await
+        .unwrap();
+
+    // Provision a tenant-scoped agent whose authored Tools document requests
+    // forbidden host tools (`bash`, `files: ReadWrite`) plus allowed built-ins
+    // (`sessions`, `memory`).
+    let tenant_binding = gents_store::identity::provision_agent_identity_authorized(
+        &home.home.node,
+        home.home.store.node_identity.as_ref(),
+        &home.home.user.did().parse().unwrap(),
+    )
+    .await
+    .unwrap();
+    let tenant_agent_did = tenant_binding.agent_did.clone();
+    gents_store::identity::enroll_tenant_member(
+        &home.home.node,
+        &tenant_owner_access,
+        &home.home.node_access(),
+        &node_did,
+        "acme",
+        home.home.user.did(),
+        gents_store::identity::UserEnrollmentRole::Owner,
+    )
+    .await
+    .unwrap();
+    gents_store::identity::enroll_tenant_member(
+        &home.home.node,
+        &tenant_owner_access,
+        &home.home.node_access(),
+        &node_did,
+        "acme",
+        &tenant_agent_did,
+        gents_store::identity::UserEnrollmentRole::Member,
+    )
+    .await
+    .unwrap();
+    let context_id = format!("{tenant_agent_did}:context");
+    let tools_id = format!("{tenant_agent_did}:tools");
+    let profile_id = format!("{tenant_agent_did}:inference");
+    let documents = [
+        (
+            Collection::Agent,
+            serde_json::json!({
+                "node_did": node_did,
+                "tenant_id": "acme",
+                "agent_did": tenant_agent_did,
+                "creation_nonce": tenant_binding.creation_nonce,
+                "context_id": context_id,
+                "inference_profile_id": profile_id,
+            }),
+        ),
+        (
+            Collection::AgentContext,
+            serde_json::json!({
+                "node_did": node_did,
+                "tenant_id": "acme",
+                "context_id": context_id,
+                "tools_id": tools_id,
+            }),
+        ),
+        (
+            Collection::Tools,
+            serde_json::json!({
+                "node_did": node_did,
+                "tenant_id": "acme",
+                "tools_id": tools_id,
+                "host": {
+                    "root": root.display().to_string(),
+                    "files": {"mode": "ReadWrite"},
+                    "bash": {"mode": "Unrestricted"},
+                },
+                "built_ins": {
+                    "enable_session_history_tool": true,
+                    "enable_memory_tool": true,
+                },
+            }),
+        ),
+        (
+            Collection::InferenceProfile,
+            serde_json::json!({
+                "node_did": node_did,
+                "tenant_id": "acme",
+                "profile_id": profile_id,
+                "backend_id": default_backend_id,
+                "model_name": "default",
+            }),
+        ),
+    ];
+    let plan = DesiredStateApplyPlan::new(
+        documents
+            .into_iter()
+            .map(|(collection, value)| DesiredStateApplyDocument {
+                collection,
+                add: value.clone(),
+                update: value,
+            })
+            .collect(),
+    )
+    .unwrap();
+    home.home
+        .user_access
+        .transact_signed_conflict_rebuild("test.tool_surface.tenant_agent", |txn| {
+            let plan = &plan;
+            Box::pin(async move {
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    publish_workspace_root(&home, &root, std::slice::from_ref(&tenant_agent_did)).await;
+
+    let fault = arm_node_operation_commit_timeout(&home.home.node, "tenant.agent_owner_check", 1);
+    let runtime = BootedRuntime::boot(
+        &home,
+        DocumentRuntimeOptions {
+            tool_ceiling: ToolCeiling::readwrite(&root),
+            retry_policy: fast_retry_policy(),
+            ..Default::default()
+        },
+    )
+    .await;
+    assert!(
+        fault.injected_count() >= 1,
+        "expected transient tier timeout before tenant-clamped boot"
+    );
+    let readiness = runtime.readiness().await.expect("readiness published");
+    assert!(
+        readiness.agents.iter().any(|entry| {
+            entry.agent_did == tenant_agent_did && entry.state == AgentReadinessState::Ready
+        }),
+        "tenant agent must be Ready after transient tier recovery: {readiness:?}"
+    );
+
+    home.submit_request(
+        &tenant_agent_did,
+        "req-tenant-recovery",
+        "sess-tenant-recovery",
+        "hi",
+    )
+    .await;
+    let terminal = wait_for_request_terminal_row(&home, "req-tenant-recovery").await;
+    assert_eq!(terminal["lifecycle_state"], "completed", "{terminal}");
+
+    let tools = offered_tool_names(&backend);
+    for forbidden in ["bash", "read", "write", "edit"] {
+        assert!(
+            !tools.contains(forbidden),
+            "tenant ceiling must clamp `{forbidden}` after transient tier recovery, got {tools:?}"
+        );
+    }
+    for allowed in ["sessions", "memory"] {
+        assert!(
+            tools.contains(allowed),
+            "tenant-allowed built-in `{allowed}` should remain offered, got {tools:?}"
+        );
+    }
+
+    // Exercise `Drop` disarming on a handle dropped before firing.
+    let disarmed =
+        arm_node_operation_commit_timeout(&home.home.node, "workspace_root.execution", 5);
+    assert_eq!(disarmed.injected_count(), 0);
+    drop(disarmed);
 
     runtime.shutdown().await.expect("clean shutdown");
 }
