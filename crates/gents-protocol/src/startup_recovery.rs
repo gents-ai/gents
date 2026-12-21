@@ -268,61 +268,66 @@ pub fn read_startup_recovery_report(
 mod tests {
     use super::*;
 
-    #[test]
-    fn previous_run_exit_matches_lean_crash_awareness() {
-        assert_eq!(
-            PreviousRunExit::from_prior_process_state(None),
-            PreviousRunExit::FirstStart
-        );
-        assert!(!PreviousRunExit::FirstStart.is_unclean());
+    #[derive(Debug, Clone, Copy, serde::Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum LeanPriorProcessState {
+        Uninitialized,
+        Recovering,
+        Ready,
+        ShuttingDown,
+        Shutdown,
+    }
 
-        assert_eq!(
-            PreviousRunExit::from_prior_process_state(Some(NodeReadinessProcessState::Shutdown)),
-            PreviousRunExit::CleanShutdown
-        );
-        assert!(!PreviousRunExit::CleanShutdown.is_unclean());
-
-        for state in [
-            NodeReadinessProcessState::Uninitialized,
-            NodeReadinessProcessState::Recovering,
-            NodeReadinessProcessState::Ready,
-            NodeReadinessProcessState::ShuttingDown,
-        ] {
-            let exit = PreviousRunExit::from_prior_process_state(Some(state));
-            assert_eq!(exit, PreviousRunExit::Unclean);
-            assert!(exit.is_unclean());
+    impl LeanPriorProcessState {
+        const fn into_process_state(self) -> NodeReadinessProcessState {
+            match self {
+                Self::Uninitialized => NodeReadinessProcessState::Uninitialized,
+                Self::Recovering => NodeReadinessProcessState::Recovering,
+                Self::Ready => NodeReadinessProcessState::Ready,
+                Self::ShuttingDown => NodeReadinessProcessState::ShuttingDown,
+                Self::Shutdown => NodeReadinessProcessState::Shutdown,
+            }
         }
     }
 
     #[test]
-    fn should_notify_iff_unclean_or_recovered_or_failed() {
-        let base = StartupRecoveryReport {
-            node_did: "did:key:node".to_owned(),
-            recorded_at: "2026-12-20T00:00:00Z".to_owned(),
-            previous_exit: PreviousRunExit::CleanShutdown,
-            previous_process_state: Some(NodeReadinessProcessState::Shutdown),
-            previous_run_unclean: false,
-            recovered_any: false,
-            recovery_failed: false,
-            notice_emitted: false,
-            counts: StartupRecoveryLayerCounts::default(),
-            errors: Vec::new(),
-            summary: String::new(),
+    fn previous_run_exit_matches_lean_crash_awareness() {
+        use gents_lean_vocab::families::recovery_crash_awareness_classify_previous_exit_cases::{
+            self as family, PriorExitInput,
         };
-        assert!(!base.should_notify());
+        family::replay(|case: &PriorExitInput<LeanPriorProcessState>| {
+            let exit = PreviousRunExit::from_prior_process_state(
+                case.prior_state.map(LeanPriorProcessState::into_process_state),
+            );
+            assert_eq!(exit.is_unclean(), matches!(exit, PreviousRunExit::Unclean));
+            exit
+        });
+    }
 
-        let mut unclean = base.clone();
-        unclean.previous_exit = PreviousRunExit::Unclean;
-        unclean.previous_run_unclean = true;
-        assert!(unclean.should_notify());
-
-        let mut recovered = base.clone();
-        recovered.recovered_any = true;
-        assert!(recovered.should_notify());
-
-        let mut failed = base.clone();
-        failed.recovery_failed = true;
-        assert!(failed.should_notify());
+    #[test]
+    fn should_notify_matches_lean_crash_awareness() {
+        use gents_lean_vocab::families::recovery_crash_awareness_decide_startup_recovery_case::{
+            self as family, Input, StartupRecoveryDecision,
+        };
+        family::replay(|case: &Input<PreviousRunExit>| {
+            let report = StartupRecoveryReport {
+                node_did: "did:key:node".to_owned(),
+                recorded_at: "2026-12-20T00:00:00Z".to_owned(),
+                previous_exit: case.previous_exit,
+                previous_process_state: None,
+                previous_run_unclean: case.previous_exit.is_unclean(),
+                recovered_any: case.recovered_any,
+                recovery_failed: case.recovery_failed,
+                notice_emitted: false,
+                counts: StartupRecoveryLayerCounts::default(),
+                errors: Vec::new(),
+                summary: String::new(),
+            };
+            StartupRecoveryDecision {
+                persist_report: true,
+                emit_notice: report.should_notify(),
+            }
+        });
     }
 
     #[test]

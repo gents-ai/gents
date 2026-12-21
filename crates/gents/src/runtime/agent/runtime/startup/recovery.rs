@@ -347,20 +347,22 @@ async fn emit_xo_startup_recovery_notice(
         agent_did: agent_did.to_owned(),
         session_id: None,
     };
-    let (kind, title) = if report.recovery_failed {
-        (MailboxKind::Failed, "Startup recovery encountered errors")
+    let title = if report.recovery_failed {
+        "Startup recovery encountered errors"
     } else if report.previous_run_unclean {
-        (MailboxKind::Flag, "Previous runtime exited uncleanly")
+        "Previous runtime exited uncleanly"
     } else {
-        (MailboxKind::Flag, "Startup recovery repaired stuck work")
+        "Startup recovery repaired stuck work"
     };
+    let mut notice_report = report.clone();
+    notice_report.notice_emitted = true;
     let source_id = format!("startup-recovery:{node_did}");
     let args = FileMailboxItemArgs {
-        kind,
+        kind: MailboxKind::Flag,
         action: MailboxAction::Ack,
         title: title.to_owned(),
-        summary: Some(report.summary.clone()),
-        payload: serde_json::to_string(report).ok(),
+        summary: Some(notice_report.summary.clone()),
+        payload: serde_json::to_string(&notice_report).ok(),
         source_kind: MailboxSourceKind::Runtime,
         source_id: source_id.clone(),
         session_id: None,
@@ -512,12 +514,18 @@ mod tests {
         (db, agent_identity, owner_access)
     }
 
-    async fn count_mailbox_items(owner_access: &gents_store::config_client::ConfigAccess) -> usize {
+    async fn fetch_mailbox_items(
+        owner_access: &gents_store::config_client::ConfigAccess,
+    ) -> Vec<serde_json::Value> {
         let response = owner_access
-            .execute("{ MailboxItem { _docID source_kind source_id kind status title } }")
+            .execute("{ MailboxItem { _docID source_kind source_id kind status title payload } }")
             .await
             .unwrap();
-        gents_protocol::graphql::graphql_rows_from_response(&response, "MailboxItem").len()
+        gents_protocol::graphql::graphql_rows_from_response(&response, "MailboxItem")
+    }
+
+    async fn count_mailbox_items(owner_access: &gents_store::config_client::ConfigAccess) -> usize {
+        fetch_mailbox_items(owner_access).await.len()
     }
 
     #[nuclei::test]
@@ -637,7 +645,12 @@ mod tests {
         assert!(report.previous_run_unclean);
         assert!(!report.recovery_failed, "errors: {:?}", report.errors);
         assert!(report.notice_emitted);
-        assert_eq!(count_mailbox_items(&owner_access).await, 1);
+        let items = fetch_mailbox_items(&owner_access).await;
+        assert_eq!(items.len(), 1);
+        let notice_payload: StartupRecoveryReport =
+            serde_json::from_str(items[0]["payload"].as_str().unwrap()).unwrap();
+        assert!(notice_payload.notice_emitted);
+        assert_eq!(notice_payload, report);
 
         let persisted = read_startup_recovery_report(home.path())
             .unwrap()
@@ -658,6 +671,33 @@ mod tests {
         .await;
         assert!(second.notice_emitted);
         assert_eq!(count_mailbox_items(&owner_access).await, 1);
+
+        // Escalating from an unclean startup notice to a failed-sweep startup
+        // notice must still update the single open mailbox item in place.
+        let bad_agent: Arc<dyn gents_store::identity::NodeIdentity> = Arc::new(InvalidDidIdentity);
+        let failed = run_and_record_recovery(
+            &node,
+            &node_did,
+            agent_identity.did(),
+            &[agent_identity.clone(), bad_agent],
+            &executions,
+            prior,
+            Some(home.path()),
+        )
+        .await;
+        assert!(failed.recovery_failed);
+        assert!(failed.notice_emitted);
+        let items = fetch_mailbox_items(&owner_access).await;
+        assert_eq!(items.len(), 1);
+        assert_eq!(
+            items[0]["title"].as_str(),
+            Some("Startup recovery encountered errors")
+        );
+        let failed_payload: StartupRecoveryReport =
+            serde_json::from_str(items[0]["payload"].as_str().unwrap()).unwrap();
+        assert!(failed_payload.recovery_failed);
+        assert!(failed_payload.notice_emitted);
+        assert_eq!(failed_payload, failed);
 
         node.shutdown().await.unwrap();
     }
