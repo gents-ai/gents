@@ -1,3 +1,10 @@
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+
+use super::dispatch::{
+    observe_dispatch_row, unique_dispatch_timestamp, DispatchStartDecision,
+    ObservedDispatchExpectation,
+};
 use crate::call::lifecycle::ToolCallLifecycle;
 use anyhow::{Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
@@ -29,6 +36,17 @@ impl ToolCallLifecycle {
         let tool_call_id = self.tool_call_id.clone();
         let tool_name = self.tool_name.clone();
         let message_sequence = self.message_sequence;
+        let (selected_service_id, selected_tool_name) = match self.selected_tool_identity.as_ref() {
+            Some(selected) => (
+                Some(selected.service_id.clone()),
+                Some(selected.tool_name.clone()),
+            ),
+            None => (None, None),
+        };
+        let deadline_at = self.deadline_at;
+        let attempt_started_at =
+            fixture_now.unwrap_or_else(|| unique_dispatch_timestamp(&self.node));
+        let prior_start_attempted = Arc::new(AtomicBool::new(false));
         let started = self
             .access()?
             .transact_idempotent(
@@ -43,8 +61,76 @@ impl ToolCallLifecycle {
                     let requester_did = requester_did.clone();
                     let tool_call_id = tool_call_id.clone();
                     let tool_name = tool_name.clone();
+                    let selected_service_id = selected_service_id.clone();
+                    let selected_tool_name = selected_tool_name.clone();
+                    let prior_start_attempted = Arc::clone(&prior_start_attempted);
                     Box::pin(async move {
-                        let now = fixture_now.unwrap_or_else(Utc::now);
+                        let physical = {
+                            use gents_protocol::document_query::{
+                                fields::agent_tool_call as fields, Filter, Query, Selection,
+                            };
+                            let requester = match requester_did.as_deref() {
+                                Some(value) => Filter::eq(fields::REQUESTER_DID, value),
+                                None => Filter::is_null(fields::REQUESTER_DID),
+                            };
+                            let rendered = Query::select(
+                                Selection::doc_id()
+                                    .field(fields::TOOL_CALL_ID)
+                                    .field(fields::TOOL_NAME)
+                                    .field(fields::MESSAGE_SEQUENCE)
+                                    .field(fields::AWAIT_MODE)
+                                    .field(fields::LIFECYCLE_STATE)
+                                    .field(fields::STARTED_AT)
+                                    .field(fields::DEADLINE_AT)
+                                    .field(fields::SELECTED_SERVICE_ID)
+                                    .field(fields::SELECTED_TOOL_NAME),
+                            )
+                            .filter(Filter::eq(fields::DOC_ID, &doc_id))
+                            .filter(Filter::eq(
+                                fields::SPAWNED_BY_TOOL_CALL_DOC_ID,
+                                &parent_doc_id,
+                            ))
+                            .filter(Filter::eq(fields::REQUEST_DOC_ID, &request_doc_id))
+                            .filter(Filter::eq(fields::SESSION_ID, &session_id))
+                            .filter(Filter::eq(fields::NODE_DID, &node_did))
+                            .filter(requester)
+                            .limit(2)
+                            .render();
+                            txn.run(&rendered).await?
+                        };
+                        let rows = physical["data"]["AgentToolCall"]
+                            .as_array()
+                            .context("spawned dispatch lookup omitted rows")?;
+                        if rows.len() != 1 {
+                            return Ok::<_, anyhow::Error>(None);
+                        }
+                        let prior_unconfirmed_start = if txn.prior_commit_unconfirmed() {
+                            prior_start_attempted.load(Ordering::Acquire)
+                        } else {
+                            prior_start_attempted.store(false, Ordering::Release);
+                            false
+                        };
+                        let observed = observe_dispatch_row(
+                            &rows[0],
+                            &ObservedDispatchExpectation {
+                                tool_call_id: &tool_call_id,
+                                tool_name: &tool_name,
+                                message_sequence,
+                                await_mode: "background",
+                                require_await_mode_in_binding: true,
+                                selected_service_id: selected_service_id.as_deref(),
+                                selected_tool_name: selected_tool_name.as_deref(),
+                                require_selected_in_binding: true,
+                                expected_deadline: Some(deadline_at),
+                                attempt_started_at,
+                                prior_start_attempted: prior_unconfirmed_start,
+                            },
+                        );
+                        match observed.decision {
+                            DispatchStartDecision::Reject => return Ok(None),
+                            DispatchStartDecision::Reuse => return Ok(observed.stored_started_at),
+                            DispatchStartDecision::Start => {}
+                        }
                         let mutation = {
                             use gents_protocol::document_query::{
                                 fields::agent_tool_call as fields, Filter, Input, Update,
@@ -52,6 +138,14 @@ impl ToolCallLifecycle {
                             let requester = match requester_did.as_deref() {
                                 Some(value) => Filter::eq(fields::REQUESTER_DID, value),
                                 None => Filter::is_null(fields::REQUESTER_DID),
+                            };
+                            let selected_service = match selected_service_id.as_deref() {
+                                Some(value) => Filter::eq(fields::SELECTED_SERVICE_ID, value),
+                                None => Filter::is_null(fields::SELECTED_SERVICE_ID),
+                            };
+                            let selected_tool = match selected_tool_name.as_deref() {
+                                Some(value) => Filter::eq(fields::SELECTED_TOOL_NAME, value),
+                                None => Filter::is_null(fields::SELECTED_TOOL_NAME),
                             };
                             let filter = Filter::eq(fields::DOC_ID, &doc_id)
                                 .and(Filter::eq(
@@ -66,20 +160,23 @@ impl ToolCallLifecycle {
                                 .and(Filter::eq(fields::MESSAGE_SEQUENCE, message_sequence))
                                 .and(Filter::eq(fields::AWAIT_MODE, "background"))
                                 .and(Filter::eq(fields::LIFECYCLE_STATE, "pending"))
-                                .and(requester);
+                                .and(requester)
+                                .and(selected_service)
+                                .and(selected_tool);
                             let input = Input::new().set(fields::LIFECYCLE_STATE, "running").set(
                                 fields::STARTED_AT,
-                                now.to_rfc3339_opts(SecondsFormat::Nanos, true),
+                                attempt_started_at.to_rfc3339_opts(SecondsFormat::Nanos, true),
                             );
                             let rendered = Update::doc(&doc_id, input).filter(filter).render();
                             txn.run(&rendered).await?
                         };
-                        Ok::<_, anyhow::Error>(
-                            mutation["data"]["update_AgentToolCall"]
-                                .as_array()
-                                .is_some_and(|rows| !rows.is_empty())
-                                .then_some(now),
-                        )
+                        let updated = mutation["data"]["update_AgentToolCall"]
+                            .as_array()
+                            .is_some_and(|rows| !rows.is_empty());
+                        if updated {
+                            prior_start_attempted.store(true, Ordering::Release);
+                        }
+                        Ok(updated.then_some(attempt_started_at))
                     })
                 },
             )
