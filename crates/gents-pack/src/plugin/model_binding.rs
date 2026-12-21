@@ -111,7 +111,10 @@ enum Purpose {
     Execute,
 }
 
-impl<A: std::borrow::Borrow<ConfigAccess>> AccessModels<A> {
+impl<A> AccessModels<A>
+where
+    A: std::borrow::Borrow<ConfigAccess>,
+{
     /// Pack clients may connect over GraphQL. Validate for the target runtime,
     /// but never hand a remote caller an executable native endpoint.
     pub async fn validate_binding(&self, binding: &ModelBinding) -> Result<()> {
