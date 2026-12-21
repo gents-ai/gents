@@ -8,45 +8,68 @@ EXTENDS LeanDecision_DeviceSwitch
 \* settle it by resuming on an approval error or following issued evidence.
 \* The delivery response decides whether to follow. Fetching the RPC route
 \* can fail independently and cannot turn a follow into a cancellation.
-CONSTANTS ContinueOnRelease, FollowWithoutRoute, ResumeOnApprovalError
-VARIABLES pc, locked, paused
-vars == <<pc, locked, paused>>
+\* An approved certificate is journaled before delivery, and the switch
+\* watcher redelivers a journaled certificate on every probe, so a refused
+\* handover may resume proposals only after its journal entry is gone.
+CONSTANTS ContinueOnRelease, FollowWithoutRoute, ResumeOnApprovalError,
+          ResumeBeforeAbandon
+VARIABLES pc, locked, paused, journaled, successor
+vars == <<pc, locked, paused, journaled, successor>>
 
 Init == /\ pc = "begin" /\ locked = TRUE /\ paused = FALSE
+        /\ journaled = FALSE /\ successor = FALSE
 
 Announce == /\ pc = "begin" /\ locked
-            /\ pc' = "approval" /\ paused' = TRUE /\ UNCHANGED locked
+            /\ pc' = "approval" /\ paused' = TRUE /\ UNCHANGED <<locked, journaled, successor>>
 
 Release == /\ locked
            /\ locked' = FALSE
            /\ pc' = IF pc = "begin" THEN "done"
                       ELSE IF ContinueOnRelease THEN pc ELSE "abandoned"
-           /\ UNCHANGED paused
+           /\ UNCHANGED <<paused, journaled, successor>>
 
 Approval == /\ pc = "approval"
-            /\ pc' = "delivery" /\ UNCHANGED <<locked, paused>>
+            /\ pc' = "delivery" /\ journaled' = TRUE
+            /\ UNCHANGED <<locked, paused, successor>>
 
 ApprovalError == /\ pc = "approval"
                  /\ pc' = "done"
                  /\ paused' = ~ResumeOnApprovalError
-                 /\ UNCHANGED locked
+                 /\ UNCHANGED <<locked, journaled, successor>>
 
 Delivery == \E answer \in {"took_over", "refused", "unanswered"}:
             /\ pc = "delivery"
             /\ IF afterDelivery(answer) = "resume"
-                 THEN /\ pc' = "done" /\ paused' = FALSE
+                 THEN /\ pc' = "cleanup" /\ UNCHANGED paused
                  ELSE /\ pc' = IF requestFollowRoute(answer) THEN "route" ELSE "follow"
                       /\ UNCHANGED paused
-            /\ UNCHANGED locked
+            /\ UNCHANGED <<locked, journaled, successor>>
 
-Route == /\ pc = "route" /\ pc' = "follow" /\ UNCHANGED <<locked, paused>>
+\* role::abandon removes the journaled certificate, or fails and leaves it.
+AbandonDone == /\ pc = "cleanup"
+               /\ pc' = "done" /\ paused' = FALSE /\ journaled' = FALSE
+               /\ UNCHANGED <<locked, successor>>
+AbandonFailed == /\ pc = "cleanup"
+                 /\ pc' = "held"
+                 /\ paused' = IF ResumeBeforeAbandon THEN FALSE ELSE paused
+                 /\ UNCHANGED <<locked, journaled, successor>>
+
+\* The watcher redelivers the journal once the successor stops refusing.
+Redeliver == /\ journaled /\ pc \in {"held", "done"} /\ ~successor
+             /\ successor' = TRUE
+             /\ UNCHANGED <<pc, locked, paused, journaled>>
+
+Route == /\ pc = "route" /\ pc' = "follow" /\ UNCHANGED <<locked, paused, journaled, successor>>
 RouteError == /\ pc = "route"
               /\ pc' = IF FollowWithoutRoute THEN "follow" ELSE "abandoned"
-              /\ UNCHANGED <<locked, paused>>
-Follow == /\ pc = "follow" /\ pc' = "done" /\ paused' = FALSE /\ UNCHANGED locked
+              /\ UNCHANGED <<locked, paused, journaled, successor>>
+Follow == /\ pc = "follow" /\ pc' = "done" /\ paused' = FALSE /\ journaled' = FALSE
+          /\ UNCHANGED <<locked, successor>>
 
 Next == Announce \/ Release \/ Approval \/ ApprovalError \/ Delivery \/ Route \/ RouteError \/ Follow
+        \/ AbandonDone \/ AbandonFailed \/ Redeliver
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 Settled == (pc \in {"done", "abandoned"}) => ~paused
-Concludes == <>(pc = "done" /\ ~locked /\ ~paused)
+Fenced == successor => paused
+Concludes == <>((pc = "done" /\ ~locked /\ ~paused) \/ pc = "held")
 ====
