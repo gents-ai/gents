@@ -1,9 +1,8 @@
 use anyhow::Result;
 
 use crate::write_tool::{
-    is_scalar_literal, reject_managed_collection_name, reject_protected_collection_name,
-    reject_tool_name_surface_collisions, reject_workspace_datastore_write, WriteToolField,
-    WriteToolFieldFill, WriteToolOutputObligation,
+    reject_tool_name_surface_collisions, validate_write_collection, validate_write_fields,
+    WriteToolField, WriteToolOutputObligation,
 };
 
 /// Reserved target argument name for `_docID`-addressed update tools.
@@ -24,11 +23,7 @@ pub struct UpdateToolDecl {
     #[cfg_attr(feature = "typescript", ts(as = "Option<String>", optional))]
     #[cfg_attr(feature = "schema-gen", schemars(default))]
     pub description: String,
-    #[cfg_attr(
-        feature = "typescript",
-        ts(as = "Option<Vec<WriteToolField>>", optional)
-    )]
-    #[cfg_attr(feature = "schema-gen", schemars(default))]
+    #[cfg_attr(feature = "schema-gen", schemars(length(min = 1)))]
     pub fields: Vec<WriteToolField>,
     /// Optional lookup key fields; when absent or empty, the tool exposes a
     /// required `_docID` string argument instead.
@@ -46,6 +41,7 @@ impl<'de> serde::Deserialize<'de> for UpdateToolDecl {
         D: serde::Deserializer<'de>,
     {
         #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
         struct Raw {
             #[serde(default)]
             kind: Option<String>,
@@ -108,82 +104,20 @@ impl UpdateToolDecl {
 
     /// Validate the declaration once for every registration and execution path.
     pub fn validate(&self) -> Result<()> {
-        if self.tool_name.trim().is_empty() {
-            anyhow::bail!("tool_name must be non-empty");
-        }
-        gents_store::graphql::validate_collection_identifier(&self.collection).map_err(
-            |error| anyhow::anyhow!("invalid collection {:?}: {error}", self.collection),
-        )?;
-        reject_protected_collection_name(&self.collection)?;
-        reject_managed_collection_name(&self.collection)?;
+        validate_write_collection(&self.tool_name, &self.collection)?;
         if self.collection == gents_protocol::row::MAILBOX_COLLECTION {
             anyhow::bail!(
                 "MailboxItem requires the dedicated stamped mailbox tool and cannot use an update surface entry"
             );
         }
-        reject_workspace_datastore_write(&self.collection)?;
         anyhow::ensure!(
             !self.fields.is_empty(),
             "update tool {:?} must declare at least one writable field",
             self.tool_name
         );
-        let mut seen_fields = rapidhash::RapidHashSet::default();
-        for (index, field) in self.fields.iter().enumerate() {
-            let name = field.name.trim();
-            if name.is_empty() {
-                anyhow::bail!("invalid field[{index}] name: empty name");
-            }
-            gents_store::graphql::validate_graphql_name(name).map_err(|error| {
-                anyhow::anyhow!("invalid field[{index}] name {:?}: {error}", field.name)
-            })?;
-            if name == crate::SIGNER_FIELD {
-                anyhow::bail!(
-                    "field[{index}] {} is read from the document's signature and cannot be written",
-                    crate::SIGNER_FIELD
-                );
-            }
-            if name == DOC_ID_ARG {
-                anyhow::bail!(
-                    "field[{index}] {DOC_ID_ARG} is the document identity and cannot be declared as a writable field"
-                );
-            }
-            if !seen_fields.insert(name) {
-                anyhow::bail!(
-                    "duplicate field name {:?}; each UpdateToolDecl field must have a unique name",
-                    name
-                );
-            }
-            if matches!(
-                field.fill,
-                Some(WriteToolFieldFill::Correlation | WriteToolFieldFill::Literal(_))
-            ) && field.required
-            {
-                anyhow::bail!(
-                    "field[{index}] {:?} is runtime-filled and cannot be required",
-                    field.name
-                );
-            }
-            if let Some(WriteToolFieldFill::SourceField(source_field)) = &field.fill {
-                gents_store::graphql::validate_graphql_name(source_field).map_err(|error| {
-                    anyhow::anyhow!(
-                        "field[{index}] has invalid source_field {source_field:?}: {error}"
-                    )
-                })?;
-            }
-            if let Some(WriteToolFieldFill::Literal(value)) = &field.fill {
-                anyhow::ensure!(
-                    is_scalar_literal(value),
-                    "field[{index}] {:?} literal fill must be a scalar string, number, or boolean",
-                    field.name
-                );
-            }
-            if name == "requester_did" && field.fill.is_none() {
-                anyhow::bail!(
-                    "field[{index}] requester_did is node identity and must be runtime-filled"
-                );
-            }
-        }
+        validate_write_fields(&self.fields, true, true)?;
         let keys = self.effective_key_fields();
+        let mut seen_keys = rapidhash::RapidHashSet::default();
         for (index, key) in keys.iter().enumerate() {
             let trimmed = key.trim();
             anyhow::ensure!(!trimmed.is_empty(), "key_fields[{index}] must be non-empty");
@@ -200,7 +134,7 @@ impl UpdateToolDecl {
                 crate::SIGNER_FIELD
             );
             anyhow::ensure!(
-                !keys[..index].contains(key),
+                seen_keys.insert(trimmed),
                 "key_fields[{index}] {key:?} is named twice"
             );
         }
@@ -280,6 +214,7 @@ pub(crate) fn validate_update_tool_declarations(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::write_tool::{WriteToolDecl, WriteToolFieldFill};
 
     #[test]
     fn update_declarations_follow_the_datastore_update_model() {
@@ -311,5 +246,78 @@ mod tests {
             };
             decl.validate().is_ok()
         });
+    }
+
+    #[test]
+    fn literal_cannot_forge_requester_did_on_write_or_update() {
+        let field = WriteToolField {
+            name: "requester_did".into(),
+            required: false,
+            fill: Some(WriteToolFieldFill::Literal(serde_json::json!(
+                "did:key:zForged"
+            ))),
+        };
+        let write_decl = WriteToolDecl {
+            tool_name: "create_item".into(),
+            collection: "Item".into(),
+            description: String::new(),
+            fields: vec![field.clone()],
+            output_obligation: None,
+            key_fields: None,
+            notification: None,
+        };
+        assert!(write_decl.validate().is_err());
+
+        let update_decl = UpdateToolDecl {
+            tool_name: "update_item".into(),
+            collection: "Item".into(),
+            description: String::new(),
+            fields: vec![field],
+            key_fields: None,
+            output_obligation: None,
+        };
+        assert!(update_decl.validate().is_err());
+    }
+
+    #[test]
+    fn update_decl_rejects_untrimmed_duplicate_keys_and_unknown_fields() {
+        let decl = UpdateToolDecl {
+            tool_name: "update_item".into(),
+            collection: "Item".into(),
+            description: String::new(),
+            fields: vec![WriteToolField {
+                name: "status".into(),
+                required: false,
+                fill: None,
+            }],
+            key_fields: Some(vec!["slug".into(), " slug ".into()]),
+            output_obligation: None,
+        };
+        assert!(decl.validate().is_err());
+
+        let unknown = serde_json::from_value::<UpdateToolDecl>(serde_json::json!({
+            "kind": "update",
+            "tool_name": "update_item",
+            "collection": "Item",
+            "fields": [{"name": "status"}],
+            "filter_fields": []
+        }));
+        assert!(unknown.is_err());
+
+        let tools: crate::Tools = serde_json::from_value(serde_json::json!({
+            "node_did": "did:key:owner",
+            "tools_id": "t1",
+            "integrations": {
+                "plugins": [{
+                    "plugin": "pack/tool@1.0.0",
+                    "input_fields": [{
+                        "name": "mode",
+                        "fill": {"literal": 42}
+                    }]
+                }]
+            }
+        }))
+        .unwrap();
+        assert!(tools.validate_stored().is_err());
     }
 }

@@ -734,27 +734,23 @@ impl ToolPolicySurface {
                     EndpointScope::None => None,
                     EndpointScope::All => Some(decl.clone()),
                     EndpointScope::Only(grants) => grants.get(&key).and_then(|fields| {
-                        // Dropping a key field or a filled field would alter
-                        // target or invariant semantics (fail-open). Drop the
-                        // whole tool instead.
-                        if decl
+                        // Transactional revalidation checks exact declaration
+                        // equality against the stored DatastoreToolSurface, so
+                        // narrowing an update declaration's fields would fail
+                        // at call time; drop fail-closed unless every key and
+                        // declared field is granted.
+                        let all_granted = decl
                             .effective_key_fields()
                             .iter()
-                            .any(|key| !fields.contains(key.trim()))
-                            || decl.fields.iter().any(|field| {
-                                field.fill.is_some() && !fields.contains(field.name.trim())
-                            })
-                        {
-                            return None;
-                        }
-                        let mut narrowed = decl.clone();
-                        narrowed.fields = decl
-                            .fields
-                            .iter()
-                            .filter(|field| fields.contains(field.name.trim()))
-                            .cloned()
-                            .collect::<Vec<WriteToolField>>();
-                        narrowed.is_well_formed().then_some(narrowed)
+                            .all(|key| fields.contains(key.trim()))
+                            && decl
+                                .fields
+                                .iter()
+                                .all(|field| fields.contains(field.name.trim()));
+                        (all_granted
+                            && decl.is_well_formed()
+                            && decl.output_obligation_is_well_formed())
+                        .then(|| decl.clone())
                     }),
                 }
             })

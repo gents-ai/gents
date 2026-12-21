@@ -382,63 +382,109 @@ impl<'de> serde::Deserialize<'de> for WriteToolDecl {
     }
 }
 
+pub(crate) fn validate_write_collection(tool_name: &str, collection: &str) -> Result<()> {
+    if tool_name.trim().is_empty() {
+        anyhow::bail!("tool_name must be non-empty");
+    }
+    gents_store::graphql::validate_collection_identifier(collection)
+        .map_err(|error| anyhow::anyhow!("invalid collection {collection:?}: {error}"))?;
+    reject_protected_collection_name(collection)?;
+    reject_managed_collection_name(collection)?;
+    reject_workspace_datastore_write(collection)?;
+    Ok(())
+}
+
+pub(crate) fn validate_write_fields(
+    fields: &[WriteToolField],
+    reject_doc_id: bool,
+    reject_duplicates: bool,
+) -> Result<()> {
+    let mut seen = rapidhash::RapidHashSet::default();
+    for (index, field) in fields.iter().enumerate() {
+        let name = field.name.trim();
+        if name.is_empty() {
+            anyhow::bail!("invalid field[{index}] name: empty name");
+        }
+        gents_store::graphql::validate_graphql_name(name).map_err(|error| {
+            anyhow::anyhow!("invalid field[{index}] name {:?}: {error}", field.name)
+        })?;
+        if name == crate::SIGNER_FIELD {
+            anyhow::bail!(
+                "field[{index}] {} is read from the document's signature and cannot be written",
+                crate::SIGNER_FIELD
+            );
+        }
+        if reject_doc_id && name == crate::DOC_ID_ARG {
+            anyhow::bail!(
+                "field[{index}] {} is the document identity and cannot be declared as a writable field",
+                crate::DOC_ID_ARG
+            );
+        }
+        if reject_duplicates && !seen.insert(name) {
+            anyhow::bail!(
+                "duplicate field name {:?}; each field in a declaration must have a unique name",
+                name
+            );
+        }
+        if field.required {
+            match &field.fill {
+                Some(WriteToolFieldFill::Correlation) => {
+                    anyhow::bail!(
+                        "field[{index}] {:?} is runtime-filled and cannot be required",
+                        field.name
+                    );
+                }
+                Some(WriteToolFieldFill::Literal(_)) => {
+                    anyhow::bail!(
+                        "field[{index}] {:?} is fixed by the surface and cannot be required",
+                        field.name
+                    );
+                }
+                _ => {}
+            }
+        }
+        if let Some(WriteToolFieldFill::SourceField(source_field)) = &field.fill {
+            gents_store::graphql::validate_graphql_name(source_field).map_err(|error| {
+                anyhow::anyhow!("field[{index}] has invalid source_field {source_field:?}: {error}")
+            })?;
+        }
+        if let Some(WriteToolFieldFill::Literal(value)) = &field.fill {
+            anyhow::ensure!(
+                is_scalar_literal(value),
+                "field[{index}] {:?} literal fill must be a scalar string, number, or boolean",
+                field.name
+            );
+        }
+        if name == "requester_did"
+            && !field
+                .fill
+                .as_ref()
+                .is_some_and(WriteToolFieldFill::is_runtime_fill)
+        {
+            anyhow::bail!(
+                "field[{index}] requester_did is node identity and must be runtime-filled"
+            );
+        }
+    }
+    Ok(())
+}
+
 impl WriteToolDecl {
     /// Validate the declaration once for every registration and execution path.
     pub fn validate(&self) -> Result<()> {
-        if self.tool_name.trim().is_empty() {
-            anyhow::bail!("tool_name must be non-empty");
-        }
-        gents_store::graphql::validate_collection_identifier(&self.collection).map_err(
-            |error| anyhow::anyhow!("invalid collection {:?}: {error}", self.collection),
-        )?;
-        reject_protected_collection_name(&self.collection)?;
-        reject_managed_collection_name(&self.collection)?;
-        reject_workspace_datastore_write(&self.collection)?;
-        for (index, field) in self.fields.iter().enumerate() {
-            if field.name.trim().is_empty() {
-                anyhow::bail!("invalid field[{index}] name: empty name");
-            }
-            gents_store::graphql::validate_graphql_name(&field.name).map_err(|error| {
-                anyhow::anyhow!("invalid field[{index}] name {:?}: {error}", field.name)
-            })?;
-            if field.name.trim() == crate::SIGNER_FIELD {
-                anyhow::bail!(
-                    "field[{index}] {} is read from the document's signature and cannot be written",
-                    crate::SIGNER_FIELD
-                );
-            }
-            if matches!(
-                field.fill,
-                Some(WriteToolFieldFill::Correlation | WriteToolFieldFill::Literal(_))
-            ) && field.required
-            {
-                anyhow::bail!(
-                    "field[{index}] {:?} is runtime-filled and cannot be required",
-                    field.name
-                );
-            }
-            if let Some(WriteToolFieldFill::Literal(value)) = &field.fill {
-                anyhow::ensure!(
-                    is_scalar_literal(value),
-                    "field[{index}] {:?} literal fill must be a scalar string, number, or boolean",
-                    field.name
-                );
-            }
-            if field.name == "requester_did" && field.fill.is_none() {
-                anyhow::bail!(
-                    "field[{index}] requester_did is node identity and must be runtime-filled"
-                );
-            }
-        }
+        validate_write_collection(&self.tool_name, &self.collection)?;
+        validate_write_fields(&self.fields, false, false)?;
         if let Some(keys) = &self.key_fields {
             anyhow::ensure!(!keys.is_empty(), "key_fields must name at least one field");
+            let mut seen_keys = rapidhash::RapidHashSet::default();
             for (index, key) in keys.iter().enumerate() {
+                let trimmed = key.trim();
                 anyhow::ensure!(
-                    self.fields.iter().any(|field| field.name == *key),
+                    self.fields.iter().any(|field| field.name == trimmed),
                     "key_fields[{index}] {key:?} is not one of the declared fields"
                 );
                 anyhow::ensure!(
-                    !keys[..index].contains(key),
+                    seen_keys.insert(trimmed),
                     "key_fields[{index}] {key:?} is named twice"
                 );
             }
@@ -662,15 +708,18 @@ pub fn runtime_filled_refusal(
     surface_id: Option<&str>,
     fill: &WriteToolFieldFill,
 ) -> String {
-    let source = match fill {
-        WriteToolFieldFill::Correlation => "the request/trigger correlation ID".to_owned(),
-        WriteToolFieldFill::SourceField(name) => format!("trigger document field {name:?}"),
-        WriteToolFieldFill::Literal(value) => format!("the fixed literal value {value}"),
-    };
-    format!(
-        "{kind} `{field}` is runtime-filled and must not be supplied to tool `{tool_name}`. The runtime uses {source}. For a caller-supplied value, remove fill from this field. {}",
-        surface_recovery(tool_name, surface_id)
-    )
+    let recovery = surface_recovery(tool_name, surface_id);
+    match fill {
+        WriteToolFieldFill::Literal(value) => format!(
+            "{kind} `{field}` is fixed by the surface and must not be supplied to tool `{tool_name}`. The surface fixes this field to {value}. For a caller-supplied value, remove fill from this field. {recovery}"
+        ),
+        WriteToolFieldFill::Correlation => format!(
+            "{kind} `{field}` is runtime-filled and must not be supplied to tool `{tool_name}`. The runtime uses the request/trigger correlation ID. For a caller-supplied value, remove fill from this field. {recovery}"
+        ),
+        WriteToolFieldFill::SourceField(name) => format!(
+            "{kind} `{field}` is runtime-filled and must not be supplied to tool `{tool_name}`. The runtime uses trigger document field {name:?}. For a caller-supplied value, remove fill from this field. {recovery}"
+        ),
+    }
 }
 
 pub fn undeclared_field_refusal(
@@ -680,13 +729,22 @@ pub fn undeclared_field_refusal(
     surface_id: Option<&str>,
     allowed: &[&str],
 ) -> String {
-    let contract = if kind == "filter" {
-        "Query fields selects returned columns; filter_fields declares filter arguments."
-    } else {
-        "Create fields declares writable arguments; omitted or empty fields permits none. Schema fields are not inherited."
+    let (label, contract) = match kind {
+        "filter" => (
+            "filter",
+            "Query fields selects returned columns; filter_fields declares filter arguments.",
+        ),
+        "update" => (
+            "field",
+            "Update fields declares writable arguments and key_fields (or _docID) selects the document. Schema fields are not inherited.",
+        ),
+        other => (
+            other,
+            "Create fields declares writable arguments; omitted or empty fields permits none. Schema fields are not inherited.",
+        ),
     };
     format!(
-        "{kind} `{field}` is not permitted by tool `{tool_name}`. Allowed {kind} arguments: {allowed:?}. {contract} To expose this argument, add {{\"name\":{field:?}}} to the declaration. {}",
+        "{label} `{field}` is not permitted by tool `{tool_name}`. Allowed {label} arguments: {allowed:?}. {contract} To expose this argument, add {{\"name\":{field:?}}} to the declaration. {}",
         surface_recovery(tool_name, surface_id)
     )
 }

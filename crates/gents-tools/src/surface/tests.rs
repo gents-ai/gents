@@ -2996,23 +2996,48 @@ fn update_surface_entries_advertise_collect_source_fills_and_narrow_fail_closed(
     );
     assert!(resolved.tool_names().contains(&"approve_ticket".to_owned()));
     assert!(resolved.source_fill_fields().contains("actor_id"));
+    let explanation =
+        cfg.explain_with_runtime(true, "did:key:zNode", &rapidhash::RapidHashSet::default());
+    assert_eq!(
+        explanation.included.get("update_tools"),
+        Some(&vec!["approve_ticket".to_owned()])
+    );
 
-    // Narrowing policy that drops a key field or filled field drops the whole tool fail-closed.
     let mut dropped_key_policy = ToolPolicySurface::runtime_all();
     dropped_key_policy.write_tools = EndpointScope::Only(std::collections::BTreeMap::from([(
         ("approve_ticket".into(), "Ticket".into()),
         std::collections::BTreeSet::from(["status".into(), "approver".into(), "notes".into()]),
     )]));
     assert!(dropped_key_policy
-        .update_decls_for_runtime(&[update_decl.clone()])
+        .update_decls_for_runtime(std::slice::from_ref(&update_decl))
         .is_empty());
 
-    let mut dropped_fill_policy = ToolPolicySurface::runtime_all();
-    dropped_fill_policy.write_tools = EndpointScope::Only(std::collections::BTreeMap::from([(
-        ("approve_ticket".into(), "Ticket".into()),
-        std::collections::BTreeSet::from(["ticket_id".into(), "approver".into(), "notes".into()]),
-    )]));
-    assert!(dropped_fill_policy
-        .update_decls_for_runtime(&[update_decl])
+    let mut dropped_optional_policy = ToolPolicySurface::runtime_all();
+    dropped_optional_policy.write_tools =
+        EndpointScope::Only(std::collections::BTreeMap::from([(
+            ("approve_ticket".into(), "Ticket".into()),
+            std::collections::BTreeSet::from([
+                "ticket_id".into(),
+                "status".into(),
+                "approver".into(),
+            ]),
+        )]));
+    assert!(dropped_optional_policy
+        .update_decls_for_runtime(std::slice::from_ref(&update_decl))
         .is_empty());
+
+    let mut exact_policy = ToolPolicySurface::runtime_all();
+    exact_policy.write_tools = EndpointScope::Only(std::collections::BTreeMap::from([(
+        ("approve_ticket".into(), "Ticket".into()),
+        std::collections::BTreeSet::from([
+            "ticket_id".into(),
+            "status".into(),
+            "approver".into(),
+            "notes".into(),
+        ]),
+    )]));
+    assert_eq!(
+        exact_policy.update_decls_for_runtime(std::slice::from_ref(&update_decl)),
+        vec![update_decl]
+    );
 }

@@ -1,26 +1,26 @@
 import Proofs.Shared.ToolPolicy.WriteInput
+import Proofs.Documents.DatastoreProtection
 import Proofs.Session.SourceFieldFill
 import Proofs.Tools.DocumentSigner
-import Proofs.Tools.DatastoreUpsert
 
-/-! Unified model of `DatastoreToolSurface` entries (`create`, `upsert`,
-`update`, and `query` fills).
+/-! Model of `DatastoreToolSurface` entries (`create`, `update`, and `query`
+filter fills). Upsert target selection (`create` vs `update` by writer
+provenance) lives in `Proofs.Tools.DatastoreUpsert`.
 
-- Every surface kind shares `protectedCollections`, `Fill`, `Field`, `Request`,
-  `Stored`, `stored`, `DocumentSigner.reservedField`, and
-  `ToolPolicy.WriteInput.admits`.
+- Every entry shares `Documents.DatastoreProtection.protectedCollections`,
+  `Fill`, `Field`, `fieldWellFormed`, `Request`, `Stored`, `stored`,
+  `DocumentSigner.reservedField`, and `ToolPolicy.WriteInput.admits`.
+- `requester_did` is node identity and may only be populated by a runtime fill
+  (`.correlation` or `.sourceField`), never by the caller or a `.literal` fill.
 - Runtime-filled (`correlation`, `sourceField`) and `literal` fields are hidden
   from the caller's schema, refused when supplied by the caller, and stamped at
   call time. An optional `sourceField` the trigger did not capture is omitted
   from a write, while a `literal` fill is always stamped/filtered regardless of
   request correlation or trigger context.
-- `create` creates one document.
-- `upsert` (`DatastoreUpsert`) creates when absent and updates only when the
-  writer signed every version (`DocumentSigner.signedOnlyBy`).
 - `update` (`DatastoreWrite.Update`) modifies one existing document found by
   `_docID` (when `key_fields` is absent) or unique `key_fields` match, writes
-  only declared non-key fields, never creates, never deletes, and defers write
-  authorization strictly to DefraDB ACP (no `signed_only_by` block).
+  only declared non-key fields, never creates, and defers write authorization
+  strictly to DefraDB ACP (no `signed_only_by` block).
 - `query` filter fills bridge directly into
   `Session.SourceFieldFill.queryFilterDisposition`. -/
 
@@ -32,11 +32,13 @@ open ToolPolicy.WriteInput
 owners; a datastore tool may never write them, even when the collection
 exists on the node. -/
 def protectedCollections : List String :=
-  ["EvalDefinition", "EvalRun", "EvalTrial", "EvalVerdict", "OptimizationJob",
-   "PendingChatSubmission", "ClientAuthoredSubmission", "ClientOutboxSequence"]
+  Documents.DatastoreProtection.protectedCollections
 
 /-- Reserved target argument name for `_docID`-addressed update tools. -/
 def docIdArg : String := "_docID"
+
+/-- Reserved node-identity field that only runtime fills may populate. -/
+def requesterDidField : String := "requester_did"
 
 inductive Fill where
   | caller
@@ -44,6 +46,12 @@ inductive Fill where
   | sourceField
   | literal
   deriving DecidableEq, Repr
+
+/-- Whether a fill is supplied by the runtime from the running request/trigger
+context (rather than by the caller or a static declaration literal). -/
+def Fill.isRuntime : Fill → Bool
+  | .correlation | .sourceField => true
+  | .caller | .literal => false
 
 /-- Maps a `DatastoreToolSurface` field fill to the bounded query filter role
 owned by `Session.SourceFieldFill`. -/
@@ -58,6 +66,17 @@ structure Field where
   required : Bool
   fill : Fill
   deriving DecidableEq, Repr
+
+/-- Field-level declaration rules shared by write and update declarations:
+non-empty name, never `_docID` or `_signer`, `required: true` forbidden on
+always-present fills (`.correlation` and `.literal`), and `requester_did`
+restricted to runtime fills (never caller-supplied or `.literal`). -/
+def fieldWellFormed (f : Field) : Bool :=
+  !f.name.isEmpty &&
+  f.name != docIdArg &&
+  f.name != DocumentSigner.reservedField &&
+  !((f.fill == .correlation || f.fill == .literal) && f.required) &&
+  (f.name != requesterDidField || f.fill.isRuntime)
 
 /-- A trigger field captured by the running request, together with whether its
 value is non-empty after trimming whitespace. -/
@@ -130,6 +149,16 @@ def written (collection : String) (fields : List Field) (supplied : List String)
   if call collection fields supplied request = .written then
     some (fields.map (stored supplied request))
   else none
+
+theorem literal_cannot_forge_requester_did (f : Field)
+    (hname : f.name = requesterDidField) (hlit : f.fill = .literal) :
+    fieldWellFormed f = false := by
+  simp [fieldWellFormed, hname, hlit, Fill.isRuntime]
+
+theorem caller_cannot_forge_requester_did (f : Field)
+    (hname : f.name = requesterDidField) (hcaller : f.fill = .caller) :
+    fieldWellFormed f = false := by
+  simp [fieldWellFormed, hname, hcaller, Fill.isRuntime]
 
 theorem rejects_a_persisted_protected_collection_at_execution (collection : String)
     (fields : List Field) (supplied : List String) (request : Request)
@@ -208,23 +237,27 @@ theorem literal_query_filter_always_applies (f : Field) (lit : f.fill = .literal
 
 namespace Update
 
-/-- A declaration is well-formed when the collection is not protected, every
-declared field is valid and distinct (never `_docID` or `_signer`), any declared
-keys are distinct and never `_docID` or `_signer`, and at least one declared
-field is writable (not a lookup key). -/
-def wellFormedDeclaration (collection : String) (fields : List Field) (keys : List String) : Bool :=
+/-- A declaration is well-formed when the collection is allowed for update
+(never protected, managed, or `MailboxItem`), every declared field satisfies
+`fieldWellFormed` and has a distinct name, any declared keys are distinct and
+never `_docID` or `_signer`, and at least one declared field is writable (not a
+lookup key). -/
+def wellFormedDeclaration (collection : String) (managed mailbox : Bool)
+    (fields : List Field) (keys : List String) : Bool :=
+  let collectionAllowed :=
+    !Documents.DatastoreProtection.writeDeclarationRefused
+      (protectedCollections.contains collection) managed mailbox && !mailbox
   let fieldNames := fields.map (·.name)
   let validFields :=
     !fields.isEmpty &&
     fieldNames.eraseDups.length == fieldNames.length &&
-    fields.all (fun f =>
-      !f.name.isEmpty && f.name != docIdArg && f.name != DocumentSigner.reservedField)
+    fields.all fieldWellFormed
   let validKeys :=
     keys.eraseDups.length == keys.length &&
     keys.all (fun k =>
       !k.isEmpty && k != docIdArg && k != DocumentSigner.reservedField)
   let hasWritable := fields.any (fun f => !keys.contains f.name)
-  DatastoreWrite.wellFormed collection && validFields && validKeys && hasWritable
+  collectionAllowed && validFields && validKeys && hasWritable
 
 /-- Writable (non-key) fields of an update declaration. Key fields are used for
 lookup only and omitted from the mutation input so `@immutable` keys update
@@ -269,20 +302,21 @@ inductive Outcome where
   | refusedAcp
   deriving DecidableEq, Repr
 
+/-- Whether every caller-supplied argument is in `exposed`. -/
+def noUndeclaredArgs (fields : List Field) (keys : List String) (supplied : List String) : Bool :=
+  let allowed := exposed fields keys
+  supplied.all (allowed.contains ·)
+
 /-- Whether every target argument the caller must supply is present. -/
 def targetSupplied (fields : List Field) (keys : List String) (supplied : List String) : Bool :=
   if keys.isEmpty then supplied.contains docIdArg
   else (keys.filter (keyIsCallerSupplied fields)).all (supplied.contains ·)
 
-/-- Whether all caller-supplied arguments are permitted and required writable
-fields are present. -/
-def argsAdmitted (fields : List Field) (keys : List String) (supplied : List String) : Bool :=
-  let allowed := exposed fields keys
-  let noUndeclared := supplied.all (allowed.contains ·)
-  let writableOk := (writableFields fields keys).all fun f =>
+/-- Whether every required caller-supplied writable field is present. -/
+def writableAdmitted (fields : List Field) (keys : List String) (supplied : List String) : Bool :=
+  (writableFields fields keys).all fun f =>
     admits .text true f.required (f.fill != .caller)
       (if supplied.contains f.name then some .text else none)
-  noUndeclared && writableOk
 
 /-- Whether any active correlation or required/key source-field fill is missing
 from the running request. -/
@@ -297,16 +331,21 @@ def plannedWrites (fields : List Field) (keys : List String) (supplied : List St
     (request : Request) : List Stored :=
   (writableFields fields keys).map (stored supplied request)
 
-/-- Decision for one bounded update call. DefraDB ACP (`acpAllowsUpdate`) is the
-sole write authorization gate; signer provenance is never checked. -/
+/-- Decision for one bounded update call. Check order matches the runtime
+execution pipeline: collection/declaration validity, filled-field override
+refusal, undeclared argument refusal, caller target presence, writable field
+validation, runtime fill context resolution, non-empty write check, lookup,
+and DefraDB ACP (`acpAllowsUpdate`, with no signer-provenance gate). -/
 def call (collection : String) (fields : List Field) (keys : List String)
     (supplied : List String) (request : Request) (matchCount : MatchCount)
     (acpAllowsUpdate : Bool) : Outcome :=
   if !DatastoreWrite.wellFormed collection then .refusedProtected
+  else if !wellFormedDeclaration collection false false fields keys then .refusedInvalid
   else if fields.any (fun f => f.fill != .caller && supplied.contains f.name) then
     .refusedRuntimeFilled
+  else if !noUndeclaredArgs fields keys supplied then .refusedInvalid
   else if !targetSupplied fields keys supplied then .refusedMissingTarget
-  else if !argsAdmitted fields keys supplied then .refusedInvalid
+  else if !writableAdmitted fields keys supplied then .refusedInvalid
   else if missingRuntimeContext fields keys request then .refusedUncorrelated
   else if (plannedWrites fields keys supplied request).all (· == .absent) then
     .refusedNoWriteFields
@@ -324,64 +363,69 @@ def written (collection : String) (fields : List Field) (keys : List String)
     some (plannedWrites fields keys supplied request)
   else none
 
-theorem rejects_protected_collection (collection : String) (fields : List Field)
+theorem call_eq_updated_iff (collection : String) (fields : List Field)
     (keys supplied : List String) (request : Request) (matchCount : MatchCount)
-    (acpAllowsUpdate : Bool)
+    (acpAllowsUpdate : Bool) :
+    call collection fields keys supplied request matchCount acpAllowsUpdate = .updated ↔
+      DatastoreWrite.wellFormed collection = true ∧
+      wellFormedDeclaration collection false false fields keys = true ∧
+      fields.any (fun f => f.fill != .caller && supplied.contains f.name) = false ∧
+      noUndeclaredArgs fields keys supplied = true ∧
+      targetSupplied fields keys supplied = true ∧
+      writableAdmitted fields keys supplied = true ∧
+      missingRuntimeContext fields keys request = false ∧
+      (plannedWrites fields keys supplied request).all (· == .absent) = false ∧
+      matchCount = .one ∧
+      acpAllowsUpdate = true := by
+  unfold call
+  cases DatastoreWrite.wellFormed collection <;>
+    simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true, true_and, false_and, reduceCtorEq]
+  cases wellFormedDeclaration collection false false fields keys <;>
+    simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true, true_and, false_and, reduceCtorEq]
+  cases fields.any (fun f => f.fill != .caller && supplied.contains f.name) <;>
+    simp only [↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, true_and, false_and, reduceCtorEq]
+  cases noUndeclaredArgs fields keys supplied <;>
+    simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true, true_and, false_and, reduceCtorEq]
+  cases targetSupplied fields keys supplied <;>
+    simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true, true_and, false_and, reduceCtorEq]
+  cases writableAdmitted fields keys supplied <;>
+    simp only [Bool.not_false, Bool.not_true, ↓reduceIte, Bool.false_eq_true, true_and, false_and, reduceCtorEq]
+  cases missingRuntimeContext fields keys request <;>
+    simp only [↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, true_and, false_and, reduceCtorEq]
+  cases (plannedWrites fields keys supplied request).all (· == .absent) <;>
+    simp only [↓reduceIte, Bool.false_eq_true, Bool.true_eq_false, true_and, false_and, reduceCtorEq]
+  cases matchCount <;> cases acpAllowsUpdate <;> simp
+
+theorem rejects_protected_collection (collection : String) (managed mailbox : Bool)
+    (fields : List Field) (keys supplied : List String) (request : Request)
+    (matchCount : MatchCount) (acpAllowsUpdate : Bool)
     (guarded : protectedCollections.contains collection = true) :
-    wellFormedDeclaration collection fields keys = false ∧
+    wellFormedDeclaration collection managed mailbox fields keys = false ∧
       call collection fields keys supplied request matchCount acpAllowsUpdate = .refusedProtected := by
   refine ⟨?_, ?_⟩
-  · simp only [wellFormedDeclaration, DatastoreWrite.wellFormed, guarded, Bool.not_true, Bool.false_and]
+  · simp only [wellFormedDeclaration, Documents.DatastoreProtection.writeDeclarationRefused,
+      guarded, Bool.true_or, Bool.not_true, Bool.false_and]
   · simp only [call, DatastoreWrite.wellFormed, guarded, Bool.not_true, Bool.not_false, ↓reduceIte]
 
 theorem never_creates (collection : String) (fields : List Field)
     (keys supplied : List String) (request : Request) (matchCount : MatchCount)
     (acpAllowsUpdate : Bool)
     (ok : call collection fields keys supplied request matchCount acpAllowsUpdate = .updated) :
-    matchCount = .one := by
-  unfold call at ok
-  split at ok
-  · exact absurd ok (by decide)
-  · split at ok
-    · exact absurd ok (by decide)
-    · split at ok
-      · exact absurd ok (by decide)
-      · split at ok
-        · exact absurd ok (by decide)
-        · split at ok
-          · exact absurd ok (by decide)
-          · split at ok
-            · exact absurd ok (by decide)
-            · cases matchCount with
-              | none => simp at ok
-              | several => simp at ok
-              | one => rfl
+    matchCount = .one :=
+  ((call_eq_updated_iff ..).mp ok).2.2.2.2.2.2.2.2.1
 
 theorem never_updates_ambiguous (collection : String) (fields : List Field)
     (keys supplied : List String) (request : Request) (acpAllowsUpdate : Bool) :
     call collection fields keys supplied request .several acpAllowsUpdate ≠ .updated := by
   intro h
-  have h1 := never_creates collection fields keys supplied request .several acpAllowsUpdate h
-  exact absurd h1 (by decide)
+  exact absurd (never_creates collection fields keys supplied request .several acpAllowsUpdate h) (by decide)
 
 theorem acp_denial_blocks_update (collection : String) (fields : List Field)
     (keys supplied : List String) (request : Request) (matchCount : MatchCount) :
     call collection fields keys supplied request matchCount false ≠ .updated := by
   intro ok
-  unfold call at ok
-  split at ok
-  · exact absurd ok (by decide)
-  · split at ok
-    · exact absurd ok (by decide)
-    · split at ok
-      · exact absurd ok (by decide)
-      · split at ok
-        · exact absurd ok (by decide)
-        · split at ok
-          · exact absurd ok (by decide)
-          · split at ok
-            · exact absurd ok (by decide)
-            · cases matchCount <;> simp at ok
+  have hacp := ((call_eq_updated_iff ..).mp ok).2.2.2.2.2.2.2.2.2
+  exact absurd hacp (by decide)
 
 theorem target_by_doc_id_exposes_doc_id (fields : List Field) :
     docIdArg ∈ exposed fields [] := by
@@ -429,69 +473,12 @@ theorem written_has_at_least_one_non_absent_field (collection : String) (fields 
   next hcall =>
     injection h with hout
     rw [← hout]
-    unfold call at hcall
-    split at hcall; · exact absurd hcall (by decide)
-    split at hcall; · exact absurd hcall (by decide)
-    split at hcall; · exact absurd hcall (by decide)
-    split at hcall; · exact absurd hcall (by decide)
-    split at hcall; · exact absurd hcall (by decide)
-    split at hcall
-    · exact absurd hcall (by decide)
-    · rename_i hnotall
-      have hfalse : (plannedWrites fields keys supplied request).all (· == .absent) = false := by
-        cases hall : (plannedWrites fields keys supplied request).all (· == .absent) with
-        | false => rfl
-        | true => exact absurd hall hnotall
-      rw [List.all_eq_false] at hfalse
-      obtain ⟨s, hsmem, hsne⟩ := hfalse
-      exact ⟨s, hsmem, by simpa using hsne⟩
+    have hfalse := ((call_eq_updated_iff ..).mp hcall).2.2.2.2.2.2.2.1
+    rw [List.all_eq_false] at hfalse
+    obtain ⟨s, hsmem, hsne⟩ := hfalse
+    exact ⟨s, hsmem, by simpa using hsne⟩
   next => cases h
 
 end Update
-
-/-! ## Unified `DatastoreToolSurface` capabilities across all four kinds -/
-
-inductive SurfaceKind where
-  | create
-  | upsert
-  | update
-  | query
-  deriving DecidableEq, Repr
-
-def surfaceCreates : SurfaceKind → Bool
-  | .create | .upsert => true
-  | .update | .query => false
-
-def surfaceDeletes : SurfaceKind → Bool := fun _ => false
-
-def surfaceRequiresSignerMatch : SurfaceKind → Bool
-  | .upsert => true
-  | .create | .update | .query => false
-
-theorem no_surface_kind_deletes (kind : SurfaceKind) :
-    surfaceDeletes kind = false := rfl
-
-theorem upsert_updates_only_writer_signed_while_update_defers_to_acp
-    (keyed : Bool) (existing : DatastoreUpsert.Existing)
-    (collection : String) (fields : List Field) (keys supplied : List String)
-    (request : Request) (matchCount : Update.MatchCount) :
-    (DatastoreUpsert.call keyed existing = .updated → existing = .mine) ∧
-    (Update.call collection fields keys supplied request matchCount false ≠ .updated) ∧
-    (surfaceRequiresSignerMatch .upsert = true ∧ surfaceRequiresSignerMatch .update = false) :=
-  ⟨DatastoreUpsert.updates_only_what_the_writer_signed keyed existing,
-   Update.acp_denial_blocks_update collection fields keys supplied request matchCount,
-   ⟨rfl, rfl⟩⟩
-
-theorem only_create_and_upsert_create_documents
-    (keyed : Bool) (existing : DatastoreUpsert.Existing)
-    (collection : String) (fields : List Field) (keys supplied : List String)
-    (request : Request) (acpAllowsUpdate : Bool) :
-    (DatastoreUpsert.call keyed existing = .created → existing = .none) ∧
-    (Update.call collection fields keys supplied request .none acpAllowsUpdate ≠ .updated) ∧
-    (surfaceCreates .create = true ∧ surfaceCreates .upsert = true ∧
-      surfaceCreates .update = false ∧ surfaceCreates .query = false) :=
-  ⟨DatastoreUpsert.creates_only_when_no_document_has_the_key keyed existing,
-   fun h => absurd (Update.never_creates collection fields keys supplied request .none acpAllowsUpdate h) (by decide),
-   ⟨rfl, rfl, rfl, rfl⟩⟩
 
 end DatastoreWrite

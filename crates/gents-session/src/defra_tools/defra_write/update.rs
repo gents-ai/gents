@@ -1,11 +1,15 @@
 use anyhow::{anyhow, bail, Context, Result};
 use gents_loop::tool::ToolDefinition;
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 
-use gents_documents::{UpdateToolDecl, WriteToolFieldFill, DOC_ID_ARG};
+use gents_documents::{UpdateToolDecl, DOC_ID_ARG};
 use gents_store::config_client::ConfigAccess;
 
-use super::{field_parameters, input, written_document, DefraWriteError};
+use super::{
+    ensure_ux_client_signing_allowed, field_parameters, input, lookup_matching_doc_ids,
+    resolve_fill_to_value, resolved_collection_field_types, written_document, DefraWriteError,
+};
 
 const PLACEHOLDER_UPDATE_TOOL_NAME: &str = "defra_update";
 
@@ -61,7 +65,12 @@ impl BoundedUpdateTool {
         self.ensure_declaration()?;
         #[cfg(feature = "embedded-node")]
         if matches!(self.access, ConfigAccess::Local(_)) {
-            self.field_types()?;
+            super::local_field_types(
+                &self.access,
+                &self.decl.collection,
+                &self.decl.fields,
+                self.decl.effective_key_fields(),
+            )?;
         }
         Ok(())
     }
@@ -72,84 +81,22 @@ impl BoundedUpdateTool {
             .map_err(|error| anyhow!("invalid bounded update tool declaration: {error}"))
     }
 
-    #[cfg(feature = "embedded-node")]
-    fn field_types(&self) -> Result<std::collections::BTreeMap<String, String>> {
-        let ConfigAccess::Local(local) = &self.access else {
-            bail!(
-                "collection `{}` is read over HTTP at the call",
-                self.decl.collection
-            );
-        };
-        let collection = local
-            .node()
-            .get_collection(&self.decl.collection)?
-            .ok_or_else(|| anyhow!("collection `{}` is not available", self.decl.collection))?;
-        self.field_types_of(&collection)
+    async fn resolved_field_types(&self) -> Result<BTreeMap<String, String>> {
+        resolved_collection_field_types(
+            &self.access,
+            &self.decl.collection,
+            &self.decl.fields,
+            self.decl.effective_key_fields(),
+        )
+        .await
     }
 
-    async fn resolved_field_types(&self) -> Result<std::collections::BTreeMap<String, String>> {
-        #[cfg(feature = "embedded-node")]
-        if matches!(self.access, ConfigAccess::Local(_)) {
-            return self.field_types();
-        }
-        let version = self
-            .access
-            .collection_version(&self.decl.collection)
-            .await?
-            .ok_or_else(|| anyhow!("collection `{}` is not available", self.decl.collection))?;
-        let collection: ::schema::CollectionVersion = serde_json::from_value(version)
-            .with_context(|| format!("decoding the `{}` schema", self.decl.collection))?;
-        self.field_types_of(&collection)
-    }
-
-    fn field_types_of(
-        &self,
-        collection: &::schema::CollectionVersion,
-    ) -> Result<std::collections::BTreeMap<String, String>> {
-        let mut types = std::collections::BTreeMap::new();
-        for field in &self.decl.fields {
-            let schema_field = collection
-                .fields
-                .iter()
-                .find(|f| f.name == field.name)
-                .ok_or_else(|| {
-                    anyhow!(
-                        "field `{}` is absent from `{}`",
-                        field.name,
-                        self.decl.collection
-                    )
-                })?;
-            let schema = schema_field.kind.graphql_type_name();
-            field_parameters(schema)?;
-            if let Some(WriteToolFieldFill::Literal(literal)) = &field.fill {
-                input::literal(schema, literal).with_context(|| {
-                    format!(
-                        "literal fill on field `{}` does not match `{schema}`",
-                        field.name
-                    )
-                })?;
-            }
-            types.insert(field.name.clone(), schema.to_owned());
-        }
-        for key in self.decl.effective_key_fields() {
-            if types.contains_key(key) {
-                continue;
-            }
-            let schema_field = collection
-                .fields
-                .iter()
-                .find(|f| f.name == *key)
-                .ok_or_else(|| {
-                    anyhow!(
-                        "key field `{key}` is absent from `{}`",
-                        self.decl.collection
-                    )
-                })?;
-            let schema = schema_field.kind.graphql_type_name();
-            field_parameters(schema)?;
-            types.insert(key.clone(), schema.to_owned());
-        }
-        Ok(types)
+    fn key_fill(&self, key: &str) -> Option<&gents_documents::WriteToolFieldFill> {
+        self.decl
+            .fields
+            .iter()
+            .find(|field| field.name == key)
+            .and_then(|field| field.fill.as_ref())
     }
 
     fn exposed_arg_names(&self) -> Vec<&str> {
@@ -158,13 +105,7 @@ impl BoundedUpdateTool {
             names.push(DOC_ID_ARG);
         } else {
             for key in self.decl.effective_key_fields() {
-                let filled = self
-                    .decl
-                    .fields
-                    .iter()
-                    .find(|field| field.name == *key)
-                    .is_some_and(|field| field.fill.is_some());
-                if !filled {
+                if self.key_fill(key).is_none() {
                     names.push(key.as_str());
                 }
             }
@@ -179,13 +120,7 @@ impl BoundedUpdateTool {
 
     fn validate_caller_args(&self, args: &Map<String, Value>) -> Result<()> {
         for key in args.keys() {
-            if let Some(fill) = self
-                .decl
-                .fields
-                .iter()
-                .find(|field| &field.name == key)
-                .and_then(|field| field.fill.as_ref())
-            {
+            if let Some(fill) = self.key_fill(key) {
                 bail!(
                     "{}",
                     gents_documents::runtime_filled_refusal(
@@ -204,7 +139,7 @@ impl BoundedUpdateTool {
                 bail!(
                     "{}",
                     gents_documents::undeclared_field_refusal(
-                        "field",
+                        "update",
                         key,
                         &self.decl.tool_name,
                         self.surface_id.as_deref(),
@@ -216,15 +151,9 @@ impl BoundedUpdateTool {
         Ok(())
     }
 
-    fn resolve_target_spec(
-        &self,
-        call: &gents_loop::tool::ToolCallEnvelope,
-        args: &Map<String, Value>,
-        types: &std::collections::BTreeMap<String, String>,
-    ) -> Result<UpdateTarget> {
+    fn validate_caller_targets(&self, args: &Map<String, Value>) -> Result<()> {
         if self.decl.targets_by_doc_id() {
-            let doc_id = args
-                .get(DOC_ID_ARG)
+            args.get(DOC_ID_ARG)
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|id| !id.is_empty())
@@ -234,42 +163,72 @@ impl BoundedUpdateTool {
                         self.decl.tool_name
                     )
                 })?;
+            return Ok(());
+        }
+        let keys = self.decl.effective_key_fields();
+        for key in keys {
+            if self.key_fill(key).is_none()
+                && args.get(key).filter(|value| !value.is_null()).is_none()
+            {
+                bail!(
+                    "tool `{}` finds its document by {}; give `{key}` a value",
+                    self.decl.tool_name,
+                    keys.join(", ")
+                );
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_writable_caller_args(
+        &self,
+        args: &Map<String, Value>,
+        types: &BTreeMap<String, String>,
+    ) -> Result<()> {
+        for field in self.decl.writable_fields() {
+            input::validate_input(
+                &types[&field.name],
+                field.required,
+                field.fill.is_some(),
+                args.get(&field.name),
+            )
+            .with_context(|| {
+                format!(
+                    "invalid field `{}` for tool `{}`",
+                    field.name, self.decl.tool_name
+                )
+            })?;
+        }
+        Ok(())
+    }
+
+    fn resolve_target_spec(
+        &self,
+        call: &gents_loop::tool::ToolCallEnvelope,
+        args: &Map<String, Value>,
+        types: &BTreeMap<String, String>,
+    ) -> Result<UpdateTarget> {
+        if self.decl.targets_by_doc_id() {
+            let doc_id = args
+                .get(DOC_ID_ARG)
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|id| !id.is_empty())
+                .expect("caller target validated above");
             return Ok(UpdateTarget::DocId(doc_id.to_owned()));
         }
 
         let keys = self.decl.effective_key_fields();
         let mut parts = Vec::with_capacity(keys.len());
         for key in keys {
-            let field_fill = self
-                .decl
-                .fields
-                .iter()
-                .find(|field| field.name == *key)
-                .and_then(|field| field.fill.as_ref());
-            let value = match field_fill {
+            let value = match self.key_fill(key) {
                 None => args
                     .get(key)
                     .filter(|value| !value.is_null())
                     .cloned()
-                    .ok_or_else(|| {
-                        anyhow!(
-                            "tool `{}` finds its document by {}; give `{key}` a value",
-                            self.decl.tool_name,
-                            keys.join(", ")
-                        )
-                    })?,
-                Some(WriteToolFieldFill::Literal(literal)) => literal.clone(),
-                Some(fill) => {
-                    let resolved = fill.resolve_non_empty(call, key)?;
-                    match fill {
-                        WriteToolFieldFill::Correlation => Value::String(resolved),
-                        WriteToolFieldFill::SourceField(_) => {
-                            input::filled_value(&types[key], resolved)
-                                .with_context(|| format!("invalid key field `{key}`"))?
-                        }
-                        WriteToolFieldFill::Literal(_) => unreachable!("handled above"),
-                    }
-                }
+                    .expect("caller key validated above"),
+                Some(fill) => resolve_fill_to_value(call, key, fill, &types[key], true)?
+                    .expect("required fill returns a value"),
             };
             let literal = input::literal(&types[key], &value)
                 .with_context(|| format!("invalid key field `{key}`"))?;
@@ -285,59 +244,31 @@ impl BoundedUpdateTool {
         &self,
         call: &gents_loop::tool::ToolCallEnvelope,
         args: &Map<String, Value>,
-        types: &std::collections::BTreeMap<String, String>,
+        types: &BTreeMap<String, String>,
     ) -> Result<(String, Map<String, Value>)> {
-        for field in self.decl.writable_fields() {
-            input::validate_input(
-                &types[&field.name],
-                field.required,
-                field.fill.is_some(),
-                args.get(&field.name),
-            )
-            .with_context(|| {
-                format!(
-                    "invalid field `{}` for tool `{}`",
-                    field.name, self.decl.tool_name
-                )
-            })?;
-        }
-
         let mut input_parts = Vec::new();
-        let mut resolved_map = Map::new();
+        let mut normalized_map = Map::new();
         for field in self.decl.writable_fields() {
-            let filled;
             let value = match &field.fill {
-                None => {
-                    let Some(value) = args.get(&field.name) else {
-                        continue;
-                    };
-                    value
-                }
-                Some(WriteToolFieldFill::Literal(literal)) => literal,
-                Some(fill) => {
-                    let value = if field.required {
-                        fill.resolve_non_empty(call, &field.name)?
-                    } else {
-                        match fill.resolve_optional(call, &field.name)? {
-                            Some(value) if !value.trim().is_empty() => value,
-                            _ => continue,
-                        }
-                    };
-                    filled = match fill {
-                        WriteToolFieldFill::Correlation => Value::String(value),
-                        WriteToolFieldFill::SourceField(_) => {
-                            input::filled_value(&types[&field.name], value)
-                                .with_context(|| format!("invalid field `{}`", field.name))?
-                        }
-                        WriteToolFieldFill::Literal(_) => unreachable!("handled above"),
-                    };
-                    &filled
-                }
+                None => match args.get(&field.name) {
+                    Some(value) => value.clone(),
+                    None => continue,
+                },
+                Some(fill) => match resolve_fill_to_value(
+                    call,
+                    &field.name,
+                    fill,
+                    &types[&field.name],
+                    field.required,
+                )? {
+                    Some(value) => value,
+                    None => continue,
+                },
             };
-            let literal = input::literal(&types[&field.name], value)
+            let (literal, normalized) = input::normalize_and_render(&types[&field.name], &value)
                 .with_context(|| format!("invalid field `{}`", field.name))?;
             input_parts.push(format!("{}: {}", field.name, literal));
-            resolved_map.insert(field.name.clone(), value.clone());
+            normalized_map.insert(field.name.clone(), normalized);
         }
 
         if input_parts.is_empty() {
@@ -347,7 +278,7 @@ impl BoundedUpdateTool {
             );
         }
 
-        Ok((format!("{{ {} }}", input_parts.join(", ")), resolved_map))
+        Ok((format!("{{ {} }}", input_parts.join(", ")), normalized_map))
     }
 
     fn selection(&self) -> String {
@@ -371,30 +302,74 @@ impl BoundedUpdateTool {
         filter: &str,
     ) -> Result<String> {
         let collection = &self.decl.collection;
-        let response = txn
-            .execute(&format!(
-                "{{ {collection}(filter: {filter}) {{ _docID }} }}"
-            ))
-            .await?;
-        let ids = response["data"][collection]
-            .as_array()
-            .context("DefraDB returned no collection result")?
-            .iter()
-            .map(|row| row["_docID"].as_str().context("row has no document ID"))
-            .collect::<Result<Vec<_>>>()?;
+        let ids = lookup_matching_doc_ids(txn, collection, filter).await?;
         match ids.as_slice() {
             [] => bail!(
                 "tool `{}` found no {collection} document matching {}; an update modifies an existing document and never creates one",
                 self.decl.tool_name,
                 self.decl.effective_key_fields().join(", ")
             ),
-            [id] => Ok((*id).to_owned()),
-            many => bail!(
-                "tool `{}` will not update: {} {collection} documents have these key values; an update modifies exactly one",
+            [id] => Ok(id.clone()),
+            _ => bail!(
+                "tool `{}` will not update: multiple {collection} documents have these key values; an update modifies exactly one",
                 self.decl.tool_name,
-                many.len()
             ),
         }
+    }
+
+    async fn execute_in_txn(
+        &self,
+        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+        target: &UpdateTarget,
+        input: &str,
+        selection: &str,
+        variables: &Value,
+    ) -> Result<(String, Value)> {
+        if let Some(scope) = &self.surface_scope {
+            let surface = self
+                .surface_id
+                .as_deref()
+                .context("datastore source missing")?;
+            scope
+                .revalidate(
+                    txn,
+                    surface,
+                    &gents_documents::SurfaceToolDecl::Update(self.decl.clone()),
+                )
+                .await?;
+        }
+        let doc_id = match target {
+            UpdateTarget::DocId(id) => id.clone(),
+            UpdateTarget::KeyFilter(filter) => self.resolve_key_target(txn, filter).await?,
+        };
+        let collection = &self.decl.collection;
+        let escaped = gents_store::graphql::escape_graphql_string(&doc_id);
+        let response = match &self.client_schema {
+            Some(schema) => {
+                let document = format!(
+                    "mutation($input: {collection}MutationInputArg!) {{ update_{collection}(docID: \"{escaped}\", input: $input) {{ _docID {selection} }} }}"
+                );
+                txn.execute_client_signed_update(&document, variables, schema)
+                    .await?
+            }
+            None => {
+                txn.execute(&format!(
+                    "mutation {{ update_{collection}(docID: \"{escaped}\", input: {input}) {{ _docID {selection} }} }}"
+                ))
+                .await?
+            }
+        };
+        written_document(&response, collection, true).map_err(|error| {
+            let text = format!("{error:#}");
+            if text.contains("returned 0 documents") {
+                anyhow!(
+                    "tool `{}` found no updatable {collection} document with {DOC_ID_ARG} {doc_id:?}; an update modifies an existing document and never creates one",
+                    self.decl.tool_name
+                )
+            } else {
+                error
+            }
+        })
     }
 }
 
@@ -440,18 +415,14 @@ impl gents_loop::tool::Tool for BoundedUpdateTool {
             required.push(Value::String(DOC_ID_ARG.to_owned()));
         } else {
             for key in self.decl.effective_key_fields() {
-                let filled = self
-                    .decl
-                    .fields
-                    .iter()
-                    .find(|field| field.name == *key)
-                    .is_some_and(|field| field.fill.is_some());
-                if filled {
+                if self.key_fill(key).is_some() {
                     continue;
                 }
+                let non_null_type = format!("{}!", types[key].trim_end_matches('!'));
                 properties.insert(
                     key.clone(),
-                    field_parameters(&types[key]).expect("field_types validates supported schemas"),
+                    field_parameters(&non_null_type)
+                        .expect("field_types validates supported schemas"),
                 );
                 required.push(Value::String(key.clone()));
             }
@@ -503,88 +474,50 @@ impl gents_loop::tool::Tool for BoundedUpdateTool {
         self.ensure_declaration()?;
         let types = self.resolved_field_types().await?;
         self.validate_caller_args(&args.0)?;
+        self.validate_caller_targets(&args.0)?;
+        self.validate_writable_caller_args(&args.0, &types)?;
         let target = self.resolve_target_spec(call, &args.0, &types)?;
-        let (input, resolved_map) = self.build_update_input(call, &args.0, &types)?;
+        let (input, normalized_map) = self.build_update_input(call, &args.0, &types)?;
         if self.client_schema.is_some() {
-            if !matches!(self.access, ConfigAccess::Graphql(_)) || self.surface_scope.is_none() {
-                return Err(
-                    anyhow!("UX client signing requires a scoped remote transaction").into(),
-                );
-            }
-            if self.decl.fields.iter().any(|field| {
-                field
-                    .fill
-                    .as_ref()
-                    .is_some_and(WriteToolFieldFill::is_runtime_fill)
-            }) {
-                return Err(anyhow!("UX client updates cannot use runtime-filled fields").into());
-            }
+            ensure_ux_client_signing_allowed(
+                &self.access,
+                self.surface_scope.is_some(),
+                &self.decl.fields,
+                "updates",
+            )?;
         }
-        let variables = json!({"input": resolved_map});
+        let variables = json!({"input": normalized_map});
         let collection = &self.decl.collection;
         let selection = self.selection();
 
-        let resp = self
-            .access
-            .transact_write("tool.defra_update", |txn| {
-                let target = &target;
-                let input = &input;
-                let selection = &selection;
-                let variables = &variables;
-                Box::pin(async move {
-                    if let Some(scope) = &self.surface_scope {
-                        let surface = self
-                            .surface_id
-                            .as_deref()
-                            .context("datastore source missing")?;
-                        scope
-                            .revalidate(
-                                txn,
-                                surface,
-                                &gents_documents::SurfaceToolDecl::Update(self.decl.clone()),
-                            )
-                            .await?;
-                    }
-                    let doc_id = match target {
-                        UpdateTarget::DocId(id) => id.clone(),
-                        UpdateTarget::KeyFilter(filter) => {
-                            self.resolve_key_target(txn, filter).await?
-                        }
-                    };
-                    let escaped = gents_store::graphql::escape_graphql_string(&doc_id);
-                    let response = match &self.client_schema {
-                        Some(schema) => {
-                            let document = format!(
-                                "mutation($input: {collection}MutationInputArg!) {{ update_{collection}(docID: \"{escaped}\", input: $input) {{ _docID {selection} }} }}"
-                            );
-                            txn.execute_client_signed_update(&document, variables, schema)
-                                .await?
-                        }
-                        None => {
-                            txn.execute(&format!(
-                                "mutation {{ update_{collection}(docID: \"{escaped}\", input: {input}) {{ _docID {selection} }} }}"
-                            ))
-                            .await?
-                        }
-                    };
-                    let rows = gents_store::graphql::mutation_documents(
-                        &response,
-                        &format!("update_{collection}"),
-                    )?
-                    .unwrap_or_default();
-                    if rows.is_empty() {
-                        bail!(
-                            "tool `{}` found no updatable {collection} document with {DOC_ID_ARG} {doc_id:?}; an update modifies an existing document and never creates one",
-                            self.decl.tool_name
-                        );
-                    }
-                    written_document(&response, collection, true)?;
-                    Ok::<_, anyhow::Error>(response)
+        let (doc_id, document) = if self.client_schema.is_some() {
+            self.access
+                .transact_signed_conflict_rebuild("tool.defra_update", |txn| {
+                    let target = &target;
+                    let input = &input;
+                    let selection = &selection;
+                    let variables = &variables;
+                    Box::pin(async move {
+                        self.execute_in_txn(txn, target, input, selection, variables)
+                            .await
+                    })
                 })
-            })
-            .await?;
+                .await?
+        } else {
+            self.access
+                .transact_write("tool.defra_update", |txn| {
+                    let target = &target;
+                    let input = &input;
+                    let selection = &selection;
+                    let variables = &variables;
+                    Box::pin(async move {
+                        self.execute_in_txn(txn, target, input, selection, variables)
+                            .await
+                    })
+                })
+                .await?
+        };
 
-        let (doc_id, document) = written_document(&resp, collection, true)?;
         let output = json!({
             "written": "updated",
             "collection": collection,

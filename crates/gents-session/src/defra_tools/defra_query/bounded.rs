@@ -115,10 +115,10 @@ impl BoundedQueryTool {
             let schema = self.collection_schema().await?;
             for field in &self.decl.filter_fields {
                 if let Some(gents_documents::WriteToolFieldFill::Literal(literal)) = &field.fill {
-                    if field.name == SIGNER_FIELD || field.name == "_docID" {
+                    if field.name == SIGNER_FIELD || field.name == gents_documents::DOC_ID_ARG {
                         ensure!(
-                            literal.is_string(),
-                            "literal filter on `{}` must be a string",
+                            literal.as_str().is_some_and(|s| !s.trim().is_empty()),
+                            "literal filter on `{}` must be a non-empty string",
                             field.name
                         );
                     } else {
@@ -426,59 +426,51 @@ impl BoundedQueryTool {
 
         let mut filter = Map::new();
         for field in &self.decl.filter_fields {
-            if let Some(gents_documents::WriteToolFieldFill::Literal(literal)) = &field.fill {
-                if field.name == SIGNER_FIELD || field.name == "_docID" {
-                    ensure!(
-                        literal.is_string(),
-                        "invalid filter `{}` for tool `{}`: expected string literal",
-                        field.name,
-                        self.decl.tool_name
-                    );
-                } else if let Some(schema) = filled_types.get(&field.name) {
-                    crate::defra_tools::defra_write::field_literal(schema, literal).with_context(
-                        || {
-                            format!(
-                                "invalid filter `{}` for tool `{}`",
-                                field.name, self.decl.tool_name
-                            )
-                        },
-                    )?;
+            let value = match &field.fill {
+                Some(gents_documents::WriteToolFieldFill::Literal(literal)) => {
+                    if field.name == SIGNER_FIELD || field.name == gents_documents::DOC_ID_ARG {
+                        ensure!(
+                            literal.as_str().is_some_and(|s| !s.trim().is_empty()),
+                            "invalid filter `{}` for tool `{}`: expected non-empty string literal",
+                            field.name,
+                            self.decl.tool_name
+                        );
+                    } else if let Some(schema) = filled_types.get(&field.name) {
+                        crate::defra_tools::defra_write::field_literal(schema, literal)
+                            .with_context(|| {
+                                format!(
+                                    "invalid filter `{}` for tool `{}`",
+                                    field.name, self.decl.tool_name
+                                )
+                            })?;
+                    }
+                    Some(literal.clone())
                 }
-                if query::is_restricted_field(&self.decl.collection, &field.name) {
-                    bail!(
-                        "filter `{}` on {:?} is restricted and cannot be queried",
-                        field.name,
-                        self.decl.collection
-                    );
-                }
-                filter.insert(field.name.clone(), json!({ "_eq": literal }));
-                continue;
-            }
-            let value = if let Some(fill) = &field.fill {
-                let text = fill.resolve(call, &field.name)?;
-                let typed = match fill {
-                    gents_documents::WriteToolFieldFill::Correlation => Value::String(text),
-                    gents_documents::WriteToolFieldFill::SourceField(_) => {
-                        match filled_types.get(&field.name) {
-                            Some(schema) => {
-                                crate::defra_tools::defra_write::filled_value(schema, text)
-                                    .with_context(|| {
-                                        format!(
-                                            "invalid filter `{}` for tool `{}`",
-                                            field.name, self.decl.tool_name
-                                        )
-                                    })?
+                Some(fill) => {
+                    let text = fill.resolve(call, &field.name)?;
+                    let typed = match fill {
+                        gents_documents::WriteToolFieldFill::Correlation => Value::String(text),
+                        gents_documents::WriteToolFieldFill::SourceField(_) => {
+                            match filled_types.get(&field.name) {
+                                Some(schema) => {
+                                    crate::defra_tools::defra_write::filled_value(schema, text)
+                                        .with_context(|| {
+                                            format!(
+                                                "invalid filter `{}` for tool `{}`",
+                                                field.name, self.decl.tool_name
+                                            )
+                                        })?
+                                }
+                                None => Value::String(text),
                             }
-                            None => Value::String(text),
                         }
-                    }
-                    gents_documents::WriteToolFieldFill::Literal(_) => {
-                        unreachable!("handled above")
-                    }
-                };
-                Some(typed)
-            } else {
-                args.get(&field.name).cloned()
+                        gents_documents::WriteToolFieldFill::Literal(_) => {
+                            unreachable!("handled in outer match")
+                        }
+                    };
+                    Some(typed)
+                }
+                None => args.get(&field.name).cloned(),
             };
             match value {
                 Some(Value::Null) | None => {
@@ -490,7 +482,13 @@ impl BoundedQueryTool {
                         );
                     }
                 }
-                Some(Value::String(text)) if text.trim().is_empty() => {
+                Some(Value::String(text))
+                    if text.trim().is_empty()
+                        && !matches!(
+                            field.fill,
+                            Some(gents_documents::WriteToolFieldFill::Literal(_))
+                        ) =>
+                {
                     if field.fill.is_some() {
                         bail!(
                             "runtime-filled filter `{}` for tool `{}` must be non-empty",
@@ -1412,14 +1410,12 @@ mod tests {
         assert!(!props.contains_key("version"));
         assert!(!props.contains_key("published"));
 
-        // Caller cannot override any literal filter field.
         let override_err = call_unscoped(&tool, json!({"status": "draft"}))
             .await
             .unwrap_err()
             .to_string();
         assert!(
-            override_err.contains("is runtime-filled")
-                && override_err.contains("fixed literal value"),
+            override_err.contains("is fixed by the surface"),
             "{override_err}"
         );
 

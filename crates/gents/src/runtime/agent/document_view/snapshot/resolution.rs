@@ -115,6 +115,7 @@ pub(super) fn agent_context_documents(
             let merged = super::super::merge_surface_tools(tools, tenant_id, view)?;
             selected.query_tools = merged.query_tools;
             selected.write_tools = merged.write_tools;
+            selected.update_tools = merged.update_tools;
             selected.surface_of_tool = merged.surface_of_tool;
             let agents = AgentToolConfig::from_document_with_targets(
                 tools,

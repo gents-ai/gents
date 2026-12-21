@@ -402,7 +402,10 @@ fn bound_schema(
     for field in fields {
         anyhow::ensure!(
             gents_store::graphql::validate_graphql_name(&field.name).is_ok()
-                && field.fill.is_some()
+                && field
+                    .fill
+                    .as_ref()
+                    .is_some_and(gents_documents::WriteToolFieldFill::is_runtime_fill)
                 && !field.required
                 && seen.insert(&field.name),
             "plugin input_fields must be distinct runtime-filled fields with required omitted"

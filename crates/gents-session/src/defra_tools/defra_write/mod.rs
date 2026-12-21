@@ -1,8 +1,9 @@
 use anyhow::{anyhow, bail, Context, Result};
 use gents_loop::tool::ToolDefinition;
 use serde_json::{json, Map, Value};
+use std::collections::BTreeMap;
 
-use gents_documents::WriteToolDecl;
+use gents_documents::{WriteToolDecl, WriteToolField, WriteToolFieldFill};
 use gents_store::config_client::ConfigAccess;
 
 mod input;
@@ -43,6 +44,162 @@ impl From<anyhow::Error> for DefraWriteError {
 #[derive(Debug, Clone, serde::Deserialize)]
 #[serde(transparent)]
 pub struct BoundedWriteParams(pub Map<String, Value>);
+
+#[cfg(feature = "embedded-node")]
+pub(super) fn local_field_types(
+    access: &ConfigAccess,
+    collection_name: &str,
+    fields: &[WriteToolField],
+    extra_keys: &[String],
+) -> Result<BTreeMap<String, String>> {
+    let ConfigAccess::Local(local) = access else {
+        bail!("collection `{collection_name}` is read over HTTP at the call");
+    };
+    let collection = local
+        .node()
+        .get_collection(collection_name)?
+        .ok_or_else(|| anyhow!("collection `{collection_name}` is not available"))?;
+    field_types_of(collection_name, &collection, fields, extra_keys)
+}
+
+pub(super) async fn resolved_collection_field_types(
+    access: &ConfigAccess,
+    collection_name: &str,
+    fields: &[WriteToolField],
+    extra_keys: &[String],
+) -> Result<BTreeMap<String, String>> {
+    #[cfg(feature = "embedded-node")]
+    if matches!(access, ConfigAccess::Local(_)) {
+        return local_field_types(access, collection_name, fields, extra_keys);
+    }
+    let version = access
+        .collection_version(collection_name)
+        .await?
+        .ok_or_else(|| anyhow!("collection `{collection_name}` is not available"))?;
+    let collection: ::schema::CollectionVersion = serde_json::from_value(version)
+        .with_context(|| format!("decoding the `{collection_name}` schema"))?;
+    field_types_of(collection_name, &collection, fields, extra_keys)
+}
+
+fn field_types_of(
+    collection_name: &str,
+    collection: &::schema::CollectionVersion,
+    fields: &[WriteToolField],
+    extra_keys: &[String],
+) -> Result<BTreeMap<String, String>> {
+    let mut types = BTreeMap::new();
+    for field in fields {
+        let schema_field = collection
+            .fields
+            .iter()
+            .find(|f| f.name == field.name)
+            .ok_or_else(|| anyhow!("field `{}` is absent from `{collection_name}`", field.name))?;
+        let schema = schema_field.kind.graphql_type_name();
+        field_parameters(schema)?;
+        if let Some(WriteToolFieldFill::Literal(literal)) = &field.fill {
+            input::literal(schema, literal).with_context(|| {
+                format!(
+                    "literal fill on field `{}` does not match `{schema}`",
+                    field.name
+                )
+            })?;
+        }
+        types.insert(field.name.clone(), schema.to_owned());
+    }
+    for key in extra_keys {
+        if types.contains_key(key) {
+            continue;
+        }
+        let schema_field = collection
+            .fields
+            .iter()
+            .find(|f| f.name == *key)
+            .ok_or_else(|| anyhow!("key field `{key}` is absent from `{collection_name}`"))?;
+        let schema = schema_field.kind.graphql_type_name();
+        field_parameters(schema)?;
+        types.insert(key.clone(), schema.to_owned());
+    }
+    Ok(types)
+}
+
+pub(super) fn resolve_fill_to_value(
+    call: &gents_loop::tool::ToolCallEnvelope,
+    field_name: &str,
+    fill: &WriteToolFieldFill,
+    schema: &str,
+    required: bool,
+) -> Result<Option<Value>> {
+    match fill {
+        WriteToolFieldFill::Literal(literal) => Ok(Some(literal.clone())),
+        WriteToolFieldFill::Correlation => {
+            let text = if required {
+                fill.resolve_non_empty(call, field_name)?
+            } else {
+                match fill.resolve_optional(call, field_name)? {
+                    Some(text) if !text.trim().is_empty() => text,
+                    _ => return Ok(None),
+                }
+            };
+            Ok(Some(Value::String(text)))
+        }
+        WriteToolFieldFill::SourceField(_) => {
+            let text = if required {
+                fill.resolve_non_empty(call, field_name)?
+            } else {
+                match fill.resolve_optional(call, field_name)? {
+                    Some(text) if !text.trim().is_empty() => text,
+                    _ => return Ok(None),
+                }
+            };
+            input::filled_value(schema, text)
+                .with_context(|| format!("invalid field `{field_name}`"))
+                .map(Some)
+        }
+    }
+}
+
+pub(super) fn ensure_ux_client_signing_allowed(
+    access: &ConfigAccess,
+    has_scope: bool,
+    fields: &[WriteToolField],
+    operation: &str,
+) -> Result<()> {
+    if !matches!(access, ConfigAccess::Graphql(_)) || !has_scope {
+        bail!("UX client signing requires a scoped remote transaction");
+    }
+    if fields.iter().any(|field| {
+        field
+            .fill
+            .as_ref()
+            .is_some_and(WriteToolFieldFill::is_runtime_fill)
+    }) {
+        bail!("UX client {operation} cannot use runtime-filled fields");
+    }
+    Ok(())
+}
+
+pub(super) async fn lookup_matching_doc_ids(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    collection: &str,
+    filter: &str,
+) -> Result<Vec<String>> {
+    let response = txn
+        .execute(&format!(
+            "{{ {collection}(filter: {filter}, limit: 2) {{ _docID }} }}"
+        ))
+        .await?;
+    response["data"][collection]
+        .as_array()
+        .context("DefraDB returned no collection result")?
+        .iter()
+        .map(|row| {
+            row["_docID"]
+                .as_str()
+                .map(str::to_owned)
+                .context("row has no document ID")
+        })
+        .collect()
+}
 
 #[derive(Clone)]
 pub struct BoundedWriteTool {
@@ -98,7 +255,7 @@ impl BoundedWriteTool {
         self.ensure_declaration()?;
         #[cfg(feature = "embedded-node")]
         if matches!(self.access, ConfigAccess::Local(_)) {
-            self.field_types()?;
+            local_field_types(&self.access, &self.decl.collection, &self.decl.fields, &[])?;
         }
         Ok(())
     }
@@ -114,78 +271,22 @@ impl BoundedWriteTool {
             .map_err(|error| anyhow!("invalid bounded write tool declaration: {error}"))
     }
 
-    /// The field types read from the embedded node, without I/O.
-    #[cfg(feature = "embedded-node")]
-    fn field_types(&self) -> Result<std::collections::BTreeMap<String, String>> {
-        let ConfigAccess::Local(local) = &self.access else {
-            bail!(
-                "collection `{}` is read over HTTP at the call",
-                self.decl.collection
-            );
-        };
-        let collection = local
-            .node()
-            .get_collection(&self.decl.collection)?
-            .ok_or_else(|| anyhow!("collection `{}` is not available", self.decl.collection))?;
-        self.field_types_of(&collection)
+    #[cfg(all(test, feature = "embedded-node"))]
+    fn field_types(&self) -> Result<BTreeMap<String, String>> {
+        local_field_types(&self.access, &self.decl.collection, &self.decl.fields, &[])
     }
 
-    /// The field types from wherever `access` reads the schema.
-    async fn resolved_field_types(&self) -> Result<std::collections::BTreeMap<String, String>> {
-        #[cfg(feature = "embedded-node")]
-        if matches!(self.access, ConfigAccess::Local(_)) {
-            return self.field_types();
-        }
-        let version = self
-            .access
-            .collection_version(&self.decl.collection)
-            .await?
-            .ok_or_else(|| anyhow!("collection `{}` is not available", self.decl.collection))?;
-        let collection: ::schema::CollectionVersion = serde_json::from_value(version)
-            .with_context(|| format!("decoding the `{}` schema", self.decl.collection))?;
-        self.field_types_of(&collection)
-    }
-
-    fn field_types_of(
-        &self,
-        collection: &::schema::CollectionVersion,
-    ) -> Result<std::collections::BTreeMap<String, String>> {
-        self.decl
-            .fields
-            .iter()
-            .map(|field| {
-                let schema_field = collection
-                    .fields
-                    .iter()
-                    .find(|f| f.name == field.name)
-                    .ok_or_else(|| {
-                        anyhow!(
-                            "field `{}` is absent from `{}`",
-                            field.name,
-                            self.decl.collection
-                        )
-                    })?;
-                let schema = schema_field.kind.graphql_type_name();
-                field_parameters(schema)?;
-                if let Some(gents_documents::WriteToolFieldFill::Literal(literal)) = &field.fill {
-                    input::literal(schema, literal).with_context(|| {
-                        format!(
-                            "literal fill on field `{}` does not match `{schema}`",
-                            field.name
-                        )
-                    })?;
-                }
-                Ok((field.name.clone(), schema.to_owned()))
-            })
-            .collect()
+    async fn resolved_field_types(&self) -> Result<BTreeMap<String, String>> {
+        resolved_collection_field_types(&self.access, &self.decl.collection, &self.decl.fields, &[])
+            .await
     }
 
     fn build_input(
         &self,
         call: &gents_loop::tool::ToolCallEnvelope,
         args: &Map<String, Value>,
-        types: &std::collections::BTreeMap<String, String>,
-    ) -> Result<String> {
+        types: &BTreeMap<String, String>,
+    ) -> Result<(String, Map<String, Value>)> {
         self.ensure_declaration()?;
 
         for key in args.keys() {
@@ -238,16 +339,13 @@ impl BoundedWriteTool {
         }
 
         let mut input_parts = Vec::new();
+        let mut normalized_map = Map::new();
         for field in &self.decl.fields {
-            let filled;
             let value = match &field.fill {
-                None => {
-                    let Some(value) = args.get(&field.name) else {
-                        continue;
-                    };
-                    value
-                }
-                Some(gents_documents::WriteToolFieldFill::Literal(literal)) => literal,
+                None => match args.get(&field.name) {
+                    Some(value) => value.clone(),
+                    None => continue,
+                },
                 Some(fill) => {
                     let schema_required = types
                         .get(&field.name)
@@ -257,33 +355,26 @@ impl BoundedWriteTool {
                         .key_fields
                         .as_deref()
                         .is_some_and(|keys| keys.iter().any(|k| k == &field.name));
-                    let value = if field.required || schema_required || is_key_field {
-                        fill.resolve_non_empty(call, &field.name)?
-                    } else {
-                        match fill.resolve_optional(call, &field.name)? {
-                            Some(value) if !value.trim().is_empty() => value,
-                            _ => continue,
-                        }
-                    };
-                    filled = match fill {
-                        gents_documents::WriteToolFieldFill::Correlation => Value::String(value),
-                        gents_documents::WriteToolFieldFill::SourceField(_) => {
-                            input::filled_value(&types[&field.name], value)
-                                .with_context(|| format!("invalid field `{}`", field.name))?
-                        }
-                        gents_documents::WriteToolFieldFill::Literal(_) => {
-                            unreachable!("handled above")
-                        }
-                    };
-                    &filled
+                    let required = field.required || schema_required || is_key_field;
+                    match resolve_fill_to_value(
+                        call,
+                        &field.name,
+                        fill,
+                        &types[&field.name],
+                        required,
+                    )? {
+                        Some(value) => value,
+                        None => continue,
+                    }
                 }
             };
-            let literal = input::literal(&types[&field.name], value)
+            let (literal, normalized) = input::normalize_and_render(&types[&field.name], &value)
                 .with_context(|| format!("invalid field `{}`", field.name))?;
             input_parts.push(format!("{}: {}", field.name, literal));
+            normalized_map.insert(field.name.clone(), normalized);
         }
 
-        Ok(format!("{{ {} }}", input_parts.join(", ")))
+        Ok((format!("{{ {} }}", input_parts.join(", ")), normalized_map))
     }
 
     fn selection(&self) -> String {
@@ -302,7 +393,7 @@ impl BoundedWriteTool {
         call: &gents_loop::tool::ToolCallEnvelope,
         keys: &[String],
         args: &Map<String, Value>,
-        types: &std::collections::BTreeMap<String, String>,
+        types: &BTreeMap<String, String>,
     ) -> Result<String> {
         let mut parts = Vec::with_capacity(keys.len());
         for key in keys {
@@ -314,26 +405,7 @@ impl BoundedWriteTool {
                 .with_context(|| format!("key field `{key}` is not declared"))?;
             let value = match &field.fill {
                 None => args.get(key).filter(|value| !value.is_null()).cloned(),
-                Some(gents_documents::WriteToolFieldFill::Literal(literal)) => {
-                    Some(literal.clone())
-                }
-                Some(fill) => {
-                    let resolved = fill.resolve_non_empty(call, key)?;
-                    Some(
-                        match fill {
-                            gents_documents::WriteToolFieldFill::Correlation => {
-                                Ok(Value::String(resolved))
-                            }
-                            gents_documents::WriteToolFieldFill::SourceField(_) => {
-                                input::filled_value(&types[key], resolved)
-                            }
-                            gents_documents::WriteToolFieldFill::Literal(_) => {
-                                unreachable!("handled above")
-                            }
-                        }
-                        .with_context(|| format!("invalid key field `{key}`"))?,
-                    )
-                }
+                Some(fill) => resolve_fill_to_value(call, key, fill, &types[key], true)?,
             }
             .ok_or_else(|| {
                 anyhow!(
@@ -360,17 +432,7 @@ impl BoundedWriteTool {
         writer: Option<&str>,
     ) -> Result<Option<String>> {
         let collection = &self.decl.collection;
-        let response = txn
-            .execute(&format!(
-                "{{ {collection}(filter: {filter}) {{ _docID }} }}"
-            ))
-            .await?;
-        let ids = response["data"][collection]
-            .as_array()
-            .context("DefraDB returned no collection result")?
-            .iter()
-            .map(|row| row["_docID"].as_str().context("row has no document ID"))
-            .collect::<Result<Vec<_>>>()?;
+        let ids = lookup_matching_doc_ids(txn, collection, filter).await?;
         match ids.as_slice() {
             [] => Ok(None),
             [id] => {
@@ -389,14 +451,75 @@ impl BoundedWriteTool {
                         }
                     );
                 }
-                Ok(Some((*id).to_owned()))
+                Ok(Some(id.clone()))
             }
-            many => bail!(
-                "tool `{}` will not update: {} {collection} documents have these key values; an upsert updates exactly one",
+            _ => bail!(
+                "tool `{}` will not update: multiple {collection} documents have these key values; an upsert updates exactly one",
                 self.decl.tool_name,
-                many.len()
             ),
         }
+    }
+
+    async fn execute_in_txn(
+        &self,
+        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+        create: &str,
+        input: &str,
+        selection: &str,
+        variables: &Value,
+        key_filter: Option<&str>,
+    ) -> Result<(String, Value, bool)> {
+        if let Some(scope) = &self.surface_scope {
+            let surface = self
+                .surface_id
+                .as_deref()
+                .context("datastore source missing")?;
+            scope
+                .revalidate(
+                    txn,
+                    surface,
+                    &gents_documents::SurfaceToolDecl::Create(self.decl.clone()),
+                )
+                .await?;
+        }
+        let writer = if self.client_schema.is_some() {
+            txn.client_held_signer_did()
+        } else {
+            txn.actor_did()
+        };
+        let target = match key_filter {
+            Some(filter) => self.upsert_target(txn, filter, writer).await?,
+            None => None,
+        };
+        let collection = &self.decl.collection;
+        let response = match (&self.client_schema, &target) {
+            (Some(schema), None) => {
+                let document = format!(
+                    "mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID {selection} }} }}"
+                );
+                txn.execute_client_signed_create(&document, variables, schema)
+                    .await?
+            }
+            (Some(schema), Some(doc_id)) => {
+                let document = format!(
+                    "mutation($input: {collection}MutationInputArg!) {{ update_{collection}(docID: \"{}\", input: $input) {{ _docID {selection} }} }}",
+                    gents_store::graphql::escape_graphql_string(doc_id)
+                );
+                txn.execute_client_signed_update(&document, variables, schema)
+                    .await?
+            }
+            (None, None) => txn.execute(create).await?,
+            (None, Some(doc_id)) => {
+                txn.execute(&format!(
+                    "mutation {{ update_{collection}(docID: \"{}\", input: {input}) {{ _docID {selection} }} }}",
+                    gents_store::graphql::escape_graphql_string(doc_id)
+                ))
+                .await?
+            }
+        };
+        let updated = target.is_some();
+        let (doc_id, document) = written_document(&response, collection, updated)?;
+        Ok((doc_id, document, updated))
     }
 }
 
@@ -469,7 +592,7 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
     ) -> Result<Self::Output, Self::Error> {
         self.ensure_declaration()?;
         let types = self.resolved_field_types().await?;
-        let input = self.build_input(call, &args.0, &types)?;
+        let (input, normalized_map) = self.build_input(call, &args.0, &types)?;
         let key_filter = self
             .decl
             .key_fields
@@ -477,90 +600,44 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
             .map(|keys| self.key_filter(call, keys, &args.0, &types))
             .transpose()?;
         if self.client_schema.is_some() {
-            if !matches!(self.access, ConfigAccess::Graphql(_)) || self.surface_scope.is_none() {
-                return Err(
-                    anyhow!("UX client signing requires a scoped remote transaction").into(),
-                );
-            }
-            if self.decl.fields.iter().any(|field| {
-                field
-                    .fill
-                    .as_ref()
-                    .is_some_and(gents_documents::WriteToolFieldFill::is_runtime_fill)
-            }) {
-                return Err(anyhow!("UX client writes cannot use runtime-filled fields").into());
-            }
+            ensure_ux_client_signing_allowed(
+                &self.access,
+                self.surface_scope.is_some(),
+                &self.decl.fields,
+                "writes",
+            )?;
         }
-        let mut client_input = args.0.clone();
-        for field in &self.decl.fields {
-            if let Some(gents_documents::WriteToolFieldFill::Literal(literal)) = &field.fill {
-                client_input.insert(field.name.clone(), literal.clone());
-            }
-        }
-        let variables = json!({"input": client_input});
+        let variables = json!({"input": normalized_map});
         let collection = &self.decl.collection;
         let selection = self.selection();
         let create =
             format!("mutation {{ add_{collection}(input: {input}) {{ _docID {selection} }} }}");
 
-        let (resp, updated) = if self.surface_scope.is_some() || key_filter.is_some() {
+        let (doc_id, document, updated) = if self.client_schema.is_some() {
+            self.access
+                .transact_signed_conflict_rebuild("tool.defra_write", |txn| {
+                    let create = &create;
+                    let input = &input;
+                    let selection = &selection;
+                    let variables = &variables;
+                    let key_filter = key_filter.as_deref();
+                    Box::pin(async move {
+                        self.execute_in_txn(txn, create, input, selection, variables, key_filter)
+                            .await
+                    })
+                })
+                .await?
+        } else if self.surface_scope.is_some() || key_filter.is_some() {
             self.access
                 .transact_write("tool.defra_write", |txn| {
                     let create = &create;
                     let input = &input;
                     let selection = &selection;
                     let variables = &variables;
-                    let key_filter = &key_filter;
+                    let key_filter = key_filter.as_deref();
                     Box::pin(async move {
-                        if let Some(scope) = &self.surface_scope {
-                            let surface = self
-                                .surface_id
-                                .as_deref()
-                                .context("datastore source missing")?;
-                            scope
-                                .revalidate(
-                                    txn,
-                                    surface,
-                                    &gents_documents::SurfaceToolDecl::Create(self.decl.clone()),
-                                )
-                                .await?;
-                        }
-                        let writer = if self.client_schema.is_some() {
-                            txn.client_held_signer_did()
-                        } else {
-                            txn.actor_did()
-                        };
-                        let target = match key_filter {
-                            Some(filter) => self.upsert_target(txn, filter, writer).await?,
-                            None => None,
-                        };
-                        let response = match (&self.client_schema, &target) {
-                            (Some(schema), None) => {
-                                let document = format!(
-                                    "mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID {selection} }} }}"
-                                );
-                                txn.execute_client_signed_create(&document, variables, schema)
-                                    .await?
-                            }
-                            (Some(schema), Some(doc_id)) => {
-                                let document = format!(
-                                    "mutation($input: {collection}MutationInputArg!) {{ update_{collection}(docID: \"{}\", input: $input) {{ _docID {selection} }} }}",
-                                    gents_store::graphql::escape_graphql_string(doc_id)
-                                );
-                                txn.execute_client_signed_update(&document, variables, schema)
-                                    .await?
-                            }
-                            (None, None) => txn.execute(create).await?,
-                            (None, Some(doc_id)) => {
-                                txn.execute(&format!(
-                                    "mutation {{ update_{collection}(docID: \"{}\", input: {input}) {{ _docID {selection} }} }}",
-                                    gents_store::graphql::escape_graphql_string(doc_id)
-                                ))
-                                .await?
-                            }
-                        };
-                        written_document(&response, collection, target.is_some())?;
-                        Ok::<_, anyhow::Error>((response, target.is_some()))
+                        self.execute_in_txn(txn, create, input, selection, variables, key_filter)
+                            .await
                     })
                 })
                 .await?
@@ -570,10 +647,10 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
                 .write("tool.defra_write", &create)
                 .await
                 .map_err(anyhow::Error::from)?;
-            (response, false)
+            let (doc_id, document) = written_document(&response, collection, false)?;
+            (doc_id, document, false)
         };
 
-        let (doc_id, document) = written_document(&resp, collection, updated)?;
         let mut output =
             json!({"collection": collection, "document_id": doc_id, "document": document});
         let mut order = vec!["document", "document_id", "collection"];
@@ -586,7 +663,11 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
 }
 
 /// The one document a create or an update returned, with its ID.
-fn written_document(response: &Value, collection: &str, updated: bool) -> Result<(String, Value)> {
+pub(super) fn written_document(
+    response: &Value,
+    collection: &str,
+    updated: bool,
+) -> Result<(String, Value)> {
     let field = if updated {
         format!("update_{collection}")
     } else {

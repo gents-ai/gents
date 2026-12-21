@@ -10,7 +10,7 @@ import type { WriteToolOutputObligation } from "./WriteToolOutputObligation.js";
  * never creates, never deletes, and defers authorization strictly to DefraDB
  * ACP.
  */
-export type UpdateToolDecl = { tool_name: string, collection: string, description?: string, fields?: Array<WriteToolField>,
+export type UpdateToolDecl = { tool_name: string, collection: string, description?: string, fields: Array<WriteToolField>,
 /**
  * Optional lookup key fields; when absent or empty, the tool exposes a
  * required `_docID` string argument instead.

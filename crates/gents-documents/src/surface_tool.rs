@@ -366,6 +366,14 @@ impl SurfaceToolDecl {
         }
     }
 
+    pub fn output_obligation(&self) -> Option<&crate::WriteToolOutputObligation> {
+        match self {
+            Self::Create(decl) => decl.output_obligation.as_ref(),
+            Self::Update(decl) => decl.output_obligation.as_ref(),
+            Self::Query(_) => None,
+        }
+    }
+
     pub fn is_well_formed(&self) -> bool {
         self.validate().is_ok()
     }
@@ -577,43 +585,13 @@ impl<'de> Deserialize<'de> for SurfaceToolDecl {
                 serde_path_to_error::deserialize(value).map_err(serde::de::Error::custom)?,
             )),
             "update" => {
-                let decl: UpdateToolDecl = serde_path_to_error::deserialize(value).map_err(
-                    |error| {
-                        let path = error.path().to_string();
-                        let detail = error.into_inner().to_string();
-                        let rendered = if path.is_empty() || path == "." {
-                            detail
-                        } else {
-                            format!("{path}: {detail}")
-                        };
-                        if path.contains("key_fields") {
-                            serde::de::Error::custom(format!(
-                                "{rendered}; key_fields must be an array of field name strings like [\"id\"], not objects"
-                            ))
-                        } else {
-                            serde::de::Error::custom(rendered)
-                        }
-                    },
-                )?;
+                let decl: UpdateToolDecl = serde_path_to_error::deserialize(value)
+                    .map_err(format_surface_entry_error)?;
                 Ok(Self::Update(decl))
             }
             kind @ ("create" | "write" | "upsert") => {
-                let decl: WriteToolDecl = serde_path_to_error::deserialize(value).map_err(|error| {
-                    let path = error.path().to_string();
-                    let detail = error.into_inner().to_string();
-                    let rendered = if path.is_empty() || path == "." {
-                        detail
-                    } else {
-                        format!("{path}: {detail}")
-                    };
-                    if path.contains("key_fields") {
-                        serde::de::Error::custom(format!(
-                            "{rendered}; key_fields must be an array of field name strings like [\"id\"], not objects"
-                        ))
-                    } else {
-                        serde::de::Error::custom(rendered)
-                    }
-                })?;
+                let decl: WriteToolDecl = serde_path_to_error::deserialize(value)
+                    .map_err(format_surface_entry_error)?;
                 match (kind, decl.key_fields.is_some()) {
                     ("upsert", false) => Err(serde::de::Error::custom(
                         "an upsert entry needs key_fields: the fields that find its document",
@@ -628,6 +606,26 @@ impl<'de> Deserialize<'de> for SurfaceToolDecl {
                 "surface entry kind must be \"create\", \"upsert\", \"update\" or \"query\", got {other:?}"
             ))),
         }
+    }
+}
+
+fn format_surface_entry_error<E>(error: serde_path_to_error::Error<serde_json::Error>) -> E
+where
+    E: serde::de::Error,
+{
+    let path = error.path().to_string();
+    let detail = error.into_inner().to_string();
+    let rendered = if path.is_empty() || path == "." {
+        detail
+    } else {
+        format!("{path}: {detail}")
+    };
+    if path.contains("key_fields") {
+        E::custom(format!(
+            "{rendered}; key_fields must be an array of field name strings like [\"id\"], not objects"
+        ))
+    } else {
+        E::custom(rendered)
     }
 }
 
@@ -795,8 +793,13 @@ pub(crate) fn validate_query_tool_declarations(
                 ));
             }
             if field.fill.is_some() && field.required {
+                let reason = if matches!(field.fill, Some(WriteToolFieldFill::Literal(_))) {
+                    "fixed by the surface"
+                } else {
+                    "runtime-filled"
+                };
                 return Err(anyhow::anyhow!(
-                    "query_tools[{i}] (tool {:?}) filter_fields[{j}] {:?} is runtime-filled and cannot be required",
+                    "query_tools[{i}] (tool {:?}) filter_fields[{j}] {:?} is {reason} and cannot be required",
                     decl.tool_name,
                     field.name
                 ));

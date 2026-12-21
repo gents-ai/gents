@@ -6391,10 +6391,10 @@
           "type": "string"
         },
         "fields": {
-          "default": [],
           "items": {
             "$ref": "#/$defs/WriteToolField"
           },
+          "minItems": 1,
           "type": "array"
         },
         "key_fields": {
@@ -6423,7 +6423,8 @@
       },
       "required": [
         "tool_name",
-        "collection"
+        "collection",
+        "fields"
       ],
       "type": "object"
     },

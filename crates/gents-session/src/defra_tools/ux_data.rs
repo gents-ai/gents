@@ -157,7 +157,7 @@ fn args_object(args: Value) -> Result<Map<String, Value>> {
 }
 
 /// Runs one declared tool of one declared surface for the Page listed as `ux`,
-/// answering `{"kind": "query" | "create" | "upsert", "output": <the tool's own result>}`.
+/// answering `{"kind": "query" | "create" | "upsert" | "update", "output": <the tool's own result>}`.
 pub async fn call(access: &ConfigAccess, request: UxDataCall) -> Result<Value> {
     let UxDataCall {
         ux,
