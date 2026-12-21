@@ -5,6 +5,8 @@ fn store_lock_contention_classifies_through_every_owner_wrapper() {
     let held = || super::StoreLockHeld {
         home: "/h".into(),
         holder_pid: Some(7),
+        holder_kind: super::StoreHolderKind::Runtime,
+        holder_command: None,
         releasing: false,
     };
     let held_by = |error: anyhow::Error| {
@@ -1265,25 +1267,238 @@ fn store_handoff_holder_child() {
 }
 
 /// Lean `StoreHandoff.decide`, replayed against real lock files: a free store,
-/// one held by a serving holder, and one whose holder declared its release.
+/// one held by a serving or releasing runtime, one held by an active or
+/// releasing CLI command, and one whose header is empty/unpublished (`unknown`).
 #[test]
 fn generated_store_handoff_decisions_match_the_lock_owner() {
-    gents_lean_vocab::families::store_handoff_decisions::replay(|i| {
+    gents_lean_vocab::families::store_handoff_decisions::replay::<String, String>(|i| {
+        use std::io::Write as _;
         let temp = tempfile::tempdir().unwrap();
         let data = temp.path().join("data");
         fs::create_dir_all(&data).unwrap();
-        let held = i.held.then(|| lock_store(temp.path(), &data).unwrap());
-        if i.releasing {
-            held.as_ref().unwrap().declare_releasing().unwrap();
-        }
+        let (held, raw_unknown) = if !i.held {
+            (None, None)
+        } else if i.holder_kind == "unknown" {
+            let lock_path = temp.path().join("data.lock");
+            let file = open_runtime_lock(&lock_path).unwrap();
+            let mut raw = crate::local::file_lock::FileLock::exclusive(file).unwrap();
+            raw.file_mut().set_len(0).unwrap();
+            if i.releasing {
+                raw.file_mut().write_all(b"\nreleasing\n").unwrap();
+                raw.file_mut().flush().unwrap();
+            }
+            (None, Some(raw))
+        } else {
+            let holder = match i.holder_kind.as_str() {
+                "runtime" => StoreHolder::runtime(),
+                "cli" => StoreHolder::cli(Some("gents utils debug request show".to_owned())),
+                other => panic!("unexpected holder kind: {other}"),
+            };
+            let lock = lock_store_as(temp.path(), &data, &holder).unwrap();
+            if i.releasing {
+                lock.declare_releasing().unwrap();
+            }
+            (Some(lock), None)
+        };
         let decision = match try_store(temp.path(), &data).unwrap() {
             StoreAttempt::Acquired(_) => "acquire",
             StoreAttempt::Wait(_) => "wait",
             StoreAttempt::Refused(_) => "refuse",
         };
         drop(held);
+        drop(raw_unknown);
         decision.to_owned()
     });
+}
+
+/// Lean `StoreHandoff.decideHeld`, replayed against `decide_held`.
+#[test]
+fn generated_store_handoff_decide_held_matches_lean() {
+    gents_lean_vocab::families::store_handoff_decide_held::replay::<String, String>(|i| {
+        let kind = match i.kind.as_str() {
+            "runtime" => StoreHolderKind::Runtime,
+            "cli" => StoreHolderKind::Cli,
+            "unknown" => StoreHolderKind::Unknown,
+            other => panic!("unexpected holder kind: {other}"),
+        };
+        match super::lock::decide_held(kind, i.releasing) {
+            super::lock::HeldDecision::Wait => "wait".to_owned(),
+            super::lock::HeldDecision::Refuse => "refuse".to_owned(),
+        }
+    });
+}
+
+#[test]
+fn holder_command_sanitization_strips_controls_and_bounds_multibyte_utf8() {
+    let newline_injected = StoreHolder::cli(Some("gents\tutils\ndebug\rshow".to_owned()));
+    assert_eq!(newline_injected.kind(), StoreHolderKind::Cli);
+    assert_eq!(newline_injected.command(), Some("gents utils debug show"));
+
+    let oversized = StoreHolder::cli(Some("é".repeat(100)));
+    let truncated = oversized.command().expect("non-empty UTF-8 command");
+    assert!(truncated.len() <= 128);
+    assert!(truncated.chars().all(|c| c == 'é'));
+}
+
+#[test]
+fn leftover_trailing_bytes_after_newline_do_not_count_as_releasing() {
+    use std::io::Write as _;
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+    let lock_path = temp.path().join("data.lock");
+    let file = open_runtime_lock(&lock_path).unwrap();
+    let mut raw = crate::local::file_lock::FileLock::exclusive(file).unwrap();
+    raw.file_mut().set_len(0).unwrap();
+    write!(
+        raw.file_mut(),
+        "{} runtime\nleftover-trailing-bytes",
+        std::process::id()
+    )
+    .unwrap();
+    raw.file_mut().flush().unwrap();
+
+    let StoreAttempt::Refused(held) = try_store(temp.path(), &data).unwrap() else {
+        panic!("leftover trailing bytes must not turn a serving runtime into releasing");
+    };
+    assert_eq!(held.holder_kind, StoreHolderKind::Runtime);
+    assert!(!held.releasing);
+    drop(raw);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_stale_dead_pid_runtime_header_is_classified_as_unknown_and_waits() {
+    use std::io::Write as _;
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+
+    // Spawn and reap a short-lived child so we have a guaranteed-dead PID.
+    let mut child = std::process::Command::new("/usr/bin/true").spawn().unwrap();
+    let dead_pid = child.id();
+    assert!(child.wait().unwrap().success());
+
+    let lock_path = temp.path().join("data.lock");
+    let file = open_runtime_lock(&lock_path).unwrap();
+    let mut raw = crate::local::file_lock::FileLock::exclusive(file).unwrap();
+    raw.file_mut().set_len(0).unwrap();
+    writeln!(raw.file_mut(), "{dead_pid} runtime").unwrap();
+    raw.file_mut().flush().unwrap();
+
+    let StoreAttempt::Wait(held) = try_store(temp.path(), &data).unwrap() else {
+        panic!("a dead-PID runtime header must wait instead of refusing");
+    };
+    assert_eq!(held.holder_kind, StoreHolderKind::Unknown);
+    assert_eq!(held.holder_pid, Some(dead_pid));
+    drop(raw);
+}
+
+#[nuclei::test]
+async fn a_runtime_opener_waits_for_a_cli_holder_and_names_it_on_timeout() {
+    let temp = tempfile::tempdir().unwrap();
+    let data = temp.path().join("data");
+    fs::create_dir_all(&data).unwrap();
+
+    let cli_holder = StoreHolder::cli(Some("gents utils debug request show\nextra".to_owned()));
+    assert_eq!(
+        cli_holder.command(),
+        Some("gents utils debug request show extra")
+    );
+    let held = lock_store_as(temp.path(), &data, &cli_holder).unwrap();
+    let lock_path = held.path().to_path_buf();
+
+    // Non-blocking lock probe names the CLI command and process, never "another Gents runtime".
+    let probe_err = lock_store(temp.path(), &data).unwrap_err();
+    let HomeError::LockHeld(probe_held) = probe_err else {
+        panic!("expected LockHeld: {probe_err:?}");
+    };
+    assert_eq!(probe_held.holder_kind, StoreHolderKind::Cli);
+    assert_eq!(probe_held.holder_pid, Some(std::process::id()));
+    assert_eq!(
+        probe_held.holder_command.as_deref(),
+        Some("gents utils debug request show extra")
+    );
+    assert!(!probe_held.releasing);
+    assert!(!probe_held.is_serving_runtime());
+    let rendered = probe_held.to_string();
+    assert!(rendered.contains("Gents CLI command"), "{rendered}");
+    assert!(
+        rendered.contains("gents utils debug request show extra"),
+        "{rendered}"
+    );
+    assert!(rendered.contains("already using"), "{rendered}");
+    assert!(!rendered.contains("another Gents runtime"), "{rendered}");
+
+    // Zero-budget acquire returns immediately without spawning a competing waiter thread.
+    let timeout_err = acquire_store(temp.path(), &data, std::time::Duration::ZERO)
+        .await
+        .unwrap_err();
+    let HomeError::LockHeld(timed_out) = timeout_err else {
+        panic!("expected LockHeld on timeout: {timeout_err:?}");
+    };
+    assert_eq!(timed_out.holder_kind, StoreHolderKind::Cli);
+    assert!(
+        timed_out.to_string().contains("Gents CLI command"),
+        "{timed_out}"
+    );
+
+    // A runtime opener with budget waits until the CLI holder releases and wins the store.
+    let released = held.release_notice();
+    let opener = nuclei::spawn({
+        let home = temp.path().to_path_buf();
+        let data = data.clone();
+        async move { acquire_store(&home, &data, crate::test_support::UNREACHED_DEADLINE).await }
+    });
+    drop(held);
+    released.released().await;
+    let runtime_lock = opener.join().await.unwrap().unwrap();
+    let second = lock_store(temp.path(), &data).unwrap_err();
+    let HomeError::LockHeld(runtime_held) = second else {
+        panic!("expected runtime LockHeld: {second:?}");
+    };
+    assert_eq!(runtime_held.holder_kind, StoreHolderKind::Runtime);
+    assert!(runtime_held.is_serving_runtime());
+    assert!(
+        runtime_held.to_string().contains("another Gents runtime"),
+        "{runtime_held}"
+    );
+    // Dropping cleanly clears the header so no stale `runtime` bytes remain.
+    drop(runtime_lock);
+    assert_eq!(fs::read(&lock_path).unwrap(), b"");
+}
+
+#[nuclei::test]
+async fn runtime_startup_probe_and_wait_follow_exclusive_reservation() {
+    use std::future::Future as _;
+    use std::task::{Context, Poll};
+
+    let home = tempfile::tempdir().unwrap();
+    assert!(
+        !is_runtime_startup_reserved(home.path()).unwrap(),
+        "an unreserved home has no startup reservation"
+    );
+    assert!(
+        !home.path().join(RUNTIME_STARTUP_LOCK_FILE_NAME).exists(),
+        "probing must not create runtime-startup.lock"
+    );
+
+    let reservation = reserve_runtime_startup(home.path()).await.unwrap();
+    assert!(is_runtime_startup_reserved(home.path()).unwrap());
+
+    let mut waiter = Box::pin(wait_for_runtime_startup(home.path()));
+    let waker = futures::task::noop_waker();
+    let mut cx = Context::from_waker(&waker);
+    assert!(
+        matches!(waiter.as_mut().poll(&mut cx), Poll::Pending),
+        "wait_for_runtime_startup must stay pending while the reservation is held"
+    );
+
+    drop(reservation);
+    waiter
+        .await
+        .expect("wait_for_runtime_startup resolves once reservation drops");
+    assert!(!is_runtime_startup_reserved(home.path()).unwrap());
 }
 
 /// Lean `StoreHandoff.mayRelease`, replayed against real lock files: a store
