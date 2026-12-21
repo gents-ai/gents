@@ -208,6 +208,24 @@ class RunnerPreflightTests(unittest.TestCase):
             args = runner_preflight.parse_args([])
         self.assertEqual(args.min_free_gib, 0.0)
 
+    def test_min_free_gib_falls_back_to_cargo_build_min_free_gib(self) -> None:
+        with mock.patch.dict(
+            os.environ,
+            {"GENTS_PREFLIGHT_MIN_FREE_GIB": "", "CARGO_BUILD_MIN_FREE_GIB": "32"},
+            clear=False,
+        ):
+            args = runner_preflight.parse_args([])
+        self.assertEqual(args.min_free_gib, 32.0)
+
+    def test_preflight_min_free_gib_overrides_cargo_build_min_free_gib(self) -> None:
+        with mock.patch.dict(
+            os.environ,
+            {"GENTS_PREFLIGHT_MIN_FREE_GIB": "12", "CARGO_BUILD_MIN_FREE_GIB": "64"},
+            clear=False,
+        ):
+            args = runner_preflight.parse_args([])
+        self.assertEqual(args.min_free_gib, 12.0)
+
 
 class WorkflowInvariantTests(unittest.TestCase):
     def test_rust_runner_action_runs_preflight_first(self) -> None:

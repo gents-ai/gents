@@ -164,6 +164,10 @@ LINUX_SYSTEM_LIBRARIES = {
     "zlib": "zlib1g-dev",
     "ncurses": "libncurses-dev",
 }
+LINUX_PROVISIONING_HINT = (
+    "install them on every host of the runner's role "
+    "(amygdala infra/services/github-runners/provision-ghrunner-root.sh)"
+)
 
 PACKAGE_FEATURES = {
     "gents-claude": "gents-claude/transport",
@@ -1779,25 +1783,69 @@ def feature_flags(package):
     return []
 
 
+def linux_system_library_problem(*, exists=None, which_fn=shutil.which, run_fn=subprocess.run):
+    """Return an actionable error message when a Linux runner lacks pkg-config
+    or any library in LINUX_SYSTEM_LIBRARIES, or None when all are present."""
+    if exists is not None:
+        missing_packages = list(
+            dict.fromkeys(package for name, package in LINUX_SYSTEM_LIBRARIES.items() if not exists(name))
+        )
+        if not missing_packages:
+            return None
+        return (
+            f"this runner lacks the system packages {' '.join(missing_packages)}, "
+            f"which the portable crates link on Linux; {LINUX_PROVISIONING_HINT}"
+        )
+
+    if not which_fn("pkg-config"):
+        packages = " ".join(dict.fromkeys(LINUX_SYSTEM_LIBRARIES.values()))
+        return (
+            f"pkg-config is not installed on this Linux runner (required to verify "
+            f"system packages: {packages}); {LINUX_PROVISIONING_HINT}"
+        )
+
+    modules = list(LINUX_SYSTEM_LIBRARIES.keys())
+    fast = run_fn(
+        ["pkg-config", "--exists", *modules],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if fast.returncode == 0:
+        return None
+
+    missing_packages = []
+    missing_modules = []
+    for module, package in LINUX_SYSTEM_LIBRARIES.items():
+        probe = run_fn(
+            ["pkg-config", "--exists", module],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if probe.returncode != 0:
+            missing_modules.append(module)
+            if package not in missing_packages:
+                missing_packages.append(package)
+
+    if not missing_packages:
+        return None
+    return (
+        f"this runner lacks the system packages {' '.join(missing_packages)}, "
+        f"which the portable crates link on Linux "
+        f"(missing pkg-config modules: {', '.join(missing_modules)}); {LINUX_PROVISIONING_HINT}"
+    )
+
+
 def system_preflight(platform=None, exists=None):
     """False, with the missing packages named, when this Linux host lacks a
     system library the portable crates link."""
     if (platform or sys.platform) != "linux":
         return True
     started = time.time()
-
-    def found(name):
-        try:
-            return subprocess.run(["pkg-config", "--exists", name]).returncode == 0
-        except FileNotFoundError:
-            return False
-
-    missing = [package for name, package in LINUX_SYSTEM_LIBRARIES.items() if not (exists or found)(name)]
-    if not missing:
+    problem = linux_system_library_problem(exists=exists)
+    if not problem:
         return True
-    problem = (f"this runner lacks the system packages {' '.join(missing)}, which the portable crates link "
-               "on Linux; install them on every host of the runner's role "
-               "(amygdala infra/services/github-runners/provision-ghrunner-root.sh)")
     print(f"::error::{problem}", flush=True)
     results.append(("system library preflight", problem, "", time.time() - started))
     return False
