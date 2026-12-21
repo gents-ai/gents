@@ -132,3 +132,6 @@ path = "tests/client_runtime/integration.rs"
 name = "gents-desktop-typegen"
 path = "src/bin/typegen.rs"
 required-features = ["typegen"]
+
+[lints]
+workspace = true

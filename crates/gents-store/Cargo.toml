@@ -98,3 +98,6 @@ gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 regex = "1"
 tracing-subscriber.workspace = true
+
+[lints]
+workspace = true
