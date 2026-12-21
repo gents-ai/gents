@@ -832,7 +832,7 @@ async fn serve_foreground(
     if let Some(node_identity_did) = server_identity.node_identity_did.as_deref() {
         anyhow::ensure!(
             gents_store::identity::can_mint_defradb_bearer(node_identity_did),
-            "identity {node_identity_did} has no exportable private key, so it cannot own the served node's access control; re-initialize the home with a file or macos-keychain identity to serve it"
+            "identity {node_identity_did} has no exportable private key, so it cannot own the served node's access control; re-initialize the home with a file or macOS keychain identity to serve it"
         );
     }
     let runtime = ServeRuntime::new(executor.clone()).with_eval_supervisor(eval_supervisor);

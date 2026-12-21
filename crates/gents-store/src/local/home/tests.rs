@@ -41,12 +41,66 @@ fn secure_enclave_homes_are_refused_before_serving() {
     };
     init(serde_json::json!("macos-keychain"));
     super::ensure_home_identity_can_serve(home.path()).unwrap();
+    init(serde_json::json!(super::SYSTEM_KEYCHAIN_IDENTITY_BACKEND));
+    super::ensure_home_identity_can_serve(home.path()).unwrap();
     init(serde_json::json!(super::SECURE_ENCLAVE_IDENTITY_BACKEND));
     let refused = super::ensure_home_identity_can_serve(home.path())
         .unwrap_err()
         .to_string();
     assert!(refused.contains("macos-secure-enclave"), "{refused}");
     assert!(refused.contains("--identity-backend file"), "{refused}");
+}
+
+#[test]
+fn system_keychain_home_names_its_backend_when_the_label_is_missing() {
+    let home = tempfile::tempdir().unwrap();
+    let error = match super::load_recorded_home_identity(
+        home.path(),
+        super::RecordedCustody {
+            node_did: "did:key:z6Mk",
+            key_path: None,
+            identity_backend: Some(super::SYSTEM_KEYCHAIN_IDENTITY_BACKEND),
+            keychain_label: None,
+            secure_enclave_label: None,
+        },
+    ) {
+        Err(error) => error,
+        Ok(_) => panic!("a system keychain home needs a label"),
+    };
+    assert!(matches!(
+        error,
+        super::HomeNodeIdentityError::KeychainLabelMissing { .. }
+    ));
+    assert!(
+        error
+            .to_string()
+            .contains(super::SYSTEM_KEYCHAIN_IDENTITY_BACKEND),
+        "{error}"
+    );
+}
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn system_keychain_home_uses_the_system_keychain_loader() {
+    let home = tempfile::tempdir().unwrap();
+    let error = match super::load_recorded_home_identity(
+        home.path(),
+        super::RecordedCustody {
+            node_did: "did:key:z6Mk",
+            key_path: None,
+            identity_backend: Some(super::SYSTEM_KEYCHAIN_IDENTITY_BACKEND),
+            keychain_label: Some("fixture"),
+            secure_enclave_label: None,
+        },
+    ) {
+        Err(error) => error,
+        Ok(_) => panic!("off macOS the system keychain backend is unavailable"),
+    };
+    assert!(matches!(
+        error,
+        super::HomeNodeIdentityError::LoadKeychain { ref source, .. }
+            if matches!(source.as_ref(), crate::identity::IdentityError::SystemKeychainUnavailable)
+    ));
 }
 
 #[cfg(unix)]

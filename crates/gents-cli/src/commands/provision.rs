@@ -124,6 +124,10 @@ impl<'a> IdentityBootstrap<'a> {
                 IdentityBackendArg::MacosKeychain,
             ),
             (
+                args.bootstrap_macos_system_keychain,
+                IdentityBackendArg::MacosSystemKeychain,
+            ),
+            (
                 args.bootstrap_macos_secure_enclave,
                 IdentityBackendArg::MacosSecureEnclave,
             ),
@@ -171,7 +175,9 @@ async fn ensure_home_identity(
 
     let key_path = match identity_backend {
         IdentityBackendArg::File => Some(default_key_path(home_dir, node_name)),
-        IdentityBackendArg::MacosKeychain | IdentityBackendArg::MacosSecureEnclave => None,
+        IdentityBackendArg::MacosKeychain
+        | IdentityBackendArg::MacosSystemKeychain
+        | IdentityBackendArg::MacosSecureEnclave => None,
     };
     let initialized = write_identity_only_home_metadata(IdentityOnlyHomeOptions {
         home: home_dir,

@@ -38,6 +38,12 @@ pub(crate) struct ProvisionArgs {
     pub(crate) bootstrap_macos_keychain: bool,
     #[arg(
         long,
+        default_value_t = false,
+        help = "Create/load a macOS System-keychain software identity when the home is uninitialized."
+    )]
+    pub(crate) bootstrap_macos_system_keychain: bool,
+    #[arg(
+        long,
         value_name = "LABEL",
         help = "Keychain label for the macOS keychain identity."
     )]
