@@ -1,3 +1,4 @@
+import { normalizeInvokeError } from "./errors.js";
 import type { ClientUpdateEvent as GeneratedClientUpdateEvent } from "./generated/ClientUpdateEvent.js";
 import type { EvalRunWatchBridgeRequest } from "./generated/EvalRunWatchBridgeRequest.js";
 import type { EvalRunWatchEvent } from "./generated/EvalRunWatchEvent.js";
@@ -74,6 +75,8 @@ export function tauriTransport(): DesktopTransport {
       const id = await invoke<string>(bridgeCommand("desktop_eval_run_watch"), {
         request,
         channel,
+      }).catch((error: unknown) => {
+        throw normalizeInvokeError(error);
       });
       let active = true;
       return () => {
