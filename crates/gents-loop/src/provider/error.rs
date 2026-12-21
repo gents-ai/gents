@@ -20,27 +20,12 @@ pub enum CompletionError {
     /// The provider refused or failed the call.
     #[error("ProviderError: {0}")]
     ProviderError(String),
-    /// Pre-send rendered-request capture refused the send; the message carries
-    /// the rendered reason, the kind stays typed for chain classifiers.
+    /// Pre-send rendered-request capture refused the send.
     #[error("{message}")]
     CaptureRefusal {
         kind: crate::rendered_request::scope::CaptureFailureKind,
         message: String,
     },
-}
-
-impl CompletionError {
-    /// The rendered-request capture refusal carried by `error`'s chain.
-    pub fn capture_refusal_in(
-        error: &(dyn std::error::Error + 'static),
-    ) -> Option<crate::rendered_request::scope::CaptureFailureKind> {
-        gents_protocol::error_chain::find_map_source(error, |cause| {
-            match gents_protocol::error_chain::as_owner::<Self>(cause)? {
-                Self::CaptureRefusal { kind, .. } => Some(*kind),
-                _ => None,
-            }
-        })
-    }
 }
 
 /// The terminal error of a failed provider call: the refusal keeps its typed
