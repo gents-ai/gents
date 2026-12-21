@@ -47,7 +47,25 @@ use crate::config_client::write_telemetry::WriteBackend;
 use crate::config_client::ConfigRelationshipGrant;
 #[cfg(feature = "embedded-node")]
 use crate::graphql::escape_graphql_string;
-use gents_protocol::owner_staged::OwnerStagedChange;
+use gents_protocol::owner_staged::{OwnerStagedChange, SeedEventCursorRequest};
+
+/// How `ConfigApplyTxn::seed_node_event_source_cursor` handled one Node-scoped
+/// `EventSourceCursor` seed (`Identity.OwnerStaged.seedCursorDecision`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EventCursorSeedOutcome {
+    /// The caller is the runtime or a controlled Agent (or tenant-scoped), so
+    /// the caller creates the cursor directly in its own transaction.
+    Direct,
+    /// The runtime staged and linked the cursor inside this embedded
+    /// transaction as the runtime identity; carries the created/existing doc ID.
+    Staged(String),
+    /// Over HTTP, queued to run via the runtime's cursor-seed route once this
+    /// transaction commits.
+    Queued,
+    /// Over HTTP pack replay, the server's embedded transaction stages the
+    /// cursor as the runtime identity directly.
+    ServerStaged,
+}
 
 /// Which Agents a Callback's own configuration selects, read by the
 /// workspace-selection owner above this crate; the composition root attaches
@@ -353,6 +371,37 @@ impl ConfigApplyTxn<'_> {
             }
         })
     }
+
+    /// Seed one Node-scoped `EventSourceCursor` according to
+    /// `Identity.OwnerStaged.seedCursorDecision`: when the actor is the runtime
+    /// or one of its controlled Agents (or the consumer is tenant-scoped), the
+    /// caller creates the cursor directly; otherwise the runtime owns the
+    /// cursor so authorized Node administrators (such as the Engineer Agent)
+    /// can later rebind or move it via `OwnerStaged`.
+    pub async fn seed_node_event_source_cursor(
+        &self,
+        seed: &SeedEventCursorRequest,
+    ) -> Result<EventCursorSeedOutcome> {
+        if seed.is_tenant_scoped() {
+            return Ok(EventCursorSeedOutcome::Direct);
+        }
+        match &self.backend {
+            #[cfg(feature = "embedded-node")]
+            TxnBackend::Embedded { .. } => {
+                self.seed_node_event_source_cursor_embedded(seed, false)
+                    .await
+            }
+            TxnBackend::Http { endpoint, .. } if endpoint.replays_pack() => {
+                Ok(EventCursorSeedOutcome::ServerStaged)
+            }
+            TxnBackend::Http { .. } => {
+                self.queue_relationship_grant(ConfigRelationshipGrant::SeedEventCursor {
+                    seed: seed.clone(),
+                })?;
+                Ok(EventCursorSeedOutcome::Queued)
+            }
+        }
+    }
 }
 
 #[cfg(feature = "embedded-node")]
@@ -512,6 +561,141 @@ impl ConfigApplyTxn<'_> {
             );
         }
         Ok(())
+    }
+
+    async fn seed_node_event_source_cursor_embedded(
+        &self,
+        seed: &SeedEventCursorRequest,
+        force_runtime_owner: bool,
+    ) -> Result<EventCursorSeedOutcome> {
+        let TxnBackend::Embedded {
+            node,
+            handle,
+            identity,
+            native_operations,
+            ..
+        } = &self.backend
+        else {
+            return Err(ConfigClientError::LocalAccessRequired);
+        };
+        let runtime = identity::Did::new(
+            node.node_identity_did()
+                .ok_or(ConfigClientError::LocalAccessRequired)?,
+        )
+        .map_err(ConfigClientError::RelationshipTargetIdentity)?;
+        let requester = identity
+            .as_ref()
+            .ok_or(ConfigClientError::RelationshipActorRequired)?;
+        if !force_runtime_owner
+            && (requester == &runtime || self.controls_agent(&runtime, requester).await?)
+        {
+            return Ok(EventCursorSeedOutcome::Direct);
+        }
+        let cursor_key = seed.cursor_key();
+        let authority = Authority::Configuration(TargetKind::ControlledAgent);
+        if seed.owner_did != runtime.as_str()
+            || !self
+                .owner_staged_request_allowed(requester, &runtime, "EventSourceCursor", &authority)
+                .await?
+        {
+            return Err(ConfigClientError::OwnerStagedRelationshipDenied {
+                collection: "EventSourceCursor".to_owned(),
+                doc_id: cursor_key,
+            });
+        }
+        if !self
+            .admits_target(
+                &runtime,
+                "",
+                &seed.writer_agent_did,
+                &TargetKind::ControlledAgent,
+            )
+            .await?
+        {
+            return Err(ConfigClientError::OwnerStagedTargetRefused {
+                collection: "EventSourceCursor".to_owned(),
+                doc_id: cursor_key,
+            });
+        }
+        let Some(node_doc) = self.runtime_node_doc_id(&runtime).await? else {
+            return Err(ConfigClientError::OwnerStagedRelationshipDenied {
+                collection: "EventSourceCursor".to_owned(),
+                doc_id: cursor_key,
+            });
+        };
+        let existing = self
+            .execute_local_response_with_actor(
+                &format!(
+                    r#"{{ EventSourceCursor(filter: {{cursor_key: {{_eq: "{}"}}}}, limit: 2) {{ _docID }} }}"#,
+                    escape_graphql_string(&cursor_key),
+                ),
+                None,
+                Some(runtime.clone()),
+                None,
+            )
+            .await?;
+        if let Some(doc_id) = existing
+            .data
+            .as_ref()
+            .and_then(|data| data.get("EventSourceCursor"))
+            .and_then(Value::as_array)
+            .and_then(|rows| rows.first())
+            .and_then(|row| row["_docID"].as_str())
+            .filter(|id| !id.is_empty())
+        {
+            return Ok(EventCursorSeedOutcome::Staged(doc_id.to_owned()));
+        }
+        let cursor = gents_protocol::trigger_delivery::EventSourceCursor {
+            cursor_key: cursor_key.clone(),
+            owner_did: seed.owner_did.clone(),
+            consumer: seed.consumer.clone(),
+            source_collection: seed.source_collection.clone(),
+            after: seed.after.clone(),
+        };
+        let created = self
+            .execute_local_response_with_actor(
+                "mutation($input: EventSourceCursorMutationInputArg!) {create_EventSourceCursor(input: $input) {_docID}}",
+                Some(serde_json::json!({ "input": cursor })),
+                Some(runtime.clone()),
+                None,
+            )
+            .await?;
+        let envelope = crate::graphql::into_data_envelope(created.data);
+        let doc_id = crate::graphql::created_doc_id(&envelope, "EventSourceCursor")?;
+        let parent_target = super::super::relationships::resource_target("nodes", &node_doc)?;
+        let writer_did = identity::Did::new(&seed.writer_agent_did)
+            .map_err(ConfigClientError::RelationshipTargetIdentity)?;
+        let context = self.request_context(Some(runtime));
+        for (relation, target) in [
+            ("parent", parent_target),
+            ("writer", writer_did.to_string()),
+        ] {
+            let node = Arc::clone(node);
+            let handle = handle.clone();
+            let native_context = context.clone();
+            let doc_id_owned = doc_id.clone();
+            let relation_owned = relation.to_owned();
+            execute_owned_native(
+                async move {
+                    node.add_dac_actor_relationship_for_in_txn(
+                        &handle,
+                        &native_context,
+                        "EventSourceCursor",
+                        &doc_id_owned,
+                        &relation_owned,
+                        &target,
+                    )
+                    .await
+                },
+                Arc::clone(native_operations),
+                self.operation,
+            )
+            .await?
+            .map_err(native_relationship_error)?;
+        }
+        self.changed_relationships
+            .store(true, std::sync::atomic::Ordering::Release);
+        Ok(EventCursorSeedOutcome::Staged(doc_id))
     }
 
     /// `authorized`: `update` on the runtime's own Node row, and a pairing
@@ -796,5 +980,54 @@ impl ConfigAccess {
                 })
             })
             .await
+    }
+
+    pub(crate) async fn verified_client_may_seed_event_cursor(&self) -> Result<bool> {
+        let Self::Local(local) = self else {
+            return Err(ConfigClientError::EmbeddedAccessRequired);
+        };
+        let requester = local
+            .identity()
+            .cloned()
+            .ok_or(ConfigClientError::RelationshipActorRequired)?;
+        let runtime = identity::Did::new(
+            local
+                .node()
+                .node_identity_did()
+                .ok_or(ConfigClientError::LocalAccessRequired)?,
+        )
+        .map_err(ConfigClientError::RelationshipTargetIdentity)?;
+        let authority = Authority::Configuration(TargetKind::ControlledAgent);
+        ConfigAccess::local_as(local.node().clone(), runtime.clone())
+            .transact_readonly("config.event_cursor_seed_authority", |txn| {
+                let (requester, runtime, authority) = (&requester, &runtime, &authority);
+                Box::pin(async move {
+                    txn.owner_staged_request_allowed(
+                        requester,
+                        runtime,
+                        "EventSourceCursor",
+                        authority,
+                    )
+                    .await
+                })
+            })
+            .await
+    }
+
+    pub(crate) async fn request_verified_client_seed_event_cursor(
+        &self,
+        seed: &SeedEventCursorRequest,
+    ) -> Result<()> {
+        self.transact_verified_client_owner_staged(
+            "config.request_verified_client_seed_event_cursor",
+            |txn| {
+                Box::pin(async move {
+                    txn.seed_node_event_source_cursor_embedded(seed, true)
+                        .await
+                        .map(|_| ())
+                })
+            },
+        )
+        .await
     }
 }

@@ -1247,6 +1247,7 @@
   "owed_registration_timing": {"input":{"fields":[],"struct":"NoInput"},"output":{"fields":[["retry_seconds","nat"],["refresh_after_seconds","nat"]],"struct":"Timing"}},
   "owner_registration_cases": {"input":{"fields":[["name","string"],["visible","bool"],["is_owner","bool"],["owner_registered",{"option":"bool"}]],"struct":"ObservationInput"},"output":{"option":"bool"}},
   "owner_staged_agent_rows": {"input":{"fields":[["path","string"],["requester","string"]],"struct":"RelationInput"},"output":{"fields":[["direct","bool"],["staged","bool"],["outcome","string"]],"struct":"RelationOutput"}},
+  "owner_staged_cursor_seed": {"input":{"fields":[["requester","string"],["writer","string"]],"struct":"CursorSeedInput"},"output":{"fields":[["outcome","string"],["writer_readable","bool"],["admin_can_revoke","bool"]],"struct":"CursorSeedOutput"}},
   "owner_staged_host_access": {"input":{"fields":[["carrier","string"],["target","string"]],"struct":"HostInput"},"output":{"fields":[["outcome","string"]],"struct":"HostOutput"}},
   "owner_staged_http_apply": {"input":{"fields":[["requester","string"],["direction","string"]],"struct":"ApplyInput"},"output":{"fields":[["result","string"],["committed","bool"],["readable","bool"]],"struct":"ApplyOutput"}},
   "owner_staged_pairing": {"input":{"fields":[["requester","string"],["document","string"]],"struct":"PairingInput"},"output":{"fields":[["direct","bool"],["staged","bool"],["outcome","string"],["http","string"]],"struct":"PairingOutput"}},

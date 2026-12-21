@@ -30,6 +30,11 @@ pub enum ConfigRelationshipGrant {
     OwnerStaged {
         change: gents_protocol::owner_staged::OwnerStagedChange,
     },
+    /// A Node-scoped runtime-owned `EventSourceCursor` seed, decided by the
+    /// runtime's cursor-seed route after the documents that imply it commit.
+    SeedEventCursor {
+        seed: gents_protocol::owner_staged::SeedEventCursorRequest,
+    },
 }
 
 impl ConfigAccess {
@@ -104,6 +109,9 @@ impl ConfigAccess {
                     self.complete_owner_staged_grant(change, baseline_epoch)
                         .await
                 }
+                ConfigRelationshipGrant::SeedEventCursor { seed } => {
+                    self.request_seed_event_cursor(seed).await
+                }
             };
             if let Err(source) = result {
                 return Err(ConfigClientError::CommittedRelationshipsIncomplete {
@@ -163,6 +171,30 @@ impl ConfigAccess {
             WriteRoute::Local(_) => {
                 self.transact_write("config.request_owner_staged", |txn| {
                     Box::pin(async move { txn.request_owner_staged(change, grant).await })
+                })
+                .await
+            }
+        }
+    }
+
+    /// Seed one Node-scoped runtime-owned `EventSourceCursor` as this access's
+    /// actor (`Identity.OwnerStaged.seedCursorDecision`). Over HTTP it is one
+    /// signed command to the runtime's cursor-seed route; locally it is decided
+    /// in its own transaction.
+    pub async fn request_seed_event_cursor(
+        &self,
+        seed: &gents_protocol::owner_staged::SeedEventCursorRequest,
+    ) -> Result<(), ConfigClientError> {
+        match self.write_route() {
+            WriteRoute::Http(endpoint) => {
+                super::owner_staged_route::request_seed_event_cursor(endpoint, seed).await
+            }
+            #[cfg(feature = "embedded-node")]
+            WriteRoute::Local(_) => {
+                self.transact_write("config.request_seed_event_cursor", |txn| {
+                    Box::pin(
+                        async move { txn.seed_node_event_source_cursor(seed).await.map(|_| ()) },
+                    )
                 })
                 .await
             }

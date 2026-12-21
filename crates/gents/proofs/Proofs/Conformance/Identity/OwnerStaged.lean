@@ -231,4 +231,39 @@ def hostAccess : Family HostInput HostOutput where
     let carrier := if i.carrier == "host_access" then KeyCarrier.hostAccess else .foreign
     { outcome := (hostCursorGrant carrier i.target).name }
 
+structure CursorSeedInput where
+  requester : String
+  writer : String
+  deriving ToJson, FromJson
+
+structure CursorSeedOutput where
+  outcome : String
+  writerReadable : Bool
+  adminCanRevoke : Bool
+  deriving ToJson
+
+private def cursorSeedCase (i : CursorSeedInput) : CursorSeedOutput :=
+  let dec := seedCursorDecision emptyHome "runtime" agentsOf i.requester cursorAuthority i.writer false
+  let seeded := seedCursor emptyHome "runtime" agentsOf i.requester "cursor" "node" i.writer
+    cursorAuthority false
+  let writerReadable := match dec with
+    | .direct | .staged _ => cursorWritable seeded i.writer
+    | _ => false
+  let adminCanRevoke := match dec with
+    | .direct | .staged _ =>
+        let revoked := request seeded "runtime" agentsOf "admin" cursorAuthority
+          ⟨"configuration", "cursor", "writer", .actor i.writer⟩ false
+        !cursorWritable revoked i.writer
+    | _ => false
+  { outcome := dec.name, writerReadable, adminCanRevoke }
+
+/-- Node-scoped cursor seeding per requester and target writer, and whether a
+Node administrator can subsequently revoke the seeded cursor's writer. -/
+@[conformance_family]
+def cursorSeed : Family CursorSeedInput CursorSeedOutput where
+  inputs :=
+    ["user", "admin", "outsider"].flatMap fun requester =>
+      ["agent", "outsider"].map fun writer => { requester, writer }
+  model := cursorSeedCase
+
 end Conformance.OwnerStaged

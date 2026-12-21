@@ -479,8 +479,30 @@ pub(crate) async fn seed_for_source(
         owner_did: owner.into(),
         consumer: consumer.clone(),
         source_collection: collection.into(),
-        after,
+        after: after.clone(),
     };
+    if consumer_tenant_id(consumer).is_none() {
+        let seed = gents_protocol::owner_staged::SeedEventCursorRequest {
+            owner_did: owner.into(),
+            consumer: consumer.clone(),
+            source_collection: collection.into(),
+            after,
+            writer_agent_did: writer_agent_did.into(),
+        };
+        match txn.seed_node_event_source_cursor(&seed).await? {
+            gents_store::config_client::EventCursorSeedOutcome::Staged(doc_id) => {
+                return Ok(CursorRecord { doc_id, cursor });
+            }
+            gents_store::config_client::EventCursorSeedOutcome::Queued
+            | gents_store::config_client::EventCursorSeedOutcome::ServerStaged => {
+                return Ok(CursorRecord {
+                    doc_id: String::new(),
+                    cursor,
+                });
+            }
+            gents_store::config_client::EventCursorSeedOutcome::Direct => {}
+        }
+    }
     let response = txn.execute_client_signed_create(
         "mutation($input: EventSourceCursorMutationInputArg!) {create_EventSourceCursor(input: $input) {_docID}}",
         &json!({"input": cursor}), gents_protocol::schemas::EVENT_SOURCE_CURSOR,

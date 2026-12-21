@@ -252,9 +252,9 @@ pub use txn::EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT;
 pub use txn::{
     actor_admitted, check_runtime_actor_authority, ensure_access_for_runtime_path,
     is_runtime_actor_authority_error, required_authority, ActingPrincipal, CallbackAgentSelection,
-    ConfigApplyTxn, ConfigCursor, IdempotentTransactionRetry, NativeOperationAbandoned,
-    ReceiptWriteError, ReentrantEmbeddedWrite, RequiredAuthority, RuntimeActorAuthorityError,
-    RuntimePath, TransactionFinalityError,
+    ConfigApplyTxn, ConfigCursor, EventCursorSeedOutcome, IdempotentTransactionRetry,
+    NativeOperationAbandoned, ReceiptWriteError, ReentrantEmbeddedWrite, RequiredAuthority,
+    RuntimeActorAuthorityError, RuntimePath, TransactionFinalityError,
 };
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use txn::{arm_node_operation_commit_timeout, NodeOperationFaultHandle};

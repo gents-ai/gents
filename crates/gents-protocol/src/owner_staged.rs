@@ -9,8 +9,12 @@ use crate::pairing_reader::{PairingObservation, PairingReadReason};
 /// The runtime route that decides a client's owner-staged relationship change
 /// (Lean `Identity.OwnerStaged.overHttp`).
 pub const OWNER_STAGED_PATH: &str = "/config/owner-staged";
+/// The runtime route that seeds a Node-scoped runtime-owned `EventSourceCursor`
+/// for a configuring client (Lean `Identity.OwnerStaged.seedCursorDecision`).
+pub const EVENT_CURSOR_SEED_PATH: &str = "/config/event-cursor/seed";
 pub const OWNER_STAGED_COMMAND_VERSION: u8 = 1;
 const OWNER_STAGED_SIGNATURE_DOMAIN: &str = "gents-owner-staged-command-v1";
+const EVENT_CURSOR_SEED_SIGNATURE_DOMAIN: &str = "gents-event-cursor-seed-command-v1";
 
 /// The owner-managed relations a client may ask the runtime to stage
 /// (Lean `Identity.OwnerStaged`, one per modeled path). Each names a fixed
@@ -220,6 +224,134 @@ pub enum OwnerStagedRefusal {
     OutOfKind,
 }
 
+/// Request to seed one Node-scoped runtime-owned `EventSourceCursor`
+/// (Lean `Identity.OwnerStaged.seedCursorDecision`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeedEventCursorRequest {
+    pub owner_did: String,
+    pub consumer: crate::event_delivery::EventConsumer,
+    pub source_collection: String,
+    pub after: String,
+    pub writer_agent_did: String,
+}
+
+impl SeedEventCursorRequest {
+    pub fn consumer_kind(&self) -> &'static str {
+        match &self.consumer {
+            crate::event_delivery::EventConsumer::Trigger { .. } => "trigger",
+            crate::event_delivery::EventConsumer::CallbackBinding { .. } => "callback_binding",
+        }
+    }
+
+    pub fn consumer_id(&self) -> &str {
+        match &self.consumer {
+            crate::event_delivery::EventConsumer::Trigger { trigger_id } => trigger_id,
+            crate::event_delivery::EventConsumer::CallbackBinding { binding_id } => binding_id,
+        }
+    }
+
+    pub fn is_tenant_scoped(&self) -> bool {
+        let (tenant_id, _) =
+            crate::trigger_delivery::split_scoped_automation_key(self.consumer_id());
+        !tenant_id.is_empty()
+    }
+
+    pub fn cursor_key(&self) -> String {
+        match &self.consumer {
+            crate::event_delivery::EventConsumer::Trigger { trigger_id } => {
+                crate::trigger_delivery::durable_fire_key(
+                    "arrival-cursor",
+                    &[&self.owner_did, trigger_id, &self.source_collection],
+                )
+            }
+            crate::event_delivery::EventConsumer::CallbackBinding { binding_id } => {
+                crate::trigger_delivery::durable_fire_key(
+                    "callback-arrival-cursor",
+                    &[&self.owner_did, binding_id, &self.source_collection],
+                )
+            }
+        }
+    }
+
+    pub fn fields(&self) -> [(&'static str, &str); 6] {
+        [
+            ("owner_did", self.owner_did.as_str()),
+            ("consumer_kind", self.consumer_kind()),
+            ("consumer_id", self.consumer_id()),
+            ("source_collection", self.source_collection.as_str()),
+            ("after", self.after.as_str()),
+            ("writer_agent_did", self.writer_agent_did.as_str()),
+        ]
+    }
+}
+
+/// A client's signed request that the runtime seed one Node-scoped
+/// `EventSourceCursor` owned by the runtime
+/// (Lean `Identity.OwnerStaged.seedCursorDecision`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SeedEventCursorCommand {
+    pub version: u8,
+    pub audience: String,
+    pub seed: SeedEventCursorRequest,
+    pub signer_did: String,
+    pub issued_at: String,
+    pub nonce: String,
+    pub sig: Vec<u8>,
+}
+
+impl SeedEventCursorCommand {
+    pub fn signing_payload(&self) -> Vec<u8> {
+        let version = self.version.to_string();
+        let mut fields = vec![version.as_str(), &self.audience];
+        fields.extend(self.seed.fields().into_iter().map(|(_, value)| value));
+        fields.extend([
+            self.signer_did.as_str(),
+            self.issued_at.as_str(),
+            self.nonce.as_str(),
+        ]);
+        canonical_domain_payload(EVENT_CURSOR_SEED_SIGNATURE_DOMAIN, fields)
+    }
+
+    pub fn validate_at(&self, now: DateTime<Utc>) -> Result<(), OwnerStagedCommandError> {
+        if self.version != OWNER_STAGED_COMMAND_VERSION {
+            return Err(OwnerStagedCommandError::UnsupportedVersion);
+        }
+        let mut fields = vec![
+            ("audience", self.audience.as_str()),
+            ("signer_did", self.signer_did.as_str()),
+            ("issued_at", self.issued_at.as_str()),
+            ("nonce", self.nonce.as_str()),
+        ];
+        fields.extend(self.seed.fields());
+        for (name, value) in fields {
+            if value.is_empty() || value != value.trim() || value.chars().any(char::is_control) {
+                return Err(OwnerStagedCommandError::InvalidField { name });
+            }
+        }
+        if self.seed.after.parse::<u64>().is_err() {
+            return Err(OwnerStagedCommandError::InvalidField { name: "after" });
+        }
+        if self.seed.is_tenant_scoped() {
+            return Err(OwnerStagedCommandError::InvalidField {
+                name: "consumer_id",
+            });
+        }
+        if self.sig.len() != 64 {
+            return Err(OwnerStagedCommandError::SignatureLength);
+        }
+        let issued = DateTime::parse_from_rfc3339(&self.issued_at)?.with_timezone(&Utc);
+        match signed_command_staleness(issued, now) {
+            Some(SignedCommandStaleness::FromFuture) => {
+                Err(OwnerStagedCommandError::FutureTimestamp)
+            }
+            Some(SignedCommandStaleness::Expired) => Err(OwnerStagedCommandError::ExpiredTimestamp),
+            None => Ok(()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -299,5 +431,60 @@ mod tests {
         ));
         assert!(pairing.validate_at(now + Duration::seconds(61)).is_err());
         assert!(pairing.validate_at(now - Duration::seconds(6)).is_err());
+
+        let seed = SeedEventCursorCommand {
+            version: OWNER_STAGED_COMMAND_VERSION,
+            audience: "127.0.0.1:9181".into(),
+            seed: SeedEventCursorRequest {
+                owner_did: "did:key:node".into(),
+                consumer: crate::event_delivery::EventConsumer::Trigger {
+                    trigger_id: "trig".into(),
+                },
+                source_collection: "WorkItem".into(),
+                after: "0".into(),
+                writer_agent_did: "did:key:agent".into(),
+            },
+            signer_did: "did:key:signer".into(),
+            issued_at: now.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            nonce: "nonce-seed".into(),
+            sig: vec![0; 64],
+        };
+        seed.validate_at(now).unwrap();
+        let seed_payload = seed.signing_payload();
+        let seed_changes: [fn(&mut SeedEventCursorCommand); 8] = [
+            |c| c.audience.push('x'),
+            |c| c.seed.owner_did.push('x'),
+            |c| {
+                c.seed.consumer = crate::event_delivery::EventConsumer::CallbackBinding {
+                    binding_id: "trig".into(),
+                };
+            },
+            |c| c.seed.source_collection.push('x'),
+            |c| c.seed.after = "1".into(),
+            |c| c.seed.writer_agent_did.push('x'),
+            |c| c.signer_did.push('x'),
+            |c| c.nonce.push('x'),
+        ];
+        for change in seed_changes {
+            let mut changed = seed.clone();
+            change(&mut changed);
+            assert_ne!(changed.signing_payload(), seed_payload);
+        }
+        let mut tenant_seed = seed.clone();
+        tenant_seed.seed.consumer = crate::event_delivery::EventConsumer::Trigger {
+            trigger_id: crate::trigger_delivery::scoped_automation_key("tenant-a", "trig"),
+        };
+        assert!(matches!(
+            tenant_seed.validate_at(now),
+            Err(OwnerStagedCommandError::InvalidField {
+                name: "consumer_id"
+            })
+        ));
+        let mut bad_after = seed;
+        bad_after.seed.after = "not-a-pos".into();
+        assert!(matches!(
+            bad_after.validate_at(now),
+            Err(OwnerStagedCommandError::InvalidField { name: "after" })
+        ));
     }
 }

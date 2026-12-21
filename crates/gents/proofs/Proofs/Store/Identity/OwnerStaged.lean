@@ -430,6 +430,122 @@ theorem runtime_rebinds_its_cursor_for_the_configuring_user :
      cursorWritable (cursorRebound "outsider") "sibling"] = [false, true, true, false] := by
   native_decide
 
+/-! ### Event cursor seeding (`Automation.publishEventCursor`)
+
+A tenant-scoped cursor is parented strictly to its `Tenant`
+(`Automation.publishTenantEventCursor`), so its configuring tenant actor creates
+it directly. A Node-scoped cursor is operational state under the runtime's Node:
+if the requester is the runtime or one of its controlled Agents
+(`derivedAgents`), a direct create already produces an owner that `stagesAs`
+manages (letting an ordinary Agent with a held Node binding seed without Node
+administration). Otherwise — notably when a User installs an `EventSource` and
+`Trigger` — a direct create would leave the cursor User-owned (`unmanaged`) and
+block an authorized Node administrator (such as the Engineer Agent) from later
+rebinding or moving it when `EventSource.source_collection` changes. The runtime
+therefore creates the cursor for the configuring actor when `authorized` holds
+on the runtime's Node and `writer` is a controlled Agent. -/
+
+def seedCursorDecision (state : State) (runtime : DID) (agentsOf : DID → List DID)
+    (requester : DID) (authority : Authority) (writer : DID) (tenantScoped : Bool) : Outcome :=
+  if tenantScoped then .direct
+  else if requester == runtime || (agentsOf runtime).contains requester then .direct
+  else
+    let grantRel : Relation := ⟨"configuration", "cursor", "writer", .actor writer⟩
+    if !authorized state requester grantRel authority then .denied
+    else if !admitsTarget runtime agentsOf grantRel authority.target then .outOfKind
+    else .staged runtime
+
+def seedCursor (state : State) (runtime : DID) (agentsOf : DID → List DID)
+    (requester cursor node writer : DID) (authority : Authority) (tenantScoped : Bool) : State :=
+  match seedCursorDecision state runtime agentsOf requester authority writer tenantScoped with
+  | .direct =>
+      if tenantScoped then
+        Automation.publishTenantEventCursor state requester cursor node writer true true
+      else Automation.publishEventCursor state requester cursor node writer true true
+  | .staged owner =>
+      Automation.publishEventCursor state owner cursor node writer true true
+  | _ => state
+
+theorem seed_cursor_unauthorized_creates_nothing (state : State) (runtime : DID)
+    (agentsOf : DID → List DID) (requester cursor node writer : DID) (authority : Authority)
+    (notRuntime : requester ≠ runtime)
+    (notAgent : (agentsOf runtime).contains requester = false)
+    (refused : authorized state requester
+      ⟨"configuration", "cursor", "writer", .actor writer⟩ authority = false) :
+    seedCursorDecision state runtime agentsOf requester authority writer false = .denied ∧
+      seedCursor state runtime agentsOf requester cursor node writer authority false = state := by
+  have hneq : (requester == runtime) = false := beq_false_of_ne notRuntime
+  have hnotmem : requester ∉ agentsOf runtime := by
+    simpa [List.contains_eq_mem] using notAgent
+  simp [seedCursorDecision, seedCursor, hneq, notAgent, hnotmem, refused]
+
+theorem seed_cursor_out_of_kind_writer_creates_nothing (state : State) (runtime : DID)
+    (agentsOf : DID → List DID) (requester cursor node writer : DID) (authority : Authority)
+    (notRuntime : requester ≠ runtime)
+    (notAgent : (agentsOf runtime).contains requester = false)
+    (outside : admitsTarget runtime agentsOf
+      ⟨"configuration", "cursor", "writer", .actor writer⟩ authority.target = false) :
+    (seedCursorDecision state runtime agentsOf requester authority writer false = .denied ∨
+      seedCursorDecision state runtime agentsOf requester authority writer false = .outOfKind) ∧
+      seedCursor state runtime agentsOf requester cursor node writer authority false = state := by
+  have hneq : (requester == runtime) = false := beq_false_of_ne notRuntime
+  unfold seedCursor seedCursorDecision
+  simp only [Bool.false_eq_true, ↓reduceIte, hneq, notAgent, Bool.or_self]
+  cases authorized state requester ⟨"configuration", "cursor", "writer", .actor writer⟩ authority <;>
+    simp [outside]
+
+/-- Every Node-scoped cursor seeded through `seedCursor` has a registered owner
+that `stagesAs` manages (`runtime` or one of `agentsOf runtime`), so any
+authorized Node administrator can later rebind or move it. -/
+theorem node_scoped_seeded_cursor_is_managed (state : State) (runtime : DID)
+    (agentsOf : DID → List DID) (requester writer : DID) (authority : Authority)
+    (owner : DID)
+    (h : seedCursorDecision state runtime agentsOf requester authority writer false = .direct ∧
+        owner = requester ∨
+      seedCursorDecision state runtime agentsOf requester authority writer false = .staged owner) :
+    owner = runtime ∨ owner ∈ agentsOf runtime := by
+  rcases h with ⟨hdir, rfl⟩ | hstg
+  · unfold seedCursorDecision at hdir
+    simp only [Bool.false_eq_true, ↓reduceIte] at hdir
+    split at hdir
+    · rename_i hm
+      simp only [Bool.or_eq_true, beq_iff_eq, List.contains_eq_mem, decide_eq_true_eq] at hm
+      exact hm
+    · split at hdir
+      · cases hdir
+      · split at hdir <;> cases hdir
+  · unfold seedCursorDecision at hstg
+    simp only [Bool.false_eq_true, ↓reduceIte] at hstg
+    split at hstg
+    · cases hstg
+    · split at hstg
+      · cases hstg
+      · split at hstg
+        · cases hstg
+        · cases hstg
+          exact Or.inl rfl
+
+/-- When the configuring User seeds a Node-scoped cursor through `seedCursor`,
+the runtime owns it, and a Node administrator (such as the Engineer Agent) can
+subsequently revoke and rebind its writer via `request`. -/
+theorem user_seeded_cursor_is_rebindable_by_node_administrator :
+    let seeded := seedCursor emptyHome "runtime" agentsOf "user" "cursor" "node" "agent"
+      cursorAuthority false
+    let adminRevoked := request seeded "runtime" agentsOf "admin" cursorAuthority
+      ⟨"configuration", "cursor", "writer", .actor "agent"⟩ false
+    let adminRebound := request adminRevoked "runtime" agentsOf "admin" cursorAuthority
+      ⟨"configuration", "cursor", "writer", .actor "sibling"⟩ true
+    [seedCursorDecision emptyHome "runtime" agentsOf "user" cursorAuthority "agent" false,
+     seedCursorDecision emptyHome "runtime" agentsOf "user" cursorAuthority "outsider" false,
+     seedCursorDecision emptyHome "runtime" agentsOf "outsider" cursorAuthority "agent" false,
+     seedCursorDecision emptyHome "runtime" agentsOf "agent" cursorAuthority "agent" false] =
+      [.staged "runtime", .outOfKind, .denied, .direct] ∧
+    [cursorWritable seeded "agent",
+     cursorWritable adminRevoked "agent",
+     cursorWritable adminRebound "agent",
+     cursorWritable adminRebound "sibling"] = [true, false, false, true] := by
+  native_decide
+
 /-! ### Declared placement readers (`PackPlacementReaders`)
 
 A placement an Agent created is owned by that Agent; the installing User may

@@ -16,7 +16,8 @@ use gents_protocol::enrollment::{
     SIGNED_COMMAND_MAX_AGE_SECS, SIGNED_COMMAND_MAX_FUTURE_SKEW_SECS,
 };
 use gents_protocol::owner_staged::{
-    OwnerStagedChange, OwnerStagedCommand, OwnerStagedRefusal, OWNER_STAGED_COMMAND_VERSION,
+    OwnerStagedChange, OwnerStagedCommand, OwnerStagedRefusal, SeedEventCursorCommand,
+    SeedEventCursorRequest, EVENT_CURSOR_SEED_PATH, OWNER_STAGED_COMMAND_VERSION,
     OWNER_STAGED_PATH,
 };
 
@@ -120,6 +121,59 @@ async fn request_with_detached_epoch(
     })
 }
 
+/// Send `seed` as one signed command to the runtime's cursor-seed route so the
+/// runtime creates and owns the Node-scoped `EventSourceCursor`.
+pub(super) async fn request_seed_event_cursor(
+    endpoint: &GraphqlEndpoint,
+    seed: &SeedEventCursorRequest,
+) -> Result<()> {
+    let capability = endpoint.held_client_signing_capability()?.clone();
+    let mut command = SeedEventCursorCommand {
+        version: OWNER_STAGED_COMMAND_VERSION,
+        audience: endpoint.audience()?,
+        seed: seed.clone(),
+        signer_did: capability.did().to_owned(),
+        issued_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
+        nonce: uuid::Uuid::new_v4().simple().to_string(),
+        sig: Vec::new(),
+    };
+    command.sig = capability.sign(command.signing_payload()).await?;
+    let mut url = url::Url::parse(endpoint.url().trim()).map_err(|source| {
+        ConfigClientError::ParseEndpoint {
+            url: endpoint.url().to_owned(),
+            source,
+        }
+    })?;
+    url.set_path(EVENT_CURSOR_SEED_PATH);
+    url.set_query(None);
+    url.set_fragment(None);
+    let client = super::graphql::http_client().await?;
+    let response = endpoint
+        .send_resolving(|endpoint| endpoint.authorize(client.post(url.clone()).json(&command)))
+        .await??;
+    let status = response.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let body = response.text().await?;
+    let code = serde_json::from_str::<serde_json::Value>(&body)
+        .ok()
+        .and_then(|body| serde_json::from_value::<OwnerStagedRefusal>(body["code"].clone()).ok());
+    let (collection, doc_id) = ("EventSourceCursor".to_owned(), seed.cursor_key());
+    Err(match code {
+        Some(OwnerStagedRefusal::Denied) => {
+            ConfigClientError::OwnerStagedRelationshipDenied { collection, doc_id }
+        }
+        Some(OwnerStagedRefusal::Unmanaged) => {
+            ConfigClientError::OwnerStagedRelationshipUnmanaged { collection, doc_id }
+        }
+        Some(OwnerStagedRefusal::OutOfKind) => {
+            ConfigClientError::OwnerStagedTargetRefused { collection, doc_id }
+        }
+        None => ConfigClientError::OwnerStagedRouteStatus { status, body },
+    })
+}
+
 /// The owner-staged route of one node. The node owns the HTTP server that
 /// holds this route, so the route holds it weakly and answers 503 until
 /// [`Self::serve`] binds it after the node starts.
@@ -179,6 +233,10 @@ impl OwnerStagedRoute {
             .route(
                 OWNER_STAGED_PATH,
                 axum::routing::post(handler::owner_staged_handler).with_state(self.clone()),
+            )
+            .route(
+                EVENT_CURSOR_SEED_PATH,
+                axum::routing::post(handler::seed_event_cursor_handler).with_state(self.clone()),
             )
     }
 
