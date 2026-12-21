@@ -10,15 +10,36 @@ pub(super) fn record_slow_native_phase(
     phase: &'static str,
     elapsed: Duration,
 ) {
-    if elapsed >= Duration::from_secs(1) {
-        tracing::warn!(
-            target: "gents.defradb.transaction_phase",
-            operation = operation.unwrap_or("unlabeled"),
-            phase,
-            elapsed_ms = millis(elapsed),
-            "slow native transaction phase"
-        );
+    emit_slow_native_phase(operation, phase, None, elapsed);
+}
+
+pub(super) fn record_slow_native_statement(
+    operation: Option<&'static str>,
+    phase: &'static str,
+    document: &str,
+    elapsed: Duration,
+) {
+    emit_slow_native_phase(operation, phase, Some(document), elapsed);
+}
+
+fn emit_slow_native_phase(
+    operation: Option<&'static str>,
+    phase: &'static str,
+    document: Option<&str>,
+    elapsed: Duration,
+) {
+    if elapsed < Duration::from_secs(1) {
+        return;
     }
+    let statement = document.map(crate::acp_telemetry::graphql_operation_label);
+    tracing::warn!(
+        target: "gents.defradb.transaction_phase",
+        operation = operation.unwrap_or("unlabeled"),
+        phase,
+        statement = statement.as_deref(),
+        elapsed_ms = millis(elapsed),
+        "slow native transaction phase"
+    );
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -147,6 +147,7 @@ struct RetryTracePolicy {
     max_empty_resample: u32,
     allow_repair: bool,
     account_hops: u32,
+    store_transient_backoff: Vec<u64>,
 }
 
 #[derive(serde::Deserialize)]
@@ -197,6 +198,14 @@ fn trace_failure(failure: &str, error: &str) -> crate::error::ClassifiedFailure 
             }),
             error,
         ),
+        "capture_store_transient" => crate::error::ClassifiedFailure {
+            error: transient(error),
+            report: Default::default(),
+            text: error.to_string(),
+            capture: Some(
+                crate::rendered_request::scope::CaptureFailureKind::PersistTransientStore,
+            ),
+        },
         "permanent" => classified(
             &InferenceError::PermanentFailure {
                 reason: error.to_string(),
@@ -221,6 +230,10 @@ fn pre_stream_kind(directive: PreStreamDirective) -> (&'static str, Duration) {
             delay,
             kind: RetryKind::Account,
         } => ("retry_account", delay),
+        PreStreamDirective::RetryAfter {
+            delay,
+            kind: RetryKind::StoreTransient,
+        } => ("retry_store_transient", delay),
         PreStreamDirective::Repair => ("repair", Duration::ZERO),
         PreStreamDirective::CompactAndRetry { .. } => ("compact_and_retry", Duration::ZERO),
         PreStreamDirective::Fail { .. } => ("fail", Duration::ZERO),
@@ -241,6 +254,12 @@ fn replay_retry_trace(trace: &RetryTrace) -> Vec<RetryTraceOutcome> {
         transport_backoff: trace
             .policy
             .backoff
+            .iter()
+            .map(|seconds| Duration::from_secs(*seconds))
+            .collect(),
+        store_transient_backoff: trace
+            .policy
+            .store_transient_backoff
             .iter()
             .map(|seconds| Duration::from_secs(*seconds))
             .collect(),
@@ -427,6 +446,7 @@ fn capture_failure_origin_follows_the_lean_model() {
             match capture_failure_origin(kind) {
                 FailureOrigin::LocalRequestBuild => "local_request_build",
                 FailureOrigin::RetryableTransport => "retryable_transport",
+                FailureOrigin::CaptureStoreTransient => "capture_store_transient",
                 FailureOrigin::ProviderStreamMalformed => "provider_stream_malformed",
                 FailureOrigin::ProviderReasoningRejected => "provider_reasoning_rejected",
                 FailureOrigin::ProviderAccountLimited => "provider_account_limited",
@@ -449,6 +469,7 @@ fn exhausted_verdict_follows_the_lean_model() {
                 "reasoning_rejected" => FailureClass::ReasoningRejected,
                 "context_overflow" => FailureClass::ContextOverflow,
                 "account_limited" => FailureClass::AccountLimited,
+                "capture_store_transient" => FailureClass::CaptureStoreTransient,
                 "permanent" => FailureClass::Permanent,
                 other => panic!("unknown failure class {other}"),
             };
@@ -482,6 +503,7 @@ fn empty_completion_kind_failure_class_follows_the_lean_model() {
             FailureClass::ReasoningRejected => "reasoning_rejected",
             FailureClass::ContextOverflow => "context_overflow",
             FailureClass::AccountLimited => "account_limited",
+            FailureClass::CaptureStoreTransient => "capture_store_transient",
             FailureClass::Permanent => "permanent",
         }
         .to_owned()
