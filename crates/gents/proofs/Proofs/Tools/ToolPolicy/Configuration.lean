@@ -301,6 +301,35 @@ theorem plugin_model_slot_optional (declared optional agentFree : Bool)
     (h : pluginModelSlotAllowed declared optional agentFree = true) : optional = true := by
   cases declared <;> cases optional <;> cases agentFree <;> simp_all [pluginModelSlotAllowed]
 
+/-- After backend, credential and caller checks. A native adapter needs the
+executing node, never a credential supplied by the requesting plugin. The
+wire is the backend's effective wire, not a plugin request parameter. -/
+def pluginModelRoute (provider : String) (responses runtime : Bool) : Option String :=
+  match provider with
+  | "OpenRouter" => some "chat"
+  | "OpenAiCompatible" | "Vllm" =>
+    if !responses then some "chat" else if runtime then some "native" else none
+  | "ChatGptCodex" | "ClaudeCliSubscription" | "AnthropicApiKey" | "AnthropicCompatible" =>
+    if runtime then some "native" else none
+  | _ => none
+
+theorem plugin_native_requires_runtime (provider : String) (responses : Bool)
+    (h : pluginModelRoute provider responses false = some "native") : False := by
+  unfold pluginModelRoute at h
+  split at h <;> simp_all
+
+/-- External premise: Codex rejects max_output_tokens. Only release an
+answer when the final usage demonstrates compliance. Other adapters also
+set the provider cap and may not report usage. -/
+def pluginModelWithinLimit (codex : Bool) (reported : Option Nat) (limit : Nat) : Bool :=
+  match reported with
+  | none => !codex
+  | some n => decide (n ≤ limit)
+
+theorem plugin_over_budget_refused (codex : Bool) (n limit : Nat) (h : limit < n) :
+    pluginModelWithinLimit codex (some n) limit = false := by
+  simp [pluginModelWithinLimit, Nat.not_le.mpr h]
+
 inductive PluginAccess where
   | read
   | readWrite

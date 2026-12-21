@@ -2,6 +2,22 @@ use super::*;
 use gents_store::identity::NodeIdentity;
 use gents_store::node_scope::ContextCalls as _;
 
+#[test]
+fn plugin_model_routes_follow_the_lean_model() {
+    gents_lean_vocab::families::plugin_resources_model_route::replay(|i| {
+        let kind = BackendProviderKind::parse_optional(Some(&i.provider)).unwrap();
+        let wire = if i.responses {
+            OpenAiWireApi::Responses
+        } else {
+            OpenAiWireApi::ChatCompletions
+        };
+        model_route(kind, wire, i.runtime).map(|route| match route {
+            Route::Chat => "chat".to_owned(),
+            Route::Native => "native".to_owned(),
+        })
+    });
+}
+
 #[nuclei::test]
 async fn plugin_profile_follows_the_immediate_callers_selection() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;

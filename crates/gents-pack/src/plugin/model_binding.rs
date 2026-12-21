@@ -10,15 +10,48 @@ use gents_documents::inference_defaults::{
 };
 use gents_documents::{InferenceBackend, InferenceProfile};
 use gents_inference::admission::{BackendCallAdmission, BackendCallPools};
+use gents_loop::backend_provider::BackendProviderKind;
 use gents_loop::openai_wire::OpenAiWireApi;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 
 pub(crate) use gents_protocol::operations::pack::ModelBinding;
 
+pub enum ModelTarget {
+    ChatCompletions {
+        url: String,
+        api_key: Option<String>,
+    },
+    Native,
+}
+
+#[derive(Clone, Copy)]
+enum Route {
+    Chat,
+    Native,
+}
+
+fn model_route(kind: BackendProviderKind, wire: OpenAiWireApi, runtime: bool) -> Option<Route> {
+    use BackendProviderKind::*;
+    match kind {
+        OpenRouter => Some(Route::Chat),
+        OpenAiCompatible | Vllm if wire == OpenAiWireApi::ChatCompletions => Some(Route::Chat),
+        OpenAiCompatible
+        | Vllm
+        | ChatGptCodex
+        | ClaudeCliSubscription
+        | AnthropicApiKey
+        | AnthropicCompatible
+            if runtime =>
+        {
+            Some(Route::Native)
+        }
+        _ => None,
+    }
+}
+
 pub struct ModelEndpoint {
-    pub url: String,
-    pub api_key: Option<String>,
+    pub target: ModelTarget,
     pub model: String,
     pub max_concurrent: usize,
     pub admission: BackendCallAdmission,
@@ -69,91 +102,99 @@ where
         binding: &'a ModelBinding,
         actor: Option<&'a identity::Did>,
     ) -> BoxFuture<'a, Result<ModelEndpoint>> {
-        Box::pin(async move {
-            let owner = binding.node_did.as_str();
-            let profile_id = binding.profile_id.as_str();
-            let access = self.0.borrow();
-            if let (Some(configured), Some(actor)) = (access.actor_did(), actor) {
-                anyhow::ensure!(
-                    configured == actor.as_str(),
-                    "plugin model caller does not match access"
-                );
-            }
-            let profile_access = match (access.local_node(), actor) {
-                (Some(node), Some(actor)) => {
-                    ConfigAccess::local_as(Arc::clone(node), actor.clone())
-                }
-                (_, None) if access.actor_did().is_some() => access.clone(),
-                (None, Some(_)) if access.actor_did().is_some() => access.clone(),
-                _ => anyhow::bail!("plugin model requires an authenticated caller"),
-            };
-            let (profile_doc, profile_value, profile, backend_doc, backend_value, backend) =
-                profile_access
-                    .transact_readonly("plugin.model_profile", |txn| {
-                        Box::pin(async move {
-                            let (profile_doc, profile_value) =
-                                gents_documents::read_desired_state_record_in_txn(
-                                    txn,
-                                    Collection::InferenceProfile,
-                                    owner,
-                                    profile_id,
-                                )
-                                .await?
-                                .with_context(|| "the selected inference profile is unavailable")?;
-                            let profile: InferenceProfile =
-                                gents_documents::decode_desired_state_document(&profile_value)?;
-                            let (backend_doc, backend_value) =
-                                gents_documents::read_desired_state_record_in_txn(
-                                    txn,
-                                    Collection::InferenceBackend,
-                                    owner,
-                                    &profile.backend_id,
-                                )
-                                .await?
-                                .with_context(|| {
-                                    format!(
-                                        "the backend of profile {profile_id:?} no longer exists"
-                                    )
-                                })?;
-                            let backend: InferenceBackend =
-                                serde_json::from_value(backend_value.clone())?;
-                            Ok::<_, anyhow::Error>((
-                                profile_doc,
-                                profile_value,
-                                profile,
-                                backend_doc,
-                                backend_value,
-                                backend,
-                            ))
-                        })
-                    })
-                    .await?;
-            let pools = profile_access.local_node().map_or_else(
-                || Arc::new(BackendCallPools::default()),
-                BackendCallPools::of,
+        Box::pin(self.select(binding, actor, Purpose::Execute))
+    }
+}
+
+enum Purpose {
+    Preview,
+    Execute,
+}
+
+impl<A: std::borrow::Borrow<ConfigAccess>> AccessModels<A> {
+    /// Pack clients may connect over GraphQL. Validate for the target runtime,
+    /// but never hand a remote caller an executable native endpoint.
+    pub async fn validate_binding(&self, binding: &ModelBinding) -> Result<()> {
+        self.select(binding, None, Purpose::Preview).await.map(drop)
+    }
+
+    async fn select(
+        &self,
+        binding: &ModelBinding,
+        actor: Option<&identity::Did>,
+        purpose: Purpose,
+    ) -> Result<ModelEndpoint> {
+        let owner = binding.node_did.as_str();
+        let profile_id = binding.profile_id.as_str();
+        let access = self.0.borrow();
+        if let (Some(configured), Some(actor)) = (access.actor_did(), actor) {
+            anyhow::ensure!(
+                configured == actor.as_str(),
+                "plugin model caller does not match access"
             );
-            let mut endpoint = endpoint_for_selected(&profile, &backend, true, &pools)?;
-            if matches!(
-                &backend.auth,
-                gents_documents::BackendAuth::Credential { .. }
-            ) {
-                anyhow::ensure!(
-                    profile_access.local_node().is_some(),
-                    "runtime credential resolver unavailable"
-                );
-            }
-            endpoint.profile_visibility = Some(ModelProfileVisibility {
-                access: profile_access,
-                owner: owner.to_owned(),
-                profile_id: profile_id.to_owned(),
-                profile_doc,
-                profile_value,
-                backend_id: profile.backend_id.clone(),
-                backend_doc,
-                backend_value,
-            });
-            Ok(endpoint)
-        })
+        }
+        let profile_access = match (access.local_node(), actor) {
+            (Some(node), Some(actor)) => ConfigAccess::local_as(Arc::clone(node), actor.clone()),
+            (_, None) if access.actor_did().is_some() => access.clone(),
+            (None, Some(_)) if access.actor_did().is_some() => access.clone(),
+            _ => anyhow::bail!("plugin model requires an authenticated caller"),
+        };
+        let (profile_doc, profile_value, profile, backend_doc, backend_value, backend) =
+            profile_access
+                .transact_readonly("plugin.model_profile", |txn| {
+                    Box::pin(async move {
+                        let (profile_doc, profile_value) =
+                            gents_documents::read_desired_state_record_in_txn(
+                                txn,
+                                Collection::InferenceProfile,
+                                owner,
+                                profile_id,
+                            )
+                            .await?
+                            .with_context(|| "the selected inference profile is unavailable")?;
+                        let profile: InferenceProfile =
+                            gents_documents::decode_desired_state_document(&profile_value)?;
+                        let (backend_doc, backend_value) =
+                            gents_documents::read_desired_state_record_in_txn(
+                                txn,
+                                Collection::InferenceBackend,
+                                owner,
+                                &profile.backend_id,
+                            )
+                            .await?
+                            .with_context(|| {
+                                format!("the backend of profile {profile_id:?} no longer exists")
+                            })?;
+                        let backend: InferenceBackend =
+                            serde_json::from_value(backend_value.clone())?;
+                        Ok::<_, anyhow::Error>((
+                            profile_doc,
+                            profile_value,
+                            profile,
+                            backend_doc,
+                            backend_value,
+                            backend,
+                        ))
+                    })
+                })
+                .await?;
+        let pools = profile_access.local_node().map_or_else(
+            || Arc::new(BackendCallPools::default()),
+            BackendCallPools::of,
+        );
+        let runtime = matches!(purpose, Purpose::Preview) || profile_access.local_node().is_some();
+        let mut endpoint = endpoint_for_selected(&profile, &backend, runtime, &pools)?;
+        endpoint.profile_visibility = Some(ModelProfileVisibility {
+            access: profile_access,
+            owner: owner.to_owned(),
+            profile_id: profile_id.to_owned(),
+            profile_doc,
+            profile_value,
+            backend_id: profile.backend_id.clone(),
+            backend_doc,
+            backend_value,
+        });
+        Ok(endpoint)
     }
 }
 
@@ -170,39 +211,52 @@ fn endpoint_for_selected(
     allow_runtime_credential: bool,
     pools: &BackendCallPools,
 ) -> Result<ModelEndpoint> {
-    use gents_loop::backend_provider::BackendProviderKind::{OpenAiCompatible, OpenRouter, Vllm};
+    backend.validate()?;
+    profile.validate()?;
     anyhow::ensure!(
         backend.enabled,
         "the backend of profile {:?} is disabled",
         profile.profile_id
     );
-    anyhow::ensure!(
-        matches!(backend.provider_kind, OpenAiCompatible | Vllm | OpenRouter)
-            && OpenAiWireApi::effective_for_provider(
-                backend.provider_kind,
-                backend.openai_wire_api
-            ) == OpenAiWireApi::ChatCompletions,
-        "profile {:?} needs an OpenAI-compatible backend on the chat completions wire",
-        profile.profile_id
-    );
-    // Cloud credentials resolve to no key because they sign or mint per
-    // request; on this chat-completions path they would send unauthenticated.
-    anyhow::ensure!(
-        backend.auth.suits_provider(backend.provider_kind),
-        "the backend of profile {:?} has credentials its provider cannot use",
-        profile.profile_id
-    );
-    let api_key = if matches!(
-        &backend.auth,
-        gents_documents::BackendAuth::Credential { .. }
-    ) {
-        anyhow::ensure!(
-            allow_runtime_credential,
-            "runtime credential resolver required"
-        );
-        None
-    } else {
-        backend.auth.resolve_api_key()?
+    let kind = backend.provider_kind;
+    let wire = OpenAiWireApi::effective_for_provider(kind, backend.openai_wire_api);
+    let route = model_route(kind, wire, allow_runtime_credential).with_context(|| {
+        format!(
+            "profile {:?} requires a supported plugin model adapter on the executing node",
+            profile.profile_id
+        )
+    })?;
+    let target = match route {
+        Route::Chat => {
+            let api_key = if matches!(
+                backend.auth,
+                gents_documents::BackendAuth::Credential { .. }
+            ) {
+                anyhow::ensure!(
+                    allow_runtime_credential,
+                    "runtime credential resolver required"
+                );
+                None
+            } else {
+                backend.auth.resolve_api_key()?
+            };
+            ModelTarget::ChatCompletions {
+                url: format!(
+                    "{}/chat/completions",
+                    backend.endpoint.trim_end_matches('/')
+                ),
+                api_key,
+            }
+        }
+        Route::Native => {
+            gents_inference::resolved::validate_service_tier(kind, profile.service_tier)?;
+            anyhow::ensure!(
+                kind != BackendProviderKind::AnthropicApiKey
+                    || !matches!(backend.auth, gents_documents::BackendAuth::Unauthenticated),
+                "Anthropic requires an API key"
+            );
+            ModelTarget::Native
+        }
     };
     let max_concurrent = usize::try_from(backend.effective_max_concurrent())
         .ok()
@@ -222,11 +276,7 @@ fn endpoint_for_selected(
         .filter(|secs| *secs > 0)
         .unwrap_or(DEFAULT_REQUEST_TIMEOUT_SECS);
     Ok(ModelEndpoint {
-        url: format!(
-            "{}/chat/completions",
-            backend.endpoint.trim_end_matches('/')
-        ),
-        api_key,
+        target,
         model: profile.model_name.clone(),
         max_concurrent,
         admission: pools.for_backend(

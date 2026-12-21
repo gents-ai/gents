@@ -320,11 +320,11 @@ impl Gents {
         );
         let actor_calls =
             gents_store::node_extension::attached::<gents_pack::actor::PackActorCallRouter>(&node);
-        let plugins = Arc::new(plugin_executor(
-            options.plugin_home,
-            plugin_models,
-            actor_calls,
-        ));
+        let usage_cache = Arc::default();
+        let plugins = Arc::new(
+            plugin_executor(options.plugin_home, plugin_models, actor_calls)
+                .with_model_usage(Arc::clone(&usage_cache)),
+        );
         gents_inference::auth::credential::attach_node_oauth_broker(&node, options.oauth_broker);
         let document_runtime_context = DocumentResolveContext {
             identity: identity.clone(),
@@ -381,7 +381,7 @@ impl Gents {
 
         Ok(Self {
             backend_admission,
-            usage_cache: Arc::default(),
+            usage_cache,
             node,
             runtime_node,
             agents,
