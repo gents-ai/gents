@@ -49,6 +49,7 @@ const ENVIRONMENT_READ_EXCEPTIONS: &[(&str, usize, &str)] = &[
     ("crates/gents-shell/src/host.rs", 2, "TMUX and OSC7577_TOKEN: the multiplexer convention deciding passthrough wrapping, and herdr-core's resume secret, removed from the environment as it is read; legitimately external"),
     ("crates/gents-plugin-exec/src/service.rs", 1, "filters the host environment passed to a pack-owned native service according to its consented Manifold.env grant; legitimately external"),
     ("crates/gents-tools/src/ux_preview/browser.rs", 1, "PATH: platform discovery of a system browser; legitimately external"),
+    ("crates/gents-tools/src/ux_preview/desktop.rs", 1, "DISPLAY or WAYLAND_DISPLAY: platform discovery of a graphical session for the Linux webview; legitimately external"),
     ("crates/gents/examples/serve_default_agent.rs", 1, "a developer example configured from the shell that runs it, never shipped; legitimately external"),
     ("crates/gents-observe/src/client_runtime/mod.rs", 1, "HOME: platform discovery of the user home before configuration exists; legitimately external"),
     ("crates/gents-voice/src/log.rs", 2, "GENTS_VOICE_LOG and HOME: a developer's diagnostic log override, and platform discovery of the home the default log path sits under; legitimately external"),
