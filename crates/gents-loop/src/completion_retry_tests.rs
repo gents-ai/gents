@@ -444,6 +444,7 @@ fn exhausted_verdict_follows_the_lean_model() {
                 "transport" => FailureClass::Transport,
                 "empty_sample" => FailureClass::EmptySample,
                 "empty_without_finish" => FailureClass::EmptyWithoutFinish,
+                "output_limit" => FailureClass::OutputLimit,
                 "parse_bad_request" => FailureClass::ParseBadRequest,
                 "reasoning_rejected" => FailureClass::ReasoningRejected,
                 "context_overflow" => FailureClass::ContextOverflow,
