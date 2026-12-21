@@ -533,3 +533,18 @@ async fn a_backup_refuses_peer_takeover_vote_while_active_chain_is_fresh() -> an
 
     paired.stop().await
 }
+
+#[nuclei::test(threads = 2)]
+async fn failed_handover_cleanup_keeps_proposals_paused() -> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    std::fs::write(home.path().join(super::DEPLOYMENT_RECORD), b"{")?;
+    let mut resumed = false;
+    let result = super::resume_after_refusal(home.path(), async {
+        resumed = true;
+        Ok(())
+    })
+    .await;
+    assert!(result.is_err());
+    assert!(!resumed);
+    Ok(())
+}

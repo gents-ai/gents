@@ -338,21 +338,32 @@ pub(crate) async fn leave_bounded(
             Ok(Moved::To(successor))
         }
         AfterDelivery::Resume => {
-            let data = data.to_path_buf();
-            let abandoned = nuclei::task::spawn_blocking(move || role::abandon(&data))
-                .join()
-                .await
-                .map_err(|source| {
-                    DocumentAcpError::NotMoved(Box::new(std::io::Error::other(source.to_string())))
-                });
-            hosted
-                .resume()
-                .await
-                .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
-            abandoned??;
+            resume_after_refusal(data, async {
+                hosted
+                    .resume()
+                    .await
+                    .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))
+            })
+            .await?;
             Ok(Moved::Stayed)
         }
     }
+}
+
+// The watcher can redeliver a journaled certificate, so proposals must
+// remain fenced until the refusal is durably recorded.
+async fn resume_after_refusal(
+    data: &Path,
+    resume: impl std::future::Future<Output = Result<()>>,
+) -> Result<()> {
+    let data = data.to_path_buf();
+    nuclei::task::spawn_blocking(move || role::abandon(&data))
+        .join()
+        .await
+        .map_err(|source| {
+            DocumentAcpError::NotMoved(Box::new(std::io::Error::other(source.to_string())))
+        })??;
+    resume.await
 }
 
 /// Whether the newest block `node` verified is at least `freshness` old.
