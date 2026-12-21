@@ -50,6 +50,7 @@ help:
 	@echo "  make fmt                   Format Rust and desktop UI code"
 	@echo "  make fmt-check             Check Rust and desktop UI formatting"
 	@echo "  make lint                  Check the product build, then clippy all targets (-D warnings)"
+	@echo "  make check-variants        Run CI lint-variants checks locally (live-e2e, vera, wasi, desktop-capabilities)"
 	@echo "  make proofs                Build Lean proofs"
 	@echo "  make lean-packages         Provision Lean proofs/.lake/packages from cache or Mathlib"
 	@echo "  make gate [BASE=origin/main]  Run the pull request gate for this change (what CI runs)"
@@ -460,7 +461,7 @@ dist-docs:
 	@rm -rf "$(DIST_DIR)/$(DOCS_ARTIFACT)"
 	@ls -lh "$(DIST_DIR)/$(DOCS_ARTIFACT).tar.gz" "$(DIST_DIR)/SHA256SUMS-docs.txt"
 
-.PHONY: fmt fmt-check lint proofs lean-packages lean-regen
+.PHONY: fmt fmt-check lint check-variants proofs lean-packages lean-regen
 fmt:
 	$(GENTS_CARGO) fmt --all
 	$(NPM) --prefix $(DESKTOP_DIR) run format
@@ -472,6 +473,12 @@ fmt-check:
 lint:
 	$(GENTS_CARGO) check --workspace $(CARGO_PROFILE_FLAG)
 	$(GENTS_CARGO) clippy --workspace --all-targets $(CARGO_PROFILE_FLAG) -- -D warnings
+
+check-variants:
+	$(GENTS_CARGO) clippy -p gents -p gents-cli --tests --features gents/live-e2e,gents-cli/live-e2e $(CARGO_PROFILE_FLAG) -- -D warnings
+	$(GENTS_CARGO) check -p gents-cli --tests --features vera $(CARGO_PROFILE_FLAG)
+	$(GENTS_CARGO) build -p gents-loop --target wasm32-wasip1 $(CARGO_PROFILE_FLAG)
+	./scripts/check-desktop-capabilities.sh
 
 proofs:
 	cd $(PROOFS_DIR) && $(LAKE) build
