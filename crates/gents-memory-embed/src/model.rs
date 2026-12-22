@@ -8,8 +8,7 @@
 //!   `WordPiece`.
 //! - Integer row-sum mean pooling (skipping `[UNK]`) with L2 normalization.
 
-use std::collections::HashMap;
-
+use rapidhash::RapidHashMap;
 use serde::Deserialize;
 
 use crate::unicode_tables::{
@@ -99,7 +98,7 @@ struct RawWordPieceModel {
     unk_token: String,
     continuing_subword_prefix: String,
     max_input_chars_per_word: usize,
-    vocab: HashMap<String, u32>,
+    vocab: RapidHashMap<String, u32>,
 }
 
 struct TrieNode {
@@ -182,7 +181,7 @@ struct WordPieceTokenizer {
     unk_id: Option<u32>,
     continuing_subword_prefix: String,
     max_input_chars_per_word: usize,
-    vocab: HashMap<String, u32>,
+    vocab: RapidHashMap<String, u32>,
     added_tokens: ByteTrie,
 }
 
@@ -204,7 +203,10 @@ impl WordPieceTokenizer {
         let fixed_length = parse_pre_tokenizer(raw.pre_tokenizer.as_ref())?;
 
         if raw.model.kind != "WordPiece" {
-            return Err(format!("unsupported tokenizer model type: {}", raw.model.kind));
+            return Err(format!(
+                "unsupported tokenizer model type: {}",
+                raw.model.kind
+            ));
         }
 
         let mut added = Vec::with_capacity(raw.added_tokens.len());
@@ -393,9 +395,7 @@ fn parse_pre_tokenizer(pre: Option<&RawPreTokenizer>) -> Result<Option<usize>, S
         "BertPreTokenizer" => Ok(None),
         "Sequence" => match pre.pretokenizers.as_slice() {
             [first] if first.kind == "BertPreTokenizer" => Ok(None),
-            [first, second]
-                if first.kind == "BertPreTokenizer" && second.kind == "FixedLength" =>
-            {
+            [first, second] if first.kind == "BertPreTokenizer" && second.kind == "FixedLength" => {
                 let length = second.length.unwrap_or(5);
                 if length == 0 {
                     return Err("FixedLength pre_tokenizer length must be non-zero".to_owned());
@@ -423,7 +423,7 @@ fn parse_safetensors_i8(bytes: &[u8]) -> Result<(usize, usize), String> {
         .get(8..data_base)
         .ok_or_else(|| "safetensors header extends past end of file".to_owned())?;
 
-    let header: HashMap<String, serde_json::Value> = serde_json::from_slice(header_slice)
+    let header: RapidHashMap<String, serde_json::Value> = serde_json::from_slice(header_slice)
         .map_err(|e| format!("parsing safetensors header: {e}"))?;
     let meta_val = header
         .get("embeddings")
@@ -432,7 +432,10 @@ fn parse_safetensors_i8(bytes: &[u8]) -> Result<(usize, usize), String> {
         .map_err(|e| format!("parsing 'embeddings' tensor metadata: {e}"))?;
 
     if meta.dtype != "I8" {
-        return Err(format!("expected I8 embeddings tensor, found {}", meta.dtype));
+        return Err(format!(
+            "expected I8 embeddings tensor, found {}",
+            meta.dtype
+        ));
     }
     if meta.shape.len() != 2 {
         return Err(format!(

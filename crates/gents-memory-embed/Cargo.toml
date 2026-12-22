@@ -8,6 +8,7 @@ description = "Bundled in-process multilingual embeddings for Gents agent memory
 
 [dependencies]
 nuclei.workspace = true
+rapidhash.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

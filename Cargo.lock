@@ -5865,6 +5865,7 @@ name = "gents-memory-embed"
 version = "1.0.0-rc8"
 dependencies = [
  "nuclei",
+ "rapidhash",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
