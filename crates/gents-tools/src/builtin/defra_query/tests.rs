@@ -7,6 +7,10 @@ use serde_json::{json, Value};
 use super::*;
 use crate::builtin::db::DbTool;
 
+fn query_tool(node: Arc<defra_node::Node>, scope: CollectionScope) -> DefraQueryTool {
+    DefraQueryTool::new(node, scope, "did:key:query-reader".parse().unwrap())
+}
+
 #[nuclei::test]
 async fn keyword_search_ranks_native_rows_and_preserves_query_boundaries() {
     let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
@@ -30,7 +34,7 @@ async fn keyword_search_ranks_native_rows_and_preserves_query_boundaries() {
         .await
         .unwrap();
     }
-    let tool = DefraQueryTool::new(
+    let tool = query_tool(
         node.clone(),
         CollectionScope::restricted(vec!["Reports".into()]),
     );
@@ -198,7 +202,7 @@ async fn oversized_field_is_truncated_json_stays_valid() {
     let resp = node.execute(&mutation).await;
     assert!(!resp.has_errors(), "seed insert failed: {:?}", resp.errors);
 
-    let tool = DefraQueryTool::new(Arc::clone(&node), CollectionScope::all());
+    let tool = query_tool(Arc::clone(&node), CollectionScope::all());
     let raw_output = DefraQueryTool::call_query(
         &tool,
         DefraQueryParams {
@@ -243,7 +247,7 @@ async fn oversized_field_is_truncated_json_stays_valid() {
 #[nuclei::test]
 async fn returns_only_rows_matching_the_filter() {
     let node = seeded_node().await;
-    let tool = DefraQueryTool::new(node, CollectionScope::all());
+    let tool = query_tool(node, CollectionScope::all());
 
     let output = DefraQueryTool::call_query(
         &tool,
@@ -277,7 +281,7 @@ async fn returns_only_rows_matching_the_filter() {
 #[nuclei::test]
 async fn rejects_query_against_collection_outside_scope() {
     let node = seeded_node().await;
-    let tool = DefraQueryTool::new(
+    let tool = query_tool(
         node,
         CollectionScope::restricted(vec!["AgentSession".to_string()]),
     );
@@ -306,7 +310,7 @@ async fn rejects_query_against_collection_outside_scope() {
 #[nuclei::test]
 async fn protected_collections_are_refused_by_reads_and_discovery() {
     let node = seeded_node().await;
-    let tool = DefraQueryTool::new(node, CollectionScope::all());
+    let tool = query_tool(node, CollectionScope::all());
     for case in gents_lean_vocab::families::datastore_protection_refusal::cases() {
         let collection = case.input.collection.clone();
         let refused = |outcome: Option<String>| {
@@ -354,7 +358,7 @@ async fn protected_collections_are_refused_by_reads_and_discovery() {
 #[nuclei::test]
 async fn invalid_tool_call_created_at_suggests_started_and_completed_at() {
     let node = seeded_node().await;
-    let tool = DefraQueryTool::new(node, CollectionScope::all());
+    let tool = query_tool(node, CollectionScope::all());
 
     let err = DefraQueryTool::call_query(
         &tool,
@@ -381,7 +385,7 @@ async fn invalid_tool_call_created_at_suggests_started_and_completed_at() {
 #[nuclei::test]
 async fn invalid_agent_request_fields_get_suggestions() {
     let node = seeded_node().await;
-    let tool = DefraQueryTool::new(node, CollectionScope::all());
+    let tool = query_tool(node, CollectionScope::all());
 
     let err = DefraQueryTool::call_query(
         &tool,
@@ -422,7 +426,7 @@ async fn invalid_agent_request_fields_get_suggestions() {
 #[nuclei::test]
 async fn invalid_filter_key_gets_diagnostics() {
     let node = seeded_node().await;
-    let tool = DefraQueryTool::new(node, CollectionScope::all());
+    let tool = query_tool(node, CollectionScope::all());
 
     let err = DefraQueryTool::call_query(
         &tool,
@@ -445,7 +449,7 @@ async fn invalid_filter_key_gets_diagnostics() {
 #[nuclei::test]
 async fn wildcard_fields_returns_field_inventory() {
     let node = seeded_node().await;
-    let tool = DefraQueryTool::new(node, CollectionScope::all());
+    let tool = query_tool(node, CollectionScope::all());
 
     let output = DefraQueryTool::call_query(
         &tool,
@@ -479,7 +483,7 @@ async fn wildcard_fields_returns_field_inventory() {
 #[nuclei::test]
 async fn discovery_lists_exactly_the_fields_the_model_leaves_visible() {
     let node = seeded_node().await;
-    let tool = DefraQueryTool::new(node, CollectionScope::all());
+    let tool = query_tool(node, CollectionScope::all());
     for case in gents_lean_vocab::families::discovery_field_visibility_listing::cases() {
         let output = DefraQueryTool::call_query(
             &tool,
@@ -509,7 +513,7 @@ async fn discovery_lists_exactly_the_fields_the_model_leaves_visible() {
 #[nuclei::test]
 async fn discovery_respects_collection_scope() {
     let node = seeded_node().await;
-    let tool = DefraQueryTool::new(
+    let tool = query_tool(
         node,
         CollectionScope::restricted(vec!["AgentSession".to_string()]),
     );
@@ -537,8 +541,8 @@ async fn discovery_respects_collection_scope() {
 #[nuclei::test]
 async fn unknown_collection_reports_does_not_exist() {
     let node = seeded_node().await;
-    let unprivileged = DefraQueryTool::new(node.clone(), CollectionScope::all());
-    let privileged = DefraQueryTool::new(node, CollectionScope::all())
+    let unprivileged = query_tool(node.clone(), CollectionScope::all());
+    let privileged = query_tool(node, CollectionScope::all())
         .with_schema_tool(true)
         .with_tools_category(true);
 
@@ -588,7 +592,7 @@ async fn unknown_collection_reports_does_not_exist() {
 #[nuclei::test]
 async fn wildcard_mixed_with_fields_is_rejected_with_hint() {
     let node = seeded_node().await;
-    let tool = DefraQueryTool::new(node, CollectionScope::all());
+    let tool = query_tool(node, CollectionScope::all());
 
     let find_help = query_help(Some("find"), false, false).expect("find help");
     assert!(
@@ -647,7 +651,7 @@ async fn count_is_filtered_total_and_find_is_a_stable_page() {
     for n in 0..73 {
         gents_store::config_client::ConfigAccess::write_local(&node,"seed_query_count",&format!("mutation {{ create_Ticket(input:{{name:\"T{n:03}\",priority:{n},status:\"open\"}}){{_docID}} }}")).await.unwrap();
     }
-    let tool = DefraQueryTool::new(
+    let tool = query_tool(
         node.clone(),
         CollectionScope::restricted(vec!["Ticket".into()]),
     );
@@ -757,8 +761,8 @@ async fn equal_collection_grants_read_only_the_bound_principals_acp_rows() {
         let tool = DefraQueryTool::new(
             node.clone(),
             CollectionScope::restricted(vec!["PrivateRecord".into()]),
-        )
-        .with_actor(::identity::Did::new(did.clone()).unwrap());
+            ::identity::Did::new(did.clone()).unwrap(),
+        );
         let find: QueryParams = serde_json::from_value(
             json!({"argv":["find"],"collection":"PrivateRecord","options":{"fields":["label"]}}),
         )
@@ -931,8 +935,8 @@ async fn explain_preserves_native_plan_and_requires_explicit_execution() {
 async fn a_write_verb_is_sent_to_the_write_tool_and_its_grant() {
     let node = seeded_node().await;
     for holds_tools in [true, false] {
-        let tool = DefraQueryTool::new(Arc::clone(&node), CollectionScope::all())
-            .with_tools_category(holds_tools);
+        let tool =
+            query_tool(Arc::clone(&node), CollectionScope::all()).with_tools_category(holds_tools);
         for verb in [
             "write", "create", "insert", "update", "delete", "mutate", "add",
         ] {
@@ -1047,7 +1051,7 @@ async fn find_signer_names_who_wrote_a_document_not_who_it_claims() {
     write(&alice, update(&own_id, "alice")).await;
     write(&bob, update(&own_id, "bob")).await;
 
-    let tool = DefraQueryTool::new(
+    let tool = query_tool(
         node.clone(),
         CollectionScope::restricted(vec!["Order".into()]),
     );
@@ -1227,8 +1231,8 @@ async fn relationship_selections_follow_grants_and_acp() {
     let granted = DefraQueryTool::new(
         node.clone(),
         CollectionScope::restricted(vec!["RecordNote".into(), "LinkedRecord".into()]),
-    )
-    .with_actor(reader.clone());
+        reader.clone(),
+    );
     let about = json!({"text":{"_in":["about-mine","about-theirs"]}});
     let linked = run_query(&granted, json!({"argv":["find"],"collection":"RecordNote","options":{"fields":["text","record.label","record._docID"],"filter":about,"order":[{"text":"ASC"}]}})).await.unwrap();
     assert_eq!(
@@ -1287,8 +1291,8 @@ async fn relationship_selections_follow_grants_and_acp() {
     let narrow = DefraQueryTool::new(
         node.clone(),
         CollectionScope::restricted(vec!["RecordNote".into()]),
-    )
-    .with_actor(reader);
+        reader,
+    );
     for options in [
         json!({"fields":["text","record.label"]}),
         json!({"fields":["text"],"filter":{"record":{"label":{"_eq":"Mine"}}}}),
@@ -1325,7 +1329,7 @@ async fn vector_search_ranks_by_the_fields_index_metric() {
         .await
         .unwrap();
     }
-    let tool = DefraQueryTool::new(
+    let tool = query_tool(
         node.clone(),
         CollectionScope::restricted(vec!["CatalogItem".into()]),
     );
@@ -1364,7 +1368,7 @@ async fn vector_search_ranks_by_the_fields_index_metric() {
 #[nuclei::test]
 async fn definition_documents_verb_only_argv_and_option_properties() {
     let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
-    let tool = DbTool::for_query(DefraQueryTool::new(node.clone(), CollectionScope::all()));
+    let tool = DbTool::for_query(query_tool(node.clone(), CollectionScope::all()));
     let def = Tool::definition(&tool, String::new()).await;
 
     assert_eq!(def.name, "db");
@@ -1434,7 +1438,7 @@ async fn find_with_explain_option_returns_executable_explain_recovery() {
     )
     .await
     .unwrap();
-    let tool = DefraQueryTool::new(
+    let tool = query_tool(
         node.clone(),
         CollectionScope::restricted(vec!["DeliveryAudit".into()]),
     );
@@ -1594,7 +1598,7 @@ async fn positional_collection_help_and_option_mistakes_return_actionable_recove
     )
     .await
     .unwrap();
-    let tool = DefraQueryTool::new(
+    let tool = query_tool(
         node.clone(),
         CollectionScope::restricted(vec!["Reports".into()]),
     );
@@ -1742,7 +1746,7 @@ async fn find_emits_next_offset_and_limit_note_on_cap_clamps_with_note_and_refus
         .await
         .expect("seed PageItem");
     }
-    let tool = DefraQueryTool::new(node.clone(), CollectionScope::all());
+    let tool = query_tool(node.clone(), CollectionScope::all());
 
     // Zero limit is cleanly refused instead of silently clamped to 1.
     let zero_err = run_query(
@@ -1863,7 +1867,7 @@ async fn find_emits_next_offset_and_limit_note_on_cap_clamps_with_note_and_refus
         flag_err["error"].as_str().unwrap().contains("options"),
         "{flag_err}"
     );
-    let default_tool = DefraQueryTool::new(node.clone(), CollectionScope::all());
+    let default_tool = query_tool(node.clone(), CollectionScope::all());
     let missing_col = run_query(&default_tool, json!({"argv": ["fields"]}))
         .await
         .unwrap_err();
