@@ -118,6 +118,34 @@ pub(crate) async fn addressee(
     Ok(filing_recipient(None, &lineage, owner.as_deref()))
 }
 
+/// Who a question asked on behalf of the stored request `request_doc_id` is
+/// for, outside a live tool request (a backgrounded MCP task asking for
+/// input): the request's admitted signer, or else as [`filing_recipient`]
+/// decides from its lineage.
+pub async fn addressee_for_request_doc(
+    node: &Arc<EmbeddedNode>,
+    access: &ConfigAccess,
+    request_doc_id: &str,
+    node_did: &str,
+    agent_did: &str,
+) -> Result<Option<String>> {
+    let lineage = lineage(access, request_doc_id).await?;
+    let claimed_signer = match lineage.first() {
+        Some(Hop {
+            admission: Admission::Client,
+            signer,
+        }) if !signer.is_empty() => Some(signer.as_str()),
+        _ => None,
+    };
+    let owner = match (claimed_signer, lineage_root(&lineage)) {
+        (None, LineageRoot::AutomatedTrigger) => {
+            automated_trigger_owner(node, node_did, agent_did).await?
+        }
+        _ => None,
+    };
+    Ok(filing_recipient(claimed_signer, &lineage, owner.as_deref()))
+}
+
 /// The owner a trigger's run asks. A Node-tier Agent's run asks the Node's
 /// owner. A tenant's Agent has no owner the runtime observes for it, so its
 /// run asks no one.

@@ -96,4 +96,29 @@ def awaiting : Family WaitInput WaitOutput where
         | some status => awaitingAnswer i.shape status i.sameRequest i.completed
         | none => false }
 
+structure WithdrawInput where
+  status : String
+  deriving ToJson
+
+/-- The status a withdrawal leaves; none when the question is already closed
+and the withdrawal changes nothing. -/
+structure WithdrawOutput where
+  after : Option String
+  deriving ToJson
+
+private def recordAt (status : Status) : Record :=
+  { question := { docId := "question", questionKey := "key", nodeDid := "node"
+                  askerDid := "agent", addresseeDid := "person", origin := none, status }
+    answers := match status with
+      | .answered => [{ questionDocId := "question", answererDid := "person"
+                        replyRequestDocId := none }]
+      | .open | .withdrawn => [] }
+
+@[conformance_family]
+def withdraw : Family WithdrawInput WithdrawOutput where
+  inputs := ["open", "answered", "withdrawn", "acted"].map fun status => { status }
+  model := fun i =>
+    { after := (Status.fromDefraDB? i.status).bind fun status =>
+        (step? (recordAt status) .withdraw).map (·.question.status.toDefraDB) }
+
 end Conformance.QuestionContracts
