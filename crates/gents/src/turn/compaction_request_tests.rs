@@ -474,9 +474,7 @@ async fn integration_compaction_persists_entry_and_prompt_builder_uses_it() {
     if let Message::User { content } = &built.messages[0].message {
         if let UserContent::Text(text) = first_content(content) {
             assert!(text.text.contains("inspected the source files"));
-            assert!(text
-                .text
-                .contains("Continuation checkpoints from earlier conversation"));
+            assert!(gents_loop::prompt::is_compaction_summary(&text.text));
         } else {
             panic!("expected summary reminder text");
         }

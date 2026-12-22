@@ -1,12 +1,12 @@
 {
   "plugins": ["react", "import", "typescript"],
-  "categories": { "correctness": "warn" },
+  "categories": { "correctness": "error" },
   "ignorePatterns": ["**/dist/**", "**/gen/**"],
   "rules": {
     "react/rules-of-hooks": "error",
     "react/exhaustive-deps": "warn",
     "import/no-cycle": "warn",
-    "no-unused-vars": "warn",
+    "no-unused-vars": "error",
     "react/refs": "off",
     "react/set-state-in-effect": "off",
     "react/immutability": "off",

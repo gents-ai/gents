@@ -32,7 +32,7 @@ pub struct ResourceRelationship<'a> {
 }
 use super::{graphql, graphql_api_base, retry, ConfigApplyTxn, ConfigClientError, Result};
 #[cfg(feature = "embedded-node")]
-use crate::config_client::write_telemetry::{record_slow_native_phase, ConflictSource};
+use crate::config_client::write_telemetry::{record_slow_native_statement, ConflictSource};
 
 impl ConfigApplyTxn<'_> {
     #[cfg(feature = "embedded-node")]
@@ -1682,7 +1682,12 @@ impl ConfigApplyTxn<'_> {
                         self.operation,
                     )
                     .await;
-                    record_slow_native_phase(self.operation, "execute", started.elapsed());
+                    record_slow_native_statement(
+                        self.operation,
+                        "execute",
+                        document,
+                        started.elapsed(),
+                    );
                     let response = result?;
                     if response.is_transaction_conflict() {
                         return Err(retry::transaction_conflict(ConflictSource::StructuredCode));
@@ -2037,7 +2042,7 @@ impl ConfigApplyTxn<'_> {
             self.operation,
         )
         .await;
-        record_slow_native_phase(self.operation, "execute", started.elapsed());
+        record_slow_native_statement(self.operation, "execute", document, started.elapsed());
         let response = result?;
         if response.is_transaction_conflict() {
             return Err(retry::transaction_conflict(ConflictSource::StructuredCode));

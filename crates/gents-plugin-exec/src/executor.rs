@@ -382,6 +382,43 @@ impl PluginExecutor {
         self
     }
 
+    pub fn begin_service_shutdown(&self) {
+        self.services.begin_shutdown();
+    }
+
+    pub async fn shutdown_services(&self) -> usize {
+        self.services.shutdown().await
+    }
+
+    pub async fn recycle_services(&self, plugin_coordinate: Option<&str>) -> usize {
+        self.services.recycle(plugin_coordinate).await
+    }
+
+    pub async fn reconcile_services(
+        &self,
+        installed: &[InstalledPlugin],
+        observed_before_seq: u64,
+    ) -> usize {
+        self.services
+            .reconcile_installed(installed, observed_before_seq)
+            .await
+    }
+
+    pub fn has_tracked_services(&self) -> bool {
+        self.services.has_tracked()
+    }
+
+    pub fn service_seq(&self) -> u64 {
+        self.services.current_seq()
+    }
+
+    pub async fn sweep_stale_service_dirs(&self) -> usize {
+        match self.home.as_deref() {
+            Some(home) => self.services.sweep_stale_run_dirs(home).await,
+            None => 0,
+        }
+    }
+
     #[cfg(any(test, feature = "test-fixtures"))]
     pub fn with_clock_for_test(
         mut self,
@@ -1033,18 +1070,35 @@ impl PluginExecutor {
                 super::host_calls::budget_for_invocation(context, admitted.budget)
             } else { admitted.budget };
             let mut input = input.clone();
-            if record.declaration.service.is_some() {
+            let _service_lease = if record.declaration.service.is_some() {
                 if let Some(object) = input.as_object_mut() { object.remove("service"); }
                 if bound.is_none() {
-                    self.services.prepare(self.home.as_deref().context("service requires a runtime home")?, record, &mut input).await?;
+                    self.services.prepare_checked(
+                        self.home.as_deref().context("service requires a runtime home")?,
+                        record,
+                        self.store_pin(),
+                        Some(context),
+                        &mut input,
+                    ).await?
+                } else {
+                    None
                 }
-            }
+            } else {
+                None
+            };
             let data_actor = data.as_ref().map(DataCaller::model_actor).transpose()?;
             if let (Some(actor), Some(data_actor)) = (actor.as_ref(), data_actor.as_ref()) {
                 anyhow::ensure!(actor == data_actor, "plugin caller differs from data actor");
             }
             let caller_did = actor.as_ref().or(data_actor.as_ref());
             let (model, binding_note) = self.model_session(record, caller_did).await?;
+            let mut tools = tools;
+            if let Some(tools_session) = tools.as_mut() {
+                tools_session.set_preserve_writes(record.data_grant().is_some());
+                if let Some(lease) = _service_lease.as_ref() {
+                    tools_session.attach_service_lease(lease);
+                }
+            }
             let mut calls = HostCalls {
                 model,
                 http: http_calls::Session::for_grant(&coordinate, &admitted.runner.manifold)?,

@@ -40,6 +40,9 @@ pub struct ReductionOptions {
     pub max_compacted_prefix_messages: Option<usize>,
     pub summary_max_output_tokens: usize,
     pub summary_file_list_max: usize,
+    /// Session state outside the canonical partition. Request-local reductions
+    /// already carry the checkpoint in their provider history.
+    pub prior_checkpoint: Option<String>,
     /// Structured file inventory carried forward from prior committed
     /// compactions, independent of rendered checkpoint list limits.
     pub prior_file_activity: FileActivity,
@@ -74,6 +77,7 @@ impl std::fmt::Debug for ReductionOptions {
             )
             .field("summary_max_output_tokens", &self.summary_max_output_tokens)
             .field("summary_file_list_max", &self.summary_file_list_max)
+            .field("prior_checkpoint", &self.prior_checkpoint.is_some())
             .field("prior_file_activity", &self.prior_file_activity)
             .field("deadline", &self.deadline)
             .field("aggregate_token_budget", &self.aggregate_token_budget)
@@ -98,6 +102,7 @@ impl Default for ReductionOptions {
             max_compacted_prefix_messages: None,
             summary_max_output_tokens: DEFAULT_COMPACTION_SUMMARY_MAX_OUTPUT_TOKENS,
             summary_file_list_max: DEFAULT_COMPACTION_SUMMARY_FILE_LIST_MAX,
+            prior_checkpoint: None,
             prior_file_activity: FileActivity::default(),
             deadline: None,
             aggregate_token_budget: None,

@@ -125,3 +125,6 @@ gents-lean-vocab.workspace = true
 gents-callback-fixture-create-workspace = { path = "../gents-callbacks/fixture_create_workspace" }
 syn = { version = "2", features = ["full", "visit"] }
 wat = "1.254"
+
+[lints]
+workspace = true

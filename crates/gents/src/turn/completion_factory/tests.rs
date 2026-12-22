@@ -1164,6 +1164,12 @@ fn generated_request_loop_configuration_preserves_retry_policy_and_deadline() {
                 .iter()
                 .map(|delay| delay.as_millis() as u64)
                 .collect(),
+            store_delays: config
+                .retry_policy
+                .store_transient_backoff
+                .iter()
+                .map(|delay| delay.as_millis() as u64)
+                .collect(),
             resample: u64::from(config.retry_policy.max_resample),
             empty: u64::from(config.retry_policy.max_empty_resample),
             repair: config.retry_policy.allow_repair,

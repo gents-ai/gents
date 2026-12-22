@@ -297,6 +297,8 @@ impl GentsBuilder {
             runtime_snapshot_observer: None,
             startup_build_failure_observer: None,
             startup_readiness: Default::default(),
+            prior_run_observation: None,
+            startup_recovery: Arc::default(),
             #[cfg(test)]
             router_dispatch_probe: None,
             #[cfg(test)]

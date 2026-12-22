@@ -302,8 +302,38 @@ async fn register_file_image_owner(
     Ok(())
 }
 
+/// Returns an existing unique index on `collection` that already covers the
+/// exact same ordered field sequence under another name (e.g., an SDL-declared
+/// unique index on a fresh home that supersedes an ordinary index reconciled
+/// for older homes).
+pub(super) fn unique_index_satisfying_ordinary<'a>(
+    collection: &'a schema::CollectionVersion,
+    index: &super::OrdinaryIndex<'_>,
+) -> Option<&'a schema::IndexDescription> {
+    collection.indexes.iter().find(|existing| {
+        existing.name != index.name
+            && existing.resolved_unique()
+            && existing.fields.len() == index.fields.len()
+            && existing
+                .fields
+                .iter()
+                .zip(index.fields.iter())
+                .all(|(actual, expected)| {
+                    actual.name == expected.name && actual.descending == expected.descending
+                })
+    })
+}
+
 async fn reconcile_ordinary_indexes(node: &EmbeddedNode, catalog: &Catalog<'_>) -> Result<()> {
     for index in catalog.ordinary_indexes {
+        if node
+            .get_collection(index.collection)?
+            .is_some_and(|collection| {
+                unique_index_satisfying_ordinary(&collection, index).is_some()
+            })
+        {
+            continue;
+        }
         let fields = index
             .fields
             .iter()

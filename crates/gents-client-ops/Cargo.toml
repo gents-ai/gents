@@ -89,3 +89,6 @@ gents-store = { workspace = true, features = ["test-fixtures"] }
 ctor = "0.2"
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
+
+[lints]
+workspace = true

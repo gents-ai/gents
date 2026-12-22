@@ -82,6 +82,9 @@ async fn control_node_with_build(tamper: bool, build: String) -> ControlNode {
                     let disposition = match command.operation {
                         RuntimeOperation::Observe => RuntimeControlDisposition::Observed,
                         RuntimeOperation::Retire { .. } => RuntimeControlDisposition::Busy,
+                        RuntimeOperation::RecyclePackServices { .. } => {
+                            RuntimeControlDisposition::Recycled
+                        }
                     };
                     let mut receipt = RuntimeControlReceipt {
                         version: RUNTIME_CONTROL_VERSION,

@@ -103,6 +103,7 @@ where
     R: Runtime,
 {
     let status = managed_server_status_for(&app, &state).await?;
+    start::maybe_recycle_pack_services_on_launch(&state, &status).await;
     let _ = app.emit(MANAGED_SERVER_UPDATED_EVENT, status.clone());
     Ok(status)
 }

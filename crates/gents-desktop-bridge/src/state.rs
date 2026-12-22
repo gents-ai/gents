@@ -22,6 +22,10 @@ pub enum ClientStartProgress {
     Failed(gents_store::client_error::BridgeError),
 }
 
+pub(crate) const PACK_SERVICE_RECYCLE_PENDING: u8 = 0;
+pub(crate) const PACK_SERVICE_RECYCLE_IN_FLIGHT: u8 = 1;
+pub(crate) const PACK_SERVICE_RECYCLE_DONE: u8 = 2;
+
 pub struct DesktopAppState {
     pub(crate) explorer_origin: Mutex<Option<tauri::Url>>,
     pub(crate) app_exit: Arc<crate::app_exit::AppExitState>,
@@ -33,6 +37,8 @@ pub struct DesktopAppState {
     pub pending_oauth_credentials: Arc<PendingOAuthCredentials>,
     pub(crate) ux_watches: crate::ux_watch::UxWatchRegistry,
     pub(crate) eval_http_client: Mutex<Option<net::http::Client>>,
+    pub(crate) pack_services_recycle_state: Arc<std::sync::atomic::AtomicU8>,
+    pub(crate) pack_services_recycle_attempts: Arc<std::sync::atomic::AtomicU8>,
 }
 
 pub use crate::accounts::{CredentialSave, IssuedOAuthCredential, PendingOAuthCredentials};
@@ -174,6 +180,10 @@ impl DesktopAppState {
             pending_oauth_credentials: Arc::default(),
             ux_watches: Default::default(),
             eval_http_client: Mutex::new(None),
+            pack_services_recycle_state: Arc::new(std::sync::atomic::AtomicU8::new(
+                PACK_SERVICE_RECYCLE_PENDING,
+            )),
+            pack_services_recycle_attempts: Arc::new(std::sync::atomic::AtomicU8::new(0)),
         }
     }
 

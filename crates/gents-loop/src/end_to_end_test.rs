@@ -617,9 +617,9 @@ async fn exhausted_capture_refusal_is_not_a_backend_availability_verdict() {
     use futures::StreamExt;
     let mut config = test_loop_config();
     config.retry_policy = crate::completion_retry::CompletionRetryPolicy::no_retry();
-    // A transient store timeout under the capture is the failure class a real
-    // capture refusal carries (`PersistTransientStore` is `Transport`), yet the
-    // provider call was never issued: the run must end as a failure of the
+    // A transient store timeout under the capture routes through the dedicated
+    // store-transient lane (`CaptureStoreTransient`), and the provider call was
+    // never issued: when exhausted the run must end as a failure of the
     // request, not park as backend unavailability.
     let refusal = || {
         crate::provider::http::Error::Instance(Box::new(
@@ -665,6 +665,61 @@ async fn exhausted_capture_refusal_is_not_a_backend_availability_verdict() {
         }
     }
     panic!("a capture refusal must end the stream with a failure");
+}
+
+#[nuclei::test]
+async fn transient_capture_store_timeout_retries_independently_of_transport_budget() {
+    let mut config = test_loop_config();
+    config.retry_policy.transport_backoff = Vec::new();
+    config.retry_policy.store_transient_backoff = vec![
+        std::time::Duration::ZERO,
+        std::time::Duration::ZERO,
+        std::time::Duration::ZERO,
+    ];
+    let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let attempts_for_provider = Arc::clone(&attempts);
+    let model = ScriptedProvider::responding(move |_| {
+        let attempt = attempts_for_provider.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if attempt < 2 {
+            Reply::Fail(crate::provider::error::CompletionError::HttpError(
+                crate::provider::http::Error::Instance(Box::new(
+                    crate::rendered_request::transport::TransportError::CaptureFailed {
+                        capture_scope: "inference.1".to_string(),
+                        turn_index: 0,
+                        attempt: u32::try_from(attempt).expect("attempt"),
+                        source: crate::rendered_request::scope::CaptureBodyError::Persist(
+                            crate::rendered_request::RenderedRequestError::TransientStore(
+                                Box::new(std::io::Error::other(
+                                    "embedded transaction commit timed out after 60s",
+                                )),
+                            ),
+                        ),
+                    },
+                )),
+            ))
+        } else {
+            Reply::Stream(vec![
+                crate::test_support::scripted_provider::Step::Chunk(RawStreamingChoice::Message(
+                    "recovered after store spike".into(),
+                )),
+                crate::test_support::scripted_provider::Step::Chunk(
+                    RawStreamingChoice::FinalResponse(Default::default()),
+                ),
+            ])
+        }
+    })
+    .claiming_capture();
+    let answer = run_loop_to_text(
+        model,
+        Message::user("hello"),
+        Vec::new(),
+        Arc::new(Vec::new()),
+        config,
+    )
+    .await
+    .expect("capture store-transient timeouts must retry independently of transport_backoff");
+    assert_eq!(answer, "recovered after store spike");
+    assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 3);
 }
 
 #[nuclei::test]

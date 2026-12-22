@@ -5,6 +5,21 @@ use serde_json::Value;
 
 use crate::config_client::{preview_schema_install, ConfigAccess};
 
+/// Why a live collection's definition cannot be exported losslessly as SDL.
+#[derive(Debug, thiserror::Error)]
+pub enum SchemaExportError {
+    #[error("{0}")]
+    Unsupported(String),
+}
+
+impl SchemaExportError {
+    pub fn unsupported_in<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a str> {
+        match gents_protocol::error_chain::find_source::<Self>(error)? {
+            Self::Unsupported(reason) => Some(reason.as_str()),
+        }
+    }
+}
+
 /// The SDL of one live application collection, checked to describe exactly
 /// the collection it was read from: a definition this renderer cannot express
 /// (a relation, a view) is refused rather than shipped lossy.
@@ -36,9 +51,11 @@ async fn collection_sdl_of(
         .with_context(|| {
             format!("collection {collection} has a definition pack export cannot write as SDL")
         })?;
-    plan.require_satisfied().with_context(|| {
-        format!("collection {collection} has a definition pack export cannot write as SDL")
-    })?;
+    if let Err(error) = plan.require_satisfied() {
+        return Err(anyhow::Error::new(SchemaExportError::Unsupported(format!(
+            "collection {collection} has a definition pack export cannot write as SDL: {error}"
+        ))));
+    }
     let written = query::parse_sdl(&sdl)?
         .into_iter()
         .next()
@@ -46,10 +63,12 @@ async fn collection_sdl_of(
         .transpose()?
         .unwrap_or_default();
     for kind in FIELD_INDEX_KINDS {
-        anyhow::ensure!(
-            field_indexes(&written, kind) == field_indexes(&version, kind),
-            "collection {collection} has {kind} pack export cannot write as SDL"
-        );
+        if field_indexes(&written, kind) != field_indexes(&version, kind) {
+            return Err(SchemaExportError::Unsupported(format!(
+                "collection {collection} has {kind} pack export cannot write as SDL"
+            ))
+            .into());
+        }
     }
     if include_policy {
         Ok(sdl)
@@ -89,18 +108,21 @@ fn default_directive(field_name: &str, default: &Value) -> Result<Option<String>
         Value::String(_) | Value::Number(_) | Value::Bool(_) => {
             Ok(Some(format!("@default(value: {default})")))
         }
-        _ => anyhow::bail!(
+        _ => Err(SchemaExportError::Unsupported(format!(
             "field {field_name} has a structured default, which pack export does not write"
-        ),
+        ))
+        .into()),
     }
 }
 
 fn render(version: &Value, include_policy: bool) -> Result<String> {
     let name = version["Name"].as_str().context("has no name")?;
-    anyhow::ensure!(
-        version.get("Query").is_none_or(Value::is_null),
-        "is a view; pack export carries collections only"
-    );
+    if !version.get("Query").is_none_or(Value::is_null) {
+        return Err(SchemaExportError::Unsupported(format!(
+            "collection {name} is a view; pack export carries collections only"
+        ))
+        .into());
+    }
     let fulltext = field_indexes(version, "FullTextIndexes");
     let encrypted = field_indexes(version, "EncryptedIndexes");
     let mut plain_indexes: BTreeMap<&str, String> = BTreeMap::new();
@@ -149,10 +171,12 @@ fn render(version: &Value, include_policy: bool) -> Result<String> {
                 let names = fields
                     .iter()
                     .map(|field| {
-                        anyhow::ensure!(
-                            field["Descending"].as_bool() != Some(true),
-                            "has a composite descending index, which pack export does not write"
-                        );
+                        if field["Descending"].as_bool() == Some(true) {
+                            return Err(SchemaExportError::Unsupported(format!(
+                                "collection {name} has a composite descending index, which pack export does not write"
+                            ))
+                            .into());
+                        }
                         Ok(Value::String(
                             field["Name"]
                                 .as_str()
@@ -181,10 +205,12 @@ fn render(version: &Value, include_policy: bool) -> Result<String> {
         if field_name.starts_with('_') {
             continue;
         }
-        anyhow::ensure!(
-            !field["Kind"].is_object(),
-            "field {field_name} is a relation, which pack export does not write"
-        );
+        if field["Kind"].is_object() {
+            return Err(SchemaExportError::Unsupported(format!(
+                "collection {name}: field {field_name} is a relation, which pack export does not write"
+            ))
+            .into());
+        }
         let kind: schema::FieldKind = serde_json::from_value(field["Kind"].clone())
             .with_context(|| format!("field {field_name} has an unknown kind"))?;
         sdl.push_str(&format!("  {field_name}: {}", kind.graphql_type_name()));
