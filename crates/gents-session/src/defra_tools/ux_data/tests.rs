@@ -76,12 +76,33 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
-        let home = tempfile::tempdir().unwrap();
-        let db = gents_store::test_support::TestStore::start(
-            "ux-data",
-            gents_session::test_support::no_lifecycle_plugins(),
+        Self::over(
+            gents_store::test_support::TestStore::start(
+                "ux-data",
+                gents_session::test_support::no_lifecycle_plugins(),
+            )
+            .await,
         )
-        .await;
+        .await
+    }
+
+    /// A fixture whose node runs as the fixture root, so the root's managed
+    /// Agents (`gents_store::test_support::fixture_agent`) can sign on it.
+    async fn with_fixture_root() -> Self {
+        use gents_store::identity::NodeIdentity as _;
+        Self::over(
+            gents_store::test_support::TestStore::start_as(
+                "ux-data",
+                gents_store::test_support::fixture_root().did(),
+                gents_session::test_support::no_lifecycle_plugins(),
+            )
+            .await,
+        )
+        .await
+    }
+
+    async fn over(db: gents_store::test_support::TestStore) -> Self {
+        let home = tempfile::tempdir().unwrap();
         let node = db.node.clone();
         let other =
             gents_store::identity::KeyIdentity::load_or_create(home.path().join("other.key"), None)
@@ -256,6 +277,10 @@ impl Fixture {
     }
 
     async fn write_surface(&self, surface: Value) {
+        self.try_write_surface(surface).await.unwrap();
+    }
+
+    async fn try_write_surface(&self, surface: Value) -> Result<()> {
         let document: DatastoreToolSurfaceDocument = serde_json::from_value(surface).unwrap();
         let value = serde_json::to_value(document).unwrap();
         let plan = DesiredStateApplyPlan::new(vec![DesiredStateApplyDocument {
@@ -276,8 +301,8 @@ impl Fixture {
                     .await
                 })
             })
-            .await
-            .unwrap();
+            .await?;
+        Ok(())
     }
 
     async fn call(&self, surface: &str, tool: &str, args: Value) -> Result<Value> {
