@@ -27,7 +27,7 @@ structure ProjectionInput where
 
 private def profiles : List Profile :=
   [.openAiChatCompletions, .openAiResponsesNormalized, .openRouterChatCompletions,
-   .chatGptCodexResponses, .xaiResponses, .claudeMessages]
+   .chatGptCodexResponses, .xaiResponses, .claudeMessages, .googleInteractions]
 
 /-- Persisted and oversized cases run on the owned loop with the OpenAI chat
 profile: the scripted owned fixture cannot persist a Claude provider turn,

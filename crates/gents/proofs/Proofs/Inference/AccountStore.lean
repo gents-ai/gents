@@ -14,6 +14,7 @@ inductive Provider where
   | chatGpt
   | claude
   | grok
+  | google
   | cloud
   deriving DecidableEq, Repr
 
@@ -29,6 +30,7 @@ def name : Provider → String
   | .chatGpt => "ChatGPT"
   | .claude => "Claude"
   | .grok => "Grok"
+  | .google => "Google AI Ultra"
   | .cloud => "gents-cloud"
 
 end Provider

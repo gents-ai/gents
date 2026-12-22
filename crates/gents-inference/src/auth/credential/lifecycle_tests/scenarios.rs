@@ -7,13 +7,18 @@ enum Provider {
     ChatGpt,
     Claude,
     Grok,
+    Google,
     Cloud,
 }
 
-const PROVIDERS: [(Provider, &str); 4] = [
+const PROVIDERS: [(Provider, &str); 5] = [
     (Provider::ChatGpt, CHATGPT_CODEX_PROVIDER),
     (Provider::Claude, CLAUDE_OAUTH_PROVIDER),
     (Provider::Grok, XAI_OAUTH_PROVIDER),
+    (
+        Provider::Google,
+        crate::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER,
+    ),
     (Provider::Cloud, "gents-cloud"),
 ];
 
@@ -89,7 +94,7 @@ fn tokens(
             };
             (unsigned_jwt(claims), None)
         }
-        Provider::Claude | Provider::Cloud => ("access-TEST".into(), None),
+        Provider::Claude | Provider::Google | Provider::Cloud => ("access-TEST".into(), None),
     }
 }
 

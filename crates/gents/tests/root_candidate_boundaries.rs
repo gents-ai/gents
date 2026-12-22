@@ -661,6 +661,11 @@ fn threading_counter(
             Wire::ChatCompletions,
             Profile::ClaudeMessages,
         ),
+        "google_interactions" => (
+            Provider::GoogleAiUltra,
+            Wire::ChatCompletions,
+            Profile::GoogleInteractions,
+        ),
         other => panic!("unknown profile {other}"),
     };
     let counter = provider_input_counter(provider, wire);

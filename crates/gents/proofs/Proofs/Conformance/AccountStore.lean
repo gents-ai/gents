@@ -142,7 +142,7 @@ def seed (provider : Provider) (tokenKeys : List String) (key accountId : Option
   { provider, tokenKeys, key, accountId, label := none, original, enabled := true
     token := "seeded" }
 
-def products : List Provider := [.chatGpt, .claude, .grok]
+def products : List Provider := [.chatGpt, .claude, .grok, .google]
 
 def perProduct : List Input := products.flatMap fun p =>
   let scenario (name : String) (steps : List Step) : Input :=

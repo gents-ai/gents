@@ -28,11 +28,17 @@ inductive Profile where
   | chatGptCodexResponses
   | xaiResponses
   | claudeMessages
+  | googleInteractions
   deriving DecidableEq, Repr
 
-/-- Only the Claude Messages wire accepts image blocks inside a tool result. -/
+/-- Only the Claude Messages and Google Interactions wires accept images
+inside a tool result.
+
+External premise: a Google Interactions `function_result` takes a list of
+text and image parts as its result. -/
 def carriesImages : Profile → Bool
   | .claudeMessages => true
+  | .googleInteractions => true
   | _ => false
 
 /-- What a text part holds, as `ToolResultText.wire` reads it: no `{`, exactly
