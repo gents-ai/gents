@@ -4,10 +4,10 @@ use std::sync::Mutex;
 
 use crate::client_runtime::ClientRuntime;
 use gents_session::plugin_approval as approval;
+use gents_session::plugin_approval::watch::{watch_queue, PromptSubscriptions, HEARTBEAT_INTERVAL};
 use nuclei::sync::watch;
 use nuclei::Task;
 
-use crate::approvals_watch::{watch_queue, PromptSubscriptions, HEARTBEAT_INTERVAL};
 use crate::plugin_access::{PluginApprovalView, PluginApprovalsView};
 use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;

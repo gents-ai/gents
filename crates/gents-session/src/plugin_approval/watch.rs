@@ -4,26 +4,27 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use gents_session::plugin_approval as approval;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use nuclei::sync::{mpsc, watch};
 use nuclei::time::Instant;
 
-pub(crate) const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
+use crate::plugin_approval as approval;
 
-pub(crate) struct PromptSubscriptions {
+pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
+
+pub struct PromptSubscriptions {
     windows: BTreeMap<String, BTreeSet<String>>,
     active: watch::Sender<bool>,
     renewal: Arc<Mutex<()>>,
 }
 
-pub(crate) struct PromptActivity {
+pub struct PromptActivity {
     active: watch::Receiver<bool>,
     renewal: Arc<Mutex<()>>,
 }
 
 impl PromptActivity {
-    pub(crate) fn is_active(&self) -> bool {
+    pub fn is_active(&self) -> bool {
         *self.active.borrow()
     }
 
@@ -48,28 +49,28 @@ impl Default for PromptSubscriptions {
 }
 
 impl PromptSubscriptions {
-    pub(crate) fn changes(&self) -> PromptActivity {
+    pub fn changes(&self) -> PromptActivity {
         PromptActivity {
             active: self.active.subscribe(),
             renewal: Arc::clone(&self.renewal),
         }
     }
 
-    pub(crate) fn token_count(&self) -> usize {
+    pub fn token_count(&self) -> usize {
         self.windows.values().map(BTreeSet::len).sum()
     }
 
-    pub(crate) fn contains_token(&self, window: &str, token: &str) -> bool {
+    pub fn contains_token(&self, window: &str, token: &str) -> bool {
         self.windows
             .get(window)
             .is_some_and(|tokens| tokens.contains(token))
     }
 
-    pub(crate) fn contains_window(&self, window: &str) -> bool {
+    pub fn contains_window(&self, window: &str) -> bool {
         self.windows.contains_key(window)
     }
 
-    pub(crate) fn subscribe(&mut self, window: &str, token: String) {
+    pub fn subscribe(&mut self, window: &str, token: String) {
         self.windows
             .entry(window.to_owned())
             .or_default()
@@ -77,7 +78,7 @@ impl PromptSubscriptions {
         self.update();
     }
 
-    pub(crate) fn unsubscribe(&mut self, window: &str, token: &str) {
+    pub fn unsubscribe(&mut self, window: &str, token: &str) {
         if let Some(tokens) = self.windows.get_mut(window) {
             tokens.remove(token);
             if tokens.is_empty() {
@@ -87,7 +88,7 @@ impl PromptSubscriptions {
         self.update();
     }
 
-    pub(crate) fn remove_window(&mut self, window: &str) {
+    pub fn remove_window(&mut self, window: &str) {
         self.windows.remove(window);
         self.update();
     }
@@ -242,7 +243,7 @@ async fn until_expiry(expiry: Option<Instant>) {
     }
 }
 
-pub(crate) async fn watch_queue(
+pub async fn watch_queue(
     home: PathBuf,
     heartbeat_interval: Duration,
     subscriptions: PromptActivity,
@@ -252,7 +253,7 @@ pub(crate) async fn watch_queue(
 }
 
 #[cfg(test)]
-pub(crate) async fn watch_queue_with_ticks(
+async fn watch_queue_with_ticks(
     home: PathBuf,
     heartbeat_interval: Duration,
     subscriptions: PromptActivity,
@@ -367,28 +368,6 @@ async fn watch_queue_inner(
     }
 }
 
-#[cfg(feature = "tauri-host")]
-pub(crate) fn spawn_plugin_approvals_watch<R>(
-    app: tauri::AppHandle<R>,
-    home: PathBuf,
-    subscriptions: PromptActivity,
-) -> edge::Task<()>
-where
-    R: tauri::Runtime,
-{
-    use tauri::Emitter;
-    crate::runtime_setup::desktop_edge().spawn(watch_queue(
-        home,
-        HEARTBEAT_INTERVAL,
-        subscriptions,
-        move |changed| {
-            if changed {
-                let _ = app.emit(crate::contract::PLUGIN_APPROVALS_CHANGED_EVENT, ());
-            }
-        },
-    ))
-}
-
 #[cfg(test)]
-#[path = "approvals_watch_tests.rs"]
+#[path = "watch_tests.rs"]
 mod tests;

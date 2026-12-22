@@ -3,6 +3,7 @@ pub mod change_capture;
 #[cfg(not(any(test, feature = "test-fixtures")))]
 pub(crate) mod change_capture;
 pub(super) mod edit_file;
+pub(super) mod preview;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod read_tools;
 #[cfg(not(any(test, feature = "test-fixtures")))]

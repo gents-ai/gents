@@ -2,6 +2,7 @@ mod question;
 mod queue;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod testing;
+pub mod watch;
 pub mod workspace;
 pub use question::{CommandApproval, FilesystemApproval, Request};
 #[cfg(any(test, feature = "test-fixtures"))]

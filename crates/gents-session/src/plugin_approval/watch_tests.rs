@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::plugin_approval::{self as approval, Answer, Request};
 use gents_protocol::operations::pack::BindAccess;
-use gents_session::plugin_approval::{self as approval, Answer, Request};
 use notify::event::{AccessKind, CreateKind, Flag, ModifyKind, RenameMode};
 use notify::{Event, EventKind};
 use nuclei::sync::{mpsc, watch};
@@ -12,7 +12,7 @@ use super::{
     QueueWatch,
 };
 
-#[path = "approvals_watch_scoped_tests.rs"]
+#[path = "watch_scoped_tests.rs"]
 mod scoped;
 
 fn now_ms() -> u64 {
@@ -458,7 +458,7 @@ fn unrelated_home_changes_do_not_exhaust_watch_descriptors() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "approvals_watch::tests::unrelated_home_changes_do_not_exhaust_watch_descriptors",
+                "plugin_approval::watch::tests::unrelated_home_changes_do_not_exhaust_watch_descriptors",
                 "--nocapture",
             ])
             .env(CHILD, "1")

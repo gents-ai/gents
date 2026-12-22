@@ -11,6 +11,16 @@ pub(super) struct Picks {
     pub(super) ticks: Vec<usize>,
     pub(super) scroll: usize,
     pub(super) number: String,
+    pub(super) diff: DiffRead,
+}
+
+/// The diff an approval's panel shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(super) enum DiffRead {
+    #[default]
+    Hidden,
+    Reading,
+    Read(Result<String, String>),
 }
 
 static UNPICKED: Picks = Picks {
@@ -19,6 +29,7 @@ static UNPICKED: Picks = Picks {
     ticks: Vec::new(),
     scroll: 0,
     number: String::new(),
+    diff: DiffRead::Hidden,
 };
 
 impl App {
@@ -40,6 +51,13 @@ impl App {
             };
         }
         &mut self.picks
+    }
+
+    /// The diff of approval `item` arrived; one its panel no longer waits for is dropped.
+    pub(super) fn approval_diff(&mut self, item: &str, diff: Result<String, String>) {
+        if self.picks.item == item && self.picks.diff == DiffRead::Reading {
+            self.picks.diff = DiffRead::Read(diff);
+        }
     }
 
     pub(super) fn clear_picks(&mut self) {

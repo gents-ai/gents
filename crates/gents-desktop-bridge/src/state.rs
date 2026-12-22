@@ -77,7 +77,8 @@ pub struct DesktopBridge {
     selected_nodes_by_window: BTreeMap<String, Option<String>>,
     pub updates_task: Option<edge::Task<()>>,
     pub approvals_watch_task: Option<edge::Task<()>>,
-    pub(crate) approvals_prompt_subscriptions: crate::approvals_watch::PromptSubscriptions,
+    pub(crate) approvals_prompt_subscriptions:
+        gents_session::plugin_approval::watch::PromptSubscriptions,
     pub codex_login_cancel: Option<ProviderLoginWait>,
     pub claude_login_cancel: Option<ProviderLoginWait>,
     pub grok_login_cancel: Option<ProviderLoginWait>,

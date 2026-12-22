@@ -28,6 +28,7 @@ use gents_protocol::request_input::{RequestAttachment, RequestInput};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_protocol::session::SessionScope;
+use gents_session::plugin_approval::Request;
 use gents_session::request::lifecycle::{removed_by_author, PendingQueueSnapshot};
 use gents_session::session::attachments::read_attachment;
 use gents_session::session::mailbox::MailboxItem;
@@ -36,9 +37,9 @@ use gents_session::views::transcript::Scope;
 use gents_shell::app::transcript::ChatLine;
 use gents_shell::sample::{MenuId, Opens, RunState, Running, Tone};
 use gents_shell::source::{
-    Agent, BackgroundCall, Change, Connection, Doc, Ending, FormRef, FormValues, Image, Input,
-    Intent, Job, MailboxEntry, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt, QueueChange,
-    Queued, Readiness, SavedAccount, Session, SharingAct, Skill, Update,
+    Agent, ApprovalChoice, BackgroundCall, Change, Connection, Doc, Ending, FormRef, FormValues,
+    Image, Input, Intent, Job, MailboxEntry, MenuAct, NodeAct, NodeRef, PackAct, Prefs, Prompt,
+    QueueChange, Queued, Readiness, SavedAccount, Session, SharingAct, Skill, Update,
 };
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription, SubscriptionEnd};
 use gents_store::runtime_status::{takes_files, FilesRefused};
@@ -47,7 +48,7 @@ use nuclei::sync::CancellationToken;
 use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde_json::Value;
 
-use super::approvals::{self, ApprovalAsk, Approvals};
+use super::approvals::{self, Approvals};
 use super::sections::{self, new_id};
 use super::tree::git_changes;
 use super::voice::{self, Following, ShellAgent, Speaking, Turns, VoiceCall};
@@ -171,11 +172,14 @@ pub(super) async fn run(
     let asked = read_mailbox(work.clone(), true).await;
     source.asked(asked);
     source.reread_work();
-    // Held for the conversation's life and marked seen as each question is
-    // passed on: a receiver taken again on every pass would be "changed" from
-    // the moment one question arrived, and spin the loop.
+    // The queue is this home's own files, so only this computer's node reads its answers.
+    if source.node.local {
+        source.approvals = Some(approvals::follow(&source.home));
+    }
+    // Held for the run's life and marked seen as each change is passed on: a receiver taken
+    // again on every pass would be "changed" from the moment one question arrived, and spin
+    // the loop.
     let mut approval_watch = source.approvals.as_ref().map(|approvals| approvals.watch());
-    let mut watched_run = source.speaking.as_ref().map(|speaking| speaking.id);
     let mut lost = None;
     let next = loop {
         nuclei::select! {
@@ -186,7 +190,7 @@ pub(super) async fn run(
                 None => break None,
             },
             Some(call) = voice_called.recv() => source.voice_call(call).await,
-            _ = waiting_approval(&mut approval_watch) => {}
+            _ = approvals::changed(&mut approval_watch) => source.tell_prompts(),
             Some(event) = watched.recv() => match event {
                 Watched::Ended(Feed::Chat(_), error) => {
                     lost = Some(closed(error));
@@ -195,23 +199,16 @@ pub(super) async fn run(
                 event => source.watched(event),
             },
         }
-        // The conversation may have started or stopped above: its queue watch
-        // follows it, and a question that arrives is marked seen as it is
-        // passed on, so the loop then waits for the next one.
         source.follow_approvals();
         if let Some(watch) = &mut approval_watch {
             watch.borrow_and_update();
-        }
-        let run = source.speaking.as_ref().map(|speaking| speaking.id);
-        if run != watched_run {
-            watched_run = run;
-            approval_watch = source.approvals.as_ref().map(|approvals| approvals.watch());
         }
     };
     // The feeds end once nothing reads them, and a waiting sign-in once cancelled; the rest
     // end with their reads.
     drop(watched);
     source.stop_voice();
+    source.approvals = None;
     if let Some(waiting) = source.signing_in.take() {
         waiting.cancel();
     }
@@ -230,17 +227,6 @@ struct Runnable {
     agents: Vec<Agent>,
     /// Why the node's default agent cannot run, while it cannot.
     unready: Option<String>,
-}
-
-/// Resolves when the watched approval queue reports a change, or never while
-/// no conversation runs.
-async fn waiting_approval(watch: &mut Option<nuclei::sync::watch::Receiver<Option<ApprovalAsk>>>) {
-    match watch {
-        Some(receiver) => {
-            let _ = receiver.changed().await;
-        }
-        None => std::future::pending().await,
-    }
 }
 
 async fn runnable(access: &ConfigAccess, node: &str) -> Result<Runnable, String> {
@@ -1066,7 +1052,7 @@ struct Source {
     /// The Engineer DID when opened with `gents --yolo`.
     unrestricted_agent: Option<String>,
     speaking: Option<Speaking>,
-    /// What the followed turn's plugin approval queue reported last.
+    /// The tool approvals waiting in this home, while the node is this computer's.
     approvals: Option<Approvals>,
     /// Numbers each conversation started.
     voice_runs: u64,
@@ -1428,6 +1414,8 @@ impl Source {
             Intent::RunShell { id, command, .. } => self.run_shell(id, command),
             Intent::StopShell { id } => self.stop_shell(id),
             Intent::Dismiss { item } => self.dismiss(&item).await,
+            Intent::Approve { item, choice } => self.approve(item, choice).await,
+            Intent::ReadApprovalDiff { item } => self.read_approval_diff(item),
             Intent::Reply { item, text, picks } => self.reply(&item, &text, &picks).await,
             Intent::WorkingTree { .. } => self.read_tree(),
             Intent::ReadMenu(menu) => self.read_menu(menu),
@@ -2285,41 +2273,52 @@ impl Source {
         }
         match asked.items {
             Ok(items) => {
-                for session in &self.open {
-                    let prompts = work::prompts(&items, &self.principal, session);
-                    let told = self.told.get(session).map_or(&[][..], Vec::as_slice);
-                    if told != prompts.as_slice() {
-                        self.told.insert(session.clone(), prompts.clone());
-                        self.tell(Update::Prompts {
-                            session: session.clone(),
-                            prompts,
-                        });
-                    }
-                }
-                let asking =
-                    |child: &&String| !work::prompts(&items, &self.principal, child).is_empty();
-                let waiting = self.parents.keys().filter(asking).cloned().collect();
-                if waiting != self.waiting {
-                    self.waiting = waiting;
-                    for session in self
-                        .open
-                        .iter()
-                        .filter(|open| self.children.contains_key(*open))
-                    {
-                        self.tell(Update::Running {
-                            session: session.clone(),
-                            rows: self.running(session),
-                        });
-                    }
-                }
                 self.mailbox = items;
-                self.tell_mailbox();
+                self.tell_prompts();
             }
             Err(error) => self.tell(Update::Notice(format!("mailbox: {error}"))),
         }
         if std::mem::take(&mut self.ask_again) {
             self.reread_prompts();
         }
+    }
+
+    /// The tool approvals waiting in this home, oldest first.
+    fn waiting_approvals(&self) -> Vec<Request> {
+        let approvals = self.approvals.as_ref();
+        approvals.map(Approvals::waiting).unwrap_or_default()
+    }
+
+    /// The mailbox's items and the waiting tool approvals, as each session's prompts, its
+    /// subagents' rows and the mailbox list, each where it changed.
+    fn tell_prompts(&mut self) {
+        let approvals = self.waiting_approvals();
+        let prompts =
+            |session: &str| work::prompts(&self.mailbox, &approvals, &self.principal, session);
+        for session in &self.open {
+            let prompts = prompts(session);
+            let told = self.told.get(session).map_or(&[][..], Vec::as_slice);
+            if told != prompts.as_slice() {
+                self.told.insert(session.clone(), prompts.clone());
+                self.tell(Update::Prompts {
+                    session: session.clone(),
+                    prompts,
+                });
+            }
+        }
+        let asking = |child: &&String| !prompts(child).is_empty();
+        let waiting = self.parents.keys().filter(asking).cloned().collect();
+        if waiting != self.waiting {
+            self.waiting = waiting;
+            let parents = self.open.iter();
+            for session in parents.filter(|open| self.children.contains_key(*open)) {
+                self.tell(Update::Running {
+                    session: session.clone(),
+                    rows: self.running(session),
+                });
+            }
+        }
+        self.tell_mailbox();
     }
 
     fn landed(&mut self, read: Read) {
@@ -2718,6 +2717,7 @@ impl Source {
     fn tell_mailbox(&mut self) {
         let list = work::mailbox(
             &self.mailbox,
+            &self.waiting_approvals(),
             &self.principal,
             &self.store.snapshot(),
             today(),
@@ -2979,6 +2979,40 @@ impl Source {
             self.tell(Update::Notice(format!("{:#}", mailbox::failure(error))));
         }
         self.reread_prompts();
+    }
+
+    /// Answers the approval `item`. Another client may have answered it first, which the notice
+    /// says; its panel goes as the queue drops it.
+    async fn approve(&mut self, item: String, choice: ApprovalChoice) {
+        if let Err(error) = approvals::answer(&self.home, item, choice).await {
+            self.tell(Update::Notice(format!("{error:#}")));
+        }
+    }
+
+    /// Reads the diff the approval `item` would make, from its call's recorded arguments and the
+    /// file as it is now.
+    fn read_approval_diff(&self, item: String) {
+        let waiting = self.waiting_approvals();
+        let request = waiting.into_iter().find(|request| request.id == item);
+        let (work, node) = (self.work.clone(), self.principal.clone());
+        let store = self.store.snapshot();
+        let updates = self.updates.clone();
+        self.spawn(async move {
+            let diff = match (request, work) {
+                (Some(request), Ok(work)) => {
+                    let session = request.session_id.clone();
+                    let listed = store.sessions.iter();
+                    let mut listed = listed.filter(|row| Some(&row.session_id) == session.as_ref());
+                    let requester = listed.next().and_then(|row| row.requester_did.clone());
+                    work::approval_diff(&work.access(), &node, requester.as_deref(), request)
+                        .await
+                        .map_err(|error| format!("no diff to show: {error:#}"))
+                }
+                (None, _) => Err("this approval no longer waits".to_string()),
+                (_, Err(error)) => Err(error),
+            };
+            let _ = updates.send(Input::Runtime(Update::ApprovalDiff { item, diff }));
+        });
     }
 
     /// The reply is a request caused by the item, which the session's feed then shows.
@@ -3265,7 +3299,6 @@ impl Source {
             }
             let _ = watching.send(Watched::VoiceEnded(id));
         });
-        self.approvals = Some(approvals::follow(&self.home, session.clone()));
         self.speaking = Some(Speaking {
             id,
             tab,
@@ -3281,7 +3314,6 @@ impl Source {
         let Some(speaking) = self.speaking.take() else {
             return;
         };
-        self.approvals = None;
         self.tell(Update::Voice(None));
         self.spawn(async move {
             if let Err(error) = speaking.voice.stop().await {
@@ -3302,7 +3334,6 @@ impl Source {
         let Some(speaking) = self.speaking.take() else {
             return;
         };
-        self.approvals = None;
         self.tell(Update::Voice(None));
         let updates = self.updates.clone();
         self.spawn(async move {
@@ -3421,12 +3452,9 @@ impl Source {
             );
         };
         let following = Following::after(speaking.turn.as_ref(), request.clone(), events, shown);
-        speaking.session = Some(session.clone());
+        speaking.session = Some(session);
         let old = speaking.turn.replace(following);
         self.turns.attach();
-        if let Some(approvals) = &self.approvals {
-            approvals.set_session(Some(session));
-        }
         self.follow_approvals();
         (
             gents_voice::Turn {
@@ -3470,21 +3498,18 @@ impl Source {
         drop(old);
     }
 
-    /// Tells the followed turn what its plugin approval queue shows: a
+    /// Tells the followed turn what the approval queue shows its session: a
     /// waiting question is asked aloud, and one answered or expired is
     /// settled.
     fn follow_approvals(&mut self) {
-        let Some(approvals) = self.approvals.as_ref() else {
-            return;
-        };
-        let waiting = approvals.watch();
-        let waiting = waiting.borrow();
+        let approvals = self.waiting_approvals();
         let Some(speaking) = &mut self.speaking else {
             return;
         };
         let Some(following) = &mut speaking.turn else {
             return;
         };
+        let waiting = approvals::aloud(&approvals, speaking.session.as_deref());
         for event in voice::approval_changed(following, waiting.as_ref()) {
             let _ = following.events.try_send(event);
         }

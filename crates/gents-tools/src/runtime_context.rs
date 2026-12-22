@@ -81,6 +81,13 @@ pub fn tool_runtime_context(envelope: &ToolCallEnvelope) -> Option<CurrentToolRu
     Some(with_workspace(scope, host(envelope).workspace))
 }
 
+/// The document of the tool call `envelope` serves: the one its output is
+/// recorded on. A plugin's nested call has none.
+pub fn tool_call_doc_id(envelope: &ToolCallEnvelope) -> Option<String> {
+    let output = envelope.runtime()?.live_output?;
+    Some(output.tool_call_doc_id().to_owned())
+}
+
 /// The envelope of a call entered with `workspace` and `entry` inside
 /// `enclosing`. `entry.workspace_cwd` is replaced by the workspace's working
 /// directory, or its root.

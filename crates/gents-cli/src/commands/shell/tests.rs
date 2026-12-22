@@ -951,6 +951,8 @@ struct Shell {
     intents: mpsc::UnboundedSender<Intent>,
     updates: Arc<Mutex<std::sync::mpsc::Receiver<Input>>>,
     source: nuclei::Task<Option<gents_shell::source::NodeRef>>,
+    /// The home of a shell opened without one, whose approval queue it follows.
+    _home: Option<tempfile::TempDir>,
 }
 
 /// What `gents` opens the shell with, beside its work.
@@ -974,10 +976,11 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
     let runtime = gents_store::test_support::test_edge();
     let (intents, intended) = mpsc::unbounded_channel();
     let (sender, updates) = std::sync::mpsc::channel();
-    let home = launch.home.unwrap_or_else(|| match &work {
-        Ok(work) => work.home.clone(),
-        Err(_) => std::path::PathBuf::new(),
-    });
+    let worked = work.as_ref().ok().map(|work| work.home.clone());
+    let named = launch.home.or(worked);
+    let named = named.filter(|home| !home.as_os_str().is_empty());
+    let own = named.is_none().then(|| tempfile::tempdir().unwrap());
+    let home = named.unwrap_or_else(|| own.as_ref().unwrap().path().to_path_buf());
     let fixture = gents_shell::source::NodeRef {
         did: launch.node.unwrap_or(OWNER).to_string(),
         name: "fixture".to_string(),
@@ -1003,6 +1006,7 @@ fn open_shell_with(work: Result<Work, String>, launch: Launch) -> Shell {
         intents,
         updates: Arc::new(Mutex::new(updates)),
         source,
+        _home: own,
     }
 }
 
@@ -7022,5 +7026,172 @@ async fn an_open_while_the_node_has_no_work_fails_its_session() {
     assert!(
         matches!(told.last(), Some(Update::OpenFailed { session, .. }) if session == "s1"),
         "{told:?}"
+    );
+}
+
+/// An edit of `notes.txt` in `root` that waits for approval in `home`'s queue as `edit` files
+/// it, for the call `tool` of session `s1`, and what the person's answer let it do.
+async fn waiting_edit(
+    home: &std::path::Path,
+    root: &std::path::Path,
+    tool: &str,
+) -> (String, nuclei::Task<anyhow::Result<bool>>) {
+    use gents_session::plugin_approval::workspace::{Binding, BindingAction, Scope, WorkspaceKey};
+    use gents_session::plugin_approval::{ask, mark_listening, Request, WAIT};
+    let input = concat!(
+        r#"{"path":"notes.txt","edits":[{"old_text":"two","new_text":"2","replace_all":false}],"#,
+        r#""raw_json":false,"dry_run":false,"match_mode":null,"expected_content_hash":null}"#
+    );
+    let binding = Binding {
+        scope: Scope {
+            workspace: WorkspaceKey::canonical(OWNER, "did:key:zUser", &did("a"), root).unwrap(),
+            revision: 1,
+        },
+        action: BindingAction::FileMutation {
+            tool: "edit".to_owned(),
+            input_digest: gents_protocol::digest::sha256_hex(input),
+            path: root.join("notes.txt"),
+            root: root.to_owned(),
+            existed: true,
+        },
+    };
+    let request =
+        Request::for_binding(binding, Some("s1".to_owned())).for_tool_call(Some(tool.to_owned()));
+    let id = request.id.clone();
+    mark_listening(home).unwrap();
+    let home = home.to_owned();
+    let asking = nuclei::spawn(async move { ask(None, &home, &request, WAIT).await });
+    (id, asking)
+}
+
+/// A shell on session `s1`, whose edit of `notes.txt` waits for approval, once its panel shows.
+async fn asked_to_edit() -> (
+    ChatNode,
+    Shell,
+    App,
+    std::sync::mpsc::Receiver<Intent>,
+    tempfile::TempDir,
+    String,
+    nuclei::Task<anyhow::Result<bool>>,
+) {
+    let node = ChatNode::new().await;
+    node.session("s1", "a").await;
+    let request = node.request("s1", "t1", "processing").await;
+    let arguments = json!({
+        "path": "notes.txt",
+        "edits": [{ "old_text": "two", "new_text": "2" }],
+    });
+    let tool = node
+        .tool(&request, 0, "edit", arguments, "running", None)
+        .await;
+    let home = tempfile::tempdir().unwrap();
+    let root = home.path().canonicalize().unwrap().join("work");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("notes.txt"), "one\ntwo\n").unwrap();
+    let shell = open_shell_with(
+        Ok(node.work()),
+        Launch {
+            home: Some(home.path().to_path_buf()),
+            ..Default::default()
+        },
+    );
+    let (mut app, intended) = connected_app();
+    app.tabs[0].session = Some("s1".to_string());
+    let ready = |update: &Update| matches!(update, Update::Background { .. });
+    shell.apply_through(&mut app, ready).await;
+    open(&shell, "s1");
+    shell.apply_through(&mut app, is_s1_rows).await;
+    let (id, asking) = waiting_edit(home.path(), &root, &tool).await;
+    let shown =
+        |update: &Update| matches!(update, Update::Prompts { prompts, .. } if !prompts.is_empty());
+    shell.apply_through(&mut app, shown).await;
+    (node, shell, app, intended, home, id, asking)
+}
+
+fn press(app: &mut App, key: char) {
+    use ratatui::crossterm::event::{Event, KeyCode, KeyEvent};
+    app.handle(Event::Key(KeyEvent::from(KeyCode::Char(key))));
+}
+
+fn is_unasked(update: &Update) -> bool {
+    matches!(update, Update::Prompts { prompts, .. } if prompts.is_empty())
+}
+
+#[nuclei::test]
+async fn a_waiting_edit_is_allowed_or_denied_from_its_panel() {
+    for (key, allowed) in [('1', true), ('3', false)] {
+        let (_node, shell, mut app, intended, _home, id, asking) = asked_to_edit().await;
+        assert!(
+            row_of(&app, "! edit  notes.txt").is_some_and(|at| {
+                app.conversation_rows(120)[at]
+                    .0
+                    .ends_with("waiting for you")
+            }),
+            "{:#?}",
+            app.conversation_rows(120)
+        );
+        let mailbox = |update: &Update| matches!(update, Update::Mailbox(list) if !list.is_empty());
+        if app.mailbox.is_empty() {
+            shell.apply_through(&mut app, mailbox).await;
+        }
+        assert!(app.mailbox[0].needs_you());
+        let opens = app.mailbox[0].opens.as_ref().expect("its session");
+        assert_eq!(opens.root, "s1");
+
+        app.focus = gents_shell::app::Pane::Panel;
+        press(&mut app, key);
+        let answered = intended.try_iter().last().expect("the answer");
+        let Intent::Approve { item, .. } = &answered else {
+            panic!("{answered:?}");
+        };
+        assert_eq!(*item, id);
+        shell.intend(answered);
+        assert_eq!(asking.await.unwrap(), allowed, "{key}");
+        shell.apply_through(&mut app, is_unasked).await;
+        assert!(
+            row_of(&app, "… edit  notes.txt").is_some(),
+            "the call runs on until its own end is told"
+        );
+    }
+}
+
+/// The queue takes the first answer, whichever client gives it.
+#[nuclei::test]
+async fn an_approval_another_client_answered_first_says_so_and_leaves() {
+    let (_node, shell, mut app, _intended, home, id, asking) = asked_to_edit().await;
+    let deny = gents_session::plugin_approval::Answer::Deny;
+    gents_session::plugin_approval::decide(home.path(), &id, deny).unwrap();
+    assert!(!asking.await.unwrap(), "the first answer decides");
+    shell.intend(Intent::Approve {
+        item: id,
+        choice: gents_shell::source::ApprovalChoice::Allow,
+    });
+    let said = "this approval no longer waits: it was answered elsewhere or timed out";
+    let mut late = false;
+    while !late || !app.tabs[0].prompts.is_empty() {
+        let update = shell.next().await;
+        late |= update == Update::Notice(said.to_string());
+        app.apply(update);
+    }
+}
+
+#[nuclei::test]
+async fn d_shows_the_diff_of_the_waiting_edit() {
+    let (_node, shell, mut app, intended, _home, id, _asking) = asked_to_edit().await;
+    app.focus = gents_shell::app::Pane::Panel;
+    press(&mut app, 'd');
+    let read = intended.try_iter().last();
+    let asked = Intent::ReadApprovalDiff { item: id.clone() };
+    assert_eq!(read, Some(asked.clone()));
+    shell.intend(asked);
+    let is_diff = |update: &Update| matches!(update, Update::ApprovalDiff { .. });
+    let told = shell.apply_through(&mut app, is_diff).await;
+    let diff = "@@ line 1\n     1 | one\n-    2 | two\n+    2 | 2\n     3 |";
+    assert_eq!(
+        told.last(),
+        Some(&Update::ApprovalDiff {
+            item: id,
+            diff: Ok(diff.to_string()),
+        })
     );
 }

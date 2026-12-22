@@ -120,7 +120,6 @@ tempfile = "3"
 # `gents __docs-bundle --archive` packs the reference bundle itself so its
 # bytes do not depend on the host tar.
 tar = "0.4"
-notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
 wait-timeout = "0.2"
 afterburner-cloud = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e", default-features = false }
 
@@ -143,6 +142,7 @@ tikv-jemallocator = { version = "0.7", optional = true, features = ["profiling"]
 libc = "0.2"
 
 [dev-dependencies]
+notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
 gents-cli = { path = ".", features = ["schema-gen"] }
 gents-desktop-core = { workspace = true, features = ["test-fixtures", "typescript"] }
 gents-workspace-hack = { workspace = true }
