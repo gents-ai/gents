@@ -588,8 +588,6 @@ pub(super) fn build_session_snapshot_from_store_for_node_with_transcript(
             .and_then(|doc| requests_by_doc_id.get(doc).copied())
     };
     let (messages, tool_calls) = project_transcript_rows(
-        store,
-        transcript_store,
         &transcript,
         canonical_dependencies,
         &requests,
@@ -1847,11 +1845,8 @@ mod tests {
 
 /// The display rows of a stretch of transcript: each message as it reads, and
 /// each tool call with its arguments, result and live output. Requests name a
-/// row's turn and tell runtime controls and delegated input apart; the store
-/// resolves where a request came from.
+/// row's turn and tell runtime controls and delegated input apart.
 pub(super) fn project_transcript_rows(
-    store: &ClientStore,
-    question_store: &ClientStore,
     transcript: &gents_observe::client_projection::store::TranscriptView<'_>,
     canonical_dependencies: Option<
         &gents_observe::client_projection::query::CanonicalTranscriptDependencies,
@@ -2061,11 +2056,7 @@ pub(super) fn project_transcript_rows(
 
             MessageView {
                 question_reply: (origin_message.role == gents_protocol::output::MessageRole::User)
-                    .then(|| {
-                        authored_source.and_then(|request| {
-                            super::question_reply_view(store, question_store, request)
-                        })
-                    })
+                    .then(|| authored_source.and_then(super::question_reply_view))
                     .flatten(),
                 started_goal_id: None,
                 request_turn: row
@@ -2263,7 +2254,6 @@ pub(super) fn project_transcript_rows(
 /// state: no pending or queued turns and no live reply, which belong to the
 /// session's own read.
 fn transcript_row_parts(
-    store: &ClientStore,
     page: &gents_observe::client_projection::query::SessionTranscriptQueryPage,
     session_id: &str,
 ) -> (Vec<MessageView>, Vec<ToolCallView>) {
@@ -2274,8 +2264,6 @@ fn transcript_row_parts(
         .filter_map(|request| request.doc_id.as_deref().map(|doc_id| (doc_id, *request)))
         .collect();
     let (messages, tool_calls) = project_transcript_rows(
-        store,
-        &page.store,
         &transcript,
         Some(&page.canonical_dependencies),
         &requests,
@@ -2287,11 +2275,10 @@ fn transcript_row_parts(
 
 #[cfg(test)]
 pub(crate) fn render_transcript_rows(
-    store: &ClientStore,
     page: &gents_observe::client_projection::query::SessionTranscriptQueryPage,
     session_id: &str,
 ) -> Vec<RenderedTimelineItem> {
-    let (messages, tools) = transcript_row_parts(store, page, session_id);
+    let (messages, tools) = transcript_row_parts(page, session_id);
     let mut items = super::super::timeline::build_rendered_timeline(&messages, &tools, &[]);
     super::super::timeline::insert_turn_targets(&mut items, &messages, &page.turn_targets);
     items
@@ -2299,12 +2286,11 @@ pub(crate) fn render_transcript_rows(
 
 pub(crate) async fn render_transcript_rows_with_provenance(
     access: &dyn gents_store::config_client::ConfigRead,
-    store: &ClientStore,
     page: &gents_observe::client_projection::query::SessionTranscriptQueryPage,
     node_did: &str,
     session_id: &str,
 ) -> anyhow::Result<Vec<RenderedTimelineItem>> {
-    let (mut messages, tools) = transcript_row_parts(store, page, session_id);
+    let (mut messages, tools) = transcript_row_parts(page, session_id);
     super::goal_provenance::attach_messages(
         access,
         &page.requests,

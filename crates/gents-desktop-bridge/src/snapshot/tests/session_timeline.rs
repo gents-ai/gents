@@ -1122,7 +1122,7 @@ fn a_rows_read_draws_the_rows_the_session_snapshot_draws() {
     let mut page = timeline_page(3, true, false);
     page.store = ClientStore::from_rows(transcript);
     page.requests = vec![request];
-    let rows = crate::snapshot::render_transcript_rows(&ClientStore::default(), &page, "sess-1");
+    let rows = crate::snapshot::render_transcript_rows(&page, "sess-1");
 
     assert_eq!(
         serde_json::to_value(&rows).expect("rows"),
