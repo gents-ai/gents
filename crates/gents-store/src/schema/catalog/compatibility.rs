@@ -25,6 +25,13 @@ pub async fn validate_existing_schema(node: &EmbeddedNode, ids: &HomePolicyIds) 
     validate_runtime_locality(node, ids)?;
     let catalog = super::runtime_catalog(ids);
     validate_bindings(node, catalog, ids).await?;
+    if manages_file_images(catalog) {
+        for (name, branchable) in FILE_COLLECTION_POLICIES {
+            if let Some(collection) = node.get_collection(name)? {
+                validate_file_image_policy(&collection, *branchable, ids)?;
+            }
+        }
+    }
     reject_unknown_lineage(node, catalog).await
 }
 

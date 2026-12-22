@@ -623,7 +623,12 @@ async fn a_store_with_another_versions_schema_is_refused_byte_identical() -> any
         .err()
         .context("a store with another release's schema is refused")?;
     assert!(
-        matches!(refused, BackendProtectionError::Incompatible(_)),
+        matches!(
+            &refused,
+            BackendProtectionError::Incompatible(store)
+                if store.kind
+                    == gents_protocol::operations::install_repair::IncompatibleStoreKind::ForeignVersion
+        ),
         "{refused:?}"
     );
     assert_eq!(
