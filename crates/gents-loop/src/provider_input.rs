@@ -566,6 +566,12 @@ fn remove_output_limits(body: &mut Value) {
         for field in ["max_tokens", "max_completion_tokens", "max_output_tokens"] {
             object.remove(field);
         }
+        if let Some(Value::Object(config)) = object.get_mut("generation_config") {
+            config.remove("max_output_tokens");
+            if config.is_empty() {
+                object.remove("generation_config");
+            }
+        }
     }
 }
 
