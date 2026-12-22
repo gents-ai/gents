@@ -87,6 +87,7 @@ where
     }
     let session_id = session.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
     let request_id = uuid::Uuid::new_v4().to_string();
+    eprintln!("request {request_id} in session {session_id}");
     let access = ConfigAccess::Graphql(graphql.clone());
     let signer = client_signer(&access)?;
     let input = MessageSendInput {
