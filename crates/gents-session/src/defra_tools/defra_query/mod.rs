@@ -98,6 +98,7 @@ impl From<anyhow::Error> for DefraQueryError {
 pub(crate) struct QueryHelpCapabilities {
     pub(crate) has_schema: bool,
     pub(crate) holds_tools: bool,
+    pub(crate) tenant_bounded: bool,
 }
 
 #[cfg(feature = "embedded-node")]
@@ -112,6 +113,7 @@ pub struct DefraQueryTool {
     /// which decides who a refused write verb is told can grant writes.
     holds_tools: bool,
     has_schema: bool,
+    tenant_bounded: bool,
     write_collections: std::collections::BTreeSet<String>,
 }
 
@@ -142,6 +144,7 @@ impl DefraQueryTool {
             actor: None,
             holds_tools: false,
             has_schema: false,
+            tenant_bounded: false,
             write_collections: Default::default(),
         }
     }
@@ -163,6 +166,10 @@ impl DefraQueryTool {
     }
     pub fn with_schema_tool(mut self, has_schema: bool) -> Self {
         self.has_schema = has_schema;
+        self
+    }
+    pub fn with_tenant_bounded(mut self, bounded: bool) -> Self {
+        self.tenant_bounded = bounded;
         self
     }
     pub fn with_write_collections(mut self, collections: impl IntoIterator<Item = String>) -> Self {
@@ -203,6 +210,7 @@ impl DefraQueryTool {
         let help_caps = QueryHelpCapabilities {
             has_schema: self.has_schema,
             holds_tools: self.holds_tools,
+            tenant_bounded: self.tenant_bounded,
         };
         let result = if let Some(actor) = &self.actor {
             gents_store::config_client::ConfigAccess::transact_local_readonly(
@@ -236,7 +244,7 @@ impl DefraQueryTool {
                 let next_argv = if self.has_schema {
                     json!(["schema", "collection", "list"])
                 } else {
-                    json!(["help", "query"])
+                    json!(["query", "fields"])
                 };
                 Err(anyhow!(
                     "{}",

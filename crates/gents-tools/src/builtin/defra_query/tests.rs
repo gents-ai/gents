@@ -1864,12 +1864,20 @@ async fn find_emits_next_offset_and_limit_note_on_cap_clamps_with_note_and_refus
         "{flag_err}"
     );
     let default_tool = DefraQueryTool::new(node.clone(), CollectionScope::all());
-    let missing_col = run_query(&default_tool, json!({"argv": ["fields"]}))
+    let listed = run_query(&default_tool, json!({"argv": ["fields"]}))
+        .await
+        .expect("query fields without collection lists visible collections");
+    assert_eq!(listed["application_collections"], json!(["PageItem"]));
+    assert_eq!(
+        listed["next_call"],
+        json!({"tool": "db", "args": {"argv": ["query", "fields"], "options": {"collection": "PageItem"}}})
+    );
+    let missing_col = run_query(&default_tool, json!({"argv": ["find"]}))
         .await
         .unwrap_err();
     assert_eq!(
         missing_col["recovery"],
-        json!({"tool": "db", "args": {"argv": ["help", "query"]}})
+        json!({"tool": "db", "args": {"argv": ["query", "fields"]}})
     );
     assert!(!missing_col["error"].as_str().unwrap().contains("schema"));
     assert!(!missing_col["error"].as_str().unwrap().contains("config"));
