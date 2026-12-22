@@ -241,6 +241,21 @@ def admits (r : Holder) (c : Change) : Bool :=
         !adminClass.contains p && r.holds (nacOperation c.delete) && r.holds p &&
           c.concreteSubject && !(c.delete && c.privilegedSubject)
 
+/-- A projection edits a pair of relations. Only changed sources need authority. -/
+def missingToolGrant (actor : Holder) (permission : String) (before after : Bool) : Bool :=
+  before != after && !(actor.holds (nacOperation false) && actor.holds (nacOperation true) &&
+    admits actor { relation := .permission permission, delete := before })
+
+theorem unchanged_tool_needs_no_grant (actor : Holder) (p : String) (present : Bool) :
+    missingToolGrant actor p present present = false := by
+  simp [missingToolGrant]
+
+/-- A selection can only change a context referenced by the requested agent alone. -/
+def exclusiveToolContext (references : Nat) : Bool := references == 1
+
+theorem shared_context_refused (n : Nat) : exclusiveToolContext (n + 2) = false := by
+  simp [exclusiveToolContext]
+
 /-- Granting adds the permission to the subject; admin is a separate flag. -/
 def grant (target : Holder) (c : Change) : Holder :=
   match c.relation with

@@ -165,12 +165,14 @@ export function DraftActions({
             className="mr-auto min-w-0 max-w-full text-xs text-destructive"
           >
             <p className="break-words">{error}</p>
-            <div className="mt-1 flex max-w-full items-center gap-1.5 rounded-md border border-border bg-background/60 px-2 py-1">
-              <code className="min-w-0 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-foreground">
-                {ownerToolsRefusal.command}
-              </code>
-              <CopyButton getText={() => ownerToolsRefusal.command} />
-            </div>
+            {ownerToolsRefusal.command ? (
+              <div className="mt-1 flex max-w-full items-center gap-1.5 rounded-md border border-border bg-background/60 px-2 py-1">
+                <code className="min-w-0 overflow-x-auto whitespace-nowrap font-mono text-[11px] text-foreground">
+                  {ownerToolsRefusal.command}
+                </code>
+                <CopyButton getText={() => ownerToolsRefusal.command} />
+              </div>
+            ) : null}
           </div>
         ) : error ? (
           <p role="alert" className="mr-auto min-w-0 text-xs text-destructive">

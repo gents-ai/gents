@@ -31,6 +31,7 @@ impl ClientRuntime {
                 row,
                 context_patch,
                 observer,
+                &gents_tools::surface::ToolCeiling::meta_only(),
             )
             .await
         }
@@ -49,8 +50,11 @@ impl ClientRuntime {
         )],
     ) -> Result<()> {
         let access = self.operator_access(node_did)?;
-        let result = gents_observe::client_operations::patch_config_components_on(
-            &access, node_did, patches,
+        let result = gents_observe::client_operations::patch_components_with_policy_on(
+            &access,
+            node_did,
+            patches,
+            Some(&gents_tools::surface::ToolCeiling::meta_only()),
         )
         .await;
         self.finish_config_write(result, node_did, "patch config components")

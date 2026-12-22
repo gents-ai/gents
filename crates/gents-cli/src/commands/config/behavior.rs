@@ -1,5 +1,4 @@
 use anyhow::{Context, Result};
-use gents_documents::patch::SelfConfigTarget;
 use gents_documents::views::agents::AgentList;
 use gents_documents::views::config::{AgentContextList, DatastoreToolSurfaceList, ToolsList};
 use gents_documents::Agent;
@@ -414,49 +413,18 @@ pub(super) async fn agent_tools(args: AgentToolsArgs) -> Result<()> {
         Some(&access),
     )
     .await?;
-    let (agent, tools_exist) = access
-        .transact_readonly("cli.agent.tools.read", |txn| {
-            let owner = &owner;
-            let agent_did = &args.agent_did;
-            let tools_id = &args.tools_id;
-            Box::pin(async move {
-                let agent = txn
-                    .read_view(&AgentList::new(owner).agent_did(agent_did))
-                    .await?
-                    .into_iter()
-                    .next()
-                    .map(|row| row.agent);
-                let tools_exist = txn
-                    .read_view(&ToolsList::new(owner).id(tools_id))
-                    .await?
-                    .into_iter()
-                    .next()
-                    .is_some();
-                Ok::<_, anyhow::Error>((agent, tools_exist))
-            })
-        })
-        .await?;
-    let agent = agent.with_context(|| format!("Agent {:?} does not exist", args.agent_did))?;
-    anyhow::ensure!(
-        tools_exist,
-        "Tools {:?} does not exist on {owner}",
-        args.tools_id
-    );
-    let context_id = agent
-        .context_id
-        .filter(|id| !id.trim().is_empty())
-        .context("agent has no context; create and select a context first")?;
-    let patches = [(
-        SelfConfigTarget::AgentContext,
-        context_id.clone(),
-        vec![(
-            "tools_id".to_owned(),
-            Some(Value::String(args.tools_id.clone())),
-        )],
-    )];
-    gents_observe::client_operations::patch_config_components_on(&access, &owner, &patches)
-        .await
-        .map_err(|error| agent_tools_error(error, &args, &home_dir, access.actor_did().as_deref()))?;
+    let input = gents_protocol::operations::agent::AgentToolsInput {
+        node_did: &owner,
+        agent_did: &args.agent_did,
+        tools_id: &args.tools_id,
+    };
+    let ceiling = crate::commands::tools::configured_ceiling(&home_dir)?;
+    let context_id =
+        gents_observe::client_operations::select_agent_tools_on(&access, &input, &ceiling)
+            .await
+            .map_err(|error| {
+                agent_tools_error(error, &args, &home_dir, access.actor_did().as_deref())
+            })?;
     print_json(&json!({
         "node_did": owner,
         "agent_did": args.agent_did,

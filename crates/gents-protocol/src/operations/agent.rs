@@ -207,8 +207,35 @@ pub struct OwnerToolsRefusal {
     pub command: String,
 }
 
+pub struct AgentToolsInput<'a> {
+    pub node_did: &'a str,
+    pub agent_did: &'a str,
+    pub tools_id: &'a str,
+}
+
 #[derive(Debug, thiserror::Error)]
-#[error("{refusal}")]
+pub enum AgentToolsError {
+    #[error("Agent {0:?} does not exist")]
+    MissingAgent(String),
+    #[error("agent has no context; create and select a context first")]
+    MissingContext,
+    #[error("Tools {tools:?} does not exist on {node}")]
+    MissingTools { tools: String, node: String },
+    #[error("AgentContext {0:?} is shared; select a dedicated context for this agent first")]
+    SharedContext(String),
+}
+
+impl AgentToolsInput<'_> {
+    pub fn check_context(context: &str, references: usize) -> Result<(), AgentToolsError> {
+        if references != 1 {
+            return Err(AgentToolsError::SharedContext(context.to_owned()));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("native Tools permission change refused for Agent {}", .refusal.agent_did)]
 pub struct OwnerToolsFailure {
     pub refusal: OwnerToolsRefusal,
     #[source]
@@ -247,27 +274,32 @@ impl OwnerToolsRefusal {
     }
 
     pub fn explanation(&self, held_by: &str) -> String {
+        let next = if self.command.is_empty() {
+            " Ask the owner to clear the Tools selection on this agent's context."
+        } else if self.command == Self::EDIT_COMMAND {
+            " Have the owner save the intended Tools changes, including node_did and tools_id, in edited-tools.json before running the command."
+        } else {
+            ""
+        };
         format!(
-            "Tools {} for Agent {} needs native permissions this client cannot grant: {}. The runtime owner is {}; the owner key is held by {held_by}.",
+            "Changing Tools {} for Agent {} requires native permission changes this client cannot make: {}. Runtime owner: {}. Local identity: {held_by}.{next}",
             self.tools_id,
             self.agent_did,
             self.permissions.join(", "),
             self.runtime_owner_did
         )
     }
+
+    pub const EDIT_COMMAND: &'static str = "gents config tools set --file edited-tools.json";
 }
 
 impl std::fmt::Display for OwnerToolsRefusal {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            formatter,
-            "Tools {} for Agent {} needs native permissions this client cannot grant: {}. The runtime owner {} can apply it with: {}",
-            self.tools_id,
-            self.agent_did,
-            self.permissions.join(", "),
-            self.runtime_owner_did,
-            self.command
-        )
+        formatter.write_str(&self.explanation("unknown"))?;
+        if !self.command.is_empty() {
+            write!(formatter, " Next: {}", self.command)?;
+        }
+        Ok(())
     }
 }
 

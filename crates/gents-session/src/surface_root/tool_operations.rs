@@ -28,36 +28,6 @@ pub struct ToolNodeOperationPolicy {
 }
 
 impl ToolNodeOperationPolicy {
-    pub fn from_selection(selection: &ResolvedToolSelection) -> Self {
-        let self_config_categories = if selection.enable_self_config {
-            match &selection.self_config_categories {
-                None => gents_documents::patch::DEFAULT_SELF_CONFIG_CATEGORIES
-                    .iter()
-                    .map(|category| (*category).to_owned())
-                    .collect(),
-                Some(categories) => categories
-                    .iter()
-                    .map(|category| category.trim().to_owned())
-                    .collect(),
-            }
-        } else {
-            BTreeSet::new()
-        };
-        let self_config = selection.enable_self_config && !self_config_categories.is_empty();
-        Self {
-            schema_management: selection.enable_schema_tool,
-            query_tools: !selection.query_tools.is_empty(),
-            write_tools: !selection.write_tools.is_empty(),
-            session_history: selection.enable_session_history_tool,
-            goal_tools: selection.enable_goal_tools,
-            goal_create: selection.enable_goal_tools && selection.enable_goal_creation,
-            self_config,
-            self_config_categories,
-            pack_install: selection.enable_pack_install,
-            p2p_mutation: selection.enable_p2p_tool && selection.enable_p2p_mutations,
-        }
-    }
-
     /// Project the native operations required by configured tools after the
     /// stable ceiling is applied.
     /// For self-config and pack this covers selection-replacement DAC removal
@@ -166,12 +136,4 @@ pub fn configured_tool_selection(
         selection.write_tools = merged.write_tools;
     }
     Ok(selection)
-}
-
-pub fn configured_node_operation_sources(
-    tools: &Tools,
-    surfaces: &[DatastoreToolSurfaceDocument],
-) -> anyhow::Result<Vec<ToolNodeOperationSource>> {
-    let selection = configured_tool_selection(tools, surfaces)?;
-    Ok(ToolNodeOperationPolicy::from_selection(&selection).covered_node_operation_sources())
 }

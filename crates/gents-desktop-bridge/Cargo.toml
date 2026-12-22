@@ -33,6 +33,7 @@ name = "connect_this_desktop"
 required-features = ["tauri-host"]
 
 [dependencies]
+gents-tools = { workspace = true }
 nuclei.workspace = true
 syn = { version = "2", features = ["full"], optional = true }
 heck = { version = "0.5", optional = true }
@@ -109,7 +110,6 @@ gents-service = { workspace = true, features = ["test-home-guard"] }
 gents-workspace-hack = { workspace = true }
 gents-automation = { workspace = true, features = ["test-fixtures"] }
 gents-pack = { workspace = true }
-gents-tools = { workspace = true }
 gents-client-ops = { workspace = true }
 gents = { path = "../gents", features = ["test-fixtures", "typescript"] }
 clap.workspace = true

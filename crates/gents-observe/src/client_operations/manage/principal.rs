@@ -163,6 +163,19 @@ pub async fn patch_config_components_on(
         gents_documents::patch::SelfConfigPatch,
     )],
 ) -> Result<()> {
+    patch_components_with_policy_on(access, node_did, patches, None).await
+}
+
+pub async fn patch_components_with_policy_on(
+    access: &ConfigAccess,
+    node_did: &str,
+    patches: &[(
+        gents_documents::patch::SelfConfigTarget,
+        String,
+        gents_documents::patch::SelfConfigPatch,
+    )],
+    policy: Option<&dyn gents_store::local::ToolSourcePolicy>,
+) -> Result<()> {
     let admission = observe_agent_patches(access, node_did, patches).await?;
     let result = access
         .transact_write("desktop.config.components.patch", |txn| {
@@ -175,6 +188,9 @@ pub async fn patch_config_components_on(
     match result {
         Ok(()) => Ok(()),
         Err(error) => {
+            let Some(policy) = policy else {
+                return Err(error);
+            };
             if super::owner_tools::projection_denied(&error) {
                 match super::owner_tools::patch_candidates(access, node_did, patches).await {
                     Ok(candidates) => {
@@ -183,6 +199,7 @@ pub async fn patch_config_components_on(
                             node_did,
                             &candidates,
                             &error,
+                            policy,
                         )
                         .await
                         {

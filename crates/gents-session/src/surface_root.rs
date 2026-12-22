@@ -44,8 +44,7 @@ pub use tenant_ceiling::{
 };
 pub use timeouts::{BackgroundTimeoutPolicy, BackgroundTimeouts, BoundedTimeout, ToolTimeouts};
 pub use tool_operations::{
-    configured_node_operation_sources, configured_tool_selection, ToolNodeOperationPolicy,
-    ToolNodeOperationSource,
+    configured_tool_selection, ToolNodeOperationPolicy, ToolNodeOperationSource,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
