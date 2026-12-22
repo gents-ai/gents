@@ -194,6 +194,30 @@ impl PluginOutcome {
             PluginVerdict::Failed => anyhow::bail!("{coordinate} failed: {}", self.diagnostics),
         }
     }
+
+    pub fn failure_summary(&self, coordinate: &str) -> Option<String> {
+        Some(match self.verdict {
+            PluginVerdict::Success => return None,
+            PluginVerdict::Failed => format!("plugin {coordinate} failed: {}", self.diagnostics),
+            PluginVerdict::Timeout => {
+                format!("plugin {coordinate} timed out: {}", self.diagnostics)
+            }
+            PluginVerdict::OutOfFuel => {
+                format!("plugin {coordinate} ran out of fuel: {}", self.diagnostics)
+            }
+            PluginVerdict::OutOfMemory => format!(
+                "plugin {coordinate} exceeded memory limit: {}",
+                self.diagnostics
+            ),
+            PluginVerdict::Refused => {
+                format!("plugin {coordinate} was refused: {}", self.diagnostics)
+            }
+            PluginVerdict::BadOutput => format!(
+                "plugin {coordinate} did not return a result: {}",
+                self.diagnostics
+            ),
+        })
+    }
 }
 
 pub struct PluginRunner {

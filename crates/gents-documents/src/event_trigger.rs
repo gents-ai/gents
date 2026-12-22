@@ -65,6 +65,25 @@ fn scoped_trigger_filter(
     }
 }
 
+#[cfg(feature = "embedded-node")]
+struct TriggerDeliveryGates;
+
+/// Serializes embedded store transactions contending on one Trigger's document
+/// and its `TriggerFire` sequence partition (`tla/FireBudgetAdmission.tla`).
+#[cfg(feature = "embedded-node")]
+pub async fn lock_trigger_delivery(
+    node: &std::sync::Arc<EmbeddedNode>,
+    owner_did: &str,
+    trigger_id: &str,
+) -> nuclei::sync::OwnedMutexGuard<()> {
+    let (_, logical_trigger_id) =
+        gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
+    let key = format!("{owner_did}\0{logical_trigger_id}");
+    gents_store::node_extension::keyed_gate::<TriggerDeliveryGates>(node, &key)
+        .lock_owned()
+        .await
+}
+
 /// Disables a Trigger whose fire budget is spent and records why. Document
 /// ACP gives the admitting Agent no write on the Trigger, so the stop is
 /// written here, by the owner of the Trigger's runtime fields.
@@ -76,6 +95,7 @@ pub async fn stop_trigger_for_budget(
     reason: &str,
 ) -> Result<()> {
     use gents_protocol::document_query::{fields::trigger as fields, Input, Update};
+    let _trigger_guard = lock_trigger_delivery(node, node_did, trigger_id).await;
     let rendered = Update::matching(
         scoped_trigger_filter(node_did, trigger_id),
         Input::new()
@@ -104,6 +124,7 @@ pub async fn record_trigger_command_run(
     run: &super::CommandRun,
 ) -> Result<()> {
     use gents_protocol::document_query::{fields::trigger as fields, Input, Update};
+    let _trigger_guard = lock_trigger_delivery(node, node_did, trigger_id).await;
     let rendered = Update::matching(
         scoped_trigger_filter(node_did, trigger_id),
         Input::new().set(fields::LAST_RUN, serde_json::to_value(run)?),
@@ -269,15 +290,69 @@ where
 }
 
 #[cfg(feature = "embedded-node")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RuntimeStatus {
+    None,
+    Fired,
+    Duplicate,
+    Skipped,
+    Error,
+    Unacknowledged,
+    BudgetExhausted,
+}
+
+#[cfg(feature = "embedded-node")]
+impl RuntimeStatus {
+    fn from_wire(value: Option<&str>) -> Self {
+        match value {
+            None | Some("") => Self::None,
+            Some("fired") => Self::Fired,
+            Some("duplicate") => Self::Duplicate,
+            Some("skipped") => Self::Skipped,
+            Some("error") => Self::Error,
+            Some("unacknowledged") => Self::Unacknowledged,
+            Some(value) if value == super::BUDGET_EXHAUSTED_STATUS => Self::BudgetExhausted,
+            Some(_) => Self::Error,
+        }
+    }
+}
+
+#[cfg(feature = "embedded-node")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum RuntimeStatusAction {
+    Apply,
+    PreserveBudgetStop,
+}
+
+#[cfg(feature = "embedded-node")]
+fn runtime_status_action(
+    enabled: bool,
+    current: RuntimeStatus,
+    incoming: RuntimeStatus,
+) -> RuntimeStatusAction {
+    if !enabled
+        && current == RuntimeStatus::BudgetExhausted
+        && !matches!(
+            incoming,
+            RuntimeStatus::None | RuntimeStatus::BudgetExhausted
+        )
+    {
+        RuntimeStatusAction::PreserveBudgetStop
+    } else {
+        RuntimeStatusAction::Apply
+    }
+}
+
+#[cfg(feature = "embedded-node")]
 pub async fn update_trigger_runtime_fields(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
     trigger_id: &str,
     updates: TriggerRuntimeUpdate,
 ) -> Result<()> {
-    use gents_protocol::document_query::{
-        fields::trigger as fields, Filter, Query, Selection, Update,
-    };
+    use gents_protocol::document_query::{fields::trigger as fields, Query, Selection, Update};
     anyhow::ensure!(
         !node_did.is_empty(),
         "trigger observation owner is required"
@@ -292,50 +367,30 @@ pub async fn update_trigger_runtime_fields(
         return Ok(());
     }
 
-    let (tenant_id, raw_trigger_id) =
+    let (_, raw_trigger_id) =
         gents_protocol::trigger_delivery::split_scoped_automation_key(trigger_id);
-    let scoped_filter = move || {
-        let base = Filter::eq(fields::NODE_DID, node_did)
-            .and(Filter::eq(fields::TRIGGER_ID, raw_trigger_id));
-        if tenant_id.is_empty() {
-            base.and(Filter::any([
-                Filter::eq(fields::TENANT_ID, ""),
-                Filter::is_null(fields::TENANT_ID),
-            ]))
-        } else {
-            base.and(Filter::eq(fields::TENANT_ID, tenant_id))
-        }
-    };
+    let _trigger_guard = lock_trigger_delivery(node, node_did, trigger_id).await;
 
-    // Build the input with only the requested fields so apply-owned
-    // fields are never overwritten.
-    let Some(fire_count_delta) = updates.fire_count_delta else {
-        let rendered = Update::matching(scoped_filter(), trigger_runtime_input(&updates)).render();
-        gents_store::config_client::ConfigAccess::write_local_rendered(
-            node,
-            "document.update_trigger_runtime",
-            &rendered,
-        )
-        .await?;
-        return Ok(());
-    };
-
-    // Read and write in one transaction. Conflict retries rerun this whole
-    // read-modify-write against a fresh snapshot, so concurrent committed
-    // deltas cannot overwrite one another.
-    let input = trigger_runtime_input(&updates);
+    // Read and write in one transaction so fire_count deltas and the monotonic
+    // budget-stop status rule (`Triggers.FireBudget.runtimeStatusAction`)
+    // evaluate against the committed Trigger row on every conflict retry.
     gents_store::config_client::ConfigAccess::transact_local_write(
         node,
         None,
         "document.update_trigger_runtime",
         |txn| {
-            let input = input.clone();
-            let filter = scoped_filter();
+            let updates = updates.clone();
+            let filter = scoped_trigger_filter(node_did, trigger_id);
             Box::pin(async move {
-                let query = Query::select(Selection::new().field(fields::FIRE_COUNT))
-                    .filter(filter.clone())
-                    .limit(2)
-                    .render();
+                let query = Query::select(
+                    Selection::new()
+                        .field(fields::ENABLED)
+                        .field(fields::LAST_STATUS)
+                        .field(fields::FIRE_COUNT),
+                )
+                .filter(filter.clone())
+                .limit(2)
+                .render();
                 let response = txn.run(&query).await?;
                 let rows = response
                     .get("data")
@@ -351,14 +406,45 @@ pub async fn update_trigger_runtime_fields(
                     );
                     return Ok(());
                 };
-                let current_fire_count = row
-                    .get("fire_count")
-                    .and_then(serde_json::Value::as_i64)
-                    .unwrap_or(0);
-                let input = input.set(
-                    fields::FIRE_COUNT,
-                    current_fire_count.saturating_add(fire_count_delta),
+                let enabled = row
+                    .get("enabled")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(true);
+                let current_status = RuntimeStatus::from_wire(
+                    row.get("last_status").and_then(serde_json::Value::as_str),
                 );
+                let incoming_status = RuntimeStatus::from_wire(updates.last_status.as_deref());
+                let effective =
+                    match runtime_status_action(enabled, current_status, incoming_status) {
+                        RuntimeStatusAction::Apply => updates,
+                        RuntimeStatusAction::PreserveBudgetStop => TriggerRuntimeUpdate {
+                            next_run_at: updates.next_run_at,
+                            fire_count_delta: updates.fire_count_delta,
+                            ..Default::default()
+                        },
+                    };
+                if effective.next_run_at.is_none()
+                    && effective.last_attempt_at.is_none()
+                    && effective.last_fired_source_doc_id.is_none()
+                    && effective.last_status.is_none()
+                    && effective.last_error.is_none()
+                    && effective.fire_count_delta.is_none()
+                {
+                    return Ok(());
+                }
+                // Build the input with only the requested fields so apply-owned
+                // fields are never overwritten.
+                let mut input = trigger_runtime_input(&effective);
+                if let Some(fire_count_delta) = effective.fire_count_delta {
+                    let current_fire_count = row
+                        .get("fire_count")
+                        .and_then(serde_json::Value::as_i64)
+                        .unwrap_or(0);
+                    input = input.set(
+                        fields::FIRE_COUNT,
+                        current_fire_count.saturating_add(fire_count_delta),
+                    );
+                }
                 let mutation = Update::matching(filter, input).render();
                 txn.run(&mutation).await?;
                 Ok(())
@@ -639,5 +725,155 @@ mod tests {
         )
         .validate()
         .expect("_and with _eq and _like should pass");
+    }
+
+    #[cfg(feature = "embedded-node")]
+    #[nuclei::test]
+    async fn runtime_status_action_conformance_matches_update_trigger_runtime_fields() {
+        use gents_lean_vocab::families::triggers_fire_budget_runtime_status_action as family;
+        use gents_protocol::document_query::{
+            fields::trigger as fields, Input, Query, Selection, Update,
+        };
+
+        fn wire_status(status: RuntimeStatus) -> Option<&'static str> {
+            match status {
+                RuntimeStatus::None => None,
+                RuntimeStatus::Fired => Some("fired"),
+                RuntimeStatus::Duplicate => Some("duplicate"),
+                RuntimeStatus::Skipped => Some("skipped"),
+                RuntimeStatus::Error => Some("error"),
+                RuntimeStatus::Unacknowledged => Some("unacknowledged"),
+                RuntimeStatus::BudgetExhausted => Some(crate::BUDGET_EXHAUSTED_STATUS),
+            }
+        }
+
+        let db = gents_store::test_support::TestStore::start(
+            "runtime-status-action",
+            gents_store::node_extension::Extensions::none(),
+        )
+        .await;
+        let owner = db.node_identity.did().to_owned();
+        let trigger_id = "trigger-runtime-status-conformance";
+        let seed = serde_json::json!({
+            "node_did": owner,
+            "trigger_id": trigger_id,
+            "task_id": "task-conformance",
+            "source": { "kind": "event", "event_source_id": "ConformanceSource" },
+            "enabled": true,
+            "concurrency": "parallel",
+            "fire_count": 0,
+        });
+        gents_store::config_client::ConfigAccess::transact_local_write(
+            &db.node,
+            None,
+            "test.seed_conformance_trigger",
+            |txn| {
+                let seed = &seed;
+                Box::pin(async move {
+                    txn.execute_with_variables(
+                        "mutation($input: TriggerMutationInputArg!) { create_Trigger(input: $input) { _docID } }",
+                        &serde_json::json!({ "input": seed }),
+                    )
+                    .await?;
+                    Ok::<_, anyhow::Error>(())
+                })
+            },
+        )
+        .await
+        .expect("seed conformance Trigger");
+
+        let cases = family::cases::<RuntimeStatus, RuntimeStatusAction>();
+        assert!(!cases.is_empty());
+        for case in cases {
+            let current_wire = wire_status(case.input.current);
+            let incoming_wire = wire_status(case.input.incoming);
+            let mut reset = Input::new()
+                .set(fields::ENABLED, case.input.enabled)
+                .set(fields::FIRE_COUNT, 0i64);
+            reset = match current_wire {
+                Some(status) => reset
+                    .set(fields::LAST_STATUS, status)
+                    .set(fields::LAST_ERROR, "initial-reason"),
+                None => reset
+                    .set_null(fields::LAST_STATUS)
+                    .set_null(fields::LAST_ERROR),
+            };
+            let reset_mutation =
+                Update::matching(scoped_trigger_filter(&owner, trigger_id), reset).render();
+            gents_store::config_client::ConfigAccess::write_local_rendered(
+                &db.node,
+                "test.reset_conformance_trigger",
+                &reset_mutation,
+            )
+            .await
+            .expect("reset conformance Trigger");
+
+            update_trigger_runtime_fields(
+                &db.node,
+                &owner,
+                trigger_id,
+                TriggerRuntimeUpdate {
+                    last_attempt_at: Some("2030-06-01T00:00:00Z".to_owned()),
+                    last_status: incoming_wire.map(str::to_owned),
+                    last_error: incoming_wire.map(|_| "incoming-reason".to_owned()),
+                    fire_count_delta: Some(1),
+                    ..Default::default()
+                },
+            )
+            .await
+            .expect("update_trigger_runtime_fields succeeds");
+
+            let read_query = Query::select(
+                Selection::new()
+                    .field(fields::ENABLED)
+                    .field(fields::LAST_STATUS)
+                    .field(fields::LAST_ERROR)
+                    .field(fields::FIRE_COUNT),
+            )
+            .filter(scoped_trigger_filter(&owner, trigger_id))
+            .limit(2)
+            .render();
+            let row = gents_store::config_client::ConfigAccess::transact_local_write(
+                &db.node,
+                None,
+                "test.read_conformance_trigger",
+                |txn| {
+                    let read_query = &read_query;
+                    Box::pin(async move {
+                        let response = txn.run(read_query).await?;
+                        let rows = response["data"]["Trigger"]
+                            .as_array()
+                            .cloned()
+                            .unwrap_or_default();
+                        anyhow::ensure!(rows.len() == 1, "expected one Trigger row: {rows:?}");
+                        Ok::<_, anyhow::Error>(rows[0].clone())
+                    })
+                },
+            )
+            .await
+            .expect("read Trigger row");
+            assert_eq!(
+                row["fire_count"].as_i64(),
+                Some(1),
+                "fire_count delta must apply regardless of status action for case {:?}",
+                case.input
+            );
+
+            let observed = if incoming_wire.is_some()
+                && row["last_error"].as_str() == Some("initial-reason")
+            {
+                assert_eq!(row["last_status"].as_str(), current_wire);
+                RuntimeStatusAction::PreserveBudgetStop
+            } else {
+                let expected_status = incoming_wire.or(current_wire);
+                let expected_error = incoming_wire
+                    .map(|_| "incoming-reason")
+                    .or_else(|| current_wire.map(|_| "initial-reason"));
+                assert_eq!(row["last_status"].as_str(), expected_status);
+                assert_eq!(row["last_error"].as_str(), expected_error);
+                RuntimeStatusAction::Apply
+            };
+            case.check(observed);
+        }
     }
 }

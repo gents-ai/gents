@@ -2862,3 +2862,205 @@ async fn task_authoring_refuses_command_and_gates_hooks_on_host_bash_write() {
         "expected target host.bash write refusal, got: {target_hook_err}"
     );
 }
+
+#[nuclei::test]
+async fn engineer_updates_user_installed_event_source_collection_and_trigger() {
+    use gents_documents::{
+        apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan,
+    };
+    use gents_store::collection::Collection;
+
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-user-eventsource-migration")
+            .await;
+    let node_did = agent_home.node_identity.did().to_owned();
+    let engineer_did = agent_home.agent_did().to_owned();
+    agent_home
+        .home
+        .user_access
+        .transact_write("test.grant_node_administration", |txn| {
+            let (node_did, engineer_did) = (&node_did, &engineer_did);
+            Box::pin(async move {
+                gents_documents::grant_node_administration(txn, node_did, engineer_did).await
+            })
+        })
+        .await
+        .expect("grant node administration to Engineer");
+    let worker = agent_home
+        .create_agent("Worker", &gents_inference::resolved::ProviderProfilePolicy)
+        .await;
+    agent_home
+        .home
+        .node_access()
+        .add_collection("type LegacyEvents { title: String }")
+        .await
+        .expect("add LegacyEvents collection");
+    agent_home
+        .home
+        .node_access()
+        .add_collection("type MigratedEvents { title: String }")
+        .await
+        .expect("add MigratedEvents collection");
+
+    let doc = |collection, value: Value| DesiredStateApplyDocument {
+        collection,
+        add: value.clone(),
+        update: value,
+    };
+    let install_plan = DesiredStateApplyPlan::new(vec![
+        doc(
+            Collection::Task,
+            json!({
+                "node_did": node_did,
+                "task_id": "user-task",
+                "agent_did": worker.agent_did,
+                "prompt_template": "handle {{ doc.title }}",
+            }),
+        ),
+        doc(
+            Collection::EventSource,
+            json!({
+                "node_did": node_did,
+                "event_source_id": "user-source",
+                "source_collection": "LegacyEvents",
+                "event_kind": "created",
+            }),
+        ),
+        doc(
+            Collection::Trigger,
+            json!({
+                "node_did": node_did,
+                "trigger_id": "user-trigger",
+                "task_id": "user-task",
+                "source": {
+                    "kind": "event",
+                    "event_source_id": "user-source",
+                },
+            }),
+        ),
+    ])
+    .expect("build user install plan");
+    agent_home
+        .home
+        .user_access
+        .transact_write("test.user_install_event_source", |txn| {
+            let plan = &install_plan;
+            Box::pin(async move {
+                apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("user installs EventSource + Trigger");
+
+    let worker_access = agent_home.home.agent_access(&worker);
+    let initial_cursors = worker_access
+        .execute("{ EventSourceCursor { _docID source_collection } }")
+        .await
+        .expect("worker reads seeded cursor");
+    assert_eq!(
+        initial_cursors["data"]["EventSourceCursor"]
+            .as_array()
+            .expect("cursors")
+            .len(),
+        1,
+        "worker must read the runtime-seeded LegacyEvents cursor: {initial_cursors}"
+    );
+    assert_eq!(
+        initial_cursors["data"]["EventSourceCursor"][0]["source_collection"],
+        json!("LegacyEvents")
+    );
+
+    let mut cfg = config(&["automation", "node"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(gents_session::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build Engineer self-config tool");
+
+    let migrated = tools[0]
+        .call(
+            json!({
+                "argv": ["event-source", "update"],
+                "target_id": "user-source",
+                "set": {"source_collection": "MigratedEvents"}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("Engineer must update User-installed EventSource.source_collection without EventSourceCursor unmanaged error");
+    assert!(
+        migrated.contains("MigratedEvents"),
+        "expected MigratedEvents in response: {migrated}"
+    );
+
+    let after_migrate = worker_access
+        .execute("{ EventSourceCursor { _docID source_collection } }")
+        .await
+        .expect("worker reads migrated cursors");
+    let visible_collections: Vec<&str> = after_migrate["data"]["EventSourceCursor"]
+        .as_array()
+        .expect("cursors")
+        .iter()
+        .filter_map(|row| row["source_collection"].as_str())
+        .collect();
+    assert_eq!(
+        visible_collections,
+        vec!["MigratedEvents"],
+        "LegacyEvents cursor writer must be revoked and MigratedEvents seeded: {after_migrate}"
+    );
+
+    tools[0]
+        .call(
+            json!({
+                "argv": ["trigger", "update"],
+                "target_id": "user-trigger",
+                "set": {"enabled": false}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("Engineer must update User-installed Trigger");
+
+    tools[0]
+        .call(
+            json!({
+                "argv": ["event-source", "update"],
+                "target_id": "user-source",
+                "set": {"source_collection": "LegacyEvents"}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("Engineer must migrate EventSource back to existing runtime-owned cursor");
+
+    let after_return = worker_access
+        .execute("{ EventSourceCursor { _docID source_collection } }")
+        .await
+        .expect("worker reads returned cursor");
+    let returned_collections: Vec<&str> = after_return["data"]["EventSourceCursor"]
+        .as_array()
+        .expect("cursors")
+        .iter()
+        .filter_map(|row| row["source_collection"].as_str())
+        .collect();
+    assert_eq!(
+        returned_collections,
+        vec!["LegacyEvents"],
+        "LegacyEvents cursor writer must be re-granted: {after_return}"
+    );
+}

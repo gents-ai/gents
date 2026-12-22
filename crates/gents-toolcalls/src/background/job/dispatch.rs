@@ -163,10 +163,10 @@ pub async fn run_step0(
                 lifecycle,
                 FailureClass::ToolReturnedError,
                 None,
-                &format!(
-                    "plugin {} did not return a result: {}",
-                    call.coordinate, call.outcome.diagnostics
-                ),
+                call.outcome
+                    .failure_summary(&call.coordinate)
+                    .as_deref()
+                    .expect("non-success plugin outcome has a failure summary"),
                 &format!("Next: call `{tool}` again with different arguments"),
             )
             .await

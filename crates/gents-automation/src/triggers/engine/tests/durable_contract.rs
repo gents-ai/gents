@@ -1751,10 +1751,11 @@ async fn generated_fire_budget_cases_stop_at_the_modeled_receipt_count() {
 }
 
 /// Lean `Triggers.FireBudget.concurrent_admission_preserves_bound`: two fires
-/// of one Trigger admitted at once against a budget of two with one receipt
-/// already in the window. The second fire's admission commits while the
-/// first's is open; the first then aborts on the receipt sequence, admits
-/// again on a fresh count, and is refused. Two receipts are in the window.
+/// of one Trigger admitted against a budget of two with one receipt already in
+/// the window. Even when a competing receipt commits via `stage_fire_receipt`
+/// outside the in-process per-Trigger lock while the first admission is open,
+/// the first aborts on the unique receipt sequence index, retries on a fresh
+/// count, and is refused. Two receipts are in the window.
 #[nuclei::test]
 async fn concurrent_fire_admissions_stay_within_the_budget() {
     let (_db, _client, agent, materializer, task, owner, trigger_doc) =
@@ -1802,18 +1803,15 @@ async fn concurrent_fire_admissions_stay_within_the_budget() {
                 .await
         }
     };
-    let concurrent = std::sync::Mutex::new(None);
     let (first_result, paused) =
         gents_store::config_client::ConfigApplyTxn::with_concurrent_write_before_commit(
             materialize(&first),
             async {
-                *concurrent.lock().unwrap() = Some(materialize(&second).await);
+                seed_receipt(&agent, &second.receipt).await;
             },
         )
         .await;
-    assert!(paused, "the second admission must commit inside the first");
-    let second_result = concurrent.into_inner().unwrap().unwrap();
-    assert!(second_result.is_ok(), "{second_result:?}");
+    assert!(paused, "the second receipt must commit inside the first");
     assert!(
         matches!(first_result, Err(MaterializeError::BudgetExhausted(_))),
         "{first_result:?}"

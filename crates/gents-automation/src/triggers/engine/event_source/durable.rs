@@ -209,24 +209,33 @@ impl EventSource {
             Ok(super::super::FireResult::Fired { .. } | super::super::FireResult::Duplicate { .. })
         ) || matches!(&result, Ok(super::super::FireResult::Skipped { reason }) if reason == super::super::SERIAL_BUSY);
         if acknowledged {
-            let advanced = access
-                .transact_write("trigger.advance_arrival", |txn| {
-                    Box::pin(async {
-                        gents_documents::event_consumer::checkpoint_prefix(
-                            txn,
-                            &pending.owner,
-                            &EventConsumer::Trigger {
-                                trigger_id: pending.trigger_id.clone(),
-                            },
-                            &pending.collection,
-                            &pending.position,
-                            matches!(&result, Ok(super::super::FireResult::Skipped { reason })
-                                if reason == super::super::SERIAL_BUSY),
-                        )
-                        .await
-                    })
-                })
+            // Release the trigger gate once the arrival checkpoint commits.
+            let advanced = {
+                let _trigger_guard = gents_documents::lock_trigger_delivery(
+                    &self.node,
+                    &pending.owner,
+                    &pending.trigger_id,
+                )
                 .await;
+                access
+                    .transact_write("trigger.advance_arrival", |txn| {
+                        Box::pin(async {
+                            gents_documents::event_consumer::checkpoint_prefix(
+                                txn,
+                                &pending.owner,
+                                &EventConsumer::Trigger {
+                                    trigger_id: pending.trigger_id.clone(),
+                                },
+                                &pending.collection,
+                                &pending.position,
+                                matches!(&result, Ok(super::super::FireResult::Skipped { reason })
+                                    if reason == super::super::SERIAL_BUSY),
+                            )
+                            .await
+                        })
+                    })
+                    .await
+            };
             self.durable_ready = advanced.as_ref().copied().unwrap_or(false);
             match advanced {
                 Ok(true) => {
@@ -683,8 +692,8 @@ impl EventSource {
                 );
                 intent.on_result = Box::new(move |result| {
                     unacknowledged.acknowledge();
-                    let _ = tx.send(result.clone());
-                    observe(result);
+                    observe(result.clone());
+                    let _ = tx.send(result);
                 });
                 self.durable_checkpoint = Some(PendingCheckpoint {
                     access,
@@ -731,6 +740,8 @@ impl EventSource {
         trigger: &gents_documents::automation::ResolvedEventTrigger,
         position: &str,
     ) -> anyhow::Result<bool> {
+        let _trigger_guard =
+            gents_documents::lock_trigger_delivery(&self.node, owner, &trigger.trigger_id).await;
         access
             .transact_write("trigger.exclude_arrival", |txn| {
                 Box::pin(async {

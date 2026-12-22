@@ -54,99 +54,71 @@ fn modeled_removal_requires_the_exact_returned_document() {
 
 #[nuclei::test]
 async fn modeled_callback_configuration_publication_and_revocation() -> Result<()> {
-    use gents_store::identity::NodeIdentity as _;
-    let keys = tempfile::tempdir()?;
-    let held = |name: &str| {
-        gents_store::identity::KeyIdentity::load_or_create(keys.path().join(name), None)
-    };
-    let (user_key, runtime_key, agent_key) = (held("user")?, held("runtime")?, held("agent")?);
-    let sibling_key = held("sibling")?;
-    let cases = gents_lean_vocab::families::household_callback_configuration_access::cases();
+    let home = crate::test_support::SignedHome::start(
+        "callback-config-access",
+        gents_store::node_extension::Extensions::none(),
+    )
+    .await;
+    let runtime = home.node_did().to_owned();
+    let agent = home
+        .create_agent("CallbackAgent", &crate::test_support::AdmitAllProfiles)
+        .await;
+    let sibling = home
+        .create_agent("SiblingAgent", &crate::test_support::AdmitAllProfiles)
+        .await;
     let actors: BTreeMap<&str, String> = [
-        ("runtime", runtime_key.did().to_owned()),
-        ("agent", agent_key.did().to_owned()),
-        ("sibling", sibling_key.did().to_owned()),
+        ("runtime", runtime.clone()),
+        ("agent", agent.agent_did.clone()),
+        ("sibling", sibling.agent_did.clone()),
     ]
     .into_iter()
     .collect();
-    let (user, agent, runtime) = (user_key.did(), agent_key.did(), runtime_key.did());
-    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
-    let address = listener.local_addr()?;
-    // The Node is the runtime's identity; the user is the configuration actor.
-    let node = Arc::new(
-        EmbeddedNode::builder()
-            .with_node_identity_did(runtime)
-            .with_node_acp_owner(user.to_owned())
-            .with_http(defra_node::HttpConfig::with_listener(listener)?)
-            .build()
-            .await?,
-    );
-    let owner = ConfigAccess::Graphql(
-        gents_store::config_client::GraphqlEndpoint::as_principal(
-            format!("http://{address}/api/v0/graphql"),
-            user,
-        )
-        .with_client_signing_capability(user_key.client_signing_capability()?)?,
-    );
-    let context = defra_core::RequestContext::default().with_identity(Some(user.to_owned()));
-    node.add_dac_policy_with_counter_as(
-        &context,
-        gents_protocol::schemas::AGENT_OWNERSHIP_POLICY,
-        0,
+    home.node_access()
+        .add_collection("type CallbackTestEvent { label: String }")
+        .await?;
+    let owner = &home.user_access;
+    let source = json!({
+        "node_did": runtime,
+        "event_source_id": "source",
+        "source_collection": "CallbackTestEvent",
+        "event_kind": "created",
+    });
+    apply(
+        owner,
+        vec![DesiredStateApplyDocument {
+            collection: Collection::EventSource,
+            add: source.clone(),
+            update: source,
+        }],
     )
     .await?;
-    register_config_schemas(&node).await?;
-    for actor in actors.values() {
-        for permission in [
-            acp::nac::NodePermission::DocumentRead,
-            acp::nac::NodePermission::CollectionGet,
-        ] {
-            node.add_nac_actor_relationship_as(&context, permission.as_str(), actor)
-                .await?;
-        }
-    }
-    node.add_collection_as(
-        &context,
-        &gents_protocol::schemas::HomePolicyIds::node_store()
-            .render(gents_protocol::schemas::EVENT_SOURCE_CURSOR),
-    )
-    .await?;
-    node.add_collection_as(&context, "type CallbackTestEvent { label: String }")
-        .await?;
-    let created = owner
-        .write(
-            "test.callback.node",
-            &format!(
-                "mutation {{ create_Node(input: {{node_did: \"{}\", enabled: true}}) {{_docID}} }}",
-                escape_graphql_string(runtime)
-            ),
-        )
-        .await?;
-    let node_doc = gents_store::graphql::created_doc_id(&created, "Node")?;
-    owner
-        .add_actor_relationship(
-            "Node",
-            &node_doc,
-            "runtime_reader",
-            &identity::Did::new(runtime)?,
-        )
-        .await?;
-    owner.write("test.callback.dependencies", &format!(
-        "mutation {{ create_Agent(input: {{node_did: \"{runtime}\", agent_did: \"{agent}\", creation_nonce: \"nonce\", inference_profile_id: \"profile\"}}) {{_docID}} create_EventSource(input: {{node_did: \"{runtime}\", event_source_id: \"source\", source_collection: \"CallbackTestEvent\", event_kind: \"created\"}}) {{_docID}} }}",
-        runtime = escape_graphql_string(runtime), agent = escape_graphql_string(agent),
-    )).await?;
     let docs = [
-        (Collection::Callback, json!({"node_did":runtime,"callback_id":"callback","handler":{"kind":"built_in","emitter":"create_workspace"}})),
-        (Collection::CallbackModule, json!({"node_did":runtime,"module_id":"module"})),
-        (Collection::CallbackBinding, json!({"node_did":runtime,"binding_id":"binding","agent_did":agent,"callback_id":"callback","event_source_id":"source"})),
-    ].into_iter().map(|(collection, value)| DesiredStateApplyDocument {
-        collection, add: value.clone(), update: value,
-    }).collect::<Vec<_>>();
-    apply(&owner, docs.clone()).await?;
+        (
+            Collection::Callback,
+            json!({"node_did":runtime,"callback_id":"callback","handler":{"kind":"built_in","emitter":"create_workspace"}}),
+        ),
+        (
+            Collection::CallbackModule,
+            json!({"node_did":runtime,"module_id":"module"}),
+        ),
+        (
+            Collection::CallbackBinding,
+            json!({"node_did":runtime,"binding_id":"binding","agent_did":agent.agent_did,"callback_id":"callback","event_source_id":"source"}),
+        ),
+    ]
+    .into_iter()
+    .map(|(collection, value)| DesiredStateApplyDocument {
+        collection,
+        add: value.clone(),
+        update: value,
+    })
+    .collect::<Vec<_>>();
+    apply(owner, docs.clone()).await?;
     let binding = owner.execute("{ CallbackBinding { _docID } }").await?;
     let binding_doc = binding["data"]["CallbackBinding"][0]["_docID"]
         .as_str()
         .unwrap();
+    let cases = gents_lean_vocab::families::household_callback_configuration_access::cases();
     let mut revoked = false;
     for observation in cases {
         if observation.input.revoked && !revoked {
@@ -155,10 +127,10 @@ async fn modeled_callback_configuration_publication_and_revocation() -> Result<(
                     "CallbackBinding",
                     binding_doc,
                     "reader",
-                    &identity::Did::new(agent)?,
+                    &identity::Did::new(&agent.agent_did)?,
                 )
                 .await?;
-            apply(&owner, docs.clone()).await?;
+            apply(owner, docs.clone()).await?;
             revoked = true;
         }
         let actor = &actors[observation.input.role.as_str()];
@@ -169,7 +141,7 @@ async fn modeled_callback_configuration_publication_and_revocation() -> Result<(
             "module" => ("CallbackModule", "module_id"),
             _ => unreachable!(),
         };
-        let reader = ConfigAccess::local_as(node.clone(), identity::Did::new(actor)?);
+        let reader = ConfigAccess::local_as(home.store.node.clone(), identity::Did::new(actor)?);
         let response = reader
             .execute(&format!(
                 "{{ {collection}(filter: {{{field}: {{_eq: \"{}\"}}}}) {{_docID}} }}",
@@ -178,7 +150,7 @@ async fn modeled_callback_configuration_publication_and_revocation() -> Result<(
             .await?;
         observation.check(!response["data"][collection].as_array().unwrap().is_empty());
     }
-    node.shutdown().await?;
+    home.store.node.shutdown().await?;
     Ok(())
 }
 

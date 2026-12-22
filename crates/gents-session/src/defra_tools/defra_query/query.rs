@@ -171,19 +171,95 @@ impl CollectionScope {
         matches!(self, Self::All)
     }
 
+    pub fn allows(&self, collection: &str) -> bool {
+        if gents_documents::PROTECTED_DATASTORE_COLLECTIONS.contains(&collection) {
+            return false;
+        }
+        match self {
+            Self::All => true,
+            Self::Only(allowed) => allowed.contains(collection),
+            Self::None => false,
+        }
+    }
+
+    pub fn partitioned_allowed(&self) -> Option<(Vec<String>, Vec<String>)> {
+        match self {
+            Self::All => None,
+            Self::None => Some((Vec::new(), Vec::new())),
+            Self::Only(allowed) => {
+                let mut app = Vec::new();
+                let mut runtime = Vec::new();
+                for name in allowed {
+                    if gents_documents::PROTECTED_DATASTORE_COLLECTIONS.contains(&name.as_str()) {
+                        continue;
+                    }
+                    if gents_store::schema::catalog::is_runtime_collection(name) {
+                        runtime.push(name.clone());
+                    } else {
+                        app.push(name.clone());
+                    }
+                }
+                Some((app, runtime))
+            }
+        }
+    }
+
+    pub(crate) fn discovery_hint(&self) -> String {
+        match self.partitioned_allowed() {
+            None => r#"discover visible collections with db {"argv":["query","fields"]}"#.to_owned(),
+            Some((app, runtime)) if app.is_empty() && runtime.is_empty() => {
+                "allowed query scope is empty (deny-all)".to_owned()
+            }
+            Some((app, runtime)) if !app.is_empty() && runtime.is_empty() => format!(
+                "allowed collections: [{}]; inspect fields with db {{\"argv\":[\"query\",\"fields\"]}}",
+                app.join(", ")
+            ),
+            Some((app, runtime)) if !app.is_empty() => format!(
+                "allowed application collections: [{}] (+{} internal runtime collections); list visible collections with db {{\"argv\":[\"query\",\"fields\"]}}",
+                app.join(", "),
+                runtime.len()
+            ),
+            Some((_, runtime)) => format!(
+                "no application collections granted ({} internal runtime collections: [{}]); list visible collections with db {{\"argv\":[\"query\",\"fields\"]}}",
+                runtime.len(),
+                summarize_names(&runtime, 5)
+            ),
+        }
+    }
+
     pub fn ensure_allowed(&self, collection: &str) -> Result<()> {
         gents_documents::reject_protected_collection_name(collection)?;
         match self {
             Self::All => Ok(()),
             Self::Only(allowed) if allowed.contains(collection) => Ok(()),
-            Self::None => bail!(
-                "collection {collection:?} is not within the allowed query scope: [] (deny-all)"
-            ),
-            Self::Only(allowed) => bail!(
-                "collection {collection:?} is not within the allowed query scope: [{}]",
-                allowed.iter().cloned().collect::<Vec<_>>().join(", ")
-            ),
+            Self::None | Self::Only(_) => {
+                let is_empty = matches!(self, Self::None)
+                    || self
+                        .partitioned_allowed()
+                        .is_some_and(|(app, runtime)| app.is_empty() && runtime.is_empty());
+                if is_empty {
+                    bail!(
+                        "collection {collection:?} is not within the allowed query scope: [] (deny-all)"
+                    );
+                }
+                bail!(
+                    "collection {collection:?} is not within the allowed query scope; {}",
+                    self.discovery_hint()
+                );
+            }
         }
+    }
+}
+
+fn summarize_names(names: &[String], max_shown: usize) -> String {
+    if names.len() <= max_shown {
+        names.join(", ")
+    } else {
+        format!(
+            "{}, ... (+{} more)",
+            names[..max_shown].join(", "),
+            names.len() - max_shown
+        )
     }
 }
 
@@ -326,5 +402,42 @@ mod tests {
                 "{collection}.{field} is not a field of the current SDL"
             );
         }
+    }
+
+    #[test]
+    fn ensure_allowed_partitions_application_collections_before_runtime_collections() {
+        let mut collections: Vec<String> = AGENT_CONFIG_QUERY_COLLECTIONS
+            .iter()
+            .map(|c| (*c).to_owned())
+            .collect();
+        collections.push("Shipment".into());
+        collections.push("Invoice".into());
+        let scope = CollectionScope::restricted(collections);
+        let err = scope.ensure_allowed("Missing").unwrap_err().to_string();
+        assert!(err.contains("not within the allowed query scope"), "{err}");
+        assert!(
+            err.contains("allowed application collections: [Invoice, Shipment]"),
+            "{err}"
+        );
+        assert!(err.contains("internal runtime collections"), "{err}");
+        assert!(err.contains(r#"["query","fields"]"#), "{err}");
+        assert!(
+            !err.contains("Tools.datastore.defra_query_collections"),
+            "scope error should not tell callers without tools grants to edit Tools: {err}"
+        );
+        assert!(
+            !err.contains("PeerPairingApplied"),
+            "runtime collections should be summarized rather than dumped verbatim: {err}"
+        );
+
+        let deny_all = CollectionScope::none()
+            .ensure_allowed("Missing")
+            .unwrap_err()
+            .to_string();
+        assert!(deny_all.contains("deny-all"), "{deny_all}");
+        assert!(
+            !deny_all.contains(r#"["query","fields"]"#),
+            "deny-all scope must not suggest query fields: {deny_all}"
+        );
     }
 }

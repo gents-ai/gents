@@ -10,7 +10,10 @@ use crate::cli::args::{BackgroundCommand, BackgroundListArgs};
 use crate::cli::output_format::OutputFormat;
 use crate::config_writes::ConfigAccess;
 use crate::request_helpers::parse_duration_suffix;
-use crate::{graphql_rows_or_empty_if_collection_missing, print_json, resolve_config_access};
+use crate::{
+    close_offline_access, graphql_rows_or_empty_if_collection_missing, print_json,
+    resolve_config_access_for,
+};
 use gents_host::http_client::normalize_optional_string;
 
 pub(crate) async fn dispatch(command: BackgroundCommand) -> Result<()> {
@@ -20,10 +23,15 @@ pub(crate) async fn dispatch(command: BackgroundCommand) -> Result<()> {
 }
 
 async fn background_list(args: BackgroundListArgs) -> Result<()> {
+    let _ = age_cutoff(args.age_gt.as_deref(), Utc::now())?;
+    let (access, _home_dir) = resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents utils debug background list"),
+    )
+    .await?;
     let now = Utc::now();
     let age_cutoff = age_cutoff(args.age_gt.as_deref(), now)?;
-    let (access, _home_dir) =
-        resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
     let mut tool_calls =
         load_background_tool_calls(&access, args.request_id.as_deref(), age_cutoff, &[]).await?;
     if let Some(state) = normalize_optional_string(args.state.as_deref()) {
@@ -35,6 +43,7 @@ async fn background_list(args: BackgroundListArgs) -> Result<()> {
         }
         ConfigAccess::Local(_) => Value::Null,
     };
+    close_offline_access(access).await;
     let liveness = RuntimeLivenessView::from_value(&liveness);
     let rows = build_output_rows(now, tool_calls, &liveness);
     let output = BackgroundListOutput {

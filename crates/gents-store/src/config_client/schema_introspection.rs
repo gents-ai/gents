@@ -53,6 +53,53 @@ pub fn validate_identifier(name: &str) -> Result<()> {
 
 const TYPE_FIELDS: &str = "fields { name type { name kind ofType { name kind } } }";
 
+pub const INSTALLED_COLLECTIONS_QUERY: &str = "{ __schema { queryType { fields { name type { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } } }";
+
+pub fn parse_installed_collections(data: Option<&Value>) -> Vec<String> {
+    let mut names = Vec::new();
+    let Some(fields) = data
+        .and_then(|data| data.pointer("/__schema/queryType/fields"))
+        .and_then(Value::as_array)
+    else {
+        return names;
+    };
+    for field in fields {
+        let Some(name) = field.get("name").and_then(Value::as_str) else {
+            continue;
+        };
+        if name.starts_with('_') || is_aggregate_pseudo_field(name) {
+            continue;
+        }
+        if returns_collection_object(field.get("type"), name) {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort();
+    names.dedup();
+    names
+}
+
+fn returns_collection_object(ty: Option<&Value>, collection_name: &str) -> bool {
+    let mut current = ty;
+    let mut saw_list = false;
+    while let Some(node) = current {
+        let kind = node.get("kind").and_then(Value::as_str).unwrap_or_default();
+        match kind {
+            "NON_NULL" => current = node.get("ofType"),
+            "LIST" => {
+                saw_list = true;
+                current = node.get("ofType");
+            }
+            "OBJECT" => {
+                return saw_list
+                    && node.get("name").and_then(Value::as_str) == Some(collection_name);
+            }
+            _ => return false,
+        }
+    }
+    false
+}
+
 pub fn introspection_query(collection: &str) -> Result<String> {
     validate_identifier(collection).map_err(|e| anyhow!("invalid collection name: {e}"))?;
     Ok(format!(

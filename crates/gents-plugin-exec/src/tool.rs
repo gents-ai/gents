@@ -295,10 +295,11 @@ impl PluginTool {
                     deferred_writes = self.defer_writes(context, &mut call.outcome.output)?;
                     Ok((call.outcome.output, call.binding_note))
                 }
-                _ => Err(tool_error(format!(
-                    "plugin {} did not return a result: {}",
-                    call.coordinate, call.outcome.diagnostics
-                ))),
+                _ => Err(tool_error(
+                    call.outcome
+                        .failure_summary(&call.coordinate)
+                        .expect("non-success plugin outcome has a failure summary"),
+                )),
             });
         Invoked {
             result,

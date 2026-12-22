@@ -1394,3 +1394,66 @@ async fn runtime_filled_float_and_scalar_fields_write_and_query_typed_columns() 
     drop(write_tool);
     store.shutdown().await;
 }
+
+#[nuclei::test]
+async fn bounded_write_recreating_deleted_document_returns_actionable_tombstone_guidance() {
+    let store = gents_store::test_support::TestStore::start(
+        "bounded-write-tombstone",
+        crate::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    store
+        .node
+        .add_collection("type Parcel { code: String }")
+        .await
+        .unwrap();
+    let access = ConfigAccess::local(store.node.clone());
+    let tool = BoundedWriteTool::new(
+        access.clone(),
+        WriteToolDecl {
+            tool_name: "create_parcel".into(),
+            collection: "Parcel".into(),
+            description: "Create a parcel".into(),
+            fields: vec![gents_documents::WriteToolField {
+                name: "code".into(),
+                required: true,
+                fill: None,
+            }],
+            key_fields: None,
+            notification: None,
+            output_obligation: None,
+        },
+    );
+    let env = gents_loop::tool::ToolCallEnvelope::default();
+    let args = || super::BoundedWriteParams(json!({"code": "P-1"}).as_object().unwrap().clone());
+    let created: serde_json::Value =
+        serde_json::from_str(&Tool::call(&tool, args(), &env).await.unwrap()).unwrap();
+    let doc_id = created["document_id"].as_str().unwrap().to_owned();
+    let delete_id = doc_id.clone();
+    access
+        .transact_write("test.delete_parcel", |txn| {
+            let delete_id = delete_id.clone();
+            Box::pin(async move {
+                txn.execute_with_variables(
+                    "mutation($ids: [ID!]) { delete_Parcel(docIDs: $ids) { _docID } }",
+                    &json!({"ids": [delete_id]}),
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+
+    let err = Tool::call(&tool, args(), &env)
+        .await
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains(&doc_id), "{err}");
+    assert!(
+        err.contains("tombstone") && err.contains("Vary at least one field"),
+        "{err}"
+    );
+    assert!(!err.contains("QueryResponseError"), "{err}");
+
+    store.node.shutdown().await.expect("shutdown test node");
+}
