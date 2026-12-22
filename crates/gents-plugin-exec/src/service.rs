@@ -563,6 +563,7 @@ async fn spawn_materialized(params: MaterializedStart<'_>) -> Result<Service> {
             let staging_pack = staging.join("pack");
             if let Err(error) = gents_pack::pack::materialize::materialize(&archive, &staging_pack)
             {
+                let _ = lock_file.unlock();
                 drop(lock_file);
                 let _ = std::fs::remove_dir_all(&staging);
                 return Err(error);
@@ -574,6 +575,7 @@ async fn spawn_materialized(params: MaterializedStart<'_>) -> Result<Service> {
                 .context("unexpected staging directory name")?;
             let published = root.join(format!("run-{suffix}"));
             if let Err(error) = std::fs::rename(&staging, &published) {
+                let _ = lock_file.unlock();
                 drop(lock_file);
                 let _ = std::fs::remove_dir_all(&staging);
                 return Err(error).context("publishing plugin service run directory");
@@ -591,6 +593,7 @@ async fn spawn_materialized(params: MaterializedStart<'_>) -> Result<Service> {
         }
     }
     if params.shutdown_cancel.is_cancelled() || params.slot_cancel.is_cancelled() {
+        let _ = owner_lock.unlock();
         drop(owner_lock);
         remove_dir_clean(state).await;
         anyhow::bail!(
@@ -599,6 +602,7 @@ async fn spawn_materialized(params: MaterializedStart<'_>) -> Result<Service> {
     }
     if let Some(pin) = params.store_pin {
         if let Err(error) = revalidate_published_record(pin, params.record, params.key).await {
+            let _ = owner_lock.unlock();
             drop(owner_lock);
             remove_dir_clean(state).await;
             return Err(error);
@@ -835,25 +839,27 @@ impl Services {
             .find(|slot| slot.key == key || slot.owner_pack == owner)
         {
             if let Some(leases) = ancestor_leases {
-                if let Some(ancestor) = leases
-                    .leases
-                    .iter()
-                    .find(|lease| lease.key == key && lease.pack_digest == digest)
-                {
-                    if state.phase == RuntimePhase::ShuttingDown {
-                        return Ok(SlotPlan::RejectShuttingDown);
+                if state.retiring.values().any(|slot| slot.key == key) {
+                    if let Some(ancestor) = leases
+                        .leases
+                        .iter()
+                        .find(|lease| lease.key == key && lease.pack_digest == digest)
+                    {
+                        if state.phase == RuntimePhase::ShuttingDown {
+                            return Ok(SlotPlan::RejectShuttingDown);
+                        }
+                        let lease = ancestor.tracker.acquire(
+                            ancestor.key.clone(),
+                            ancestor.owner_pack.clone(),
+                            ancestor.pack_digest.clone(),
+                            ancestor.data.clone(),
+                        );
+                        return Ok(SlotPlan::Reuse {
+                            data: ancestor.data.clone(),
+                            lease,
+                            obsolete: Vec::new(),
+                        });
                     }
-                    let lease = ancestor.tracker.acquire(
-                        ancestor.key.clone(),
-                        ancestor.owner_pack.clone(),
-                        ancestor.pack_digest.clone(),
-                        ancestor.data.clone(),
-                    );
-                    return Ok(SlotPlan::Reuse {
-                        data: ancestor.data.clone(),
-                        lease,
-                        obsolete: Vec::new(),
-                    });
                 }
                 if leases.leases.iter().any(|lease| lease.owner_pack == owner) {
                     return Ok(SlotPlan::RejectReentrantRetirement);
@@ -1185,24 +1191,14 @@ impl Services {
                             return shutdown_unavailable(declaration.optional, input).map(|_| None);
                         }
                         WaitOutcome::CallerCancelled => {
-                            return optional_start(
-                                Err(anyhow::anyhow!(
-                                    "tool call cancelled while waiting for managed plugin service; the tool request was not sent to the service"
-                                )),
-                                declaration.optional,
-                                input,
-                            )
-                            .map(|_| None);
+                            anyhow::bail!(
+                                "tool call cancelled while waiting for managed plugin service; the tool request was not sent to the service"
+                            );
                         }
                         WaitOutcome::CallerTimedOut => {
-                            return optional_start(
-                                Err(anyhow::anyhow!(
-                                    "tool call timed out while waiting for managed plugin service; the tool request was not sent to the service"
-                                )),
-                                declaration.optional,
-                                input,
-                            )
-                            .map(|_| None);
+                            anyhow::bail!(
+                                "tool call timed out while waiting for managed plugin service; the tool request was not sent to the service"
+                            );
                         }
                     }
                 }
@@ -1259,24 +1255,14 @@ impl Services {
                             return shutdown_unavailable(declaration.optional, input).map(|_| None);
                         }
                         WaitOutcome::CallerCancelled => {
-                            return optional_start(
-                                Err(anyhow::anyhow!(
-                                    "tool call cancelled while waiting for managed plugin service; the tool request was not sent to the service"
-                                )),
-                                declaration.optional,
-                                input,
-                            )
-                            .map(|_| None);
+                            anyhow::bail!(
+                                "tool call cancelled while waiting for managed plugin service; the tool request was not sent to the service"
+                            );
                         }
                         WaitOutcome::CallerTimedOut => {
-                            return optional_start(
-                                Err(anyhow::anyhow!(
-                                    "tool call timed out while waiting for managed plugin service; the tool request was not sent to the service"
-                                )),
-                                declaration.optional,
-                                input,
-                            )
-                            .map(|_| None);
+                            anyhow::bail!(
+                                "tool call timed out while waiting for managed plugin service; the tool request was not sent to the service"
+                            );
                         }
                     }
                 }
@@ -1657,7 +1643,9 @@ impl Service {
             .and_then(|process| process.has_exited().ok())
             .unwrap_or(false);
         self.terminate().await;
-        self._owner_lock = None;
+        if let Some(lock) = self._owner_lock.take() {
+            let _ = lock.unlock();
+        }
         if state_dir_disposition(clean && !already_exited) == StateDirDisposition::Remove {
             if let Some(dir) = self.state_dir.take() {
                 remove_dir_clean(dir).await;
@@ -2653,6 +2641,7 @@ wait"#
         assert!(!stale_dir.exists());
         assert!(locked_dir.exists());
         assert!(keep_dir.exists());
+        external_lock.unlock().unwrap();
         drop(external_lock);
         assert_eq!(services.sweep_stale_run_dirs(home.path()).await, 1);
         assert!(!locked_dir.exists());
