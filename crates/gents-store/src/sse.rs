@@ -92,26 +92,19 @@ impl ParserState {
             combined.as_slice()
         };
 
-        let mut offset = 0usize;
-        while offset < slice.len() {
-            match std::str::from_utf8(&slice[offset..]) {
-                Ok(valid) => {
+        match std::str::from_utf8(slice) {
+            Ok(valid) => self.push_str(valid),
+            Err(error) => {
+                let valid_len = error.valid_up_to();
+                if valid_len > 0 {
+                    let valid = std::str::from_utf8(&slice[..valid_len])
+                        .expect("prefix up to valid_up_to is valid UTF-8");
                     self.push_str(valid);
-                    break;
                 }
-                Err(error) => {
-                    let valid_len = error.valid_up_to();
-                    if valid_len > 0 {
-                        let valid = std::str::from_utf8(&slice[offset..offset + valid_len])
-                            .expect("prefix up to valid_up_to is valid UTF-8");
-                        self.push_str(valid);
-                        offset += valid_len;
-                    }
-                    if error.error_len().is_none() {
-                        // Incomplete multi-byte UTF-8 sequence at end of chunk; carry forward.
-                        self.pending_utf8.extend_from_slice(&slice[offset..]);
-                        break;
-                    }
+                if error.error_len().is_none() {
+                    // Incomplete multi-byte UTF-8 sequence at end of chunk; carry forward.
+                    self.pending_utf8.extend_from_slice(&slice[valid_len..]);
+                } else {
                     return Err(error);
                 }
             }
@@ -184,11 +177,9 @@ impl ParserState {
                     self.last_event_id.push_str(raw_value);
                 }
             }
-            "retry" => {
-                if !raw_value.is_empty() && raw_value.bytes().all(|b| b.is_ascii_digit()) {
-                    if let Ok(ms) = raw_value.parse::<u64>() {
-                        self.retry = Some(Duration::from_millis(ms));
-                    }
+            "retry" if !raw_value.is_empty() && raw_value.bytes().all(|b| b.is_ascii_digit()) => {
+                if let Ok(ms) = raw_value.parse::<u64>() {
+                    self.retry = Some(Duration::from_millis(ms));
                 }
             }
             _ => {}

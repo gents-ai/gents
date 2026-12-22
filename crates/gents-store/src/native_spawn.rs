@@ -49,6 +49,10 @@ pub fn wait_timeout(child: &mut Child, timeout: Duration) -> io::Result<Option<E
         if now >= deadline {
             return child.try_wait();
         }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "synchronous std::process::Child wait_timeout polls try_wait outside an async runtime"
+        )]
         std::thread::sleep(sleep.min(deadline - now));
         if let Some(status) = child.try_wait()? {
             return Ok(Some(status));
