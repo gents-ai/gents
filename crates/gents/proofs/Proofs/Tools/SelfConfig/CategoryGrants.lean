@@ -198,7 +198,7 @@ that names no actor is not observed, so it is refused before any request is
 decided. DefraDB evaluates no document ACP for an operation without an
 identity, so an absent actor is never read as one that holds the grants.
 Rust owner: `agent_operations::admission_facts`. -/
-def observedGrants (s : State) (caller : Option DID) (node : String) (agents : List String) :
+def observedGrants (s : State) (caller : Option Identity.DID) (node : String) (agents : List String) :
     Option ActorGrants :=
   caller.map fun did => actorGrantsOf s did node agents
 
