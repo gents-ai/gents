@@ -100,10 +100,11 @@ pub fn exhausted_verdict(class: FailureClass, is_capture: bool) -> ExhaustedVerd
 
 /// Lean `CompletionRetry.captureRefusalParks`: a capture refusal that failed on
 /// the store parks the request on the store instead of failing the turn.
-pub fn capture_refusal_parks(
-    kind: crate::rendered_request::scope::CaptureFailureKind,
-) -> bool {
-    matches!(kind, crate::rendered_request::scope::CaptureFailureKind::PersistTransientStore)
+pub fn capture_refusal_parks(kind: crate::rendered_request::scope::CaptureFailureKind) -> bool {
+    matches!(
+        kind,
+        crate::rendered_request::scope::CaptureFailureKind::PersistTransientStore
+    )
 }
 
 /// Lean `CompletionRetry.EmptyCompletionKind`.
