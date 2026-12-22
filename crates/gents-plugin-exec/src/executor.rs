@@ -1077,6 +1077,7 @@ impl PluginExecutor {
                         self.home.as_deref().context("service requires a runtime home")?,
                         record,
                         self.store_pin(),
+                        Some(context),
                         &mut input,
                     ).await?
                 } else {
@@ -1091,6 +1092,13 @@ impl PluginExecutor {
             }
             let caller_did = actor.as_ref().or(data_actor.as_ref());
             let (model, binding_note) = self.model_session(record, caller_did).await?;
+            let mut tools = tools;
+            if let Some(tools_session) = tools.as_mut() {
+                tools_session.set_preserve_writes(record.data_grant().is_some());
+                if let Some(lease) = _service_lease.as_ref() {
+                    tools_session.attach_service_lease(lease);
+                }
+            }
             let mut calls = HostCalls {
                 model,
                 http: http_calls::Session::for_grant(&coordinate, &admitted.runner.manifold)?,

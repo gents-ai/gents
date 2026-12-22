@@ -15,6 +15,10 @@ use gents_pack::plugin::{PluginOutcome, PluginVerdict};
 pub const MAX_FORWARDED_PARTS: usize = 8;
 /// Lean: `ToolPolicy.PluginCalls.maxForwardedTotalBytes`.
 pub const MAX_FORWARDED_TOTAL_BYTES: usize = 4 * 1024 * 1024;
+/// Outer byte cap before parsing a child JSON payload for image hoisting so a
+/// pathological payload cannot allocate an unbounded `serde_json::Value` AST.
+const MAX_CHILD_IMAGE_ENVELOPE_BYTES: usize =
+    MAX_PAYLOAD_BYTES + MAX_FORWARDED_TOTAL_BYTES + 64 * 1024;
 
 /// Lean: `ToolPolicy.PluginCalls.ParentOutputShape`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -88,19 +92,24 @@ fn forwarded_placeholder_index(value: &Value) -> Option<usize> {
         .and_then(|idx| usize::try_from(idx).ok())
 }
 
-fn classify_parent_output(output: &Value) -> ParentOutputShape {
+fn classify_parent_output(output: &Value, preserve_writes: bool) -> ParentOutputShape {
     if let Some(map) = output.as_object() {
         if map.get("parts").is_some_and(Value::is_array) {
-            let has_siblings = map
-                .keys()
-                .any(|key| key != "response" && key != "parts" && key != "writes");
+            let has_siblings = map.keys().any(|key| {
+                key != "response" && key != "parts" && !(preserve_writes && key == "writes")
+            });
             return if has_siblings {
                 ParentOutputShape::ObjectWithPartsAndSiblings
             } else {
                 ParentOutputShape::EnvelopeWithParts
             };
         }
-        if image_part_fields(output).is_some() {
+        let is_pure_bare_image = image_part_fields(output).is_some()
+            && map.keys().all(|key| {
+                matches!(key.as_str(), "type" | "mimeType" | "data")
+                    || (preserve_writes && key == "writes")
+            });
+        if is_pure_bare_image {
             return ParentOutputShape::BareImage;
         }
     }
@@ -260,9 +269,17 @@ pub struct Session {
     definitions: Option<Vec<ToolDefinition>>,
     forwarded_parts: Vec<Value>,
     forwarded_bytes: usize,
+    preserve_writes: bool,
 }
 
 impl Session {
+    pub(crate) fn set_preserve_writes(&mut self, preserve: bool) {
+        self.preserve_writes = preserve;
+    }
+
+    pub(crate) fn attach_service_lease(&mut self, lease: &crate::service::ServiceLease) {
+        self.parent = lease.extend_envelope(self.parent.clone());
+    }
     async fn definitions(&mut self) -> &[ToolDefinition] {
         if self.definitions.is_none() {
             self.definitions = Some(self.dispatcher.definitions().await);
@@ -388,6 +405,14 @@ impl Session {
         if !may_carry_images {
             return settle(Ok(ToolOutcome::Completed(text)));
         }
+        if text.len() > MAX_CHILD_IMAGE_ENVELOPE_BYTES {
+            return Ok(json!({
+                "error": format!(
+                    "the tool result exceeds {} MiB; request a smaller result",
+                    MAX_PAYLOAD_BYTES >> 20
+                )
+            }));
+        }
         let prev_len = self.forwarded_parts.len();
         let prev_bytes = self.forwarded_bytes;
         let Ok(mut parsed) = serde_json::from_str::<Value>(&text) else {
@@ -420,7 +445,7 @@ impl Session {
     pub fn attach_forwarded_parts(&mut self, outcome: &mut PluginOutcome) {
         let forwarded = std::mem::take(&mut self.forwarded_parts);
         self.forwarded_bytes = 0;
-        let shape = classify_parent_output(&outcome.output);
+        let shape = classify_parent_output(&outcome.output, self.preserve_writes);
         match merge_forwarded_parts(
             outcome.verdict == PluginVerdict::Success,
             !forwarded.is_empty(),
@@ -439,7 +464,7 @@ impl Session {
             MergeForwardedPlan::FoldSiblingsAndAppendParts => {
                 if let Value::Object(mut map) = std::mem::replace(&mut outcome.output, Value::Null)
                 {
-                    let writes = map.remove("writes");
+                    let writes = self.preserve_writes.then(|| map.remove("writes")).flatten();
                     let mut parts = match map.remove("parts") {
                         Some(Value::Array(items)) => items,
                         _ => Vec::new(),
@@ -455,10 +480,15 @@ impl Session {
                 }
             }
             MergeForwardedPlan::PromoteBareImage => {
-                let writes = outcome
-                    .output
-                    .as_object_mut()
-                    .and_then(|map| map.remove("writes"));
+                let writes = self
+                    .preserve_writes
+                    .then(|| {
+                        outcome
+                            .output
+                            .as_object_mut()
+                            .and_then(|map| map.remove("writes"))
+                    })
+                    .flatten();
                 let own = std::mem::replace(&mut outcome.output, Value::Null);
                 let mut parts = vec![own];
                 merge_parts_array(&mut parts, forwarded);
@@ -470,10 +500,15 @@ impl Session {
                 outcome.output = Value::Object(out);
             }
             MergeForwardedPlan::WrapResponse => {
-                let writes = outcome
-                    .output
-                    .as_object_mut()
-                    .and_then(|map| map.remove("writes"));
+                let writes = self
+                    .preserve_writes
+                    .then(|| {
+                        outcome
+                            .output
+                            .as_object_mut()
+                            .and_then(|map| map.remove("writes"))
+                    })
+                    .flatten();
                 let response = std::mem::replace(&mut outcome.output, Value::Null);
                 let mut out = Map::new();
                 out.insert("response".into(), response);
@@ -550,6 +585,7 @@ impl Session {
             definitions: None,
             forwarded_parts: Vec::new(),
             forwarded_bytes: 0,
+            preserve_writes: true,
         })
     }
 
@@ -1209,6 +1245,63 @@ mod tests {
         assert_eq!(merged_parts.len(), 12);
         assert_eq!(merged_parts[10]["omitted_reason"], "user_redacted");
         assert_eq!(merged_parts[11]["type"], "image");
+
+        // An image-like object with sibling fields (such as "response") wraps instead of dropping siblings.
+        let mut session = Session::for_call(true, &parent).unwrap();
+        let _ = session.call("darwin", Map::new()).await.unwrap();
+        let mut image_with_sibling = PluginOutcome {
+            verdict: PluginVerdict::Success,
+            output: json!({
+                "type": "image",
+                "mimeType": "image/png",
+                "data": "QQ==",
+                "response": {"kept": true}
+            }),
+            diagnostics: String::new(),
+            fuel_used: 1,
+            wall_ms: 0,
+        };
+        session.attach_forwarded_parts(&mut image_with_sibling);
+        assert_eq!(
+            image_with_sibling.output["response"]["response"]["kept"],
+            json!(true)
+        );
+        assert_eq!(
+            image_with_sibling.output["parts"].as_array().unwrap().len(),
+            1
+        );
+
+        // Plugins without a data grant keep their own "writes" field inside "response".
+        let mut session = Session::for_call(true, &parent).unwrap();
+        session.set_preserve_writes(false);
+        let _ = session.call("darwin", Map::new()).await.unwrap();
+        let mut no_grant_writes = PluginOutcome {
+            verdict: PluginVerdict::Success,
+            output: json!({"summary": "ok", "writes": ["user-data"]}),
+            diagnostics: String::new(),
+            fuel_used: 1,
+            wall_ms: 0,
+        };
+        session.attach_forwarded_parts(&mut no_grant_writes);
+        assert!(no_grant_writes.output.get("writes").is_none());
+        assert_eq!(
+            no_grant_writes.output["response"]["writes"],
+            json!(["user-data"])
+        );
+
+        // Outer byte cap refuses pathological child payloads before JSON parsing.
+        let pathological = format!(
+            "{{\"type\":\"image\",\"pad\":\"{}\"}}",
+            "X".repeat(MAX_CHILD_IMAGE_ENVELOPE_BYTES + 16)
+        );
+        let pathological_parent =
+            gents_loop::tool::ToolCallEnvelope::default()
+                .with_effects(Some(
+                    Arc::new(PayloadToolEffects(pathological)) as Arc<dyn ToolEffectDispatcher>
+                ));
+        let mut session = Session::for_call(true, &pathological_parent).unwrap();
+        let answer = session.call("darwin", Map::new()).await.unwrap();
+        assert!(answer["error"].as_str().unwrap().contains("exceeds"));
     }
 }
 

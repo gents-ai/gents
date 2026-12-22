@@ -21,6 +21,7 @@ use gents_session::exec::{
 
 const MAX_MANAGED_SERVICES: usize = 8;
 const OWNER_LOCK_FILE_NAME: &str = ".owner.lock";
+const SERVICE_RECYCLE_DRAIN_GRACE: Duration = Duration::from_secs(5);
 
 const BASELINE_SERVICE_ENV: &[&str] = &[
     "PATH",
@@ -94,14 +95,24 @@ impl Default for ActiveCallTracker {
 }
 
 impl ActiveCallTracker {
-    fn acquire(self: &Arc<Self>) -> ServiceLease {
+    fn acquire(
+        self: &Arc<Self>,
+        key: String,
+        owner_pack: String,
+        pack_digest: String,
+        data: Value,
+    ) -> ServiceLease {
         self.active.send_modify(|count| *count += 1);
         ServiceLease {
+            key,
+            owner_pack,
+            pack_digest,
+            data,
             tracker: Arc::clone(self),
         }
     }
 
-    async fn wait_drained(&self, shutdown_cancel: &CancellationToken) {
+    async fn wait_drained(&self, shutdown_cancel: &CancellationToken, grace: Duration) {
         let mut rx = self.active.subscribe();
         if *rx.borrow_and_update() == 0 {
             return;
@@ -109,16 +120,58 @@ impl ActiveCallTracker {
         nuclei::select! {
             biased;
             () = shutdown_cancel.cancelled() => {}
-            _ = rx.wait_for(|count| *count == 0) => {}
+            _ = nuclei::time::timeout(grace, rx.wait_for(|count| *count == 0)) => {}
         }
     }
+}
+
+#[derive(Clone)]
+struct ActiveAncestorLease {
+    key: String,
+    owner_pack: String,
+    pack_digest: String,
+    data: Value,
+    tracker: Arc<ActiveCallTracker>,
+}
+
+/// Ancestor service leases propagated explicitly through `ToolCallEnvelope`
+/// extensions across nested `tool_calls` so a nested call never deadlocks
+/// waiting on its own ancestor's retirement drain.
+#[derive(Clone, Default)]
+pub(crate) struct ActiveServiceLeases {
+    leases: Vec<ActiveAncestorLease>,
 }
 
 /// Generation-scoped lease held while a plugin invocation is actively using a
 /// prepared pack-owned native service.
 #[derive(Debug)]
 pub struct ServiceLease {
+    key: String,
+    owner_pack: String,
+    pack_digest: String,
+    data: Value,
     tracker: Arc<ActiveCallTracker>,
+}
+
+impl ServiceLease {
+    pub(crate) fn extend_envelope(
+        &self,
+        envelope: gents_loop::tool::ToolCallEnvelope,
+    ) -> gents_loop::tool::ToolCallEnvelope {
+        let mut active = envelope
+            .extensions()
+            .get::<ActiveServiceLeases>()
+            .cloned()
+            .unwrap_or_default();
+        active.leases.push(ActiveAncestorLease {
+            key: self.key.clone(),
+            owner_pack: self.owner_pack.clone(),
+            pack_digest: self.pack_digest.clone(),
+            data: self.data.clone(),
+            tracker: Arc::clone(&self.tracker),
+        });
+        envelope.with_extension(active)
+    }
 }
 
 impl Drop for ServiceLease {
@@ -131,7 +184,7 @@ impl Drop for ServiceLease {
 
 struct StartingSlot {
     owner_pack: String,
-    plugin_coordinate: String,
+    plugin_coordinates: BTreeSet<String>,
     pack_digest: String,
     started_seq: u64,
     invalidated: Option<InvalidationReason>,
@@ -143,12 +196,14 @@ struct StartingSlot {
 struct RetiringSlot {
     key: String,
     owner_pack: String,
+    plugin_coordinates: BTreeSet<String>,
     done: watch::Sender<bool>,
 }
 
 struct PendingCrash {
     owner_pack: String,
     pack_digest: String,
+    started_seq: u64,
     plugin_coordinates: BTreeSet<String>,
     log_path: PathBuf,
 }
@@ -259,27 +314,40 @@ fn service_cache_key(
 }
 
 fn obsolete_keys(
-    entries: &mut BTreeMap<String, Service>,
+    entries: &BTreeMap<String, Service>,
     owner: &str,
     digest: &str,
     plugin_coordinate: &str,
     key: &str,
-) -> Vec<String> {
-    let mut keys = Vec::new();
-    for (existing_key, service) in entries.iter_mut() {
+) -> (Vec<String>, Vec<String>) {
+    let mut retire_keys = Vec::new();
+    let mut detach_keys = Vec::new();
+    for (existing_key, service) in entries {
         if service.owner_pack == owner && service.pack_digest != digest {
-            keys.push(existing_key.clone());
+            retire_keys.push(existing_key.clone());
             continue;
         }
         if existing_key.as_str() != key && service.plugin_coordinates.contains(plugin_coordinate) {
             if service.plugin_coordinates.len() <= 1 {
-                keys.push(existing_key.clone());
+                retire_keys.push(existing_key.clone());
             } else {
-                service.plugin_coordinates.remove(plugin_coordinate);
+                detach_keys.push(existing_key.clone());
             }
         }
     }
-    keys
+    (retire_keys, detach_keys)
+}
+
+fn detach_plugin_coordinate(
+    entries: &mut BTreeMap<String, Service>,
+    keys: &[String],
+    plugin_coordinate: &str,
+) {
+    for key in keys {
+        if let Some(service) = entries.get_mut(key) {
+            service.plugin_coordinates.remove(plugin_coordinate);
+        }
+    }
 }
 
 fn observe_cached_entry(
@@ -330,6 +398,7 @@ fn drain_to_retiring(
                 PendingCrash {
                     owner_pack: service.owner_pack.clone(),
                     pack_digest: service.pack_digest.clone(),
+                    started_seq: service.started_seq,
                     plugin_coordinates: service.plugin_coordinates.clone(),
                     log_path: service.log_path.clone(),
                 },
@@ -343,6 +412,7 @@ fn drain_to_retiring(
             RetiringSlot {
                 key: key.clone(),
                 owner_pack: service.owner_pack.clone(),
+                plugin_coordinates: service.plugin_coordinates.clone(),
                 done: done_tx.clone(),
             },
         );
@@ -466,6 +536,8 @@ struct MaterializedStart<'a> {
 async fn spawn_materialized(params: MaterializedStart<'_>) -> Result<Service> {
     let home_owned = params.home.to_path_buf();
     let archive = params.archive;
+    let state_for_staging = Arc::clone(params.state);
+    let key_for_staging = params.key.to_owned();
     let (state, pack, owner_lock) =
         nuclei::task::spawn_blocking(move || -> Result<(PathBuf, PathBuf, std::fs::File)> {
             let root = home_owned.join(gents_store::local::home::PLUGIN_SERVICES_DIR_NAME);
@@ -482,6 +554,12 @@ async fn spawn_materialized(params: MaterializedStart<'_>) -> Result<Service> {
             lock_file
                 .try_lock()
                 .context("locking new plugin service run directory")?;
+            {
+                let mut locked = state_for_staging.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(slot) = locked.starting.get_mut(&key_for_staging) {
+                    slot.state_dir = Some(staging.clone());
+                }
+            }
             let staging_pack = staging.join("pack");
             if let Err(error) = gents_pack::pack::materialize::materialize(&archive, &staging_pack)
             {
@@ -535,7 +613,7 @@ async fn spawn_materialized(params: MaterializedStart<'_>) -> Result<Service> {
         Some(&state_str),
     )?;
     let env = service_environment(&params.record.ceiling().env);
-    let started = Service::start_with_launch(ServiceLaunch {
+    match Service::start_with_launch(ServiceLaunch {
         argv,
         environment: env,
         state: &state,
@@ -550,14 +628,32 @@ async fn spawn_materialized(params: MaterializedStart<'_>) -> Result<Service> {
         shutdown_cancel: Some(params.shutdown_cancel),
         slot_cancel: Some(params.slot_cancel),
     })
-    .await;
-    started.with_context(|| {
-        format!(
-            "starting plugin service {}; state retained at {}. The tool request was not sent to the service",
-            params.key,
-            state.display()
-        )
-    })
+    .await
+    {
+        Ok(service) => Ok(service),
+        Err(LaunchError::Cancelled) => anyhow::bail!(
+            "managed plugin service startup cancelled during readiness; the tool request was not sent to the service"
+        ),
+        Err(LaunchError::Failed(error)) => Err(error).with_context(|| {
+            format!(
+                "starting plugin service {}; state retained at {}. The tool request was not sent to the service",
+                params.key,
+                state.display()
+            )
+        }),
+    }
+}
+
+enum LaunchError {
+    Cancelled,
+    Failed(anyhow::Error),
+}
+
+enum WaitOutcome {
+    Ready,
+    ShuttingDown,
+    CallerCancelled,
+    CallerTimedOut,
 }
 
 enum SlotPlan {
@@ -567,6 +663,7 @@ enum SlotPlan {
         lease: ServiceLease,
         obsolete: Vec<PendingRetirement>,
     },
+    RejectReentrantRetirement,
     ReportExited {
         log_path: PathBuf,
         retiring: Vec<PendingRetirement>,
@@ -694,7 +791,10 @@ impl Services {
                     done: Some(done_tx),
                 };
                 if drain_leases && !already_exited {
-                    service.active_calls.wait_drained(&shutdown_cancel).await;
+                    service
+                        .active_calls
+                        .wait_drained(&shutdown_cancel, SERVICE_RECYCLE_DRAIN_GRACE)
+                        .await;
                 }
                 service.retire(clean && !already_exited).await;
             })
@@ -711,11 +811,15 @@ impl Services {
         digest: &str,
         plugin_coordinate: &str,
         key: &str,
+        ancestor_leases: Option<&ActiveServiceLeases>,
         reserve_on_start: bool,
     ) -> Result<SlotPlan> {
         let mut state_guard = self.lock_state();
         let state = &mut *state_guard;
-        if let Some(in_flight) = state.starting.get(key) {
+        if let Some(in_flight) = state.starting.get_mut(key) {
+            in_flight
+                .plugin_coordinates
+                .insert(plugin_coordinate.to_owned());
             return Ok(SlotPlan::Wait(in_flight.done.subscribe()));
         }
         if let Some(competing) = state
@@ -730,9 +834,35 @@ impl Services {
             .values()
             .find(|slot| slot.key == key || slot.owner_pack == owner)
         {
+            if let Some(leases) = ancestor_leases {
+                if let Some(ancestor) = leases
+                    .leases
+                    .iter()
+                    .find(|lease| lease.key == key && lease.pack_digest == digest)
+                {
+                    if state.phase == RuntimePhase::ShuttingDown {
+                        return Ok(SlotPlan::RejectShuttingDown);
+                    }
+                    let lease = ancestor.tracker.acquire(
+                        ancestor.key.clone(),
+                        ancestor.owner_pack.clone(),
+                        ancestor.pack_digest.clone(),
+                        ancestor.data.clone(),
+                    );
+                    return Ok(SlotPlan::Reuse {
+                        data: ancestor.data.clone(),
+                        lease,
+                        obsolete: Vec::new(),
+                    });
+                }
+                if leases.leases.iter().any(|lease| lease.owner_pack == owner) {
+                    return Ok(SlotPlan::RejectReentrantRetirement);
+                }
+            }
             return Ok(SlotPlan::Wait(retiring.done.subscribe()));
         }
-        let obsolete = obsolete_keys(&mut state.entries, owner, digest, plugin_coordinate, key);
+        let (obsolete, detach_shared) =
+            obsolete_keys(&state.entries, owner, digest, plugin_coordinate, key);
         let (cached, spec_matches) = observe_cached_entry(
             &mut state.entries,
             &state.pending_crash_reports,
@@ -746,12 +876,18 @@ impl Services {
         match prepare_decision(state.phase, cached, spec_matches, has_capacity) {
             PrepareAction::RejectShuttingDown => Ok(SlotPlan::RejectShuttingDown),
             PrepareAction::Reuse => {
+                detach_plugin_coordinate(&mut state.entries, &detach_shared, plugin_coordinate);
                 let service = state.entries.get_mut(key).expect("checked present");
                 service
                     .plugin_coordinates
                     .insert(plugin_coordinate.to_owned());
                 let data = service.data.clone();
-                let lease = service.active_calls.acquire();
+                let lease = service.active_calls.acquire(
+                    key.to_owned(),
+                    service.owner_pack.clone(),
+                    service.pack_digest.clone(),
+                    data.clone(),
+                );
                 let retired = drain_to_retiring(state, &obsolete, false);
                 Ok(SlotPlan::Reuse {
                     data,
@@ -777,18 +913,30 @@ impl Services {
             }
             PrepareAction::RejectCapacity if reserve_on_start => Ok(SlotPlan::RejectCapacity),
             PrepareAction::Start if reserve_on_start => {
+                detach_plugin_coordinate(&mut state.entries, &detach_shared, plugin_coordinate);
                 state.seq = state.seq.saturating_add(1);
                 let started_seq = state.seq;
                 let (done_tx, _) = watch::channel(false);
                 let slot_cancel = CancellationToken::new();
                 state.pending_crash_reports.retain(|crash_key, crash| {
-                    crash_key != key && !(crash.owner_pack == owner && crash.pack_digest != digest)
+                    if crash_key == key
+                        || (crash.owner_pack == owner && crash.pack_digest != digest)
+                    {
+                        return false;
+                    }
+                    if crash.plugin_coordinates.contains(plugin_coordinate) {
+                        crash.plugin_coordinates.remove(plugin_coordinate);
+                        if crash.plugin_coordinates.is_empty() {
+                            return false;
+                        }
+                    }
+                    true
                 });
                 state.starting.insert(
                     key.to_owned(),
                     StartingSlot {
                         owner_pack: owner.to_owned(),
-                        plugin_coordinate: plugin_coordinate.to_owned(),
+                        plugin_coordinates: BTreeSet::from([plugin_coordinate.to_owned()]),
                         pack_digest: digest.to_owned(),
                         started_seq,
                         invalidated: None,
@@ -809,11 +957,35 @@ impl Services {
         }
     }
 
-    async fn await_in_flight(&self, mut rx: watch::Receiver<bool>) -> bool {
+    async fn await_in_flight(
+        &self,
+        mut rx: watch::Receiver<bool>,
+        call_cancel: Option<&CancellationToken>,
+        call_deadline: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> WaitOutcome {
+        let caller_cancel_fut = async {
+            match call_cancel {
+                Some(token) => token.cancelled().await,
+                None => std::future::pending().await,
+            }
+        };
+        let deadline_fut = async {
+            match call_deadline {
+                Some(deadline) => {
+                    let remaining = (deadline - chrono::Utc::now())
+                        .to_std()
+                        .unwrap_or(Duration::ZERO);
+                    let _ = nuclei::time::timeout(remaining, std::future::pending::<()>()).await;
+                }
+                None => std::future::pending::<()>().await,
+            }
+        };
         nuclei::select! {
             biased;
-            () = self.shutdown_cancel.cancelled() => false,
-            _ = rx.wait_for(|done| *done) => true,
+            () = self.shutdown_cancel.cancelled() => WaitOutcome::ShuttingDown,
+            () = caller_cancel_fut => WaitOutcome::CallerCancelled,
+            () = deadline_fut => WaitOutcome::CallerTimedOut,
+            _ = rx.wait_for(|done| *done) => WaitOutcome::Ready,
         }
     }
 
@@ -880,7 +1052,12 @@ impl Services {
             match publish_decision(state.phase, reservation_valid) {
                 PublishAction::Publish => {
                     let data = service.data.clone();
-                    let lease = service.active_calls.acquire();
+                    let lease = service.active_calls.acquire(
+                        key.clone(),
+                        service.owner_pack.clone(),
+                        service.pack_digest.clone(),
+                        data.clone(),
+                    );
                     state.entries.insert(key, service);
                     Ok((data, lease))
                 }
@@ -928,7 +1105,7 @@ impl Services {
         record: &InstalledPlugin,
         input: &mut Value,
     ) -> Result<Option<ServiceLease>> {
-        self.prepare_checked(home, record, None, input).await
+        self.prepare_checked(home, record, None, None, input).await
     }
 
     pub async fn prepare_checked(
@@ -936,6 +1113,7 @@ impl Services {
         home: &Path,
         record: &InstalledPlugin,
         store_pin: Option<&gents_pack::plugin::store::StoreReadPin>,
+        context: Option<&gents_loop::tool::ToolCallEnvelope>,
         input: &mut Value,
     ) -> Result<Option<ServiceLease>> {
         let Some(declaration) = &record.declaration.service else {
@@ -980,18 +1158,66 @@ impl Services {
         };
         let plugin_coordinate = format!("{}/{}", record.namespace, record.name);
         let key = service_cache_key(owner, &resolved_declaration, &record.ceiling().env)?;
+        let call_runtime = context.and_then(gents_loop::tool::ToolCallEnvelope::runtime);
+        let call_cancel = call_runtime
+            .as_ref()
+            .map(|runtime| runtime.cancellation_token.clone());
+        let call_deadline = call_runtime.and_then(|runtime| runtime.deadline_at);
+        let ancestor_leases = context.and_then(|ctx| ctx.extensions().get::<ActiveServiceLeases>());
         let mut recycle_retries = 0u8;
 
         loop {
-            match self.plan_slot(owner, digest, &plugin_coordinate, &key, false)? {
+            match self.plan_slot(
+                owner,
+                digest,
+                &plugin_coordinate,
+                &key,
+                ancestor_leases,
+                false,
+            )? {
                 SlotPlan::Wait(rx) => {
-                    if !self.await_in_flight(rx).await {
-                        return shutdown_unavailable(declaration.optional, input).map(|_| None);
+                    match self
+                        .await_in_flight(rx, call_cancel.as_ref(), call_deadline)
+                        .await
+                    {
+                        WaitOutcome::Ready => continue,
+                        WaitOutcome::ShuttingDown => {
+                            return shutdown_unavailable(declaration.optional, input).map(|_| None);
+                        }
+                        WaitOutcome::CallerCancelled => {
+                            return optional_start(
+                                Err(anyhow::anyhow!(
+                                    "tool call cancelled while waiting for managed plugin service; the tool request was not sent to the service"
+                                )),
+                                declaration.optional,
+                                input,
+                            )
+                            .map(|_| None);
+                        }
+                        WaitOutcome::CallerTimedOut => {
+                            return optional_start(
+                                Err(anyhow::anyhow!(
+                                    "tool call timed out while waiting for managed plugin service; the tool request was not sent to the service"
+                                )),
+                                declaration.optional,
+                                input,
+                            )
+                            .map(|_| None);
+                        }
                     }
-                    continue;
                 }
                 SlotPlan::RejectShuttingDown => {
                     return shutdown_unavailable(declaration.optional, input).map(|_| None);
+                }
+                SlotPlan::RejectReentrantRetirement => {
+                    return optional_start(
+                        Err(anyhow::anyhow!(
+                            "managed plugin service is retiring while an outer call holds an active lease on the same pack; retry after the outer call completes"
+                        )),
+                        declaration.optional,
+                        input,
+                    )
+                    .map(|_| None);
                 }
                 SlotPlan::Reuse {
                     data,
@@ -1015,14 +1241,57 @@ impl Services {
             if let Some(pin) = store_pin {
                 revalidate_published_record(pin, record, &key).await?;
             }
-            match self.plan_slot(owner, digest, &plugin_coordinate, &key, true)? {
+            match self.plan_slot(
+                owner,
+                digest,
+                &plugin_coordinate,
+                &key,
+                ancestor_leases,
+                true,
+            )? {
                 SlotPlan::Wait(rx) => {
-                    if !self.await_in_flight(rx).await {
-                        return shutdown_unavailable(declaration.optional, input).map(|_| None);
+                    match self
+                        .await_in_flight(rx, call_cancel.as_ref(), call_deadline)
+                        .await
+                    {
+                        WaitOutcome::Ready => continue,
+                        WaitOutcome::ShuttingDown => {
+                            return shutdown_unavailable(declaration.optional, input).map(|_| None);
+                        }
+                        WaitOutcome::CallerCancelled => {
+                            return optional_start(
+                                Err(anyhow::anyhow!(
+                                    "tool call cancelled while waiting for managed plugin service; the tool request was not sent to the service"
+                                )),
+                                declaration.optional,
+                                input,
+                            )
+                            .map(|_| None);
+                        }
+                        WaitOutcome::CallerTimedOut => {
+                            return optional_start(
+                                Err(anyhow::anyhow!(
+                                    "tool call timed out while waiting for managed plugin service; the tool request was not sent to the service"
+                                )),
+                                declaration.optional,
+                                input,
+                            )
+                            .map(|_| None);
+                        }
                     }
                 }
                 SlotPlan::RejectShuttingDown => {
                     return shutdown_unavailable(declaration.optional, input).map(|_| None);
+                }
+                SlotPlan::RejectReentrantRetirement => {
+                    return optional_start(
+                        Err(anyhow::anyhow!(
+                            "managed plugin service is retiring while an outer call holds an active lease on the same pack; retry after the outer call completes"
+                        )),
+                        declaration.optional,
+                        input,
+                    )
+                    .map(|_| None);
                 }
                 SlotPlan::Reuse {
                     data,
@@ -1104,16 +1373,21 @@ impl Services {
     /// calls drain cleanly before their service is terminated, and unexpected
     /// crashes are preserved for the next caller.
     pub async fn recycle(&self, plugin_coordinate: Option<&str>) -> usize {
-        let (pending, invalidated_waiters): (Vec<PendingRetirement>, Vec<watch::Receiver<bool>>) = {
+        let (pending, extra_waiters): (Vec<PendingRetirement>, Vec<watch::Receiver<bool>>) = {
             let mut state_guard = self.lock_state();
             let state = &mut *state_guard;
             let mut waiters = Vec::new();
             for slot in state.starting.values_mut() {
-                if plugin_coordinate.is_none_or(|target| slot.plugin_coordinate == target) {
+                if plugin_coordinate.is_none_or(|target| slot.plugin_coordinates.contains(target)) {
                     if slot.invalidated.is_none() {
                         slot.invalidated = Some(InvalidationReason::Recycle);
                     }
                     slot.cancel.cancel();
+                    waiters.push(slot.done.subscribe());
+                }
+            }
+            for slot in state.retiring.values() {
+                if plugin_coordinate.is_none_or(|target| slot.plugin_coordinates.contains(target)) {
                     waiters.push(slot.done.subscribe());
                 }
             }
@@ -1130,7 +1404,7 @@ impl Services {
         };
         let count = pending.len();
         self.retire_registered(pending, true, true).await;
-        for mut rx in invalidated_waiters {
+        for mut rx in extra_waiters {
             let _ = rx.wait_for(|done| *done).await;
         }
         count
@@ -1154,8 +1428,8 @@ impl Services {
                 if slot.started_seq > observed_before_seq {
                     continue;
                 }
-                let coords = BTreeSet::from([slot.plugin_coordinate.clone()]);
-                let installed_state = classify_installed(&desired, &coords, &slot.pack_digest, key);
+                let installed_state =
+                    classify_installed(&desired, &slot.plugin_coordinates, &slot.pack_digest, key);
                 if reconcile_decision(phase, installed_state) == ReconcileAction::Retire {
                     slot.invalidated = Some(InvalidationReason::Reconcile);
                     slot.cancel.cancel();
@@ -1163,6 +1437,9 @@ impl Services {
                 }
             }
             state.pending_crash_reports.retain(|key, crash| {
+                if phase == RuntimePhase::Active && crash.started_seq > observed_before_seq {
+                    return true;
+                }
                 let installed_state = classify_installed(
                     &desired,
                     &crash.plugin_coordinates,
@@ -1278,12 +1555,12 @@ impl Services {
             let mut removed = 0usize;
             for entry in entries.flatten() {
                 let path = entry.path();
-                let is_run_dir = entry
-                    .file_name()
-                    .to_str()
-                    .is_some_and(|name| name.starts_with("run-"))
-                    && path.is_dir();
-                if !is_run_dir || active_dirs.contains(&path) {
+                let name = entry.file_name();
+                let name = name.to_str();
+                let is_run_dir = name.is_some_and(|n| n.starts_with("run-")) && path.is_dir();
+                let is_staging_dir =
+                    name.is_some_and(|n| n.starts_with(".staging-")) && path.is_dir();
+                if (!is_run_dir && !is_staging_dir) || active_dirs.contains(&path) {
                     continue;
                 }
                 let lock_path = path.join(OWNER_LOCK_FILE_NAME);
@@ -1304,6 +1581,10 @@ impl Services {
                         drop(lock_file);
                         None
                     }
+                } else if is_staging_dir {
+                    // A fresh `.staging-*` directory that has not yet created
+                    // `.owner.lock` may belong to an in-flight startup; skip it.
+                    continue;
                 } else {
                     None
                 };
@@ -1410,9 +1691,15 @@ impl Service {
             slot_cancel: None,
         })
         .await
+        .map_err(|error| match error {
+            LaunchError::Cancelled => anyhow::anyhow!("service startup cancelled"),
+            LaunchError::Failed(error) => error,
+        })
     }
 
-    async fn start_with_launch(launch: ServiceLaunch<'_>) -> Result<Self> {
+    async fn start_with_launch(
+        launch: ServiceLaunch<'_>,
+    ) -> std::result::Result<Self, LaunchError> {
         let ServiceLaunch {
             argv,
             environment,
@@ -1437,19 +1724,23 @@ impl Service {
             linux_sandbox: None,
         })
         .await
-        .map_err(anyhow::Error::msg)?;
+        .map_err(|error| LaunchError::Failed(anyhow::Error::msg(error)))?;
         let stdout = process
             .stdout
             .take()
-            .context("service stdout unavailable")?;
+            .context("service stdout unavailable")
+            .map_err(LaunchError::Failed)?;
         let mut stderr = process
             .stderr
             .take()
-            .context("service stderr unavailable")?;
+            .context("service stderr unavailable")
+            .map_err(LaunchError::Failed)?;
         let tail = Arc::new(StdMutex::new(Vec::new()));
         let captured = tail.clone();
         let log_path = state.join("service.stderr.log");
-        let mut log = nuclei::fs::File::create(&log_path).await?;
+        let mut log = nuclei::fs::File::create(&log_path)
+            .await
+            .map_err(|error| LaunchError::Failed(error.into()))?;
         let stderr_task = nuclei::spawn(async move {
             let mut buf = [0; 4096];
             let mut saved = 0usize;
@@ -1540,13 +1831,15 @@ impl Service {
         match ready_outcome {
             None => {
                 service.retire(true).await;
-                anyhow::bail!("managed plugin service startup cancelled during readiness");
+                return Err(LaunchError::Cancelled);
             }
             Some(Ok(value)) => service.data = value,
             Some(Err(error)) => {
                 service.terminate().await;
                 let detail = String::from_utf8_lossy(&tail.lock().unwrap()).into_owned();
-                anyhow::bail!("{error:#}; service stderr: {detail}");
+                return Err(LaunchError::Failed(anyhow::anyhow!(
+                    "{error:#}; service stderr: {detail}"
+                )));
             }
         }
         service.drains.push(nuclei::spawn(async move {
@@ -2326,6 +2619,10 @@ wait"#
             slot_cancel: None,
         })
         .await
+        .map_err(|error| match error {
+            LaunchError::Cancelled => anyhow::anyhow!("cancelled"),
+            LaunchError::Failed(error) => error,
+        })
         .unwrap();
         let pid = service.data["pid"].as_i64().unwrap() as i32;
         assert!(!service.process.as_mut().unwrap().has_exited().unwrap());
@@ -2379,7 +2676,7 @@ wait"#
                 "start_a".into(),
                 StartingSlot {
                     owner_pack: "test/pack_a".into(),
-                    plugin_coordinate: "test/svc_a_sibling".into(),
+                    plugin_coordinates: BTreeSet::from(["test/svc_a_sibling".into()]),
                     pack_digest: "digest-a".into(),
                     started_seq: 1,
                     invalidated: None,
@@ -2392,7 +2689,7 @@ wait"#
                 "start_b".into(),
                 StartingSlot {
                     owner_pack: "test/pack_b".into(),
-                    plugin_coordinate: "test/svc_b".into(),
+                    plugin_coordinates: BTreeSet::from(["test/svc_b".into()]),
                     pack_digest: "digest-b".into(),
                     started_seq: 3,
                     invalidated: None,
@@ -2703,7 +3000,7 @@ wait"#
         let services = Services::default();
         let mut input_v2 = serde_json::json!({});
         let _lease_v2 = services
-            .prepare_checked(home.path(), &record_v2, Some(&pin), &mut input_v2)
+            .prepare_checked(home.path(), &record_v2, Some(&pin), None, &mut input_v2)
             .await
             .unwrap()
             .expect("v2 lease");
@@ -2714,6 +3011,7 @@ wait"#
                 home.path(),
                 &record_v1,
                 Some(&pin),
+                None,
                 &mut serde_json::json!({}),
             )
             .await
@@ -2724,5 +3022,154 @@ wait"#
         );
         assert_eq!(unsafe { libc::kill(v2_pid, 0) }, 0);
         assert_eq!(services.shutdown().await, 1);
+    }
+
+    #[nuclei::test]
+    async fn reentrant_nested_call_under_retiring_lease_never_deadlocks() {
+        let home = tempfile::tempdir().unwrap();
+        let record_a = import_test_service_pack(
+            home.path(),
+            "1.0.0",
+            vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "printf '{\"pid\":%s}\\n' $$$$; exec sleep 60".into(),
+            ],
+            2,
+        );
+        let record_b = import_test_service_pack(
+            home.path(),
+            "2.0.0",
+            vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "printf '{\"pid\":%s,\"v\":2}\\n' $$$$; exec sleep 60".into(),
+            ],
+            2,
+        );
+        let services = Arc::new(Services::default());
+
+        let mut parent_input = serde_json::json!({});
+        let parent_lease = services
+            .prepare(home.path(), &record_a, &mut parent_input)
+            .await
+            .unwrap()
+            .expect("parent lease");
+        let parent_pid = parent_input["service"]["pid"].as_i64().unwrap() as i32;
+
+        let services_for_recycle = Arc::clone(&services);
+        let recycle_task = nuclei::spawn(async move { services_for_recycle.recycle(None).await });
+        while services.lock_state().retiring.is_empty() {
+            nuclei::task::yield_now().await;
+        }
+
+        // Propagate parent's lease into the child ToolCallEnvelope (as executor.rs does).
+        let child_envelope =
+            parent_lease.extend_envelope(gents_loop::tool::ToolCallEnvelope::default());
+
+        // Same-key nested call reuses the ancestor's live service immediately without deadlocking.
+        let mut same_key_input = serde_json::json!({});
+        let child_lease = services
+            .prepare_checked(
+                home.path(),
+                &record_a,
+                None,
+                Some(&child_envelope),
+                &mut same_key_input,
+            )
+            .await
+            .unwrap()
+            .expect("nested same-key lease");
+        assert_eq!(
+            same_key_input["service"]["pid"].as_i64().unwrap() as i32,
+            parent_pid
+        );
+        drop(child_lease);
+
+        // Different-key nested call in the same pack fails fast rather than deadlocking on retiring.
+        let mut diff_key_input = serde_json::json!({});
+        let err = services
+            .prepare_checked(
+                home.path(),
+                &record_b,
+                None,
+                Some(&child_envelope),
+                &mut diff_key_input,
+            )
+            .await
+            .expect_err("different-key nested call on retiring pack must fail fast");
+        assert!(
+            err.to_string().contains("outer call holds an active lease"),
+            "{err:#}"
+        );
+
+        // Dropping parent's lease lets recycle finish cleanly and reap the old service.
+        drop(parent_lease);
+        assert_eq!(recycle_task.join().await.unwrap(), 1);
+        assert_ne!(unsafe { libc::kill(parent_pid, 0) }, 0);
+    }
+
+    #[nuclei::test]
+    async fn stale_reconcile_preserves_newer_pending_crash_and_sweep_cleans_locked_staging() {
+        use gents_session::exec::ownership::{ProcessIdentity, ProcessObservation};
+
+        let home = tempfile::tempdir().unwrap();
+        let svc_root = home
+            .path()
+            .join(gents_store::local::home::PLUGIN_SERVICES_DIR_NAME);
+        let crashed_staging = svc_root.join(".staging-crashed");
+        let fresh_staging = svc_root.join(".staging-brand-new");
+        std::fs::create_dir_all(&crashed_staging).unwrap();
+        std::fs::create_dir_all(&fresh_staging).unwrap();
+        std::fs::write(crashed_staging.join(OWNER_LOCK_FILE_NAME), b"").unwrap();
+
+        let services = Services::default();
+        assert_eq!(services.sweep_stale_run_dirs(home.path()).await, 1);
+        assert!(
+            !crashed_staging.exists(),
+            "unlocked crashed .staging-* must be swept"
+        );
+        assert!(
+            fresh_staging.exists(),
+            ".staging-* without lock file yet must be skipped"
+        );
+
+        let before_seq = services.current_seq();
+        let record = import_test_service_pack(
+            home.path(),
+            "1.0.0",
+            vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "printf '{\"pid\":%s}\\n' $$$$; exec sleep 60".into(),
+            ],
+            2,
+        );
+        let mut input = serde_json::json!({});
+        let lease = services
+            .prepare(home.path(), &record, &mut input)
+            .await
+            .unwrap()
+            .expect("live lease");
+        let pid = input["service"]["pid"].as_i64().unwrap() as i32;
+        drop(lease);
+
+        let identity = ProcessIdentity::of_live(pid).expect("live service");
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+        assert_eq!(
+            identity
+                .await_signalled_group_exit(Duration::from_secs(2))
+                .await,
+            ProcessObservation::Exited
+        );
+        assert_eq!(services.recycle(None).await, 1);
+
+        // Stale reconcile with observed_before_seq < started_seq must NOT drop the newer crash report.
+        assert_eq!(services.reconcile_installed(&[], before_seq).await, 0);
+        let err = services
+            .prepare(home.path(), &record, &mut serde_json::json!({}))
+            .await
+            .expect_err("newer pending crash must survive stale reconcile");
+        assert!(err.to_string().contains("plugin service exited"), "{err:#}");
     }
 }

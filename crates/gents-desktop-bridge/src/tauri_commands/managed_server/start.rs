@@ -338,8 +338,36 @@ pub(super) async fn maybe_recycle_pack_services_on_launch(
         return;
     }
     let recycle_state = std::sync::Arc::clone(&state.pack_services_recycle_state);
+    let recycle_attempts = std::sync::Arc::clone(&state.pack_services_recycle_attempts);
     let node_did = node_did.to_owned();
     tauri::async_runtime::spawn(async move {
+        use gents_protocol::serve_lifecycle::preparation::RuntimePreparationRefusal;
+        use gents_service::runtime_control::ControlFailure;
+
+        const MAX_TRANSIENT_RECYCLE_ATTEMPTS: u8 = 3;
+
+        struct RecycleAttemptGuard {
+            state: std::sync::Arc<std::sync::atomic::AtomicU8>,
+            disarmed: bool,
+        }
+
+        impl Drop for RecycleAttemptGuard {
+            fn drop(&mut self) {
+                if !self.disarmed {
+                    let _ = self.state.compare_exchange(
+                        PACK_SERVICE_RECYCLE_IN_FLIGHT,
+                        PACK_SERVICE_RECYCLE_PENDING,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    );
+                }
+            }
+        }
+
+        let mut guard = RecycleAttemptGuard {
+            state: std::sync::Arc::clone(&recycle_state),
+            disarmed: false,
+        };
         match gents_service::runtime_control::recycle_pack_services(
             &endpoint, &node_did, &signer, None,
         )
@@ -347,24 +375,32 @@ pub(super) async fn maybe_recycle_pack_services_on_launch(
         {
             Ok(PackServiceRecycleOutcome::Recycled | PackServiceRecycleOutcome::Unsupported) => {
                 recycle_state.store(PACK_SERVICE_RECYCLE_DONE, Ordering::Release);
+                guard.disarmed = true;
             }
-            Ok(PackServiceRecycleOutcome::NotReady) => {
-                let _ = recycle_state.compare_exchange(
-                    PACK_SERVICE_RECYCLE_IN_FLIGHT,
-                    PACK_SERVICE_RECYCLE_PENDING,
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                );
-            }
+            Ok(PackServiceRecycleOutcome::NotReady) => {}
             Err(error) => {
-                let _ = recycle_state.compare_exchange(
-                    PACK_SERVICE_RECYCLE_IN_FLIGHT,
-                    PACK_SERVICE_RECYCLE_DONE,
-                    Ordering::AcqRel,
-                    Ordering::Acquire,
-                );
+                let terminal = matches!(
+                    error.reason(),
+                    Some(
+                        RuntimePreparationRefusal::Credentials
+                            | RuntimePreparationRefusal::InvalidHome
+                            | RuntimePreparationRefusal::Unsupported
+                    )
+                ) || matches!(error, ControlFailure::Authorization(_));
+                let attempts = recycle_attempts.fetch_add(1, Ordering::AcqRel) + 1;
+                if terminal || attempts >= MAX_TRANSIENT_RECYCLE_ATTEMPTS {
+                    let _ = recycle_state.compare_exchange(
+                        PACK_SERVICE_RECYCLE_IN_FLIGHT,
+                        PACK_SERVICE_RECYCLE_DONE,
+                        Ordering::AcqRel,
+                        Ordering::Acquire,
+                    );
+                    guard.disarmed = true;
+                }
                 tracing::warn!(
                     %error,
+                    attempts,
+                    terminal,
                     "pack service recycle on desktop reconnect did not complete"
                 );
             }

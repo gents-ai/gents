@@ -38,6 +38,7 @@ pub struct DesktopAppState {
     pub(crate) ux_watches: crate::ux_watch::UxWatchRegistry,
     pub(crate) eval_http_client: Mutex<Option<net::http::Client>>,
     pub(crate) pack_services_recycle_state: Arc<std::sync::atomic::AtomicU8>,
+    pub(crate) pack_services_recycle_attempts: Arc<std::sync::atomic::AtomicU8>,
 }
 
 pub use crate::accounts::{CredentialSave, IssuedOAuthCredential, PendingOAuthCredentials};
@@ -182,6 +183,7 @@ impl DesktopAppState {
             pack_services_recycle_state: Arc::new(std::sync::atomic::AtomicU8::new(
                 PACK_SERVICE_RECYCLE_PENDING,
             )),
+            pack_services_recycle_attempts: Arc::new(std::sync::atomic::AtomicU8::new(0)),
         }
     }
 
