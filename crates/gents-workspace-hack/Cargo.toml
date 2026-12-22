@@ -42,10 +42,12 @@ deranged = { version = "0.5", features = ["powerfmt", "serde"] }
 derive_more = { version = "2", features = ["add", "add_assign", "as_ref", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
 digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["oid", "std"] }
 digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "zeroize"] }
+ecdsa = { version = "0.17", default-features = false, features = ["algorithm", "getrandom", "pem", "serde", "std"] }
 ed25519 = { version = "3", default-features = false, features = ["alloc", "serde"] }
 ed25519-dalek = { version = "3", features = ["alloc", "serde"] }
 edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf", default-features = false, features = ["testing"] }
 either = { version = "1", features = ["use_std"] }
+elliptic-curve = { version = "0.14", default-features = false, features = ["digest", "getrandom", "pem", "serde", "std"] }
 fastrand = { version = "2" }
 foldhash = { version = "0.2" }
 form_urlencoded = { version = "1" }
@@ -92,6 +94,7 @@ rand = { version = "0.9" }
 rand_chacha = { version = "0.9", default-features = false, features = ["std"] }
 regex-automata = { version = "0.4" }
 rustc-hash = { version = "2" }
+sec1 = { version = "0.8", features = ["ctutils", "pem", "serde", "std", "subtle"] }
 semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["alloc", "derive", "rc"] }
 serde_core = { version = "1", features = ["alloc", "rc"] }
