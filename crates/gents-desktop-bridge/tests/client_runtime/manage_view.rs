@@ -340,6 +340,11 @@ async fn operator_tools_selection_refusal_names_owner_permissions_and_command() 
         .save_agent(&agent, Some(&context_patch))
         .await
         .expect_err("selecting schema-bearing Tools as an Operator User must be refused");
+    assert!(
+        gents_store::config_client::TransactionFailure::config_client_error(&error).is_some_and(
+            gents_store::config_client::ConfigClientError::is_source_projection_denied
+        )
+    );
     let bridge = gents_store::client_error::BridgeError::classify_transport_error(error);
     assert_eq!(bridge.code, BridgeErrorCode::OwnerToolsGrantRequired);
     let refusal = bridge
@@ -380,6 +385,56 @@ async fn operator_tools_selection_refusal_names_owner_permissions_and_command() 
     assert!(snapshot.contexts.iter().any(|context| {
         context.context_id == "ctx-owner-tools" && context.tools_id.as_deref() == Some("tools-safe")
     }));
+
+    let owner = runtime.user_access();
+    let ceiling = gents_tools::surface::ToolCeiling::meta_only();
+    let input = gents_protocol::operations::agent::AgentToolsInput {
+        node_did,
+        agent_did: &binding.agent_did,
+        tools_id: "tools-yolo",
+    };
+    assert_eq!(
+        gents_observe::client_operations::select_agent_tools_on(&owner, &input, &ceiling).await?,
+        "ctx-owner-tools"
+    );
+    let sibling = runtime.provision_agent().await;
+    runtime
+        .apply_as_user(
+            "test.owner_tools.share_context",
+            vec![(
+                gents_store::collection::Collection::Agent,
+                json!({
+                    "node_did": node_did,
+                    "agent_did": sibling.agent_did,
+                    "creation_nonce": sibling.creation_nonce,
+                    "display_name": "Second Tools Agent",
+                    "context_id": "ctx-owner-tools",
+                    "inference_profile_id": "profile-owner-tools"
+                }),
+            )],
+        )
+        .await;
+    let change = gents_protocol::operations::agent::AgentToolsInput {
+        tools_id: "tools-safe",
+        ..input
+    };
+    let error = gents_observe::client_operations::select_agent_tools_on(&owner, &change, &ceiling)
+        .await
+        .expect_err("a single-agent command cannot change another agent's Tools");
+    assert_eq!(
+        error.to_string(),
+        "AgentContext \"ctx-owner-tools\" is shared; select a dedicated context for this agent first"
+    );
+    core.refresh_node(node_did).await?;
+    assert!(core
+        .stores()
+        .snapshot(node_did)
+        .contexts
+        .iter()
+        .any(|context| {
+            context.context_id == "ctx-owner-tools"
+                && context.tools_id.as_deref() == Some("tools-yolo")
+        }));
 
     Arc::new(core).shutdown().await?;
     runtime.shutdown().await;

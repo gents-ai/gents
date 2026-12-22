@@ -647,7 +647,11 @@ impl ConfigClientError {
             #[cfg(feature = "embedded-node")]
             Self::Node(error) => native_source_projection_denied(error),
             Self::EmbeddedGraphqlErrors { errors } => errors.iter().any(|error| {
-                gents_protocol::database_error::is_source_projection_refusal_message(&error.message)
+                error.code().is_none_or(|code| {
+                    code == gents_protocol::database_error::PERMISSION_DENIED_CODE
+                }) && gents_protocol::database_error::is_source_projection_refusal_message(
+                    &error.message,
+                )
             }),
             Self::Response(crate::graphql::GraphqlResponseError::Access(error))
             | Self::StorageFailure(error)
@@ -1154,6 +1158,29 @@ mod tests {
         assert!(!other.is_permission_denied());
         assert!(!other.is_source_projection_denied());
         assert!(!other.is_retryable_database_conflict());
+    }
+
+    #[test]
+    fn embedded_owner_tools_refusal_respects_the_code_on_the_same_error() {
+        use gents_protocol::database_error::{PERMISSION_DENIED_CODE, TXN_CONFLICT_CODE};
+
+        let message = "source projection requires an authorized actor";
+        let mixed = ConfigClientError::EmbeddedGraphqlErrors {
+            errors: vec![
+                query::QueryResponseError::new(message).with_code(TXN_CONFLICT_CODE),
+                query::QueryResponseError::new("opaque").with_code(PERMISSION_DENIED_CODE),
+            ],
+        };
+        assert!(!mixed.is_source_projection_denied());
+        for error in [
+            query::QueryResponseError::new(message),
+            query::QueryResponseError::new(message).with_code(PERMISSION_DENIED_CODE),
+        ] {
+            let refused = ConfigClientError::EmbeddedGraphqlErrors {
+                errors: vec![error],
+            };
+            assert!(refused.is_source_projection_denied());
+        }
     }
 
     #[test]

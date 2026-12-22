@@ -84,7 +84,7 @@ pub(super) fn projection_denied(error: &anyhow::Error) -> bool {
 pub(super) fn failure(refusal: OwnerToolsRefusal, error: anyhow::Error) -> anyhow::Error {
     gents_protocol::operations::agent::OwnerToolsFailure {
         refusal,
-        source: gents_protocol::error_chain::PassedThrough::new(error.into_boxed_dyn_error()),
+        source: gents_protocol::error_chain::PassedThrough::new(error),
     }
     .into()
 }

@@ -262,7 +262,15 @@ impl OwnerToolsRefusal {
     ) -> Self {
         let agent_did = agent_did.into();
         let tools_id = tools_id.into();
-        let command = format!("gents config agent tools {agent_did} {tools_id}");
+        let command = shlex::try_join([
+            "gents",
+            "config",
+            "agent",
+            "tools",
+            agent_did.as_str(),
+            tools_id.as_str(),
+        ])
+        .unwrap_or_default();
         Self {
             node_did: node_did.into(),
             runtime_owner_did: runtime_owner_did.into(),
@@ -274,7 +282,11 @@ impl OwnerToolsRefusal {
     }
 
     pub fn explanation(&self, held_by: &str) -> String {
-        let next = if self.command.is_empty() {
+        let next = if self.command.is_empty()
+            && (self.agent_did.contains('\0') || self.tools_id.contains('\0'))
+        {
+            " Ask the owner to review the selection in the configuration editor."
+        } else if self.command.is_empty() {
             " Ask the owner to clear the Tools selection on this agent's context."
         } else if self.command == Self::EDIT_COMMAND {
             " Have the owner save the intended Tools changes, including node_did and tools_id, in edited-tools.json before running the command."

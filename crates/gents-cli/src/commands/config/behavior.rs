@@ -215,7 +215,7 @@ fn target_host_root_receipt(
         return Ok(());
     }
     if let Some(Value::String(command)) = receipt.pointer_mut("/host_root_access/user_command") {
-        *command = with_target(command, home, graphql);
+        *command = with_target(command, home, graphql, None);
         receipt["host_root_access"]["target_guidance"] = Value::Null;
         receipt["host_root_access"]["how_to_proceed"] =
             gents_protocol::node_readiness::reader_grant_how_to_proceed(false).into();
@@ -223,7 +223,7 @@ fn target_host_root_receipt(
     if let Some(Value::Array(omitted)) = receipt.get_mut("not_copied") {
         for entry in omitted {
             if let Some(Value::String(command)) = entry.get_mut("grant_command") {
-                *command = with_target(command, home, graphql);
+                *command = with_target(command, home, graphql, None);
                 entry["target_guidance"] = Value::Null;
             }
         }
@@ -232,20 +232,25 @@ fn target_host_root_receipt(
 }
 
 /// `command` addressed to the runtime this invocation selected.
-fn with_target(command: &str, home: Option<&std::path::Path>, graphql: Option<&str>) -> String {
+fn with_target(
+    command: &str,
+    home: Option<&std::path::Path>,
+    graphql: Option<&str>,
+    node_did: Option<&str>,
+) -> String {
     let mut command = command.to_owned();
-    if let Some(home) = home {
-        command.push_str(&format!(" --home {}", home.display()));
-    }
-    if let Some(graphql) = graphql.map(str::trim).filter(|graphql| !graphql.is_empty()) {
-        command.push_str(&format!(" --graphql {graphql}"));
-    }
-    command
-}
-
-fn with_node_did(mut command: String, node_did: Option<&str>) -> String {
-    if let Some(node_did) = node_did.map(str::trim).filter(|did| !did.is_empty()) {
-        command.push_str(&format!(" --node-did {node_did}"));
+    let home = home.map(|path| path.to_string_lossy());
+    for (flag, value) in [
+        ("--home", home.as_deref()),
+        ("--graphql", graphql.map(str::trim)),
+        ("--node-did", node_did.map(str::trim)),
+    ] {
+        if let Some(value) = value.filter(|value| !value.is_empty()) {
+            let Ok(quoted) = shlex::try_quote(value) else {
+                return String::new();
+            };
+            command.push_str(&format!(" {flag} {quoted}"));
+        }
     }
     command
 }
@@ -443,16 +448,17 @@ fn agent_tools_error(
         return error;
     };
     let holder = cli_owner_tools_holder(home, &refusal.runtime_owner_did, actor);
-    let command = with_node_did(
-        with_target(
-            &refusal.command,
-            args.home.as_deref(),
-            args.graphql.as_deref(),
-        ),
+    let explanation = refusal.explanation(&holder);
+    let command = with_target(
+        &refusal.command,
+        args.home.as_deref(),
+        args.graphql.as_deref(),
         args.node_did.as_deref(),
     );
-    let message = format!("{}\nNext: {command}", refusal.explanation(&holder));
-    error.context(message)
+    if refusal.command.is_empty() || command.is_empty() {
+        return error.context(explanation);
+    }
+    error.context(format!("{explanation}\nNext: {command}"))
 }
 
 fn cli_owner_tools_holder(
@@ -709,6 +715,31 @@ mod tests {
         assert_eq!(
             next(None, Some("http://node/graphql"), Some("did:key:node")),
             "gents config agent tools did:key:agent owner-tools --graphql http://node/graphql --node-did did:key:node"
+        );
+        let path = std::path::Path::new("/other/owner's home");
+        let quoted = gents_protocol::operations::agent::OwnerToolsRefusal::new(
+            "did:key:node",
+            "did:key:owner",
+            "did:key:agent",
+            "owner's tools $x",
+            vec![],
+        );
+        assert_eq!(
+            shlex::split(&quoted.command).unwrap()[5],
+            "owner's tools $x"
+        );
+        let url = "http://node/graphql?a=one&b=two";
+        let command = next(Some(path), Some(url), Some("did:key:node"));
+        assert_eq!(
+            shlex::split(&command).unwrap()[6..],
+            [
+                "--home",
+                "/other/owner's home",
+                "--graphql",
+                url,
+                "--node-did",
+                "did:key:node",
+            ]
         );
     }
 
