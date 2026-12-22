@@ -604,7 +604,11 @@ async fn read_account_usage_as(
     }
     if matches!(
         kind,
-        Kind::OpenAiCompatible | Kind::Vllm | Kind::AnthropicApiKey | Kind::AnthropicCompatible
+        Kind::OpenAiCompatible
+            | Kind::Vllm
+            | Kind::AnthropicApiKey
+            | Kind::AnthropicCompatible
+            | Kind::GoogleAiUltra
     ) {
         return Ok(UsageRead::NotReported);
     }

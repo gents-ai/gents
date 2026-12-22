@@ -16,7 +16,16 @@ open InferenceCall.LimitObservation
 inductive Provider where
   | grok
   | claude
+  | google
   deriving DecidableEq, Repr
+
+/-- Whether a read can ask the provider for an account's usage.
+
+External premise: Google AI Ultra publishes no usage endpoint; its allowance is
+known only from the 429s inference receives. -/
+def Provider.reportsUsage : Provider → Bool
+  | .google => false
+  | _ => true
 
 structure Account where
   provider : Provider
@@ -131,14 +140,16 @@ def throttled (trigger : Trigger) (now : Int) (response : Response) (stored : St
   if shouldRead trigger now stored.readAt then contact now response stored
   else settle .skippedRecent stored
 
-/-- The read of one planned subject. A disabled account or backend, a backend
-with no usage source and a key that does not resolve are settled without
-contacting the provider. -/
-def read (backends : List Backend) (job : Job) (trigger : Trigger) (now : Int)
-    (response : Response) (stored : Stored) : Result :=
+/-- The read of one planned subject. A disabled account or backend, an account
+or backend with no usage source and a key that does not resolve are settled
+without contacting the provider. -/
+def read (accounts : List Account) (backends : List Backend) (job : Job) (trigger : Trigger)
+    (now : Int) (response : Response) (stored : Stored) : Result :=
   if !job.live then settle .disabled stored
   else match job.subject with
-    | .account _ => throttled trigger now response stored
+    | .account index =>
+      if accounts[index]?.all (·.provider.reportsUsage) then throttled trigger now response stored
+      else settle .notReported stored
     | .backend index =>
       match backends[index]? with
       | none => settle .disabled stored
@@ -190,11 +201,22 @@ theorem a_provider_read_leaves_out_account_free_backends (accounts : List Accoun
   · dsimp only at produced
     cases kind : backend.kind <;> simp [kind] at produced
 
-theorem a_disabled_subject_is_never_contacted (backends : List Backend) (job : Job)
-    (trigger : Trigger) (now : Int) (response : Response) (stored : Stored)
-    (off : job.live = false) :
-    read backends job trigger now response stored = settle .disabled stored := by
+theorem a_disabled_subject_is_never_contacted (accounts : List Account)
+    (backends : List Backend) (job : Job) (trigger : Trigger) (now : Int) (response : Response)
+    (stored : Stored) (off : job.live = false) :
+    read accounts backends job trigger now response stored = settle .disabled stored := by
   simp [read, off]
+
+theorem an_account_without_a_usage_source_is_never_contacted (accounts : List Account)
+    (backends : List Backend) (job : Job) (index : Nat) (account : Account) (trigger : Trigger)
+    (now : Int) (response : Response) (stored : Stored)
+    (subject : job.subject = .account index) (held : accounts[index]? = some account)
+    (unreported : account.provider.reportsUsage = false) :
+    (read accounts backends job trigger now response stored).contacted = false := by
+  unfold read
+  split
+  · rfl
+  · simp [subject, held, unreported, settle]
 
 theorem a_skipped_read_stores_nothing (trigger : Trigger) (now : Int) (response : Response)
     (stored : Stored) :
@@ -206,19 +228,20 @@ theorem a_skipped_read_stores_nothing (trigger : Trigger) (now : Int) (response 
   · intro _
     rfl
 
-theorem only_a_contact_changes_what_is_stored (backends : List Backend) (job : Job)
-    (trigger : Trigger) (now : Int) (response : Response) (stored : Stored) :
-    (read backends job trigger now response stored).contacted = false →
-      (read backends job trigger now response stored).stored = stored := by
+theorem only_a_contact_changes_what_is_stored (accounts : List Account)
+    (backends : List Backend) (job : Job) (trigger : Trigger) (now : Int) (response : Response)
+    (stored : Stored) :
+    (read accounts backends job trigger now response stored).contacted = false →
+      (read accounts backends job trigger now response stored).stored = stored := by
   unfold read
   repeat' split
   all_goals first
     | exact fun _ => rfl
     | exact a_skipped_read_stores_nothing trigger now response stored
 
-theorem a_cached_read_contacts_no_one (backends : List Backend) (job : Job) (now : Int)
-    (response : Response) (stored : Stored) :
-    (read backends job .cached now response stored).contacted = false := by
+theorem a_cached_read_contacts_no_one (accounts : List Account) (backends : List Backend)
+    (job : Job) (now : Int) (response : Response) (stored : Stored) :
+    (read accounts backends job .cached now response stored).contacted = false := by
   unfold read
   repeat' split
   all_goals simp [settle, throttled, shouldRead]

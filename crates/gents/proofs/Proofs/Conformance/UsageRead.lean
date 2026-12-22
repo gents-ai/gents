@@ -45,7 +45,7 @@ abbrev Stores := List (Subject × Stored)
 
 def runPass (input : Input) (stores : Stores) (pass : Pass) : Stores × PassSeen :=
   let results := (plan input.accounts input.backends input.filter).map fun job =>
-    (job, read input.backends job pass.trigger pass.second pass.response
+    (job, read input.accounts input.backends job pass.trigger pass.second pass.response
       ((stores.lookup job.subject).getD unread))
   ( results.map fun (job, result) => (job.subject, result.stored)
   , { requests := (results.filter fun (_, result) => result.contacted).length
@@ -68,6 +68,9 @@ def grok (slot : Option String := none) (enabled : Bool := true) : Account :=
 
 def claude (slot : Option String := none) (enabled : Bool := true) : Account :=
   { provider := .claude, slot, enabled }
+
+def google (slot : Option String := none) (enabled : Bool := true) : Account :=
+  { provider := .google, slot, enabled }
 
 def serves (slot : Option String := none) (enabled : Bool := true)
     (provider : Provider := .grok) : Backend :=
@@ -101,6 +104,12 @@ def plans : List Input :=
       filter := some .grok, passes := once }
   , { name := "a read of a provider with no account contacts no one"
       accounts := [grok], backends := [serves, keyless .keyed], filter := some .claude
+      passes := once }
+  , { name := "an account with no usage source is not contacted"
+      accounts := [grok, google, google (some "acct-u2") false]
+      backends := [serves, serves none true .google], filter := none, passes := once }
+  , { name := "a read of a provider with no usage source contacts no one"
+      accounts := [google], backends := [serves none true .google], filter := some .google
       passes := once }
   , { name := "a node with nothing to read"
       accounts := [], backends := [], filter := none, passes := once }

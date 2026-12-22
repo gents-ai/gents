@@ -8,6 +8,7 @@ use gents_lean_vocab::families::usage_read_contracts_passes as family;
 enum Provider {
     Grok,
     Claude,
+    Google,
 }
 
 impl Provider {
@@ -15,6 +16,7 @@ impl Provider {
         match self {
             Self::Grok => GROK,
             Self::Claude => CLAUDE,
+            Self::Google => crate::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER,
         }
     }
 }
@@ -127,6 +129,7 @@ fn stored_backend(
     let kind = match modelled.provider {
         Provider::Grok => "XaiGrokOAuth",
         Provider::Claude => "ClaudeCliSubscription",
+        Provider::Google => "GoogleAiUltra",
     };
     let endpoint = format!("{origin}/api/v1");
     let mut stored = match modelled.kind {
