@@ -118,3 +118,26 @@ pub struct ManagedServerRootValidation {
 pub use gents_desktop_core::home_reset::{
     HomeResetDisposition, IncompatibleStoreScope, IncompatibleStoreView, ManagedServerResetResult,
 };
+
+/// Where the desktop's local node listens for other devices (Lean
+/// `NodeReach`), and the addresses of this computer it may listen on.
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct NodeReachView {
+    /// `None` while the node listens only on this computer.
+    pub listen_address: Option<String>,
+    pub port: u16,
+    pub offered: Vec<OfferedAddressView>,
+    /// The address the running node says other devices reach it at, from its
+    /// `--advertise-graphql-url`, as when a proxy or port forward fronts it.
+    pub advertised_address: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct OfferedAddressView {
+    pub address: String,
+    pub interface: String,
+}

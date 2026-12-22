@@ -1198,6 +1198,8 @@
   "node_provisioning_node_runtime_grants": {"input":{"fields":[["recipient","string"]],"struct":"NodeRuntimeInput"},"output":{"list":"string"}},
   "node_provisioning_reservation": {"input":{"fields":[["name","string"],["created","bool"],["file_synced","bool"],["directory_synced","bool"]],"struct":"ReservationInput"},"output":"bool"},
   "node_provisioning_runtime_nac": {"input":{"fields":[["status",{"enum":"NacStatus","values":["not_configured","enabled","disabled_temporarily"]}],["node_reads_past_dac","bool"]],"struct":"NacInput"},"output":{"fields":[["may_start","bool"]],"struct":"NacOutput"}},
+  "node_reach_offered_v4": {"input":{"fields":[["octets",{"list":"nat"}]],"struct":"V4Input"},"output":"bool"},
+  "node_reach_offered_v6": {"input":{"fields":[["segments",{"list":"nat"}]],"struct":"V6Input"},"output":"bool"},
   "observe_dataset_export_decide_export_row": {"input":{"fields":[["scan_available","bool"],["has_detections","bool"],["redaction_valid","bool"]],"struct":"Input"},"output":{"enum":"ExportRowDecision","values":["emit_clean","emit_redacted","hold_back","refuse_unscanned"]}},
   "observe_dataset_export_decide_session_eligibility": {"input":{"fields":[["source_matches","bool"],["is_archived","bool"],["include_archived","bool"],["meets_min_turns","bool"],["only_verified","bool"],["is_verified","bool"]],"struct":"Input"},"output":{"enum":"SessionEligibility","values":["eligible","skip_source_mismatch","skip_archived","skip_too_few_turns","skip_unverified"]}},
   "observer_resync_asks_retry_now": {"input":{"fields":[["app_event",{"enum":"AppEvent","values":["shown_again","hidden","focused","online","network_changed"]}]],"struct":"Input"},"output":"bool"},

@@ -38,6 +38,7 @@ chrono.workspace = true
 clap = { workspace = true, optional = true }
 edge.workspace = true
 hostname.workspace = true
+if-addrs = "0.15"
 net.workspace = true
 nuclei.workspace = true
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }

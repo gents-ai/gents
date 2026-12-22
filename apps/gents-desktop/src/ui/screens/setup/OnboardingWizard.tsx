@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { useStore } from "zustand";
-import { ArrowRight, Server, Wifi } from "lucide-react";
+import { ArrowRight, QrCode, Server, Wifi } from "lucide-react";
 import { isSavedRemote } from "@source-inc/gents-desktop-client";
 import type {
   DesktopClientSnapshot,
@@ -17,7 +17,11 @@ import {
   type DesktopStartupPhase,
 } from "../../../lib/loadingStatus";
 import { SETUP_COMPLETE_DWELL_MS, StartupProgress } from "./StartupProgress";
-import { supportsLocalManagedServer } from "../../../lib/shellPlatform";
+import {
+  isMobileTauriShell,
+  supportsLocalManagedServer,
+} from "../../../lib/shellPlatform";
+import { CameraRefusedError, scanNodeAddress } from "../../../lib/scanNodeAddress";
 import { AvatarRoll } from "@/screens/AvatarRoll";
 import { saveNodeAvatar } from "@/screens/agent/AgentCard";
 import { avatarKey } from "@/lib/avatar";
@@ -188,6 +192,7 @@ export function OnboardingWizard({
     allowLocal ? "local" : "remote",
   );
   const [address, setAddress] = useState("");
+  const canScan = isMobileTauriShell();
   const accessRequests = useAccessRequests();
   const snapshot = useStore(stores.client, (state) => state.snapshot);
   const [enrollment, setEnrollment] = useState<ClientAccessRequestView | null>(null);
@@ -342,10 +347,10 @@ export function OnboardingWizard({
       dispatch({ type: "ended" });
     }
   };
-  const enrol = async () => {
+  const enrol = async (target: string = address) => {
     dispatch({ type: "requesting" });
     try {
-      const request = await actions.requestRuntimeAccess(address.trim());
+      const request = await actions.requestRuntimeAccess(target.trim());
       setEnrollment(request);
       dispatch({ type: "requested" });
     } catch (e) {
@@ -353,6 +358,18 @@ export function OnboardingWizard({
     } finally {
       dispatch({ type: "ended" });
     }
+  };
+  const scanAndEnrol = async () => {
+    let scanned: string;
+    try {
+      scanned = await scanNodeAddress();
+    } catch (cause) {
+      if (cause instanceof CameraRefusedError)
+        dispatch({ type: "failed", phase: "client-error", error: cause.message });
+      return;
+    }
+    setAddress(scanned);
+    await enrol(scanned);
   };
   if (step === "enrollment" && enrollment) {
     return (
@@ -597,9 +614,21 @@ export function OnboardingWizard({
                   />
                 </Field>
                 <button type="submit" hidden />
+                {canScan && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void scanAndEnrol()}
+                  >
+                    <QrCode /> Scan QR code
+                  </Button>
+                )}
                 <p className="text-xs text-muted-foreground">
-                  Enter the node’s server address. The node’s administrator must approve
-                  this device’s access request.
+                  Enter the node’s server address, or scan its QR code. For a node on a
+                  computer, both are shown on that computer under the node’s Other
+                  devices. The node’s administrator must approve this device’s access
+                  request.
                 </p>
               </form>
             </Option>
@@ -612,7 +641,7 @@ export function OnboardingWizard({
         ) : null}
         <Nav
           onBack={onCancel}
-          next={where === "local" ? createNode : enrol}
+          next={where === "local" ? createNode : () => void enrol()}
           nextLabel={where === "local" ? "Next" : "Request access"}
           busy={busy}
           disabled={

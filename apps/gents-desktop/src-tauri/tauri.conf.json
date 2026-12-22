@@ -37,7 +37,8 @@
         "open-links",
         "plugin-window",
         "product-telemetry",
-        "run-on-startup"
+        "run-on-startup",
+        "scan-qr"
       ]
     }
   },
