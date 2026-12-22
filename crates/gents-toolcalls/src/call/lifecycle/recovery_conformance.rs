@@ -265,7 +265,7 @@ async fn observe_native_restart(
     )
     .await;
     if messages.is_empty() {
-        assert_eq!(report.notifications_repaired, 0, "{name}");
+        assert_eq!(report.tool_calls_recovered, 0, "{name}");
     }
     let observed = observed_restart(
         report.tool_calls_recovered,
