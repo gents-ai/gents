@@ -939,6 +939,10 @@ async fn external_import_real_world_adapter_hygiene() {
     let repo_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let repo_str = repo_dir.to_string_lossy().into_owned();
 
+    // A single token keeps the pagination probe out of indexed checkout paths
+    // containing ordinary words like `native`.
+    const PAGE_PROBE: &str = "raftpagefixture3917";
+
     // 1. Claude: <command-name>/<local-command-stdout> noise + <pasted_content id="..."> unwrap
     let claude_dir = base.join("claude");
     let claude_path = claude_dir.join("projects/-Users-dev-repo/claude-pasted-001.jsonl");
@@ -973,7 +977,7 @@ async fn external_import_real_world_adapter_hygiene() {
             "timestamp": "2026-12-01T10:00:02Z",
             "message": {
                 "role": "user",
-                "content": "<pasted_content id=\"4de7\">\nInvestigate Raft snapshot compaction lag\nDetails about snapshot chunks for sess-raft-native.\n</pasted_content>"
+                "content": format!("<pasted_content id=\"4de7\">\nInvestigate Raft snapshot compaction lag\nDetails about snapshot chunks for {PAGE_PROBE}.\n</pasted_content>")
             }
         }),
         json!({
@@ -1315,7 +1319,7 @@ async fn external_import_real_world_adapter_hygiene() {
 
     // Search pagination must retain native hits across continuation pages (limit=1)
     let _native = ClaimedRequest::client_signed(&db.home, &db.binding)
-        .ids("req-raft-native", "sess-raft-native")
+        .ids("req-raft-native", PAGE_PROBE)
         .content("Investigate Raft snapshot compaction lag on native session")
         .drive(Stage::Admitted)
         .await;
@@ -1324,7 +1328,7 @@ async fn external_import_real_world_adapter_hygiene() {
         json!({
             "argv": ["search"],
             "options": {
-                "query": "sess-raft-native",
+                "query": PAGE_PROBE,
                 "filter": { "include_archived": true },
                 "limit": 1
             }
@@ -1340,7 +1344,7 @@ async fn external_import_real_world_adapter_hygiene() {
         json!({
             "argv": ["search"],
             "options": {
-                "query": "sess-raft-native",
+                "query": PAGE_PROBE,
                 "filter": { "include_archived": true },
                 "limit": 1,
                 "cursor": p1_cursor
@@ -1352,7 +1356,7 @@ async fn external_import_real_world_adapter_hygiene() {
     let seen_two = [p1_sid, p2_sid];
     assert!(
         seen_two.contains(&"ext:claude:claude-pasted-001")
-            && seen_two.contains(&"sess-raft-native"),
+            && seen_two.contains(&PAGE_PROBE),
         "pagination must return both indexed lexical hit and native hit across pages: page1={page1}, page2={page2}"
     );
 
