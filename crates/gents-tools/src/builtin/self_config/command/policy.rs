@@ -1327,7 +1327,13 @@ mod tests {
     fn contracts_policy_resource_exposure_matches_lean() {
         gents_lean_vocab::families::contracts_policy_resource_exposure::replay(|i| {
             let categories = i.categories.iter().cloned().collect::<BTreeSet<_>>();
-            model_resources(&categories, false).contains(&"policy")
+            grants::model_resources_with_catalog(
+                &categories,
+                false,
+                categories.contains("node"),
+                false,
+            )
+            .contains(&"policy")
         });
     }
 

@@ -155,6 +155,7 @@ impl ConfigCommandTool {
                     preview_granted: self.preview,
                     pack_install: held.pack_install,
                     file_mode,
+                    tenant_bounded: self.tenant_bounded,
                 },
             )?;
             return Ok(if self.preview {
@@ -219,6 +220,7 @@ impl ConfigCommandTool {
                     preview_granted: self.preview,
                     pack_install: held.pack_install,
                     file_mode,
+                    tenant_bounded: self.tenant_bounded,
                 },
             )?;
             return Ok(if self.preview {
@@ -419,6 +421,7 @@ impl ConfigCommandTool {
                         &self.categories,
                         target,
                         self.holds_catalog_grant(),
+                        self.tenant_bounded,
                     )
                 })
             })
@@ -642,6 +645,7 @@ struct CrudHelpContext {
     preview_granted: bool,
     pack_install: bool,
     file_mode: gents_documents::FileToolMode,
+    tenant_bounded: bool,
 }
 
 pub(super) fn help_resource(word: &str) -> &str {
@@ -1307,6 +1311,16 @@ fn crud_page(
     for (title, steps) in recipes(resource).into_iter().take(1) {
         writeln!(out, "Recipe: {title}")?;
         for (call, next) in steps {
+            if context.tenant_bounded
+                && (call["argv"]
+                    .as_array()
+                    .and_then(|argv| argv.first())
+                    .and_then(Value::as_str)
+                    == Some("agent-target")
+                    || call.pointer("/set/agents").is_some())
+            {
+                continue;
+            }
             if resource == "page"
                 && !context.renders
                 && call["argv"].as_array().is_some_and(|argv| {

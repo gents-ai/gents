@@ -14,7 +14,7 @@ pub const ALLOWED_TENANT_SELF_CONFIG_CATEGORIES: &[&str] =
 pub const NODE_ONLY_SELF_CONFIG_CATEGORIES: &[&str] =
     &["node", "backend", "profile", "mcp_service"];
 
-const ENGINEER_MAILBOX_SURFACE_ID: &str = "engineer-mailbox";
+pub const ENGINEER_MAILBOX_SURFACE_ID: &str = "engineer-mailbox";
 
 /// Validate a candidate `Tools` document against the positive pure-DB
 /// `TenantToolsCeiling` allowlist (`SelfConfig.TenantToolsCeiling.tenantToolCeiling`).
