@@ -5,6 +5,7 @@ ifeq ($(shell uname -s),Darwin)
 GENTS_BUILD_ENV := python3 scripts/ci/macos_linker.py
 endif
 GENTS_CARGO := $(GENTS_BUILD_ENV) $(CARGO)
+GENTS_TEST_CARGO := $(GENTS_BUILD_ENV) python3 scripts/ci/test_env.py -- $(CARGO)
 CARGO_TARGET_DIR ?= target
 LAKE ?= lake
 NPM ?= npm
@@ -50,6 +51,7 @@ help:
 	@echo "  make fmt                   Format Rust and desktop UI code"
 	@echo "  make fmt-check             Check Rust and desktop UI formatting"
 	@echo "  make lint                  Check the product build, then clippy all targets (-D warnings)"
+	@echo "  make check-variants        Run CI lint-variants checks locally (live-e2e, vera, wasi, desktop-capabilities)"
 	@echo "  make proofs                Build Lean proofs"
 	@echo "  make lean-packages         Provision Lean proofs/.lake/packages from cache or Mathlib"
 	@echo "  make gate [BASE=origin/main]  Run the pull request gate for this change (what CI runs)"
@@ -460,7 +462,7 @@ dist-docs:
 	@rm -rf "$(DIST_DIR)/$(DOCS_ARTIFACT)"
 	@ls -lh "$(DIST_DIR)/$(DOCS_ARTIFACT).tar.gz" "$(DIST_DIR)/SHA256SUMS-docs.txt"
 
-.PHONY: fmt fmt-check lint proofs lean-packages lean-regen
+.PHONY: fmt fmt-check lint check-variants proofs lean-packages lean-regen
 fmt:
 	$(GENTS_CARGO) fmt --all
 	$(NPM) --prefix $(DESKTOP_DIR) run format
@@ -472,6 +474,12 @@ fmt-check:
 lint:
 	$(GENTS_CARGO) check --workspace $(CARGO_PROFILE_FLAG)
 	$(GENTS_CARGO) clippy --workspace --all-targets $(CARGO_PROFILE_FLAG) -- -D warnings
+
+check-variants:
+	$(GENTS_CARGO) clippy -p gents -p gents-cli --tests --features gents/live-e2e,gents-cli/live-e2e $(CARGO_PROFILE_FLAG) -- -D warnings
+	$(GENTS_CARGO) check -p gents-cli --tests --features vera $(CARGO_PROFILE_FLAG)
+	$(GENTS_CARGO) build -p gents-loop --target wasm32-wasip1 $(CARGO_PROFILE_FLAG)
+	./scripts/check-desktop-capabilities.sh
 
 proofs:
 	cd $(PROOFS_DIR) && $(LAKE) build
@@ -499,6 +507,8 @@ gate-run:
 
 gate-selftest:
 	python3 scripts/ci/test_gate.py
+	python3 scripts/ci/test_test_env.py
+	python3 scripts/ci/test_runner_preflight.py
 	bash scripts/tests/macos-linker-cache.test.sh
 	bash scripts/tests/provision-lean-packages.test.sh
 	python3 scripts/test-check-ios-provisioning.py
@@ -516,16 +526,16 @@ test: test-agent test-cli test-eval-drivers
 RUNTIME_TEST_PACKAGES = $(shell $(GATE) packages store session runtime) gents-loop
 
 test-agent:
-	$(GENTS_CARGO) test --no-fail-fast $(addprefix -p ,$(RUNTIME_TEST_PACKAGES)) $(CARGO_PROFILE_FLAG)
+	$(GENTS_TEST_CARGO) test --no-fail-fast $(addprefix -p ,$(RUNTIME_TEST_PACKAGES)) $(CARGO_PROFILE_FLAG)
 
 test-agent-conformance:
-	$(GENTS_CARGO) test -p gents --test integration conformance:: $(CARGO_PROFILE_FLAG)
+	$(GENTS_TEST_CARGO) test -p gents --test integration conformance:: $(CARGO_PROFILE_FLAG)
 
 test-eval-drivers:
-	$(GENTS_CARGO) test -p gents-eval $(CARGO_PROFILE_FLAG)
+	$(GENTS_TEST_CARGO) test -p gents-eval $(CARGO_PROFILE_FLAG)
 
 test-evals:
-	$(GENTS_CARGO) test -p gents-eval --test integration eval_runner_canary:: $(CARGO_PROFILE_FLAG)
+	$(GENTS_TEST_CARGO) test -p gents-eval --test integration eval_runner_canary:: $(CARGO_PROFILE_FLAG)
 
 live-configurator-eval:
 	GENTS_EVAL_TARGET=$${GENTS_EVAL_TARGET:-workstation-1} scripts/evals/run-ladder.sh $${GENTS_EVAL_SUITE:-all} $${GENTS_EVAL_TRIALS:-3} $${GENTS_EVAL_CONCURRENCY:-4}
@@ -533,7 +543,7 @@ live-configurator-eval:
 test-agent-e2e: live-agent
 
 test-cli:
-	$(GENTS_CARGO) test -p gents-cli $(CARGO_PROFILE_FLAG) -- --nocapture
+	$(GENTS_TEST_CARGO) test -p gents-cli $(CARGO_PROFILE_FLAG) -- --nocapture
 
 .PHONY: desktop-ui desktop-ui-qa-sweep desktop-ui-unit desktop-ui-e2e desktop-ui-invariants desktop-ui-screenshots desktop-ui-fuzz desktop-ui-fuzz-long desktop-ui-agent desktop-ui-visual desktop-ui-live-e2e desktop-ui-live-e2e-real desktop-native-preflight desktop-native-dev desktop-native-build
 desktop-ui:

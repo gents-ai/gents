@@ -37,3 +37,6 @@ gents-desktop-core = { path = ".", features = ["test-fixtures", "typescript"] }
 defra-core.workspace = true
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
+
+[lints]
+workspace = true

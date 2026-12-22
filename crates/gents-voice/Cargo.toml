@@ -24,3 +24,6 @@ tracing.workspace = true
 [dev-dependencies]
 gents-lean-vocab = { path = "../gents-lean-vocab" }
 edge = { workspace = true, features = ["testing"] }
+
+[lints]
+workspace = true

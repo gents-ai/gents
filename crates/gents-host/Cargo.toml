@@ -82,3 +82,6 @@ futures = "0.3"
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
+
+[lints]
+workspace = true

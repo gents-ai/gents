@@ -306,7 +306,7 @@ jobs:
         env:
           HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || 'a deleted repository' }}
         run: |
-          message="This pull request comes from ${HEAD_REPOSITORY}, so jobs that run on self-hosted runners (lint, lint-variants, contract, test, build, shard, desktop-ui-bombadil, core-packs build, adapter-interop) are skipped and gate fails if the plan selected one; the other jobs run on GitHub-hosted runners. A maintainer reruns the change from a branch of this repository to test it on the self-hosted runners."
+          message="This pull request comes from ${HEAD_REPOSITORY}, so jobs that run on self-hosted runners (lint, lint-variants, lean-contract, contract, test, build, shard, desktop-ui-bombadil, core-packs build, adapter-interop) are skipped and gate fails if the plan selected one; the other jobs run on GitHub-hosted runners. A maintainer reruns the change from a branch of this repository to test it on the self-hosted runners."
           echo "::notice title=Self-hosted jobs skipped for a fork::${message}"
           printf '### Self-hosted jobs skipped for a fork\n\n%s\n' "${message}" >> "${GITHUB_STEP_SUMMARY}"
 
@@ -564,6 +564,48 @@ jobs:
         with:
           unit: ${{ matrix.unit }}
 
+  # Pre-gate for Lean contract compilation when proofs are in scope: fails once
+  # upstream instead of failing every parallel test/build shard, while skipping
+  # with zero latency on normal non-Lean pull requests.
+  lean-contract:
+    needs: plan
+    if: >-
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository) &&
+      contains(fromJSON(needs.plan.outputs.jobs), 'lean-contract')
+    runs-on: ${{ fromJSON(needs.plan.outputs.plan).runs_on.portable }}
+    timeout-minutes: 30
+    env:
+      GATE_PLAN: ${{ needs.plan.outputs.plan }}
+      CARGO_BUILD_JOBS: ${{ fromJSON(needs.plan.outputs.plan).build_jobs.portable || vars.CARGO_BUILD_JOBS || '12' }}
+    steps:
+      - *checkout-self-hosted-macos
+      - *checkout-elsewhere
+
+      - name: Record the host's live Gents node
+        if: runner.os == 'macOS' && runner.environment == 'self-hosted'
+        run: .github/scripts/host-runtime-service.sh record
+
+      - uses: ./.github/actions/rust-runner
+        with:
+          lean: "true"
+          lean-contract: deferred
+          role: portable
+
+      - name: Build and verify the Lean contract snapshot
+        run: make gate-run JOB=lean-contract
+
+      # Read-only; fails the job when one of its steps stopped the host's live node.
+      - name: Check the host's live Gents node is still running
+        if: always() && runner.os == 'macOS' && runner.environment == 'self-hosted'
+        run: .github/scripts/host-runtime-service.sh verify
+
+      - name: Record the pass
+        if: success()
+        uses: ./.github/actions/gate-record
+        with:
+          unit: lean-contract
+
   # Proofs, the files generated from them, the one-consumer-per-family scan
   # and, when the foundation group does not run them, the structure ratchets.
   contract:
@@ -630,10 +672,13 @@ jobs:
   # `jobs` in .github/ci-runners.json bound the job's compile and test parallelism.
   test:
     name: ${{ matrix.job }}
-    needs: plan
+    needs: [plan, lean-contract]
     if: >-
+      !cancelled() &&
+      needs.plan.result == 'success' &&
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (needs.lean-contract.result == 'success' || needs.lean-contract.result == 'skipped') &&
       needs.plan.outputs.tests == 'true'
     runs-on: ${{ matrix.runs_on }}
     timeout-minutes: ${{ matrix.timeout }}
@@ -708,10 +753,13 @@ jobs:
   # slices of it, compiling nothing.
   build:
     name: build (${{ matrix.archive }}${{ matrix.partitions && format(' {0}/{1}', matrix.partition, matrix.partitions) || (matrix.partition && format(' {0}', matrix.partition) || '') }})
-    needs: plan
+    needs: [plan, lean-contract]
     if: >-
+      !cancelled() &&
+      needs.plan.result == 'success' &&
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository) &&
+      (needs.lean-contract.result == 'success' || needs.lean-contract.result == 'skipped') &&
       contains(fromJSON(needs.plan.outputs.jobs), 'build:portable')
     runs-on: ${{ matrix.runs_on }}
     timeout-minutes: ${{ matrix.timeout }}
@@ -779,6 +827,9 @@ jobs:
     name: test (${{ matrix.archive }} ${{ matrix.index }}/${{ matrix.count }})
     needs: [plan, build]
     if: >-
+      !cancelled() &&
+      needs.plan.result == 'success' &&
+      needs.build.result == 'success' &&
       (github.event_name != 'pull_request' ||
       github.event.pull_request.head.repo.full_name == github.repository) &&
       contains(fromJSON(needs.plan.outputs.jobs), 'shard:portable')
@@ -1134,6 +1185,7 @@ jobs:
       - fmt
       - lint
       - lint-variants
+      - lean-contract
       - contract
       - test
       - build
