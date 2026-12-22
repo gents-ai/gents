@@ -1267,7 +1267,9 @@ mod plugin {
                     gents_session::defra_tools::defra_query::DefraQueryTool::new(
                         node.clone(),
                         CollectionScope::all(),
-                        "did:key:query-reader".parse().unwrap(),
+                        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+                            .parse()
+                            .unwrap(),
                     ),
                 );
             }

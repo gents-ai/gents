@@ -8,7 +8,13 @@ use super::*;
 use crate::builtin::db::DbTool;
 
 fn query_tool(node: Arc<defra_node::Node>, scope: CollectionScope) -> DefraQueryTool {
-    DefraQueryTool::new(node, scope, "did:key:query-reader".parse().unwrap())
+    DefraQueryTool::new(
+        node,
+        scope,
+        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+            .parse()
+            .unwrap(),
+    )
 }
 
 #[nuclei::test]
