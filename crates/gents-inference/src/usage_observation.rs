@@ -477,6 +477,7 @@ impl UsageReporter {
     /// Records a structured usage window observed off a provider refusal body
     /// (such as Google AI Ultra's monthly allowance 429) without blocking the
     /// response path.
+    #[cfg(feature = "provider-clients")]
     pub(crate) fn record_window(self: &Arc<Self>, window: account_usage::UsageWindow) {
         let report = UsageReport {
             windows: vec![window],
