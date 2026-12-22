@@ -31,13 +31,25 @@ struct ParsedErrorBody {
     retry_delay_secs: Option<u64>,
 }
 
-enum RateLimitKind {
+/// What one 429 states, as read from its body and headers.
+pub(super) struct RateLimitFacts<'a> {
+    pub(super) allowance_window: Option<&'a str>,
+    pub(super) stated_window: Option<&'a str>,
+    pub(super) stated_zero_limit: bool,
+    pub(super) upgrade_asked: bool,
+    pub(super) quota_limit_zero: bool,
+    pub(super) quota_window: Option<&'a str>,
+    pub(super) retry_after_secs: Option<u64>,
+    pub(super) retry_delay_secs: Option<u64>,
+}
+
+pub(super) enum RateLimitKind<'a> {
     PerMinute,
     NotOnPlan,
     Allowance {
         explained: bool,
         reset_secs: Option<u64>,
-        window: &'static str,
+        window: &'a str,
     },
 }
 
@@ -65,7 +77,7 @@ pub fn classify_http_error(
     };
 
     if status == 429 {
-        return match classify_rate_limit(&parsed, retry_after_secs) {
+        return match RateLimitFacts::observe(&parsed, retry_after_secs).classify() {
             RateLimitKind::PerMinute => GoogleInteractionsError {
                 message: format_msg(None),
                 retryable: true,
@@ -164,46 +176,58 @@ fn sanitized_allowance_match(message: &str) -> Option<(bool, &'static str)> {
     Some((zero_limit, window))
 }
 
-/// External premise: Google Interactions 429 responses sometimes convey
-/// zero-limit tier rejections only through the wire message text
-/// ("Please upgrade your tier" without "Please retry in").
-fn classify_rate_limit(parsed: &ParsedErrorBody, retry_after_secs: Option<u64>) -> RateLimitKind {
-    let allowance_window = allowance_message_window(&parsed.message);
-    let allowance_message = allowance_window.is_some();
-    let sanitized = sanitized_allowance_match(&parsed.message);
-    let upgrade_only = parsed.message.contains("Please upgrade your tier")
-        && !parsed.message.contains("Please retry in")
-        && retry_after_secs.is_none();
+impl RateLimitFacts<'static> {
+    /// External premise: Google Interactions 429 responses sometimes convey
+    /// zero-limit tier rejections only through the wire message text
+    /// ("Please upgrade your tier" without "Please retry in").
+    fn observe(parsed: &ParsedErrorBody, retry_after_secs: Option<u64>) -> Self {
+        let stated = sanitized_allowance_match(&parsed.message);
+        Self {
+            allowance_window: allowance_message_window(&parsed.message),
+            stated_window: stated.map(|(_, window)| window),
+            stated_zero_limit: stated.is_some_and(|(zero, _)| zero),
+            upgrade_asked: parsed.message.contains("Please upgrade your tier")
+                && !parsed.message.contains("Please retry in"),
+            quota_limit_zero: parsed.quota_limit == Some(0),
+            quota_window: parsed.quota_window,
+            retry_after_secs,
+            retry_delay_secs: parsed.retry_delay_secs,
+        }
+    }
+}
 
-    if sanitized.is_some_and(|(zero, _)| zero)
-        || (!allowance_message && (parsed.quota_limit == Some(0) || upgrade_only))
-    {
-        return RateLimitKind::NotOnPlan;
+impl<'a> RateLimitFacts<'a> {
+    pub(super) fn classify(&self) -> RateLimitKind<'a> {
+        let allowance_message = self.allowance_window.is_some();
+        let zero_stated = self.stated_window.is_some() && self.stated_zero_limit;
+        let upgrade_only = self.upgrade_asked && self.retry_after_secs.is_none();
+        if zero_stated || (!allowance_message && (self.quota_limit_zero || upgrade_only)) {
+            return RateLimitKind::NotOnPlan;
+        }
+        let reset_secs = self
+            .retry_after_secs
+            .filter(|&secs| secs >= MIN_RESET_SECONDS)
+            .or_else(|| {
+                self.retry_delay_secs
+                    .filter(|&secs| secs >= MIN_RESET_SECONDS)
+            });
+        if allowance_message
+            || self.stated_window.is_some()
+            || self.quota_window.is_some()
+            || reset_secs.is_some()
+        {
+            return RateLimitKind::Allowance {
+                explained: allowance_message,
+                reset_secs,
+                window: self
+                    .quota_window
+                    .or(self.allowance_window)
+                    .or(self.stated_window)
+                    .unwrap_or("monthly"),
+            };
+        }
+        RateLimitKind::PerMinute
     }
-    let long_wait = retry_after_secs
-        .filter(|&secs| secs >= MIN_RESET_SECONDS)
-        .or_else(|| {
-            parsed
-                .retry_delay_secs
-                .filter(|&secs| secs >= MIN_RESET_SECONDS)
-        });
-    if allowance_message
-        || sanitized.is_some()
-        || parsed.quota_window.is_some()
-        || long_wait.is_some()
-    {
-        let window = parsed
-            .quota_window
-            .or(allowance_window)
-            .or_else(|| sanitized.map(|(_, w)| w))
-            .unwrap_or("monthly");
-        return RateLimitKind::Allowance {
-            explained: allowance_message,
-            reset_secs: long_wait,
-            window,
-        };
-    }
-    RateLimitKind::PerMinute
 }
 
 /// External premise: flat Google Interactions 400/403 error bodies omit

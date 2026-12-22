@@ -47,6 +47,8 @@ import Proofs.Conformance.ParkedUnassigned
 import Proofs.Conformance.ParkOutcome
 import Proofs.Conformance.CompletionPresentation
 import Proofs.Conformance.MessageTime
+import Proofs.Conformance.GoogleRefusal
+import Proofs.Conformance.GoogleThinking
 import Proofs.Conformance.PostponedDeviceGroup
 import Proofs.Conformance.ReceiptStubIds
 import Proofs.Conformance.AgentReadTarget

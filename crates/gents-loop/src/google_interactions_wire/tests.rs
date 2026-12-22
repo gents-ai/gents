@@ -52,32 +52,19 @@ fn request_sends_stateless_body_with_clamped_thinking_and_no_temperature() {
 }
 
 #[test]
-fn thinking_level_clamping_follows_model_limits() {
-    assert_eq!(clamp_thinking_level("gemini-4-hydrogen", "none"), None);
-    assert_eq!(
-        clamp_thinking_level("gemini-4-hydrogen", "minimal"),
-        Some("low")
-    );
-    assert_eq!(
-        clamp_thinking_level("gemini-4-hydrogen", "xhigh"),
-        Some("xhigh")
-    );
-    assert_eq!(
-        clamp_thinking_level("gemini-4-hydrogen", "ultra"),
-        Some("xhigh")
-    );
-    assert_eq!(
-        clamp_thinking_level("gemini-4-carbon", "xhigh"),
-        Some("high")
-    );
-    assert_eq!(
-        clamp_thinking_level("gemini-3.5-flash-lite", "minimal"),
-        Some("minimal")
-    );
-    assert_eq!(
-        clamp_thinking_level("gemini-3.5-flash-lite", "xhigh"),
-        Some("high")
-    );
+fn thinking_levels_follow_the_lean_model() {
+    gents_lean_vocab::families::prompt_assembly_google_thinking_levels::replay(|input| {
+        clamp_thinking_level(&input.model, &input.effort).map(str::to_owned)
+    });
+}
+
+#[test]
+fn model_catalog_follows_the_lean_model() {
+    let ids: Vec<String> = GOOGLE_AI_ULTRA_MODELS
+        .iter()
+        .map(|model| model.id.to_owned())
+        .collect();
+    gents_lean_vocab::families::prompt_assembly_google_thinking_model_vocabulary::replay(&ids);
 }
 
 #[test]
@@ -478,4 +465,37 @@ fn short_retry_after_does_not_mask_retry_info_or_label_window_wrong() {
     assert!(classified.usage_exhausted);
     assert_eq!(classified.reset_secs, Some(7200));
     assert_eq!(classified.quota_window, Some("daily"));
+}
+
+#[test]
+fn rate_limit_classification_follows_the_lean_model() {
+    use super::error::{RateLimitFacts, RateLimitKind};
+    use gents_lean_vocab::families::google_refusal_classification::{replay, Outcome};
+    replay(|input| {
+        let facts = RateLimitFacts {
+            allowance_window: input.allowance_window.as_deref(),
+            stated_window: input.stated_window.as_deref(),
+            stated_zero_limit: input.stated_zero_limit,
+            upgrade_asked: input.upgrade_asked,
+            quota_limit_zero: input.quota_limit_zero,
+            quota_window: input.quota_window.as_deref(),
+            retry_after_secs: input.retry_after,
+            retry_delay_secs: input.retry_delay,
+        };
+        let (kind, explained, reset_secs, window) = match facts.classify() {
+            RateLimitKind::PerMinute => ("per_minute", false, None, None),
+            RateLimitKind::NotOnPlan => ("not_on_plan", false, None, None),
+            RateLimitKind::Allowance {
+                explained,
+                reset_secs,
+                window,
+            } => ("allowance", explained, reset_secs, Some(window.to_owned())),
+        };
+        Outcome {
+            kind: kind.to_owned(),
+            explained,
+            reset_secs,
+            window,
+        }
+    });
 }
