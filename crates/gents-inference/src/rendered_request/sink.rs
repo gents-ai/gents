@@ -593,8 +593,8 @@ struct BlockPin {
     field_commit_cid: String,
 }
 
-/// Committed pins, so a follow-up capture pins only the blocks it adds. A block's
-/// `_docID` and its `payload` field commit never change after commit.
+/// Committed pins, so a follow-up capture reads commits only for the blocks it
+/// adds. A stored block's `payload` field commit never changes.
 #[derive(Default)]
 struct BlockPinCache {
     sessions: std::sync::Mutex<RapidHashMap<String, RapidHashMap<String, BlockPin>>>,
@@ -800,34 +800,41 @@ async fn pin_blocks_in_txn(
     blocks: &[&super::encoding::ChunkedBlock],
     cache: Option<&BlockPinCache>,
 ) -> Result<std::collections::BTreeMap<String, BlockPin>> {
-    let mut pins = cache
+    let cached = cache
         .map(|cache| cache.take(&scope.session_doc_id, blocks))
         .unwrap_or_default();
-    let missing = blocks
-        .iter()
-        .copied()
-        .filter(|block| !pins.contains_key(&block.content_key))
-        .collect::<Vec<_>>();
-    if missing.is_empty() {
-        return Ok(pins);
-    }
-    let keys = missing
+    // Existence is read every time so a lost block still refuses the capture;
+    // only the commit lookup is skipped for cached blocks.
+    let keys = blocks
         .iter()
         .map(|block| block.content_key.as_str())
         .collect::<Vec<_>>();
     let mut doc_ids = stored_block_doc_ids_in_txn(txn, scope, &keys).await?;
-    let created = missing
+    let created = blocks
         .iter()
         .copied()
         .filter(|block| !doc_ids.contains_key(&block.content_key))
         .collect::<Vec<_>>();
     doc_ids.extend(create_blocks_in_txn(txn, scope, &created).await?);
-    let witness_docs = missing
+    let mut pins = std::collections::BTreeMap::new();
+    let mut unpinned = Vec::new();
+    for block in blocks.iter().copied() {
+        match cached.get(&block.content_key) {
+            Some(pin) if pin.doc_id == doc_ids[&block.content_key] => {
+                pins.insert(block.content_key.clone(), pin.clone());
+            }
+            _ => unpinned.push(block),
+        }
+    }
+    if unpinned.is_empty() {
+        return Ok(pins);
+    }
+    let witness_docs = unpinned
         .iter()
         .map(|block| doc_ids[&block.content_key].clone())
         .collect::<Vec<_>>();
     let witnesses = super::commits::field_commits_in_txn(txn, &witness_docs, "payload").await?;
-    for ((block, doc_id), commit) in missing.iter().zip(witness_docs).zip(witnesses) {
+    for ((block, doc_id), commit) in unpinned.iter().zip(witness_docs).zip(witnesses) {
         let commit = commit
             .with_context(|| format!("capture block {doc_id} lacks a payload field commit"))?;
         pins.insert(
