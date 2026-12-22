@@ -491,3 +491,35 @@ fn stale_store_diagnostics_follow_the_error_that_was_recorded() {
         managed.last_error.is_none()
     });
 }
+
+#[test]
+fn a_service_serving_another_home_names_that_home_and_the_move() {
+    let another = gents_service::native_service::AnotherHomesService {
+        label: gents_service::native_service::SERVICE_LABEL,
+        home: "/home/me/.gents".to_string(),
+        serving: Some(PathBuf::from("/home/me/dev-node")),
+        definition: Some(PathBuf::from(
+            "/home/me/.config/systemd/user/gents-runtime.service",
+        )),
+    };
+    let idle = || status_from(&ManagedServerRuntimeState::default(), None, None, None, None);
+
+    let mut status = idle();
+    project_another_homes_service(&mut status, Some(&another), false);
+    let error = status.error.expect("the other home is named");
+    assert!(error.starts_with("The background service"), "{error}");
+    assert!(error.contains("/home/me/dev-node"), "{error}");
+    assert!(
+        error.contains("gents runtime service repoint --home /home/me/.gents"),
+        "{error}"
+    );
+
+    let mut starting = idle();
+    project_another_homes_service(&mut starting, Some(&another), true);
+    assert_eq!(starting.error, None);
+
+    let mut failed = idle();
+    failed.error = Some("the node keeps exiting".to_string());
+    project_another_homes_service(&mut failed, Some(&another), false);
+    assert_eq!(failed.error.as_deref(), Some("the node keeps exiting"));
+}
