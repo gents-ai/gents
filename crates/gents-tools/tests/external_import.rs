@@ -947,7 +947,7 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
             gents_tools::session_recall::inject(
                 access,
                 &request,
-                "production cutover for the payment runner",
+                "DiskANN index tuning parameters",
                 &limits,
             )
             .await
@@ -956,7 +956,10 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
     let imported = recalled(false, true)
         .await
         .expect("an imported session is recalled when its switch is on");
-    assert!(imported.contains("payment runner"), "{imported}");
+    assert!(
+        imported.contains("codex-thread-001") && imported.contains("lBuild=100"),
+        "{imported}"
+    );
     assert_eq!(
         recalled(true, false).await,
         None,
