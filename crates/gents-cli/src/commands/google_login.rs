@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use gents_google_login::{run_loopback_login, LoginOptions};
 use gents_protocol::google_ai_ultra_oauth::SIGN_IN_TERMS_NOTICE;
 use serde_json::{json, Value};
-use tokio_util::sync::CancellationToken;
+use nuclei::sync::CancellationToken;
 
 use crate::cli::args::GoogleLoginArgs;
 use crate::commands::login_wait::{connect_first_sign_in, print_sign_in_notes, until_cancelled};
@@ -73,12 +73,13 @@ where
             server.auth_url, server.redirect_uri
         );
         io::stderr().flush()?;
-        let paste_task = tokio::spawn(async move {
-            let line = tokio::task::spawn_blocking(|| {
+        let paste_task = nuclei::spawn(async move {
+            let line = nuclei::task::spawn_blocking(|| {
                 let mut line = String::new();
                 io::stdin().lock().read_line(&mut line)?;
                 Ok::<String, io::Error>(line)
             })
+            .join()
             .await
             .context("reading pasted callback URL")??;
             if line.trim().is_empty() {
@@ -94,21 +95,17 @@ where
             async {
                 let mut done = Box::pin(server.block_until_done());
                 let mut pasted = paste_task;
-                tokio::select! {
+                nuclei::select! {
                     result = &mut done => {
                         pasted.abort();
                         result.context("Google AI Ultra login failed")
                     }
                     paste_res = &mut pasted => {
                         match paste_res {
-                            Ok(Ok(())) => done.await.context("Google AI Ultra manual login failed"),
-                            Ok(Err(error)) => {
+                            Ok(()) => done.await.context("Google AI Ultra manual login failed"),
+                            Err(error) => {
                                 stop_for_paste.shutdown();
                                 Err(error)
-                            }
-                            Err(join_err) => {
-                                stop_for_paste.shutdown();
-                                Err(anyhow::anyhow!("reading pasted callback URL failed: {join_err}"))
                             }
                         }
                     }

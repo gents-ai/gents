@@ -5301,6 +5301,7 @@ dependencies = [
  "gents-documents",
  "gents-eval",
  "gents-fs-runner",
+ "gents-google-login",
  "gents-host",
  "gents-inference",
  "gents-lean-contract",
@@ -5499,6 +5500,7 @@ dependencies = [
  "gents-desktop-bridge",
  "gents-desktop-core",
  "gents-documents",
+ "gents-google-login",
  "gents-host",
  "gents-inference",
  "gents-lean-contract",
@@ -5760,6 +5762,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "gents-google-login"
+version = "1.0.0-rc8"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "gents-login-ui",
+ "gents-protocol",
+ "net",
+ "nuclei",
+ "p256",
+ "rand 0.10.3",
+ "rapidhash",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "thiserror 2.0.21",
+ "tiny_http",
+ "url",
+ "webbrowser",
+]
+
+[[package]]
 name = "gents-host"
 version = "1.0.0-rc8"
 dependencies = [
@@ -5846,6 +5870,7 @@ dependencies = [
  "futures-io",
  "gents-claude",
  "gents-documents",
+ "gents-google-login",
  "gents-inference",
  "gents-lean-contract",
  "gents-lean-vocab",

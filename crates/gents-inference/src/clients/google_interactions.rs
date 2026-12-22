@@ -246,7 +246,7 @@ fn classify_google_stream_error(
 /// editable backend metadata cannot redirect a user's Google bearer token to
 /// an untrusted third-party server.
 pub fn validate_google_interactions_endpoint(endpoint: &str) -> Result<()> {
-    let url = reqwest::Url::parse(endpoint).map_err(|error| {
+    let url = url::Url::parse(endpoint).map_err(|error| {
         anyhow::anyhow!("invalid Google AI Ultra endpoint {endpoint:?}: {error}")
     })?;
     let host = url
@@ -309,7 +309,7 @@ pub async fn build_google_interactions_client(
 mod tests {
     use super::*;
     use gents_loop::provider_limit::classify_attempt_provider_limit;
-    use reqwest::StatusCode;
+    use http::StatusCode;
 
     #[test]
     fn monthly_allowance_429_becomes_usage_exhausted_and_not_on_plan_is_provider_error() {
@@ -456,7 +456,7 @@ mod tests {
         .is_err());
     }
 
-    #[tokio::test]
+    #[nuclei::test]
     async fn monthly_allowance_429_records_monthly_usage_window_in_cache() {
         let store = gents_documents::test_support::SignedHome::start(
             "google-interactions-usage",

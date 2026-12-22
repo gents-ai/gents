@@ -82,7 +82,7 @@ pub(crate) async fn refresh_google_token(
     refresh_token: &str,
     dpop_key_json: Option<&str>,
     dpop_nonce: Option<&str>,
-    http: &reqwest::Client,
+    http: &net::http::Client,
 ) -> Result<RefreshedTokens, OAuthAuthProblem> {
     let owned_client;
     let client = match client {

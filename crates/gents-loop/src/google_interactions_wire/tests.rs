@@ -201,7 +201,7 @@ fn sse_frame(data: serde_json::Value) -> String {
     format!("event: {event_type}\ndata: {data}\n\n")
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn decodes_thought_text_function_call_and_usage_from_sse() {
     let payload = [
         sse_frame(json!({"event_type": "step.start", "index": 0, "step": {"type": "thought"}})),
@@ -279,7 +279,7 @@ async fn decodes_thought_text_function_call_and_usage_from_sse() {
     assert_eq!(end.token_usage.provider_total_tokens, Some(184));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn fails_stream_that_ends_before_interaction_completed() {
     let payload = [
         sse_frame(json!({"event_type": "step.start", "index": 0, "step": {"type": "model_output"}})),

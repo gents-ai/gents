@@ -105,8 +105,20 @@ impl std::fmt::Debug for RefreshedGoogleTokens {
     }
 }
 
+/// What failed in a token request, without the URL or body: both can carry
+/// codes and secrets that must not reach logs.
+pub(crate) fn transport_kind(error: &net::Error) -> &'static str {
+    if error.is_timeout() {
+        "Google token request timed out"
+    } else if error.is_connect() {
+        "could not connect to Google's token endpoint"
+    } else {
+        "Google token request failed"
+    }
+}
+
 pub(crate) async fn post_token(
-    http: &reqwest::Client,
+    http: &net::http::Client,
     token_url: &str,
     client: &GoogleAiUltraClient,
     params: &[(&str, &str)],
@@ -124,7 +136,7 @@ pub(crate) async fn post_token(
         .form(&form)
         .send()
         .await
-        .map_err(|error| GoogleOAuthError::Transport(error.without_url().to_string()))?;
+        .map_err(|error| GoogleOAuthError::Transport(transport_kind(&error).to_owned()))?;
 
     let status = response.status().as_u16();
     let nonce = response
@@ -141,7 +153,7 @@ pub(crate) async fn post_token(
     let text = response
         .text()
         .await
-        .map_err(|error| GoogleOAuthError::Transport(error.without_url().to_string()))?;
+        .map_err(|error| GoogleOAuthError::Transport(transport_kind(&error).to_owned()))?;
     let body = serde_json::from_str::<TokenResponse>(&text).map_err(|error| {
         GoogleOAuthError::Endpoint(format!(
             "Google token endpoint returned an unreadable response (HTTP {status}): {error}"
@@ -196,7 +208,7 @@ pub fn check_id_token(
 }
 
 async fn post_code_exchange(
-    http: &reqwest::Client,
+    http: &net::http::Client,
     session: &crate::PendingSession,
     code: &str,
     jti: &str,
@@ -222,7 +234,7 @@ async fn post_code_exchange(
 }
 
 pub(crate) async fn exchange_authorization_code(
-    http: &reqwest::Client,
+    http: &net::http::Client,
     session: &crate::PendingSession,
     code: &str,
 ) -> Result<crate::LoginTokens, GoogleOAuthError> {
@@ -294,7 +306,7 @@ pub(crate) async fn exchange_authorization_code(
 }
 
 async fn post_refresh(
-    http: &reqwest::Client,
+    http: &net::http::Client,
     token_url: &str,
     client: &GoogleAiUltraClient,
     refresh_token: &str,
@@ -324,7 +336,7 @@ async fn post_refresh(
 /// and `invalid_dpop_proof` (retrying once with Google's `Date` header clock),
 /// in either order.
 pub async fn refresh_tokens(
-    http: &reqwest::Client,
+    http: &net::http::Client,
     token_url: &str,
     client: &GoogleAiUltraClient,
     refresh_token: &str,

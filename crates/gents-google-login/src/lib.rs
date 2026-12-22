@@ -22,7 +22,7 @@ use gents_protocol::google_ai_ultra_oauth::{
 use rapidhash::RapidHashMap;
 use sha2::{Digest as _, Sha256};
 use tiny_http::Server;
-use tokio::sync::{mpsc, Notify};
+use nuclei::sync::{mpsc, Notify};
 use url::Url;
 
 pub use dpop::{create_dpop_proof, DpopError, EcPrivateJwk};
@@ -127,13 +127,14 @@ pub struct LoginServer {
     pub redirect_uri: String,
     session: PendingSession,
     paste_tx: mpsc::Sender<String>,
-    task: tokio::task::JoinHandle<Result<LoginTokens, GoogleOAuthError>>,
+    task: nuclei::Task<Result<LoginTokens, GoogleOAuthError>>,
     shutdown: ShutdownHandle,
 }
 
 impl LoginServer {
     pub async fn block_until_done(self) -> Result<LoginTokens, GoogleOAuthError> {
         self.task
+            .join()
             .await
             .map_err(|error| GoogleOAuthError::CallbackServer(error.to_string()))?
     }
@@ -262,9 +263,9 @@ pub fn run_loopback_login(options: LoginOptions) -> Result<LoginServer, GoogleOA
 
     let task_session = session.clone();
     let task_server = server;
-    let task = tokio::spawn(async move {
+    let task = nuclei::spawn(async move {
         let result = loop {
-            tokio::select! {
+            nuclei::select! {
                 _ = shutdown_notify.notified() => {
                     break Err(GoogleOAuthError::Cancelled);
                 }
@@ -278,7 +279,13 @@ pub fn run_loopback_login(options: LoginOptions) -> Result<LoginServer, GoogleOA
                     let Some(request) = maybe_request else {
                         break Err(GoogleOAuthError::CallbackServer("callback server closed".into()));
                     };
-                    if let Some(outcome) = handle_callback_request(request, &task_session, &shutdown_notify).await {
+                    let (page, outcome) =
+                        handle_callback_request(request.url(), &task_session, &shutdown_notify).await;
+                    let response = gents_login_ui::response(page);
+                    let _ = nuclei::task::spawn_blocking(move || request.respond(response))
+                        .join()
+                        .await;
+                    if let Some(outcome) = outcome {
                         break outcome;
                     }
                 }
@@ -305,72 +312,65 @@ async fn exchange_with_cancel(
     shutdown_notify: &Notify,
 ) -> Result<LoginTokens, GoogleOAuthError> {
     let http = login_http_client()?;
-    tokio::select! {
+    nuclei::select! {
         _ = shutdown_notify.notified() => Err(GoogleOAuthError::Cancelled),
         result = token::exchange_authorization_code(&http, session, code) => result,
     }
 }
 
 async fn handle_callback_request(
-    request: tiny_http::Request,
+    request_url: &str,
     session: &PendingSession,
     shutdown_notify: &Notify,
-) -> Option<Result<LoginTokens, GoogleOAuthError>> {
-    let raw_url = format!("http://127.0.0.1{}", request.url());
+) -> (CallbackPage, Option<Result<LoginTokens, GoogleOAuthError>>) {
+    let raw_url = format!("http://127.0.0.1{request_url}");
     let Ok(parsed) = Url::parse(&raw_url) else {
-        let _ = request.respond(gents_login_ui::response(CallbackPage::NotFound));
-        return None;
+        return (CallbackPage::NotFound, None);
     };
     if parsed.path() != CALLBACK_PATH {
-        let _ = request.respond(gents_login_ui::response(CallbackPage::NotFound));
-        return None;
+        return (CallbackPage::NotFound, None);
     }
     let params: RapidHashMap<String, String> = parsed.query_pairs().into_owned().collect();
     if params.get("state").map(String::as_str) != Some(session.state.as_str()) {
-        let _ = request.respond(gents_login_ui::response(CallbackPage::StaleLink));
-        return None;
+        return (CallbackPage::StaleLink, None);
     }
     if let Some(rejection) = params.get("error").map(String::as_str) {
         if rejection == "access_denied" {
-            let _ = request.respond(gents_login_ui::response(CallbackPage::Cancelled));
-            return Some(Err(GoogleOAuthError::Cancelled));
+            return (CallbackPage::Cancelled, Some(Err(GoogleOAuthError::Cancelled)));
         }
-        let _ = request.respond(gents_login_ui::response(CallbackPage::NotCompleted));
-        return Some(Err(GoogleOAuthError::Endpoint(format!(
+        return (CallbackPage::NotCompleted, Some(Err(GoogleOAuthError::Endpoint(format!(
             "Google sign-in failed: {rejection}"
-        ))));
+        )))));
     }
     let Some(code) = params
         .get("code")
         .map(|value| value.trim())
         .filter(|value| !value.is_empty())
     else {
-        let _ = request.respond(gents_login_ui::response(CallbackPage::Incomplete));
-        return Some(Err(GoogleOAuthError::MissingCode));
+        return (CallbackPage::Incomplete, Some(Err(GoogleOAuthError::MissingCode)));
     };
 
     match exchange_with_cancel(session, code, shutdown_notify).await {
         Ok(tokens) => {
-            let _ = request.respond(gents_login_ui::response(CallbackPage::SignedIn));
-            Some(Ok(tokens))
+            (CallbackPage::SignedIn, Some(Ok(tokens)))
         }
         Err(GoogleOAuthError::Cancelled) => {
-            let _ = request.respond(gents_login_ui::response(CallbackPage::Cancelled));
-            Some(Err(GoogleOAuthError::Cancelled))
+            (CallbackPage::Cancelled, Some(Err(GoogleOAuthError::Cancelled)))
         }
         Err(error) => {
-            let _ = request.respond(gents_login_ui::response(CallbackPage::ExchangeFailed));
-            Some(Err(error))
+            (CallbackPage::ExchangeFailed, Some(Err(error)))
         }
     }
 }
 
-fn login_http_client() -> Result<reqwest::Client, GoogleOAuthError> {
-    reqwest::Client::builder()
+fn login_http_client() -> Result<net::http::Client, GoogleOAuthError> {
+    let edge = gents_protocol::graphql::process_edge()
+        .map_err(|error| GoogleOAuthError::Transport(error.to_string()))?;
+    net::http::Client::builder(edge)
         .timeout(EXCHANGE_TIMEOUT)
-        .redirect(reqwest::redirect::Policy::none())
+        .no_redirect()
         .build()
-        .map_err(|error| GoogleOAuthError::Transport(error.without_url().to_string()))
+        .map_err(|error| GoogleOAuthError::Transport(token::transport_kind(&error).to_owned()))
 }
 
 fn build_authorize_url(

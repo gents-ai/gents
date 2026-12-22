@@ -6,10 +6,9 @@ use base64::Engine as _;
 use gents_protocol::google_ai_ultra_oauth::{GoogleAiUltraClient, QUOTA_SCOPE};
 use p256::ecdsa::signature::Verifier as _;
 use p256::ecdsa::{Signature, VerifyingKey};
-use p256::EncodedPoint;
 use serde_json::{json, Value};
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::TcpListener;
+use nuclei::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use nuclei::net::TcpListener;
 
 use crate::dpop::{create_dpop_proof, EcPrivateJwk};
 use crate::token::{check_id_token, refresh_tokens, GoogleOAuthError};
@@ -48,7 +47,7 @@ async fn scripted_token_server(
     let queue = Arc::new(Mutex::new(VecDeque::from(responses)));
     let recorded = Arc::new(Mutex::new(Vec::new()));
     let recorded_clone = recorded.clone();
-    tokio::spawn(async move {
+    nuclei::spawn(async move {
         loop {
             let next = queue.lock().unwrap().pop_front();
             let Some(reply) = next else {
@@ -75,7 +74,8 @@ async fn scripted_token_server(
             let _ = stream.write_all(raw.as_bytes()).await;
             let _ = stream.shutdown().await;
         }
-    });
+    })
+    .detach();
     (format!("http://{addr}/token"), recorded)
 }
 
@@ -123,9 +123,8 @@ fn dpop_proof_carries_public_jwk_only_and_verifies_raw_rs_signature() {
     let sig = Signature::from_slice(&sig_bytes).expect("raw R||S signature");
     let x = URL_SAFE_NO_PAD.decode(&key.x).expect("x");
     let y = URL_SAFE_NO_PAD.decode(&key.y).expect("y");
-    let point =
-        EncodedPoint::from_affine_coordinates(x.as_slice().into(), y.as_slice().into(), false);
-    let verifier = VerifyingKey::from_encoded_point(&point).expect("verifying key");
+    let uncompressed_point = [&[0x04_u8][..], &x, &y].concat();
+    let verifier = VerifyingKey::from_sec1_bytes(&uncompressed_point).expect("verifying key");
     let signing_input = format!("{}.{}", parts[0], parts[1]);
     verifier
         .verify(signing_input.as_bytes(), &sig)
@@ -189,7 +188,7 @@ fn id_token_validation_checks_issuer_audience_nonce_and_expiry() {
     ));
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn refresh_handles_nonce_and_clock_skew_retries_in_one_call() {
     let server_date = "Wed, 25 Nov 2026 12:00:00 GMT";
     let (token_url, recorded) = scripted_token_server(vec![
@@ -215,7 +214,7 @@ async fn refresh_handles_nonce_and_clock_skew_retries_in_one_call() {
     .await;
 
     let key = EcPrivateJwk::generate();
-    let http = reqwest::Client::new();
+    let http = crate::login_http_client().expect("http client");
     let refreshed = refresh_tokens(&http, &token_url, &test_client(), "ref-1", &key, None)
         .await
         .expect("refreshed after nonce + clock retry");
@@ -239,7 +238,7 @@ async fn refresh_handles_nonce_and_clock_skew_retries_in_one_call() {
     assert_ne!(claims[1]["jti"], claims[2]["jti"]);
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn refresh_maps_invalid_grant_and_unauthorized_client_separately() {
     let (token_url, _) = scripted_token_server(vec![ScriptedResponse {
         status: 400,
@@ -249,7 +248,7 @@ async fn refresh_maps_invalid_grant_and_unauthorized_client_separately() {
     .await;
     let key = EcPrivateJwk::generate();
     let err = refresh_tokens(
-        &reqwest::Client::new(),
+        &crate::login_http_client().expect("http client"),
         &token_url,
         &test_client(),
         "ref-1",
@@ -267,7 +266,7 @@ async fn refresh_maps_invalid_grant_and_unauthorized_client_separately() {
     }])
     .await;
     let err = refresh_tokens(
-        &reqwest::Client::new(),
+        &crate::login_http_client().expect("http client"),
         &token_url,
         &test_client(),
         "ref-1",
@@ -282,7 +281,7 @@ async fn refresh_maps_invalid_grant_and_unauthorized_client_separately() {
     );
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn malformed_token_response_never_leaks_raw_body_into_error() {
     let (token_url, _) = scripted_token_server(vec![ScriptedResponse {
         status: 200,
@@ -292,7 +291,7 @@ async fn malformed_token_response_never_leaks_raw_body_into_error() {
     .await;
     let key = EcPrivateJwk::generate();
     let err = refresh_tokens(
-        &reqwest::Client::new(),
+        &crate::login_http_client().expect("http client"),
         &token_url,
         &test_client(),
         "ref-1",
@@ -305,7 +304,7 @@ async fn malformed_token_response_never_leaks_raw_body_into_error() {
     assert!(!rendered.contains("secret-token-leak"), "{rendered}");
 }
 
-#[tokio::test]
+#[nuclei::test]
 async fn loopback_callback_completes_exchange_and_validates_scope_and_id_token() {
     let now = chrono::Utc::now().timestamp();
     let id_token = fake_id_token(json!({
@@ -345,7 +344,12 @@ async fn loopback_callback_completes_exchange_and_validates_scope_and_id_token()
 
     let server = run_loopback_login(options).expect("start server");
     let callback_url = format!("{}?state=fixed-state&code=4%2F0Aabc", server.redirect_uri);
-    let response = reqwest::get(&callback_url).await.expect("hit callback");
+    let response = crate::login_http_client()
+        .expect("http client")
+        .get(&callback_url)
+        .send()
+        .await
+        .expect("hit callback");
     assert_eq!(response.status(), 200);
 
     let tokens = server.block_until_done().await.expect("login tokens");

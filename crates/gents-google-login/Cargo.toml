@@ -11,15 +11,21 @@ base64.workspace = true
 chrono.workspace = true
 gents-login-ui.workspace = true
 gents-protocol.workspace = true
-p256 = "0.13"
+p256 = "0.14"
 rand.workspace = true
 rapidhash = { workspace = true }
-reqwest.workspace = true
+net.workspace = true
+nuclei.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 tiny_http = "0.12"
-tokio.workspace = true
 url = "2"
 webbrowser = "1"
+
+[dev-dependencies]
+gents-protocol = { workspace = true, features = ["test-fixtures"] }
+
+[lints]
+workspace = true
