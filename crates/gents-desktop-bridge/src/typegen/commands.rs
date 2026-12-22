@@ -323,7 +323,10 @@ mod camel_case_tests {
     fn converts_rust_identifiers_to_lower_camel_case() {
         assert_eq!(to_lower_camel_case("session_id"), "sessionId");
         assert_eq!(to_lower_camel_case("max_output_chars"), "maxOutputChars");
-        assert_eq!(to_lower_camel_case("_leading_underscore"), "leadingUnderscore");
+        assert_eq!(
+            to_lower_camel_case("_leading_underscore"),
+            "leadingUnderscore"
+        );
         assert_eq!(to_lower_camel_case("alreadyCamel"), "alreadyCamel");
         assert_eq!(to_lower_camel_case("single"), "single");
     }
