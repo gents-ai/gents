@@ -25,7 +25,7 @@ vi.mock("../src/ui/lib/flags", async (original) => {
   return { ...real, FLAGS: [...real.FLAGS, probe] };
 });
 
-const DEMO = FLAGS.find((f) => f.id === "demo-feature")!;
+const SHARING = FLAGS.find((f) => f.id === "sharing")!;
 const PROBE: string = "relaunch-probe";
 
 const openSection = () =>
@@ -68,30 +68,30 @@ describe("the experimental features settings", () => {
   it("sets an explicit choice when a switch flips, and resets it to the default", async () => {
     const user = userEvent.setup();
     openSection();
-    await user.click(toggle(DEMO.name));
-    expect(flag("demo-feature")).toBe(true);
-    expect(toggle(DEMO.name)).toBeChecked();
+    await user.click(toggle(SHARING.name));
+    expect(flag("sharing")).toBe(true);
+    expect(toggle(SHARING.name)).toBeChecked();
     expect(screen.getByText("Changed")).toBeVisible();
-    await user.click(toggle(DEMO.name));
-    expect(flag("demo-feature")).toBe(false);
-    expect(toggle(DEMO.name)).not.toBeChecked();
+    await user.click(toggle(SHARING.name));
+    expect(flag("sharing")).toBe(false);
+    expect(toggle(SHARING.name)).not.toBeChecked();
     expect(screen.getByText("Changed")).toBeVisible();
     await user.click(
-      screen.getByRole("button", { name: `Reset ${DEMO.name} to default` }),
+      screen.getByRole("button", { name: `Reset ${SHARING.name} to default` }),
     );
-    expect(flag("demo-feature")).toBe(DEMO.default);
+    expect(flag("sharing")).toBe(SHARING.default);
     expect(screen.queryByText("Changed")).toBeNull();
     expect(screen.queryByRole("button", { name: /to default$/ })).toBeNull();
   });
 
   it("clears every choice with Reset all", async () => {
     const user = userEvent.setup();
-    withFlags({ "demo-feature": true, [PROBE]: true });
+    withFlags({ sharing: true, [PROBE]: true });
     openSection();
     expect(screen.getAllByText("Changed")).toHaveLength(2);
     const reset = screen.getByRole("button", { name: "Reset all" });
     await user.click(reset);
-    expect(flag("demo-feature")).toBe(false);
+    expect(flag("sharing")).toBe(false);
     expect(flag(PROBE as FlagId)).toBe(false);
     expect(screen.queryByText("Changed")).toBeNull();
     expect(reset).toBeDisabled();
@@ -113,15 +113,15 @@ describe("the experimental features settings", () => {
       name: "Search experimental features",
     });
     await user.type(search, "probe");
-    expect(screen.queryByRole("switch", { name: DEMO.name })).toBeNull();
+    expect(screen.queryByRole("switch", { name: SHARING.name })).toBeNull();
     expect(toggle("Relaunch probe")).toBeVisible();
     await user.clear(search);
-    await user.type(search, "how an experimental");
-    expect(toggle(DEMO.name)).toBeVisible();
+    await user.type(search, "approve or deny");
+    expect(toggle(SHARING.name)).toBeVisible();
     expect(screen.queryByRole("switch", { name: "Relaunch probe" })).toBeNull();
     await user.clear(search);
-    await user.type(search, "demo-feature");
-    expect(toggle(DEMO.name)).toBeVisible();
+    await user.type(search, "sharing");
+    expect(toggle(SHARING.name)).toBeVisible();
     await user.clear(search);
     await user.type(search, "nothing like this");
     expect(screen.getByText("No experimental features match")).toBeVisible();
@@ -141,7 +141,7 @@ describe("the experimental features settings", () => {
     try {
       const user = userEvent.setup();
       openSection();
-      await user.click(toggle(DEMO.name));
+      await user.click(toggle(SHARING.name));
       expect(screen.queryByTestId("relaunch-bar")).toBeNull();
       await user.click(toggle("Relaunch probe"));
       const bar = screen.getByTestId("relaunch-bar");
