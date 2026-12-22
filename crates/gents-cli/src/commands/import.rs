@@ -46,6 +46,9 @@ fn build_roots(common: &ImportCommonArgs) -> ImportRoots {
     if let Some(dir) = &common.grok_dir {
         roots.grok_dir = Some(dir.clone());
     }
+    if let Some(dir) = &common.omp_dir {
+        roots.omp_dir = Some(dir.clone());
+    }
     roots
 }
 
