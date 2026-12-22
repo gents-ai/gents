@@ -1,13 +1,30 @@
 use super::*;
 
-fn names(tuples: &[EnrollmentGrantTuple]) -> Vec<&'static str> {
-    tuples.iter().map(|tuple| tuple.name()).collect()
+fn names(tuples: &[EnrollmentGrantTuple]) -> Vec<String> {
+    tuples
+        .iter()
+        .map(|tuple| tuple.name().into_owned())
+        .collect()
+}
+
+fn operator() -> Vec<EnrollmentGrantTuple> {
+    EnrollmentGrantTuple::of_level(&EnrollmentLevel::Operator)
+}
+
+fn level_tuples(participant: Option<&Vec<String>>) -> Vec<EnrollmentGrantTuple> {
+    match participant {
+        Some(agents) => EnrollmentGrantTuple::of_level(&EnrollmentLevel::Participant {
+            agents: agents.clone(),
+        }),
+        None => operator(),
+    }
 }
 
 use gents_lean_vocab::families::enrollment_grant_traces_cases as family;
 
 fn observe(
     subjects: &[String],
+    universe: &[String],
     held: &[(String, EnrollmentGrantTuple)],
     receipts: &[EnrollmentGrantReceipt],
 ) -> family::StepObservation {
@@ -16,10 +33,13 @@ fn observe(
             .iter()
             .map(|subject| family::Holding {
                 subject: subject.clone(),
-                tuples: EnrollmentGrantTuple::derived()
-                    .into_iter()
-                    .filter(|tuple| held.contains(&(subject.clone(), *tuple)))
-                    .map(|tuple| tuple.name().to_owned())
+                tuples: universe
+                    .iter()
+                    .filter(|name| {
+                        let tuple = EnrollmentGrantTuple::parse(name).unwrap();
+                        held.contains(&(subject.clone(), tuple))
+                    })
+                    .cloned()
                     .collect(),
             })
             .collect(),
@@ -28,10 +48,7 @@ fn observe(
             .map(|receipt| family::ReceiptObservation {
                 request: receipt.request_id.clone(),
                 member: receipt.member_did.clone(),
-                tuples: names(&receipt.tuples)
-                    .into_iter()
-                    .map(str::to_owned)
-                    .collect(),
+                tuples: names(&receipt.tuples),
                 withdrawn: receipt.withdrawn,
                 owed: receipt.owed,
                 restore: receipt.restore,
@@ -54,9 +71,7 @@ fn owe(
         .collect();
     let owing = plan_owing(member, &retiring.iter().collect::<Vec<_>>(), removed);
     held.retain(|(subject, tuple)| {
-        !(subject == member
-            && *tuple != EnrollmentGrantTuple::NodeAdministrator
-            && removed.contains(tuple))
+        !(subject == member && !tuple.is_relation() && removed.contains(tuple))
     });
     for receipt in receipts {
         if retired.contains(&receipt.doc_id) {
@@ -75,6 +90,19 @@ fn take_over(member: &str, receipts: &mut [EnrollmentGrantReceipt]) {
     }
 }
 
+fn relations(
+    member: &str,
+    receipts: &[EnrollmentGrantReceipt],
+    flagged: fn(&EnrollmentGrantReceipt) -> bool,
+) -> Vec<EnrollmentGrantTuple> {
+    receipts
+        .iter()
+        .filter(|receipt| receipt.member_did == member && flagged(receipt))
+        .flat_map(|receipt| receipt.tuples.iter().filter(|tuple| tuple.is_relation()))
+        .cloned()
+        .collect()
+}
+
 fn restore(
     member: &str,
     held: &mut Vec<(String, EnrollmentGrantTuple)>,
@@ -86,9 +114,12 @@ fn restore(
     {
         return;
     }
-    let holds = held.contains(&(member.to_owned(), EnrollmentGrantTuple::NodeAdministrator));
-    if restoration_step(administration_owed(member, receipts), holds) == RestorationStep::Restore {
-        held.push((member.to_owned(), EnrollmentGrantTuple::NodeAdministrator));
+    for tuple in relations(member, receipts, |receipt| receipt.restore) {
+        let entry = (member.to_owned(), tuple);
+        let owed = owes_tuple(member, &entry.1, receipts);
+        if restoration_step(owed, held.contains(&entry)) == RestorationStep::Restore {
+            held.push(entry);
+        }
     }
     for receipt in receipts {
         if receipt.member_did == member {
@@ -102,20 +133,13 @@ fn settle(
     held: &mut Vec<(String, EnrollmentGrantTuple)>,
     receipts: &mut [EnrollmentGrantReceipt],
 ) {
-    let owed = administration_owed(member, receipts);
-    let taken_over = receipts
-        .iter()
-        .any(|receipt| receipt.accounts(member, EnrollmentGrantTuple::NodeAdministrator));
-    match settlement_step(owed, taken_over) {
-        SettlementStep::Leave => return,
-        SettlementStep::Close => {}
-        SettlementStep::Issue => {
-            held.retain(|(subject, tuple)| {
-                !(subject == member && *tuple == EnrollmentGrantTuple::NodeAdministrator)
-            });
-            if after_removal(taken_over) == AfterRemoval::Reissue {
-                held.push((member.to_owned(), EnrollmentGrantTuple::NodeAdministrator));
-            }
+    for tuple in relations(member, receipts, |receipt| receipt.owed) {
+        let accounted = receipts
+            .iter()
+            .any(|receipt| receipt.accounts(member, &tuple));
+        if settlement_step(true, accounted) == SettlementStep::Issue {
+            held.retain(|(subject, held)| !(subject == member && *held == tuple));
+            assert_eq!(after_removal(accounted), AfterRemoval::Close);
         }
     }
     for receipt in receipts {
@@ -131,9 +155,9 @@ fn settle(
 #[test]
 fn grant_and_revocation_planners_replay_lean_traces() {
     family::replay(|input| {
-        let derived = EnrollmentGrantTuple::derived();
-        for tuple in &derived {
-            assert_eq!(EnrollmentGrantTuple::parse(tuple.name()), Some(*tuple));
+        let derived = operator();
+        for name in &input.universe {
+            assert_eq!(EnrollmentGrantTuple::parse(name).unwrap().name(), *name);
         }
         let mut held: Vec<(String, EnrollmentGrantTuple)> = Vec::new();
         let mut receipts: Vec<EnrollmentGrantReceipt> = Vec::new();
@@ -159,9 +183,10 @@ fn grant_and_revocation_planners_replay_lean_traces() {
                             let member_held: Vec<_> = held
                                 .iter()
                                 .filter(|(subject, _)| subject == member)
-                                .map(|(_, tuple)| *tuple)
+                                .map(|(_, tuple)| tuple.clone())
                                 .collect();
-                            let recorded = plan_grant(member, &member_held, &receipts);
+                            let want = level_tuples(step.participant.as_ref());
+                            let recorded = plan_grant(member, &want, &member_held, &receipts);
                             take_over(member, &mut receipts);
                             receipts.push(EnrollmentGrantReceipt {
                                 doc_id: format!("receipt-{request}"),
@@ -177,7 +202,7 @@ fn grant_and_revocation_planners_replay_lean_traces() {
                     };
                     let new: Vec<_> = to_issue
                         .into_iter()
-                        .filter(|tuple| !held.contains(&(member.to_owned(), *tuple)))
+                        .filter(|tuple| !held.contains(&(member.to_owned(), tuple.clone())))
                         .take(issued)
                         .collect();
                     for tuple in new {
@@ -200,7 +225,7 @@ fn grant_and_revocation_planners_replay_lean_traces() {
                 "independent" => {
                     let member = step.member.clone();
                     let tuple = EnrollmentGrantTuple::parse(&step.tuple).unwrap();
-                    if !held.contains(&(member.clone(), tuple)) {
+                    if !held.contains(&(member.clone(), tuple.clone())) {
                         held.push((member, tuple));
                     }
                 }
@@ -265,15 +290,24 @@ fn grant_and_revocation_planners_replay_lean_traces() {
                 "grant_other" => {
                     let member = step.member.clone();
                     let tuple = EnrollmentGrantTuple::parse(&step.tuple).unwrap();
-                    let owed = administration_owed(&member, &receipts);
+                    let owed = withdrawal_owed(&member, &receipts);
                     let admitted = match tuple {
                         EnrollmentGrantTuple::Permission(_) => permission_grant_admitted(owed),
                         EnrollmentGrantTuple::NodeAdministrator => {
-                            take_over(&member, &mut receipts);
+                            for receipt in &mut receipts {
+                                if receipt.member_did == member
+                                    && receipt.owed
+                                    && receipt.tuples.contains(&tuple)
+                                {
+                                    receipt.owed = false;
+                                    receipt.restore = true;
+                                }
+                            }
                             true
                         }
+                        EnrollmentGrantTuple::AgentInvoker(_) => true,
                     };
-                    if admitted && !held.contains(&(member.clone(), tuple)) {
+                    if admitted && !held.contains(&(member.clone(), tuple.clone())) {
                         held.push((member, tuple));
                     }
                 }
@@ -288,16 +322,15 @@ fn grant_and_revocation_planners_replay_lean_traces() {
                     owe(member, &retired, &removed, &mut held, &mut receipts);
                 }
                 "settle_by_node" => {}
-                "overtaking_removal" => held.retain(|(subject, tuple)| {
-                    !(*subject == step.member && *tuple == EnrollmentGrantTuple::NodeAdministrator)
-                }),
+                "overtaking_removal" => held
+                    .retain(|(subject, tuple)| !(*subject == step.member && tuple.is_relation())),
                 "restore" => restore(&step.member, &mut held, &mut receipts),
                 other => panic!("{}: unknown action {other}", input.name),
             }
-            steps.push(observe(&input.subjects, &held, &receipts));
+            steps.push(observe(&input.subjects, &input.universe, &held, &receipts));
         }
         family::TraceOutput {
-            derived: names(&derived).into_iter().map(str::to_owned).collect(),
+            derived: names(&derived),
             steps,
         }
     });
@@ -309,7 +342,7 @@ fn withdrawal_plan_retires_only_the_live_receipt_for_its_request() {
         doc_id: format!("doc-{request}"),
         request_id: request.to_owned(),
         member_did: "did:key:z6MkktTX7oEjtsXwBJXEBPnrDCj6J917M1ERALJQriozAes4".to_owned(),
-        tuples: EnrollmentGrantTuple::derived(),
+        tuples: operator(),
         withdrawn,
         owed: false,
         restore: false,
@@ -348,9 +381,7 @@ fn receipts_naming_retired_permissions_replay_lean() {
             restore: false,
         };
         let receipts = [receipt.clone()];
-        let owned = |tuples: Vec<EnrollmentGrantTuple>| -> Vec<String> {
-            names(&tuples).into_iter().map(str::to_owned).collect()
-        };
+        let owned = |tuples: Vec<EnrollmentGrantTuple>| names(&tuples);
         match input.action.as_str() {
             "reissue" => retired::RetiredOutput {
                 withdrawn: Vec::new(),
@@ -389,6 +420,42 @@ fn a_receipt_naming_a_retired_permission_decodes_and_an_unknown_name_is_refused(
         decode_receipt(&row(json!(["not-a-permission"]))),
         Err(EnrollmentGrantError::MalformedReceipt(_))
     ));
+}
+
+#[test]
+fn level_steps_match_lean() {
+    use gents_lean_vocab::families::enrollment_grant_traces_level_cases as levels;
+    levels::replay(|input| {
+        let receipts: Vec<_> = input
+            .receipts
+            .iter()
+            .map(|receipt| EnrollmentGrantReceipt {
+                doc_id: receipt.request.clone(),
+                request_id: receipt.request.clone(),
+                member_did: receipt.member.clone(),
+                tuples: receipt
+                    .tuples
+                    .iter()
+                    .map(|name| EnrollmentGrantTuple::parse(name).unwrap())
+                    .collect(),
+                withdrawn: receipt.withdrawn,
+                owed: receipt.owed,
+                restore: receipt.restore,
+            })
+            .collect();
+        level_step(
+            &receipts,
+            &input.request,
+            "member",
+            &level_tuples(input.participant.as_ref()),
+        )
+    });
+}
+
+#[test]
+fn shareable_agents_match_lean() {
+    use gents_lean_vocab::families::enrollment_grant_traces_share_cases as shares;
+    shares::replay(|input| shareable_agents(&input.agents));
 }
 
 #[test]
@@ -431,7 +498,7 @@ fn approval_step_matches_lean() {
 async fn a_grant_failing_at_any_tuple_leaves_none_of_its_authority() {
     use crate::test_support::doubles::InMemoryTuples;
     let member = "did:key:z6MkktTX7oEjtsXwBJXEBPnrDCj6J917M1ERALJQriozAes4";
-    let derived = EnrollmentGrantTuple::derived();
+    let derived = operator();
     let other = EnrollmentGrantReceipt {
         doc_id: "doc-other".into(),
         request_id: "other".into(),
@@ -472,7 +539,7 @@ async fn a_grant_failing_at_any_tuple_leaves_none_of_its_authority() {
 async fn a_grant_whose_abandon_fails_is_repaired_by_a_retry_or_a_revocation() {
     use crate::test_support::doubles::InMemoryTuples;
     let member = "did:key:z6MkktTX7oEjtsXwBJXEBPnrDCj6J917M1ERALJQriozAes4";
-    let derived = EnrollmentGrantTuple::derived();
+    let derived = operator();
     let this = EnrollmentGrantReceipt {
         doc_id: "doc-this".into(),
         request_id: "this".into(),
@@ -499,7 +566,7 @@ async fn a_grant_whose_abandon_fails_is_repaired_by_a_retry_or_a_revocation() {
     assert_eq!(retried.held(), derived);
     let revoked = InMemoryTuples::holding(&tuples.held(), None, false);
     for tuple in plan_withdrawal(&this, &receipts) {
-        revoked.remove(tuple).await.unwrap();
+        revoked.remove(&tuple).await.unwrap();
     }
     assert!(revoked.held().is_empty());
 }

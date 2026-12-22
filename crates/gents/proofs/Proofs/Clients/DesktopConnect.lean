@@ -192,13 +192,13 @@ theorem connected_desktop_holds_the_enrollment_grant (s : State) (request deskto
     holds (grantsAfter s request desktop o) desktop t = true := by
   unfold grantsAfter
   rw [if_pos (List.contains_iff_mem.mpr approved)]
-  exact approve_derives_all s request desktop fresh t d
+  exact approve_derives_all s request desktop .operator fresh t d
 
 /-- Nothing more: every tuple held after a connect was held before, or is one
 the enrollment grant derives for the desktop. -/
 theorem connect_grants_nothing_more (s : State) (request desktop : String) (o : Observation)
     (a : Held) (h : a ∈ (grantsAfter s request desktop o).held) :
-    a ∈ s.held ∨ (a.subject = desktop ∧ a.tuple ∈ derived) := by
+    a ∈ s.held ∨ (a.subject = desktop ∧ derivable a.tuple = true) := by
   unfold grantsAfter at h
   split at h
   · simp only [applyDecision, grant] at h
@@ -210,12 +210,13 @@ theorem connect_grants_nothing_more (s : State) (request desktop : String) (o : 
         · obtain ⟨t, mem, rfl⟩ := List.mem_map.mp new
           have keep := (List.mem_filter.mp mem).2
           simp only [Bool.and_eq_true] at keep
-          exact Or.inr ⟨rfl, List.contains_iff_mem.mp keep.1⟩
+          exact Or.inr ⟨rfl, keep.1⟩
       · exact Or.inl h
     · rcases List.mem_append.mp h with old | new
       · exact Or.inl old
       · obtain ⟨t, mem, rfl⟩ := List.mem_map.mp new
-        exact Or.inr ⟨rfl, (List.mem_filter.mp (List.mem_filter.mp mem).1).1⟩
+        exact Or.inr ⟨rfl, every_level_is_derivable .operator t
+          (List.mem_filter.mp (List.mem_filter.mp mem).1).1⟩
   · exact Or.inl h
 
 /-- The node's other subjects, its CLI User and its Agents, hold exactly what

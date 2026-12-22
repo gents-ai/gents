@@ -10,6 +10,7 @@ use gents_protocol::{
         fields::{client_runtime_access_request as fields, node as node_fields},
         Filter, Input, Query, Selection, Update,
     },
+    operations::p2p::EnrollmentLevel,
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -20,7 +21,7 @@ use crate::{
     },
     identity::{
         grant_enrollment_authority, load_enrollment_grant_receipts, EnrollmentGrantError,
-        EnrollmentGrantWithdrawal, IdentityError, NodeIdentity,
+        EnrollmentGrantTuple, EnrollmentGrantWithdrawal, IdentityError, NodeIdentity,
     },
 };
 
@@ -305,6 +306,7 @@ impl ClientAccessOwner {
                     &existing.node_doc_id,
                     &receipt.request_id,
                     &member,
+                    &EnrollmentGrantTuple::of_level(&EnrollmentLevel::Operator),
                 )
                 .await?;
             }
@@ -368,7 +370,7 @@ impl ClientAccessOwner {
         Ok(crate::identity::settle_owed_withdrawals(&issuer, &runtime, &node_doc_id).await?)
     }
 
-    /// The administration removals this home owes that `caller` may
+    /// The relation removals this home owes that `caller` may
     /// complete, for a client to show its person.
     pub async fn owed_removals(
         &self,

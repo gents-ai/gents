@@ -106,12 +106,16 @@ async fn decide_join_request(
     };
     crate::runtime_setup::run_bridge_on_edge(async move {
         let decided = match request.decision.into() {
-            gents_service::server_host::ManagedEnrollmentDecision::Approve { lease_seconds } => {
+            gents_service::server_host::ManagedEnrollmentDecision::Approve {
+                lease_seconds,
+                level,
+            } => {
                 gents_service::server_host::admit_managed_enrollment(
                     &home,
                     &target.graphql,
                     &request.request_id,
                     lease_seconds,
+                    &level,
                 )
                 .await
             }
@@ -223,7 +227,8 @@ mod tests {
         assert_eq!(
             ManagedEnrollmentDecision::from(approve.decision),
             ManagedEnrollmentDecision::Approve {
-                lease_seconds: MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS
+                lease_seconds: MAX_ENROLLMENT_AUTHORIZATION_LEASE_SECONDS,
+                level: gents_protocol::operations::p2p::EnrollmentLevel::Operator,
             }
         );
         let deny: JoinRequestDecision =

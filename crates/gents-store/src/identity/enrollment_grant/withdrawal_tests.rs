@@ -723,8 +723,16 @@ impl Home {
     async fn approve(&self, request: &str, member: &identity::Did) -> anyhow::Result<()> {
         let owner = self.owner().await?;
         let runtime = self.runtime()?;
-        grant_enrollment_authority(&owner, &runtime, &runtime, &self.node_doc, request, member)
-            .await?;
+        grant_enrollment_authority(
+            &owner,
+            &runtime,
+            &runtime,
+            &self.node_doc,
+            request,
+            member,
+            &EnrollmentGrantTuple::of_level(&EnrollmentLevel::Operator),
+        )
+        .await?;
         Ok(())
     }
 

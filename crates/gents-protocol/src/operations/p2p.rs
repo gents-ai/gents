@@ -20,6 +20,51 @@ pub struct AccountRecoveryReceipt {
     pub cut_block: String,
 }
 
+/// What an enrollment approval admits its member as (Lean
+/// `Identity.EnrollmentGrant.Level`). The approver always names it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "level", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EnrollmentLevel {
+    /// Use the named Agents in sessions of the member's own, and nothing else
+    /// on the Node. Naming none means every enabled Agent the Node may share.
+    Participant { agents: Vec<String> },
+    /// Administer the Node.
+    Operator,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum EnrollmentLevelRefusal {
+    #[error(
+        "approval needs a level: `participant` lets the member use this Node's Agents in its own \
+         sessions and nothing else; `operator` lets it administer the Node"
+    )]
+    Missing,
+    #[error("{0:?} is no enrollment level; use `participant` or `operator`")]
+    Unknown(String),
+    #[error("an operator may use every Agent, so naming Agents needs the `participant` level")]
+    OperatorNamesAgents,
+}
+
+impl EnrollmentLevel {
+    /// The level a surface names, with the Agents it shares.
+    pub fn named(level: Option<&str>, agents: Vec<String>) -> Result<Self, EnrollmentLevelRefusal> {
+        match level {
+            None => Err(EnrollmentLevelRefusal::Missing),
+            Some("participant") => Ok(Self::Participant { agents }),
+            Some("operator") if agents.is_empty() => Ok(Self::Operator),
+            Some("operator") => Err(EnrollmentLevelRefusal::OperatorNamesAgents),
+            Some(other) => Err(EnrollmentLevelRefusal::Unknown(other.to_owned())),
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Participant { .. } => "participant",
+            Self::Operator => "operator",
+        }
+    }
+}
+
 /// Lean `PeerOperations.peerOnline`.
 pub fn peer_online(reports_online: bool, heartbeat_fresh: bool) -> bool {
     reports_online && heartbeat_fresh

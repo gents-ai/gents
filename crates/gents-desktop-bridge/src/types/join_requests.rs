@@ -1,3 +1,4 @@
+use gents_protocol::operations::p2p::EnrollmentLevel;
 use gents_service::server_host::ManagedEnrollmentDecision;
 use gents_service::server_host::ManagedEnrollmentDecisionOutcome;
 use gents_service::server_host::ManagedEnrollmentHistory;
@@ -62,7 +63,10 @@ pub enum JoinRequestDecision {
 impl From<JoinRequestDecision> for ManagedEnrollmentDecision {
     fn from(decision: JoinRequestDecision) -> Self {
         match decision {
-            JoinRequestDecision::Approve { lease_seconds } => Self::Approve { lease_seconds },
+            JoinRequestDecision::Approve { lease_seconds } => Self::Approve {
+                lease_seconds,
+                level: EnrollmentLevel::Operator,
+            },
             JoinRequestDecision::Deny => Self::Deny,
             JoinRequestDecision::Revoke => Self::Revoke,
         }

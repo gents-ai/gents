@@ -152,7 +152,7 @@ fn renewal_warning(rows: &[Pairing]) -> Option<String> {
         format!(
             "warning: {} enrollment authorization(s) need renewal: {}. Renew by re-enrolling each peer: \
              this node's p2p enrollment offer, the peer's enrollment request, then \
-             `gents runtime p2p enrollment approve <request-id>` here; the new generation supersedes the old one.",
+             `gents runtime p2p enrollment approve <request-id> --level <level>` here; the new generation supersedes the old one.",
             due.len(),
             due.join("; "),
         )
@@ -299,7 +299,9 @@ mod tests {
         assert!(warning.contains("peer-due (renewal_due, 6d left, expires 2026-11-28T22:19:13Z)"));
         assert!(warning.contains("peer-expired (expired"));
         assert!(!warning.contains("peer-current"));
-        assert!(warning.contains("`gents runtime p2p enrollment approve <request-id>`"));
+        assert!(
+            warning.contains("`gents runtime p2p enrollment approve <request-id> --level <level>`")
+        );
         assert!(renewal_warning(&pairings[..1]).is_none());
     }
 }

@@ -365,17 +365,46 @@ pub async fn authorize_enrollment_generation(
     member_peer: &str,
     member_address: &str,
 ) -> AuthorizedEnrollment {
+    let lease = generation.lease;
+    let request = pending_enrollment_request(
+        &node,
+        &generation,
+        admin_identity.as_ref(),
+        member_identity.as_ref(),
+        member_peer,
+        member_address,
+    )
+    .await;
+    GraphqlEnrollmentStore::new(node, admin_identity)
+        .decide_request_with_lease(&request.request_id, EnrollmentDecisionKind::Approved, lease)
+        .await
+        .expect("approve live enrollment request");
+    AuthorizedEnrollment {
+        request_id: request.request_id,
+        request_digest: request.request_digest,
+    }
+}
+
+/// The offer and the member's signed request of one generation, pending.
+pub async fn pending_enrollment_request(
+    node: &Arc<EmbeddedNode>,
+    generation: &EnrollmentGeneration<'_>,
+    admin_identity: &dyn NodeIdentity,
+    member_identity: &dyn NodeIdentity,
+    member_peer: &str,
+    member_address: &str,
+) -> EnrollmentRequestRecord {
     let EnrollmentGeneration {
         network_id,
         network_name,
         label,
-        lease,
+        ..
     } = generation;
     let (offer, offer_token) = signed_enrollment_offer(
-        &node,
+        node,
         network_id,
         network_name,
-        admin_identity.as_ref(),
+        admin_identity,
         format!("challenge-{network_id}-{member_peer}{label}"),
     )
     .await;
@@ -456,7 +485,7 @@ pub async fn authorize_enrollment_generation(
         candidate_sig,
     );
     let response = gents_store::config_client::ConfigAccess::write_local_response(
-        &node,
+        node,
         "test.authorize_enrollment_generation.request",
         &request_mutation,
     )
@@ -467,12 +496,5 @@ pub async fn authorize_enrollment_generation(
         "create enrollment request failed: {:?}",
         response.errors
     );
-    GraphqlEnrollmentStore::new(node, admin_identity)
-        .decide_request_with_lease(&request.request_id, EnrollmentDecisionKind::Approved, lease)
-        .await
-        .expect("approve live enrollment request");
-    AuthorizedEnrollment {
-        request_id: request.request_id,
-        request_digest: request.request_digest,
-    }
+    request
 }

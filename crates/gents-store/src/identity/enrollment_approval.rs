@@ -1,10 +1,11 @@
 use std::future::Future;
 
 use gents_protocol::enrollment::{decode_offer, EnrollmentError, EnrollmentRequestRecord};
+use gents_protocol::operations::p2p::EnrollmentLevel;
 
 use super::enrollment_grant::{
-    grant_enrollment_authority, EnrollmentGrantError, EnrollmentGrantOutcome,
-    NODE_ADMINISTRATOR_RELATION,
+    grant_enrollment_authority, resolve_level, EnrollmentGrantError, EnrollmentGrantOutcome,
+    EnrollmentLevelError, NODE_ADMINISTRATOR_RELATION,
 };
 use super::{IdentityError, NodeIdentity};
 use crate::config_client::{ConfigAccess, ConfigClientError};
@@ -71,9 +72,11 @@ pub enum EnrollmentApprovalError {
          Node administrator may decide; nothing was changed"
     )]
     Standing(#[source] ConfigClientError),
+    #[error("the approval's level was not resolved; nothing was granted or approved")]
+    Level(#[source] EnrollmentLevelError),
     #[error(
-        "the approver may not grant this enrollment's Node administration, which only the Node \
-         owner or a Node administrator may grant; nothing was approved"
+        "this enrollment's access was not granted; only the Node owner or a Node administrator \
+         may grant it, and nothing was approved"
     )]
     Grant(#[source] EnrollmentGrantError),
     #[error(
@@ -98,7 +101,7 @@ pub struct EnrollmentStanding<'a> {
 /// The authority one approval is decided with.
 pub struct EnrollmentApproval<'a> {
     /// The approving actor's own access: a User's signed client or an Agent's
-    /// managed identity. ACP decides whether it may grant Node administration.
+    /// managed identity. ACP decides whether it may grant the level.
     pub approver: &'a ConfigAccess,
     /// The runtime principal that records the receipt.
     pub runtime: &'a ConfigAccess,
@@ -111,13 +114,15 @@ pub struct EnrollmentApproval<'a> {
     pub node: &'a dyn NodeIdentity,
     /// The signed pending request, as the runtime's enrollment projection reports it.
     pub request: &'a EnrollmentRequestRecord,
+    /// What the approver admits the member as.
+    pub level: &'a EnrollmentLevel,
     /// Managed pairing binds the approval to this Node and candidate.
     pub expected: Option<(&'a str, &'a str)>,
 }
 
 /// One enrollment approval for every surface (Lean
 /// `Identity.EnrollmentGrant.approval`): verify the signed request, grant its
-/// Node administration as the approver, then run `decide`, the runtime's
+/// level as the approver, then run `decide`, the runtime's
 /// Node-signed approval. ACP refusing the approver's grant approves nothing.
 pub async fn approve_enrollment<T, E, D, F>(
     approval: EnrollmentApproval<'_>,
@@ -222,7 +227,20 @@ pub async fn grant_as_approver(
     let request = approval.request;
     let candidate = identity::Did::new(&request.candidate_did)
         .map_err(|_| EnrollmentApprovalError::Unapprovable("candidate DID is invalid"))?;
+    let standing = EnrollmentStanding {
+        decider: approval.approver,
+        node: approval.node,
+    };
+    verify_node_administrator_standing(&standing).await?;
     let node_doc_id = read_node_doc_id(approval.approver, approval.node.did()).await?;
+    let want = resolve_level(
+        approval.approver,
+        approval.node.did(),
+        &node_doc_id,
+        approval.level,
+    )
+    .await
+    .map_err(EnrollmentApprovalError::Level)?;
     grant_enrollment_authority(
         approval.approver,
         approval.runtime,
@@ -230,6 +248,7 @@ pub async fn grant_as_approver(
         &node_doc_id,
         &request.request_id,
         &candidate,
+        &want,
     )
     .await
     .map_err(EnrollmentApprovalError::Grant)
@@ -253,7 +272,7 @@ pub async fn verify_pending_client_request(
         return refuse("it belongs to another runtime");
     }
     if request.profile != "client" {
-        return refuse("only a client enrollment receives Node administration");
+        return refuse("only a client enrollment is granted access");
     }
     if let Some((node_did, client_did)) = approval.expected {
         if node.did() != node_did

@@ -53,12 +53,14 @@ pub(crate) use enrollment_grant::NativeTuples;
 pub(crate) use enrollment_grant::TupleChanges;
 pub(crate) use enrollment_grant::NODE_ADMINISTRATOR_RELATION;
 pub use enrollment_grant::{
-    administration_owed, after_removal, grant_enrollment_authority, lapse_clock,
+    after_removal, grant_enrollment_authority, lapse_clock, level_step,
     load_enrollment_grant_receipts, load_enrollment_grant_receipts_owned_by, membership_lapsed,
-    owed_removals, permission_grant_admitted, plan_grant, plan_membership_withdrawal, plan_owing,
-    plan_reissue, plan_withdrawal, restoration_step, settle_owed_withdrawals, settlement_step,
-    AfterRemoval, EnrollmentGrantError, EnrollmentGrantOutcome, EnrollmentGrantReceipt,
-    EnrollmentGrantTuple, EnrollmentGrantWithdrawal, RestorationStep, SettlementStep,
+    owed_removals, owes_tuple, permission_grant_admitted, plan_grant, plan_membership_withdrawal,
+    plan_owing, plan_reissue, plan_withdrawal, resolve_level, restoration_step,
+    settle_owed_withdrawals, settlement_step, shareable_agents, withdrawal_owed, AfterRemoval,
+    AgentReach, EnrollmentGrantError, EnrollmentGrantOutcome, EnrollmentGrantReceipt,
+    EnrollmentGrantTuple, EnrollmentGrantWithdrawal, EnrollmentLevelError, LevelStep,
+    RestorationStep, SettlementStep,
 };
 #[cfg(feature = "embedded-node")]
 pub(crate) use enrollment_grant::{close_owed_removal, owed_removal_receipts};

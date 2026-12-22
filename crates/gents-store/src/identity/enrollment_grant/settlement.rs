@@ -1,8 +1,8 @@
 use gents_protocol::owed_settlement::OwedStanding;
 
 use super::{
-    close_owed_in_txn, keep_runtime_owned, load_enrollment_grant_receipts, principal,
-    EnrollmentGrantError, EnrollmentGrantTuple, NODE_ADMINISTRATOR_RELATION,
+    close_owed_in_txn, document_deleted, keep_runtime_owned, load_enrollment_grant_receipts,
+    owes_tuple, principal, EnrollmentGrantError, EnrollmentGrantReceipt, EnrollmentGrantTuple,
 };
 use crate::config_client::{ConfigAccess, ConfigClientError};
 
@@ -43,33 +43,54 @@ pub fn after_removal(taken_over: bool) -> AfterRemoval {
 /// One member's receipts as the settlement decides from them.
 struct Owing {
     member: identity::Did,
-    owed: Vec<String>,
-    restoring: Vec<String>,
-    taken_over: bool,
+    receipts: Vec<EnrollmentGrantReceipt>,
 }
 
-async fn owing(runtime: &ConfigAccess, member: &str) -> Result<Owing, EnrollmentGrantError> {
-    let receipts = load_enrollment_grant_receipts(runtime, member).await?;
-    Ok(Owing {
-        member: identity::Did::new(member).map_err(EnrollmentGrantError::MemberIdentity)?,
-        owed: receipts
+impl Owing {
+    async fn load(runtime: &ConfigAccess, member: &str) -> Result<Self, EnrollmentGrantError> {
+        Ok(Self {
+            member: identity::Did::new(member).map_err(EnrollmentGrantError::MemberIdentity)?,
+            receipts: load_enrollment_grant_receipts(runtime, member).await?,
+        })
+    }
+
+    fn ids(&self, flagged: fn(&EnrollmentGrantReceipt) -> bool) -> Vec<String> {
+        self.receipts
             .iter()
-            .filter(|receipt| receipt.owed)
+            .filter(|receipt| flagged(receipt))
             .map(|receipt| receipt.doc_id.clone())
-            .collect(),
-        restoring: receipts
+            .collect()
+    }
+
+    fn relations(&self, flagged: fn(&EnrollmentGrantReceipt) -> bool) -> Vec<EnrollmentGrantTuple> {
+        let mut relations = Vec::new();
+        for tuple in self
+            .receipts
             .iter()
-            .filter(|receipt| receipt.restore)
-            .map(|receipt| receipt.doc_id.clone())
-            .collect(),
-        taken_over: receipts
+            .filter(|receipt| flagged(receipt))
+            .flat_map(|receipt| &receipt.tuples)
+            .filter(|tuple| tuple.is_relation())
+        {
+            if !relations.contains(tuple) {
+                relations.push(tuple.clone());
+            }
+        }
+        relations
+    }
+
+    fn accounted(&self, tuple: &EnrollmentGrantTuple) -> bool {
+        self.receipts
             .iter()
-            .any(|receipt| receipt.accounts(member, EnrollmentGrantTuple::NodeAdministrator)),
-    })
+            .any(|receipt| receipt.accounts(self.member.as_str(), tuple))
+    }
+
+    fn owes(&self, tuple: &EnrollmentGrantTuple) -> bool {
+        owes_tuple(self.member.as_str(), tuple, &self.receipts)
+    }
 }
 
-/// Every member some receipt still owes an administration removal for, and,
-/// with `restorations`, every member owed the relation's restoration, as the
+/// Every member some receipt still owes a relation's removal for, and, with
+/// `restorations`, every member owed a relation's restoration, as the
 /// runtime reads them.
 async fn owed_members(
     runtime: &ConfigAccess,
@@ -123,43 +144,93 @@ async fn close(runtime: &ConfigAccess, owed: &[String]) -> Result<(), Enrollment
         .await
 }
 
-enum Restoration {
-    Closed,
+/// One relation of `member` as `caller` may observe it. Only an actor that
+/// may manage the relation may observe it (Lean `observeAdministrator`), so a
+/// caller refused the observation may not change the relation either, and its
+/// withdrawal is not the caller's to settle.
+enum Observed {
+    Held,
+    Absent,
+    /// The document was deleted, and its relations with it.
+    Deleted,
     NotTheCallers,
 }
 
-/// Lean `restoreBy`: observe the relation as `caller` and restore it unless
+async fn observe_as(
+    caller: &ConfigAccess,
+    runtime: &ConfigAccess,
+    node_doc_id: &str,
+    member: &identity::Did,
+    tuple: &EnrollmentGrantTuple,
+) -> Result<Observed, ConfigClientError> {
+    let Some(relation) = tuple.relation(node_doc_id) else {
+        return Ok(Observed::Absent);
+    };
+    match caller
+        .observe_actor_relationship(
+            relation.collection,
+            relation.doc_id,
+            relation.relation,
+            member,
+        )
+        .await
+    {
+        Ok(true) => Ok(Observed::Held),
+        Ok(false) => Ok(Observed::Absent),
+        Err(_) if document_deleted(runtime, tuple).await? => Ok(Observed::Deleted),
+        Err(refused) if refused.is_permission_denied() => Ok(Observed::NotTheCallers),
+        Err(error) => Err(error),
+    }
+}
+
+async fn add_as(
+    caller: &ConfigAccess,
+    node_doc_id: &str,
+    member: &identity::Did,
+    tuple: &EnrollmentGrantTuple,
+) -> Result<(), ConfigClientError> {
+    match tuple.relation(node_doc_id) {
+        Some(relation) => {
+            caller
+                .add_actor_relationship(
+                    relation.collection,
+                    relation.doc_id,
+                    relation.relation,
+                    member,
+                )
+                .await
+        }
+        None => Ok(()),
+    }
+}
+
+/// Whether the caller manages every relation the pass had to change.
+enum Pass {
+    Done,
+    NotTheCallers,
+}
+
+/// Lean `restoreBy`: observe each relation as `caller` and restore it unless
 /// it is held or its removal is owed again (`restorationStep`). The
 /// restoration closes only after that.
 async fn restore_as(
     caller: &ConfigAccess,
+    runtime: &ConfigAccess,
     node_doc_id: &str,
     owing: &Owing,
-) -> Result<Restoration, crate::config_client::ConfigClientError> {
-    let held = match caller
-        .observe_actor_relationship(
-            "Node",
-            node_doc_id,
-            NODE_ADMINISTRATOR_RELATION,
-            &owing.member,
-        )
-        .await
-    {
-        Err(refused) if refused.is_permission_denied() => return Ok(Restoration::NotTheCallers),
-        Err(error) => return Err(error),
-        Ok(held) => held,
-    };
-    if restoration_step(!owing.owed.is_empty(), held) == RestorationStep::Restore {
-        caller
-            .add_actor_relationship(
-                "Node",
-                node_doc_id,
-                NODE_ADMINISTRATOR_RELATION,
-                &owing.member,
-            )
-            .await?;
+) -> Result<Pass, ConfigClientError> {
+    for tuple in owing.relations(|receipt| receipt.restore) {
+        let held = match observe_as(caller, runtime, node_doc_id, &owing.member, &tuple).await? {
+            Observed::NotTheCallers => return Ok(Pass::NotTheCallers),
+            Observed::Deleted => continue,
+            Observed::Held => true,
+            Observed::Absent => false,
+        };
+        if restoration_step(owing.owes(&tuple), held) == RestorationStep::Restore {
+            add_as(caller, node_doc_id, &owing.member, &tuple).await?;
+        }
     }
-    Ok(Restoration::Closed)
+    Ok(Pass::Done)
 }
 
 async fn clear_restoration(
@@ -200,39 +271,38 @@ pub fn restoration_step(owed: bool, held: bool) -> RestorationStep {
     }
 }
 
-enum Removal {
-    Removed,
-    NotTheCallers,
-}
-
-/// Remove `member`'s Node `administrator` relation as `caller`. Only an actor
-/// that may manage the relation may observe it (Lean
-/// `observeAdministrator`), so a caller refused the observation is refused
-/// the removal too, and the withdrawal is not the caller's to settle; an
-/// absent relation needs no removal.
+/// Remove `tuples` from `member` as `caller`; an absent relation needs no
+/// removal.
 async fn remove_as(
     caller: &ConfigAccess,
+    runtime: &ConfigAccess,
     node_doc_id: &str,
     member: &identity::Did,
-) -> Result<Removal, crate::config_client::ConfigClientError> {
-    match caller
-        .observe_actor_relationship("Node", node_doc_id, NODE_ADMINISTRATOR_RELATION, member)
-        .await
-    {
-        Err(refused) if refused.is_permission_denied() => Ok(Removal::NotTheCallers),
-        Err(error) => Err(error),
-        Ok(false) => Ok(Removal::Removed),
-        Ok(true) => {
-            caller
-                .delete_actor_relationship("Node", node_doc_id, NODE_ADMINISTRATOR_RELATION, member)
-                .await?;
-            Ok(Removal::Removed)
+    tuples: &[EnrollmentGrantTuple],
+) -> Result<Pass, ConfigClientError> {
+    for tuple in tuples {
+        match observe_as(caller, runtime, node_doc_id, member, tuple).await? {
+            Observed::NotTheCallers => return Ok(Pass::NotTheCallers),
+            Observed::Absent | Observed::Deleted => {}
+            Observed::Held => {
+                if let Some(relation) = tuple.relation(node_doc_id) {
+                    caller
+                        .delete_actor_relationship(
+                            relation.collection,
+                            relation.doc_id,
+                            relation.relation,
+                            member,
+                        )
+                        .await?;
+                }
+            }
         }
     }
+    Ok(Pass::Done)
 }
 
 /// Issue, as `caller` and under the credential its access carries, every
-/// administration withdrawal the home owes (Lean
+/// relation withdrawal the home owes (Lean
 /// `Identity.EnrollmentGrant.settle`, `settlementStep`, `afterRemoval`), and
 /// report the standing of each the caller may issue. A withdrawal the caller
 /// may not issue stays owed and is not reported: it is not the caller's to
@@ -244,58 +314,66 @@ pub async fn settle_owed_withdrawals(
 ) -> Result<Vec<OwedStanding>, EnrollmentGrantError> {
     let mut standings = Vec::new();
     for member in owed_members(runtime, true).await? {
-        let before = owing(runtime, &member).await?;
-        if !before.restoring.is_empty() {
-            match restore_as(caller, node_doc_id, &before).await {
-                Ok(Restoration::Closed) => {
-                    clear_restoration(runtime, &before.restoring).await?;
-                    standings.push(OwedStanding::Settled);
-                }
-                Ok(Restoration::NotTheCallers) => continue,
-                Err(error) => {
-                    tracing::warn!(%error, member, "an owed administration restoration was not issued");
-                    standings.push(OwedStanding::Sending);
-                }
+        standings.extend(settle_member(caller, runtime, node_doc_id, &member).await?);
+    }
+    Ok(standings)
+}
+
+/// [`settle_owed_withdrawals`] of one member.
+pub(super) async fn settle_member(
+    caller: &ConfigAccess,
+    runtime: &ConfigAccess,
+    node_doc_id: &str,
+    member: &str,
+) -> Result<Vec<OwedStanding>, EnrollmentGrantError> {
+    let mut standings = Vec::new();
+    let before = Owing::load(runtime, member).await?;
+    let restoring = before.ids(|receipt| receipt.restore);
+    if !restoring.is_empty() {
+        match restore_as(caller, runtime, node_doc_id, &before).await {
+            Ok(Pass::Done) => {
+                clear_restoration(runtime, &restoring).await?;
+                standings.push(OwedStanding::Settled);
             }
-        }
-        match settlement_step(!before.owed.is_empty(), before.taken_over) {
-            SettlementStep::Leave => {}
-            SettlementStep::Close => close(runtime, &before.owed).await?,
-            SettlementStep::Issue => {
-                match remove_as(caller, node_doc_id, &before.member).await {
-                    Ok(Removal::Removed) => {}
-                    Ok(Removal::NotTheCallers) => continue,
-                    Err(error) => {
-                        tracing::warn!(%error, member, "an owed administration withdrawal was not issued");
-                        standings.push(OwedStanding::Sending);
-                        continue;
-                    }
-                }
-                close(runtime, &before.owed).await?;
-                let after = owing(runtime, &member).await?;
-                let reissued = match after_removal(after.taken_over) {
-                    AfterRemoval::Close => Ok(()),
-                    AfterRemoval::Reissue => {
-                        caller
-                            .add_actor_relationship(
-                                "Node",
-                                node_doc_id,
-                                NODE_ADMINISTRATOR_RELATION,
-                                &after.member,
-                            )
-                            .await
-                    }
-                };
-                match reissued {
-                    Ok(()) => standings.push(OwedStanding::Settled),
-                    Err(error) => {
-                        tracing::warn!(%error, member, "the relation an approval took over stays owed its restoration");
-                        standings.push(OwedStanding::Sending);
-                    }
-                }
+            Ok(Pass::NotTheCallers) => return Ok(standings),
+            Err(error) => {
+                tracing::warn!(%error, member, "an owed relation restoration was not issued");
+                standings.push(OwedStanding::Sending);
             }
         }
     }
+    let owed = before.ids(|receipt| receipt.owed);
+    let due: Vec<_> = before
+        .relations(|receipt| receipt.owed)
+        .into_iter()
+        .filter(|tuple| settlement_step(true, before.accounted(tuple)) == SettlementStep::Issue)
+        .collect();
+    if due.is_empty() {
+        close(runtime, &owed).await?;
+        return Ok(standings);
+    }
+    match remove_as(caller, runtime, node_doc_id, &before.member, &due).await {
+        Ok(Pass::Done) => {}
+        Ok(Pass::NotTheCallers) => return Ok(standings),
+        Err(error) => {
+            tracing::warn!(%error, member, "an owed relation withdrawal was not issued");
+            standings.push(OwedStanding::Sending);
+            return Ok(standings);
+        }
+    }
+    close(runtime, &owed).await?;
+    let after = Owing::load(runtime, member).await?;
+    let mut standing = OwedStanding::Settled;
+    for tuple in &due {
+        if after_removal(after.accounted(tuple)) == AfterRemoval::Close {
+            continue;
+        }
+        if let Err(error) = add_as(caller, node_doc_id, &after.member, tuple).await {
+            tracing::warn!(%error, member, "a relation an approval took over stays owed its restoration");
+            standing = OwedStanding::Sending;
+        }
+    }
+    standings.push(standing);
     Ok(standings)
 }
 
@@ -315,8 +393,8 @@ fn receipt_reader(node: &std::sync::Arc<defra_node::Node>) -> Option<ConfigAcces
     Some(ConfigAccess::local_as(node.clone(), runtime))
 }
 
-/// The receipts on `node` that owe the removal of `member`'s Node
-/// `administrator` relation (Lean `owedFor`), as the runtime reads them.
+/// The receipts on `node` that owe the removal of a relation of `member`
+/// (Lean `owedFor`), as the runtime reads them.
 #[cfg(feature = "embedded-node")]
 pub(crate) async fn owed_removal_receipts(
     node: &std::sync::Arc<defra_node::Node>,
@@ -345,18 +423,29 @@ async fn removal_receipts(
     if let Some(doc) = document {
         filter = filter.and(Filter::eq(fields::NODE_DOC_ID, doc));
     }
-    let rendered = Query::select(Selection::doc_id()).filter(filter).render();
+    let rendered = Query::select(Selection::doc_id().field(fields::TUPLES))
+        .filter(filter)
+        .render();
     let response = runtime.read_for_decision(&rendered).await?;
     let ids =
         gents_protocol::graphql::graphql_rows_from_response(&response, super::RECEIPT_COLLECTION)
             .iter()
+            .filter(|row| {
+                document.is_none()
+                    || row["tuples"].as_array().is_some_and(|tuples| {
+                        tuples
+                            .iter()
+                            .any(|tuple| tuple == super::NODE_ADMINISTRATOR)
+                    })
+            })
             .filter_map(|row| row["_docID"].as_str().map(str::to_owned))
             .collect();
     super::runtime_owned_ids(&runtime, &node_runtime, super::RECEIPT_COLLECTION, ids).await
 }
 
-/// Take `member`'s owed removal on `node` over after a deliberate grant of
-/// the relation (Lean `grantOther`, `takeOver`).
+/// Take the owed removal of `member`'s `administrator` relation on the Node
+/// document `doc` over after a deliberate grant of that relation (Lean
+/// `grantOther`, `takeOverRelation`).
 #[cfg(feature = "embedded-node")]
 pub(crate) async fn close_owed_removal(
     node: &std::sync::Arc<defra_node::Node>,
@@ -398,8 +487,8 @@ pub fn membership_lapsed(provider: Option<u64>, wall: u64, leases: &[u64]) -> bo
     !leases.is_empty() && leases.iter().all(|expires| *expires <= now)
 }
 
-/// The administration removals the home owes that `caller` may complete:
-/// those whose relation it may observe, which only a manager of the relation
+/// The relation removals the home owes that `caller` may complete:
+/// those whose relations it may observe, which only a manager of a relation
 /// may (Lean `observeAdministrator`).
 pub async fn owed_removals(
     caller: &ConfigAccess,
@@ -407,19 +496,23 @@ pub async fn owed_removals(
     node_doc_id: &str,
 ) -> Result<Vec<gents_protocol::owed_settlement::OwedRemoval>, EnrollmentGrantError> {
     let mut removals = Vec::new();
-    for member in owed_members(runtime, false).await? {
-        let did = identity::Did::new(&member).map_err(EnrollmentGrantError::MemberIdentity)?;
-        match caller
-            .observe_actor_relationship("Node", node_doc_id, NODE_ADMINISTRATOR_RELATION, &did)
-            .await
-        {
-            Ok(administrator_held) => removals.push(gents_protocol::owed_settlement::OwedRemoval {
-                member_did: member,
-                administrator_held,
-            }),
-            Err(refused) if refused.is_permission_denied() => {}
-            Err(error) => return Err(EnrollmentGrantError::Observe(error)),
+    'members: for member in owed_members(runtime, false).await? {
+        let owing = Owing::load(runtime, &member).await?;
+        let mut relation_held = false;
+        for tuple in owing.relations(|receipt| receipt.owed) {
+            match observe_as(caller, runtime, node_doc_id, &owing.member, &tuple)
+                .await
+                .map_err(EnrollmentGrantError::Observe)?
+            {
+                Observed::NotTheCallers => continue 'members,
+                Observed::Held => relation_held |= !owing.accounted(&tuple),
+                Observed::Absent | Observed::Deleted => {}
+            }
         }
+        removals.push(gents_protocol::owed_settlement::OwedRemoval {
+            member_did: member,
+            relation_held,
+        });
     }
     Ok(removals)
 }
