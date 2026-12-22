@@ -230,10 +230,7 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
         }
         None => gents_host::p2p_status::persisted_p2p_status(matching_runtime_state),
     };
-    let p2p_transport = p2p_status
-        .get("p2p_transport")
-        .and_then(Value::as_str)
-        .unwrap_or(P2pTransportArg::None.as_str());
+    let p2p_transport = p2p_status.get("p2p_transport").and_then(Value::as_str);
     let p2p_peer_id = p2p_status
         .get("p2p_peer_id")
         .and_then(Value::as_str)
@@ -249,7 +246,7 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
         .map(ToOwned::to_owned);
     let p2p_ok = if p2p_error.is_some() {
         false
-    } else if p2p_transport == P2pTransportArg::None.as_str() {
+    } else if p2p_transport.is_none_or(|transport| transport == P2pTransportArg::None.as_str()) {
         true
     } else {
         p2p_peer_id.is_some()
