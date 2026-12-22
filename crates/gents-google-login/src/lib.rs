@@ -19,10 +19,10 @@ use gents_login_ui::CallbackPage;
 use gents_protocol::google_ai_ultra_oauth::{
     configured_client, GoogleAiUltraClient, AUTHORIZE_URL, CALLBACK_PATH, SCOPES, TOKEN_URL,
 };
+use nuclei::sync::{mpsc, Notify};
 use rapidhash::RapidHashMap;
 use sha2::{Digest as _, Sha256};
 use tiny_http::Server;
-use nuclei::sync::{mpsc, Notify};
 use url::Url;
 
 pub use dpop::{create_dpop_proof, DpopError, EcPrivateJwk};
@@ -336,30 +336,36 @@ async fn handle_callback_request(
     }
     if let Some(rejection) = params.get("error").map(String::as_str) {
         if rejection == "access_denied" {
-            return (CallbackPage::Cancelled, Some(Err(GoogleOAuthError::Cancelled)));
+            return (
+                CallbackPage::Cancelled,
+                Some(Err(GoogleOAuthError::Cancelled)),
+            );
         }
-        return (CallbackPage::NotCompleted, Some(Err(GoogleOAuthError::Endpoint(format!(
-            "Google sign-in failed: {rejection}"
-        )))));
+        return (
+            CallbackPage::NotCompleted,
+            Some(Err(GoogleOAuthError::Endpoint(format!(
+                "Google sign-in failed: {rejection}"
+            )))),
+        );
     }
     let Some(code) = params
         .get("code")
         .map(|value| value.trim())
         .filter(|value| !value.is_empty())
     else {
-        return (CallbackPage::Incomplete, Some(Err(GoogleOAuthError::MissingCode)));
+        return (
+            CallbackPage::Incomplete,
+            Some(Err(GoogleOAuthError::MissingCode)),
+        );
     };
 
     match exchange_with_cancel(session, code, shutdown_notify).await {
-        Ok(tokens) => {
-            (CallbackPage::SignedIn, Some(Ok(tokens)))
-        }
-        Err(GoogleOAuthError::Cancelled) => {
-            (CallbackPage::Cancelled, Some(Err(GoogleOAuthError::Cancelled)))
-        }
-        Err(error) => {
-            (CallbackPage::ExchangeFailed, Some(Err(error)))
-        }
+        Ok(tokens) => (CallbackPage::SignedIn, Some(Ok(tokens))),
+        Err(GoogleOAuthError::Cancelled) => (
+            CallbackPage::Cancelled,
+            Some(Err(GoogleOAuthError::Cancelled)),
+        ),
+        Err(error) => (CallbackPage::ExchangeFailed, Some(Err(error))),
     }
 }
 

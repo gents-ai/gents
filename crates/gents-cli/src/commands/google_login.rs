@@ -3,8 +3,8 @@ use std::io::{self, BufRead, Write};
 use anyhow::{Context, Result};
 use gents_google_login::{run_loopback_login, LoginOptions};
 use gents_protocol::google_ai_ultra_oauth::SIGN_IN_TERMS_NOTICE;
-use serde_json::{json, Value};
 use nuclei::sync::CancellationToken;
+use serde_json::{json, Value};
 
 use crate::cli::args::GoogleLoginArgs;
 use crate::commands::login_wait::{connect_first_sign_in, print_sign_in_notes, until_cancelled};
