@@ -24,7 +24,7 @@ end Identity.GrantSets
 namespace Identity.EnrollmentGrant
 
 deriving instance Lean.ToJson for ApprovalStep, DecisionStep, Standing, SettlementStep,
-  AfterRemoval, RestorationStep, LevelStep, AgentReach, Admission, Probe
+  AfterRemoval, RestorationStep, Admission, Probe
 
 attribute [conformance_function] reaches afterGrant afterStanding nonApprovalDecision
   observeMemberAdministrator settlementStep afterRemoval permissionGrantAdmitted restorationStep

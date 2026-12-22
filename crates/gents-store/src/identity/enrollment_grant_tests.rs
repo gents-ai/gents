@@ -156,7 +156,7 @@ fn settle(
 fn grant_and_revocation_planners_replay_lean_traces() {
     family::replay(|input| {
         let derived = operator();
-        for name in &input.universe {
+        for name in &input.observed {
             assert_eq!(EnrollmentGrantTuple::parse(name).unwrap().name(), *name);
         }
         let mut held: Vec<(String, EnrollmentGrantTuple)> = Vec::new();
@@ -327,7 +327,7 @@ fn grant_and_revocation_planners_replay_lean_traces() {
                 "restore" => restore(&step.member, &mut held, &mut receipts),
                 other => panic!("{}: unknown action {other}", input.name),
             }
-            steps.push(observe(&input.subjects, &input.universe, &held, &receipts));
+            steps.push(observe(&input.subjects, &input.observed, &held, &receipts));
         }
         family::TraceOutput {
             derived: names(&derived),

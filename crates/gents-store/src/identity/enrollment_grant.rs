@@ -615,12 +615,12 @@ async fn document_deleted(
     runtime: &ConfigAccess,
     tuple: &EnrollmentGrantTuple,
 ) -> Result<bool, ConfigClientError> {
-    use gents_protocol::document_query::{fields::agent as fields, Filter, Query, Selection};
+    use gents_protocol::document_query::{fields::agent as fields, Query, Selection};
     let EnrollmentGrantTuple::AgentInvoker(agent) = tuple else {
         return Ok(false);
     };
     let query = Query::select(Selection::<fields::Doc>::doc_id())
-        .filter(Filter::doc_id(agent.as_str()))
+        .doc_id(agent.as_str())
         .render();
     let response = runtime.read_for_decision(&query).await?;
     Ok(gents_protocol::graphql::graphql_rows_from_response(&response, "Agent").is_empty())

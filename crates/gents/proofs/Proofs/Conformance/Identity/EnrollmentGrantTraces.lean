@@ -5,6 +5,8 @@ namespace Conformance.EnrollmentGrantTraces
 
 open Lean Identity.EnrollmentGrant
 
+deriving instance ToJson for LevelStep, AgentReach
+
 structure StepInput where
   action : String
   request : String
@@ -19,7 +21,7 @@ structure CaseInput where
   name : String
   subjects : List String
   /-- The tuples the holdings are observed over. -/
-  universe : List String
+  observed : List String
   steps : List StepInput
   deriving ToJson
 
@@ -52,11 +54,11 @@ def tupleOf (name : String) : Tuple :=
   else if name.startsWith "agent-invoker:" then .agentInvoker (name.drop "agent-invoker:".length)
   else .permission name
 
-def levelOf : Option (List String) → Level
+def levelOf : Option (List String) → Identity.EnrollmentGrant.Level
   | some agents => .participant agents
   | none => .operator
 
-def universe : List Tuple :=
+def observedTuples : List Tuple :=
   .nodeAdministrator :: .agentInvoker "agent-a" :: .agentInvoker "agent-b" :: ops
 
 def applyStep (s : State) (step : StepInput) : State :=
@@ -79,7 +81,7 @@ def applyStep (s : State) (step : StepInput) : State :=
 
 def observe (subjects : List String) (s : State) : StepObservation :=
   { holdings := subjects.map fun subject => { subject, 
-      tuples := (universe.filter (holds s subject)).map Tuple.name }
+      tuples := (observedTuples.filter (holds s subject)).map Tuple.name }
     receipts := s.receipts.reverse.map fun r =>
       { request := r.request, member := r.member, tuples := r.tuples.map Tuple.name
         withdrawn := r.withdrawn, owed := r.owed, restore := r.restore } }
@@ -258,7 +260,7 @@ def participantTraceCases : List (String × List StepInput) :=
 @[conformance_family]
 def cases : Family CaseInput TraceOutput where
   inputs := (traceCases ++ owedTraceCases ++ participantTraceCases).map fun (name, steps) =>
-    { name, subjects := ["member", "other"], universe := universe.map Tuple.name, steps }
+    { name, subjects := ["member", "other"], observed := observedTuples.map Tuple.name, steps }
   model := fun i =>
     { derived := derived.map Tuple.name
       steps := trace i.subjects { held := [], receipts := [] } i.steps }
