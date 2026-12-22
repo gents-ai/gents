@@ -58,6 +58,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-protocol/src/output/recovery.rs", &["RecoveryPlanError::in_chain"]),
     ("crates/gents-service/src/enrollment_admin.rs", &["EnrollmentDecisionRejected::in_chain"]),
     ("crates/gents-service/src/native_service.rs", &["BackgroundApprovalPending::take", "UnsupportedNativeServicePlatform::occurs_in"]),
+    ("crates/gents-service/src/native_service/holder.rs", &["AnotherHomesService::occurs_in"]),
     ("crates/gents-service/src/runtime_control.rs", &["ControlFailure::reason_in"]),
     ("crates/gents-session/src/request/admission.rs", &["classify_context_error"]),
     ("crates/gents-session/src/request/lifecycle/backend_wait.rs", &["is_park_refused"]),
