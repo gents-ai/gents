@@ -270,6 +270,8 @@ pub enum ConfigClientError {
     RuntimeUseRowWithoutDocId,
     #[error("invalid resource relationship target")]
     InvalidResourceRelationshipTarget,
+    #[error("arrival cursor {cursor_key} resolved to multiple documents")]
+    DuplicateEventCursor { cursor_key: String },
     #[error("{collection} {doc_id} is not owned by this runtime or one of its Agents")]
     OwnerStagedRelationshipUnmanaged { collection: String, doc_id: String },
     /// A relationship change by an actor that neither owns the document nor
@@ -416,7 +418,7 @@ pub enum ConfigClientError {
     #[error(fmt = gents_protocol::error_chain::held)]
     Database(#[from] gents_protocol::database_error::GraphqlFailure),
     /// Error list returned by the embedded DefraDB node.
-    #[error("graphql returned errors: {errors:?}")]
+    #[error("graphql returned errors: {}", format_embedded_graphql_errors(.errors))]
     EmbeddedGraphqlErrors {
         errors: Vec<query::QueryResponseError>,
     },
@@ -984,6 +986,41 @@ impl ConfigClientError {
             _ => self.database_failure().is_some(),
         }
     }
+
+    /// DefraDB rejected the GraphQL query itself (for example invalid filter
+    /// syntax or an unknown field), as opposed to a transport, storage-full,
+    /// permission, credential, conflict, or transient failure.
+    pub fn is_graphql_query_rejection(&self) -> bool {
+        self.is_graphql_rejection()
+            && !self.is_transaction_conflict()
+            && !self.is_retryable_database_conflict()
+            && !self.is_permission_denied()
+            && !self.is_transient_store_failure()
+            && !gents_protocol::database_error::is_storage_full(self)
+            && self.credential_answer().is_none()
+            && self.access_check().is_none()
+    }
+}
+
+fn format_embedded_graphql_errors(errors: &[query::QueryResponseError]) -> String {
+    errors
+        .iter()
+        .map(|error| {
+            let mut details = Vec::new();
+            if let Some(code) = error.code().filter(|code| !code.is_empty()) {
+                details.push(format!("code={code}"));
+            }
+            if let Some(path) = error.path.as_deref().filter(|path| !path.is_empty()) {
+                details.push(format!("path={}", path.join(".")));
+            }
+            if details.is_empty() {
+                error.message.clone()
+            } else {
+                format!("{} ({})", error.message, details.join(", "))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
 }
 
 impl From<query::error::QueryError> for ConfigClientError {
@@ -1273,5 +1310,34 @@ mod tests {
             }
             .to_owned()
         });
+    }
+
+    #[test]
+    fn embedded_graphql_errors_display_messages_without_debug_structs() {
+        let single = ConfigClientError::EmbeddedGraphqlErrors {
+            errors: vec![query::QueryResponseError::new(
+                "a document with the given ID has been deleted. DocID: bae-123",
+            )],
+        }
+        .to_string();
+        assert_eq!(
+            single,
+            "graphql returned errors: a document with the given ID has been deleted. DocID: bae-123"
+        );
+        assert!(!single.contains("QueryResponseError"), "{single}");
+
+        let rich = ConfigClientError::EmbeddedGraphqlErrors {
+            errors: vec![
+                query::QueryResponseError::new("permission denied").with_code("PERMISSION_DENIED"),
+                query::QueryResponseError::new("invalid input")
+                    .with_code("INVALID_INPUT")
+                    .with_path(vec!["update_Shipment".into(), "status".into()]),
+            ],
+        }
+        .to_string();
+        assert_eq!(
+            rich,
+            "graphql returned errors: permission denied (code=PERMISSION_DENIED); invalid input (code=INVALID_INPUT, path=update_Shipment.status)"
+        );
     }
 }

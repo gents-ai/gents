@@ -686,6 +686,23 @@ theorem client_seeded_cursor_has_selected_writer :
      Household.allowed 5 published "agent" "configuration" "cursor" "update",
      Household.allowed 5 published "sibling" "configuration" "cursor" "read"] = [true, true, false] := by native_decide
 
+/-- A Node-scoped cursor seeded by the runtime for the configuring User is
+owned by the runtime, while the Node owner, Node administrators and selected
+Agent all retain update authority and unrelated actors see nothing. -/
+theorem runtime_seeded_cursor_grants_node_operators_and_selected_writer :
+    let state : Household.State :=
+      { objects := [⟨"nodes", "node", "user"⟩],
+        relations := [⟨"nodes", "node", "administrator", .actor "admin"⟩],
+        enrolled := [] }
+    let published := publishEventCursor state "runtime" "cursor" "node" "agent" true true
+    [Household.allowed 5 published "user" "configuration" "cursor" "update",
+     Household.allowed 5 published "user" "configuration" "cursor" "delete",
+     Household.allowed 5 published "admin" "configuration" "cursor" "update",
+     Household.allowed 5 published "agent" "configuration" "cursor" "update",
+     Household.allowed 5 published "sibling" "configuration" "cursor" "read",
+     Household.allowed 5 published "outsider" "configuration" "cursor" "read"] =
+      [true, true, true, true, false, false] := by native_decide
+
 /-- A grouped event clock is caused and owned by the selected Agent. Its
 Agent parent gives the user inherited control; reads during reconciliation
 must therefore use the selected Agent rather than the runtime actor. -/

@@ -8,18 +8,18 @@ use super::*;
 use crate::builtin::db::DbTool;
 
 fn query_tool(node: Arc<defra_node::Node>, scope: CollectionScope) -> DefraQueryTool {
-    DefraQueryTool::new(
-        node,
-        scope,
-        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
-            .parse()
-            .unwrap(),
-    )
+    let owner = node.node_identity_did().unwrap().parse().unwrap();
+    DefraQueryTool::new(node, scope, owner)
 }
 
 #[nuclei::test]
 async fn keyword_search_ranks_native_rows_and_preserves_query_boundaries() {
-    let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let node = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .unwrap(),
+    );
     node.add_collection("type Reports { duty: String @fulltext rank: String }")
         .await
         .unwrap();
@@ -650,7 +650,12 @@ async fn wildcard_mixed_with_fields_is_rejected_with_hint() {
 
 #[nuclei::test]
 async fn count_is_filtered_total_and_find_is_a_stable_page() {
-    let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let node = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .unwrap(),
+    );
     node.add_collection("type Ticket { name: String priority: Int status: String }")
         .await
         .unwrap();
@@ -857,7 +862,12 @@ async fn equal_collection_grants_read_only_the_bound_principals_acp_rows() {
 
 #[nuclei::test]
 async fn explain_preserves_native_plan_and_requires_explicit_execution() {
-    let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let node = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .unwrap(),
+    );
     node.add_collection("type PlanTicket { reference: String status: String @index }")
         .await
         .unwrap();
@@ -1322,7 +1332,12 @@ async fn relationship_selections_follow_grants_and_acp() {
 
 #[nuclei::test]
 async fn vector_search_ranks_by_the_fields_index_metric() {
-    let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let node = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .unwrap(),
+    );
     node.add_collection("type CatalogItem { sku: String coordinates: [Float32!] @index(vector: {dimensions: 3, flat: {metric: EUCLIDEAN}}) }")
         .await
         .unwrap();
@@ -1373,7 +1388,12 @@ async fn vector_search_ranks_by_the_fields_index_metric() {
 
 #[nuclei::test]
 async fn definition_documents_verb_only_argv_and_option_properties() {
-    let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let node = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .unwrap(),
+    );
     let tool = DbTool::for_query(query_tool(node.clone(), CollectionScope::all()));
     let def = Tool::definition(&tool, String::new()).await;
 
@@ -1433,7 +1453,12 @@ async fn definition_documents_verb_only_argv_and_option_properties() {
 
 #[nuclei::test]
 async fn find_with_explain_option_returns_executable_explain_recovery() {
-    let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let node = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .unwrap(),
+    );
     node.add_collection("type DeliveryAudit { reference: String status: String priority: Int }")
         .await
         .unwrap();
@@ -1593,7 +1618,12 @@ async fn find_with_explain_option_returns_executable_explain_recovery() {
 
 #[nuclei::test]
 async fn positional_collection_help_and_option_mistakes_return_actionable_recovery() {
-    let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let node = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .unwrap(),
+    );
     node.add_collection("type Reports { duty: String @fulltext rank: String }")
         .await
         .unwrap();
@@ -1737,7 +1767,12 @@ async fn positional_collection_help_and_option_mistakes_return_actionable_recove
 
 #[nuclei::test]
 async fn find_emits_next_offset_and_limit_note_on_cap_clamps_with_note_and_refuses_zero_limit() {
-    let node = Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let node = Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .unwrap(),
+    );
     node.add_collection("type PageItem { label: String }")
         .await
         .expect("add PageItem");
@@ -1874,12 +1909,20 @@ async fn find_emits_next_offset_and_limit_note_on_cap_clamps_with_note_and_refus
         "{flag_err}"
     );
     let default_tool = query_tool(node.clone(), CollectionScope::all());
-    let missing_col = run_query(&default_tool, json!({"argv": ["fields"]}))
+    let listed = run_query(&default_tool, json!({"argv": ["fields"]}))
+        .await
+        .expect("query fields without collection lists visible collections");
+    assert_eq!(listed["application_collections"], json!(["PageItem"]));
+    assert_eq!(
+        listed["next_call"],
+        json!({"tool": "db", "args": {"argv": ["query", "fields"], "options": {"collection": "PageItem"}}})
+    );
+    let missing_col = run_query(&default_tool, json!({"argv": ["find"]}))
         .await
         .unwrap_err();
     assert_eq!(
         missing_col["recovery"],
-        json!({"tool": "db", "args": {"argv": ["help", "query"]}})
+        json!({"tool": "db", "args": {"argv": ["query", "fields"]}})
     );
     assert!(!missing_col["error"].as_str().unwrap().contains("schema"));
     assert!(!missing_col["error"].as_str().unwrap().contains("config"));

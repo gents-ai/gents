@@ -98,6 +98,14 @@ pub fn db_schema_args(args: &SchemaParams) -> Value {
     }
 }
 
+pub(crate) fn suggest_db_args(mut params: SchemaParams) -> Value {
+    params.argv = gents_protocol::tool_names::normalize_schema_read_alias(&params.argv);
+    if let Some((_, corrected)) = argument_correction(&params) {
+        return db_schema_args(&corrected);
+    }
+    db_schema_args(&params)
+}
+
 fn db_schema_help_call(topic: &[&str]) -> Value {
     let mut argv = vec!["help".to_owned(), "schema".to_owned()];
     argv.extend(topic.iter().map(|word| (*word).to_owned()));

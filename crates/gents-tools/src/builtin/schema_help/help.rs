@@ -93,7 +93,7 @@ fn equivalent(left: &str, right: &str) -> bool {
             "relationship" | "relationships" => "relationship",
             "embedding" | "embeddings" => "embedding",
             "version" | "versions" => "version",
-            "migration" | "migrations" => "migration",
+            "lens" | "lenses" | "migration" | "migrations" => "migration",
             "evolve" | "evolving" => "evolution",
             other => other,
         }
@@ -126,6 +126,21 @@ pub(super) fn resolve(path: &[String]) -> Option<Vec<String>> {
     }
     if lookup(path).is_ok() {
         return Some(path.to_vec());
+    }
+    let exact_len: Vec<Vec<String>> = PATHS
+        .iter()
+        .filter_map(|candidate| {
+            let words: Vec<_> = candidate.split_whitespace().map(str::to_owned).collect();
+            (words.len() == path.len()
+                && words
+                    .iter()
+                    .zip(path)
+                    .all(|(actual, requested)| equivalent(actual, requested)))
+            .then_some(words)
+        })
+        .collect();
+    if exact_len.len() == 1 {
+        return exact_len.into_iter().next();
     }
     for start in 0..path.len() {
         let matches = suffix_matches(&path[start..]);
