@@ -319,14 +319,7 @@ pub(super) async fn refusal_for_error(
     {
         return None;
     }
-    let owner = identity::Did::new(owner_did.clone()).ok()?;
-    if !access
-        .explain_node_subject(&owner)
-        .await
-        .ok()?
-        .iter()
-        .any(|grant| matches!(grant.via, PermissionVia::Owner | PermissionVia::Admin))
-    {
+    if actor.as_str() == owner_did || identity::Did::new(owner_did.clone()).is_err() {
         return None;
     }
     let has_operation =
@@ -403,7 +396,7 @@ async fn load_facts(
                         .find(|row| Some(row.document.context_id.as_str()) == old_context)
                         .and_then(|row| row.document.tools_id.as_deref());
                     let next_id = (!candidate.clearing).then_some(candidate.tools_id.as_str());
-                    let agent = read_desired_state_document_in_txn(
+                    let agent = gents_documents::read_desired_state_record_in_txn(
                         txn,
                         Collection::Agent,
                         node_did,
@@ -419,9 +412,9 @@ async fn load_facts(
                         ceiling,
                     )
                     .await?;
-                    if agent.as_ref().is_some_and(
-                        gents_store::local::tenant_projection::is_tenant_bounded_agent_row,
-                    ) {
+                    if agent.as_ref().is_some_and(|(_, row)| {
+                        gents_store::local::tenant_projection::is_tenant_bounded_agent_row(row)
+                    }) {
                         before.retain(
                             gents_store::local::tenant_projection::tenant_bounded_operation_allowed,
                         );
