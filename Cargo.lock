@@ -6627,7 +6627,6 @@ dependencies = [
  "futures-rustls",
  "futures-sink",
  "futures-util",
- "getrandom 0.2.17",
  "getrandom 0.3.4",
  "getrandom 0.4.3",
  "ghash",
@@ -6640,7 +6639,6 @@ dependencies = [
  "idna",
  "indexmap 2.14.0",
  "itertools 0.14.0",
- "lazy_static",
  "libc",
  "linux-raw-sys",
  "log",
@@ -6651,7 +6649,6 @@ dependencies = [
  "nuclei",
  "num-bigint",
  "num-integer",
- "num-iter",
  "num-traits",
  "objc2",
  "objc2-core-foundation",
@@ -8337,9 +8334,6 @@ name = "lazy_static"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
-dependencies = [
- "spin 0.9.8",
-]
 
 [[package]]
 name = "leb128"
