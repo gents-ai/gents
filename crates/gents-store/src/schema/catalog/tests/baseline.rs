@@ -696,6 +696,16 @@ async fn unprotected_file_images_are_rejected_without_changing_retained_data() {
     let before = node
         .execute("{ ToolFileChange { _docID tool_call_doc_id } }")
         .await;
+    // The copy check sees the same refusal before the store is opened (#5080).
+    let refused =
+        validate_existing_schema(&node, gents_protocol::schemas::HomePolicyIds::node_store())
+            .await
+            .unwrap_err();
+    assert_eq!(
+        refused.refusal(),
+        Some(gents_protocol::operations::install_repair::IncompatibleStoreKind::OtherVersionSchema),
+        "{refused}"
+    );
     let error = ensure_runtime(&node).await.unwrap_err();
     assert!(
         error.to_string().contains("incompatible document policy"),

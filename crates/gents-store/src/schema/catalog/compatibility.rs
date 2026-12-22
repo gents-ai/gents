@@ -25,6 +25,18 @@ pub async fn validate_existing_schema(node: &EmbeddedNode, ids: &HomePolicyIds) 
     validate_runtime_locality(node, ids)?;
     let catalog = super::runtime_catalog(ids);
     validate_bindings(node, catalog, ids).await?;
+    reject_unknown_lineage(node, catalog).await?;
+    validate_file_image_policies(node, catalog, ids)
+}
+
+/// The file-image collections a store already has are bound to this build's
+/// file-change policy; read-only, so it runs before the store is opened.
+#[cfg(feature = "embedded-node")]
+fn validate_file_image_policies(
+    node: &EmbeddedNode,
+    catalog: &Catalog<'_>,
+    ids: &HomePolicyIds,
+) -> Result<()> {
     if manages_file_images(catalog) {
         for (name, branchable) in FILE_COLLECTION_POLICIES {
             if let Some(collection) = node.get_collection(name)? {
@@ -32,7 +44,7 @@ pub async fn validate_existing_schema(node: &EmbeddedNode, ids: &HomePolicyIds) 
             }
         }
     }
-    reject_unknown_lineage(node, catalog).await
+    Ok(())
 }
 
 /// Read-only preflight of the same lineages startup accepts for a home whose
@@ -258,11 +270,7 @@ pub(super) fn validate_file_image_bindings<'n>(
     if !manages_file_images(catalog) {
         return Ok(None);
     }
-    for (name, branchable) in FILE_COLLECTION_POLICIES {
-        if let Some(collection) = node.get_collection(name)? {
-            validate_file_image_policy(&collection, *branchable, ids)?;
-        }
-    }
+    validate_file_image_policies(node, catalog, ids)?;
     Ok(Some(
         node.node_identity_did()
             .ok_or(SchemaError::MissingNodeIdentity)?,
