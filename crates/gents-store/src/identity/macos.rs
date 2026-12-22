@@ -257,26 +257,24 @@ fn macos_keychain_set_in(
 }
 
 #[cfg(target_os = "macos")]
+type SecTrustedApplicationRef = *mut std::ffi::c_void;
+
+#[cfg(target_os = "macos")]
 #[allow(non_snake_case)]
-mod system_keychain_ffi {
-    use core_foundation::base::CFTypeRef;
-    use security_framework_sys::base::{SecAccessRef, SecKeychainItemRef};
-    use std::ffi::{c_char, c_void};
-
-    pub type SecTrustedApplicationRef = *mut c_void;
-
-    extern "C" {
-        pub fn SecTrustedApplicationCreateFromPath(
-            path: *const c_char,
-            app: *mut SecTrustedApplicationRef,
-        ) -> i32;
-        pub fn SecAccessCreate(
-            descriptor: CFTypeRef,
-            trustedlist: CFTypeRef,
-            access: *mut SecAccessRef,
-        ) -> i32;
-        pub fn SecKeychainItemSetAccess(item: SecKeychainItemRef, access: SecAccessRef) -> i32;
-    }
+extern "C" {
+    fn SecTrustedApplicationCreateFromPath(
+        path: *const std::ffi::c_char,
+        app: *mut SecTrustedApplicationRef,
+    ) -> i32;
+    fn SecAccessCreate(
+        descriptor: core_foundation::base::CFTypeRef,
+        trustedlist: core_foundation::base::CFTypeRef,
+        access: *mut security_framework_sys::base::SecAccessRef,
+    ) -> i32;
+    fn SecKeychainItemSetAccess(
+        item: security_framework_sys::base::SecKeychainItemRef,
+        access: security_framework_sys::base::SecAccessRef,
+    ) -> i32;
 }
 
 #[cfg(target_os = "macos")]
@@ -300,10 +298,7 @@ fn set_system_keychain_item_access(
         .map_err(|_| IdentityError::SystemKeychainExecutablePath)?;
     let mut trusted_application = ptr::null_mut();
     let status = unsafe {
-        system_keychain_ffi::SecTrustedApplicationCreateFromPath(
-            executable.as_ptr(),
-            &mut trusted_application,
-        )
+        SecTrustedApplicationCreateFromPath(executable.as_ptr(), &mut trusted_application)
     };
     if status != errSecSuccess {
         return Err(IdentityError::Keychain(SecurityError::from_code(status)));
@@ -313,7 +308,7 @@ fn set_system_keychain_item_access(
     let descriptor = CFString::new(service);
     let mut access = ptr::null_mut();
     let status = unsafe {
-        system_keychain_ffi::SecAccessCreate(
+        SecAccessCreate(
             descriptor.as_CFTypeRef(),
             trusted.as_CFTypeRef(),
             &mut access,
@@ -331,10 +326,7 @@ fn set_system_keychain_item_access(
         .find_generic_password(service, label)
         .map_err(IdentityError::Keychain)?;
     let status = unsafe {
-        system_keychain_ffi::SecKeychainItemSetAccess(
-            item.as_concrete_TypeRef(),
-            access.as_concrete_TypeRef(),
-        )
+        SecKeychainItemSetAccess(item.as_concrete_TypeRef(), access.as_concrete_TypeRef())
     };
     if status != errSecSuccess {
         return Err(IdentityError::Keychain(SecurityError::from_code(status)));
@@ -540,29 +532,43 @@ fn did_for_secp256r1_public_key(public_key_bytes: &[u8]) -> Result<String> {
 }
 
 #[cfg(all(test, target_os = "macos"))]
-mod tests {
+mod macos_system_keychain_tests {
     use super::*;
+    use core_foundation::base::TCFType as _;
+    use std::os::unix::ffi::OsStrExt as _;
 
-    struct LoginItem(String);
+    #[allow(non_snake_case)]
+    extern "C" {
+        fn SecKeychainGetPath(
+            keychain: security_framework_sys::base::SecKeychainRef,
+            length: *mut u32,
+            path: *mut std::ffi::c_char,
+        ) -> i32;
+    }
 
-    impl Drop for LoginItem {
-        fn drop(&mut self) {
-            let _ = macos_keychain_delete(MACOS_KEYCHAIN_SERVICE, &self.0);
-        }
+    fn opened_path(keychain: MacosKeychain) -> std::path::PathBuf {
+        let keychain = open_macos_keychain(keychain).unwrap();
+        let mut path = [0_u8; 1024];
+        let mut length = path.len() as u32;
+        let status = unsafe {
+            SecKeychainGetPath(
+                keychain.as_concrete_TypeRef(),
+                &mut length,
+                path.as_mut_ptr().cast(),
+            )
+        };
+        assert_eq!(status, security_framework_sys::base::errSecSuccess);
+        std::ffi::OsStr::from_bytes(&path[..length as usize]).into()
     }
 
     #[test]
-    fn system_probe_reads_the_system_keychain_not_the_login_keychain() {
-        use crypto::Key as _;
+    fn system_backend_opens_the_system_keychain_and_finds_no_unknown_label() {
+        let system = std::path::Path::new("/Library/Keychains/System.keychain");
+        assert_eq!(opened_path(MacosKeychain::System), system);
 
-        let label = format!("system-keychain-routing-{}", std::process::id());
-        let _cleanup = LoginItem(label.clone());
-        let key = crypto::generate_ed25519().unwrap();
-        macos_keychain_set(MACOS_KEYCHAIN_SERVICE, &label, key.raw()).unwrap();
-
-        probe_macos_keychain_identity(&label).expect("the login keychain holds the item");
+        let label = format!("system-keychain-absent-{}", std::process::id());
         let error = probe_macos_system_keychain_identity(&label)
-            .expect_err("the System keychain does not hold a login item");
+            .expect_err("the System keychain holds no item for a fresh label");
         assert!(
             matches!(error, IdentityError::KeychainIdentityNotFound { label: ref found } if *found == label),
             "{error}"

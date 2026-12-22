@@ -425,7 +425,11 @@ class Selection(unittest.TestCase):
 
     def test_a_draft_tests_what_it_changes_and_lints_what_depends_on_it(self):
         selection = select("crates/gents-store/src/graphql.rs", tier="draft")
-        self.assertEqual(groups(selection), {"store": ["gents-store"]})
+        self.assertEqual(groups(selection), {"store": ["gents-store"], gate.MACOS_ONLY: []})
+        self.assertEqual(
+            gate.macos_only_tests("gents-store"),
+            {("--lib",): ["macos_system_keychain_tests::", "system_keychain_home_reads_the_system_keychain_loader"]},
+        )
         self.assertIn("gents-cli", selection["built"])
         self.assertIn("lint", selection["jobs"])
         self.assertTrue(selection["contract"]["ratchets"])
