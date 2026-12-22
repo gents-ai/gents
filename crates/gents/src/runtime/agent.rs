@@ -597,6 +597,12 @@ impl Gents {
         &self.plugins
     }
 
+    /// Deterministically retire matching pack-owned native services so the next
+    /// tool call launches a fresh process.
+    pub async fn recycle_pack_services(&self, plugin: Option<&str>) -> usize {
+        self.plugins.recycle_services(plugin).await
+    }
+
     /// The writer of this runtime's plugin store, pinned to the home it
     /// started in.
     pub fn plugin_store_writer(&self) -> Option<gents_pack::plugin::store::StoreWriter> {
