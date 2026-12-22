@@ -50,7 +50,7 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
     (
         "digest",
         3,
-        "ark-serialize 0.3 pulls digest 0.9, rsa/sha2 0.10 pull digest 0.10, defradb.rs/vera use digest 0.11",
+        "ark-serialize 0.3 pulls digest 0.9, sha2 0.10 pulls digest 0.10, defradb.rs/vera use digest 0.11",
     ),
     (
         "ecdsa",
@@ -90,7 +90,7 @@ const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
     (
         "signature",
         2,
-        "ecdsa 0.16 / rsa 0.9 pull signature 2 while defradb.rs/vera use signature 3",
+        "ecdsa 0.16 pulls signature 2 while defradb.rs/vera use signature 3",
     ),
 ];
 

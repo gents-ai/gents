@@ -37,7 +37,6 @@ thiserror.workspace = true
 chrono.workspace = true
 clap = { workspace = true, optional = true }
 edge.workspace = true
-hostname.workspace = true
 net.workspace = true
 nuclei.workspace = true
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }

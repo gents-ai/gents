@@ -170,7 +170,6 @@ defra-http = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9
 defra-p2p-adapter = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf", default-features = false }
 dirs = "7"
 events = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf" }
-hostname = "0.4"
 identity = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf" }
 lens = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf", default-features = false }
 mimalloc = "0.1.52"

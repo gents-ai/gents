@@ -59,7 +59,6 @@ gents-chatgpt-login.workspace = true
 gents-claude-login.workspace = true
 gents-desktop-core.workspace = true
 gents-protocol.workspace = true
-hostname.workspace = true
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
 edge.workspace = true
 net.workspace = true
@@ -71,7 +70,6 @@ tauri = { version = "2", features = [], optional = true }
 tauri-plugin-fs = { version = "2", optional = true }
 tokio = { workspace = true, optional = true }
 tracing.workspace = true
-webbrowser = "1"
 tracing-subscriber.workspace = true
 # ts-rs is the source-of-truth generator for the public desktop request/view
 # contract. serde-compat handles rename_all and tagged enums

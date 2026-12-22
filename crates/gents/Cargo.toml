@@ -72,7 +72,6 @@ gents-protocol.workspace = true
 defra-node.workspace = true
 events.workspace = true
 futures = "0.3"
-hostname.workspace = true
 identity.workspace = true
 libc = "0.2"
 query.workspace = true

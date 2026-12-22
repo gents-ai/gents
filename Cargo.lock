@@ -870,12 +870,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ascii"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d92bec98840b8f03a5ff5413de5293bfcd8bf96467cf5452609f939ec6f5de16"
-
-[[package]]
 name = "async-broadcast"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1960,12 +1954,6 @@ dependencies = [
  "thiserror 2.0.21",
  "unicode-segmentation",
 ]
-
-[[package]]
-name = "chunked_transfer"
-version = "1.5.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e4de3bc4ea267985becf712dc6d9eed8b04c953b3fcfb339ebc87acd9804901"
 
 [[package]]
 name = "ciborium"
@@ -3766,7 +3754,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
 dependencies = [
  "const-oid 0.9.6",
- "pem-rfc7468 0.7.0",
  "zeroize",
 ]
 
@@ -3777,7 +3764,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "71fd89660b2dc699704064e59e9dba0147b903e85319429e131620d022be411b"
 dependencies = [
  "const-oid 0.10.2",
- "pem-rfc7468 1.0.0",
+ "pem-rfc7468",
  "zeroize",
 ]
 
@@ -4253,7 +4240,7 @@ dependencies = [
  "ff 0.14.0",
  "group 0.14.0",
  "hybrid-array",
- "pem-rfc7468 1.0.0",
+ "pem-rfc7468",
  "pkcs8 0.11.0",
  "rand_core 0.10.1",
  "sec1 0.8.1",
@@ -5099,7 +5086,6 @@ dependencies = [
  "gents-toolcalls",
  "gents-tools",
  "gents-workspace-hack",
- "hostname",
  "identity",
  "libc",
  "net",
@@ -5206,10 +5192,8 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "tempfile",
- "tiny_http",
  "tracing",
  "url",
- "webbrowser",
 ]
 
 [[package]]
@@ -5259,10 +5243,8 @@ dependencies = [
  "rand 0.10.3",
  "rapidhash",
  "serde_json",
- "tiny_http",
  "tracing",
  "url",
- "webbrowser",
 ]
 
 [[package]]
@@ -5320,7 +5302,6 @@ dependencies = [
  "gents-tools",
  "gents-voice",
  "gents-workspace-hack",
- "hostname",
  "iana-time-zone",
  "identity",
  "jsonschema",
@@ -5352,7 +5333,6 @@ dependencies = [
  "url",
  "uuid",
  "wait-timeout",
- "webbrowser",
 ]
 
 [[package]]
@@ -5514,7 +5494,6 @@ dependencies = [
  "gents-tools",
  "gents-workspace-hack",
  "heck 0.5.0",
- "hostname",
  "identity",
  "libc",
  "net",
@@ -5536,7 +5515,6 @@ dependencies = [
  "ts-rs",
  "url",
  "uuid",
- "webbrowser",
  "windows-sys 0.61.2",
 ]
 
@@ -5803,7 +5781,6 @@ dependencies = [
  "gents-toolcalls",
  "gents-tools",
  "gents-workspace-hack",
- "hostname",
  "identity",
  "libc",
  "net",
@@ -5863,7 +5840,6 @@ dependencies = [
  "query",
  "rand 0.10.3",
  "rapidhash",
- "rsa",
  "schemars 1.2.1",
  "serde",
  "serde_json",
@@ -5929,7 +5905,6 @@ name = "gents-login-ui"
 version = "1.0.0-rc8"
 dependencies = [
  "base64 0.23.1",
- "tiny_http",
 ]
 
 [[package]]
@@ -6248,7 +6223,6 @@ dependencies = [
  "gents-session",
  "gents-store",
  "gents-workspace-hack",
- "hostname",
  "libc",
  "net",
  "notify",
@@ -6556,7 +6530,6 @@ dependencies = [
  "gents-store",
  "gents-tools",
  "gents-workspace-hack",
- "hostname",
  "identity",
  "jsonschema",
  "lens",
@@ -6654,7 +6627,6 @@ dependencies = [
  "futures-rustls",
  "futures-sink",
  "futures-util",
- "getrandom 0.2.17",
  "getrandom 0.3.4",
  "getrandom 0.4.3",
  "ghash",
@@ -6667,7 +6639,6 @@ dependencies = [
  "idna",
  "indexmap 2.14.0",
  "itertools 0.14.0",
- "lazy_static",
  "libc",
  "linux-raw-sys",
  "log",
@@ -6678,7 +6649,6 @@ dependencies = [
  "nuclei",
  "num-bigint",
  "num-integer",
- "num-iter",
  "num-traits",
  "objc2",
  "objc2-core-foundation",
@@ -7184,17 +7154,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cc627f471c528ff0c4a49e1d5e60450c8f6461dd6d10ba9dcd3a61d3dff7728d"
 dependencies = [
  "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "hostname"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "617aaa3557aef3810a6369d0a99fac8a080891b68bd9f9812a1eeda0c0730cbd"
-dependencies = [
- "cfg-if",
- "libc",
- "windows-link 0.2.1",
 ]
 
 [[package]]
@@ -8375,9 +8334,6 @@ name = "lazy_static"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bbd2bcb4c963f2ddae06a2efc7e9f3591312473c50c6685e1f298068316e66fe"
-dependencies = [
- "spin 0.9.8",
-]
 
 [[package]]
 name = "leb128"
@@ -9236,22 +9192,6 @@ checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
 dependencies = [
  "num-integer",
  "num-traits",
-]
-
-[[package]]
-name = "num-bigint-dig"
-version = "0.8.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e661dda6640fad38e827a6d4a310ff4763082116fe217f279885c97f511bb0b7"
-dependencies = [
- "lazy_static",
- "libm",
- "num-integer",
- "num-iter",
- "num-traits",
- "rand 0.8.5",
- "smallvec",
- "zeroize",
 ]
 
 [[package]]
@@ -10484,15 +10424,6 @@ dependencies = [
 
 [[package]]
 name = "pem-rfc7468"
-version = "0.7.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "88b39c9bfcfc231068454382784bb460aae594343fb030d46e9f50a645418412"
-dependencies = [
- "base64ct",
-]
-
-[[package]]
-name = "pem-rfc7468"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6305423e0e7738146434843d1694d621cce767262b2a86910beab705e4493d9"
@@ -10862,17 +10793,6 @@ dependencies = [
  "atomic-waker",
  "fastrand",
  "futures-io",
-]
-
-[[package]]
-name = "pkcs1"
-version = "0.7.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c8ffb9f10fa047879315e6625af03c164b16962a5368d724ed16323b68ace47f"
-dependencies = [
- "der 0.7.10",
- "pkcs8 0.10.2",
- "spki 0.7.3",
 ]
 
 [[package]]
@@ -12009,26 +11929,6 @@ name = "route-recognizer"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "afab94fb28594581f62d981211a9a4d53cc8130bbcbbb89a0440d9b8e81a7746"
-
-[[package]]
-name = "rsa"
-version = "0.9.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b8573f03f5883dcaebdfcf4725caa1ecb9c15b2ef50c43a07b816e06799bb12d"
-dependencies = [
- "const-oid 0.9.6",
- "digest 0.10.7",
- "num-bigint-dig",
- "num-integer",
- "num-traits",
- "pkcs1",
- "pkcs8 0.10.2",
- "rand_core 0.6.4",
- "signature 2.2.0",
- "spki 0.7.3",
- "subtle",
- "zeroize",
-]
 
 [[package]]
 name = "rtrb"
@@ -14292,18 +14192,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tiny_http"
-version = "0.12.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "389915df6413a2e74fb181895f933386023c71110878cd0825588928e64cdc82"
-dependencies = [
- "ascii",
- "chunked_transfer",
- "httpdate",
- "log",
-]
-
-[[package]]
 name = "tinystr"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -16174,22 +16062,6 @@ dependencies = [
  "phf_codegen 0.14.0",
  "string_cache 0.11.0",
  "string_cache_codegen 0.11.2",
-]
-
-[[package]]
-name = "webbrowser"
-version = "1.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0fc95580916af1e68ff6a7be07446fc5db73ebf71cf092de939bbf5f7e189f72"
-dependencies = [
- "core-foundation 0.10.1",
- "jni 0.22.4",
- "log",
- "ndk-context",
- "objc2",
- "objc2-foundation",
- "url",
- "web-sys",
 ]
 
 [[package]]
