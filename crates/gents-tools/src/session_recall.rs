@@ -261,7 +261,7 @@ mod tests {
 
     #[test]
     fn session_recall_replays_the_lean_family() {
-        gents_lean_vocab::families::session_recall_recall::replay(|input| {
+        gents_lean_vocab::families::session_recall_recall::replay::<SessionSource>(|input| {
             let session: Option<RecallSession> = generated(&input.session);
             recallable(&generated(&input.reader), session.as_ref())
         });
