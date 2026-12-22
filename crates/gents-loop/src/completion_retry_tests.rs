@@ -17,6 +17,7 @@ fn classified(error: &InferenceError, text: &str) -> crate::error::ClassifiedFai
         error: error.clone(),
         report: crate::error::ProviderReport::classify_failure_text(&format!("{text}\n{error}")),
         text: text.to_string(),
+        capture: None,
     }
 }
 
@@ -146,6 +147,7 @@ struct RetryTracePolicy {
     max_empty_resample: u32,
     allow_repair: bool,
     account_hops: u32,
+    store_transient_backoff: Vec<u64>,
 }
 
 #[derive(serde::Deserialize)]
@@ -196,6 +198,14 @@ fn trace_failure(failure: &str, error: &str) -> crate::error::ClassifiedFailure 
             }),
             error,
         ),
+        "capture_store_transient" => crate::error::ClassifiedFailure {
+            error: transient(error),
+            report: Default::default(),
+            text: error.to_string(),
+            capture: Some(
+                crate::rendered_request::scope::CaptureFailureKind::PersistTransientStore,
+            ),
+        },
         "permanent" => classified(
             &InferenceError::PermanentFailure {
                 reason: error.to_string(),
@@ -220,6 +230,10 @@ fn pre_stream_kind(directive: PreStreamDirective) -> (&'static str, Duration) {
             delay,
             kind: RetryKind::Account,
         } => ("retry_account", delay),
+        PreStreamDirective::RetryAfter {
+            delay,
+            kind: RetryKind::StoreTransient,
+        } => ("retry_store_transient", delay),
         PreStreamDirective::Repair => ("repair", Duration::ZERO),
         PreStreamDirective::CompactAndRetry { .. } => ("compact_and_retry", Duration::ZERO),
         PreStreamDirective::Fail { .. } => ("fail", Duration::ZERO),
@@ -230,6 +244,7 @@ fn mid_stream_kind(directive: MidStreamDirective) -> (&'static str, Duration) {
     match directive {
         MidStreamDirective::RetractAndResample { delay } => ("retract_and_resample", delay),
         MidStreamDirective::CloseAndContinue { delay } => ("close_and_continue", delay),
+        MidStreamDirective::GuideAndContinue { .. } => ("guide_and_continue", Duration::ZERO),
         MidStreamDirective::Fail { .. } => ("fail", Duration::ZERO),
     }
 }
@@ -239,6 +254,12 @@ fn replay_retry_trace(trace: &RetryTrace) -> Vec<RetryTraceOutcome> {
         transport_backoff: trace
             .policy
             .backoff
+            .iter()
+            .map(|seconds| Duration::from_secs(*seconds))
+            .collect(),
+        store_transient_backoff: trace
+            .policy
+            .store_transient_backoff
             .iter()
             .map(|seconds| Duration::from_secs(*seconds))
             .collect(),
@@ -283,6 +304,7 @@ fn replay_retry_trace(trace: &RetryTrace) -> Vec<RetryTraceOutcome> {
                 let kind = match step.failure.as_str() {
                     "empty_without_finish" => EmptyCompletionKind::WithoutFinishMetadata,
                     "empty_sample" => EmptyCompletionKind::WithStopFinish,
+                    "output_limit" => EmptyCompletionKind::AtOutputLimit,
                     other => panic!("no empty completion failure class {other}"),
                 };
                 mid_stream_kind(state.on_no_visible_output(kind, now, deadline))
@@ -424,9 +446,36 @@ fn capture_failure_origin_follows_the_lean_model() {
             match capture_failure_origin(kind) {
                 FailureOrigin::LocalRequestBuild => "local_request_build",
                 FailureOrigin::RetryableTransport => "retryable_transport",
+                FailureOrigin::CaptureStoreTransient => "capture_store_transient",
                 FailureOrigin::ProviderStreamMalformed => "provider_stream_malformed",
                 FailureOrigin::ProviderReasoningRejected => "provider_reasoning_rejected",
                 FailureOrigin::ProviderAccountLimited => "provider_account_limited",
+            }
+            .to_owned()
+        },
+    );
+}
+
+#[test]
+fn exhausted_verdict_follows_the_lean_model() {
+    gents_lean_vocab::families::completion_retry_exhausted_verdict::replay::<String, String>(
+        |input| {
+            let class = match input.failure_class.as_str() {
+                "transport" => FailureClass::Transport,
+                "empty_sample" => FailureClass::EmptySample,
+                "empty_without_finish" => FailureClass::EmptyWithoutFinish,
+                "output_limit" => FailureClass::OutputLimit,
+                "parse_bad_request" => FailureClass::ParseBadRequest,
+                "reasoning_rejected" => FailureClass::ReasoningRejected,
+                "context_overflow" => FailureClass::ContextOverflow,
+                "account_limited" => FailureClass::AccountLimited,
+                "capture_store_transient" => FailureClass::CaptureStoreTransient,
+                "permanent" => FailureClass::Permanent,
+                other => panic!("unknown failure class {other}"),
+            };
+            match exhausted_verdict(class, input.is_capture) {
+                ExhaustedVerdict::BackendUnavailable => "backend_unavailable",
+                ExhaustedVerdict::TerminalFailure => "terminal_failure",
             }
             .to_owned()
         },
@@ -442,16 +491,19 @@ fn empty_completion_kind_failure_class_follows_the_lean_model() {
         let kind = match input.empty_completion_kind.as_str() {
             "without_finish_metadata" => EmptyCompletionKind::WithoutFinishMetadata,
             "with_stop_finish" => EmptyCompletionKind::WithStopFinish,
+            "at_output_limit" => EmptyCompletionKind::AtOutputLimit,
             other => panic!("unknown empty completion kind {other}"),
         };
         match kind.failure_class() {
             FailureClass::Transport => "transport",
             FailureClass::EmptySample => "empty_sample",
             FailureClass::EmptyWithoutFinish => "empty_without_finish",
+            FailureClass::OutputLimit => "output_limit",
             FailureClass::ParseBadRequest => "parse_bad_request",
             FailureClass::ReasoningRejected => "reasoning_rejected",
             FailureClass::ContextOverflow => "context_overflow",
             FailureClass::AccountLimited => "account_limited",
+            FailureClass::CaptureStoreTransient => "capture_store_transient",
             FailureClass::Permanent => "permanent",
         }
         .to_owned()
@@ -467,11 +519,13 @@ fn empty_completion_kind_terminal_disposition_follows_the_lean_model() {
         let kind = match input.empty_completion_kind.as_str() {
             "without_finish_metadata" => EmptyCompletionKind::WithoutFinishMetadata,
             "with_stop_finish" => EmptyCompletionKind::WithStopFinish,
+            "at_output_limit" => EmptyCompletionKind::AtOutputLimit,
             other => panic!("unknown empty completion kind {other}"),
         };
         match kind.terminal_disposition() {
             EmptyTerminalDisposition::BackendUnavailable => "backend_unavailable",
             EmptyTerminalDisposition::NoVisibleOutput => "no_visible_output",
+            EmptyTerminalDisposition::OutputLimit => "output_limit",
         }
         .to_owned()
     });

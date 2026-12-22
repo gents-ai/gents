@@ -866,6 +866,59 @@ pub mod tests {
         (dir, artifact, archive)
     }
 
+    pub fn two_plugin_fixture(
+        version: &str,
+        output_a: &[u8],
+        output_b: &[u8],
+    ) -> (
+        tempfile::TempDir,
+        std::path::PathBuf,
+        crate::pack::archive::PackArchive,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("source");
+        std::fs::create_dir_all(source.join("plugins")).unwrap();
+        for (name, output) in [("alpha", output_a), ("beta", output_b)] {
+            let wat = crate::plugin::test_fixtures::constant_output_wat(output);
+            let afb = crate::plugin::test_fixtures::build_plugin_afb(&wat);
+            std::fs::write(source.join(format!("plugins/{name}.afb")), afb).unwrap();
+        }
+        let plugin = |name: &str| {
+            json!({
+                "name": name,
+                "description": "Deterministic two-plugin fixture",
+                "artifact": format!("plugins/{name}.afb"),
+                "language": "rust",
+                "input_schema": {"type": "object", "properties": {}, "additionalProperties": false}
+            })
+        };
+        let manifest = json!({
+            "manifest_version": 1,
+            "name": "two_plugin_pack",
+            "namespace": "fixture",
+            "version": version,
+            "description": "Offline two-plugin fixture",
+            "authors": ["gents-ai"],
+            "assets": ["README.md", "plugins/alpha.afb", "plugins/beta.afb"],
+            "plugins": [plugin("alpha"), plugin("beta")]
+        });
+        std::fs::write(
+            source.join("manifest.json"),
+            serde_json::to_vec_pretty(&manifest).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            source.join("README.md"),
+            b"Offline deterministic two-plugin fixture.\n",
+        )
+        .unwrap();
+        let (bytes, _) = crate::pack::archive::pack_dir(&source).unwrap();
+        let artifact = dir.path().join("two_plugin.pack");
+        std::fs::write(&artifact, &bytes).unwrap();
+        let archive = crate::pack::archive::PackArchive::from_bytes(&bytes).unwrap();
+        (dir, artifact, archive)
+    }
+
     #[nuclei::test]
     async fn plugin_lifecycle_keeps_local_publication_after_notification_failure_or_cancellation() {
         let home = tempfile::tempdir().unwrap();

@@ -528,7 +528,15 @@ pub fn parse_process_command_str(
     params.parse()
 }
 
-pub fn parse_process_spawn_args_value(value: &serde_json::Value) -> Result<BackgroundToolArgs> {
+pub fn spawned_tool_call_id(parent_doc_id: &str) -> String {
+    format!("spawned:{parent_doc_id}")
+}
+
+pub fn spawned_tool_call_key(parent_doc_id: &str) -> String {
+    format!("{parent_doc_id}:spawned-background")
+}
+
+fn parse_process_spawn_args_value(value: &serde_json::Value) -> Result<BackgroundToolArgs> {
     let params: ProcessToolParams =
         serde_json::from_value(value.clone()).context("decode process spawn arguments")?;
     match params.parse()? {

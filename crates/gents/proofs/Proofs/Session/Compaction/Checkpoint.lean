@@ -3,6 +3,26 @@ import Lean
 namespace Compaction.Checkpoint
 open Lean
 
+/-- Only a runtime-rendered working state covers every earlier range. Independent
+range summaries are still needed until folded into such a state. This marker is
+read only on compaction entries, never on conversation messages. -/
+def workingTitle : String := "# Continuation checkpoint (working state)\n"
+
+/-- The chain has already been cut at the request's canonical cursor. -/
+def activeSummaries (entries : List String) : List String :=
+  entries.foldl (fun active entry =>
+    if entry.startsWith workingTitle then [entry] else active ++ [entry]) []
+
+theorem working_state_replaces_prior (entries : List String) (state : String)
+    (h : state.startsWith workingTitle = true) :
+    activeSummaries (entries ++ [state]) = [state] := by
+  simp [activeSummaries, List.foldl_append, h]
+
+theorem independent_range_preserves_prior (entries : List String) (delta : String)
+    (h : delta.startsWith workingTitle = false) :
+    activeSummaries (entries ++ [delta]) = activeSummaries entries ++ [delta] := by
+  simp [activeSummaries, List.foldl_append, h]
+
 def listFields : List String :=
   ["constraints_and_preferences", "completed_work", "in_progress", "blockers",
    "current_work", "key_decisions", "errors_and_fixes", "verification",
@@ -41,7 +61,9 @@ def decode (fields : List (String × Json)) : Option Json := do
       | some value => stringList value
     pure (name, values)
   let next := (lists.lookup "next_actions").getD []
-  if next.all blank then none else
+  let done := (lists.lookup "completed_work").getD []
+  let finished := names.contains "next_actions" && next.isEmpty && !(done.all blank)
+  if next.all blank && !finished then none else
     some (Json.mkObj (("goal", .str goal) :: lists.map (fun (name, values) => (name, toJson values))))
 
 theorem absent_goal_is_rejected (fields : List (String × Json))

@@ -253,6 +253,10 @@ pub struct ClassifiedFailure {
     pub error: InferenceError,
     pub report: ProviderReport,
     pub text: String,
+    /// The rendered-request capture refusal that ended the attempt, when the
+    /// provider call was never issued (`CompletionRetry.exhaustedVerdict`'s
+    /// `isCapture`).
+    pub capture: Option<crate::rendered_request::scope::CaptureFailureKind>,
 }
 
 pub fn classify_loop_failure(cause: &LoopFailureCause, message: &str) -> ClassifiedFailure {
@@ -284,10 +288,18 @@ fn classify_loop_failure_at(
     } else {
         classify_cause(cause, &report, &text, now)
     };
+    let capture = match cause {
+        LoopFailureCause::Completion {
+            failure: CompletionFailure::Capture(kind),
+            ..
+        } => Some(*kind),
+        _ => None,
+    };
     ClassifiedFailure {
         error,
         report,
         text,
+        capture,
     }
 }
 
@@ -342,7 +354,7 @@ fn classify_cause(
         }
         CompletionFailure::Capture(kind) => {
             crate::completion_retry::capture_failure_origin(*kind)
-                != crate::completion_retry::FailureOrigin::RetryableTransport
+                != crate::completion_retry::FailureOrigin::CaptureStoreTransient
         }
         CompletionFailure::Provider(_) => {
             !report.malformed_tool_call

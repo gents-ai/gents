@@ -96,6 +96,7 @@ Examples:
   gents init --defra-query-collection AgentRequest
   gents init --identity-only
   gents init --identity-only --identity-backend macos-keychain --keychain-label LABEL
+  gents init --identity-only --identity-backend macos-system-keychain --keychain-label LABEL
   gents init --identity-only --identity-backend macos-secure-enclave --secure-enclave-label LABEL
 
 Next:
@@ -111,10 +112,12 @@ Examples:
   gents runtime provision --root infra/agents/mini-1/mini-1-engineer
   gents runtime provision --root infra/agents/dev/dev-agent --bootstrap-file-identity
   gents runtime provision --root infra/agents/mini-1/mini-1-engineer --bootstrap-macos-keychain --keychain-label LABEL
+  gents runtime provision --root infra/agents/mini-1/mini-1-engineer --bootstrap-macos-system-keychain --keychain-label LABEL
   gents runtime provision --root infra/agents/mini-1/mini-1-engineer --bootstrap-macos-secure-enclave --secure-enclave-label LABEL
 
 Production low-level flow:
   gents init --identity-only --identity-backend macos-keychain --keychain-label LABEL
+  gents init --identity-only --identity-backend macos-system-keychain --keychain-label LABEL
   gents init --identity-only --identity-backend macos-secure-enclave --secure-enclave-label LABEL
   gents config apply --root <root> --home <home> --bind-node-did home
   gents config diff --root <root> --home <home> --bind-node-did home
@@ -132,7 +135,7 @@ Common flow:
   gents
 
 Identity note:
-  Standalone server startup supports file keys, macOS keychain software-key homes initialized with identity_backend=macos-keychain, and macOS Secure Enclave homes initialized with identity_backend=macos-secure-enclave.
+  Standalone server startup supports file keys, macOS login- and System-keychain software-key homes initialized with identity_backend=macos-keychain or macos-system-keychain, and macOS Secure Enclave homes initialized with identity_backend=macos-secure-enclave.
   Homes with a real node DID and no key_path must include a supported identity_backend and label in init.json.";
 const P2P_AFTER_HELP: &str = "\
 Examples:

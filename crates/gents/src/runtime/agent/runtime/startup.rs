@@ -24,7 +24,7 @@ pub(super) mod surface_failure_log;
 mod tasks;
 
 use self::lifecycle_coordinator::RuntimeLifecycleCoordinator;
-use self::recovery::log_recovery;
+use self::recovery::run_and_record_recovery;
 use self::shutdown::{shutdown_runtime, OwnedRuntimeTasks};
 use self::slot_failure_policy::StartupSlotFailurePolicy;
 use self::snapshot::{resolve_startup_snapshot, validate_startup_snapshot};
@@ -136,6 +136,21 @@ async fn run_agent_with_runtime_status(
         runtime_status.clone(),
         agent.process_state_observer.clone(),
     ));
+    let prior_run = match agent.prior_run_observation() {
+        Some(observation) => observation,
+        None => match crate::runtime::node_readiness_publisher::observe_prior_node_readiness(
+            &agent.node,
+            agent.node_did(),
+        )
+        .await
+        {
+            Ok(observation) => observation,
+            Err(error) => {
+                tracing::warn!(%error, "could not observe prior node readiness before startup initialization");
+                gents_protocol::startup_recovery::PriorRunObservation::unknown()
+            }
+        },
+    };
     let initialized = runtime_status
         .initialize_startup(agent.default_agent_did())
         .await;
@@ -147,6 +162,7 @@ async fn run_agent_with_runtime_status(
                 runtime_status,
                 &lifecycle,
                 admission_gate,
+                prior_run,
             )
             .await
         }
@@ -183,52 +199,28 @@ async fn resolve_startup(
     agent: &Gents,
     tool_runtime: &ToolRuntimeContext,
     runtime_status: &RuntimeStatusHandle,
+    prior_run: gents_protocol::startup_recovery::PriorRunObservation,
 ) -> Result<(
     Option<super::control_watcher::ControlSubscription>,
     gents_automation::triggers::runtime_snapshot::ResolvedRuntimeSnapshot,
-    bool,
+    gents_protocol::startup_recovery::StartupRecoveryReport,
 )> {
-    resolve_startup_until(
+    resolve_startup_until_with_prior(
         agent,
         tool_runtime,
         runtime_status,
         nuclei::time::Instant::now() + gents_tools::surface::PUBLICATION_WAIT,
+        prior_run,
     )
     .await
 }
 
-/// Startup's configuration, read under the plugin store's publication lease
-/// when it selects plugins, waiting for an installer until `deadline`, and
-/// whether startup recovery found stuck requests.
-pub(super) async fn resolve_startup_until(
+async fn resolve_and_validate_startup_once(
     agent: &Gents,
     tool_runtime: &ToolRuntimeContext,
-    runtime_status: &RuntimeStatusHandle,
     deadline: nuclei::time::Instant,
-) -> Result<(
-    Option<super::control_watcher::ControlSubscription>,
-    gents_automation::triggers::runtime_snapshot::ResolvedRuntimeSnapshot,
-    bool,
-)> {
-    // Subscribe before reading startup configuration so racing commits remain pending.
-    let control_subscription = match agent
-        .document_runtime_context()
-        .map(|_| super::control_watcher::subscribe_control_changes(&agent.node))
-        .transpose()
-    {
-        Ok(subscription) => subscription,
-        Err(error) => {
-            runtime_status.publish_error(&format!("{error:#}")).await;
-            return Err(error);
-        }
-    };
-    let mut resolved_snapshot = match resolve_startup_snapshot(agent).await {
-        Ok(snapshot) => snapshot,
-        Err(error) => {
-            runtime_status.publish_error(&format!("{error:#}")).await;
-            return Err(error);
-        }
-    };
+) -> Result<gents_automation::triggers::runtime_snapshot::ResolvedRuntimeSnapshot> {
+    let mut resolved_snapshot = resolve_startup_snapshot(agent).await?;
     let publication = if snapshot::depends_on_publication(&resolved_snapshot) {
         let lease = match gents_tools::surface::publication_guard_until(
             tool_runtime.plugin_store_pin(),
@@ -246,31 +238,99 @@ pub(super) async fn resolve_startup_until(
             {
                 None
             }
-            Err(error) => {
-                runtime_status.publish_error(&format!("{error:#}")).await;
-                return Err(error.into());
-            }
+            Err(error) => return Err(error.into()),
         };
         // Re-resolve after the wait, held or not: a change committed while
         // startup waited must not wait for the watcher's own epoch.
-        resolved_snapshot = match resolve_startup_snapshot(agent).await {
-            Ok(snapshot) => snapshot,
-            Err(error) => {
-                runtime_status.publish_error(&format!("{error:#}")).await;
-                return Err(error);
-            }
-        };
+        resolved_snapshot = resolve_startup_snapshot(agent).await?;
         lease
     } else {
         None
     };
-    if let Err(error) =
-        validate_startup_snapshot(agent, tool_runtime, &mut resolved_snapshot, deadline).await
-    {
-        runtime_status.publish_error(&format!("{error:#}")).await;
-        return Err(error);
-    }
+    validate_startup_snapshot(agent, tool_runtime, &mut resolved_snapshot, deadline).await?;
     drop(publication);
+    Ok(resolved_snapshot)
+}
+
+#[cfg(test)]
+pub(super) async fn resolve_startup_until(
+    agent: &Gents,
+    tool_runtime: &ToolRuntimeContext,
+    runtime_status: &RuntimeStatusHandle,
+    deadline: nuclei::time::Instant,
+) -> Result<(
+    Option<super::control_watcher::ControlSubscription>,
+    gents_automation::triggers::runtime_snapshot::ResolvedRuntimeSnapshot,
+    gents_protocol::startup_recovery::StartupRecoveryReport,
+)> {
+    let prior_run = match agent.prior_run_observation() {
+        Some(observation) => observation,
+        None => match crate::runtime::node_readiness_publisher::observe_prior_node_readiness(
+            &agent.node,
+            agent.node_did(),
+        )
+        .await
+        {
+            Ok(observation) => observation,
+            Err(_) => gents_protocol::startup_recovery::PriorRunObservation::unknown(),
+        },
+    };
+    resolve_startup_until_with_prior(agent, tool_runtime, runtime_status, deadline, prior_run).await
+}
+
+/// Startup's configuration, read under the plugin store's publication lease
+/// when it selects plugins, waiting for an installer until `deadline`, and
+/// the structured startup recovery report.
+async fn resolve_startup_until_with_prior(
+    agent: &Gents,
+    tool_runtime: &ToolRuntimeContext,
+    runtime_status: &RuntimeStatusHandle,
+    deadline: nuclei::time::Instant,
+    prior_run: gents_protocol::startup_recovery::PriorRunObservation,
+) -> Result<(
+    Option<super::control_watcher::ControlSubscription>,
+    gents_automation::triggers::runtime_snapshot::ResolvedRuntimeSnapshot,
+    gents_protocol::startup_recovery::StartupRecoveryReport,
+)> {
+    // Subscribe before reading startup configuration so racing commits remain pending.
+    let control_subscription = match agent
+        .document_runtime_context()
+        .map(|_| super::control_watcher::subscribe_control_changes(&agent.node))
+        .transpose()
+    {
+        Ok(subscription) => subscription,
+        Err(error) => {
+            runtime_status.publish_error(&format!("{error:#}")).await;
+            return Err(error);
+        }
+    };
+    let publication_wait = deadline.saturating_duration_since(nuclei::time::Instant::now());
+    let mut attempt_deadline = deadline;
+    let mut attempt = 0u32;
+    let resolved_snapshot = loop {
+        match resolve_and_validate_startup_once(agent, tool_runtime, attempt_deadline).await {
+            Ok(snapshot) => break snapshot,
+            Err(error)
+                if gents_store::config_client::is_transient_store_failure_in(error.as_ref()) =>
+            {
+                let delay = agent.retry_policy.delay_for_attempt(attempt);
+                tracing::warn!(
+                    attempt = attempt + 1,
+                    delay_ms = delay.as_millis() as u64,
+                    error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+                    "transient store failure during startup snapshot resolution; retrying"
+                );
+                runtime_status.publish_error(&format!("{error:#}")).await;
+                attempt = attempt.saturating_add(1);
+                nuclei::time::sleep(delay).await;
+                attempt_deadline = nuclei::time::Instant::now() + publication_wait;
+            }
+            Err(error) => {
+                runtime_status.publish_error(&format!("{error:#}")).await;
+                return Err(error);
+            }
+        }
+    };
     if resolved_snapshot
         .unavailable_agents
         .values()
@@ -278,7 +338,7 @@ pub(super) async fn resolve_startup_until(
     {
         runtime_status.request_publication_recovery();
     }
-    let stuck_requests = log_recovery(
+    let recovery_report = run_and_record_recovery(
         &agent.node,
         agent.node_did(),
         agent.default_agent_did(),
@@ -299,8 +359,11 @@ pub(super) async fn resolve_startup_until(
             )
             .collect::<Vec<_>>(),
         &agent.background_execution_registry,
+        prior_run,
+        agent.plugins().home(),
     )
     .await;
+    agent.record_startup_recovery(recovery_report.clone());
     for (agent_did, reason) in &agent.unavailable_agents {
         tracing::warn!(
             agent_did = %agent_did,
@@ -309,7 +372,7 @@ pub(super) async fn resolve_startup_until(
             "agent_config unavailable at startup"
         );
     }
-    Ok((control_subscription, resolved_snapshot, stuck_requests))
+    Ok((control_subscription, resolved_snapshot, recovery_report))
 }
 
 async fn run_agent_owned(
@@ -318,6 +381,7 @@ async fn run_agent_owned(
     runtime_status: RuntimeStatusHandle,
     lifecycle: &Arc<RuntimeLifecycleCoordinator>,
     admission_gate: super::router::RuntimeAdmissionGate,
+    prior_run: gents_protocol::startup_recovery::PriorRunObservation,
 ) -> Result<()> {
     let cancel = CancellationToken::new();
     let _cancel_on_drop = cancel.clone().drop_guard();
@@ -343,12 +407,14 @@ async fn run_agent_owned(
     .with_native_executables(agent.native_executables().clone());
     registry::probe_and_promote_enabled_backends(&agent.node).await;
 
-    let (control_subscription, resolved_snapshot, stuck_requests) = nuclei::select! {
+    let (control_subscription, resolved_snapshot, recovery_report) = nuclei::select! {
         biased;
         _ = external_shutdown.changed() => return Ok(()),
-        resolved = resolve_startup(&agent, &tool_runtime, &runtime_status) => resolved?,
+        resolved = resolve_startup(&agent, &tool_runtime, &runtime_status, prior_run) => resolved?,
     };
-    lifecycle.startup_recovered(stuck_requests).await?;
+    lifecycle
+        .startup_recovered(recovery_report.stuck_or_failed())
+        .await?;
     let surface_failure_seed =
         SurfaceFailureLog::seeded_from(&resolved_snapshot.unavailable_agents);
 

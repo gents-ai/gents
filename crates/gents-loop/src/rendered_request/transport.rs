@@ -746,7 +746,7 @@ mod tests {
     }
 
     #[nuclei::test]
-    async fn capture_timeouts_follow_the_lean_transport_retry_budget() {
+    async fn capture_timeouts_follow_the_lean_store_transient_retry_budget() {
         use crate::completion_retry::{
             CompletionRetryPolicy, CompletionRetryState, PreStreamDirective, RetryKind,
         };
@@ -788,10 +788,10 @@ mod tests {
                 assert!(error.to_string().contains("was not issued"), "{error}");
 
                 let failure = classify_completion_error(&StreamingError::Completion(error));
-                let retry_transport =
+                let retry_store_transient =
                     match retry.on_pre_stream_failure(&failure, chrono::Utc::now(), None) {
                         PreStreamDirective::RetryAfter {
-                            kind: RetryKind::Transport,
+                            kind: RetryKind::StoreTransient,
                             ..
                         } => true,
                         PreStreamDirective::Fail { .. } => false,
@@ -800,11 +800,11 @@ mod tests {
                 observed.push(
                     completion_retry_contracts_capture_timeout::CaptureTimeoutOutcome {
                         issued: inner.send_count() != 0,
-                        retry_transport,
+                        retry_store_transient,
                         retry_count: u64::from(retry.retry_count()),
                     },
                 );
-                if !retry_transport {
+                if !retry_store_transient {
                     break;
                 }
             }

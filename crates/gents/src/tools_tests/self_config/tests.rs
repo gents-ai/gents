@@ -1246,6 +1246,7 @@ async fn model_reselection_and_existing_sibling_grants_use_invoker_bounds() {
         pack_install: true,
         policy: false,
         pack_authority: false,
+        ..Default::default()
     });
     holder
         .apply(protect_working_agent(

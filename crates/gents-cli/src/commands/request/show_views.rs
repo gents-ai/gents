@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use gents_observe::observe::run_timeline::rows::RetrySummary;
 use gents_protocol::client_protocol::RequestLifecycleState;
 use gents_protocol::request_input::RequestInput;
 use serde::Serialize;
@@ -17,6 +18,8 @@ pub(super) struct RequestShowSnapshot {
     pub(super) native_executors: Vec<NativeExecutorView>,
     pub(super) child_requests: Vec<ChildRequestView>,
     pub(super) blocked: Option<gents_observe::goal::blocked_turn::BlockedTurn>,
+    #[serde(skip_serializing_if = "RetrySummary::is_empty")]
+    pub(super) retry_summary: RetrySummary,
 }
 
 #[derive(Debug, Clone, Serialize)]

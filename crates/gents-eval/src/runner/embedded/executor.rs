@@ -318,6 +318,7 @@ impl EmbeddedExecutor {
             cancel: &cancel,
             cluster: &cluster,
             tenant: &tenant,
+            pooled_wave_concurrency: None,
             locator: &locator,
             scope: &scope,
             fixture: fixture.as_ref(),

@@ -23,11 +23,15 @@ use gents_documents::{
 };
 use gents_pack::pack::core_packs::StarterBundle;
 use gents_session::command_policy::CommandExecutionMode;
-use gents_store::local::home::BOOTSTRAP_CONSUMED_FILE_NAME;
+use gents_store::local::home::{
+    BOOTSTRAP_CONSUMED_FILE_NAME, KEYCHAIN_IDENTITY_BACKEND, SYSTEM_KEYCHAIN_IDENTITY_BACKEND,
+};
 use gents_store::{
-    collection::Collection, identity::load_or_create_macos_keychain_identity,
-    identity::load_or_create_macos_secure_enclave_identity, identity::KeyIdentity,
-    identity::NodeIdentity,
+    collection::Collection,
+    identity::{
+        load_or_create_macos_keychain_identity, load_or_create_macos_secure_enclave_identity,
+        load_or_create_macos_system_keychain_identity, KeyIdentity, NodeIdentity,
+    },
 };
 use gents_tools::builtin::self_config::engineer_self_config;
 use serde::Serialize;
@@ -1444,9 +1448,14 @@ fn load_or_create_home_identity(options: HomeIdentityOptions<'_>) -> Result<Home
                 node_identity_did,
             })
         }
-        IdentityBackendArg::MacosKeychain => {
+        IdentityBackendArg::MacosKeychain | IdentityBackendArg::MacosSystemKeychain => {
+            let backend = match options.identity_backend {
+                IdentityBackendArg::MacosKeychain => KEYCHAIN_IDENTITY_BACKEND,
+                IdentityBackendArg::MacosSystemKeychain => SYSTEM_KEYCHAIN_IDENTITY_BACKEND,
+                _ => unreachable!("matched a macOS keychain identity backend"),
+            };
             if options.key_path.is_some() {
-                anyhow::bail!("--key-path cannot be used with --identity-backend macos-keychain");
+                anyhow::bail!("--key-path cannot be used with --identity-backend {backend}");
             }
             let label = options
                 .keychain_label
@@ -1454,18 +1463,22 @@ fn load_or_create_home_identity(options: HomeIdentityOptions<'_>) -> Result<Home
                 .filter(|value| !value.is_empty())
                 .ok_or_else(|| {
                     anyhow::anyhow!(
-                        "--keychain-label is required with --identity-backend macos-keychain"
+                        "--keychain-label is required with --identity-backend {backend}"
                     )
                 })?;
-            let identity = Arc::new(
-                load_or_create_macos_keychain_identity(label, None)
-                    .with_context(|| format!("loading macOS keychain identity {label}"))?,
-            );
+            let loaded = match options.identity_backend {
+                IdentityBackendArg::MacosSystemKeychain => {
+                    load_or_create_macos_system_keychain_identity(label, None)
+                }
+                _ => load_or_create_macos_keychain_identity(label, None),
+            };
+            let identity =
+                Arc::new(loaded.with_context(|| format!("loading {backend} identity {label}"))?);
             let did = identity.did().to_string();
             Ok(HomeIdentity {
                 identity,
                 key_path: None,
-                identity_backend: Some("macos-keychain".to_string()),
+                identity_backend: Some(backend.to_string()),
                 keychain_label: Some(label.to_string()),
                 secure_enclave_label: None,
                 node_identity_did: did,

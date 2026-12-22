@@ -403,6 +403,7 @@ impl From<DocumentAcpArg> for gents_store::local::document_acp::DocumentAcp {
 pub enum IdentityBackendArg {
     File,
     MacosKeychain,
+    MacosSystemKeychain,
     MacosSecureEnclave,
 }
 
@@ -447,7 +448,7 @@ pub struct InitArgs {
     #[arg(
         long,
         value_name = "LABEL",
-        help = "Keychain label for --identity-backend macos-keychain."
+        help = "Keychain label for --identity-backend macos-keychain or macos-system-keychain (macos-system-keychain is for single-user or dedicated daemon hosts only)."
     )]
     pub keychain_label: Option<String>,
     #[arg(

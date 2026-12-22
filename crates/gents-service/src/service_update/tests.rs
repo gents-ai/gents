@@ -757,3 +757,263 @@ fn an_unopenable_helper_lock_is_an_error_not_a_running_helper() {
     );
     assert!(!registered);
 }
+
+#[cfg(target_os = "macos")]
+fn write_runtime_app_fixture(app_dir: &Path, bundle_exec: &str, binary_name: &str) -> PathBuf {
+    let contents = app_dir.join("Contents");
+    let macos = contents.join("MacOS");
+    std::fs::create_dir_all(&macos).unwrap();
+    let info = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>{bundle_exec}</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.example.runtime</string>
+</dict>
+</plist>
+"#
+    );
+    std::fs::write(contents.join("Info.plist"), info).unwrap();
+    std::fs::write(contents.join("embedded.provisionprofile"), b"profile-bytes").unwrap();
+    let exec = macos.join(binary_name);
+    std::fs::write(&exec, b"fixture-binary").unwrap();
+    exec
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staging_preserves_enclosing_macos_runtime_app_bundle_and_resolves_symlink() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let source_app = dir.path().join("GentsRuntime.app");
+    let inner_exec = write_runtime_app_fixture(&source_app, "gents", "gents");
+    // Include an internal relative symlink and a read-only directory to verify
+    // both survive staging cleanly and remain removable afterwards.
+    let resources = source_app.join("Contents/Resources/v1");
+    std::fs::create_dir_all(&resources).unwrap();
+    std::fs::write(resources.join("data.txt"), b"ok").unwrap();
+    std::os::unix::fs::symlink("v1/data.txt", source_app.join("Contents/Resources/current"))
+        .unwrap();
+    std::fs::set_permissions(&resources, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let symlink = dir.path().join("gents");
+    std::os::unix::fs::symlink("GentsRuntime.app/Contents/MacOS/gents", &symlink).unwrap();
+
+    let stage_dir = dir.path().join("stage");
+    std::fs::create_dir(&stage_dir).unwrap();
+    let staged = files::stage_executable(&symlink, &stage_dir, "gents").unwrap();
+    // Restore write bit on source fixture before tempdir drop.
+    std::fs::set_permissions(&resources, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(staged, stage_dir.join("gents.app/Contents/MacOS/gents"));
+    assert_eq!(
+        files::staged_executable_path(&stage_dir, "gents").unwrap(),
+        staged
+    );
+    assert_eq!(
+        std::fs::read(stage_dir.join("gents.app/Contents/embedded.provisionprofile")).unwrap(),
+        b"profile-bytes"
+    );
+    assert_eq!(
+        std::fs::read(stage_dir.join("gents.app/Contents/Resources/current")).unwrap(),
+        b"ok"
+    );
+    assert_eq!(
+        files::digest(&staged).unwrap(),
+        files::digest(&inner_exec).unwrap()
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staging_does_not_copy_desktop_app_for_sidecar_binary() {
+    let dir = tempfile::tempdir().unwrap();
+    let desktop_app = dir.path().join("Gents.app");
+    let sidecar = write_runtime_app_fixture(&desktop_app, "gents-desktop-tauri", "gents");
+    let stage_dir = dir.path().join("stage");
+    std::fs::create_dir(&stage_dir).unwrap();
+
+    let staged = files::stage_executable(&sidecar, &stage_dir, "gents").unwrap();
+    assert_eq!(staged, stage_dir.join("gents"));
+    assert!(!stage_dir.join("gents.app").exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staging_rejects_app_bundle_with_escaping_symlinks_and_leaves_no_residue() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().join("secret");
+    std::fs::write(&outside, b"outside").unwrap();
+    for (name, target, expected) in [
+        (
+            "abs",
+            outside.to_string_lossy().into_owned(),
+            "escapes bundle root",
+        ),
+        (
+            "rel",
+            "../../../../secret".to_owned(),
+            "escapes bundle root",
+        ),
+        ("dangling", "../../missing".to_owned(), "resolving symlink"),
+    ] {
+        let source_app = dir.path().join(format!("Evil-{name}.app"));
+        let inner_exec = write_runtime_app_fixture(&source_app, "gents", "gents");
+        std::os::unix::fs::symlink(&target, source_app.join("Contents/escape")).unwrap();
+
+        let stage_dir = dir.path().join(format!("stage-{name}"));
+        std::fs::create_dir(&stage_dir).unwrap();
+        let error = files::stage_executable(&inner_exec, &stage_dir, "gents").unwrap_err();
+        assert!(error.to_string().contains(expected), "{name}: {error:#}");
+        assert!(
+            !stage_dir.join("gents.app").exists(),
+            "{name}: failed staging must not leave gents.app behind"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staged_executable_path_fails_closed_on_corrupt_bundle() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("gents.app/Contents/MacOS")).unwrap();
+    assert!(files::staged_executable_path(dir.path(), "gents").is_err());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staged_signed_macos_app_bundle_passes_codesign_verify() {
+    let dir = tempfile::tempdir().unwrap();
+    let source_app = dir.path().join("GentsRuntime.app");
+    let contents = source_app.join("Contents");
+    let macos = contents.join("MacOS");
+    std::fs::create_dir_all(&macos).unwrap();
+    std::fs::write(
+        contents.join("Info.plist"),
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>gents</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.example.gents.runtime.test</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+</dict>
+</plist>
+"#,
+    )
+    .unwrap();
+    let inner_exec = macos.join("gents");
+    files::copy_executable(&std::env::current_exe().unwrap(), &inner_exec).unwrap();
+
+    let sign = std::process::Command::new("codesign")
+        .args(["--force", "--sign", "-", "--options", "runtime"])
+        .arg(&source_app)
+        .output()
+        .unwrap();
+    assert!(
+        sign.status.success(),
+        "codesign failed: {}",
+        String::from_utf8_lossy(&sign.stderr)
+    );
+
+    let stage_dir = dir.path().join("stage");
+    std::fs::create_dir(&stage_dir).unwrap();
+    let staged = files::stage_executable(&inner_exec, &stage_dir, "gents").unwrap();
+    let verify = std::process::Command::new("codesign")
+        .args(["--verify", "--deep", "--strict"])
+        .arg(stage_dir.join("gents.app"))
+        .output()
+        .unwrap();
+    assert!(
+        verify.status.success(),
+        "staged codesign verify failed: {}",
+        String::from_utf8_lossy(&verify.stderr)
+    );
+    assert_eq!(
+        files::digest(&staged).unwrap(),
+        files::digest(&inner_exec).unwrap()
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn repair_backup_preserves_app_bundle_and_retains_in_use_bundle_during_prune() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("service-updates");
+    std::fs::create_dir(&root).unwrap();
+    let source_app = dir.path().join("GentsRuntime.app");
+    let inner_exec = write_runtime_app_fixture(&source_app, "gents", "gents");
+
+    let oldest = root.join("repair-0");
+    std::fs::create_dir(&oldest).unwrap();
+    let saved = repair_backups::save_program(&root, &oldest, &inner_exec).unwrap();
+    assert_eq!(saved, oldest.join("prior-gents.app/Contents/MacOS/gents"));
+    assert!(oldest
+        .join("prior-gents.app/Contents/embedded.provisionprofile")
+        .is_file());
+
+    // Create KEPT + 1 newer repair backups so non-in-use older backups are
+    // pruned while `oldest` is retained via `in_use`.
+    let mut latest = oldest.clone();
+    for idx in 1..=(repair_backups::KEPT + 1) {
+        let next = root.join(format!("repair-{idx}"));
+        std::fs::create_dir(&next).unwrap();
+        latest = next;
+    }
+    repair_backups::prune(&root, &latest, &saved).unwrap();
+    assert!(
+        oldest.is_dir(),
+        "in-use .app repair backup must be retained"
+    );
+    let remaining = std::fs::read_dir(&root).unwrap().count();
+    assert_eq!(
+        remaining,
+        repair_backups::KEPT + 1,
+        "prune must drop excess non-in-use backups while retaining KEPT newest plus in-use"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn stage_repair_executable_preserves_and_heals_enclosing_macos_app_bundle() {
+    let dir = tempfile::tempdir().unwrap();
+    let source_app = dir.path().join("GentsRuntime.app");
+    let inner_exec = write_runtime_app_fixture(&source_app, "gents", "gents");
+    files::copy_executable(&std::env::current_exe().unwrap(), &inner_exec).unwrap();
+    let symlink = dir.path().join("gents");
+    std::os::unix::fs::symlink("GentsRuntime.app/Contents/MacOS/gents", &symlink).unwrap();
+
+    let desktop_root = dir.path().join("desktop");
+    let first = stage_repair_executable(&symlink, &desktop_root).unwrap();
+    assert!(
+        first.ends_with("gents.app/Contents/MacOS/gents"),
+        "expected staged .app executable, got {}",
+        first.display()
+    );
+    let plist_path = first.parent().unwrap().parent().unwrap().join("Info.plist");
+    assert!(first
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("embedded.provisionprofile")
+        .is_file());
+    assert_eq!(
+        files::digest(&first).unwrap(),
+        files::digest(&inner_exec).unwrap()
+    );
+    // Idempotent second call hits the verified fast path.
+    let second = stage_repair_executable(&symlink, &desktop_root).unwrap();
+    assert_eq!(second, first);
+
+    // Corrupting the cached bundle (removing Info.plist) forces re-staging instead of cache reuse.
+    std::fs::remove_file(&plist_path).unwrap();
+    let healed = stage_repair_executable(&symlink, &desktop_root).unwrap();
+    assert_eq!(healed, first);
+    assert!(plist_path.is_file());
+}

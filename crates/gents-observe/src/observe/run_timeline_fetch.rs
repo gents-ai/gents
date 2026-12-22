@@ -60,6 +60,7 @@ pub async fn load_accepted_tool_calls(
     .await?;
     let sequences = observations
         .iter()
+        .filter(|observation| !observation.is_derived())
         .filter_map(|observation| observation.row.message_sequence)
         .collect::<BTreeSet<_>>()
         .into_iter()
@@ -79,15 +80,26 @@ pub async fn load_accepted_tool_calls(
     let message_index = event_loaders::MessageIndex::new(&messages);
     let mut calls = Vec::with_capacity(observations.len());
     for observation in observations {
-        let sequence = observation
-            .row
-            .message_sequence
-            .context("accepted tool lacks its accepted message sequence")?;
-        anyhow::ensure!(
-            sequences_seen.contains(&sequence),
-            "accepted tool sequence has no canonical messages"
-        );
-        let call = event_loaders::resolve_tool_payloads_indexed(observation, &message_index)?;
+        let call = if observation.is_derived() {
+            event_loaders::resolve_derived_accepted_tool(
+                access,
+                node_did,
+                session_id,
+                requester_did,
+                observation,
+            )
+            .await?
+        } else {
+            let sequence = observation
+                .row
+                .message_sequence
+                .context("accepted tool lacks its accepted message sequence")?;
+            anyhow::ensure!(
+                sequences_seen.contains(&sequence),
+                "accepted tool sequence has no canonical messages"
+            );
+            event_loaders::resolve_tool_payloads_indexed(observation, &message_index)?
+        };
         anyhow::ensure!(
             call.session_id == session_id,
             "accepted tool call crossed the requested session scope"
@@ -497,11 +509,12 @@ pub mod validation;
 mod validation;
 
 use context_loaders::load_timeline_session;
+pub use event_loaders::load_timeline_inference_calls_for_requests;
 use event_loaders::{
-    load_timeline_compactions_for_requests, load_timeline_inference_calls_for_requests,
-    load_timeline_provider_context_reductions_for_requests, load_timeline_rendered_request_refs,
-    load_timeline_rendered_requests_for_request, load_timeline_rendered_requests_for_requests,
-    load_timeline_tool_observations_for_requests, resolve_timeline_messages_for_requests,
+    load_timeline_compactions_for_requests, load_timeline_provider_context_reductions_for_requests,
+    load_timeline_rendered_request_refs, load_timeline_rendered_requests_for_request,
+    load_timeline_rendered_requests_for_requests, load_timeline_tool_observations_for_requests,
+    resolve_timeline_messages_for_requests,
 };
 use goal_history::load_timeline_goal_versions_for_session;
 use query_helpers::load_rows;

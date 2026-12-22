@@ -840,7 +840,7 @@ async fn serve_foreground(
     if let Some(node_identity_did) = server_identity.node_identity_did.as_deref() {
         anyhow::ensure!(
             gents_store::identity::can_mint_defradb_bearer(node_identity_did),
-            "identity {node_identity_did} has no exportable private key, so it cannot own the served node's access control; re-initialize the home with a file or macos-keychain identity to serve it"
+            "identity {node_identity_did} has no exportable private key, so it cannot own the served node's access control; re-initialize the home with a file or macOS keychain identity to serve it"
         );
     }
     let runtime = ServeRuntime::new(executor.clone()).with_eval_supervisor(eval_supervisor);
@@ -980,13 +980,16 @@ async fn serve_foreground(
         };
         #[cfg(not(feature = "vera"))]
         let started_as_backup = false;
+        let mut prior_run_observation = None;
         if !started_as_backup {
             let claimed =
                 gents::runtime::startup_readiness::claim_startup_readiness(&node, identity.did())
                     .await
                     .context("claiming the readiness this home's previous process left behind");
             match claimed {
-                Ok(()) => {}
+                Ok(observation) => {
+                    prior_run_observation = Some(observation);
+                }
                 #[cfg(feature = "vera")]
                 Err(_) if demoted_during_startup(backup_desk.as_deref()).await => {
                     started_as_backup = true;
@@ -1057,7 +1060,9 @@ async fn serve_foreground(
                 shutdown_rx: runtime.shutdown_tx.subscribe(),
                 reported: false,
             };
-            if !hold_until_agent(&mut standby, started_as_backup).await? {
+            if !hold_until_agent(&mut standby, started_as_backup, &mut prior_run_observation)
+                .await?
+            {
                 return Ok(());
             }
         }
@@ -1112,6 +1117,7 @@ async fn serve_foreground(
                     configuration_tx,
                     activation_tx,
                 })),
+                prior_run_observation,
                 ..Default::default()
             },
         )
@@ -1898,18 +1904,23 @@ async fn demoted_during_startup(desk: Option<&gents_shared_home::HomeDesk>) -> b
 /// device that starts active in a term another device already superseded is
 /// demoted once its node asks the other devices, and waits as a backup.
 #[cfg(feature = "vera")]
-async fn hold_until_agent(standby: &mut BackupStandby<'_>, mut backup: bool) -> Result<bool> {
+async fn hold_until_agent(
+    standby: &mut BackupStandby<'_>,
+    mut backup: bool,
+    prior_run_observation: &mut Option<gents_protocol::startup_recovery::PriorRunObservation>,
+) -> Result<bool> {
     loop {
         if backup {
             if !serve_backup_until_active(standby).await? {
                 return Ok(false);
             }
-            gents::runtime::startup_readiness::claim_startup_readiness(
+            let observation = gents::runtime::startup_readiness::claim_startup_readiness(
                 standby.node,
                 standby.node_did,
             )
             .await
             .context("claiming readiness after shared home promotion")?;
+            *prior_run_observation = Some(observation);
         }
         if gents_documents::load_node(standby.node, standby.node_did)
             .await
@@ -2536,6 +2547,22 @@ mod server_key_tests {
             let mut argv = vec!["gents", "server"];
             argv.extend(refused);
             assert!(Cli::try_parse_from(argv).is_err(), "{refused:?}");
+        }
+    }
+
+    #[test]
+    fn p2p_transport_is_read_from_the_environment_when_the_flag_is_absent() {
+        {
+            let _none = gents_store::test_support::EnvVarGuard::set("GENTS_P2P_TRANSPORT", "none");
+            assert_eq!(parse_server(&[]).p2p_transport, P2pTransportArg::None);
+        }
+        assert_eq!(parse_server(&[]).p2p_transport, P2pTransportArg::Pinc);
+        {
+            let _pinc = gents_store::test_support::EnvVarGuard::set("GENTS_P2P_TRANSPORT", "pinc");
+            assert_eq!(
+                parse_server(&["--p2p-transport", "none"]).p2p_transport,
+                P2pTransportArg::None
+            );
         }
     }
 

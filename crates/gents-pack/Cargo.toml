@@ -98,3 +98,6 @@ gents-inference = { workspace = true, features = ["test-fixtures"] }
 axum.workspace = true
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
+
+[lints]
+workspace = true

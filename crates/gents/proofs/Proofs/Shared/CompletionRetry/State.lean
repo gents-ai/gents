@@ -14,6 +14,10 @@ inductive FailureClass
   growing backoff bounded to the request deadline rather than a small fixed
   retry count. -/
   | emptyWithoutFinish
+  /-- A provider response ended at the model's output limit before producing
+  visible output. The next turn gets a model-facing instruction instead of
+  retrying the same request unchanged. -/
+  | outputLimit
   | parseBadRequest
   /-- The provider rejected replayed reasoning: a Claude thinking signature
   that no longer binds its prefix or cannot be verified, or Responses
@@ -29,6 +33,13 @@ inductive FailureClass
   (`AccountRotation.attempt`) holds another eligible account. The next attempt
   goes to that account at once: no backoff, no transport budget. -/
   | accountLimited
+  /-- Pre-send rendered-request capture hit a transient store error (commit
+  timeout, query timeout, contention). Retries on its own bounded store-wait
+  budget with growing backoff so a single slow commit does not spend the
+  provider's short transport ladder or kill a long-running request, and
+  terminates honestly on exhaustion rather than parking as backend
+  unavailability. -/
+  | captureStoreTransient
   | permanent
   deriving DecidableEq, Repr
 
@@ -39,6 +50,9 @@ their existing separate interpretation. -/
 inductive FailureOrigin
   | localRequestBuild
   | retryableTransport
+  /-- Pre-send rendered-request capture failed on a transient store error
+  before any provider send. -/
+  | captureStoreTransient
   /-- A malformed or truncated provider-delivered stream is not a malformed
   local request. This origin applies whether or not a preview item arrived. -/
   | providerStreamMalformed
@@ -49,27 +63,47 @@ inductive FailureOrigin
 def FailureOrigin.class : FailureOrigin → FailureClass
   | .localRequestBuild => .permanent
   | .retryableTransport => .transport
+  | .captureStoreTransient => .captureStoreTransient
   | .providerStreamMalformed => .transport
   | .providerReasoningRejected => .reasoningRejected
   | .providerAccountLimited => .accountLimited
 
 /-- Classify a pre-send rendered-request capture failure into its completion
-failure origin. Transient store timeouts before any provider send are retryable
-transport failures; decode, build and integrity failures are permanent. -/
+failure origin. Transient store timeouts before any provider send route through
+the dedicated store-transient lane; decode, build and integrity failures are
+permanent. -/
 def captureFailureOrigin : RenderedCapture.CaptureFailureKind → FailureOrigin
   | .decodeBody => .localRequestBuild
   | .buildFact => .localRequestBuild
   | .persistIntegrity => .localRequestBuild
-  | .persistTransientStore => .retryableTransport
+  | .persistTransientStore => .captureStoreTransient
+
+/-- How a run that spent its retry budget on a failure of this class ends.
+Only an unanswered provider parks the request as backend unavailability; a
+capture refusal never issued the provider call, so the request fails on the
+capture's own account. -/
+inductive ExhaustedVerdict where
+  | backendUnavailable
+  | terminalFailure
+  deriving DecidableEq, Repr
+
+/-- `isCapture` holds when the failure was a rendered-request capture refusal. -/
+def exhaustedVerdict (failure_class : FailureClass) (is_capture : Bool) : ExhaustedVerdict :=
+  if is_capture then .terminalFailure
+  else match failure_class with
+  | .transport => .backendUnavailable
+  | _ => .terminalFailure
 
 /-- Why a completed provider stream produced no visible output.
 `withoutFinishMetadata` means the stream carried no explicit stop/finish reason
 on the wire (transient provider overload or silent truncation);
 `withStopFinish` means the provider explicitly reported a normal stop
-(`stop`, `end_turn`, `response.completed`) with empty content. -/
+(`stop`, `end_turn`, `response.completed`) with empty content;
+`atOutputLimit` means the provider ended at its output limit. -/
 inductive EmptyCompletionKind where
   | withoutFinishMetadata
   | withStopFinish
+  | atOutputLimit
   deriving DecidableEq, Repr
 
 /-- Retry lane for an empty completion: missing finish metadata routes through
@@ -78,6 +112,7 @@ the empty-sample resample lane. -/
 def EmptyCompletionKind.failureClass : EmptyCompletionKind → FailureClass
   | .withoutFinishMetadata => .emptyWithoutFinish
   | .withStopFinish => .emptySample
+  | .atOutputLimit => .outputLimit
 
 /-- Terminal disposition when retries for an empty completion are exhausted:
 missing finish metadata ends as transient backend unavailability rather than
@@ -85,11 +120,21 @@ permanent `NoVisibleOutput`. -/
 inductive EmptyTerminalDisposition where
   | backendUnavailable
   | noVisibleOutput
+  | outputLimit
   deriving DecidableEq, Repr
 
 def EmptyCompletionKind.terminalDisposition : EmptyCompletionKind → EmptyTerminalDisposition
   | .withoutFinishMetadata => .backendUnavailable
   | .withStopFinish => .noVisibleOutput
+  | .atOutputLimit => .outputLimit
+
+/-- Default growing backoff ladder (in seconds) for pre-send capture transient
+store errors: 8 retries spanning 157 s of backoff plus attempt time, capped at
+30 s per wait so recovery resumes promptly once store overload clears. -/
+def defaultStoreTransientBackoff : List Nat := [2, 5, 10, 20, 30, 30, 30, 30]
+
+/-- Maximum wait (in seconds) for any single store-transient backoff step. -/
+def defaultStoreTransientBackoffCeilingSecs : Nat := 30
 
 structure Budget where
   transportRetries : Nat
@@ -98,6 +143,10 @@ structure Budget where
   allowRepair : Bool
   /-- Other eligible accounts when the attempt was issued; one rotation each. -/
   accountHops : Nat := 0
+  /-- Bounded retries for pre-send capture transient store errors, independent
+  of the provider transport ladder. Scoped per completion; an accepted turn
+  restores it (`CompletionLoop.run`). -/
+  storeTransientRetries : Nat := defaultStoreTransientBackoff.length
   /-- Longest transport wait the policy holds before a retry, and the single
   threshold between a provider throttle and the provider's usage limit. The
   policy's own backoff never exceeds it (configured steps are validated against
@@ -122,6 +171,9 @@ inductive Phase
   | compacting
   | accepted (header : Nat)
   | acceptedToolFailed (header : Nat)
+  /-- The output-limit instruction is being sent to the model for the next
+  provider turn; the same completion cannot be retried unchanged again. -/
+  | guiding
   | exhausted
   | failedPermanent
   deriving DecidableEq, Repr
@@ -140,6 +192,7 @@ structure State where
   /-- The forced overflow reduction is a one-shot capability per completion. -/
   compactUsed : Bool := false
   accountUsed : Nat := 0
+  storeTransientUsed : Nat := 0
   lastParseError : Option String
   now : Time
   deadline : Option Time

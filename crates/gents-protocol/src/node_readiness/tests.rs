@@ -702,6 +702,15 @@ fn the_generic_tool_surface_wording_keeps_its_own_reason() {
         unavailable_rejection_reason("tool surface is unavailable"),
         Some(AgentReadinessUnavailableReason::ToolSurfaceUnavailable)
     );
+    assert_eq!(
+        unavailable_rejection_reason(
+            "tool surface is unavailable: plugin gents/web_search is installed as sha256:aaa, not the pinned sha256:bbb; reinstall it or update the pin"
+        ),
+        Some(AgentReadinessUnavailableReason::ToolSurfaceUnavailable)
+    );
+    assert!(is_behavior_unavailable_rejection(
+        "tool surface is unavailable: plugin gents/web_search is installed as sha256:aaa, not the pinned sha256:bbb; reinstall it or update the pin"
+    ));
     assert_ne!(
         AgentReadinessUnavailableReason::WorkspaceRootReaderMissing.public_message(),
         AgentReadinessUnavailableReason::ToolSurfaceUnavailable.public_message()

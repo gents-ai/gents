@@ -37,6 +37,20 @@ pub enum RawStreamingChoice<R> {
     MessageId(String),
 }
 
+impl<R> RawStreamingChoice<R> {
+    pub fn is_visible_output(&self) -> bool {
+        match self {
+            Self::Message(text) => !text.trim().is_empty(),
+            Self::ToolCall(_) => true,
+            Self::FinalResponse(_)
+            | Self::MessageId(_)
+            | Self::ToolCallDelta { .. }
+            | Self::Reasoning { .. }
+            | Self::ReasoningDelta { .. } => false,
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct RawStreamingToolCall {
     pub id: String,

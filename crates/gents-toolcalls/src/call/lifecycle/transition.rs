@@ -1,6 +1,6 @@
 use anyhow::{anyhow, Context, Result};
 
-use gents_store::graphql::{escape_graphql_string, response_has_documents};
+use gents_store::graphql::response_has_documents;
 use gents_tools::native::CommandPolicyDenial;
 
 use super::{AwaitMode, FailureClass, ToolCallLifecycle, ToolRowKind};

@@ -1073,8 +1073,8 @@ async fn resolve_produces_active_event_trigger_when_task_and_behavior_exist() {
 }
 
 #[nuclei::test]
-async fn persisted_required_source_fill_quarantines_and_recovers_event_trigger() {
-    let env = DocumentViewEnv::new("document-view-required-source-fill").await;
+async fn persisted_required_correlation_fill_quarantines_and_recovers_event_trigger() {
+    let env = DocumentViewEnv::new("document-view-required-correlation-fill").await;
     create_task_bound(
         &env.access,
         env.node_did(),
@@ -1102,7 +1102,7 @@ async fn persisted_required_source_fill_quarantines_and_recovers_event_trigger()
             "fields": [{
                 "name": "handoff_id",
                 "required": required,
-                "fill": {"source_field": "handoff_id"}
+                "fill": "correlation"
             }]
         }]})
     };

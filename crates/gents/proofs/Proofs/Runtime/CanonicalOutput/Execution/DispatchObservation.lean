@@ -14,6 +14,11 @@ def mayInvoke : Observation → Bool
   | .fresh => true
   | _ => false
 
+/-- One dispatch operation against the gate. `acknowledged = true` means the
+caller learned that its own dispatch committed (including by idempotent retry
+after a single ambiguous commit); `acknowledged = false` means every retry
+exhausted without an acknowledgement, so the caller never gained authority to
+invoke the tool. -/
 def attempt (before : World) (actor : Gate.Actor) (now : Time)
     (generation : Generation) (permit : DispatchPermit) (acknowledged : Bool) :
     World × Observation :=

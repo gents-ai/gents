@@ -137,3 +137,6 @@ objc2-core-foundation = "0.3"
 
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSBundle", "NSDate", "NSRunLoop", "NSString", "NSUUID", "NSSet", "NSArray", "NSDictionary", "NSHTTPCookie", "NSKeyValueObserving", "NSURL", "NSURLRequest", "NSGeometry", "NSError", "NSObject", "NSValue"] }
 objc2-web-kit = { version = "0.3", default-features = false, features = ["std", "WKWebsiteDataStore", "WKHTTPCookieStore", "WKWebView", "WKWebViewConfiguration", "WKNavigationDelegate", "WKUIDelegate", "WKNavigationAction", "WKNavigation", "WKWindowFeatures", "WKFrameInfo", "WKOpenPanelParameters", "objc2-app-kit", "block2"] }
+
+[lints]
+workspace = true

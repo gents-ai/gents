@@ -1,5 +1,5 @@
 use super::files::{
-    backup_inventory, copy_executable, digest, private_dir, read_json, validate_native_executable,
+    backup_inventory, digest, private_dir, read_json, stage_executable, validate_native_executable,
     write_json,
 };
 use super::*;
@@ -94,7 +94,7 @@ pub(super) fn prepare(
     execute::endpoint(&state.graphql, &prior_network)?;
     use crate::native_service::{CommandRunner as _, ProcessCommandRunner};
     let keychain = super::preflight::keychain_custody(init.store_encryption.as_ref());
-    let (temp, admitted) = prepare_with_preflight(
+    let (temp, admitted, staged_rel) = prepare_with_preflight(
         &root,
         candidate,
         &expected,
@@ -102,10 +102,10 @@ pub(super) fn prepare(
         keychain,
         &ProcessCommandRunner,
     )?;
-    copy_executable(&current, &temp.path().join("helper"))?;
-    copy_executable(&old_executable, &temp.path().join("prior-gents"))?;
+    let helper_exec = stage_executable(&current, temp.path(), "helper")?;
+    stage_executable(&old_executable, temp.path(), "prior-gents")?;
     let helper_probe = ProcessCommandRunner.run(
-        temp.path().join("helper").as_os_str(),
+        helper_exec.as_os_str(),
         &["service".into(), "update-check".into()],
     )?;
     anyhow::ensure!(
@@ -119,7 +119,7 @@ pub(super) fn prepare(
         "staged updater protocol changed; runtime unchanged"
     );
     let target = if intent.executable_update {
-        directory.join("gents")
+        directory.join(&staged_rel)
     } else {
         old_executable.clone()
     };
@@ -176,18 +176,21 @@ pub(super) fn prepare_with_preflight(
     home: &Path,
     keychain: bool,
     runner: &impl crate::native_service::CommandRunner,
-) -> Result<(tempfile::TempDir, Phase)> {
+) -> Result<(tempfile::TempDir, Phase, PathBuf)> {
     let temp = tempfile::Builder::new().prefix("stage-").tempdir_in(root)?;
     private_dir(temp.path())?;
-    let executable = temp.path().join("gents");
-    copy_executable(candidate, &executable)?;
+    let executable = stage_executable(candidate, temp.path(), "gents")?;
     anyhow::ensure!(
         digest(&executable)? == expected,
         "artifact changed during staging"
     );
     validate_native_executable(&executable)?;
     let phase = super::preflight::probe(runner, &executable, home, keychain)?;
-    Ok((temp, phase))
+    let relative = executable
+        .strip_prefix(temp.path())
+        .context("staged executable lies outside stage directory")?
+        .to_path_buf();
+    Ok((temp, phase, relative))
 }
 
 /// Unpublished staging directories cannot own an operation. An abandoned

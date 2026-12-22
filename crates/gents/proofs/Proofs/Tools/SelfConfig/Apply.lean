@@ -104,13 +104,19 @@ structure Grants where
   has it only through its own Tools, and a node owner narrows it by clearing
   the flag. Held-bounded like `packInstall`. -/
   packAuthority : Bool := false
+  /-- `datastore.write_collections`: exact application collections writable via
+  raw `db mutate`. Held-bounded like `packInstall`/`policy`, so an Agent with
+  the `tools` category cannot widen its own `write_collections` beyond what is
+  already stored or held. -/
+  writeCollections : List String := []
   deriving DecidableEq, Repr
 
 def Grants.bot : Grants := { packInstall := false, policy := false }
 
 def Grants.le (a b : Grants) : Bool :=
   (!a.packInstall || b.packInstall) && (!a.policy || b.policy) &&
-    (!a.packAuthority || b.packAuthority)
+    (!a.packAuthority || b.packAuthority) &&
+    a.writeCollections.all (fun col => b.writeCollections.contains col)
 
 /-- Whether each grant the candidate `c` carries stays within its own bound
 against the stored Tools `s` and the invoker's `held` grants; each grant is
@@ -118,7 +124,9 @@ judged on its own, never as a whole vector. -/
 def Grants.boundedBy (c s held : Grants) : Bool :=
   (!c.packInstall || s.packInstall || held.packInstall) &&
     (!c.policy || s.policy || held.policy) &&
-    (!c.packAuthority || s.packAuthority || held.packAuthority)
+    (!c.packAuthority || s.packAuthority || held.packAuthority) &&
+    c.writeCollections.all (fun col =>
+      s.writeCollections.contains col || held.writeCollections.contains col)
 
 /-- A self-config write is accepted when every operator-managed grant of the
 candidate stays within its own bound against the Tools document it replaces;

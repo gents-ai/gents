@@ -50,7 +50,7 @@ impl ConfigCommandTool {
                 "write" | "mutate" => (
                     "db",
                     json!(["help", "mutate"]),
-                    "Enable via Tools.datastore.write_collections.",
+                    "Operator-managed via Tools.datastore.write_collections (cannot be self-widened).",
                 ),
                 "query" => (
                     "db",
@@ -851,7 +851,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
                 "datastore [preview] create|edit  set: surface fields, or options.mailbox",
             ],
             notes: concat!(
-                "Named surface entries are create, upsert or query. For general query or create/update/delete: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}.\nCreate fields: {name} arguments; omitted or empty means none. Query fields: columns; filter_fields: exact-match {name} args.\nfill: correlation uses the request/trigger correlation ID; fill: {source_field: F} copies trigger field F. Omit fill for caller-supplied values. Filled fields cannot be required.\nCaller value: {\"name\":\"correlation\"}. Runtime ID: {\"name\":\"request_correlation\",\"fill\":\"correlation\"}.\nInstall schemas first; selection checks names only. Grant requested ops only.\n",
+                "Named surface entries are create, upsert or query. For general query or create/update/delete: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}.\nCreate fields: {name} arguments; omitted or empty means none. Query fields: columns; filter_fields: exact-match {name} args.\nfill: correlation uses the request/trigger correlation ID; fill: {source_field: F} copies trigger field F. Omit fill for caller-supplied values. Only create/upsert source_field fills may be required.\nCaller value: {\"name\":\"correlation\"}. Runtime ID: {\"name\":\"request_correlation\",\"fill\":\"correlation\"}.\nInstall schemas first; selection checks names only. Grant requested ops only.\n",
                 mailbox_identity_choice!(),
                 " A monitor uses condition identity: {\"argv\":[\"datastore\",\"create\"],\"target_id\":\"monitor-mailbox\",\"options\":{\"mailbox\":{\"identity\":{\"mode\":\"condition\",\"key\":\"host-health\"},\"kind\":\"flag\",\"action\":\"ack\"}}}"
             ),
@@ -970,7 +970,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
                 "pack list  options: limit, cursor; shows installed and locally stored versions",
                 "pack get PACKAGE  a name, sha256:<hex>, a built .pack path, or a pack directory as ./DIR",
                 "pack preview install|update PACKAGE [--inference-slot NAME=PROFILE_ID ...] [--var NAME=VALUE ...]",
-                "pack install|update PACKAGE  the same pairs, options.digest from the preview, options.edited (overwrite|keep) for live-edited documents",
+                "pack install|update PACKAGE  the same pairs, options.digest from the preview, options.edited (overwrite|keep) for live-edited documents, options[\"move-pin-tools\"] (repeatable Tools IDs whose plugin pins migrate atomically)",
                 "pack [preview] remove PACKAGE [--with-collections]  options.edited",
                 "pack [preview] wire PACKAGE [--remove]  options.agent; selects its plugins",
                 "pack scaffold NAME  from scratch (prefer pack export for live docs); options: namespace (default gents), template, language, page (true)",

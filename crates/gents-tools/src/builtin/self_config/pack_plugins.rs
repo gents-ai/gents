@@ -4,7 +4,7 @@ use gents_session::session::output_render::ordered;
 impl PackInstaller {
     pub async fn plugins_pack(
         &self,
-        operation: &str,
+        operation: PackOperation,
         args: &PackChangeInput,
         distribution: &Distribution,
         commit: bool,
@@ -31,28 +31,43 @@ impl PackInstaller {
     /// publication's own transaction checks before it writes.
     pub(super) async fn plugins_pack_guarded(
         &self,
-        operation: &str,
+        operation: PackOperation,
         args: &PackChangeInput,
         distribution: &Distribution,
         commit: bool,
         guards: node_packs::PublicationGuards,
     ) -> Result<String, node_packs::InstallError> {
+        let verb = operation.as_str();
         let access = self.core.access()?;
         let packs = self.packs(&access);
         let node_binding = self.core.refresh_node_binding().await?;
         let manifest = distribution.manifest();
         let plan = packs
-            .plan_plugins(operation, args, distribution, node_binding.as_ref())
+            .plan_plugins(verb, args, distribution, node_binding.as_ref())
             .await?;
-        let ready = plan.blockers.is_empty() && plan.missing_slots.is_empty();
         if !commit {
+            let classified = self.classify_pin_conflicts(distribution).await?;
+            let ready = plan.blockers.is_empty()
+                && plan.missing_slots.is_empty()
+                && classified.blocking.is_empty();
             return Ok(ordered! {
                 "committed": false,
                 "ready": ready,
-                "operation": operation,
-                "apply_with": ready.then(|| json!({"argv":["pack",operation,distribution.pinned_spec(&args.package)],"options":{"digest":distribution.digest(),"inference-slot":args.inference_slots.iter().map(|(name,profile)|format!("{name}={profile}")).collect::<Vec<_>>()}})),
+                "operation": verb,
+                "apply_with": ready.then(|| pack_installer::pack_apply_call(
+                    operation,
+                    distribution,
+                    args,
+                    EditedDocuments::Refuse,
+                    &classified.movable_tools,
+                )),
+                "next_call": classified.blocking.first().map(|conflict| json!({
+                    "argv": ["tools", "get"],
+                    "options": {"agent": conflict.agent},
+                })),
                 "operator_action": (!plan.blockers.is_empty()).then_some("Resolve installation_blockers through their existing owners. Plugin authority or increased limits require operator approval of this exact artifact through the plugin grant owner; model input cannot grant it. Repeat this pinned preview after approval."),
                 "installation_blockers": plan.blockers,
+                "pin_conflicts": (!classified.rows.is_empty()).then_some(&classified.rows),
                 "missing_inference_slots": plan.missing_slots,
                 "installed": plan.installed,
                 "would_grant": plan.authority,
@@ -61,9 +76,15 @@ impl PackInstaller {
                 "inference": plan.inference,
             }.pretty()?);
         }
+        let ready = plan.blockers.is_empty() && plan.missing_slots.is_empty();
         if !ready {
-            return Err(anyhow!("plugin installation blocked; call [\"pack\",\"preview\",{operation:?},{:?}] and resolve its operator approval or inference blockers", distribution.pinned_spec(&args.package)).into());
+            return Err(anyhow!("plugin installation blocked; call [\"pack\",\"preview\",{verb:?},{:?}] and resolve its operator approval or inference blockers", distribution.pinned_spec(&args.package)).into());
         }
+        let selections_moved = guards
+            .pins
+            .as_ref()
+            .map(gents_pack::pack::PinPlan::moving)
+            .unwrap_or_default();
         let inference = packs
             .bound_inference(manifest, &args.inference_slots, node_binding.as_ref())
             .await?;
@@ -83,13 +104,22 @@ impl PackInstaller {
             .iter()
             .map(|plugin| json!({"argv": ["plugin", "get", format!("{}/{}", plugin.namespace, plugin.name)]}))
             .collect::<Vec<_>>();
-        let (next_call, guidance) = plugins_pack_install_next_step(
-            &installed.record.coordinate,
-            !installed.plugins.is_empty(),
-        );
+        let pins_moved = !selections_moved.is_empty();
+        let (next_call, guidance) = if pins_moved {
+            (
+                Value::Null,
+                "Existing Tools pins were migrated to the new build (selections_moved); pack wire is only needed to select it on additional Tools.".to_owned(),
+            )
+        } else {
+            plugins_pack_install_next_step(
+                &installed.record.coordinate,
+                !installed.plugins.is_empty(),
+            )
+        };
         Ok(ordered! {
             "committed": true,
             "installed": installed.record,
+            "selections_moved": pins_moved.then_some(selections_moved),
             "next_call": next_call,
             "next_calls": discovery,
             "guidance": guidance,

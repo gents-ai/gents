@@ -5,7 +5,7 @@ use serde_json::{Map, Value};
 
 use super::documents::read_owned_doc;
 use gents_documents::patch::SelfConfigTarget;
-use gents_documents::{IntegrationTools, SelfConfigTools};
+use gents_documents::{DatastoreTools, IntegrationTools, SelfConfigTools};
 use gents_store::config_client::ConfigApplyTxn;
 
 /// Operator-managed grants carried by a Tools document (Lean
@@ -18,6 +18,10 @@ pub struct OperatorGrants {
     pub policy: bool,
     /// `self_config.enable_pack_authority`.
     pub pack_authority: bool,
+    /// `datastore.write_collections` held by this actor (node-owned ceiling).
+    pub write_collections: BTreeSet<String>,
+    /// True for node Users/operators who may grant any `write_collections`.
+    pub all_write_collections: bool,
 }
 
 impl OperatorGrants {
@@ -44,6 +48,16 @@ impl OperatorGrants {
                 plugin.plugin
             );
         }
+        let datastore = match tools.get("datastore") {
+            None | Some(Value::Null) => DatastoreTools::default(),
+            Some(group) => serde_json::from_value::<DatastoreTools>(group.clone())
+                .context("Tools.datastore does not decode; its write grants cannot be read")?,
+        };
+        let write_collections = datastore
+            .write_collections
+            .into_iter()
+            .flatten()
+            .collect::<BTreeSet<_>>();
         Ok(Self {
             pack_install: config.enable_pack_install.unwrap_or(false),
             policy: config
@@ -52,6 +66,8 @@ impl OperatorGrants {
                 .flatten()
                 .any(|category| category == "policy"),
             pack_authority: config.enable_pack_authority.unwrap_or(false),
+            write_collections,
+            all_write_collections: false,
         })
     }
 
@@ -67,6 +83,13 @@ impl OperatorGrants {
         }
         if self.pack_authority && !stored.pack_authority && !held.pack_authority {
             unheld.push("enable_pack_authority");
+        }
+        if !held.all_write_collections
+            && self.write_collections.iter().any(|col| {
+                !stored.write_collections.contains(col) && !held.write_collections.contains(col)
+            })
+        {
+            unheld.push("datastore.write_collections");
         }
         unheld
     }
@@ -234,6 +257,7 @@ mod lean_bound_tests {
             pack_install: false,
             policy,
             pack_authority: false,
+            ..Default::default()
         };
         gents_lean_vocab::families::contracts_policy_grant_bound::replay(|i| {
             grants(i.candidate_policy).bounded_by(&grants(i.stored_policy), &grants(i.held_policy))
@@ -255,7 +279,42 @@ mod lean_bound_tests {
             pack_install: false,
             policy: true,
             pack_authority: false,
+            ..Default::default()
         };
         guard_tools_keep_grants(&holder, None, tools).unwrap();
+    }
+
+    #[test]
+    fn a_tools_agent_cannot_self_widen_write_collections_but_can_narrow() {
+        let stored = serde_json::json!({"datastore": {"write_collections": ["Note"]}});
+        let widened = serde_json::json!({"datastore": {"write_collections": ["Note", "Secret"]}});
+        let narrowed = serde_json::json!({"datastore": {"write_collections": []}});
+
+        let refused = guard_tools_keep_grants(
+            &OperatorGrants::default(),
+            Some(stored.as_object().unwrap()),
+            widened.as_object().unwrap(),
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(refused.contains("datastore.write_collections"), "{refused}");
+
+        guard_tools_keep_grants(
+            &OperatorGrants::default(),
+            Some(stored.as_object().unwrap()),
+            narrowed.as_object().unwrap(),
+        )
+        .unwrap();
+
+        let operator = OperatorGrants {
+            all_write_collections: true,
+            ..Default::default()
+        };
+        guard_tools_keep_grants(
+            &operator,
+            Some(stored.as_object().unwrap()),
+            widened.as_object().unwrap(),
+        )
+        .unwrap();
     }
 }

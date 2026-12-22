@@ -273,6 +273,55 @@ fn environment_replacement_cannot_take_over_another_home() -> Result<()> {
 }
 
 #[test]
+fn p2p_transport_environment_entry_round_trips_and_starts() -> Result<()> {
+    for platform in [NativeServicePlatform::Macos, NativeServicePlatform::Linux] {
+        let temp = tempfile::tempdir()?;
+        let config = config(temp.path(), "gents");
+        let input = temp.path().join("environment.json");
+        fs::write(&input, r#"{"GENTS_P2P_TRANSPORT":"none"}"#)?;
+        manager(config.clone(), platform, initial(platform))
+            .install_with_environment(&read_environment_file(&input)?)?;
+        let path = config.definition_path(platform);
+        match platform {
+            NativeServicePlatform::Macos => {
+                let plist = plist::Value::from_file(&path)?;
+                assert_eq!(
+                    plist.as_dictionary().unwrap()["EnvironmentVariables"]
+                        .as_dictionary()
+                        .unwrap()["GENTS_P2P_TRANSPORT"]
+                        .as_string(),
+                    Some("none")
+                );
+            }
+            NativeServicePlatform::Linux => assert!(fs::read_to_string(&path)?
+                .lines()
+                .any(|line| line == r#"Environment="GENTS_P2P_TRANSPORT=none""#)),
+        }
+        let runner = match platform {
+            NativeServicePlatform::Macos => ScriptedRunner::with_outputs([
+                output(true, "501", ""),
+                ok(),
+                output(true, "501", ""),
+                ok(),
+                output(true, "501", ""),
+                output(true, "501", ""),
+                ok(),
+                ok(),
+            ]),
+            NativeServicePlatform::Linux => ScriptedRunner::with_outputs([
+                output(false, "inactive", ""),
+                output(false, "disabled", ""),
+                ok(),
+                ok(),
+                ok(),
+            ]),
+        };
+        manager(config, platform, runner).start(false)?;
+    }
+    Ok(())
+}
+
+#[test]
 fn running_service_refuses_environment_replacement_without_writes() -> Result<()> {
     for platform in [NativeServicePlatform::Macos, NativeServicePlatform::Linux] {
         let temp = tempfile::tempdir()?;

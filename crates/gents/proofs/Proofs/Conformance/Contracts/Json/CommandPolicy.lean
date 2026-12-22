@@ -337,4 +337,12 @@ example : ["env_pager_forced_cat", "env_pager_absent_still_forced_cat"].all (fun
     (envCase? n).map (fun c => c.expected.map (·.toRustValue c.inputValue)) ==
       some (some "cat")) = true := by native_decide
 
+example : [ ("env_cargo_build_jobs_inherited", "CARGO_BUILD_JOBS", some "4")
+    , ("env_cargo_build_jobs_absent_dropped", "CARGO_BUILD_JOBS", none)
+    , ("env_rayon_num_threads_inherited", "RAYON_NUM_THREADS", some "4")
+    , ("env_rayon_num_threads_absent_dropped", "RAYON_NUM_THREADS", none) ].all (fun (n, k, v) =>
+    (envCase? n).map (fun c =>
+      (c.inputName, c.expected.map (·.toRustValue c.inputValue))) == some (k, v)) = true := by
+  native_decide
+
 end Conformance.Contracts

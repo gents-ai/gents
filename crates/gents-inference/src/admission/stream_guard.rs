@@ -8,6 +8,11 @@ pub(crate) trait StreamGuardLifecycle {
     /// The guarded stream delivered a response item.
     fn observe_progress(&self) {}
 
+    /// The provider ended at its output limit.
+    fn stream_output_limit(&self) -> bool {
+        false
+    }
+
     fn mark_stream_success(
         &mut self,
         _usage: Option<ProviderCallUsage>,
@@ -16,6 +21,15 @@ pub(crate) trait StreamGuardLifecycle {
     }
 
     fn mark_stream_error(&mut self, _error: &str) {}
+
+    fn mark_stream_error_with_usage(
+        &mut self,
+        error: &str,
+        _usage: Option<ProviderCallUsage>,
+        _cached_input_tokens: CachedInputTokensObservation,
+    ) {
+        self.mark_stream_error(error);
+    }
 
     fn mark_first_token(&mut self) {}
 

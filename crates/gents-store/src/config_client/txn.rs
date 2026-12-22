@@ -53,6 +53,8 @@ pub use execute::ResourceRelationship;
 pub(super) use fault_injection::record_statement;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use fault_injection::NativeOperationObservation;
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
+pub use fault_injection::{arm_node_operation_commit_timeout, NodeOperationFaultHandle};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use fault_injection::{count_statements, StatementCounts};
 #[cfg(feature = "embedded-node")]

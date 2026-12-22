@@ -67,7 +67,10 @@ export function configurePluginWindowPacks(adapter: DesktopApiAdapter) {
   };
 }
 
-function pluginSource({ id, name }: { id: string; name: string }, version: string) {
+export function pluginSource(
+  { id, name }: { id: string; name: string },
+  version: string,
+) {
   return `
 import { NAV_AREA, PLUGIN_PAGE_AREA } from '@gents/ux-sdk'
 import { useState } from 'react'

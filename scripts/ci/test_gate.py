@@ -229,6 +229,7 @@ class Selection(unittest.TestCase):
         selection = select("crates/gents/proofs/Proofs/Request/CausalHop.lean")
         self.assertEqual(set(groups(selection)), {group.name for group in gate.GROUPS} | {gate.MACOS_ONLY})
         self.assertEqual(selection["built"], [])
+        self.assertIn("lean-contract", selection["jobs"])
         self.assertIn("contract", selection["jobs"])
         self.assertNotIn("lint", selection["jobs"])
         self.assertTrue(selection["contract"]["ts_lean"])
@@ -417,6 +418,21 @@ class Selection(unittest.TestCase):
         self.assertIn("if: matrix.variant != 'desktop-capabilities'", block)
         self.assertIn("unit: ${{ matrix.unit }}", block)
 
+    def test_makefile_check_variants_mirrors_ci_lint_variants(self):
+        makefile = (gate.ROOT / "Makefile").read_text()
+        self.assertIn("make check-variants", makefile)
+        self.assertRegex(makefile, r"(?m)^\.PHONY:.*\bcheck-variants\b")
+        match = re.search(r"(?ms)^check-variants:\n((?:\t.*\n)+)", makefile)
+        self.assertIsNotNone(match, "Makefile must define a check-variants target")
+        recipe = match.group(1)
+        for expected in (
+            "clippy -p gents -p gents-cli --tests --features gents/live-e2e,gents-cli/live-e2e",
+            "check -p gents-cli --tests --features vera",
+            "build -p gents-loop --target wasm32-wasip1",
+            "./scripts/check-desktop-capabilities.sh",
+        ):
+            self.assertIn(expected, recipe)
+
     def test_the_live_suites_are_linted_only_when_they_or_their_crates_changed(self):
         self.assertEqual(select("crates/gents-store/src/graphql.rs")["live_e2e_lint"], ["gents", "gents-cli"])
         self.assertEqual(select("crates/gents-cli/src/lib.rs")["live_e2e_lint"], ["gents-cli"])
@@ -425,7 +441,11 @@ class Selection(unittest.TestCase):
 
     def test_a_draft_tests_what_it_changes_and_lints_what_depends_on_it(self):
         selection = select("crates/gents-store/src/graphql.rs", tier="draft")
-        self.assertEqual(groups(selection), {"store": ["gents-store"]})
+        self.assertEqual(groups(selection), {"store": ["gents-store"], gate.MACOS_ONLY: []})
+        self.assertEqual(
+            gate.macos_only_tests("gents-store"),
+            {("--lib",): ["macos_system_keychain_tests::"]},
+        )
         self.assertIn("gents-cli", selection["built"])
         self.assertIn("lint", selection["jobs"])
         self.assertTrue(selection["contract"]["ratchets"])
@@ -2165,6 +2185,65 @@ class ContractBuilds(unittest.TestCase):
         self.assertIn(".lake/.gents-mathlib-cache.stamp", action)
         self.assertIn("gate.py contract-fresh", action)
 
+    def test_lean_contract_pregate_selection_and_workflow_wiring(self):
+        self.assertIn("lean-contract", select("crates/gents/proofs/Proofs/Request/CausalHop.lean")["jobs"])
+        self.assertIn("lean-contract", select(everything=True)["jobs"])
+        for path in ("crates/gents-cli/src/lib.rs", "packages/gents-desktop-ui/src/index.ts", "README.md"):
+            with self.subTest(path=path):
+                self.assertNotIn("lean-contract", select(path)["jobs"])
+
+        jobs = workflow_jobs(CI)
+        self.assertIn("needs: plan", jobs["lean-contract"])
+        self.assertIn('lean: "true"', jobs["lean-contract"])
+        self.assertIn("lean-contract: deferred", jobs["lean-contract"])
+        self.assertIn("make gate-run JOB=lean-contract", jobs["lean-contract"])
+        self.assertIn("unit: lean-contract", jobs["lean-contract"])
+
+        for downstream in ("test", "build"):
+            with self.subTest(downstream=downstream):
+                job_header = jobs[downstream].split("runs-on:", 1)[0]
+                self.assertIn("needs: [plan, lean-contract]", job_header)
+                self.assertIn("!cancelled()", job_header)
+                self.assertNotIn("always()", job_header)
+                self.assertIn("needs.plan.result == 'success'", job_header)
+                self.assertIn(
+                    "(needs.lean-contract.result == 'success' || needs.lean-contract.result == 'skipped')",
+                    job_header,
+                )
+        self.assertIn("!cancelled()", jobs["shard"].split("runs-on:", 1)[0])
+        self.assertIn("needs.build.result == 'success'", jobs["shard"].split("runs-on:", 1)[0])
+
+    def test_run_lean_contract_builds_contract_and_fails_without_lake(self):
+        self.assertIn(gate.LEAN_PREREQUISITE, gate.local_prerequisites({}, "lean-contract"))
+        events = []
+
+        class FakeContract:
+            def __init__(self, built):
+                self.built = built
+
+            def wait(self):
+                events.append("wait")
+                return self.built
+
+            def stop(self):
+                events.append("stop")
+
+        for built in (True, False):
+            events.clear()
+            with mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls, b=built: FakeContract(b))):
+                gate.run_lean_contract({})
+            self.assertEqual(events, ["wait", "stop"])
+
+        before = len(gate.results)
+        try:
+            with mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: None)), \
+                    contextlib.redirect_stdout(io.StringIO()):
+                gate.run_lean_contract({})
+            self.assertEqual(gate.results[-1][0], "lean-contract")
+            self.assertIn("lake not found on PATH", gate.results[-1][1])
+        finally:
+            del gate.results[before:]
+
 
 class TlaStructure(unittest.TestCase):
     """Every spec names its Lean owners and crates, every config its TLC result."""
@@ -2537,6 +2616,7 @@ class ReuseKeys(unittest.TestCase):
         self.assertEqual(keys["lint"]["platform"], "Linux/X64")
         for variant in gate.LINT_VARIANTS:
             self.assertEqual(keys[f"lint-variants:{variant}"]["platform"], "Linux/X64")
+        self.assertEqual(keys["lean-contract"]["platform"], "Linux/X64")
         self.assertEqual(keys["contract"]["platform"], "Linux/X64")
         self.assertEqual(keys["notary-control"]["platform"], "macOS/ARM64")
         self.assertEqual(keys["fmt"]["platform"], "Linux/X64")

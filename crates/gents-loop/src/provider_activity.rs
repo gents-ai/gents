@@ -25,8 +25,13 @@ impl WireDiagnostics {
     /// finish reason classify as `WithoutFinishMetadata`; non-SSE protocols
     /// such as Bedrock binary event streams record `http_status` without SSE
     /// parsing and fall through to `WithStopFinish`.
-    pub fn empty_completion_kind(&self) -> crate::completion_retry::EmptyCompletionKind {
-        if self.http_status.is_some()
+    pub fn empty_completion_kind(
+        &self,
+        token_limit_reached: bool,
+    ) -> crate::completion_retry::EmptyCompletionKind {
+        if token_limit_reached {
+            crate::completion_retry::EmptyCompletionKind::AtOutputLimit
+        } else if self.http_status.is_some()
             && self.last_sse_event.is_some()
             && self.finish_reason.is_none()
         {
@@ -125,7 +130,7 @@ impl ProviderActivity {
         self.lock().token_limit_reached = true;
     }
 
-    pub(crate) fn token_limit_reached(&self) -> bool {
+    pub fn token_limit_reached(&self) -> bool {
         self.lock().token_limit_reached
     }
 
@@ -180,7 +185,7 @@ mod tests {
             finish_reason: None,
         };
         assert_eq!(
-            sse_without_finish.empty_completion_kind(),
+            sse_without_finish.empty_completion_kind(false),
             EmptyCompletionKind::WithoutFinishMetadata
         );
 
@@ -191,7 +196,7 @@ mod tests {
             finish_reason: Some("stop".to_owned()),
         };
         assert_eq!(
-            sse_with_stop.empty_completion_kind(),
+            sse_with_stop.empty_completion_kind(false),
             EmptyCompletionKind::WithStopFinish
         );
 
@@ -202,13 +207,17 @@ mod tests {
             finish_reason: None,
         };
         assert_eq!(
-            bedrock_binary_stream.empty_completion_kind(),
+            bedrock_binary_stream.empty_completion_kind(false),
             EmptyCompletionKind::WithStopFinish
         );
 
         assert_eq!(
-            WireDiagnostics::default().empty_completion_kind(),
+            WireDiagnostics::default().empty_completion_kind(false),
             EmptyCompletionKind::WithStopFinish
+        );
+        assert_eq!(
+            sse_with_stop.empty_completion_kind(true),
+            EmptyCompletionKind::AtOutputLimit
         );
         assert_eq!(
             WireDiagnostics::default().format_finish_metadata(),

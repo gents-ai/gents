@@ -217,7 +217,7 @@ pub async fn build_runtime_self_config_tools(
             &config.categories,
             config.tenant_bounded,
         )
-        .await
+        .await?
     } else {
         config.tenant_catalog_acp
     };
@@ -288,6 +288,8 @@ pub fn build_self_config_tools_with_runtime(
                 pack_install: config.enable_pack_install,
                 policy: config.categories.contains("policy"),
                 pack_authority: config.enable_pack_authority,
+                write_collections: config.write_collections.clone(),
+                all_write_collections: false,
             }),
         Err(error) => {
             tracing::warn!(

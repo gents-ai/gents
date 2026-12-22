@@ -930,10 +930,7 @@ async fn explain_preserves_native_plan_and_requires_explicit_execution() {
 #[nuclei::test]
 async fn a_write_verb_is_sent_to_the_write_tool_and_its_grant() {
     let node = seeded_node().await;
-    for (holds_tools, expected) in [
-        (true, "First read your current Tools with next_call"),
-        (false, "you do not hold the tools category"),
-    ] {
+    for holds_tools in [true, false] {
         let tool = DefraQueryTool::new(Arc::clone(&node), CollectionScope::all())
             .with_tools_category(holds_tools);
         for verb in [
@@ -961,15 +958,14 @@ async fn a_write_verb_is_sent_to_the_write_tool_and_its_grant() {
             );
             let recovery = &error["recovery"];
             assert!(
-                recovery["how"].as_str().unwrap().contains(expected)
+                recovery["how"]
+                    .as_str()
+                    .unwrap()
+                    .contains("cannot be self-widened")
                     && recovery["how"].as_str().unwrap().contains("Board"),
                 "{verb}: {error}"
             );
-            assert_eq!(
-                recovery.get("next_call").is_some(),
-                holds_tools,
-                "{verb}: {error}"
-            );
+            assert!(recovery.get("next_call").is_none(), "{verb}: {error}");
         }
     }
 }

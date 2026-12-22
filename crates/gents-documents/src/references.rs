@@ -216,7 +216,7 @@ impl ConfigReferences {
         Ok(snapshot)
     }
 
-    pub(crate) fn scoped_documents(
+    pub fn scoped_documents(
         &self,
     ) -> impl Iterator<Item = (&(Collection, String, String), &Value)> {
         self.scoped_documents.iter()

@@ -5443,7 +5443,6 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
- "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6261,6 +6260,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.11.3",
+ "tempfile",
  "thiserror 2.0.21",
  "tracing",
  "ts-rs",
@@ -6456,6 +6456,7 @@ dependencies = [
  "blake3",
  "chrono",
  "commonware-codec",
+ "core-foundation 0.10.1",
  "crdt",
  "crypto",
  "cursor",
@@ -6498,6 +6499,7 @@ dependencies = [
  "regolith",
  "schema",
  "security-framework",
+ "security-framework-sys",
  "serde",
  "serde_json",
  "sha2 0.11.3",

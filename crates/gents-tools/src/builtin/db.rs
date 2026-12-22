@@ -229,13 +229,17 @@ impl DbTool {
             }
             return format!("db {domain} is not available under tenant bounds");
         }
+        if domain == "mutate" {
+            return format!(
+                "db {domain} is not granted on this agent; {field} is operator-managed and cannot be self-widened (ask an operator or an agent that already holds the collection)"
+            );
+        }
         if self.holds_tools {
             format!("db {domain} is not granted on this agent; enable {field}")
         } else {
             let label = match domain {
                 "schema" => "schema management",
                 "query" => "datastore query",
-                "mutate" => "datastore mutations",
                 "p2p" => "peer/P2P operations",
                 other => other,
             };
@@ -246,6 +250,9 @@ impl DbTool {
     }
 
     fn grant_recovery_for(&self, domain: &str) -> Value {
+        if domain == "mutate" {
+            return json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help"]}});
+        }
         if self.tenant_bounded && matches!(domain, "schema" | "p2p") {
             if domain == "schema" && self.query.is_some() {
                 return json!({"tool": DB_TOOL_NAME, "args": {"argv": ["query", "fields"]}});
@@ -412,7 +419,7 @@ impl DbTool {
                             "mutate",
                             "Tools.datastore.write_collections",
                         ),
-                        self.grant_recovery(),
+                        self.grant_recovery_for("mutate"),
                     ));
                 }
                 let mut topic: Vec<&str> = rest
@@ -799,7 +806,6 @@ impl Tool for DbTool {
                             "Tools.datastore.write_collections",
                         ),
                         crate::builtin::defra_write::write_grant_guidance(
-                            self.holds_tools,
                             datastore.as_ref(),
                             &collections,
                             false,

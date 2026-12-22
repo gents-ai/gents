@@ -208,6 +208,22 @@ impl PluginResolutionError {
             _ => None,
         }
     }
+
+    /// Presentation-safe refusal message for a permanent plugin resolution
+    /// error whose fix belongs to the user/operator (currently pin mismatch),
+    /// prefixed with [`gents_protocol::node_readiness::TOOL_SURFACE_UNAVAILABLE_PREFIX`]
+    /// so clients still recognize `ToolSurfaceUnavailable`.
+    pub fn public_refusal_message_in(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+        gents_protocol::error_chain::find_source::<Self>(error).and_then(|resolution| {
+            match resolution {
+                Self::PinMismatch { .. } => Some(format!(
+                    "{}: {resolution}",
+                    gents_protocol::node_readiness::TOOL_SURFACE_UNAVAILABLE_PREFIX
+                )),
+                _ => None,
+            }
+        })
+    }
 }
 
 fn json_digest(value: &serde_json::Value) -> String {

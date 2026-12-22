@@ -659,17 +659,23 @@ fn write_tool_fill_grammar_is_exact_and_runtime_fields_cannot_be_required() {
 }
 
 #[test]
-fn source_filled_write_field_is_optional_in_an_individual_surface_entry() {
+fn source_filled_write_field_allows_required_while_correlation_fill_cannot_be_required() {
     let mut decl: WriteToolDecl = serde_json::from_value(serde_json::json!({
         "tool_name": "write_result",
         "collection": "Result",
         "fields": [{"name": "handoff_id", "fill": {"source_field": "handoff_id"}}]
     }))
     .unwrap();
-    let entry = super::SurfaceToolDecl::Create(decl.clone());
-    assert!(entry.validate().is_ok());
+    assert!(super::SurfaceToolDecl::Create(decl.clone())
+        .validate()
+        .is_ok());
 
     decl.fields[0].required = true;
+    assert!(super::SurfaceToolDecl::Create(decl.clone())
+        .validate()
+        .is_ok());
+
+    decl.fields[0].fill = Some(WriteToolFieldFill::Correlation);
     let error = super::SurfaceToolDecl::Create(decl).validate().unwrap_err();
     assert!(error
         .to_string()

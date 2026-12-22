@@ -174,6 +174,7 @@ pub struct DocumentRuntimeOptions {
     pub startup_build_failure_observer:
         Option<Arc<dyn crate::runtime::startup_readiness::StartupBuildFailureObserver>>,
     pub startup_readiness: crate::runtime::startup_readiness::StartupReadinessOptions,
+    pub prior_run_observation: Option<gents_protocol::startup_recovery::PriorRunObservation>,
     pub plugin_home: Option<PathBuf>,
     pub native_executables: gents_tools::native::NativeExecutables,
     pub oauth_broker: Option<gents_inference::auth::credential::OAuthBrokerClient>,
@@ -251,6 +252,9 @@ pub struct Gents {
     startup_build_failure_observer:
         Option<Arc<dyn crate::runtime::startup_readiness::StartupBuildFailureObserver>>,
     startup_readiness: crate::runtime::startup_readiness::StartupReadinessOptions,
+    prior_run_observation: Option<gents_protocol::startup_recovery::PriorRunObservation>,
+    startup_recovery:
+        Arc<std::sync::RwLock<Option<gents_protocol::startup_recovery::StartupRecoveryReport>>>,
     #[cfg(test)]
     router_dispatch_probe: Option<nuclei::sync::mpsc::UnboundedSender<String>>,
     #[cfg(test)]
@@ -332,8 +336,35 @@ impl Gents {
             backend_health: backend_health.clone(),
             plugins: plugins.clone(),
         };
-        let resolved_snapshot =
-            resolve_document_runtime_snapshot(&node, &document_runtime_context).await?;
+        let resolved_snapshot = {
+            let max_store_retries = options
+                .retry_policy
+                .max_retries
+                .max(runtime::tool_surface_failure::STARTUP_INITIAL_STORE_MIN_RETRIES);
+            let mut attempt = 0u32;
+            loop {
+                match resolve_document_runtime_snapshot(&node, &document_runtime_context).await {
+                    Ok(snapshot) => break snapshot,
+                    Err(error)
+                        if gents_store::config_client::is_transient_store_failure_in(
+                            error.as_ref(),
+                        ) && attempt < max_store_retries =>
+                    {
+                        let delay = options.retry_policy.delay_for_attempt(attempt);
+                        tracing::warn!(
+                            attempt = attempt + 1,
+                            max_retries = max_store_retries,
+                            delay_ms = delay.as_millis() as u64,
+                            error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+                            "transient store failure while resolving initial document runtime snapshot; retrying"
+                        );
+                        attempt += 1;
+                        nuclei::time::sleep(delay).await;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+        };
         let runtime_node = resolved_snapshot
             .node
             .clone()
@@ -385,6 +416,8 @@ impl Gents {
             runtime_snapshot_observer: options.runtime_snapshot_observer,
             startup_build_failure_observer: options.startup_build_failure_observer,
             startup_readiness: options.startup_readiness,
+            prior_run_observation: options.prior_run_observation,
+            startup_recovery: Arc::default(),
             #[cfg(test)]
             router_dispatch_probe: options.router_dispatch_probe,
             #[cfg(test)]
@@ -433,6 +466,31 @@ impl Gents {
 
     pub fn storage_fault(&self) -> crate::runtime::storage_fault::StorageFaultObservation {
         self.storage_fault.clone()
+    }
+
+    /// Latest structured startup recovery report recorded by this runtime.
+    pub fn last_startup_recovery(
+        &self,
+    ) -> Option<gents_protocol::startup_recovery::StartupRecoveryReport> {
+        self.startup_recovery
+            .read()
+            .ok()
+            .and_then(|guard| guard.clone())
+    }
+
+    pub(crate) fn record_startup_recovery(
+        &self,
+        report: gents_protocol::startup_recovery::StartupRecoveryReport,
+    ) {
+        if let Ok(mut guard) = self.startup_recovery.write() {
+            *guard = Some(report);
+        }
+    }
+
+    pub(crate) fn prior_run_observation(
+        &self,
+    ) -> Option<gents_protocol::startup_recovery::PriorRunObservation> {
+        self.prior_run_observation
     }
 
     pub fn agents(&self) -> &[AgentWithTools] {

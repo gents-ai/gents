@@ -101,9 +101,11 @@ where
     let guarded = try_stream! {
         let mut inner = stream;
         let mut guard = Some(guard);
+        let mut saw_visible_output = false;
         while let Some(item) = inner.next().await {
             match item {
                 Ok(mut item) => {
+                    saw_visible_output |= item.is_visible_output();
                     if let Some(guard) = guard.as_mut() {
                         guard.observe_progress();
                         if is_token(&item) {
@@ -113,10 +115,16 @@ where
                     if let RawStreamingChoice::FinalResponse(end) = &mut item {
                         if let Some(mut terminal_guard) = guard.take() {
                             let observed = charge(end, separate_reasoning);
-                            terminal_guard.mark_stream_success(
-                                Some(ProviderCallUsage(observed)),
-                                end.cached_input_tokens,
-                            );
+                            let usage = Some(ProviderCallUsage(observed));
+                            if !saw_visible_output && terminal_guard.stream_output_limit() {
+                                terminal_guard.mark_stream_error_with_usage(
+                                    gents_loop::completion_retry::EMPTY_OUTPUT_LIMIT_REASON,
+                                    usage,
+                                    end.cached_input_tokens,
+                                );
+                            } else {
+                                terminal_guard.mark_stream_success(usage, end.cached_input_tokens);
+                            }
                             // The owned loop charges from the terminal item, while
                             // crash rehydrate charges from the InferenceCall row:
                             // persist before publishing so the two cannot diverge.
@@ -135,7 +143,14 @@ where
             }
         }
         if let Some(mut terminal_guard) = guard.take() {
-            terminal_guard.mark_stream_success(None, CachedInputTokensObservation::NotAvailable);
+            if !saw_visible_output && terminal_guard.stream_output_limit() {
+                terminal_guard.mark_stream_error(
+                    gents_loop::completion_retry::EMPTY_OUTPUT_LIMIT_REASON,
+                );
+            } else {
+                terminal_guard
+                    .mark_stream_success(None, CachedInputTokensObservation::NotAvailable);
+            }
             finish_guard(terminal_guard).await?;
         }
     };

@@ -205,7 +205,7 @@ const VIRTUAL_VIEW_HELP: [&str; 4] = ["help", "schema", "views", "virtual"];
 /// downsample with it, a view reading a protected collection through an
 /// existing copy is refused whatever its own storage, and no storage makes a
 /// view's own `@policy` admissible.
-fn view_advice(
+pub(crate) fn view_advice(
     error: &gents_store::config_client::SchemaViewError,
 ) -> Option<(&'static str, Vec<&'static str>)> {
     use gents_store::config_client::{SchemaViewRefusal, ViewStorage};
@@ -375,7 +375,7 @@ impl SchemaTool {
 
     /// How the calling agent writes to the collections it just created.
     async fn write_access(&self, collections: &[String]) -> Option<Value> {
-        let (agent_did, holds_tools) = self.caller.as_ref()?;
+        let (agent_did, _holds_tools) = self.caller.as_ref()?;
         let datastore = crate::builtin::defra_write::load_caller_datastore(
             &self.access,
             &self.node_did,
@@ -383,7 +383,6 @@ impl SchemaTool {
         )
         .await;
         Some(crate::builtin::defra_write::write_grant_guidance(
-            *holds_tools,
             datastore.as_ref(),
             collections,
             true,
@@ -798,6 +797,7 @@ impl SchemaTool {
         if command.digest.as_deref() != Some(digest.as_str()) {
             return Ok(Err(SchemaCommandError::DigestMismatch));
         }
+        let mut next_call = None;
         let result = match words.as_slice() {
             ["collection", "create"] => {
                 let plan = gents_store::config_client::preview_client_schema_install(
@@ -822,19 +822,39 @@ impl SchemaTool {
                 receipt
             }
             ["collection", "update"] => {
+                let collection_name = target()?.to_owned();
                 let mut patch = option("patch")?
                     .as_array()
                     .context("patch must be an array")?
                     .clone();
-                patch.insert(0,json!({"op":"test","path":format!("/{}/VersionID",target()?),"value":before["VersionID"]}));
+                patch.insert(0,json!({"op":"test","path":format!("/{collection_name}/VersionID"),"value":before["VersionID"]}));
                 match &migration {
                     Some(migration) => {
                         match migration
-                            .apply(access, target()?, &Value::Array(patch))
+                            .apply(access, &collection_name, &Value::Array(patch))
                             .await
                         {
                             Ok(()) => {
-                                json!({"collection":access.collection_version(target()?).await?,"migration":migration.seen()})
+                                let updated = access.collection_version(&collection_name).await?;
+                                let destination_active = updated.as_ref().is_some_and(|version| {
+                                    version["IsActive"].as_bool() == Some(true)
+                                        && version["VersionID"] != before["VersionID"]
+                                });
+                                if destination_active {
+                                    next_call = Some(json!({
+                                        "tool": DB_TOOL_NAME,
+                                        "args": {
+                                            "argv": [
+                                                "schema",
+                                                "collection",
+                                                "preview",
+                                                "materialize",
+                                                collection_name,
+                                            ],
+                                        },
+                                    }));
+                                }
+                                json!({"collection": updated, "migration": migration.seen()})
                             }
                             Err(migration::MigrationApplyError::View(error)) => {
                                 return Ok(Err(view_change_failure(error)))
@@ -852,7 +872,7 @@ impl SchemaTool {
                         }
                     }
                     None => match access
-                        .patch_collection_schema(target()?, &Value::Array(patch))
+                        .patch_collection_schema(&collection_name, &Value::Array(patch))
                         .await
                     {
                         Ok(receipt) => receipt,
@@ -889,6 +909,9 @@ impl SchemaTool {
             _ => unreachable!(),
         };
         let mut response = json!({"committed":true,"result":result});
+        if let Some(next_call) = next_call {
+            response["next_call"] = next_call;
+        }
         if !sdl_warnings.is_empty() {
             response["warnings"] = json!(sdl_warnings);
         }

@@ -58,6 +58,7 @@ fn admitted() -> (ToolLifecycleObservation, TimelineMessageRow) {
         ToolLifecycleObservation {
             row,
             spawned_by_tool_call_doc_id: None,
+            plugin_effect_ordinal: None,
         },
         TimelineMessageRow::from_canonical("header-physical".into(), header, native),
     )
@@ -91,7 +92,7 @@ fn timeline_rejects_multiple_acceptance_headers_instead_of_choosing_one() {
 }
 
 #[test]
-fn indexed_tool_payload_resolution_handles_spawned_and_multiple_calls() {
+fn indexed_tool_payload_resolution_handles_direct_calls_and_rejects_derived() {
     use super::event_loaders::{resolve_tool_payloads_indexed, MessageIndex};
     use gents_protocol::message::{ToolResult, ToolResultContent, UserContent};
 
@@ -148,98 +149,20 @@ fn indexed_tool_payload_resolution_handles_spawned_and_multiple_calls() {
         },
     );
 
-    let spawn_parent_msg = TimelineMessageRow::from_canonical(
-        "spawn-parent-msg".into(),
-        TranscriptMessage {
-            native_request_id: None,
-            message_key: "spawn-parent".into(),
-            session_id: "session".into(),
-            node_did: "did:test:agent".into(),
-            requester_did: None,
-            request_doc_id: Some("request-physical".into()),
-            publication: MessagePublication::RequestExecution {
-                execution_generation: "generation".into(),
-            },
-            outcome: OutputOutcome::Complete,
-            sequence: 5,
-            role: MessageRole::Assistant,
-            native_id: None,
-            created_at: "2026-09-21T00:00:02Z".into(),
-            blocks: vec![MessageBlock::ToolCall {
-                tool_call_doc_id: "spawn-parent-doc".into(),
-                id: "spawn-native".into(),
-                call_id: Some("call-spawn".into()),
-                name: gents_protocol::tool_names::PROCESS_TOOL_NAME.into(),
-                arguments: PayloadRef {
-                    close_doc_id: "close-spawn".into(),
-                    stream: 0,
-                },
-                signature: None,
-                additional_params: None,
-            }],
-        },
-        Message::Assistant {
-            request_id: None,
-            id: None,
-            content: vec![AssistantContent::ToolCall(ToolCall {
-                raw_arguments: None,
-                id: "spawn-native".into(),
-                call_id: Some("call-spawn".into()),
-                function: ToolFunction::new(
-                    gents_protocol::tool_names::PROCESS_TOOL_NAME.into(),
-                    serde_json::json!({"argv": ["spawn", "grep"], "options": {"arguments": {"pattern": "foo"}}}),
-                ),
-                signature: None,
-                additional_params: None,
-            })],
-        },
-    );
-    let spawned_obs = ToolLifecycleObservation {
-        row: TimelineToolCallRow {
-            doc_id: Some("spawned-child-doc".into()),
-            request_id: Some("logical-request".into()),
-            request_doc_id: Some("request-physical".into()),
-            session_id: "session".into(),
-            message_sequence: Some(5),
-            tool_name: "grep".into(),
-            tool_call_id: "spawned-child-call".into(),
-            lifecycle_state: Some("completed".into()),
-            ..Default::default()
-        },
-        spawned_by_tool_call_doc_id: Some("spawn-parent-doc".into()),
-    };
-    let spawned_delivery = TimelineMessageRow::from_canonical(
-        "spawned-deliv".into(),
-        TranscriptMessage {
-            native_request_id: None,
-            message_key: "spawned-deliv".into(),
-            session_id: "session".into(),
-            node_did: "did:test:agent".into(),
-            requester_did: None,
-            request_doc_id: Some("request-physical".into()),
-            publication: MessagePublication::ToolDelivery {
-                tool_call_doc_id: "spawned-child-doc".into(),
-            },
-            outcome: OutputOutcome::Complete,
-            sequence: 6,
-            role: MessageRole::User,
-            native_id: None,
-            created_at: "2026-09-21T00:00:03Z".into(),
-            blocks: Vec::new(),
-        },
-        Message::User {
-            content: vec![UserContent::text("spawned output")],
-        },
-    );
-
-    let messages = vec![msg_a, delivery_a, spawn_parent_msg, spawned_delivery];
+    let messages = vec![msg_a, delivery_a];
     let index = MessageIndex::new(&messages);
     let resolved_a = resolve_tool_payloads_indexed(call_a, &index).unwrap();
     assert_eq!(resolved_a.result.as_deref(), Some("ok-a"));
-    let resolved_spawned = resolve_tool_payloads_indexed(spawned_obs, &index).unwrap();
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&resolved_spawned.args).unwrap(),
-        serde_json::json!({"pattern": "foo"})
-    );
-    assert_eq!(resolved_spawned.result.as_deref(), Some("spawned output"));
+
+    let (mut spawned_obs, _) = admitted();
+    spawned_obs.spawned_by_tool_call_doc_id = Some("spawn-parent-doc".into());
+    assert!(resolve_tool_payloads_indexed(spawned_obs, &index).is_err());
+
+    let (mut plugin_obs, _) = admitted();
+    plugin_obs.row.plugin_parent_tool_call_doc_id = Some("script-parent-doc".into());
+    assert!(resolve_tool_payloads_indexed(plugin_obs, &index).is_err());
+
+    let (mut orphan_ordinal_obs, _) = admitted();
+    orphan_ordinal_obs.plugin_effect_ordinal = Some(1);
+    assert!(resolve_tool_payloads_indexed(orphan_ordinal_obs, &index).is_err());
 }

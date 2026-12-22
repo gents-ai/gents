@@ -1,12 +1,45 @@
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use futures::StreamExt;
 use gents_loop::provider::completion::StreamEnd;
 use gents_loop::provider::streaming::{CompletionStream, ModelStream, RawStreamingChoice};
 
 use crate::llm::admitted::hold_stream_guard;
-use crate::test_support::doubles::{AsyncFinalizeProbe, DropProbe};
+use crate::test_support::doubles::{AsyncFinalizeProbe, DropProbe, OutputLimitProbe};
+
+#[nuclei::test]
+async fn an_empty_output_limit_response_records_a_failure() {
+    let recorded = Arc::new(Mutex::new(None));
+    let inner: ModelStream = futures::stream::iter(vec![
+        Ok(RawStreamingChoice::ReasoningDelta {
+            id: None,
+            reasoning: "thinking".to_string(),
+        }),
+        Ok(RawStreamingChoice::FinalResponse(StreamEnd::default())),
+    ])
+    .boxed();
+    let mut guarded = CompletionStream::new(hold_stream_guard(
+        inner,
+        OutputLimitProbe {
+            output_limit: true,
+            recorded: recorded.clone(),
+        },
+        false,
+    ));
+    while guarded.next().await.is_some() {}
+    assert_eq!(
+        recorded
+            .lock()
+            .unwrap()
+            .as_ref()
+            .map(|(reason, usage)| (reason.as_str(), *usage)),
+        Some((
+            gents_loop::completion_retry::EMPTY_OUTPUT_LIMIT_REASON,
+            true
+        ))
+    );
+}
 
 #[nuclei::test]
 async fn holds_guard_until_stream_eof_and_preserves_final_response_metadata() {
