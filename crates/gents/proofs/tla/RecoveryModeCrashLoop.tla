@@ -156,3 +156,14 @@ Next ==
 
 Spec == Init /\ [][Next]_vars
 
+
+\* Invariant 1: consecutive crashes in Normal full-boot posture never exceed CrashThreshold.
+BoundedConsecutiveFullCrashes == fullBootCrashes <= CrashThreshold
+
+\* Invariant 2: a NormalTrial crash always returns to Recovery on the next start.
+TrialCrashReturnsToRecovery == ~trialCrashed
+
+\* Invariant 3: fenced execution surfaces are never active while in Recovery posture.
+RecoveryFencesExecution == (posture = "Recovery") => ~executionActive
+
+====
