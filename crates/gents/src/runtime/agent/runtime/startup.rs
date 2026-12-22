@@ -46,6 +46,7 @@ enum BackgroundTaskResult {
     ToolControlReconcile(Result<()>),
     DirectoryProjection(Result<()>),
     PackActors(Result<()>),
+    PackServices(Result<()>),
 }
 
 impl BackgroundTaskResult {
@@ -67,6 +68,7 @@ impl BackgroundTaskResult {
             Self::ToolControlReconcile(result) => result.context("tool control reconcile task"),
             Self::DirectoryProjection(result) => result.context("directory projection task"),
             Self::PackActors(result) => result.context("pack actors task"),
+            Self::PackServices(result) => result.context("pack services reconcile task"),
         }
     }
 }
@@ -511,6 +513,14 @@ async fn run_agent_owned(
     let _reconcile_tx_guard = reconcile_tx.clone();
     let (health_checker, backend_prober, backend_health_events_rx) =
         tasks::spawn_health_probes(&agent, &health_map, &admission_registry, &cancel);
+
+    let swept_pack_service_dirs = agent.plugins.sweep_stale_service_dirs().await;
+    if swept_pack_service_dirs > 0 {
+        tracing::info!(
+            swept = swept_pack_service_dirs,
+            "removed stale plugin service run directories on startup"
+        );
+    }
 
     let startup_tasks = StartupTasks {
         agent: &agent,

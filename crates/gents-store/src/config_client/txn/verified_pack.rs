@@ -287,6 +287,7 @@ impl ConfigAccess {
                 TransactionStarter::VerifiedPack {
                     node: local.node(),
                     actor,
+                    proof: local.agent_proof.clone(),
                     approval,
                     presented: local.presented_delegation(),
                 },

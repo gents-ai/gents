@@ -405,3 +405,63 @@ impl crate::config_client::PackReplayTransport for UnusedPackReplay {
         Ok(())
     }
 }
+
+/// A [`crate::config_client::PackEffectApprover`] stand-in that refuses every
+/// client-approved graph or relationship, proving server-side owner-staged
+/// cursor operations do not request client pack approvals.
+pub(crate) struct UnusedPackApprover;
+
+#[async_trait::async_trait]
+impl crate::config_client::PackEffectApprover for UnusedPackApprover {
+    async fn approve_graph(
+        &self,
+        _txn: &crate::config_client::ConfigApplyTxn<'_>,
+        _mutation: &crate::config_client::PackMutation,
+        _history: Option<serde_json::Value>,
+    ) -> Result<crate::config_client::PackEvidence, crate::config_client::PackApprovalError> {
+        Err(crate::config_client::PackApprovalError::Refused(
+            "unused pack approver".into(),
+        ))
+    }
+
+    async fn approve_relationship(
+        &self,
+        _txn: &crate::config_client::ConfigApplyTxn<'_>,
+        _relationship: &crate::config_client::PackRelationship,
+    ) -> Result<
+        crate::config_client::PackRelationshipEvidence,
+        crate::config_client::PackApprovalError,
+    > {
+        Err(crate::config_client::PackApprovalError::Refused(
+            "unused pack approver".into(),
+        ))
+    }
+
+    async fn next_timestamp(
+        &self,
+        _txn: &crate::config_client::ConfigApplyTxn<'_>,
+        _kind: &'static str,
+    ) -> Result<String, crate::config_client::PackApprovalError> {
+        Err(crate::config_client::PackApprovalError::Refused(
+            "unused pack approver".into(),
+        ))
+    }
+
+    async fn graph_applied(
+        &self,
+        _result: &serde_json::Value,
+    ) -> Result<(), crate::config_client::PackApprovalError> {
+        Ok(())
+    }
+
+    async fn relationship_applied(&self) -> Result<(), crate::config_client::PackApprovalError> {
+        Ok(())
+    }
+
+    async fn client_finished(
+        &self,
+        _txn: &crate::config_client::ConfigApplyTxn<'_>,
+    ) -> Result<(), crate::config_client::PackApprovalError> {
+        Ok(())
+    }
+}

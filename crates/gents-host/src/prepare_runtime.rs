@@ -250,11 +250,16 @@ async fn prepare_inner(
         .await
         .map(drop)
         .map_err(|error| {
-            if error.lock_held().is_some() {
-                anyhow::Error::from(refusal(
-                    RuntimePreparationRefusal::StoreBusy,
-                    "Another runtime still owns this store. Its retirement has not been confirmed.",
-                ))
+            if let Some(held) = error.lock_held() {
+                let detail = match held.holder_kind {
+                    gents_store::local::home::StoreHolderKind::Runtime => {
+                        "Another runtime still owns this store. Its retirement has not been confirmed."
+                            .to_owned()
+                    }
+                    gents_store::local::home::StoreHolderKind::Cli
+                    | gents_store::local::home::StoreHolderKind::Unknown => held.to_string(),
+                };
+                anyhow::Error::from(refusal(RuntimePreparationRefusal::StoreBusy, detail))
             } else {
                 error.into()
             }

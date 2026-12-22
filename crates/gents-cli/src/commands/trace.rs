@@ -47,8 +47,12 @@ pub(crate) async fn dispatch(command: TraceCommand) -> Result<()> {
 }
 
 async fn trace_capture(args: TraceCaptureArgs) -> Result<()> {
-    let (access, _home_dir) =
-        crate::resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+    let (access, _home_dir) = crate::resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents utils debug trace capture"),
+    )
+    .await?;
 
     let mut clauses = Vec::new();
     if let Some(capture_key) = args.capture_key.as_deref() {
@@ -156,6 +160,7 @@ async fn trace_capture(args: TraceCaptureArgs) -> Result<()> {
             .map(|(row, raw)| capture_metadata_value(row, raw, args.include_body))
             .collect::<Vec<_>>();
         let value = json!({ "captures": captures });
+        crate::close_offline_access(access).await;
         return write_or_print(args.output_file.as_deref(), &value);
     }
 
@@ -195,6 +200,7 @@ async fn trace_capture(args: TraceCaptureArgs) -> Result<()> {
         None => None,
     };
     value["request_json_commit"] = commit.unwrap_or_else(|| json!("unavailable"));
+    crate::close_offline_access(access).await;
     write_or_print(args.output_file.as_deref(), &value)
 }
 
@@ -247,9 +253,14 @@ fn write_or_print(output_file: Option<&std::path::Path>, value: &Value) -> Resul
 }
 
 async fn trace_timeline(args: TraceTimelineArgs) -> Result<()> {
-    let (access, _home_dir) =
-        crate::resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+    let (access, _home_dir) = crate::resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents utils debug trace timeline"),
+    )
+    .await?;
     let timeline = load_run_timeline(&access, &args.request_id).await?;
+    crate::close_offline_access(access).await;
     let value = serde_json::to_value(&timeline)?;
     if let Some(path) = args.output_file.as_deref() {
         write_json_output_file(path, &value)?;
@@ -260,8 +271,12 @@ async fn trace_timeline(args: TraceTimelineArgs) -> Result<()> {
 }
 
 async fn trace_project(args: TraceProjectArgs) -> Result<()> {
-    let (access, _home_dir) =
-        crate::resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+    let (access, _home_dir) = crate::resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents utils debug trace project"),
+    )
+    .await?;
     let actor_did = args.actor_did;
     let projection_kind = adapter_projection_kind(args.projection);
     let scope = projection_acp::ProjectionDocumentScope {
@@ -285,6 +300,7 @@ async fn trace_project(args: TraceProjectArgs) -> Result<()> {
         }
         None => rows,
     };
+    crate::close_offline_access(access).await;
     let timeline =
         projection_acp::apply_projection_document_scope(build_run_timeline(rows), &scope)?;
     let context = ProjectionContext {
@@ -372,8 +388,12 @@ struct TraceToolSelection {
 }
 
 async fn trace_export(args: TraceExportArgs) -> Result<()> {
-    let (access, _home_dir) =
-        crate::resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+    let (access, _home_dir) = crate::resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents utils debug trace export"),
+    )
+    .await?;
     let mut timelines = RapidHashMap::new();
     let requested = if let Some(request_id) = args.request_id.as_deref() {
         let rows =
@@ -444,6 +464,7 @@ async fn trace_export(args: TraceExportArgs) -> Result<()> {
         );
         records.push(build_record(tool, Some(rows), &args)?);
     }
+    crate::close_offline_access(access).await;
     write_jsonl(args.output_file.as_deref(), &records)
 }
 
