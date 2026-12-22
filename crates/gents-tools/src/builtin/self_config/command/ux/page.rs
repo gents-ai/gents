@@ -106,7 +106,25 @@ impl ConfigCommandTool {
     ) -> Result<String> {
         let id = gents_documents::ux_page::page_id(id).unwrap_or(id);
         let page = self.page_document(id).await?;
-        let findings = ux::page::lint(&page);
+        let mut findings = ux::page::lint(&page);
+        let module_findings = !findings.is_empty();
+        if !page.data().is_empty() {
+            let surfaces =
+                gents_documents::list_datastore_tool_surfaces(&self.core.access()?, &self.node_did)
+                    .await?;
+            for problem in gents_documents::validate_page_data_against_surfaces(
+                &page,
+                &self.node_did,
+                &surfaces,
+            ) {
+                findings.push(ux::lint::Finding {
+                    rule: "data grant",
+                    line: 0,
+                    excerpt: problem.message,
+                    stylesheet: false,
+                });
+            }
+        }
         let invalid = page.validate().err().map(|error| format!("{error:#}"));
         let admitted = findings.is_empty() && invalid.is_none();
         let listing = gents_documents::ux_page::listing_id(&page.page_id);
@@ -118,7 +136,11 @@ impl ConfigCommandTool {
             "findings": findings,
             "enabled": page.enabled,
             "next_call": if !admitted {
-                Some(json!({"argv":["help","page","contributions"]}))
+                if !module_findings && invalid.is_none() {
+                    Some(json!({"argv":["datastore","list"]}))
+                } else {
+                    Some(json!({"argv":["help","page","contributions"]}))
+                }
             } else if renders {
                 Some(json!({"argv":["ux","preview",listing]}))
             } else {

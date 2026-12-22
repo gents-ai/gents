@@ -64,3 +64,6 @@ gents-lean-vocab.workspace = true
 # `SockRef`; no positive linger duration is used.
 socket2 = "0.6"
 nuclei = { version = "0.5.10", features = ["attributes"] }
+
+[lints]
+workspace = true

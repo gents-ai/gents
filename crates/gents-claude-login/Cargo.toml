@@ -23,3 +23,6 @@ webbrowser = "1"
 
 [dev-dependencies]
 gents-protocol = { workspace = true, features = ["test-fixtures"] }
+
+[lints]
+workspace = true

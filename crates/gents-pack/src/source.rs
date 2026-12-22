@@ -22,3 +22,7 @@ pub use decision::{
     target_of, CaseOutcome, CaseSummary, CheckResult, Target, Verdict,
 };
 pub use snapshot::{snapshot, SourceSnapshot};
+
+/// Shared authoring guidance for single-round plugin test cases that emit
+/// `data_calls`.
+pub const SINGLE_ROUND_DATA_CALLS_HINT: &str = "tests/*.json cases run single-round without DefraDB (assert data_calls output in round 1 and pass mocked data_results in input for round 2; test live DB after install with plugin run)";

@@ -998,13 +998,53 @@ fn injected_fatal_write(_error: &anyhow::Error) -> bool {
     false
 }
 
+pub(crate) async fn observe_prior_node_readiness(
+    node: &std::sync::Arc<defra_node::Node>,
+    node_did: &str,
+) -> Result<gents_protocol::startup_recovery::PriorRunObservation> {
+    use gents_protocol::startup_recovery::PriorRunObservation;
+
+    anyhow::ensure!(
+        node.node_identity_did() == Some(node_did),
+        "readiness observation DID does not match the configured node identity"
+    );
+    let actor = identity::Did::new(node_did)?;
+    gents_store::config_client::ConfigAccess::transact_local_readonly(
+        node,
+        Some(actor.clone()),
+        "readiness.observe_prior",
+        |txn| {
+            let actor = &actor;
+            Box::pin(async move {
+                let Some(row) =
+                    gents_store::config_client::node_readiness::observe_published_readiness(
+                        txn, actor,
+                    )
+                    .await?
+                else {
+                    return Ok::<_, anyhow::Error>(PriorRunObservation::first_start());
+                };
+                match gents_protocol::node_readiness::decode_node_readiness_snapshot(&row, node_did)
+                {
+                    Ok(snapshot) => Ok(PriorRunObservation::from_prior_process_state(Some(
+                        snapshot.process_state,
+                    ))),
+                    Err(_) => Ok(PriorRunObservation::unknown()),
+                }
+            })
+        },
+    )
+    .await
+}
+
 pub(crate) async fn claim_node_readiness_for_new_process(
     node: &std::sync::Arc<defra_node::Node>,
     node_did: &str,
-) -> Result<()> {
+) -> Result<gents_protocol::startup_recovery::PriorRunObservation> {
     use gents_protocol::document_query::{
         fields::node_readiness as readiness_fields, Filter, Input, Update,
     };
+    use gents_protocol::startup_recovery::PriorRunObservation;
     anyhow::ensure!(
         node.node_identity_did() == Some(node_did),
         "readiness claim DID does not match the configured node identity"
@@ -1023,13 +1063,15 @@ pub(crate) async fn claim_node_readiness_for_new_process(
                     )
                     .await?
                 else {
-                    return Ok::<_, anyhow::Error>(());
+                    return Ok::<_, anyhow::Error>(PriorRunObservation::first_start());
                 };
                 let Ok(mut snapshot) =
                     gents_protocol::node_readiness::decode_node_readiness_snapshot(&row, node_did)
                 else {
-                    return Ok(());
+                    return Ok(PriorRunObservation::unknown());
                 };
+                let observation =
+                    PriorRunObservation::from_prior_process_state(Some(snapshot.process_state));
                 // Lean `ProcessState.next` refuses to claim a clean Shutdown
                 // row (nothing to recover), so its process state stays. A
                 // router failure the stopped process left on it is still
@@ -1040,7 +1082,7 @@ pub(crate) async fn claim_node_readiness_for_new_process(
                     .next(ProcessAction::RestartClaim, false, false)
                     .unwrap_or(snapshot.process_state);
                 if claimed == snapshot.process_state && !snapshot.router_failed {
-                    return Ok(());
+                    return Ok(observation);
                 }
                 tracing::info!(
                     node_did,
@@ -1065,7 +1107,7 @@ pub(crate) async fn claim_node_readiness_for_new_process(
                 let response = txn.run(&update).await?;
                 gents_protocol::graphql::extract_mutation_doc_id(&response, "NodeReadiness")
                     .context("readiness document disappeared while claiming")?;
-                Ok(())
+                Ok(observation)
             })
         })
         .await

@@ -435,6 +435,13 @@ impl ConfigCommandTool {
         let [id] = parsed.positionals.as_slice() else {
             bail!("source install takes one workspace ID");
         };
+        if self
+            .source_workspace_if_present(id)
+            .await?
+            .is_some_and(|found| !published_alone(found.document.kind))
+        {
+            return Err(lens_alone(id).into());
+        }
         let presented = parsed.one("digest")?;
         if commit && presented.is_none() {
             return Err(CommandGuidance {
@@ -714,17 +721,15 @@ impl ConfigCommandTool {
             }
         }
         let view_refusal = |error: gents_store::config_client::SchemaViewError| -> anyhow::Error {
-            use gents_store::config_client::{SchemaViewError, ViewStorage};
-            let next_call = match &error {
-                SchemaViewError::ConfigClient(_) => return at.failed(error.into()),
-                SchemaViewError::Refused(refused) if refused.storage == ViewStorage::Downsample => {
-                    json!({"tool": gents_protocol::tool_names::DB_TOOL_NAME, "args": {"argv": ["help", "schema", "collections", "downsample"]}})
-                }
-                SchemaViewError::Refused(_) => {
-                    json!({"tool": gents_protocol::tool_names::DB_TOOL_NAME, "args": {"argv": ["help", "schema", "views", "virtual"]}})
-                }
-                _ => Value::Null,
-            };
+            use gents_store::config_client::SchemaViewError;
+            if matches!(error, SchemaViewError::ConfigClient(_)) {
+                return at.failed(error.into());
+            }
+            let next_call = crate::builtin::schema_help::view_advice(&error)
+                .map(|(_, argv)| {
+                    json!({"tool": gents_protocol::tool_names::DB_TOOL_NAME, "args": {"argv": argv}})
+                })
+                .unwrap_or(Value::Null);
             CommandGuidance {
                 message: format!("source {} was not installed: {error}", at.id),
                 next_call,
@@ -830,17 +835,34 @@ impl ConfigCommandTool {
                 "the view is published, and the node keeps no record of which install published it, so the receipt cannot be written later",
             )
             .await?;
-        let view_query = collections
-            .first()
-            .and_then(Value::as_str)
-            .map(|collection| {
-                json!({
-                    "tool": gents_protocol::tool_names::DB_TOOL_NAME,
-                    "args": {
-                        "argv": ["query", "find"],
-                        "options": {"collection": collection},
-                    },
-                })
+        let view_query = created
+            .versions
+            .iter()
+            .find_map(|version| {
+                let collection = version.get("Name").and_then(Value::as_str)?;
+                Some((
+                    collection,
+                    gents_pack::source::view::view_query_fields(version),
+                ))
+            })
+            .map(|(collection, view_fields)| {
+                if view_fields.is_empty() {
+                    json!({
+                        "tool": gents_protocol::tool_names::DB_TOOL_NAME,
+                        "args": {
+                            "argv": ["query", "fields"],
+                            "options": {"collection": collection},
+                        },
+                    })
+                } else {
+                    json!({
+                        "tool": gents_protocol::tool_names::DB_TOOL_NAME,
+                        "args": {
+                            "argv": ["query", "find"],
+                            "options": {"collection": collection, "fields": view_fields},
+                        },
+                    })
+                }
             });
         ordered! {
             "committed": true,
@@ -852,7 +874,7 @@ impl ConfigCommandTool {
             "receipt_id": attested.document.receipt_id,
             "build_receipt_id": at.receipt.document.receipt_id,
             "next_call": view_query,
-            "guidance": "Query the view by its collection name with db [\"query\",\"find\"] and options.collection.",
+            "guidance": "Query the view by its collection name with db [\"query\",\"find\"] and options.collection and options.fields.",
         }
         .pretty()
     }
@@ -952,9 +974,9 @@ impl ConfigCommandTool {
             envelope: gents_loop::tool::ToolCallEnvelope::default(),
         };
         let operation = if self.plugins.installed_record(&coordinate).is_ok() {
-            "update"
+            PackOperation::Update
         } else {
-            "install"
+            PackOperation::Install
         };
         let (_, node) = self.source_node()?;
         let guards = PublicationGuards {
@@ -1029,6 +1051,8 @@ impl ConfigCommandTool {
             .with_context(|| {
                 format!("{coordinate} is installed, but the node's record does not name this install; preview {id} again")
             })?;
+        let selections_moved = pins.moving();
+        let pins_moved = !selections_moved.is_empty();
         ordered! {
             "committed": true,
             "installed": true,
@@ -1037,10 +1061,14 @@ impl ConfigCommandTool {
             "installed_ref": installed_ref,
             "receipt_id": attested.document.receipt_id,
             "build_receipt_id": receipt.document.receipt_id,
-            "selections_moved": (!pins.moving().is_empty()).then_some(pins.moving()),
+            "selections_moved": pins_moved.then_some(selections_moved),
             "selection": json!({"plugin": coordinate, "digest": sealed.artifact_digest}),
-            "next_call": json!({"argv":["pack","preview","wire",coordinate]}),
-            "guidance": "Installed is not selected: pack wire selects it on your Tools.",
+            "next_call": (!pins_moved).then(|| json!({"argv":["pack","preview","wire",coordinate]})),
+            "guidance": if pins_moved {
+                "Existing Tools pins were migrated to the new build (selections_moved); pack wire is only needed to select it on additional Tools."
+            } else {
+                "Installed is not selected: pack wire selects it on your Tools."
+            },
         }
         .pretty()
     }

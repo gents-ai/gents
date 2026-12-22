@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url";
 
 import { chromium } from "playwright";
 
+import { chooseLoopbackPort } from "./loopback-port.mjs";
+
 const TESTS_ROOT = dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = resolve(TESTS_ROOT, "..");
 const REPOSITORY_ROOT = resolve(APP_ROOT, "..", "..");
@@ -27,7 +29,10 @@ const TYPING_REACT_BUDGET_MS_PER_CHARACTER = 12;
 
 const args = process.argv.slice(2);
 const runs = integerArgument("--runs", DEFAULT_RUNS);
-const port = integerArgument("--port", DEFAULT_PORT);
+const port = await chooseLoopbackPort(
+  valueArgument("--port") ?? DEFAULT_PORT,
+  "--port",
+);
 const sessionIndexCount =
   valueArgument("--sessions") == null ? null : integerArgument("--sessions", 0);
 if (
@@ -131,6 +136,15 @@ try {
       !entry.passed && (entry.policy === "hard" || artifact.responsiveBudgetsEnforced),
   );
   if (failures.length > 0) {
+    for (const entry of failures) {
+      const detail = `${entry.id}: observed max ${entry.observedMax}, limit ${entry.limit} (${entry.policy})`;
+      process.stderr.write(`FAIL ${detail}\n`);
+      if (process.env.GITHUB_ACTIONS === "true") {
+        process.stdout.write(
+          `::error title=Mobile performance assertion failed::${detail}\n`,
+        );
+      }
+    }
     throw new Error(
       `gated mobile performance assertions failed: ${failures
         .map((entry) => entry.id)

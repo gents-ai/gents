@@ -72,8 +72,9 @@ pub use grant_sets::{
 };
 pub use macos::{
     load_macos_keychain_identity, load_macos_secure_enclave_identity,
-    load_or_create_macos_keychain_identity, load_or_create_macos_secure_enclave_identity,
-    probe_macos_keychain_identity,
+    load_macos_system_keychain_identity, load_or_create_macos_keychain_identity,
+    load_or_create_macos_secure_enclave_identity, load_or_create_macos_system_keychain_identity,
+    probe_macos_keychain_identity, probe_macos_system_keychain_identity,
 };
 pub use pack::{
     derive_pack_did, is_valid_install_nonce, is_valid_pack_coordinate, is_valid_pack_did,

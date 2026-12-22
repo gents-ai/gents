@@ -379,7 +379,13 @@ def starts_with(text, prefix):
     return str(text or "").lower().startswith(str(prefix or "").lower())
 
 
-FUNCTIONS = {"contains": contains, "startsWith": starts_with, "fromJSON": json.loads, "always": lambda: True}
+FUNCTIONS = {
+    "contains": contains,
+    "startsWith": starts_with,
+    "fromJSON": json.loads,
+    "always": lambda: True,
+    "cancelled": lambda: False,
+}
 
 
 def keep_condition(workflow=WORKFLOW):
@@ -494,7 +500,7 @@ def pull_request_context(head_repository, repository="gents-ai/gents", labels=("
     # routed as the plan job routes this pull request.
     plan = {"runs_on": {role: GATE.runner(role, fork=fork, fallback=False, event="pull_request")
                         for role in GATE.WORKFLOW_ROLES},
-            "jobs": ["contract", "fmt", "lint", "lint-variants", "notary-control",
+            "jobs": ["contract", "fmt", "lean-contract", "lint", "lint-variants", "notary-control",
                      "ts-browser", "ts-fuzz", "ts-mobile-perf", "ts-packages", "ts-unit",
                      "test:runtime", "build:portable", "shard:portable"]}
     matrix = [{"group": group.name, "runs_on": GATE.runner(group.runner, fork=fork, fallback=False, event="pull_request")}
@@ -508,7 +514,10 @@ def pull_request_context(head_repository, repository="gents-ai/gents", labels=("
                                  "pull_request": {"draft": False, "stack": None,
                                                   "labels": [{"name": name} for name in labels],
                                                   "head": head}}},
-            "inputs": {}, "vars": {}, "needs": {"plan": {"outputs": outputs}},
+            "inputs": {}, "vars": {},
+            "needs": {"plan": {"result": "success", "outputs": outputs},
+                      "lean-contract": {"result": "success"},
+                      "build": {"result": "success"}},
             "matrix_entries": matrix}
 
 
@@ -518,7 +527,8 @@ class SelfHostedRoutingTests(unittest.TestCase):
 
     HEADS = ("someone/gents", "gents-ai/gents-fork", None)
     # Jobs that build or test the change on our runners: a fork skips them.
-    BUILDS = {("ci.yml", "lint"), ("ci.yml", "lint-variants"), ("ci.yml", "contract"), ("ci.yml", "test"),
+    BUILDS = {("ci.yml", "lint"), ("ci.yml", "lint-variants"), ("ci.yml", "lean-contract"),
+              ("ci.yml", "contract"), ("ci.yml", "test"),
               ("ci.yml", "desktop-ui-bombadil"), ("core-packs.yml", "build"),
               ("adapter-interop.yml", "adapter-interop")}
 
