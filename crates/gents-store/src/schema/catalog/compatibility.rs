@@ -12,17 +12,20 @@ use super::{BaselineCollection, Catalog, SchemaError};
 
 type Result<T, E = SchemaError> = std::result::Result<T, E>;
 
-/// The read-only refusals [`super::ensure_runtime`] raises before it writes:
-/// a store whose branchability or identity policies another Gents version
-/// declared, for a home whose policies have `ids`. Callers decide from it
-/// whether this build can take the store.
 const RETIRED_HOUSEHOLD_COLLECTIONS: &[&str] = &["PluginSource"];
 
+/// The read-only refusals [`super::ensure_runtime`] raises before it writes:
+/// a store whose branchability or identity policies another Gents version
+/// declared, or whose collections carry a schema lineage this build does not
+/// know, for a home whose policies have `ids`. Callers decide from it whether
+/// this build can take the store, before opening the store itself (#5080).
 #[cfg(feature = "embedded-node")]
 pub async fn validate_existing_schema(node: &EmbeddedNode, ids: &HomePolicyIds) -> Result<()> {
     validate_retired_collections(node, ids)?;
     validate_runtime_locality(node, ids)?;
-    validate_bindings(node, super::runtime_catalog(ids), ids).await
+    let catalog = super::runtime_catalog(ids);
+    validate_bindings(node, catalog, ids).await?;
+    reject_unknown_lineage(node, catalog).await
 }
 
 /// Read-only preflight of the same lineages startup accepts for a home whose
