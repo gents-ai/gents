@@ -50,7 +50,12 @@ async fn call(tool: &dyn ToolDyn, args: Value, runtime: CurrentToolRuntimeContex
     serde_json::from_str(&text).expect("the memory tool returns JSON")
 }
 
-async fn set_memory_tool(home: &AgentRuntimeHome, agent_did: &str, enabled: bool, inject: bool) {
+async fn set_memory_tool(
+    home: &AgentRuntimeHome,
+    agent_did: &str,
+    enabled: bool,
+    recall: Option<gents_documents::MemoryRecall>,
+) {
     let node_did = home.home.node_did().to_owned();
     let agent_did = agent_did.to_owned();
     home.home
@@ -58,6 +63,7 @@ async fn set_memory_tool(home: &AgentRuntimeHome, agent_did: &str, enabled: bool
         .transact_write("test.set_memory_tool", move |txn| {
             let node_did = node_did.clone();
             let agent_did = agent_did.clone();
+            let recall = recall.clone();
             Box::pin(async move {
                 let mut tools =
                     gents_documents::load_agent_tools_in_txn(txn, &node_did, &agent_did)
@@ -65,10 +71,7 @@ async fn set_memory_tool(home: &AgentRuntimeHome, agent_did: &str, enabled: bool
                         .expect("agent selects a Tools document");
                 let built_ins = tools.built_ins.get_or_insert_with(Default::default);
                 built_ins.enable_memory_tool = Some(enabled);
-                built_ins.memory_recall = inject.then(|| gents_documents::MemoryRecall {
-                    inject: Some(true),
-                    ..Default::default()
-                });
+                built_ins.memory_recall = recall;
                 let value = serde_json::to_value(&tools)?;
                 let plan = gents_documents::DesiredStateApplyPlan::new(vec![
                     gents_documents::DesiredStateApplyDocument {
@@ -118,7 +121,7 @@ async fn no_memory_is_injected(home_name: &str, memory_tool: Option<bool>) {
     .await;
     let agent_did = home.agent.did().to_owned();
     if let Some(enabled) = memory_tool {
-        set_memory_tool(&home, &agent_did, enabled, false).await;
+        set_memory_tool(&home, &agent_did, enabled, None).await;
     }
     let runtime = BootedRuntime::boot(&home, DocumentRuntimeOptions::default()).await;
     runtime
@@ -191,8 +194,10 @@ async fn no_memory_is_injected(home_name: &str, memory_tool: Option<bool>) {
     for body in backend.observed_turn_completion_bodies() {
         let serialized = serde_json::to_string(&body).expect("the body serializes");
         assert!(
-            !serialized.contains("<experience>") && !serialized.contains("<memory>"),
-            "{home_name} must not inject memory or experience: {serialized}"
+            ["<experience>", "<memory>", "<sessions>"]
+                .iter()
+                .all(|section| !serialized.contains(section)),
+            "{home_name} must not inject memory, experience or sessions: {serialized}"
         );
         let tool_names: Vec<&str> = body
             .get("tools")
@@ -248,7 +253,7 @@ async fn memory_is_explicit_tool_pull_and_not_auto_injected() {
     )
     .await;
     let agent_did = home.agent.did().to_owned();
-    set_memory_tool(&home, &agent_did, true, false).await;
+    set_memory_tool(&home, &agent_did, true, None).await;
     let runtime = BootedRuntime::boot(&home, DocumentRuntimeOptions::default()).await;
     runtime
         .readiness_when("the fixture agent holds a ready executor", |snapshot| {
@@ -388,7 +393,16 @@ async fn opt_in_memory_recall_injects_experience_block() {
     )
     .await;
     let agent_did = home.agent.did().to_owned();
-    set_memory_tool(&home, &agent_did, true, true).await;
+    set_memory_tool(
+        &home,
+        &agent_did,
+        true,
+        Some(gents_documents::MemoryRecall {
+            inject: Some(true),
+            ..Default::default()
+        }),
+    )
+    .await;
     let runtime = BootedRuntime::boot(&home, DocumentRuntimeOptions::default()).await;
     runtime
         .readiness_when("the fixture agent holds a ready executor", |snapshot| {
@@ -467,5 +481,114 @@ async fn opt_in_memory_recall_injects_experience_block() {
         second_body.contains("<experience>") && second_body.contains(ROOT_CAUSE),
         "opt-in memory_recall.inject=true must inject the experience block: {second_body}"
     );
+    runtime.shutdown().await.expect("the runtime shuts down");
+}
+
+#[nuclei::test]
+async fn opt_in_session_recall_adds_the_requesters_earlier_session_without_the_memory_tool() {
+    let backend = ScriptedBackend::start(
+        MODEL,
+        vec![
+            StreamScript::completes(
+                "session-recall-first",
+                ["The watchdog fired before snapshot replay completed."],
+            ),
+            StreamScript::completes("session-recall-second", ["recalled"]),
+        ],
+    )
+    .expect("mock backend");
+    let home = AgentRuntimeHome::start(
+        "session-recall-opt-in",
+        None,
+        backend.endpoint(),
+        2,
+        gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+    )
+    .await;
+    let agent_did = home.agent.did().to_owned();
+    set_memory_tool(
+        &home,
+        &agent_did,
+        false,
+        Some(gents_documents::MemoryRecall {
+            inject_sessions: Some(true),
+            ..Default::default()
+        }),
+    )
+    .await;
+    let runtime = BootedRuntime::boot(&home, DocumentRuntimeOptions::default()).await;
+    runtime
+        .readiness_when("the fixture agent holds a ready executor", |snapshot| {
+            snapshot.process_state == NodeReadinessProcessState::Ready
+                && snapshot.agents.iter().any(|entry| {
+                    entry.agent_did == agent_did && entry.state == AgentReadinessState::Ready
+                })
+        })
+        .await;
+
+    let first = home
+        .submit_request(
+            &agent_did,
+            "request-session-recall-first",
+            FIRST_SESSION,
+            &format!("{ROOT_CAUSE} session-recall-first"),
+        )
+        .await;
+    assert_eq!(
+        wait_for_request_terminal_state(&home.home.user_access, &first).await,
+        RequestLifecycleState::Completed
+    );
+    gents_store::test_support::rows_when(
+        &home.home.user_access,
+        "SessionSearchChunk",
+        &format!(
+            r#"{{ SessionSearchChunk(filter: {{ session_id: {{ _eq: "{FIRST_SESSION}" }} }}) {{ text }} }}"#
+        ),
+        |data| {
+            data["SessionSearchChunk"].as_array().is_some_and(|rows| {
+                rows.iter().any(|row| {
+                    row["text"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("before snapshot replay completed"))
+                })
+            })
+        },
+    )
+    .await;
+
+    let second = home
+        .submit_request(
+            &agent_did,
+            "request-session-recall-second",
+            SECOND_SESSION,
+            &format!("{ROOT_CAUSE} session-recall-second"),
+        )
+        .await;
+    assert_eq!(
+        wait_for_request_terminal_state(&home.home.user_access, &second).await,
+        RequestLifecycleState::Completed
+    );
+
+    let bodies: Vec<String> = backend
+        .observed_turn_completion_bodies()
+        .into_iter()
+        .map(|body| serde_json::to_string(&body).expect("the body serializes"))
+        .collect();
+    let first_body = bodies
+        .iter()
+        .find(|body| !body.contains("session-recall-second"))
+        .expect("the first turn reached the provider");
+    assert!(!first_body.contains("<sessions>"), "{first_body}");
+    let second_body = bodies
+        .iter()
+        .find(|body| body.contains("session-recall-second"))
+        .expect("the second turn reached the provider");
+    assert!(
+        second_body.contains("<sessions>")
+            && second_body.contains(FIRST_SESSION)
+            && second_body.contains("before snapshot replay completed"),
+        "{second_body}"
+    );
+    assert!(!second_body.contains("<memory>"), "{second_body}");
     runtime.shutdown().await.expect("the runtime shuts down");
 }

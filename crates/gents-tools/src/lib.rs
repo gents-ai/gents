@@ -13,6 +13,7 @@ pub mod plugin;
 pub mod plugin_host;
 pub mod runtime_context;
 pub mod session_index;
+pub mod session_recall;
 pub mod skill_pointer;
 pub mod surface;
 pub mod task_hooks;

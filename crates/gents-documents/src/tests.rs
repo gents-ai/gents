@@ -535,19 +535,22 @@ fn memory_recall_limits_are_validated_and_resolved() {
     let top_k = crate::tool_limits::MAX_MEMORY_TOP_K;
     let chars = crate::tool_limits::MAX_CONFIGURED_MEMORY_RECALL_CHARS;
     assert!(tools(serde_json::json!({
-        "inject": true, "top_k": top_k, "max_fact_chars": chars, "max_experience_chars": 1
+        "inject": true, "top_k": top_k, "max_fact_chars": chars, "max_experience_chars": 1,
+        "inject_sessions": true, "inject_imported_sessions": true, "max_session_chars": chars
     }))
     .validation_violations()
     .is_empty());
     assert_eq!(
         tools(serde_json::json!({
-            "top_k": top_k + 1, "max_fact_chars": 0, "max_experience_chars": chars + 1
+            "top_k": top_k + 1, "max_fact_chars": 0, "max_experience_chars": chars + 1,
+            "max_session_chars": 0
         }))
         .validation_violations(),
         [
             format!("built_ins.memory_recall.top_k must be at most {top_k}"),
             "built_ins.memory_recall.max_fact_chars must be positive".to_owned(),
             format!("built_ins.memory_recall.max_experience_chars must be at most {chars}"),
+            "built_ins.memory_recall.max_session_chars must be positive".to_owned(),
         ]
     );
 
@@ -561,27 +564,31 @@ fn memory_recall_limits_are_validated_and_resolved() {
         )
     };
     let unset = crate::tool_limits::MemoryRecallLimits::default();
-    assert!(!unset.inject);
+    assert!(!unset.inject && !unset.inject_sessions && !unset.inject_imported_sessions);
     assert_eq!(
         (
             unset.top_k,
             unset.max_fact_chars,
-            unset.max_experience_chars
+            unset.max_experience_chars,
+            unset.max_session_chars
         ),
-        (8, 2_400, 1_600)
+        (8, 2_400, 1_600, 2_400)
     );
     assert_eq!(resolve(serde_json::json!({})), unset);
     let configured = resolve(serde_json::json!({
-        "inject": true, "top_k": 3, "max_fact_chars": 500, "max_experience_chars": 700
+        "inject": true, "top_k": 3, "max_fact_chars": 500, "max_experience_chars": 700,
+        "inject_sessions": true, "max_session_chars": 900
     }));
-    assert!(configured.inject);
+    assert!(configured.inject && configured.inject_sessions);
+    assert!(!configured.inject_imported_sessions);
     assert_eq!(
         (
             configured.top_k,
             configured.max_fact_chars,
-            configured.max_experience_chars
+            configured.max_experience_chars,
+            configured.max_session_chars
         ),
-        (3, 500, 700)
+        (3, 500, 700, 900)
     );
 }
 

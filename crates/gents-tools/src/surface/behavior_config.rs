@@ -507,6 +507,14 @@ impl AgentToolSurfaceConfig {
         (self.enable_memory_tool && self.memory_recall.inject).then_some(self.memory_recall)
     }
 
+    /// The limits for adding earlier sessions to a request's context, when the
+    /// Agent has the sessions tool and asked for either source.
+    pub fn session_injection(&self) -> Option<gents_documents::tool_limits::MemoryRecallLimits> {
+        (self.enable_session_history_tool
+            && (self.memory_recall.inject_sessions || self.memory_recall.inject_imported_sessions))
+            .then_some(self.memory_recall)
+    }
+
     pub(crate) fn defra_query_requested(&self) -> bool {
         self.enable_defra_query
     }
