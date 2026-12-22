@@ -10,14 +10,13 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use base64::Engine;
-use gents_login_ui::CallbackPage;
+use gents_login_ui::{CallbackPage, LoopbackServer};
 use gents_protocol::chatgpt_oauth::{token_endpoint, CLIENT_ID, DEFAULT_ISSUER};
 use net::http::StatusCode;
 use nuclei::sync::{mpsc, Notify};
 use rand::Rng;
 use serde::{Deserialize, Deserializer, Serialize};
 use sha2::{Digest, Sha256};
-use tiny_http::Server;
 use url::Url;
 
 const DEFAULT_PORT: u16 = 1455;
@@ -71,7 +70,7 @@ impl std::fmt::Debug for LoginTokens {
 pub struct ShutdownHandle {
     cancelled: Arc<AtomicBool>,
     notify: Arc<Notify>,
-    server: Arc<Server>,
+    server: Arc<LoopbackServer>,
 }
 
 impl std::fmt::Debug for ShutdownHandle {
@@ -121,17 +120,13 @@ pub fn run_login_server(options: LoginOptions) -> io::Result<LoginServer> {
     let pkce = generate_pkce();
     let state = options.force_state.clone().unwrap_or_else(generate_state);
     let server = bind_server(options.port)?;
-    let actual_port = server
-        .server_addr()
-        .to_ip()
-        .map(|address| address.port())
-        .ok_or_else(|| io::Error::other("login callback server did not expose an IP port"))?;
+    let actual_port = server.port();
     let server = Arc::new(server);
     let redirect_uri = format!("http://localhost:{actual_port}/auth/callback");
     let auth_url = build_authorize_url(&options, &redirect_uri, &pkce, &state)?;
 
     if options.open_browser {
-        if let Err(error) = webbrowser::open(&auth_url) {
+        if let Err(error) = gents_protocol::host::open_browser(&auth_url) {
             tracing::warn!(%error, "could not open the ChatGPT login URL in a browser");
         }
     }
@@ -279,19 +274,20 @@ async fn handle_callback_request(
     }
 }
 
-fn bind_server(port: u16) -> io::Result<Server> {
-    match Server::http(format!("127.0.0.1:{port}")) {
+fn bind_server(port: u16) -> io::Result<LoopbackServer> {
+    match LoopbackServer::bind(format!("127.0.0.1:{port}")) {
         Ok(server) => Ok(server),
-        Err(primary) if port == DEFAULT_PORT => Server::http(format!("127.0.0.1:{FALLBACK_PORT}"))
-            .map_err(|fallback| {
+        Err(primary) if port == DEFAULT_PORT => {
+            LoopbackServer::bind(format!("127.0.0.1:{FALLBACK_PORT}")).map_err(|fallback| {
                 io::Error::new(
                     io::ErrorKind::AddrInUse,
                     format!(
                         "ChatGPT login callback ports {DEFAULT_PORT} and {FALLBACK_PORT} are unavailable: {primary}; {fallback}"
                     ),
                 )
-            }),
-        Err(error) => Err(io::Error::other(error)),
+            })
+        }
+        Err(error) => Err(error),
     }
 }
 

@@ -59,7 +59,7 @@ pub async fn open_url(url: &str) -> Result<(), OpenError> {
     // macOS and Windows use their launch service in-process, so no package
     // environment reaches a child.
     if cfg!(any(target_os = "macos", windows)) {
-        return webbrowser::open(url).map_err(|error| OpenError {
+        return gents_protocol::host::open_browser(url).map_err(|error| OpenError {
             attempted: vec![format!("the system launch service ({error})")],
         });
     }

@@ -10,10 +10,9 @@ use std::sync::Arc;
 use std::thread;
 
 use gents_claude::oauth::{self, AuthorizeRequest, ClientOverride, ExchangeRequest, Pkce};
-use gents_login_ui::CallbackPage;
+use gents_login_ui::{CallbackPage, LoopbackServer};
 use nuclei::sync::{mpsc, Notify};
 use rand::Rng;
-use tiny_http::Server;
 use url::Url;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,7 +60,7 @@ impl fmt::Debug for LoginTokens {
 pub struct ShutdownHandle {
     cancelled: Arc<AtomicBool>,
     notify: Arc<Notify>,
-    server: Arc<Server>,
+    server: Arc<LoopbackServer>,
 }
 
 impl fmt::Debug for ShutdownHandle {
@@ -110,18 +109,14 @@ impl LoginServer {
 pub fn run_loopback_login(options: LoginOptions) -> io::Result<LoginServer> {
     let pkce = generate_pkce();
     let state = options.force_state.clone().unwrap_or_else(generate_state);
-    let server = Server::http("127.0.0.1:0").map_err(io::Error::other)?;
-    let actual_port = server
-        .server_addr()
-        .to_ip()
-        .map(|address| address.port())
-        .ok_or_else(|| io::Error::other("login callback server did not expose an IP port"))?;
+    let server = LoopbackServer::bind("127.0.0.1:0")?;
+    let actual_port = server.port();
     let server = Arc::new(server);
     let redirect = Redirect::Loopback(actual_port);
     let auth_url = build_authorize_url(&options, redirect, &pkce, &state)?;
 
     if options.open_browser {
-        if let Err(error) = webbrowser::open(&auth_url) {
+        if let Err(error) = gents_protocol::host::open_browser(&auth_url) {
             tracing::warn!(%error, "could not open the Claude login URL in a browser");
         }
     }

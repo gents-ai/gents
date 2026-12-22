@@ -1,14 +1,22 @@
-//! Unlayered leaf: self-contained HTML callback pages and HTTP responses for OAuth login flows.
+//! Unlayered leaf: self-contained HTML callback pages and loopback HTTP server for OAuth login flows.
 //!
 //! Shared by `gents-chatgpt-login` and `gents-claude-login`.
 
+use std::io::{self, Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
 use base64::Engine as _;
-use tiny_http::{Header, Response, StatusCode as TinyStatusCode};
 
 const FONTS: [(&str, &[u8]); 2] = [
     ("Inter Variable", include_bytes!("../fonts/inter.woff2")),
     ("Lora Variable", include_bytes!("../fonts/lora.woff2")),
 ];
+
+const MAX_REQUEST_HEAD_BYTES: usize = 8 * 1024;
+const REQUEST_IO_TIMEOUT: Duration = Duration::from_secs(5);
+const UNBLOCK_CONNECT_TIMEOUT: Duration = Duration::from_millis(50);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallbackPage {
@@ -28,6 +36,16 @@ impl CallbackPage {
             Self::NotCompleted | Self::StaleLink | Self::Incomplete => 400,
             Self::NotFound => 404,
             Self::ExchangeFailed => 502,
+        }
+    }
+
+    fn reason(self) -> &'static str {
+        match self.status() {
+            200 => "OK",
+            400 => "Bad Request",
+            404 => "Not Found",
+            502 => "Bad Gateway",
+            _ => "OK",
         }
     }
 
@@ -63,6 +81,146 @@ impl CallbackPage {
     }
 }
 
+/// Self-contained HTTP/1.1 response for a localhost OAuth callback page.
+#[derive(Debug, Clone)]
+pub struct CallbackResponse {
+    status_code: u16,
+    reason: &'static str,
+    headers: Vec<(&'static str, &'static str)>,
+    body: Vec<u8>,
+}
+
+impl CallbackResponse {
+    pub fn status_code(&self) -> u16 {
+        self.status_code
+    }
+
+    pub fn headers(&self) -> &[(&'static str, &'static str)] {
+        &self.headers
+    }
+
+    pub fn body(&self) -> &[u8] {
+        &self.body
+    }
+
+    pub fn to_http1_bytes(&self) -> Vec<u8> {
+        let mut head = format!(
+            "HTTP/1.1 {} {}\r\nContent-Length: {}\r\nConnection: close\r\n",
+            self.status_code,
+            self.reason,
+            self.body.len()
+        );
+        for (name, value) in &self.headers {
+            head.push_str(name);
+            head.push_str(": ");
+            head.push_str(value);
+            head.push_str("\r\n");
+        }
+        head.push_str("\r\n");
+        let mut bytes = head.into_bytes();
+        bytes.extend_from_slice(&self.body);
+        bytes
+    }
+}
+
+/// A single incoming HTTP/1.1 request received by [`LoopbackServer`].
+pub struct CallbackRequest {
+    url: String,
+    stream: TcpStream,
+}
+
+impl CallbackRequest {
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    pub fn respond(mut self, response: CallbackResponse) -> io::Result<()> {
+        let _ = self.stream.set_write_timeout(Some(REQUEST_IO_TIMEOUT));
+        self.stream.write_all(&response.to_http1_bytes())?;
+        self.stream.flush()?;
+        let _ = self.stream.shutdown(Shutdown::Write);
+        Ok(())
+    }
+}
+
+/// Minimal loopback-only HTTP/1.1 server for OAuth redirect callbacks.
+pub struct LoopbackServer {
+    listener: TcpListener,
+    addr: SocketAddr,
+    closed: AtomicBool,
+}
+
+impl LoopbackServer {
+    pub fn bind(addr: impl ToSocketAddrs) -> io::Result<Self> {
+        let listener = TcpListener::bind(addr)?;
+        let addr = listener.local_addr()?;
+        Ok(Self {
+            listener,
+            addr,
+            closed: AtomicBool::new(false),
+        })
+    }
+
+    pub fn port(&self) -> u16 {
+        self.addr.port()
+    }
+
+    pub fn unblock(&self) {
+        if !self.closed.swap(true, Ordering::AcqRel) {
+            // Wake a thread blocked in `accept()` so it observes `closed` and exits.
+            let _ = TcpStream::connect_timeout(&self.addr, UNBLOCK_CONNECT_TIMEOUT);
+        }
+    }
+
+    pub fn recv(&self) -> io::Result<CallbackRequest> {
+        loop {
+            if self.closed.load(Ordering::Acquire) {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "loopback callback server closed",
+                ));
+            }
+            let (mut stream, _) = self.listener.accept()?;
+            if self.closed.load(Ordering::Acquire) {
+                return Err(io::Error::new(
+                    io::ErrorKind::Interrupted,
+                    "loopback callback server closed",
+                ));
+            }
+            if let Some(url) = read_request_target(&mut stream) {
+                return Ok(CallbackRequest { url, stream });
+            }
+        }
+    }
+}
+
+fn read_request_target(stream: &mut TcpStream) -> Option<String> {
+    let _ = stream.set_read_timeout(Some(REQUEST_IO_TIMEOUT));
+    let mut buf = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 1024];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if buf.windows(4).any(|w| w == b"\r\n\r\n") || buf.len() >= MAX_REQUEST_HEAD_BYTES {
+                    break;
+                }
+            }
+            Err(_) => return None,
+        }
+    }
+    let head = std::str::from_utf8(&buf).ok()?;
+    let request_line = head.lines().next()?;
+    let mut parts = request_line.split_whitespace();
+    let _method = parts.next()?;
+    let target = parts.next()?;
+    if target.is_empty() {
+        return None;
+    }
+    Some(target.to_string())
+}
+
 fn font_faces() -> String {
     FONTS
         .iter()
@@ -88,29 +246,33 @@ pub fn render(page: CallbackPage) -> Option<String> {
     )
 }
 
-pub fn response(page: CallbackPage) -> Response<std::io::Cursor<Vec<u8>>> {
+pub fn response(page: CallbackPage) -> CallbackResponse {
     let (body, content_type) = match render(page) {
         Some(html) => (html, "text/html; charset=utf-8"),
         None => ("Not found.".to_string(), "text/plain; charset=utf-8"),
     };
-    let mut response = Response::from_string(body).with_status_code(TinyStatusCode(page.status()));
-    for (name, value) in [
-        ("Content-Type", content_type),
-        ("Cache-Control", "no-store"),
-        ("Referrer-Policy", "no-referrer"),
-        ("X-Content-Type-Options", "nosniff"),
-        ("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
-    ] {
-        if let Ok(header) = Header::from_bytes(name, value) {
-            response.add_header(header);
-        }
+    CallbackResponse {
+        status_code: page.status(),
+        reason: page.reason(),
+        headers: vec![
+            ("Content-Type", content_type),
+            ("Cache-Control", "no-store"),
+            ("Referrer-Policy", "no-referrer"),
+            ("X-Content-Type-Options", "nosniff"),
+            (
+                "Content-Security-Policy",
+                "default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            ),
+        ],
+        body: body.into_bytes(),
     }
-    response
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
+    use std::thread;
 
     const PAGES: [CallbackPage; 6] = [
         CallbackPage::SignedIn,
@@ -124,13 +286,13 @@ mod tests {
     #[test]
     fn callback_response_is_html_without_cache_or_external_resources() {
         let response = response(CallbackPage::StaleLink);
-        assert_eq!(response.status_code().0, 400);
-        let header = |name| {
+        assert_eq!(response.status_code(), 400);
+        let header = |name: &str| {
             response
                 .headers()
                 .iter()
-                .find(|header| header.field.equiv(name))
-                .map(|header| header.value.as_str())
+                .find(|(field, _)| field.eq_ignore_ascii_case(name))
+                .map(|(_, value)| *value)
         };
         assert_eq!(header("Content-Type"), Some("text/html; charset=utf-8"));
         assert_eq!(header("Cache-Control"), Some("no-store"));
@@ -145,5 +307,36 @@ mod tests {
                 assert!(html.contains(&format!("font-family: \"{family}\"")));
             }
         }
+    }
+
+    #[test]
+    fn loopback_server_handles_callback_and_unblocks_cleanly() {
+        let server = Arc::new(LoopbackServer::bind("127.0.0.1:0").expect("bind"));
+        let port = server.port();
+        let worker_server = server.clone();
+        let handle = thread::spawn(move || {
+            let request = worker_server.recv().expect("callback request");
+            let url = request.url().to_string();
+            request
+                .respond(response(CallbackPage::SignedIn))
+                .expect("respond");
+            url
+        });
+
+        let mut client = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        client
+            .write_all(b"GET /callback?code=abc&state=xyz HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .expect("write request");
+        let mut raw = String::new();
+        client.read_to_string(&mut raw).expect("read response");
+        assert!(raw.starts_with("HTTP/1.1 200 OK\r\n"), "{raw}");
+        assert!(raw.contains("Cache-Control: no-store\r\n"), "{raw}");
+        assert!(raw.contains("You’re signed in."), "{raw}");
+
+        let target = handle.join().expect("worker");
+        assert_eq!(target, "/callback?code=abc&state=xyz");
+
+        server.unblock();
+        assert!(server.recv().is_err());
     }
 }
