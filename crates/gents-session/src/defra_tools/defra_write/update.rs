@@ -8,7 +8,8 @@ use gents_store::config_client::ConfigAccess;
 
 use super::{
     ensure_ux_client_signing_allowed, field_parameters, input, lookup_matching_doc_ids,
-    resolve_fill_to_value, resolved_collection_field_types, written_document, DefraWriteError,
+    resolve_fill_to_value, resolved_collection_field_types, written_document_optional,
+    DefraWriteError,
 };
 
 const PLACEHOLDER_UPDATE_TOOL_NAME: &str = "defra_update";
@@ -359,16 +360,11 @@ impl BoundedUpdateTool {
                 .await?
             }
         };
-        written_document(&response, collection, true).map_err(|error| {
-            let text = format!("{error:#}");
-            if text.contains("returned 0 documents") {
-                anyhow!(
-                    "tool `{}` found no updatable {collection} document with {DOC_ID_ARG} {doc_id:?}; an update modifies an existing document and never creates one",
-                    self.decl.tool_name
-                )
-            } else {
-                error
-            }
+        written_document_optional(&response, collection, true)?.ok_or_else(|| {
+            anyhow!(
+                "tool `{}` found no updatable {collection} document with {DOC_ID_ARG} {doc_id:?}; an update modifies an existing document and never creates one",
+                self.decl.tool_name
+            )
         })
     }
 }

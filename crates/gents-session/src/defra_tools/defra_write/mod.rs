@@ -662,29 +662,40 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
     }
 }
 
-/// The one document a create or an update returned, with its ID.
-pub(super) fn written_document(
+/// The one document a create or an update returned, with its ID, or `None`
+/// when the mutation returned 0 documents.
+pub(super) fn written_document_optional(
     response: &Value,
     collection: &str,
     updated: bool,
-) -> Result<(String, Value)> {
+) -> Result<Option<(String, Value)>> {
     let field = if updated {
         format!("update_{collection}")
     } else {
         format!("add_{collection}")
     };
     let rows = gents_store::graphql::mutation_documents(response, &field)?.unwrap_or_default();
-    let [document] = rows else {
-        bail!(
-            "write of {collection} returned {} documents, not one",
-            rows.len()
-        );
+    let document = match rows {
+        [] => return Ok(None),
+        [document] => document,
+        _ => {
+            bail!(
+                "write of {collection} returned {} documents, not one",
+                rows.len()
+            );
+        }
     };
     let doc_id = document["_docID"]
         .as_str()
         .filter(|id| !id.trim().is_empty())
         .with_context(|| format!("write of {collection} returned no document ID"))?;
-    Ok((doc_id.to_owned(), document.clone()))
+    Ok(Some((doc_id.to_owned(), document.clone())))
+}
+
+/// The one document a create or an update returned, with its ID.
+fn written_document(response: &Value, collection: &str, updated: bool) -> Result<(String, Value)> {
+    written_document_optional(response, collection, updated)?
+        .ok_or_else(|| anyhow!("write of {collection} returned 0 documents, not one"))
 }
 
 pub async fn load_caller_datastore(
