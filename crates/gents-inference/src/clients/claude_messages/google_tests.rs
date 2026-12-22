@@ -3,10 +3,9 @@
 //! cache, the eager refresh, invalidation and the refusal text. Keys are
 //! generated per test, so no private key is stored in the repository.
 
+use aws_lc_rs::encoding::AsDer;
+use aws_lc_rs::rsa::KeySize;
 use aws_lc_rs::signature::{KeyPair, UnparsedPublicKey, RSA_PKCS1_2048_8192_SHA256};
-use rsa::pkcs8::EncodePrivateKey;
-use rsa::rand_core::OsRng;
-use rsa::RsaPrivateKey;
 
 use super::super::wire_tests::{reply, Server, Wire};
 use super::*;
@@ -15,10 +14,10 @@ const TOKEN: &str = r#"{"access_token":"ya29.minted","expires_in":3599,"token_ty
 
 /// A fresh service account key file and the key it holds.
 fn service_account(email: &str) -> (String, RsaKeyPair) {
-    let generated = RsaPrivateKey::new(&mut OsRng, 2048).unwrap();
-    let der = generated.to_pkcs8_der().unwrap();
-    let key = RsaKeyPair::from_pkcs8(der.as_bytes()).unwrap();
-    let body = STANDARD.encode(der.as_bytes());
+    let generated = RsaKeyPair::generate(KeySize::Rsa2048).unwrap();
+    let der = generated.as_der().unwrap();
+    let key = RsaKeyPair::from_pkcs8(der.as_ref()).unwrap();
+    let body = STANDARD.encode(der.as_ref());
     let lines: Vec<&str> = body
         .as_bytes()
         .chunks(64)
