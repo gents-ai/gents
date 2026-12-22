@@ -1439,6 +1439,8 @@ fn oauth_credential_fixture(
         connected_at: Some(chrono::Utc::now()),
         provider_account_key: account_ref.map(|r| format!("key-{r}")),
         label: account_ref.map(|r| format!("Label {r}")),
+        dpop_key: None,
+        dpop_nonce: None,
     }
 }
 

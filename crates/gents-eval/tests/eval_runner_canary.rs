@@ -1546,6 +1546,8 @@ async fn install_codex_oauth_credential(
         connected_at: Some(chrono::Utc::now()),
         provider_account_key: None,
         label: Some(label.to_owned()),
+        dpop_key: None,
+        dpop_nonce: None,
     };
     upsert_oauth_credential_on(&canary.access, &credential)
         .await

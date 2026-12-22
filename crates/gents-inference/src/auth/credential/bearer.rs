@@ -1004,6 +1004,8 @@ mod native_access_tests {
             connected_at: Some(Utc::now()),
             provider_account_key: None,
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         };
         upsert_oauth_credential_on(&access, &credential).await?;
 

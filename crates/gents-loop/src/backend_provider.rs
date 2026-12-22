@@ -50,7 +50,7 @@ pub enum BackendProviderKind {
 }
 
 impl BackendProviderKind {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::OpenAiCompatible,
         Self::Vllm,
         Self::OpenRouter,

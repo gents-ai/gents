@@ -79,9 +79,8 @@ where
                 io::stdin().lock().read_line(&mut line)?;
                 Ok::<String, io::Error>(line)
             })
-            .join()
             .await
-            .context("reading pasted callback URL")??;
+            .context("reading pasted callback URL")?;
             if line.trim().is_empty() {
                 anyhow::bail!("no callback URL was provided");
             }

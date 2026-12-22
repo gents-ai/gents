@@ -128,6 +128,8 @@ pub(crate) async fn oauth_credential_for_probe(
             connected_at: None,
             provider_account_key: account.provider_account_key,
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         });
     }
     let (bearer, mut credential) = crate::auth::http::bootstrap_oauth_client_typed(

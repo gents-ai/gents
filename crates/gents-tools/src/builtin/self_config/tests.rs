@@ -2527,6 +2527,8 @@ async fn backend_limits_and_accounts_respect_category_and_caller_acp() {
             connected_at: None,
             provider_account_key: Some("acct-private".into()),
             label: Some("Operator Private".into()),
+            dpop_key: None,
+            dpop_nonce: None,
         },
     )
     .await

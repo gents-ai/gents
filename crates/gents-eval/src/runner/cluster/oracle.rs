@@ -912,6 +912,8 @@ mod tests {
             connected_at: None,
             provider_account_key: None,
             label: None,
+            dpop_key: None,
+            dpop_nonce: None,
         };
         let oauth_doc_id = gents_inference::auth::credential::upsert_oauth_credential_on(
             &operator_access,
