@@ -185,6 +185,13 @@ mod tests {
             .add_actor_relationship("Agent", worker_doc, "administrator", &operator)
             .await
             .unwrap();
+        home.user_access
+            .grant_node_permission(
+                &operator,
+                gents_store::config_client::NodePermission::DocumentUpdate,
+            )
+            .await
+            .unwrap();
         for case in cases() {
             let actor = match case.input.caller.as_deref() {
                 Some("user") => Some(identity::Did::new(home.user.did()).unwrap()),

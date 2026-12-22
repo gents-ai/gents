@@ -1564,8 +1564,6 @@ async fn agent_category_gates_the_tool() {
 async fn agent_only_grant_cannot_acquire_node_authority_and_writes_require_exact_signer() {
     let fixture = SelfConfigFixture::new("agent-only-owner").await;
     fixture.grant_selected_configuration().await;
-    let node = fixture.db.node.clone();
-    let owner = fixture.db.node_identity.did().to_owned();
     let current = fixture.agent_did();
     let profile = format!("{current}:inference");
     let tools = fixture.tools(&["agent"]);
