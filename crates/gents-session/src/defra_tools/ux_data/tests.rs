@@ -561,8 +561,9 @@ async fn a_page_creates_through_the_declared_create_tool_and_reads_it_back() {
 #[nuclei::test]
 async fn cached_operator_tools_recheck_current_source_and_roll_back() {
     let fixture = Fixture::new().await;
-    let surface = installed_surface(&fixture.access, &fixture.node_did, "board")
+    let surface = find_surface(&fixture.access, &fixture.node_did, "board")
         .await
+        .unwrap()
         .unwrap();
     let entries = surface.entries.as_ref().unwrap();
     let query = entries

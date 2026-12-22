@@ -797,6 +797,7 @@ async fn cancelled_after_begin_trace(steps: usize) -> Vec<NativeObservation> {
                     stored_creates: Default::default(),
                     owed_deliveries: std::sync::Mutex::new(Vec::new()),
                     rerun_notes: Vec::new(),
+                    prior_commit_unconfirmed: false,
                 })
             })
         },

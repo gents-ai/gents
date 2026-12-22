@@ -263,6 +263,13 @@ async fn lineage(access: &ConfigAccess, request_doc_id: &str) -> Result<Vec<Hop>
 
 /// The Node document's native owner, as the runtime reading its own Node
 /// observes it.
+pub async fn resolve_node_owner(
+    node: &Arc<EmbeddedNode>,
+    node_did: &str,
+) -> Result<Option<String>> {
+    node_owner(node, node_did).await
+}
+
 async fn node_owner(node: &Arc<EmbeddedNode>, node_did: &str) -> Result<Option<String>> {
     let runtime = identity::Did::new(node_did)?;
     ConfigAccess::transact_local_readonly(node, Some(runtime), "mailbox.node_owner", |txn| {

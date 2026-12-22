@@ -11,6 +11,7 @@ use gents_inference::backends::registry;
 use gents_tools::surface::{ToolRuntimeContext, ToolSurface};
 
 use super::super::surface_publication::{startup_cause, startup_proceeds, StartupCause};
+use super::super::tool_surface_failure::{classify_surface_failure, SurfaceFailureAction};
 use super::surface_failure_log::SurfaceFailureLog;
 
 pub(super) fn is_degraded_startup_unavailable_reason(
@@ -54,8 +55,12 @@ pub(in crate::runtime::agent::runtime) async fn demote_unbuildable_agents(
             })
             .map(|(agent_did, _)| agent_did.clone()),
     );
-    failures.retain_present(&retained);
+    enum BuildOutcome {
+        Built(String),
+        Demote(String, UnavailableAgent),
+    }
 
+    let mut outcomes = Vec::with_capacity(agent_dids.len());
     for agent_did in agent_dids {
         let tool_surface = snapshot
             .tool_surfaces
@@ -70,16 +75,24 @@ pub(in crate::runtime::agent::runtime) async fn demote_unbuildable_agents(
             .build_tools_until(&tool_runtime, publication_deadline)
             .await
         {
-            Ok(_) => {
-                failures.note_built(&agent_did, |line| {
-                    gents_session::native_logging::mirror_service_diagnostic(system_log, line)
-                });
-            }
+            Ok(_) => outcomes.push(BuildOutcome::Built(agent_did)),
             Err(error) => {
+                let action = classify_surface_failure(error.as_ref());
+                if action == SurfaceFailureAction::RetryWaiting {
+                    tracing::warn!(
+                        agent_did = %agent_did,
+                        error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+                        "transient store failure while building agent_config tool surface; retrying instead of demoting"
+                    );
+                    return Err(error.context(format!(
+                        "building tool surface for agent_config {agent_did}"
+                    )));
+                }
                 // Lean `Runtime.StartupDegraded.toolSurfaceReason` decides the cause
                 // from the facts the refusal carries: an enabled published root over
                 // the tools plus a denial is the missing reader, whose grant the
-                // text states; every other refusal is the generic unbuilt surface.
+                // text states; a plugin pin mismatch states the pin fix; every other
+                // refusal is the generic unbuilt surface.
                 let refusal =
                     gents_session::surface_root::root_admission::tool_root_refusal(error.as_ref());
                 let (publishing, denial) = refusal.map_or(
@@ -101,14 +114,35 @@ pub(in crate::runtime::agent::runtime) async fn demote_unbuildable_agents(
                         UnavailableAgent::new(cause, format!("building tool surface: {grant}"))
                             .with_public_message(grant)
                     }
-                    _ => UnavailableAgent::new(cause, format!("building tool surface: {error:#}")),
+                    _ => {
+                        let base = UnavailableAgent::new(
+                            cause,
+                            format!("building tool surface: {error:#}"),
+                        );
+                        match gents_plugin_exec::executor::PluginResolutionError::public_refusal_message_in(
+                            error.as_ref(),
+                        ) {
+                            Some(public_message) => base.with_public_message(public_message),
+                            None => base,
+                        }
+                    }
                 }
-                .with_publication_busy(
-                    gents_pack::plugin::store::PublishedPluginReadError::error_chain_is_busy(
-                        error.as_ref(),
-                    ),
-                )
+                .with_publication_busy(action == SurfaceFailureAction::DemoteTransientPublication)
                 .with_tool_surface_build_failure(true);
+                outcomes.push(BuildOutcome::Demote(agent_did, reason));
+            }
+        }
+    }
+
+    failures.retain_present(&retained);
+    for outcome in outcomes {
+        match outcome {
+            BuildOutcome::Built(agent_did) => {
+                failures.note_built(&agent_did, |line| {
+                    gents_session::native_logging::mirror_service_diagnostic(system_log, line)
+                });
+            }
+            BuildOutcome::Demote(agent_did, reason) => {
                 failures.note_failure(&agent_did, &reason, |line| {
                     gents_session::native_logging::mirror_service_diagnostic(system_log, line)
                 });

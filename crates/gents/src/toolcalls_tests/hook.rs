@@ -291,7 +291,8 @@ async fn dispatch_receipt_scripts_bind_call_hook_under_both_persistence_policies
                     call.await
                 } else {
                     let (action, fired) =
-                        gents_store::config_client::ConfigApplyTxn::with_post_commit_receipt_loss(
+                        gents_store::config_client::ConfigApplyTxn::with_persistent_post_commit_receipt_loss_for_operation(
+                            Some("tool_call.start_running_canonical"),
                             call,
                         )
                         .await;
@@ -419,5 +420,58 @@ async fn dispatch_receipt_scripts_bind_call_hook_under_both_persistence_policies
             }));
             node.shutdown().await.expect("shut down test node");
         }
+    }
+}
+
+#[nuclei::test]
+async fn single_lost_dispatch_receipt_recovers_in_call_hook_and_rejects_subsequent_replay() {
+    for policy in [FailurePolicy::FailOpen, FailurePolicy::FailClosed] {
+        let node_db = gents_store::test_support::TestStore::start(
+            "hook-single-lost-dispatch-receipt",
+            gents_session::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let node = node_db.node.clone();
+        let root = gents_store::test_support::held_runtime_identity(node_db.node_identity.did());
+        let mut hook = DefraSessionHook::with_identity(node.clone(), root.did(), policy);
+        assert!(matches!(
+            hook.on_completion_call(&user_text_message("Run a tool"), &[])
+                .await,
+            HookAction::Continue
+        ));
+        let session_id = hook.session_id().await.unwrap();
+        bind_managed_hook_request(&mut hook, "request-single-receipt", &root).await;
+        accept_hook_tool_call(&hook, "receipt-call", "read", "{}", None).await;
+        let accepted = hook.accepted_tool_calls.lock().await["receipt-call"].clone();
+        let envelope = gents_loop::tool::ToolCallEnvelope::default();
+
+        let (action, fired) = gents_store::config_client::ConfigApplyTxn::with_post_commit_receipt_loss_for_operation(
+            Some("tool_call.start_running_canonical"),
+            hook.on_tool_call("read", None, "receipt-call", "{}", &envelope),
+        )
+        .await;
+        assert!(fired, "post-commit receipt loss must fire on attempt 1");
+        assert!(
+            matches!(action, ToolCallHookAction::Continue),
+            "single ambiguous dispatch commit must authorize invocation on retry: {action:?}"
+        );
+        let row = fetch_tool_call_row(&hook, &session_id, "receipt-call").await;
+        assert_eq!(row["lifecycle_state"].as_str(), Some("running"));
+
+        hook.adopt_accepted_tool_calls(vec![("receipt-call".into(), accepted)])
+            .await
+            .unwrap();
+        let replay = hook
+            .on_tool_call("read", None, "receipt-call", "{}", &envelope)
+            .await;
+        assert!(
+            matches!(
+                replay,
+                ToolCallHookAction::Terminate { ref reason }
+                    if reason.contains("no longer pending")
+            ),
+            "subsequent replay must still be refused: {replay:?}"
+        );
+        node.shutdown().await.expect("shut down test node");
     }
 }

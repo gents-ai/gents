@@ -1,5 +1,10 @@
+import { createElement } from "react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { bridgeCommand, createDesktopClient } from "@source-inc/gents-desktop-client";
 import type {
+  BridgeErrorPayload,
   DesktopApiAdapter,
   EvalBatchLaunchBridgeRequest,
   EvalCancelBridgeRequest,
@@ -12,6 +17,7 @@ import type {
 } from "@source-inc/gents-desktop-client";
 
 import { createDesktopApp } from "../src/hooks/desktopApp";
+import { renderIn } from "./app-fixture";
 import { createUxContext, installUxHost } from "@/contrib/plugin";
 import {
   SandboxHost,
@@ -21,7 +27,7 @@ import {
 import type { FrameToHost, HostToFrame } from "@/sandbox/protocol";
 import { buildUxHost } from "@/hooks/useUxHost";
 import { dockView } from "@/app/dock-scope";
-import { listSurfaces } from "@/app/surfaces";
+import { getSurface, listSurfaces } from "@/app/surfaces";
 import { workspace } from "@/app/workspace";
 import {
   MAX_EVAL_TRIAL_FANOUT,
@@ -451,6 +457,42 @@ describe("ctx.eval capability, user gesture, validation, and native OAuth confir
 });
 
 describe("native Desktop eval trial tabs", () => {
+  it("shows the bridge rejection and retries the same node and run", async ({
+    onTestFinished,
+  }) => {
+    const request = { nodeDid: "did:key:node1", runId: "run-99" };
+    const failure: BridgeErrorPayload = {
+      code: "unknown",
+      message: "too many active pack observations",
+      retryable: false,
+      endpoint: null,
+    };
+    const watch = vi.fn().mockRejectedValueOnce(failure).mockResolvedValue("watch-1");
+    mockIPC((command, args) => {
+      if (command === bridgeCommand("desktop_eval_run_watch")) return watch(args);
+    });
+    onTestFinished(clearMocks);
+    const { app } = makeApp({ watchEvalRun: createDesktopClient().api.watchEvalRun });
+    const id = openEvalTrialTab(
+      request.nodeDid,
+      { runId: request.runId, trialId: "trial-1" },
+      app,
+      "app",
+    );
+    renderIn(
+      app,
+      createElement(getSurface(id)!.render, { placement: "dock", sessionId: null }),
+    );
+
+    expect(
+      await screen.findByText(`Live updates unavailable: ${failure.message}`),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(watch).toHaveBeenCalledTimes(2));
+    expect(watch).toHaveBeenLastCalledWith(expect.objectContaining({ request }));
+    expect(screen.queryByText(/Live updates unavailable/)).not.toBeInTheDocument();
+  });
+
   it("binds IDs to nodeDid, enforces total 8-tab cap honestly, and keeps inactive tab badges live", async () => {
     let pushEvent: ((event: EvalRunWatchEvent) => void) | undefined;
     const { app, api } = makeApp({

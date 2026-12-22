@@ -6,6 +6,11 @@ use crate::tool_call_lifecycle::runtime::{
     CurrentToolRuntimeContext, ToolRequestIdentity, ToolScopeEntry,
 };
 
+/// Lean `ToolPolicy.PluginCalls.childDispatcherAt`.
+pub fn child_dispatcher_at(parent_depth: u32) -> bool {
+    parent_depth.saturating_add(1) < gents_protocol::plugin_tool_call_limits::MAX_COMPOSITION_DEPTH
+}
+
 pub fn tool_effect_dispatcher<H>(
     tools: Arc<Vec<Box<dyn ToolDyn>>>,
     hook: Arc<H>,
@@ -18,7 +23,9 @@ where
         tools,
         hook: hook as Arc<dyn DynSessionHook>,
         parent_internal_id,
+        depth: 0,
         fatal: Default::default(),
+        ancestor_fatals: Vec::new(),
         composed: Default::default(),
     })
 }
@@ -27,13 +34,30 @@ pub(super) struct EffectDispatcher {
     pub(super) tools: Arc<Vec<Box<dyn ToolDyn>>>,
     pub(super) hook: Arc<dyn DynSessionHook>,
     pub(super) parent_internal_id: String,
-    // Hook termination remains fatal through guest error conversion and parent settlement.
-    pub(super) fatal: crate::rt::sync::Mutex<Option<String>>,
+    pub(super) depth: u32,
+    // Hook termination remains fatal through guest error conversion and parent
+    // settlement; `ancestor_fatals` latches ancestors immediately without
+    // leaking sideways into sibling calls of a parallel read batch.
+    pub(super) fatal: Arc<crate::rt::sync::Mutex<Option<String>>>,
+    pub(super) ancestor_fatals: Vec<Arc<crate::rt::sync::Mutex<Option<String>>>>,
     // Set by the first child call, so an invocation that never composed owes no settlement read.
     pub(super) composed: std::sync::atomic::AtomicBool,
 }
 
 impl EffectDispatcher {
+    pub(super) async fn record_fatal(&self, reason: &str) {
+        self.fatal
+            .lock()
+            .await
+            .get_or_insert_with(|| reason.to_owned());
+        for ancestor in &self.ancestor_fatals {
+            ancestor
+                .lock()
+                .await
+                .get_or_insert_with(|| reason.to_owned());
+        }
+    }
+
     pub(super) async fn settle_parent_result(
         &self,
         name: &str,
@@ -44,7 +68,7 @@ impl EffectDispatcher {
         if let Err(reason) =
             crate::tool_effects::ToolEffectDispatcher::settle_stopped(self, outcome).await
         {
-            self.fatal.lock().await.get_or_insert(reason);
+            self.record_fatal(&reason).await;
         }
         let action = self
             .hook
@@ -195,15 +219,19 @@ pub(super) fn settle_ready(
 
 /// The envelope a plugin's child call runs under: the parent's deadline,
 /// cancellation and working directory, the parent's identity and extensions,
-/// no live output, and no dispatcher of its own (Lean
-/// `CallEnvelope.child_has_no_dispatcher`). `None` when the parent has no
-/// request execution scope.
-pub fn child_envelope(parent: &ToolCallEnvelope) -> Option<ToolCallEnvelope> {
+/// no live output, and `offered` as its child dispatcher (bounded by
+/// `MAX_COMPOSITION_DEPTH`, Lean `CallEnvelope.child_at_depth_cap_has_no_dispatcher`).
+/// `None` when the parent has no request execution scope.
+pub fn child_envelope(
+    parent: &ToolCallEnvelope,
+    offered: Option<Arc<dyn crate::tool_effects::ToolEffectDispatcher>>,
+) -> Option<ToolCallEnvelope> {
     let scope = parent.runtime()?;
     Some(child_envelope_under(
         parent,
         &scope,
         scope.cancellation_token.clone(),
+        offered,
     ))
 }
 
@@ -211,6 +239,7 @@ pub(super) fn child_envelope_under(
     parent: &ToolCallEnvelope,
     scope: &CurrentToolRuntimeContext,
     cancellation_token: crate::rt::sync::CancellationToken,
+    offered: Option<Arc<dyn crate::tool_effects::ToolEffectDispatcher>>,
 ) -> ToolCallEnvelope {
     let runtime = CurrentToolRuntimeContext::entered_with_session(
         Some(scope),
@@ -224,7 +253,7 @@ pub(super) fn child_envelope_under(
     parent
         .clone()
         .with_runtime(Some(runtime))
-        .with_effects(None)
+        .with_effects(offered)
 }
 
 /// The envelope one dispatched tool runs under inside `context`'s scope.
@@ -693,7 +722,9 @@ mod tests {
             tools: Arc::new(tools),
             hook,
             parent_internal_id: "parent".into(),
+            depth: 0,
             fatal: Default::default(),
+            ancestor_fatals: Vec::new(),
             composed: Default::default(),
         }
     }

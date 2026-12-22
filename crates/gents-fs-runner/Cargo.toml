@@ -36,3 +36,6 @@ gents-lean-vocab.workspace = true
 rustix = { version = "1", features = ["fs"] }
 tempfile = "3"
 
+
+[lints]
+workspace = true

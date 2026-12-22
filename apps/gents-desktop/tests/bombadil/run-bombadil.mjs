@@ -2,11 +2,11 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
-import { createServer } from "node:net";
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import { delimiter, dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { chooseLoopbackPort } from "../loopback-port.mjs";
 import { runWithWatchdogRetry, stopProcess } from "./runner-control.mjs";
 
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -29,7 +29,10 @@ if (hasOption(args, "--seed")) {
 const headed = consumeFlag(args, "--headed");
 const keepRunning = consumeFlag(args, "--no-exit-on-violation");
 const replayRequested = hasOption(args, "--reproduce");
-const port = await choosePort(process.env.BOMBADIL_VITE_PORT);
+const port = await chooseLoopbackPort(
+  process.env.BOMBADIL_VITE_PORT,
+  "BOMBADIL_VITE_PORT",
+);
 const origin = `http://127.0.0.1:${port}`;
 const harnessUrl = `${origin}/tests/ui-harness/harness.html`;
 const defaultOutputPath = process.env.BOMBADIL_OUTPUT_PATH
@@ -325,27 +328,6 @@ function bufferViteOutput(buffer, chunk) {
   while (buffer.length > 20) {
     buffer.shift();
   }
-}
-
-async function choosePort(explicitPort) {
-  const requested = explicitPort ? Number(explicitPort) : 0;
-  if (!Number.isInteger(requested) || requested < 0 || requested > 65535) {
-    throw new Error(`invalid BOMBADIL_VITE_PORT: ${explicitPort}`);
-  }
-  return new Promise((resolvePort, reject) => {
-    const server = createServer();
-    server.once("error", reject);
-    server.listen({ host: "127.0.0.1", port: requested }, () => {
-      const address = server.address();
-      server.close(() => {
-        if (address && typeof address === "object") {
-          resolvePort(address.port);
-        } else {
-          reject(new Error("could not allocate a Vite port"));
-        }
-      });
-    });
-  });
 }
 
 function runnerTimeoutMillis(values) {

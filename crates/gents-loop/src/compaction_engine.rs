@@ -333,7 +333,7 @@ impl ReductionEngine for ProviderReductionEngine {
                 extract_file_activity(&old_messages),
             );
             let mut consumed = 0usize;
-            let mut rolling_summary = None::<String>;
+            let mut rolling_summary = options.prior_checkpoint.clone();
             let mut chunk_messages = Vec::new();
             let mut chunk_pair_closed = Vec::new();
             let mut chunk_can_dispatch = Vec::new();

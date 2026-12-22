@@ -14,9 +14,9 @@ use gents_tools::surface::ToolRuntimeContext;
 use super::super::document_view;
 use super::super::DocumentResolveContext;
 use super::surface_publication::{
-    epoch_deadline, reconcile, retry_after_failure, send_proposal, watch_store, Disposition,
-    StoreWatch,
+    epoch_deadline, reconcile, send_proposal, watch_store, Disposition, StoreWatch,
 };
+use super::tool_surface_failure::retry_reconcile_resolve;
 use gents_pack::plugin::store::{PublishedPluginReadError, ReadOutcome, StoreReadPin};
 use gents_protocol::error_chain::ErrorChain;
 use gents_store::config_client::placement_fence::PlacementBasis;
@@ -123,6 +123,43 @@ fn after_wake(
     due(*pending_since.get_or_insert(now), now, delay, ceiling)
 }
 
+async fn retry_startup_read_until_shutdown<T, F, Fut>(
+    node_did: &str,
+    stage: &'static str,
+    retry_delay: Duration,
+    shutdown: &mut nuclei::sync::watch::Receiver<bool>,
+    mut read: F,
+) -> Result<Option<T>>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = Result<T>>,
+{
+    loop {
+        match read().await {
+            Ok(value) => return Ok(Some(value)),
+            Err(error)
+                if gents_store::config_client::is_transient_store_failure_in(error.as_ref()) =>
+            {
+                tracing::warn!(
+                    node_did = %node_did,
+                    stage,
+                    delay_ms = retry_delay.as_millis() as u64,
+                    error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
+                    "transient store failure during control watcher initialization; retrying"
+                );
+                if *shutdown.borrow() {
+                    return Ok(None);
+                }
+                nuclei::select! {
+                    _ = shutdown.changed() => return Ok(None),
+                    _ = nuclei::time::sleep(retry_delay) => {}
+                }
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
+
 pub(super) async fn run_control_watcher(inputs: ControlWatcherInputs) -> Result<()> {
     run_control_watcher_with_timing(inputs, CONTROL_WATCHER_TIMING).await
 }
@@ -147,12 +184,23 @@ pub(super) async fn run_control_watcher_with_timing(
         mut surface_failures,
     } = inputs;
     backend_admission.validate(&node).await?;
-    let mut document_view = document_view::load_document_runtime_view_as(
-        &node,
+    let Some(mut document_view) = retry_startup_read_until_shutdown(
         &node_did,
-        resolve_context.identity.did(),
+        "load_document_runtime_view",
+        timing.settle_retry,
+        &mut shutdown,
+        || {
+            document_view::load_document_runtime_view_as(
+                &node,
+                &node_did,
+                resolve_context.identity.did(),
+            )
+        },
     )
-    .await?;
+    .await?
+    else {
+        return Ok(());
+    };
     let mut sleep = std::pin::pin!(nuclei::time::sleep(timing.idle_sleep));
     let mut dirty = false;
     let mut pending_visibility = false;
@@ -179,11 +227,18 @@ pub(super) async fn run_control_watcher_with_timing(
         changes: mut subscription,
         names_by_id,
     } = subscription;
-    let mut measured_mcp_availability =
-        gents_tools::surface::measured_available_mcp_service_ids(&node, &node_did)
-            .await?
-            .into_iter()
-            .collect::<BTreeSet<_>>();
+    let Some(measured_mcp_ids) = retry_startup_read_until_shutdown(
+        &node_did,
+        "measured_available_mcp_service_ids",
+        timing.settle_retry,
+        &mut shutdown,
+        || gents_tools::surface::measured_available_mcp_service_ids(&node, &node_did),
+    )
+    .await?
+    else {
+        return Ok(());
+    };
+    let mut measured_mcp_availability = measured_mcp_ids.into_iter().collect::<BTreeSet<_>>();
 
     loop {
         nuclei::select! {
@@ -231,14 +286,25 @@ pub(super) async fn run_control_watcher_with_timing(
                             resync_required = false;
                         }
                         Err(error) => {
+                            let transient_store =
+                                gents_store::config_client::is_transient_store_failure_in(
+                                    error.as_ref(),
+                                );
                             tracing::error!(
                                 node_did = %node_did,
                                 error = %error,
+                                transient_store,
                                 "runtime control watcher failed to refresh document view during settle window"
                             );
                             runtime_status.publish_error(&format!("{error:#}")).await;
                             if resync_required
-                                || settle_deadline.is_some_and(|deadline| nuclei::time::Instant::now() < deadline)
+                                || retry_reconcile_resolve(
+                                    settle_deadline.is_some_and(|deadline| {
+                                        nuclei::time::Instant::now() < deadline
+                                    }),
+                                    recovery_pending,
+                                    transient_store,
+                                )
                             {
                                 dirty = true;
                                 sleep.as_mut().reset(nuclei::time::Instant::now() + timing.settle_retry);
@@ -282,6 +348,7 @@ pub(super) async fn run_control_watcher_with_timing(
                 }
                 let mut proposed_update = false;
                 let mut resolve_failed = false;
+                let mut resolve_transient_store = false;
                 match async {
                     let mut snapshot = document_view::resolve_document_runtime_snapshot_from_view(
                         &node,
@@ -325,9 +392,17 @@ pub(super) async fn run_control_watcher_with_timing(
                     }
                     Err(error) => {
                         resolve_failed = true;
+                        resolve_transient_store =
+                            gents_store::config_client::is_transient_store_failure_in(
+                                error.as_ref(),
+                            );
+                        if resolve_transient_store {
+                            resync_required = true;
+                        }
                         tracing::error!(
                             node_did = %node_did,
                             error = %error,
+                            transient_store = resolve_transient_store,
                             "runtime reconcile resolve failed; keeping previous active generation"
                         );
                         runtime_status.publish_error(&format!("{error:#}")).await;
@@ -341,9 +416,11 @@ pub(super) async fn run_control_watcher_with_timing(
                 }
                 drop(publication);
                 if resolve_failed {
-                    if retry_after_failure(
+                    phase_transition_pending |= phase_announced;
+                    if retry_reconcile_resolve(
                         settle_deadline.is_some_and(|deadline| nuclei::time::Instant::now() < deadline),
                         recovery_pending,
+                        resolve_transient_store,
                     ) {
                         dirty = true;
                         sleep
@@ -523,8 +600,10 @@ pub(super) async fn run_control_watcher_with_timing(
                             tracing::warn!(
                                 node_did,
                                 %error,
-                                "could not measure MCP availability after health-state update"
+                                "could not measure MCP availability after health-state update; scheduling reconcile"
                             );
+                            batch_relevant = true;
+                            batch_has_remote |= mcp_health_has_remote;
                         }
                     }
                 }

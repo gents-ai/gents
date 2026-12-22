@@ -752,7 +752,7 @@ impl ConfigCommandTool {
         ordered! {
             "answer": format!("Created document policy {:?} with ID {id}.", policy.name),
             "attach": directives,
-            "how_to_proceed": "Put one attach line on a new collection's type with the schema tool's collection create; an existing collection keeps its binding. Each document then belongs to the agent that creates it, and others reach it only through policy grant --subject AGENT_DID --collection COLLECTION --doc DOC_ID --relation RELATION.",
+            "how_to_proceed": "Put one attach line on a new collection's type with db [\"schema\",\"collection\",\"create\"]; an existing collection keeps its binding. Each document then belongs to the agent that creates it, and others reach it only through policy grant --subject AGENT_DID --collection COLLECTION --doc DOC_ID --relation RELATION.",
             "metadata": json!({
                 "policy_id": id,
                 "acting_agent_did": actor.as_str(),

@@ -128,6 +128,19 @@ fn status_summary(output: &Value, home_flag: &str) -> Vec<String> {
                 }),
         );
     }
+    if let Some(recovery) = output
+        .get(gents_protocol::startup_recovery::STARTUP_RECOVERY_STATUS_FIELD)
+        .filter(|value| !value.is_null())
+    {
+        if let Ok(report) = serde_json::from_value::<
+            gents_protocol::startup_recovery::StartupRecoveryReport,
+        >(recovery.clone())
+        {
+            if report.should_notify() {
+                lines.push(format!("recovery   {}", report.summary));
+            }
+        }
+    }
     if readiness != "ready" {
         lines.push(format!("Next: gents runtime diagnose{home_flag}"));
     }
@@ -199,6 +212,35 @@ pub async fn load_runtime_status_output(
         .unwrap_or(Value::Null);
     let home_dir = resolve_home_dir(home);
     let runtime_state = read_runtime_state(&home_dir)?;
+    let startup_recovery = match runtime_status
+        .as_ref()
+        .and_then(|status| {
+            status
+                .get(gents_protocol::startup_recovery::STARTUP_RECOVERY_STATUS_FIELD)
+                .cloned()
+        })
+        .filter(|value| !value.is_null())
+        .filter(|value| {
+            value
+                .get("node_did")
+                .and_then(Value::as_str)
+                .is_none_or(|did| did == node_did)
+        }) {
+        Some(value) => value,
+        None => {
+            let fallback_home = home_dir.clone();
+            let expected_node_did = node_did.to_owned();
+            nuclei::task::spawn_blocking(move || {
+                gents_protocol::startup_recovery::read_startup_recovery_report(&fallback_home)
+                    .ok()
+                    .flatten()
+                    .filter(|report| report.node_did == expected_node_did)
+                    .and_then(|report| serde_json::to_value(report).ok())
+            })
+            .await
+            .unwrap_or(Value::Null)
+        }
+    };
     let p2p_status =
         gents_host::p2p_status::load_live_http_p2p_status(Some(&home_dir), graphql).await;
     let background_completion =
@@ -224,6 +266,7 @@ pub async fn load_runtime_status_output(
         "backend_probes": backend_probes,
         "p2p": p2p_status,
         "background_completion": background_completion,
+        "startup_recovery": startup_recovery,
         "node_readiness": node_readiness,
         "readiness_status": readiness_status,
         "runnable_agent_count": runnable_agent_count,
@@ -463,6 +506,70 @@ mod tests {
                 "Next: gents runtime diagnose --home /h",
                 "Every field: gents status --home /h --output json",
             ]
+        );
+    }
+
+    #[test]
+    fn status_summary_shows_recovery_line_only_when_noteworthy() {
+        let mut output = json!({
+            "home": "/h",
+            "graphql": "http://127.0.0.1:9191/api/v0/graphql",
+            "node_did": "did:key:node",
+            "runtime_state": {"node_name": "default"},
+            "readiness_status": "ready",
+            "runnable_agent_count": 1,
+            "unavailable_agent_count": 0,
+            "unavailable_agents": {},
+            "backend_probes": {"claude": {"state": "healthy"}},
+            "startup_recovery": {
+                "node_did": "did:key:node",
+                "recorded_at": "2026-12-20T00:00:00Z",
+                "previous_exit": "clean_shutdown",
+                "previous_run_unclean": false,
+                "recovered_any": false,
+                "recovery_failed": false,
+                "notice_emitted": false,
+                "counts": {
+                    "tool_calls_recovered": 0,
+                    "requests_recovered": 0,
+                    "background_wakes_redriven": 0,
+                    "responses_recovered": 0,
+                    "inference_calls_recovered": 0,
+                    "task_hooks_recovered": 0,
+                },
+                "summary": "Clean startup after graceful shutdown; no stuck work found.",
+            },
+        });
+        let clean_lines = status_summary(&output, "");
+        assert!(
+            !clean_lines.iter().any(|line| line.starts_with("recovery")),
+            "clean no-op startup should not clutter status summary: {clean_lines:?}"
+        );
+
+        output["startup_recovery"] = json!({
+            "node_did": "did:key:node",
+            "recorded_at": "2026-12-20T00:00:00Z",
+            "previous_exit": "unclean",
+            "previous_run_unclean": true,
+            "recovered_any": false,
+            "recovery_failed": false,
+            "notice_emitted": true,
+            "counts": {
+                "tool_calls_recovered": 0,
+                "requests_recovered": 0,
+                "background_wakes_redriven": 0,
+                "responses_recovered": 0,
+                "inference_calls_recovered": 0,
+                "task_hooks_recovered": 0,
+            },
+            "summary": "Previous runtime exited uncleanly (last process state: ready). No stuck work found.",
+        });
+        let unclean_lines = status_summary(&output, "");
+        assert!(
+            unclean_lines.iter().any(|line| {
+                line == "recovery   Previous runtime exited uncleanly (last process state: ready). No stuck work found."
+            }),
+            "unclean startup should surface recovery line: {unclean_lines:?}"
         );
     }
 }

@@ -956,16 +956,23 @@ fn extract_bash_detail(text: &str) -> Option<String> {
 }
 
 fn extract_script_detail(text: &str) -> Option<String> {
-    if let Some(rest) = text.strip_prefix("plugin gents/script did not return a result:") {
-        let hint = first_nonempty_line(rest)
-            .map(|line| sanitize_stub_segment(line, MAX_STUB_ERR_HINT_BYTES))
-            .filter(|h| !h.is_empty());
-        return match hint {
-            Some(h) => Some(format!(", err \"{h}\"")),
-            None => Some(", failed".to_owned()),
-        };
+    let rest = [
+        "plugin gents/script failed:",
+        "plugin gents/script timed out:",
+        "plugin gents/script ran out of fuel:",
+        "plugin gents/script exceeded memory limit:",
+        "plugin gents/script was refused:",
+        "plugin gents/script did not return a result:",
+    ]
+    .into_iter()
+    .find_map(|prefix| text.strip_prefix(prefix))?;
+    let hint = first_nonempty_line(rest)
+        .map(|line| sanitize_stub_segment(line, MAX_STUB_ERR_HINT_BYTES))
+        .filter(|h| !h.is_empty());
+    match hint {
+        Some(h) => Some(format!(", err \"{h}\"")),
+        None => Some(", failed".to_owned()),
     }
-    None
 }
 
 fn extract_result_detail(tool_name: &str, tool_result: &ToolResult) -> Option<String> {
@@ -1404,31 +1411,40 @@ mod tests {
         assert_eq!(second, first, "enriched bash stub must be exact fixpoint");
         assert!(r2.is_empty(), "second pass must not report stub");
 
-        // 2. Script failure stub + exact idempotence
-        let script_out = format!(
-            "plugin gents/script did not return a result: TypeError: undefined is not a function\n{big_pad}"
-        );
-        let s_msgs = make_pair(
-            "script",
-            "c2",
-            json!({"script": "return foo();"}),
-            &script_out,
-        );
-        let (s1, _, sr1) = strip_tool_results(s_msgs);
-        assert_eq!(sr1.len(), 1);
-        let s1_text = match &s1[1] {
-            Message::User { content } => match &content[0] {
-                UserContent::ToolResult(tr) => single_text(tr).unwrap().to_owned(),
-                _ => panic!("expected tool result"),
-            },
-            _ => panic!("expected user"),
-        };
-        assert!(s1_text.starts_with(
-            "[tool: script, err \"TypeError: undefined is not a function\", call_id: c2, "
-        ));
-        let (s2, _, sr2) = strip_tool_results(s1.clone());
-        assert_eq!(s2, s1, "enriched script stub must be exact fixpoint");
-        assert!(sr2.is_empty());
+        for (call_id, prefix) in [
+            ("c2_failed", "plugin gents/script failed:"),
+            ("c2_timeout", "plugin gents/script timed out:"),
+            ("c2_fuel", "plugin gents/script ran out of fuel:"),
+            ("c2_mem", "plugin gents/script exceeded memory limit:"),
+            ("c2_refused", "plugin gents/script was refused:"),
+            ("c2_bad_out", "plugin gents/script did not return a result:"),
+        ] {
+            let script_out = format!("{prefix} TypeError: undefined is not a function\n{big_pad}");
+            let s_msgs = make_pair(
+                "script",
+                call_id,
+                json!({"script": "return foo();"}),
+                &script_out,
+            );
+            let (s1, _, sr1) = strip_tool_results(s_msgs);
+            assert_eq!(sr1.len(), 1);
+            let s1_text = match &s1[1] {
+                Message::User { content } => match &content[0] {
+                    UserContent::ToolResult(tr) => single_text(tr).unwrap().to_owned(),
+                    _ => panic!("expected tool result"),
+                },
+                _ => panic!("expected user"),
+            };
+            assert!(
+                s1_text.starts_with(&format!(
+                    "[tool: script, err \"TypeError: undefined is not a function\", call_id: {call_id}, "
+                )),
+                "{s1_text}"
+            );
+            let (s2, _, sr2) = strip_tool_results(s1.clone());
+            assert_eq!(s2, s1, "enriched script stub must be exact fixpoint");
+            assert!(sr2.is_empty());
+        }
 
         // 3. Recovery read (`sessions output`) forwards recovery call_id to original call_id
         let rec_msgs = make_pair(

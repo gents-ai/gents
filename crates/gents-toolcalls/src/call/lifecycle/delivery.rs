@@ -14,7 +14,7 @@ mod terminal_transaction;
 mod terminalize;
 
 pub(crate) use background_receipt::{publish_background_receipt_in_txn, BackgroundReceiptBinding};
-pub(crate) use dispatch::{start_running_in_txn, DispatchStart};
+pub(crate) use dispatch::{start_running_in_txn, DispatchStart, DispatchStartOutcome};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use output_append::append_tool_output;
 pub(crate) use output_append::ToolOutputBinding;
@@ -23,6 +23,8 @@ pub use output_append::{append_tool_output_at, ToolOutputAppendRejection};
 
 #[cfg(test)]
 mod concurrent_admission_tests;
+#[cfg(test)]
+mod dispatch_idempotency_tests;
 #[cfg(test)]
 mod output_append_bounded_tests;
 #[cfg(test)]

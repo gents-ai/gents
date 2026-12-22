@@ -12,6 +12,12 @@ use gents_store::config_client::ConfigApplyTxn;
 
 use super::ToolCallLifecycle;
 
+pub(in crate::call::lifecycle) struct CompositionAncestry {
+    pub(in crate::call::lifecycle) plugin_effect_depth: u32,
+    pub(in crate::call::lifecycle) spawned_by_plugin_child: bool,
+    pub(in crate::call::lifecycle) has_running_background_ancestor: bool,
+}
+
 impl ToolCallLifecycle {
     pub(in crate::call::lifecycle) async fn load_accepted_binding_in_txn(
         txn: &ConfigApplyTxn<'_>,
@@ -21,6 +27,26 @@ impl ToolCallLifecycle {
         requester_did: Option<&str>,
         require_complete: bool,
     ) -> Result<AcceptedToolCall> {
+        Self::load_accepted_binding_with_ancestry_in_txn(
+            txn,
+            tool_doc_id,
+            node_did,
+            session_id,
+            requester_did,
+            require_complete,
+        )
+        .await
+        .map(|(accepted, _)| accepted)
+    }
+
+    pub(in crate::call::lifecycle) async fn load_accepted_binding_with_ancestry_in_txn(
+        txn: &ConfigApplyTxn<'_>,
+        tool_doc_id: &str,
+        node_did: &str,
+        session_id: &str,
+        requester_did: Option<&str>,
+        require_complete: bool,
+    ) -> Result<(AcceptedToolCall, CompositionAncestry)> {
         use gents_protocol::document_query::{
             fields::agent_tool_call as fields, session_scope, Filter, Query, Selection,
         };
@@ -28,6 +54,7 @@ impl ToolCallLifecycle {
         let mut seen = RapidHashSet::new();
         let mut chain = Vec::new();
         let mut cursor = tool_doc_id.to_owned();
+        let mut has_running_background_ancestor = false;
         loop {
             anyhow::ensure!(
                 seen.insert(cursor.clone()),
@@ -39,6 +66,7 @@ impl ToolCallLifecycle {
                     .field(fields::TOOL_CALL_ID)
                     .field(fields::TOOL_NAME)
                     .field(fields::MESSAGE_SEQUENCE)
+                    .field(fields::LIFECYCLE_STATE)
                     .field(fields::AWAIT_MODE)
                     .field(fields::SPAWNED_BY_TOOL_CALL_DOC_ID)
                     .field(fields::PLUGIN_PARENT_TOOL_CALL_DOC_ID)
@@ -54,6 +82,11 @@ impl ToolCallLifecycle {
                 .context("invocation lookup omitted rows")?;
             anyhow::ensure!(rows.len() == 1, "tool invocation is missing or ambiguous");
             let row = &rows[0];
+            if row["lifecycle_state"].as_str() == Some("running")
+                && row["await_mode"].as_str() == Some("background")
+            {
+                has_running_background_ancestor = true;
+            }
             let spawned = row["spawned_by_tool_call_doc_id"].as_str();
             let effect = gents_session::session::plugin_effect_rows::PluginEffectBinding::decode(
                 row["plugin_parent_tool_call_doc_id"].as_str(),
@@ -85,6 +118,11 @@ impl ToolCallLifecycle {
             require_complete || !chain.is_empty(),
         )
         .await?;
+        let mut ancestry = CompositionAncestry {
+            plugin_effect_depth: 0,
+            spawned_by_plugin_child: false,
+            has_running_background_ancestor,
+        };
         for row in chain.into_iter().rev() {
             anyhow::ensure!(
                 row["request_doc_id"].as_str() == Some(&accepted.request_doc_id)
@@ -111,7 +149,12 @@ impl ToolCallLifecycle {
                         && mode == gents_protocol::tool_call::AwaitMode::Background,
                     "spawned invocation lacks its process spawn owner"
                 );
+                if ancestry.plugin_effect_depth > 0 {
+                    ancestry.spawned_by_plugin_child = true;
+                }
+                ancestry.plugin_effect_depth = 0;
             } else {
+                ancestry.plugin_effect_depth = ancestry.plugin_effect_depth.saturating_add(1);
                 let source = gents_protocol::output::OutputSource::ToolEffectArguments {
                     tool_call_doc_id: doc.to_owned(),
                 };
@@ -145,7 +188,7 @@ impl ToolCallLifecycle {
             accepted.tool_name = name.to_owned();
             accepted.await_mode = mode;
         }
-        Ok(accepted)
+        Ok((accepted, ancestry))
     }
 
     /// The accepted dispatch binding of a direct call, read as the owning

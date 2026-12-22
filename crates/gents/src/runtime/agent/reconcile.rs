@@ -371,6 +371,11 @@ where
                         "runtime reconcile cannot continue without active snapshot owner",
                     );
                 }
+                if gents_store::config_client::is_transient_store_failure_in(error.as_ref())
+                    || self.active_slots.values().any(AgentSlot::parked)
+                {
+                    self.runtime_status.request_publication_recovery();
+                }
             }
         }
         Ok(())
