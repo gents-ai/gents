@@ -691,6 +691,7 @@ fn owned_loop_stream(
                                 error: classified,
                                 text: error_text,
                                 report,
+                                capture,
                                 ..
                             } = failure;
                             match directive {
@@ -817,8 +818,9 @@ fn owned_loop_stream(
                                             terminal_reason,
                                         ))?;
                                     } else {
-                                        Err(StreamingError::Completion(
-                                            CompletionError::ProviderError(terminal_reason),
+                                        Err(crate::provider::error::terminal_completion_error(
+                                            capture,
+                                            terminal_reason,
                                         ))?;
                                     }
                                     unreachable!("Err(..)? above ends the stream");
@@ -982,6 +984,7 @@ fn owned_loop_stream(
                             error: classified,
                             text: error_text,
                             report,
+                            capture,
                             ..
                         } = failure;
                         if let Some(directive) = directive {
@@ -1115,8 +1118,9 @@ fn owned_loop_stream(
                                             terminal_reason,
                                         ))?;
                                     } else {
-                                        Err(StreamingError::Completion(
-                                            CompletionError::ProviderError(terminal_reason),
+                                        Err(crate::provider::error::terminal_completion_error(
+                                            capture,
+                                            terminal_reason,
                                         ))?;
                                     }
                                     unreachable!("Err(..)? above ends the stream");
@@ -1181,8 +1185,9 @@ fn owned_loop_stream(
                                         terminal_reason,
                                     ))?;
                                 } else {
-                                    Err(StreamingError::Completion(
-                                        CompletionError::ProviderError(terminal_reason),
+                                    Err(crate::provider::error::terminal_completion_error(
+                                        capture,
+                                        terminal_reason,
                                     ))?;
                                 }
                                 unreachable!("Err(..)? above ends the stream");
