@@ -5,4 +5,4 @@
  * as a GraphQL input key, so stray whitespace would otherwise corrupt the
  * mutation.
  */
-export type WriteToolFieldFill = "correlation" | { "source_field": string };
+export type WriteToolFieldFill = "correlation" | { "source_field": string } | { "literal": string | number | boolean };

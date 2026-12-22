@@ -160,6 +160,14 @@ impl ConfigCommandTool {
                         };
                         (decl.tool_name, decl.collection, result)
                     }
+                    SurfaceToolDecl::Update(decl) => {
+                        let result = crate::builtin::defra_write::BoundedUpdateTool::new(
+                            gents_store::config_client::ConfigAccess::local(self.node.clone()),
+                            decl.clone(),
+                        )
+                        .ensure_well_formed();
+                        (decl.tool_name, decl.collection, result)
+                    }
                     SurfaceToolDecl::Query(decl) => {
                         let result = crate::builtin::defra_query::BoundedQueryTool::new(
                             gents_store::config_client::ConfigAccess::local(self.node.clone()),

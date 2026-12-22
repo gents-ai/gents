@@ -477,6 +477,10 @@ pub fn self_write_warnings(config: &gents_documents::PackConfig) -> Vec<String> 
                 .write_tools
                 .iter()
                 .any(|tool| tool.collection == source.source_collection)
+                || merged
+                    .update_tools
+                    .iter()
+                    .any(|tool| tool.collection == source.source_collection)
         });
         if direct || surfaced {
             warnings.push(format!(

@@ -74,6 +74,69 @@ fn validate_write_tools(decls: &[WriteToolDecl]) -> anyhow::Result<()> {
 }
 
 #[test]
+fn write_tool_field_fill_literal_accepts_scalars_and_rejects_non_scalars() {
+    for good in [
+        serde_json::json!({"literal": "published"}),
+        serde_json::json!({"literal": 42}),
+        serde_json::json!({"literal": 3.5}),
+        serde_json::json!({"literal": true}),
+        serde_json::json!({"literal": false}),
+    ] {
+        let parsed: WriteToolFieldFill = serde_json::from_value(good.clone()).unwrap();
+        assert!(!parsed.is_runtime_fill());
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), good);
+    }
+    for bad in [
+        serde_json::json!({"literal": null}),
+        serde_json::json!({"literal": [1, 2]}),
+        serde_json::json!({"literal": {"nested": "obj"}}),
+        serde_json::json!({"literal": "x", "source_field": "y"}),
+        serde_json::json!({"unknown": "x"}),
+    ] {
+        assert!(
+            serde_json::from_value::<WriteToolFieldFill>(bad.clone()).is_err(),
+            "expected error for {bad}"
+        );
+    }
+}
+
+#[test]
+fn surface_tool_decl_update_roundtrips_and_normalizes_empty_key_fields() {
+    let by_doc_id: super::SurfaceToolDecl = serde_json::from_value(serde_json::json!({
+        "kind": "update",
+        "tool_name": "approve_ticket",
+        "collection": "Ticket",
+        "fields": [{"name": "status", "fill": {"literal": "approved"}}],
+        "key_fields": []
+    }))
+    .unwrap();
+    let super::SurfaceToolDecl::Update(decl) = &by_doc_id else {
+        panic!("expected Update variant");
+    };
+    assert!(decl.targets_by_doc_id());
+    assert!(decl.key_fields.is_none());
+    assert!(by_doc_id.validate().is_ok());
+    let serialized = serde_json::to_value(&by_doc_id).unwrap();
+    assert_eq!(serialized["kind"], "update");
+    assert!(serialized.get("key_fields").is_none());
+    let roundtripped: super::SurfaceToolDecl = serde_json::from_value(serialized).unwrap();
+    assert_eq!(roundtripped, by_doc_id);
+
+    let by_key: super::SurfaceToolDecl = serde_json::from_value(serde_json::json!({
+        "kind": "update",
+        "tool_name": "approve_ticket_by_key",
+        "collection": "Ticket",
+        "key_fields": ["ticket_id"],
+        "fields": [{"name": "status", "fill": {"literal": "approved"}}]
+    }))
+    .unwrap();
+    assert!(by_key.validate().is_ok());
+    let serialized = serde_json::to_value(&by_key).unwrap();
+    assert_eq!(serialized["kind"], "update");
+    assert_eq!(serialized["key_fields"], serde_json::json!(["ticket_id"]));
+}
+
+#[test]
 fn validate_rejects_write_tool_with_empty_tool_name() {
     let decls = vec![WriteToolDecl {
         notification: None,

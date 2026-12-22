@@ -196,7 +196,7 @@ pub fn ensure_admissible(
             } else if target == SelfConfigTarget::DatastoreToolSurface
                 && field == "output_obligation"
             {
-                "; output_obligation belongs inside an entries create declaration, not on the surface. It requires stored output; omit it for inbox writers. See help datastore"
+                "; output_obligation belongs inside an entries create/upsert/update declaration, not on the surface. It requires stored output; omit it for inbox writers. See help datastore"
             } else if target == SelfConfigTarget::Tools
                 && matches!(field.as_str(), "root" | "files" | "bash")
             {

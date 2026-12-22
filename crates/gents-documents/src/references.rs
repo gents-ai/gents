@@ -620,6 +620,7 @@ impl ConfigReferences {
                     .collect::<Vec<_>>();
                 validate_surface_tool_names(
                     &merged.write_tools,
+                    &merged.update_tools,
                     &merged.query_tools,
                     &cli_names,
                     &[],

@@ -114,6 +114,7 @@ pub enum UxDataCallKind {
     Query,
     Create,
     Upsert,
+    Update,
 }
 
 #[derive(Debug, Deserialize, serde::Serialize)]
@@ -191,7 +192,7 @@ pub(crate) fn check_window_scope(
 }
 
 /// One declared datastore tool, run as the operator on the agent's node;
-/// answers `{"kind": "query" | "create" | "upsert", "output": <the tool's result>}`.
+/// answers `{"kind": "query" | "create" | "upsert" | "update", "output": <the tool's result>}`.
 #[tauri::command]
 pub async fn desktop_ux_data_call<R>(
     window: tauri::WebviewWindow<R>,
