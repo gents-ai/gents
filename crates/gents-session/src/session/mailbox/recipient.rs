@@ -4,8 +4,6 @@ use anyhow::Result;
 use defra_node::Node as EmbeddedNode;
 use gents_store::config_client::ConfigAccess;
 
-use crate::session::question::addressee;
-
 /// Set-invariant unique-element extractor (`Identity.TenantMailbox.uniqueDid`):
 /// returns `Some(d)` iff `dids` is non-empty and every element equals `d`;
 /// returns `None` for empty or ambiguous (>=2 distinct) sets with zero
@@ -54,45 +52,13 @@ pub(crate) async fn observed_recipient(
     crate::session::question::addressee(node, access, request).await
 }
 
-/// The recipient of an item filed on behalf of `request_doc_id` outside a
-/// live foreground `ToolRequestContext` (for example, a backgrounded MCP task
-/// entering `input_required`), evaluated solely through
-/// `Identity.MailboxAccess.filingRecipient`.
-pub(crate) async fn observed_recipient_for_request_doc(
-    node: &Arc<EmbeddedNode>,
-    access: &ConfigAccess,
-    request_doc_id: &str,
-    node_did: &str,
-    agent_did: &str,
-) -> Result<Option<String>> {
-    let lineage = addressee::lineage(access, request_doc_id).await?;
-    let claimed_signer = match lineage.first() {
-        Some(addressee::Hop {
-            admission: addressee::Admission::Client,
-            signer,
-        }) if !signer.is_empty() => Some(signer.as_str()),
-        _ => None,
-    };
-    let owner = match (claimed_signer, addressee::lineage_root(&lineage)) {
-        (None, addressee::LineageRoot::AutomatedTrigger) => {
-            addressee::automated_trigger_owner(node, access, node_did, agent_did).await?
-        }
-        _ => None,
-    };
-    Ok(addressee::filing_recipient(
-        claimed_signer,
-        &lineage,
-        owner.as_deref(),
-    ))
-}
-
 /// The Node document's native owner, as the runtime reading its own Node
 /// observes it.
 pub async fn resolve_node_owner(
     node: &Arc<EmbeddedNode>,
     node_did: &str,
 ) -> Result<Option<String>> {
-    addressee::node_owner(node, node_did).await
+    crate::session::question::addressee::node_owner(node, node_did).await
 }
 
 #[cfg(test)]

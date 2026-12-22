@@ -119,6 +119,8 @@ struct RunningToolCallRow {
     job_pin: Option<gents_protocol::job::JobPin>,
     #[serde(default)]
     plugin_parent_tool_call_doc_id: Option<String>,
+    #[serde(default)]
+    selected_service_id: Option<String>,
 }
 
 impl RunningToolCallRow {
@@ -448,6 +450,7 @@ impl super::ToolCallLifecycle {
                 // The worker may have won the terminal CAS while stop was in
                 // flight. Its own completion owns the durable outcome.
                 if updated {
+                    withdraw_recovered_input_question(access, row).await;
                     append_recovered_background_tool_completion(node, access, row, cause).await;
                     report.tool_calls_terminalized += 1;
                 }
@@ -497,6 +500,7 @@ impl super::ToolCallLifecycle {
                     }
                 };
                 if updated {
+                    withdraw_recovered_input_question(access, row).await;
                     append_recovered_background_tool_completion(node, access, row, cause).await;
                     report.tool_calls_terminalized += 1;
                 }
@@ -542,6 +546,7 @@ impl super::ToolCallLifecycle {
                 continue;
             }
 
+            withdraw_recovered_input_question(access, row).await;
             append_recovered_background_tool_completion(node, access, row, outcome).await;
             report.tool_calls_terminalized += 1;
             tracing::info!(
@@ -660,6 +665,25 @@ impl super::ToolCallLifecycle {
         };
         executions.forget_process_record(&tool_call_id, &doc_id);
         if won {
+            if let (Some(_), Ok(access), Ok(request_id)) = (
+                lifecycle.selected_tool_identity.as_ref(),
+                lifecycle.access(),
+                lifecycle.calling_request_id().await,
+            ) {
+                if let Err(error) = gents_tools::mcp::meta::withdraw_recovered_mcp_question(
+                    &access,
+                    &request_id,
+                    &doc_id,
+                )
+                .await
+                {
+                    tracing::warn!(
+                        tool_call_id,
+                        %error,
+                        "failed to withdraw the input Question of a cancelled MCP call"
+                    );
+                }
+            }
             let notification = async {
                 let request_id = lifecycle.calling_request_id().await?;
                 crate::background::completion::append_background_tool_completion(
@@ -1066,6 +1090,34 @@ async fn recover_stuck_running_tool_calls_from_snapshot(
     Ok(recovered)
 }
 
+/// A backgrounded MCP call's poll loop withdraws the Question its input
+/// request filed; when recovery settles the call because that loop is gone,
+/// recovery withdraws it.
+async fn withdraw_recovered_input_question(
+    access: &gents_store::config_client::ConfigAccess,
+    row: &RunningToolCallRow,
+) {
+    // Only a call that selected a service's tool can have asked for input.
+    if non_empty(row.selected_service_id.as_deref()).is_none() {
+        return;
+    }
+    let Some(request_id) = non_empty(row.request_id.as_deref()) else {
+        return;
+    };
+    if let Err(error) =
+        gents_tools::mcp::meta::withdraw_recovered_mcp_question(access, request_id, &row.doc_id)
+            .await
+    {
+        tracing::warn!(
+            doc_id = %row.doc_id,
+            request_id,
+            tool_call_id = %row.tool_call_id,
+            %error,
+            "failed to withdraw the input Question of a recovered MCP call"
+        );
+    }
+}
+
 async fn append_recovered_background_tool_completion(
     node: &std::sync::Arc<EmbeddedNode>,
     access: &gents_store::config_client::ConfigAccess,
@@ -1152,6 +1204,7 @@ async fn load_running_tool_call_rows_with_filter(
             cancel_cause
             job_pin
             plugin_parent_tool_call_doc_id
+            selected_service_id
         }}
     }}"#
     );

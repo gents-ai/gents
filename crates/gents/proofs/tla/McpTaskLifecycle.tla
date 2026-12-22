@@ -1,27 +1,42 @@
 ---- MODULE McpTaskLifecycle ----
 \* lean: ToolExecution.McpProtocol.decideMcpTaskPollStep
 \* crates: gents-session, gents-tools, gents-toolcalls
+\* models: Question.step?
 \* Interleaving of foreground->background MCP task promotion, parent request
 \* interruption, background polling, operator cancellation, deadline expiry,
-\* remote tasks/cancel, and native MailboxItem attention open/close.
+\* remote tasks/cancel, the core Question an input request files (filed,
+\* withdrawn and filed again on new text, answered by its addressee), a
+\* process crash, and the recovery that settles the row and withdraws the
+\* Question. A store write is one step: the poll loop withdraws before it
+\* returns its outcome, the row records that outcome afterwards, and recovery
+\* settles the row before it withdraws.
 EXTENDS Naturals, LeanDecision_ToolExecution_McpProtocol
 
-CONSTANTS DetachedPromotion, RetainAttentionUntilDismissed, CancelRemoteOnStop
+CONSTANTS DetachedPromotion, RetainQuestionUntilWithdrawn, CancelRemoteOnStop,
+          RecoveryWithdraws, WithdrawOnlyOpen
 
 VARIABLES
     rowMode,          \* "foreground" | "background"
     rowState,         \* "running" | "completed" | "failed" | "cancelled" | "timed_out"
-    pollerState,      \* "none" | "promoting" | "polling" | "stopped"
+    pollerState,      \* "none" | "promoting" | "polling" | "stopped" | "lost"
     parentInterrupted,\* BOOLEAN
     localCancelled,   \* BOOLEAN
     deadlineExpired,  \* BOOLEAN
-    mailboxState,     \* "absent" | "open" | "dismissed"
-    trackedAttention, \* BOOLEAN (in-memory AttentionHandle holds open_doc_id)
+    questionState,    \* "absent" | "open" | "answered" | "withdrawn": the Question filed last
+    trackedQuestion,  \* BOOLEAN (the in-memory handle holds the Question's document)
+    earlierOpen,      \* BOOLEAN (a Question filed before the last one is still open)
+    answerOverwritten,\* BOOLEAN (a withdrawal replaced an answered status)
+    reasking,         \* BOOLEAN (the poll loop withdrew for new text and has not filed again)
+    settling,         \* "none" | the outcome the poll loop returned and the row has not recorded
+    recovery,         \* "idle" | "settled" | "done"
     remoteCancelSent, \* BOOLEAN
     stopRequested     \* BOOLEAN (local cancel, deadline, or fatal poll stop occurred)
 
 vars == <<rowMode, rowState, pollerState, parentInterrupted, localCancelled,
-          deadlineExpired, mailboxState, trackedAttention, remoteCancelSent, stopRequested>>
+          deadlineExpired, questionState, trackedQuestion, earlierOpen, answerOverwritten,
+          reasking, settling, recovery, remoteCancelSent, stopRequested>>
+
+questionVars == <<questionState, trackedQuestion, earlierOpen, answerOverwritten, reasking>>
 
 Init ==
     /\ rowMode = "foreground"
@@ -30,10 +45,27 @@ Init ==
     /\ parentInterrupted = FALSE
     /\ localCancelled = FALSE
     /\ deadlineExpired = FALSE
-    /\ mailboxState = "absent"
-    /\ trackedAttention = FALSE
+    /\ questionState = "absent"
+    /\ trackedQuestion = FALSE
+    /\ earlierOpen = FALSE
+    /\ answerOverwritten = FALSE
+    /\ reasking = FALSE
+    /\ settling = "none"
+    /\ recovery = "idle"
     /\ remoteCancelSent = FALSE
     /\ stopRequested = FALSE
+
+\* `Question.step? .withdraw`: only an open Question is withdrawn. Without
+\* WithdrawOnlyOpen the write does not match on the open status.
+Withdrawn(state) ==
+    IF state = "open" \/ (state = "answered" /\ ~WithdrawOnlyOpen)
+    THEN "withdrawn" ELSE state
+
+WithdrawTracked ==
+    /\ questionState' = IF trackedQuestion THEN Withdrawn(questionState) ELSE questionState
+    /\ answerOverwritten' =
+           (answerOverwritten \/ (trackedQuestion /\ questionState = "answered" /\ ~WithdrawOnlyOpen))
+    /\ trackedQuestion' = FALSE
 
 ParentInterrupt ==
     /\ ~parentInterrupted
@@ -41,8 +73,8 @@ ParentInterrupt ==
     /\ IF ~DetachedPromotion /\ rowMode = "background" /\ pollerState = "promoting"
        THEN pollerState' = "none"
        ELSE pollerState' = pollerState
-    /\ UNCHANGED <<rowMode, rowState, localCancelled, deadlineExpired, mailboxState,
-                   trackedAttention, remoteCancelSent, stopRequested>>
+    /\ UNCHANGED <<rowMode, rowState, localCancelled, deadlineExpired, questionVars,
+                   settling, recovery, remoteCancelSent, stopRequested>>
 
 CommitPromotion ==
     /\ rowMode = "foreground"
@@ -52,7 +84,7 @@ CommitPromotion ==
     /\ rowMode' = "background"
     /\ pollerState' = IF DetachedPromotion THEN "polling" ELSE "promoting"
     /\ UNCHANGED <<rowState, parentInterrupted, localCancelled, deadlineExpired,
-                   mailboxState, trackedAttention, remoteCancelSent, stopRequested>>
+                   questionVars, settling, recovery, remoteCancelSent, stopRequested>>
 
 StartPollerAfterUnprotectedAwait ==
     /\ ~DetachedPromotion
@@ -61,7 +93,7 @@ StartPollerAfterUnprotectedAwait ==
     /\ ~parentInterrupted
     /\ pollerState' = "polling"
     /\ UNCHANGED <<rowMode, rowState, parentInterrupted, localCancelled, deadlineExpired,
-                   mailboxState, trackedAttention, remoteCancelSent, stopRequested>>
+                   questionVars, settling, recovery, remoteCancelSent, stopRequested>>
 
 CancelBeforePromotion ==
     /\ rowMode = "foreground"
@@ -73,7 +105,7 @@ CancelBeforePromotion ==
     /\ remoteCancelSent' = IF CancelRemoteOnStop THEN TRUE ELSE remoteCancelSent
     /\ stopRequested' = TRUE
     /\ UNCHANGED <<rowMode, parentInterrupted, localCancelled, deadlineExpired,
-                   mailboxState, trackedAttention>>
+                   questionVars, settling, recovery>>
 
 OperatorCancel ==
     /\ rowMode = "background"
@@ -81,7 +113,7 @@ OperatorCancel ==
     /\ ~localCancelled
     /\ localCancelled' = TRUE
     /\ UNCHANGED <<rowMode, rowState, pollerState, parentInterrupted, deadlineExpired,
-                   mailboxState, trackedAttention, remoteCancelSent, stopRequested>>
+                   questionVars, settling, recovery, remoteCancelSent, stopRequested>>
 
 DeadlineElapses ==
     /\ rowMode = "background"
@@ -89,91 +121,141 @@ DeadlineElapses ==
     /\ ~deadlineExpired
     /\ deadlineExpired' = TRUE
     /\ UNCHANGED <<rowMode, rowState, pollerState, parentInterrupted, localCancelled,
-                   mailboxState, trackedAttention, remoteCancelSent, stopRequested>>
+                   questionVars, settling, recovery, remoteCancelSent, stopRequested>>
 
-\* Transient failure while trying to dismiss MailboxItem during a working transition:
-\* without RetainAttentionUntilDismissed, the handle forgets its doc ID while the row stays open.
-TransientMailboxDismissFailure ==
+PollerBetweenSteps ==
     /\ pollerState = "polling"
-    /\ rowState = "running"
-    /\ mailboxState = "open"
-    /\ trackedAttention
-    /\ trackedAttention' = IF RetainAttentionUntilDismissed THEN TRUE ELSE FALSE
+    /\ settling = "none"
+    /\ ~reasking
+
+\* The addressee answers the open Question; its claim matches on the open status.
+Answer ==
+    /\ questionState = "open"
+    /\ questionState' = "answered"
     /\ UNCHANGED <<rowMode, rowState, pollerState, parentInterrupted, localCancelled,
-                   deadlineExpired, mailboxState, remoteCancelSent, stopRequested>>
+                   deadlineExpired, trackedQuestion, earlierOpen, answerOverwritten, reasking,
+                   settling, recovery, remoteCancelSent, stopRequested>>
 
-PollStep(obs, budgetExhausted) ==
-    /\ pollerState = "polling"
-    /\ rowState = "running"
+\* A withdrawal fails while the task is still running: without
+\* RetainQuestionUntilWithdrawn the handle forgets a Question that stays open.
+TransientWithdrawFailure ==
+    /\ PollerBetweenSteps
+    /\ questionState = "open"
+    /\ trackedQuestion
+    /\ trackedQuestion' = IF RetainQuestionUntilWithdrawn THEN TRUE ELSE FALSE
+    /\ UNCHANGED <<rowMode, rowState, pollerState, parentInterrupted, localCancelled,
+                   deadlineExpired, questionState, earlierOpen, answerOverwritten, reasking,
+                   settling, recovery, remoteCancelSent, stopRequested>>
+
+File ==
+    /\ questionState' = "open"
+    /\ trackedQuestion' = TRUE
+    /\ earlierOpen' = (earlierOpen \/ questionState = "open")
+    /\ UNCHANGED answerOverwritten
+
+Settle(outcome, localStop) ==
+    /\ WithdrawTracked
+    /\ settling' = outcome
+    /\ remoteCancelSent' = IF localStop /\ CancelRemoteOnStop THEN TRUE ELSE remoteCancelSent
+    /\ stopRequested' = (stopRequested \/ localStop)
+    /\ UNCHANGED <<rowMode, rowState, pollerState, parentInterrupted, localCancelled,
+                   deadlineExpired, earlierOpen, reasking, recovery>>
+
+PollStep(obs, budgetExhausted, newText) ==
+    /\ PollerBetweenSteps
     /\ LET action == decideMcpTaskPollStep(
                localCancelled,
                deadlineExpired,
                obs,
-               trackedAttention,
+               trackedQuestion,
                budgetExhausted)
        IN CASE action = "continue_polling" ->
               UNCHANGED vars
           [] action = "open_or_update_attention_and_poll" ->
-              /\ mailboxState' = "open"
-              /\ trackedAttention' = TRUE
+              /\ IF ~trackedQuestion
+                 THEN File /\ UNCHANGED reasking
+                 ELSE IF newText
+                      THEN WithdrawTracked /\ reasking' = TRUE /\ UNCHANGED earlierOpen
+                      ELSE UNCHANGED questionVars
               /\ UNCHANGED <<rowMode, rowState, pollerState, parentInterrupted,
-                             localCancelled, deadlineExpired, remoteCancelSent, stopRequested>>
+                             localCancelled, deadlineExpired, settling, recovery,
+                             remoteCancelSent, stopRequested>>
           [] action = "close_attention_and_poll" ->
-              /\ mailboxState' = IF trackedAttention THEN "dismissed" ELSE mailboxState
-              /\ trackedAttention' = FALSE
+              /\ WithdrawTracked
               /\ UNCHANGED <<rowMode, rowState, pollerState, parentInterrupted,
-                             localCancelled, deadlineExpired, remoteCancelSent, stopRequested>>
-          [] action = "settle_completed" ->
-              /\ rowState' = "completed"
-              /\ pollerState' = "stopped"
-              /\ mailboxState' = IF trackedAttention /\ mailboxState = "open"
-                                 THEN "dismissed" ELSE mailboxState
-              /\ trackedAttention' = FALSE
-              /\ UNCHANGED <<rowMode, parentInterrupted, localCancelled, deadlineExpired,
-                             remoteCancelSent, stopRequested>>
-          [] action = "settle_failed" ->
-              /\ rowState' = "failed"
-              /\ pollerState' = "stopped"
-              /\ mailboxState' = IF trackedAttention /\ mailboxState = "open"
-                                 THEN "dismissed" ELSE mailboxState
-              /\ trackedAttention' = FALSE
-              /\ UNCHANGED <<rowMode, parentInterrupted, localCancelled, deadlineExpired,
-                             remoteCancelSent, stopRequested>>
-          [] action = "settle_cancelled" ->
-              /\ rowState' = "cancelled"
-              /\ pollerState' = "stopped"
-              /\ mailboxState' = IF trackedAttention /\ mailboxState = "open"
-                                 THEN "dismissed" ELSE mailboxState
-              /\ trackedAttention' = FALSE
-              /\ UNCHANGED <<rowMode, parentInterrupted, localCancelled, deadlineExpired,
-                             remoteCancelSent, stopRequested>>
-          [] action = "cancel_remote_and_settle_failed" ->
-              /\ rowState' = "failed"
-              /\ pollerState' = "stopped"
-              /\ mailboxState' = IF trackedAttention /\ mailboxState = "open"
-                                 THEN "dismissed" ELSE mailboxState
-              /\ trackedAttention' = FALSE
-              /\ remoteCancelSent' = IF CancelRemoteOnStop THEN TRUE ELSE remoteCancelSent
-              /\ stopRequested' = TRUE
-              /\ UNCHANGED <<rowMode, parentInterrupted, localCancelled, deadlineExpired>>
-          [] action = "cancel_remote_and_settle_cancelled" ->
-              /\ rowState' = "cancelled"
-              /\ pollerState' = "stopped"
-              /\ mailboxState' = IF trackedAttention /\ mailboxState = "open"
-                                 THEN "dismissed" ELSE mailboxState
-              /\ trackedAttention' = FALSE
-              /\ remoteCancelSent' = IF CancelRemoteOnStop THEN TRUE ELSE remoteCancelSent
-              /\ stopRequested' = TRUE
-              /\ UNCHANGED <<rowMode, parentInterrupted, localCancelled, deadlineExpired>>
-          [] action = "cancel_remote_and_settle_timed_out" ->
-              /\ rowState' = "timed_out"
-              /\ pollerState' = "stopped"
-              /\ mailboxState' = IF trackedAttention /\ mailboxState = "open"
-                                 THEN "dismissed" ELSE mailboxState
-              /\ trackedAttention' = FALSE
-              /\ remoteCancelSent' = IF CancelRemoteOnStop THEN TRUE ELSE remoteCancelSent
-              /\ stopRequested' = TRUE
-              /\ UNCHANGED <<rowMode, parentInterrupted, localCancelled, deadlineExpired>>
+                             localCancelled, deadlineExpired, earlierOpen, reasking,
+                             settling, recovery, remoteCancelSent, stopRequested>>
+          [] action = "settle_completed" -> Settle("completed", FALSE)
+          [] action = "settle_failed" -> Settle("failed", FALSE)
+          [] action = "settle_cancelled" -> Settle("cancelled", FALSE)
+          [] action = "cancel_remote_and_settle_failed" -> Settle("failed", TRUE)
+          [] action = "cancel_remote_and_settle_cancelled" -> Settle("cancelled", TRUE)
+          [] action = "cancel_remote_and_settle_timed_out" -> Settle("timed_out", TRUE)
+
+\* The second write of asking again; `filed` is false when no addressee
+\* resolves or the write fails.
+FileAfterWithdraw(filed) ==
+    /\ pollerState = "polling"
+    /\ reasking
+    /\ reasking' = FALSE
+    /\ IF filed
+       THEN File
+       ELSE UNCHANGED <<questionState, trackedQuestion, earlierOpen, answerOverwritten>>
+    /\ UNCHANGED <<rowMode, rowState, pollerState, parentInterrupted, localCancelled,
+                   deadlineExpired, settling, recovery, remoteCancelSent, stopRequested>>
+
+\* The background owner withdraws once more, then records the outcome unless
+\* recovery already settled the row.
+SettleRow ==
+    /\ pollerState = "polling"
+    /\ settling # "none"
+    /\ WithdrawTracked
+    /\ rowState' = IF rowState = "running" THEN settling ELSE rowState
+    /\ pollerState' = "stopped"
+    /\ settling' = "none"
+    /\ UNCHANGED <<rowMode, parentInterrupted, localCancelled, deadlineExpired,
+                   earlierOpen, reasking, recovery, remoteCancelSent, stopRequested>>
+
+\* The process dies: the poll loop and its handle are gone, the row and the
+\* Question stay as stored.
+Crash ==
+    /\ rowMode = "background"
+    /\ rowState = "running"
+    /\ pollerState \in {"promoting", "polling"}
+    /\ pollerState' = "lost"
+    /\ trackedQuestion' = FALSE
+    /\ reasking' = FALSE
+    /\ settling' = "none"
+    /\ UNCHANGED <<rowMode, rowState, parentInterrupted, localCancelled, deadlineExpired,
+                   questionState, earlierOpen, answerOverwritten, recovery,
+                   remoteCancelSent, stopRequested>>
+
+\* Recovery settles a running background row whose poll loop is lost, or
+\* stops a live one first; a live loop sees the stop as a local cancel.
+RecoverySettle(outcome) ==
+    /\ recovery = "idle"
+    /\ rowMode = "background"
+    /\ rowState = "running"
+    /\ pollerState \in {"polling", "lost"}
+    /\ rowState' = outcome
+    /\ recovery' = "settled"
+    /\ localCancelled' = (localCancelled \/ pollerState = "polling")
+    /\ UNCHANGED <<rowMode, pollerState, parentInterrupted, deadlineExpired, questionVars,
+                   settling, remoteCancelSent, stopRequested>>
+
+\* Recovery withdraws every open Question the call filed in its request.
+RecoveryWithdraw ==
+    /\ recovery = "settled"
+    /\ recovery' = "done"
+    /\ IF RecoveryWithdraws
+       THEN /\ questionState' = Withdrawn(questionState)
+            /\ answerOverwritten' =
+                   (answerOverwritten \/ (questionState = "answered" /\ ~WithdrawOnlyOpen))
+            /\ earlierOpen' = FALSE
+       ELSE UNCHANGED <<questionState, answerOverwritten, earlierOpen>>
+    /\ UNCHANGED <<rowMode, rowState, pollerState, parentInterrupted, localCancelled,
+                   deadlineExpired, trackedQuestion, reasking, settling, remoteCancelSent,
+                   stopRequested>>
 
 Observations == {
     "working", "input_required", "completed", "failed", "cancelled",
@@ -187,22 +269,39 @@ Next ==
     \/ CancelBeforePromotion
     \/ OperatorCancel
     \/ DeadlineElapses
-    \/ TransientMailboxDismissFailure
-    \/ \E obs \in Observations, exhausted \in BOOLEAN : PollStep(obs, exhausted)
+    \/ Answer
+    \/ TransientWithdrawFailure
+    \/ \E obs \in Observations, exhausted \in BOOLEAN, newText \in BOOLEAN :
+           PollStep(obs, exhausted, newText)
+    \/ \E filed \in BOOLEAN : FileAfterWithdraw(filed)
+    \/ SettleRow
+    \/ Crash
+    \/ \E outcome \in {"failed", "cancelled"} : RecoverySettle(outcome)
+    \/ RecoveryWithdraw
     \/ (rowState # "running" /\ UNCHANGED vars)
 
-\* Invariant 1: A committed background row while still running always has a live poller.
+\* Invariant 1: A committed background row while still running always has a poll loop,
+\* or lost it to a crash that recovery settles.
 NoOrphanedBackgroundTask ==
     (rowMode = "background" /\ rowState = "running") => pollerState # "none"
 
-\* Invariant 2: Once the AgentToolCall reaches any terminal state, no MailboxItem remains open.
-NoLeakedMailboxOnTerminal ==
-    (rowState # "running") => mailboxState # "open"
+\* Invariant 2: Once the AgentToolCall is terminal and the poll loop and recovery have
+\* finished their writes, no Question the call filed is open.
+NoOpenQuestionOnceSettled ==
+    (/\ rowState # "running"
+     /\ pollerState \in {"none", "stopped", "lost"}
+     /\ settling = "none"
+     /\ recovery # "settled")
+        => (questionState # "open" /\ ~earlierOpen)
 
 \* Invariant 3: Whenever a local stop (cancel, deadline, or fatal poll error) settles the row,
 \* best-effort tasks/cancel was requested.
 RemoteCancelledOnLocalStop ==
     stopRequested => remoteCancelSent
+
+\* Invariant 4: A withdrawal never replaces an answer.
+AnswerIsKept ==
+    ~answerOverwritten
 
 Spec == Init /\ [][Next]_vars
 ====

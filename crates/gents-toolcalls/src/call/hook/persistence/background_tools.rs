@@ -393,7 +393,7 @@ impl DefraSessionHook {
             .await;
 
             if let Some(ctx) = mcp_attention.as_ref() {
-                gents_tools::mcp::meta::dismiss_open_mcp_attention(ctx).await;
+                gents_tools::mcp::meta::withdraw_open_mcp_question(ctx).await;
             }
             let execution = match execution {
                 Ok(outcome) => {
@@ -538,7 +538,7 @@ fn prepare_mcp_background_binding(
         request_doc_id,
         request_id: request_id.to_owned(),
         session_id: session_id.to_owned(),
-        open_mailbox_doc_id: Arc::new(std::sync::Mutex::new(None)),
+        open_question_doc_id: Arc::new(std::sync::Mutex::new(None)),
     };
     let binding = gents_tools::mcp::meta::McpTaskBackgroundBinding {
         attention: attention.clone(),

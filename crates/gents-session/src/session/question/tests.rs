@@ -348,6 +348,49 @@ async fn the_asker_withdraws_an_open_question_once() {
     node.shutdown().await.expect("shut down test node");
 }
 
+/// An MCP task that needs input files its question for the turn's own request,
+/// so the open question holds that request's Goal like any required question,
+/// and withdrawing it when the task moves on lets the Goal continue.
+#[nuclei::test]
+async fn an_open_mcp_input_question_holds_its_requests_goal_until_withdrawn() {
+    use gents_protocol::request_lifecycle::RequestLifecycleState;
+    use gents_protocol::row::AgentRequestRow;
+    let node = test_node().await;
+    let asker = agent_access(&node);
+    let signer = person(&node).await;
+    let question = free_text("Approve the deploy?");
+    let (_, row) = super::file(
+        &asker,
+        super::FileQuestion {
+            occasion: Some(super::Occasion {
+                scope: "tool-call",
+                ordinal: 1,
+            }),
+            ..filing(&signer, "wrasse/deploy_release: input required", &question)
+        },
+    )
+    .await
+    .unwrap();
+    let parent = AgentRequestRow {
+        doc_id: Some("parent-doc".into()),
+        request_id: "ask-request".into(),
+        node_did: Some(row.node_did.clone()),
+        requester_did: Some(signer.clone()),
+        agent_did: row.reply_agent_did.clone(),
+        session_id: Some("ask-session".into()),
+        lifecycle_state: Some(RequestLifecycleState::Completed),
+        ..Default::default()
+    };
+
+    let held = super::awaiting_question_ids(&questions_as(&asker).await, &parent);
+    assert_eq!(held, vec![row.doc_id.clone()]);
+
+    super::withdraw(&asker, &row.doc_id).await.unwrap();
+    let held = super::awaiting_question_ids(&questions_as(&asker).await, &parent);
+    assert!(held.is_empty(), "{held:?}");
+    node.shutdown().await.expect("shut down test node");
+}
+
 #[nuclei::test]
 async fn an_answered_question_is_left_answered() {
     let node = test_node().await;

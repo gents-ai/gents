@@ -9,12 +9,17 @@ mapping onto native `ToolCallState` for Streamable HTTP MCP under revision
 
 Scope notes:
 - Out-of-band / notification-driven `input_required` tasks keep the native
-  `AgentToolCall` non-terminal (`.running`) and open one native `MailboxItem`
-  (carrying `statusMessage` and any `inputRequests` payload); interactive
-  client-submitted `tasks/update` elicitation replies are not yet wired.
+  `AgentToolCall` non-terminal (`.running`) and file one open core `Question`
+  (its prompt is the `statusMessage`, or the `inputRequests` keys) to the
+  person behind the request. The answer reaches the asking Agent as a new
+  turn, not the task: interactive client-submitted `tasks/update`
+  elicitation replies are not yet wired. New text withdraws the open
+  `Question` and files another; leaving `input_required` withdraws it.
 - Task polling lives in the native `BackgroundExecutionRegistry` without adding
   a durable `mcp_task_id` column on `AgentToolCall`; after a process crash,
-  native background/mailbox deadline recovery settles the row.
+  native background recovery settles the row and withdraws its open
+  `Question`. A core `Question` carries no deadline, so withdrawal, not
+  expiry, closes it.
 -/
 
 namespace ToolExecution
@@ -156,7 +161,7 @@ inductive McpTaskPollObservation where
   deriving DecidableEq, Repr
 
 /-- Pure next-step decision for a backgrounded MCP task owned by a native
-`AgentToolCall` row and optional native `MailboxItem` attention notice. -/
+`AgentToolCall` row and an optional open core `Question` asking for its input. -/
 inductive McpTaskPollAction where
   | continuePolling
   | openOrUpdateAttentionAndPoll
