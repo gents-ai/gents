@@ -82,7 +82,11 @@ inductive OpenAiRetention where
 
 /-- Default cache TTL in seconds mapped directly from Gents' provider string
 vocabulary (`Runtime.CompletionParameters.cache`).
-Claude routes delegate directly to `PromptAssembly.ClaudeCache.ttl`. -/
+Claude routes delegate directly to `PromptAssembly.ClaudeCache.ttl`.
+
+External premise (Gemini API caching docs, 2026-12): Google AI Ultra's implicit
+cache keeps a prefix best effort with no fixed retention; from 2027-01-12
+Gemini 4 models keep it at least five minutes, the only documented floor. -/
 def defaultTtlSeconds
     (provider : String)
     (claudeSubscriber claudeMainThread claudeUsingOverage : Bool)
@@ -102,7 +106,7 @@ def defaultTtlSeconds
       | .extended24h => 86400
       | .unknown => 1800
   | "Vllm" => 1800
-  | "XaiGrokOAuth" | "OpenRouter" => 300
+  | "XaiGrokOAuth" | "OpenRouter" | "GoogleAiUltra" => 300
   | _ => 1800
 
 /-- Effective write-time TTL in seconds. `override` is validated strictly

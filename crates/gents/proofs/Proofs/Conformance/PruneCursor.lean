@@ -96,6 +96,7 @@ def providerTtlCases : Conformance.Family ProviderTtlInput Nat where
     , ⟨"Vllm", false, true, false, .unknown, none⟩
     , ⟨"XaiGrokOAuth", false, true, false, .unknown, none⟩
     , ⟨"OpenRouter", false, true, false, .unknown, none⟩
+    , ⟨"GoogleAiUltra", false, true, false, .unknown, none⟩
     , ⟨"Vllm", false, true, false, .unknown, some 900⟩
     , ⟨"ClaudeCliSubscription", true, true, false, .unknown, some 120⟩
     ]

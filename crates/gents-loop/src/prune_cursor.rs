@@ -151,7 +151,7 @@ pub fn default_ttl_seconds(
             OpenAiRetention::Extended24h => 86_400,
         },
         "Vllm" => 1_800,
-        "XaiGrokOAuth" | "OpenRouter" => 300,
+        "XaiGrokOAuth" | "OpenRouter" | "GoogleAiUltra" => 300,
         _ => 1_800,
     }
 }
