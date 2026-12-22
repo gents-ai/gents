@@ -12,7 +12,7 @@ use super::super::types::{
     normalize_optional, AgentContext, AgentEnvironmentView, AgentReadinessStatusView,
     AgentReadinessUnknownReasonView, AgentUnavailableReasonView, AgentView, DeploymentView,
     DesktopRuntimeSnapshot, InferenceProfile, MailboxItemView, NodeReadinessSourceView,
-    NodeReadinessView, RuntimeView, SessionSummary, SkillView, TaskRecentRunsView,
+    NodeReadinessView, QuestionView, RuntimeView, SessionSummary, SkillView, TaskRecentRunsView,
     TaskRunSummaryView, TaskView, Tools, TriggerView,
 };
 use super::runtime_tasks::{recent_runs_for_task_views, session_summaries, task_run_histories};
@@ -24,6 +24,54 @@ pub(crate) fn node_reads(
     core.operator_observation_graphql(node_did)
         .map(gents_store::config_client::ConfigAccess::Graphql)
         .ok_or_else(|| anyhow::anyhow!("Runtime {node_did} has no authenticated GraphQL endpoint"))
+}
+
+/// The questions put to this reader that do not parse, by node and document,
+/// with the hash of the payload each was last warned about. A snapshot leaves
+/// such a question out and warns once for each payload, not on every build.
+#[derive(Default)]
+pub(crate) struct UnreadableQuestions(
+    std::sync::Mutex<rapidhash::RapidHashMap<(String, String), String>>,
+);
+
+impl UnreadableQuestions {
+    /// Warns about each of `node_did`'s `unreadable` questions whose payload
+    /// it has not warned about, and forgets the node's questions that are no
+    /// longer among them. Returns how many it warned about.
+    pub(crate) fn note(
+        &self,
+        node_did: &str,
+        unreadable: &[(
+            &gents_protocol::row::QuestionRow,
+            gents_protocol::question::QuestionError,
+        )],
+    ) -> usize {
+        let mut warned = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut new = 0;
+        for (row, error) in unreadable {
+            let hash = gents_session::session::question::question_hash(&row.question);
+            let key = (node_did.to_owned(), row.doc_id.clone());
+            if warned.insert(key, hash.clone()).as_ref() == Some(&hash) {
+                continue;
+            }
+            new += 1;
+            tracing::warn!(
+                question = %row.doc_id,
+                node = %node_did,
+                %error,
+                "a question put to this reader does not parse, so the desktop does not \
+                 show it; update this app if its node runs a newer Gents, otherwise the \
+                 stored question is damaged: report it with its id"
+            );
+        }
+        warned.retain(|(node, doc_id), _| {
+            node != node_did || unreadable.iter().any(|(row, _)| row.doc_id == *doc_id)
+        });
+        new
+    }
 }
 
 /// One `DeploymentView` per configured node, each built only from that node's
@@ -61,6 +109,23 @@ pub async fn build_runtime_snapshot(core: &ClientRuntime) -> DesktopRuntimeSnaps
                 })
                 .map(MailboxItemView::from)
                 .collect::<Vec<_>>();
+            let mut unreadable = Vec::new();
+            let questions = store
+                .questions
+                .iter()
+                .filter(|row| row.node_did == peer.node_did)
+                .filter_map(
+                    |row| match QuestionView::from_row(row, &store.question_answers) {
+                        Ok(view) => Some(view),
+                        Err(error) => {
+                            unreadable.push((row, error));
+                            None
+                        }
+                    },
+                )
+                .collect::<Vec<_>>();
+            core.unreadable_questions()
+                .note(&peer.node_did, &unreadable);
             let inference = gents_observe::client_inference::InferenceSetupState::project(
                 &store,
                 &peer.node_did,
@@ -302,6 +367,7 @@ pub async fn build_runtime_snapshot(core: &ClientRuntime) -> DesktopRuntimeSnaps
                 triggers,
                 sessions,
                 mailbox_items,
+                questions,
             }
         })
         .collect::<Vec<_>>();
@@ -956,5 +1022,59 @@ mod backend_config_view_tests {
         };
         let view = backend_config_view(&backend, Some(&observation));
         assert_eq!(view.account_ref.as_deref(), Some("acct-2"));
+    }
+}
+
+#[cfg(test)]
+mod unreadable_question_tests {
+    use super::*;
+
+    fn row(doc_id: &str, payload: &str) -> gents_protocol::row::QuestionRow {
+        serde_json::from_value(serde_json::json!({
+            "_docID": doc_id, "question_key": "key", "node_did": "did:test:node",
+            "asker_did": "did:test:agent", "addressee_did": "did:test:person",
+            "status": "open", "title": "Probe", "question": payload,
+            "created_at": "2026-12-22T00:00:00Z", "updated_at": "2026-12-22T00:00:00Z"
+        }))
+        .unwrap()
+    }
+
+    fn note(
+        seen: &UnreadableQuestions,
+        node_did: &str,
+        rows: &[gents_protocol::row::QuestionRow],
+    ) -> usize {
+        let unreadable = rows
+            .iter()
+            .map(|row| {
+                let error = QuestionView::from_row(row, &[]).expect_err("the payload parses");
+                (row, error)
+            })
+            .collect::<Vec<_>>();
+        seen.note(node_did, &unreadable)
+    }
+
+    #[test]
+    fn an_unparseable_question_is_warned_about_once_per_payload() {
+        let seen = UnreadableQuestions::default();
+        let first = row("question-1", "{\"prompt\": 1}");
+        assert_eq!(note(&seen, "node", std::slice::from_ref(&first)), 1);
+        assert_eq!(note(&seen, "node", std::slice::from_ref(&first)), 0);
+        assert_eq!(note(&seen, "other-node", std::slice::from_ref(&first)), 1);
+
+        let changed = row("question-1", "{\"prompt\": 2}");
+        let second = row("question-2", "{\"prompt\": 2}");
+        assert_eq!(note(&seen, "node", &[changed.clone(), second.clone()]), 2);
+        assert_eq!(note(&seen, "node", &[changed, second]), 0);
+    }
+
+    #[test]
+    fn a_question_the_store_no_longer_holds_is_forgotten() {
+        let seen = UnreadableQuestions::default();
+        let unreadable = row("question-1", "{\"prompt\": 1}");
+        assert_eq!(note(&seen, "node", std::slice::from_ref(&unreadable)), 1);
+        assert_eq!(note(&seen, "node", &[]), 0);
+        assert!(seen.0.lock().unwrap().is_empty());
+        assert_eq!(note(&seen, "node", std::slice::from_ref(&unreadable)), 1);
     }
 }

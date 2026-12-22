@@ -2485,6 +2485,9 @@ export function createDesktopUiHarness(
     async observeMailboxItem() {
       throw new Error("Native mailbox observation is unavailable in this harness");
     },
+    async observeQuestion() {
+      throw new Error("Native question observation is unavailable in this harness");
+    },
     async startMailboxRequest(itemId) {
       const item = deployment.mailboxItems.find((entry) => entry.itemId === itemId);
       if (!item) {
@@ -4314,6 +4317,7 @@ function createDeployment(): DeploymentView {
     agentTargets: [],
     datastoreToolSurfaces: [],
     mailboxItems: [],
+    questions: [],
     sessions: [],
   };
 }

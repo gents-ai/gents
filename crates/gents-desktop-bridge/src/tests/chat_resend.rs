@@ -163,3 +163,148 @@ async fn a_landed_send_refuses_changed_authored_content_under_the_same_identity(
         "changed resend after folder removal recovered {changed_after_folder_removed:?}"
     );
 }
+
+fn colour() -> gents_protocol::question::Question {
+    serde_json::from_value(serde_json::json!({
+        "prompt": "Which colour?",
+        "options": [{"id": "blue", "label": "Blue"}, {"id": "green", "label": "Green"}],
+    }))
+    .unwrap()
+}
+
+/// Files `colour()` as `agent`, put to the desktop's User in `session_id`.
+async fn ask(
+    core: &crate::client_runtime::ClientRuntime,
+    runtime: &gents::client_test_support::ServedRuntimeHome,
+    agent: &gents_protocol::agent_identity::AgentIdentityBinding,
+    session_id: &str,
+) -> String {
+    ask_at(
+        core,
+        runtime,
+        agent,
+        session_id,
+        "asking",
+        runtime.node_did(),
+    )
+    .await
+}
+
+/// As `ask`, asked in `request_id`, with the question naming `node_did` as
+/// the runtime it belongs to.
+async fn ask_at(
+    core: &crate::client_runtime::ClientRuntime,
+    runtime: &gents::client_test_support::ServedRuntimeHome,
+    agent: &gents_protocol::agent_identity::AgentIdentityBinding,
+    session_id: &str,
+    request_id: &str,
+    node_did: &str,
+) -> String {
+    let question = colour();
+    let (_, row) = gents_session::session::question::file(
+        &runtime.agent_access(agent).await,
+        gents_session::session::question::FileQuestion {
+            node_did,
+            addressee_did: core.node_identity().did(),
+            session_id,
+            request_id,
+            title: "Colour",
+            question: &question,
+            occasion: None,
+        },
+    )
+    .await
+    .unwrap();
+    row.doc_id
+}
+
+fn observe(
+    core: &crate::client_runtime::ClientRuntime,
+    node_did: &str,
+    question_id: &str,
+) -> crate::types::QuestionObservationRequest {
+    crate::types::QuestionObservationRequest {
+        client_did: core.node_identity().did().to_owned(),
+        node_did: node_did.to_owned(),
+        question_id: question_id.to_owned(),
+    }
+}
+
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn a_withdrawn_question_observes_as_settled() {
+    let served = served_desktop().await;
+    let node = served.node_did().to_owned();
+    let question_id = ask(
+        &served.core,
+        &served.runtime,
+        &served.agent,
+        "withdrawn-session",
+    )
+    .await;
+    gents_session::session::question::withdraw(
+        &served.runtime.agent_access(&served.agent).await,
+        &question_id,
+    )
+    .await
+    .unwrap();
+    let withdrawn = crate::commands::observe_question(
+        &served.core,
+        &observe(&served.core, &node, &question_id),
+    )
+    .await
+    .unwrap()
+    .expect("a withdrawn question stays readable");
+    assert!(!withdrawn.question.answered);
+    assert_eq!(withdrawn.question.status, "withdrawn");
+    assert!(withdrawn.terminal);
+    assert!(
+        crate::commands::observe_question(&served.core, &observe(&served.core, &node, "missing"))
+            .await
+            .unwrap()
+            .is_none(),
+        "a question the node does not hold is not settled"
+    );
+    served.shutdown().await;
+}
+
+#[nuclei::test(builder = "gents_store::test_support::test_runtime_builder")]
+async fn a_question_is_observed_only_by_its_reader_and_at_its_own_runtime() {
+    let served = served_desktop().await;
+    let node = served.node_did().to_owned();
+    let question_id = ask(
+        &served.core,
+        &served.runtime,
+        &served.agent,
+        "observed-session",
+    )
+    .await;
+    let another_reader = crate::commands::observe_question(
+        &served.core,
+        &crate::types::QuestionObservationRequest {
+            client_did: served.runtime.node_did().to_owned(),
+            ..observe(&served.core, &node, &question_id)
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(another_reader.to_string(), "the question reader changed");
+
+    let elsewhere = ask_at(
+        &served.core,
+        &served.runtime,
+        &served.agent,
+        "observed-session",
+        "asking-elsewhere",
+        served.core.node_identity().did(),
+    )
+    .await;
+    let another_runtime =
+        crate::commands::observe_question(&served.core, &observe(&served.core, &node, &elsewhere))
+            .await
+            .unwrap_err();
+    assert_eq!(
+        another_runtime.to_string(),
+        "question belongs to another runtime"
+    );
+    served.shutdown().await;
+}

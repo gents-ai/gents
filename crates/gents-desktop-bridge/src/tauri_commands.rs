@@ -15,6 +15,7 @@ pub mod managed_server;
 pub mod operations;
 pub mod packs;
 pub mod peers;
+pub mod questions;
 pub(crate) mod service_executable;
 pub mod tasks;
 pub mod ux_plugins;

@@ -117,6 +117,7 @@ fn project_deployment(mut deployment: DeploymentView, grants: SnapshotGrants) ->
 
     if !grants.session_read {
         deployment.sessions.clear();
+        deployment.questions.clear();
         for environment in &mut deployment.agent_environments {
             environment.session_count = 0;
             environment.active_session_count = 0;
@@ -213,7 +214,7 @@ mod tests {
     use crate::types::{
         AgentEnvironmentView, AgentView, ClientAccessRequestView, DeploymentView,
         DesktopBootstrapSummary, DesktopClientSnapshot, DesktopRuntimeSnapshot, MailboxItemView,
-        NodeView, SavedRuntimeView, SessionSummary, SkillView, SyncHealthView,
+        NodeView, QuestionView, SavedRuntimeView, SessionSummary, SkillView, SyncHealthView,
     };
     use gents_documents::inference_defaults::ReasoningEffort;
 
@@ -387,6 +388,24 @@ mod tests {
                         deadline_at: None,
                         created_at: "2026-08-25T12:00:00Z".into(),
                     }],
+                    questions: vec![QuestionView {
+                        question_id: "question-1".into(),
+                        node_did: "did:test:local".into(),
+                        asker_did: "default".into(),
+                        addressee_did: "did:test:local".into(),
+                        session_id: Some("sess_1".into()),
+                        request_id: Some("request-1".into()),
+                        reply_agent_did: Some("default".into()),
+                        title: "Approach".into(),
+                        question: serde_json::from_value(serde_json::json!({
+                            "prompt": "Which approach?", "allow_free_text": true
+                        }))
+                        .unwrap(),
+                        question_hash: "sha256:question".into(),
+                        status: "open".into(),
+                        answered: false,
+                        created_at: "2026-08-25T12:00:00Z".into(),
+                    }],
                 }],
                 unkept_changes: Vec::new(),
             }),
@@ -437,6 +456,7 @@ mod tests {
         assert_eq!(dep.runtime_connection.as_deref(), Some("connected"));
         assert!(dep.sessions.is_empty());
         assert!(dep.mailbox_items.is_empty());
+        assert!(dep.questions.is_empty());
         assert_eq!(dep.agent_environments[0].session_count, 0);
         assert!(dep.agent_environments[0].workspace_root.is_none());
         assert!(dep.agent_environments[0].inference_profile_name.is_none());
@@ -471,6 +491,10 @@ mod tests {
         assert_eq!(dep.runtime_connection.as_deref(), Some("connected"));
         assert_eq!(dep.sessions.len(), 1);
         assert!(dep.mailbox_items.is_empty());
+        assert_eq!(
+            dep.questions[0].question_id, "question-1",
+            "a question is answered in its session, so it travels with session reads"
+        );
         assert_eq!(dep.agent_environments[0].session_count, 1);
         assert!(dep.agent_environments[0].workspace_root.is_none());
         assert!(dep.agent_environments[0].inference_profile_name.is_none());
@@ -501,6 +525,7 @@ mod tests {
             project_client_snapshot(sample_snapshot(), SnapshotGrants::mailbox_package());
         let dep = &projected.client.as_ref().unwrap().deployments[0];
         assert!(dep.sessions.is_empty());
+        assert!(dep.questions.is_empty());
         assert_eq!(dep.mailbox_items.len(), 1);
         assert_eq!(dep.mailbox_items[0].item_id, "mailbox-1");
     }

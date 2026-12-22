@@ -28,7 +28,7 @@ namespace ClientOptimisticSend
 
 deriving instance Lean.ToJson for Ending
 
-attribute [conformance_function] endedUnclaimed
+attribute [conformance_function] endedUnclaimed questionSettled
 
 end ClientOptimisticSend
 

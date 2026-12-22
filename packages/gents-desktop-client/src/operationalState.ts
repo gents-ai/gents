@@ -55,7 +55,7 @@ export type DeploymentOperationalState = {
   nodeReadiness: NodeReadinessDecision;
 };
 
-type DeploymentSettings = Omit<DeploymentView, "sessions" | "mailboxItems">;
+type DeploymentSettings = Omit<DeploymentView, "sessions" | "mailboxItems" | "questions">;
 
 function status(
   value: Omit<OperationalStatus, "action" | "animated"> &

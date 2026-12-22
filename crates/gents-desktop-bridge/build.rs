@@ -106,6 +106,7 @@ const COMMANDS: &[&str] = &[
     "desktop_mailbox_observe",
     "desktop_mailbox_start_request",
     "desktop_mailbox_dismiss",
+    "desktop_question_observe",
     "desktop_request_retry",
     "desktop_node_config_save",
     "desktop_default_agent_set",

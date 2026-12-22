@@ -126,6 +126,8 @@ export function createDesktopApiAdapter(
       }),
     observeMailboxItem: (request) =>
       invokeDesktop("desktop_mailbox_observe", { request }),
+    observeQuestion: (request) =>
+      invokeDesktop("desktop_question_observe", { request }),
     startMailboxRequest: (itemId, nodeDid) =>
       invokeDesktop("desktop_mailbox_start_request", {
         request: { itemId, nodeDid: nodeDid ?? null },

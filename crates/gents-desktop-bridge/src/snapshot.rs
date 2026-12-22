@@ -168,7 +168,7 @@ pub(crate) use runtime_tasks::{session_summaries, session_summary_order_key};
 #[path = "snapshot/runtime.rs"]
 mod runtime;
 pub use runtime::build_runtime_snapshot;
-pub(crate) use runtime::node_reads;
+pub(crate) use runtime::{node_reads, UnreadableQuestions};
 
 #[path = "snapshot/operations_snapshot.rs"]
 pub mod operations_snapshot;

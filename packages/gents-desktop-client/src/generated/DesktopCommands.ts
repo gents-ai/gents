@@ -139,6 +139,8 @@ import type { ProviderRecoveryPlan } from "./ProviderRecoveryPlan.js";
 import type { ProviderRecoveryRequest } from "./ProviderRecoveryRequest.js";
 import type { ProviderRecoveryResult } from "./ProviderRecoveryResult.js";
 import type { ProviderUsageReadRequest } from "./ProviderUsageReadRequest.js";
+import type { QuestionObservation } from "./QuestionObservation.js";
+import type { QuestionObservationRequest } from "./QuestionObservationRequest.js";
 import type { RequestAttachment } from "./RequestAttachment.js";
 import type { RequestTimelineView } from "./RequestTimelineView.js";
 import type { ReviewUndoRequest } from "./ReviewUndoRequest.js";
@@ -308,6 +310,7 @@ export type DesktopCommands = {
   desktop_provider_recovery_apply: { args: { request: ProviderRecoveryApply }; result: ProviderRecoveryResult };
   desktop_provider_recovery_plan: { args: { request: ProviderRecoveryRequest }; result: ProviderRecoveryPlan | null };
   desktop_provider_usage_read: { args: { request: ProviderUsageReadRequest }; result: Array<AccountUsageView> };
+  desktop_question_observe: { args: { request: QuestionObservationRequest }; result: QuestionObservation | null };
   desktop_request_attachments: { args: { nodeDid: string; sessionId: string; requestId: string; messageKey?: string | null; index?: number | null }; result: Array<RequestAttachment> };
   desktop_request_retry: { args: { requestId: string; nodeDid?: string | null }; result: ChatSendResult };
   desktop_request_timeline: { args: { nodeDid: string; requestId: string }; result: RequestTimelineView };

@@ -150,6 +150,15 @@ pub struct MailboxItemObservationRequest {
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct QuestionObservationRequest {
+    pub client_did: String,
+    pub node_did: String,
+    pub question_id: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SessionForkBeforeRequest {
     pub node_did: String,
     pub session_id: String,

@@ -26,7 +26,7 @@ permissions = [
 
 [[set]]
 identifier = "session-read"
-description = "Session/conversation snapshot, live-delta and selected attachment reads"
+description = "Session/conversation snapshot, live-delta, question and selected attachment reads"
 permissions = [
   "allow-desktop-session-snapshot",
   "allow-desktop-attachment-read",
@@ -37,6 +37,7 @@ permissions = [
   "allow-desktop-tool-file-changes",
   "allow-desktop-session-review",
   "allow-desktop-session-goal",
+  "allow-desktop-question-observe",
 ]
 
 [[set]]

@@ -1413,4 +1413,15 @@ def casesJson : String :=
     ("lands", landCasesJson), ("reopens", reopenCasesJson), ("replies", replyCasesJson),
     ("follows", followCasesJson)]).compress
 
+/-- Whether a question observed at its node is settled: its answer document is
+present (`answered`), or its asker withdrew it (`withdrawn`). A status that
+says answered without the document settles nothing: an answer arrives only as
+its own document, and the status is the asker's to keep. -/
+def questionSettled (answered withdrawn : Bool) : Bool :=
+  answered || withdrawn
+
+theorem a_withdrawn_question_settles (answered : Bool) :
+    questionSettled answered true = true := by
+  cases answered <;> rfl
+
 end ClientOptimisticSend

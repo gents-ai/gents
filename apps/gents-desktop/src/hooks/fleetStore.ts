@@ -19,7 +19,7 @@ export const sessionKeyOf = (session: {
 }): SessionKey =>
   `${session.nodeDid}\u0000${session.sessionId}\u0000${session.requesterDid ?? ""}`;
 
-export type NodeView = Omit<DeploymentView, "sessions" | "mailboxItems">;
+export type NodeView = Omit<DeploymentView, "sessions" | "mailboxItems" | "questions">;
 
 export type FleetState = {
   nodeKeys: readonly NodeKey[];
