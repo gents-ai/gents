@@ -100,6 +100,10 @@ pub struct StageTranscript {
     pub outputs: Vec<AssistantOutput>,
     /// The last assistant message the request recorded.
     pub final_output: Option<AssistantOutput>,
+    /// Maps persisted native tool call IDs (`id`, e.g. Responses `fc_*`) to
+    /// their wire `call_id` when the two differ.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tool_call_provider_ids: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Default, Serialize, Deserialize)]
@@ -137,6 +141,8 @@ pub struct ChildRequest {
     pub session_id: Option<String>,
     pub lifecycle_state: Option<String>,
     pub caused_by_tool_call_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_session: Option<bool>,
     pub transcript: Option<Box<StageTranscript>>,
     /// Why the child yielded no transcript; its parent's stays exported.
     pub transcript_error: Option<String>,
@@ -336,6 +342,7 @@ pub(super) async fn export_trial_transcript_with_access(
                                 .or_else(|| Some(session_id.to_owned())),
                             lifecycle_state: exported.lifecycle_state.clone().or(fallback_state),
                             caused_by_tool_call_id: None,
+                            same_session: Some(true),
                             transcript: Some(Box::new(exported)),
                             transcript_error: None,
                         });
@@ -346,8 +353,12 @@ pub(super) async fn export_trial_transcript_with_access(
                             session_id: Some(session_id.to_owned()),
                             lifecycle_state: fallback_state,
                             caused_by_tool_call_id: None,
+                            same_session: Some(true),
                             transcript: None,
-                            transcript_error: Some(format!("{error:#}")),
+                            transcript_error: Some(crate::export::redact_diagnostic(
+                                format!("{error:#}"),
+                                options.redaction,
+                            )),
                         });
                     }
                 }
@@ -409,6 +420,10 @@ fn apply_transcript_options(stage: &mut StageTranscript, options: TranscriptOpti
         }
     }
     for child in &mut stage.child_requests {
+        if let Some(error) = child.transcript_error.take() {
+            child.transcript_error =
+                Some(crate::export::redact_diagnostic(error, options.redaction));
+        }
         if let Some(transcript) = child.transcript.as_deref_mut() {
             apply_transcript_options(transcript, options);
         }
@@ -641,6 +656,7 @@ impl<'a> TranscriptBuilder<'a> {
                 session_id: link.session_id,
                 lifecycle_state: link.lifecycle_state,
                 caused_by_tool_call_id: link.caused_by_tool_call_id,
+                same_session: Some(link.same_session),
                 transcript: None,
                 transcript_error: None,
             };
@@ -651,12 +667,20 @@ impl<'a> TranscriptBuilder<'a> {
                         .await
                     {
                         Ok(exported) => child.transcript = Some(Box::new(exported)),
-                        Err(error) => child.transcript_error = Some(format!("{error:#}")),
+                        Err(error) => {
+                            child.transcript_error = Some(crate::export::redact_diagnostic(
+                                format!("{error:#}"),
+                                self.options.redaction,
+                            ));
+                        }
                     }
                 }
                 None => {
-                    child.transcript_error = Some(format!(
-                        "loading request {child_request_id}: timeline root AgentRequest has no _docID"
+                    child.transcript_error = Some(crate::export::redact_diagnostic(
+                        format!(
+                            "loading request {child_request_id}: timeline root AgentRequest has no _docID"
+                        ),
+                        self.options.redaction,
                     ));
                 }
             }
@@ -698,6 +722,14 @@ impl<'a> TranscriptBuilder<'a> {
                 Some(Err(error)) => anyhow::bail!("{error}"),
                 None => &[],
             };
+        let uses_responses_wire = captures.iter().any(|capture| {
+            capture_source(capture.row).ok() == Some(RenderedRequestSource::OpenAiResponses)
+        });
+        let tool_call_provider_ids = if uses_responses_wire {
+            collect_tool_call_provider_ids(assistant_rows)
+        } else {
+            BTreeMap::new()
+        };
         let (outputs, outputs_by_coord) = stage_assistant_outputs(
             assistant_rows,
             doc_id,
@@ -795,6 +827,7 @@ impl<'a> TranscriptBuilder<'a> {
             calls: exported,
             outputs,
             final_output,
+            tool_call_provider_ids,
         })
     }
 
@@ -935,6 +968,27 @@ fn message_turn_coordinate(message: &TimelineMessageRow, doc_id: &str) -> Option
         turn_index: i64::from(turn_index),
         attempt: i64::from(attempt),
     })
+}
+
+fn collect_tool_call_provider_ids(messages: &[TimelineMessageRow]) -> BTreeMap<String, String> {
+    let mut map = BTreeMap::new();
+    for row in messages {
+        if let gents_protocol::message::Message::Assistant { content, .. } = &row.message {
+            for part in content.iter() {
+                if let gents_protocol::message::AssistantContent::ToolCall(call) = part {
+                    if let Some(provider_id) = call
+                        .call_id
+                        .as_deref()
+                        .map(str::trim)
+                        .filter(|id| !id.is_empty() && *id != call.id)
+                    {
+                        map.insert(call.id.clone(), provider_id.to_owned());
+                    }
+                }
+            }
+        }
+    }
+    map
 }
 
 fn stage_assistant_outputs(
@@ -1346,6 +1400,7 @@ mod tests {
             ],
             outputs: Vec::new(),
             final_output: None,
+            tool_call_provider_ids: BTreeMap::new(),
         };
         apply_transcript_options(
             &mut stage,
@@ -1441,6 +1496,7 @@ mod tests {
                     lifecycle_state: Some("completed".into()),
                     caused_by_tool_call_id: None,
                     caused_by_tool_call_doc_id: None,
+                    same_session: true,
                 },
                 ChildLink {
                     doc_id: Some("doc-bad".into()),
@@ -1449,6 +1505,7 @@ mod tests {
                     lifecycle_state: Some("completed".into()),
                     caused_by_tool_call_id: None,
                     caused_by_tool_call_doc_id: None,
+                    same_session: true,
                 },
                 ChildLink {
                     doc_id: Some("doc-dup".into()),
@@ -1457,6 +1514,7 @@ mod tests {
                     lifecycle_state: Some("completed".into()),
                     caused_by_tool_call_id: None,
                     caused_by_tool_call_doc_id: None,
+                    same_session: true,
                 },
                 ChildLink {
                     doc_id: Some("doc-root".into()),
@@ -1465,6 +1523,7 @@ mod tests {
                     lifecycle_state: Some("completed".into()),
                     caused_by_tool_call_id: None,
                     caused_by_tool_call_doc_id: None,
+                    same_session: true,
                 },
             ],
         );

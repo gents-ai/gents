@@ -270,6 +270,8 @@ pub enum ConfigClientError {
     RuntimeUseRowWithoutDocId,
     #[error("invalid resource relationship target")]
     InvalidResourceRelationshipTarget,
+    #[error("arrival cursor {cursor_key} resolved to multiple documents")]
+    DuplicateEventCursor { cursor_key: String },
     #[error("{collection} {doc_id} is not owned by this runtime or one of its Agents")]
     OwnerStagedRelationshipUnmanaged { collection: String, doc_id: String },
     /// A relationship change by an actor that neither owns the document nor
@@ -983,6 +985,20 @@ impl ConfigClientError {
             | Self::HttpQuery { source: error, .. } => error.is_graphql_rejection(),
             _ => self.database_failure().is_some(),
         }
+    }
+
+    /// DefraDB rejected the GraphQL query itself (for example invalid filter
+    /// syntax or an unknown field), as opposed to a transport, storage-full,
+    /// permission, credential, conflict, or transient failure.
+    pub fn is_graphql_query_rejection(&self) -> bool {
+        self.is_graphql_rejection()
+            && !self.is_transaction_conflict()
+            && !self.is_retryable_database_conflict()
+            && !self.is_permission_denied()
+            && !self.is_transient_store_failure()
+            && !gents_protocol::database_error::is_storage_full(self)
+            && self.credential_answer().is_none()
+            && self.access_check().is_none()
     }
 }
 
