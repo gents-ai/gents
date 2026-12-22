@@ -1,4 +1,5 @@
 import { ChooseStep } from "./ChooseStep.js";
+import { GoogleStep } from "./GoogleStep.js";
 import { InferenceDoneState } from "./InferenceDoneState.js";
 import {
   CODEX_DEFAULT_MODEL,
@@ -8,7 +9,6 @@ import {
 import {
   CodexStep,
   CustomStep,
-  GoogleStep,
   GrokStep,
   LocalStep,
   OpenAiStep,
