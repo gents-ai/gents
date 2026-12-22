@@ -193,6 +193,27 @@ pub async fn desktop_request_notifications(app: AppHandle) -> Result<Permission,
         .map_err(|error| error.to_string())
 }
 
+const NOTIFICATION_SETTINGS_URL: &str =
+    "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
+
+#[tauri::command]
+pub fn desktop_open_notification_settings() -> Result<(), String> {
+    let status = std::process::Command::new("open")
+        .arg(NOTIFICATION_SETTINGS_URL)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .map_err(|error| format!("could not launch System Settings: {error}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!(
+            "System Settings launcher exited with status {status}"
+        ))
+    }
+}
+
 fn validate(title: &str, body: Option<&str>, id: &str) -> Result<(), String> {
     if title.trim().is_empty() || title.len() > 256 {
         return Err("a notification needs a title of at most 256 bytes".into());

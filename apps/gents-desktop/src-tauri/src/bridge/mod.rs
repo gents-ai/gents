@@ -14,6 +14,8 @@ mod notifications;
 mod plugin_window;
 mod product_telemetry;
 #[cfg(desktop)]
+mod reveal;
+#[cfg(desktop)]
 mod run_on_startup;
 #[cfg(target_os = "macos")]
 mod swipe;
@@ -169,7 +171,6 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .plugin(init(bridge_config))
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init());
     #[cfg(target_os = "macos")]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -181,8 +182,10 @@ pub fn run() {
         plugin_window::desktop_plugin_prompt_to_main,
         notifications::desktop_notification_permission,
         notifications::desktop_request_notifications,
+        notifications::desktop_open_notification_settings,
         notifications::desktop_post_notification,
         notifications::desktop_withdraw_notifications,
+        reveal::desktop_reveal_in_folder,
         tray::desktop_set_menu_bar_status,
         menu_bar::desktop_menu_bar_shown,
         menu_bar::desktop_set_menu_bar_shown,
@@ -208,6 +211,7 @@ pub fn run() {
         plugin_window::desktop_plugin_window_navigate,
         plugin_window::desktop_plugin_prompt_to_main,
         focus::desktop_app_in_front,
+        reveal::desktop_reveal_in_folder,
         run_on_startup::desktop_run_on_startup,
         run_on_startup::desktop_set_run_on_startup,
         desktop_show_main,
