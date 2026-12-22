@@ -58,6 +58,7 @@ pub struct ConfigApplyTxn<'a> {
         Mutex<Vec<crate::config_client::relationship_fence::StagedRevocation>>,
     pub(super) owed_deliveries: Mutex<Vec<gents_protocol::owed_delivery::OwedDeliveryRow>>,
     pub(super) rerun_notes: Vec<super::super::RerunNote>,
+    pub(super) prior_commit_unconfirmed: bool,
     pub(super) owner_staged_revocations: Mutex<super::OwnerStagedRevocations>,
     /// The runtime key's derivation proof this transaction's access carried.
     pub(super) agent_proof: Option<crate::identity::RuntimeAgentProof>,
@@ -418,6 +419,7 @@ impl<'a> ConfigApplyTxn<'a> {
             revoked_relationships: Mutex::new(Vec::new()),
             owed_deliveries: Mutex::new(Vec::new()),
             rerun_notes: Vec::new(),
+            prior_commit_unconfirmed: false,
             owner_staged_revocations: Mutex::new(super::OwnerStagedRevocations::Send),
             agent_proof: None,
             client_authorization: None,
@@ -557,6 +559,7 @@ impl<'a> ConfigApplyTxn<'a> {
                 revoked_relationships: Mutex::new(Vec::new()),
                 owed_deliveries: Mutex::new(Vec::new()),
                 rerun_notes: Vec::new(),
+                prior_commit_unconfirmed: false,
                 owner_staged_revocations: Mutex::new(super::OwnerStagedRevocations::Send),
                 agent_proof: None,
                 client_authorization: None,
@@ -590,6 +593,7 @@ impl<'a> ConfigApplyTxn<'a> {
             revoked_relationships: Mutex::new(Vec::new()),
             owed_deliveries: Mutex::new(Vec::new()),
             rerun_notes: Vec::new(),
+            prior_commit_unconfirmed: false,
             owner_staged_revocations: Mutex::new(super::OwnerStagedRevocations::Send),
             agent_proof: None,
             client_authorization: None,
@@ -609,6 +613,13 @@ impl<'a> ConfigApplyTxn<'a> {
     /// with ([`super::ConfigClientError::RerunRequested`]), oldest first.
     pub fn rerun_notes(&self) -> &[super::super::RerunNote] {
         &self.rerun_notes
+    }
+
+    /// Whether an earlier attempt of this transaction reached commit and ended
+    /// without a confirmed abort (e.g., commit timeout or lost receipt), so its
+    /// mutations may have committed durably.
+    pub fn prior_commit_unconfirmed(&self) -> bool {
+        self.prior_commit_unconfirmed
     }
 
     pub fn affected_documents(&self) -> u64 {

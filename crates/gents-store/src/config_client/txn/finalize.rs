@@ -8,8 +8,8 @@ use super::apply_txn::TxnBackend;
 use super::fault_injection::{fail_rollback_for_test, post_commit_receipt_loss_for_test};
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 use super::fault_injection::{
-    pause_embedded_finalization_for_test, EmbeddedFinalizationBoundary,
-    EmbeddedRollbackDropObserver,
+    pause_embedded_finalization_for_test, take_node_operation_commit_timeout_for_test,
+    EmbeddedFinalizationBoundary, EmbeddedRollbackDropObserver,
 };
 use super::native::native_operation_abandoned;
 #[cfg(any(feature = "embedded-node", test, feature = "test-fixtures"))]
@@ -108,6 +108,17 @@ impl ConfigApplyTxn<'_> {
                         "commit-inflight-drain",
                         started.elapsed(),
                     );
+                }
+                #[cfg(any(test, feature = "test-fixtures"))]
+                if take_node_operation_commit_timeout_for_test(node, self.operation) {
+                    return Err(CommitFailure {
+                        error: embedded_phase_timeout(
+                            "commit",
+                            EMBEDDED_TRANSACTION_STORAGE_STEP_TIMEOUT,
+                        ),
+                        cleanup: CommitCleanup::Required,
+                        definitely_not_committed: false,
+                    });
                 }
                 let started = Instant::now();
                 let result =

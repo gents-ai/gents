@@ -11,10 +11,12 @@ use crate::builtin::self_config::source_admission::{
     coordinate_of, scratch_holder, SealedBuild, SourceReads,
 };
 use crate::builtin::self_config::source_install::{
-    build_grants, install_chain, lenses_admission, Chain, Plan, Step,
+    build_grants, install_chain, lenses_admission, published_alone, Chain, Plan, Step,
 };
 use futures::future::BoxFuture;
-use gents_documents::source_workspace::{LensBinding, SourceSpec, StoredReceipt, ViewSpec};
+use gents_documents::source_workspace::{
+    LensBinding, LensUse, SourceSpec, StoredReceipt, ViewSpec,
+};
 use gents_pack::source::lens::{build_lens_workspace, lens_modules, run_lens, LensBuildRequest};
 use gents_pack::source::page::{build_page_workspace, PageBuildRequest};
 use gents_pack::source::view::{
@@ -107,6 +109,30 @@ fn snapshot_refusal(id: &str, error: SourceBuildError) -> anyhow::Error {
     CommandGuidance { message, next_call }.into()
 }
 
+/// The binding step for a verified lens, which `source install` never
+/// publishes alone (`source_install::published_alone`).
+fn lens_next_step(id: &str, lens_use: LensUse, artifact_digest: Option<&str>) -> (Value, String) {
+    match lens_use {
+        LensUse::Migration => (
+            json!({
+                "tool": gents_protocol::tool_names::DB_TOOL_NAME,
+                "args": {"argv": ["help", "schema", "collection", "update"]},
+            }),
+            format!(
+                "A verified lens is not installed by its build or by source install: bind it in db schema collection update with options.migration {}.",
+                json!({"lenses": [{"source": id}]})
+            ),
+        ),
+        LensUse::View => (
+            json!({"argv": ["help", "source", "view"]}),
+            format!(
+                "A verified lens is not installed by its build or by source install: bind it in a view workspace's spec.lens {}.",
+                json!({"source": id, "cid": artifact_digest.unwrap_or("<artifact_digest>")})
+            ),
+        ),
+    }
+}
+
 /// A first case of a workspace of `kind`, as `tests/first.json` holds it.
 fn first_case(kind: SourceKind) -> &'static str {
     match kind {
@@ -163,11 +189,65 @@ impl ConfigCommandTool {
             } else if access.collection_version(&collection).await?.is_none() {
                 Err(format!("{collection} is not a collection on this node"))
             } else {
-                Ok(collection_sdl_without_policy(&access, &collection).await?)
+                match collection_sdl_without_policy(&access, &collection).await {
+                    Ok(sdl) => Ok(sdl),
+                    Err(error) => {
+                        match gents_store::schema::export::SchemaExportError::unsupported_in(
+                            error.as_ref(),
+                        ) {
+                            Some(reason) => Err(reason.to_owned()),
+                            None => return Err(error),
+                        }
+                    }
+                }
             };
             sources.insert(collection, sdl);
         }
         Ok(sources)
+    }
+
+    /// Runs the node's `SchemaView` check against live collections so a view
+    /// over a `@policy` collection fails fast at build time rather than passing
+    /// build and failing at install, returning typed recovery guidance alongside
+    /// the check result.
+    async fn source_view_admitted(&self, view: &ViewSpec) -> Result<(CheckResult, Option<Value>)> {
+        use gents_store::config_client::{SchemaViewError, SchemaViewRefusal};
+        let access = self.core.access()?;
+        let (outcome, next_call) = match access.check_schema_view(&view.query, &view.sdl).await {
+            Ok(()) => (Ok(()), None),
+            Err(SchemaViewError::ConfigClient(error)) => return Err(error.into()),
+            Err(error) => {
+                let advice = crate::builtin::schema_help::view_advice(&error);
+                let next_call = match (&error, advice.as_ref()) {
+                    (SchemaViewError::Refused(refused), Some((_, argv)))
+                        if matches!(
+                            refused.refusal,
+                            SchemaViewRefusal::ProtectedSource | SchemaViewRefusal::TargetPolicy
+                        ) =>
+                    {
+                        Some(json!({
+                            "tool": gents_protocol::tool_names::DB_TOOL_NAME,
+                            "args": {"argv": argv},
+                        }))
+                    }
+                    _ => None,
+                };
+                let detail = match advice {
+                    Some((guidance, _)) => format!("{error}. {guidance}"),
+                    None => error.to_string(),
+                };
+                (Err(detail), next_call)
+            }
+        };
+        Ok((
+            CheckResult {
+                name: "view_admitted".to_owned(),
+                advisory: false,
+                passed: outcome.is_ok(),
+                detail: outcome.err(),
+            },
+            next_call,
+        ))
     }
 
     /// The lens a view binds, as an install of the view would bind it, by a
@@ -328,6 +408,7 @@ impl ConfigCommandTool {
                 "generation": build.generation,
             }),
         };
+        let mut view_refusal_next_call = None;
         let build = match &spec {
             SourceSpec::Plugin(_) => {
                 let schemas = self.source_data_schemas(id, &snapshot).await?;
@@ -368,6 +449,8 @@ impl ConfigCommandTool {
                 .await
             }
             SourceSpec::View(view) => {
+                let (view_admitted, next_call) = self.source_view_admitted(view).await?;
+                view_refusal_next_call = next_call;
                 let sources = self.source_view_sources(view).await?;
                 let lens = match &view.lens {
                     Some(binding) => Some(
@@ -384,6 +467,7 @@ impl ConfigCommandTool {
                     single_case,
                     sources: &sources,
                     lens,
+                    view_admitted,
                 })
                 .await
             }
@@ -408,18 +492,20 @@ impl ConfigCommandTool {
                 sequence: build.generation,
             })
             .await?;
-        self.source_build_answer(id, kind, &build, &receipt, install)
+        self.source_build_answer(id, &spec, &build, &receipt, install, view_refusal_next_call)
             .await
     }
 
     async fn source_build_answer(
         &self,
         id: &str,
-        kind: SourceKind,
+        spec: &SourceSpec,
         build: &SourceBuild,
         receipt: &StoredReceipt,
         install: bool,
+        view_refusal_next_call: Option<Value>,
     ) -> Result<String> {
+        let kind = spec.kind();
         let receipt_id = &receipt.document.receipt_id;
         let failing: Vec<&CaseResult> = build
             .cases
@@ -452,6 +538,14 @@ impl ConfigCommandTool {
                     }
                     (false, _) | (true, Chain::Nothing) => {}
                 }
+                let (next_call, note) = match spec {
+                    SourceSpec::Lens(lens) if !published_alone(kind) => {
+                        let (next_call, note) =
+                            lens_next_step(id, lens.lens_use, build.artifact_digest.as_deref());
+                        (next_call, Some(note))
+                    }
+                    _ => (json!({"argv":["source","preview","install",id]}), None),
+                };
                 return ordered! {
                     "verified": true,
                     "id": id,
@@ -462,8 +556,8 @@ impl ConfigCommandTool {
                     "passed": build.cases.len(),
                     "failed": 0,
                     "checks": build.checks,
-                    "next_call": json!({"argv":["source","preview","install",id]}),
-                    "note": (install && kind == SourceKind::Lens).then_some("A verified lens is not installed by its build or by source install: the view or migration that binds it publishes it."),
+                    "next_call": next_call,
+                    "note": note,
                 }
                 .pretty();
             }
@@ -505,7 +599,8 @@ impl ConfigCommandTool {
                         ))
                         .collect::<String>()
                 ),
-                next_call: json!({"argv":["source","get",id]}),
+                next_call: view_refusal_next_call
+                    .unwrap_or_else(|| json!({"argv":["source","get",id]})),
             },
             Verdict::CasesFailed => CommandGuidance {
                 message: format!(
@@ -596,16 +691,20 @@ impl ConfigCommandTool {
                 .pretty()
             }
             SealedBuild::Lens(sealed) => {
-                let arguments = admission
+                let lens_spec = admission
                     .observed
                     .workspace
                     .as_ref()
                     .and_then(|found| {
                         match SourceSpec::decode(found.document.kind, &found.document.spec) {
-                            Ok(SourceSpec::Lens(spec)) => spec.arguments,
+                            Ok(SourceSpec::Lens(spec)) => Some(spec),
                             _ => None,
                         }
                     });
+                let arguments = lens_spec.as_ref().and_then(|spec| spec.arguments.clone());
+                let lens_use = lens_spec
+                    .as_ref()
+                    .map_or(LensUse::Migration, |spec| spec.lens_use);
                 let documents = match input {
                     Value::Array(documents) => documents,
                     document @ Value::Object(_) => vec![document],
@@ -619,6 +718,8 @@ impl ConfigCommandTool {
                 )
                 .await
                 .map_err(|error| anyhow!("source {id} did not run: {error}"))?;
+                let (next_call, bind_note) =
+                    lens_next_step(id, lens_use, Some(&sealed.artifact_digest));
                 ordered! {
                     "output": output,
                     "lens": id,
@@ -627,8 +728,8 @@ impl ConfigCommandTool {
                     "installed": false,
                     "dry_run": true,
                     "writes_applied": false,
-                    "note": "Dry-run against the workspace artifact only: no collection documents were modified. Install via next_call to use this lens in a migration or view.",
-                    "next_call": json!({"argv":["source","preview","install",id]}),
+                    "note": format!("Dry-run against the workspace artifact only: no collection documents were modified. {bind_note} See next_call."),
+                    "next_call": next_call,
                 }
                 .pretty()
             }

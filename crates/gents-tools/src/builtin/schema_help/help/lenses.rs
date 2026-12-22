@@ -20,12 +20,12 @@ External fallback (standalone Rust WASM): use `lens_sdk` (`db help schema migrat
         ["migration", "authoring", "rust"] => {
             r#"Complete src/lib.rs example: the source has name: String; the destination adds label: String. Forward copies name into label; inverse drops label. Both preserve other keys, including document identity. Supply actual source/destination VersionIDs when registering.
 ```rust
-use std::{error::Error};
-use rapidhash::RapidHashMap;
+use std::collections::HashMap;
+use std::error::Error;
 use lens_sdk::StreamOption;
 use serde_json::Value;
 
-type Doc = RapidHashMap<String, Value>;
+type Doc = HashMap<String, Value>;
 type Input<'a> = &'a mut dyn Iterator<Item = lens_sdk::Result<Option<Doc>>>;
 type Output = Result<StreamOption<Doc>, Box<dyn Error>>;
 
@@ -96,7 +96,7 @@ Next: db ["schema","collection","update","--help"]; db help schema migration ver
         ["migration", "contract"] => {
             r#"A lens module consumes a stream of JSON values and returns one framed result per call. DefraDB schema migration uses document objects; design one output object for each input document.
 The wasm32 host provides the import lens.next: () -> i32. Export memory and alloc: (i32) -> i32; export transform: () -> i32 for forward execution. Export inverse: () -> i32 when reverse execution is required. Nonempty Arguments additionally require set_param: (i32) -> i32. Integers here carry byte lengths or offsets into module memory, not JSON values.
-The SDK in db help schema migration authoring rust generates these entry points. The host repeatedly calls transform or inverse until end-of-stream; returning the same document forever causes a loop. Registration compiles WASM but does not prove the exports work on real inputs.
+The SDK in `db help schema migration authoring rust` generates these entry points. The host repeatedly calls transform or inverse until end-of-stream; returning the same document forever causes a loop. Registration compiles WASM but does not prove the exports work on real inputs.
 Discover: db help schema migration contract memory for framing; db help schema migration contract documents for document rules. Next: db help schema migration arguments; db help schema migration verify."#
         }
         ["migration", "contract", "memory"] => {

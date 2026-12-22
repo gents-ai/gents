@@ -90,7 +90,7 @@ pub use request_assembly::{
 pub use request_assembly::{assemble_provider_request, replay_compaction_prefix_bound};
 use tool_dispatch::admit_tool;
 pub use tool_dispatch::tool_effect_dispatcher;
-pub use tool_dispatch::{child_envelope, dispatch_tool, foreground_envelope};
+pub use tool_dispatch::{child_dispatcher_at, child_envelope, dispatch_tool, foreground_envelope};
 
 use provider_idle::{within_provider_idle, ProviderAttemptFailure};
 use request_assembly::dispatch::{context_accounting_for_request, prepare_dispatch_attempt};
@@ -683,8 +683,10 @@ fn owned_loop_stream(
                             let failure = retry.read_failure(failure.classify(), Utc::now());
                             let directive =
                                 retry.on_pre_stream_failure(&failure, Utc::now(), config.deadline);
-                            let backend_unavailable = crate::completion_retry::failure_class(&failure)
-                                == crate::completion_retry::FailureClass::Transport;
+                            let backend_unavailable = crate::completion_retry::exhausted_verdict(
+                                crate::completion_retry::failure_class(&failure),
+                                failure.capture.is_some(),
+                            ) == crate::completion_retry::ExhaustedVerdict::BackendUnavailable;
                             let crate::error::ClassifiedFailure {
                                 error: classified,
                                 text: error_text,
@@ -972,8 +974,10 @@ fn owned_loop_stream(
                         let directive = pre_stream.then(|| {
                             retry.on_pre_stream_failure(&failure, Utc::now(), config.deadline)
                         });
-                        let backend_unavailable = crate::completion_retry::failure_class(&failure)
-                            == crate::completion_retry::FailureClass::Transport;
+                        let backend_unavailable = crate::completion_retry::exhausted_verdict(
+                            crate::completion_retry::failure_class(&failure),
+                            failure.capture.is_some(),
+                        ) == crate::completion_retry::ExhaustedVerdict::BackendUnavailable;
                         let crate::error::ClassifiedFailure {
                             error: classified,
                             text: error_text,
@@ -1838,7 +1842,10 @@ fn owned_loop_stream(
                                 tools: tools.clone(),
                                 hook: hook.clone(),
                                 parent_internal_id: internal_call_id.clone(),
-                                fatal: crate::rt::sync::Mutex::new(None), composed: Default::default(),
+                                depth: 0,
+                                fatal: Default::default(),
+                                ancestor_fatals: Vec::new(),
+                                composed: Default::default(),
                             })
                         });
                         let execution = if suppressed {

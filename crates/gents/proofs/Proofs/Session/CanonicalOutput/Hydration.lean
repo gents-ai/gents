@@ -300,11 +300,28 @@ def decodeEffect (row : EffectRow) : Option (DocId × Nat) :=
 def isEffect (effects : List EffectRow) (id : DocId) : Bool :=
   effects.any fun row => row.id == id && (decodeEffect row).isSome
 
+/-- Whether `id` reaches a retained non-effect tool call through at most `fuel`
+valid plugin-effect parent links. `fuel = maxCompositionDepth` bounds both
+delegation depth and cycles. -/
+def reachesRetainedRoot (effects : List EffectRow) (retained : List DocumentKey) :
+    Nat → DocId → Bool
+  | 0, _ => false
+  | fuel + 1, id =>
+      if !isEffect effects id then
+        retained.contains ⟨.agentToolCall, id⟩
+      else
+        match effects.find? fun row => row.id == id && (decodeEffect row).isSome with
+        | some row =>
+            match decodeEffect row with
+            | some (parent, _) => reachesRetainedRoot effects retained fuel parent
+            | none => false
+        | none => false
+
 def selectedChildren (effects : List EffectRow) (retained : List DocumentKey) :
     List EffectRow :=
   effects.dedup.filter fun row => match decodeEffect row with
     | some (parent, _) =>
-        retained.contains ⟨.agentToolCall, parent⟩ && !isEffect effects parent
+        reachesRetainedRoot effects retained ToolPolicy.PluginCalls.maxCompositionDepth parent
     | none => false
 
 def observedEffects (scope : AuthorizationScope) (provenance : List ProvenanceAccess)
@@ -378,19 +395,19 @@ theorem unobserved_row_is_not_a_child (scope : AuthorizationScope)
     exact h key hok
   · contradiction
 
-theorem child_requires_retained_direct_parent (effects : List EffectRow)
+theorem child_requires_retained_ancestor (effects : List EffectRow)
     (retained : List DocumentKey) (row : EffectRow)
     (h : row ∈ selectedChildren effects retained) :
     ∃ parent ordinal, decodeEffect row = some (parent, ordinal) ∧
-      ⟨.agentToolCall, parent⟩ ∈ retained ∧ isEffect effects parent = false := by
+      reachesRetainedRoot effects retained ToolPolicy.PluginCalls.maxCompositionDepth parent = true := by
   simp only [selectedChildren, List.mem_filter] at h
   obtain ⟨_, hsel⟩ := h
   cases hdecode : decodeEffect row with
   | none => simp [hdecode] at hsel
   | some decoded =>
       obtain ⟨parent, ordinal⟩ := decoded
-      simp only [hdecode, Bool.and_eq_true, List.contains_iff_mem, Bool.not_eq_true'] at hsel
-      exact ⟨parent, ordinal, rfl, hsel.1, hsel.2⟩
+      simp only [hdecode] at hsel
+      exact ⟨parent, ordinal, rfl, hsel⟩
 
 theorem decoded_ordinal_bounded (row : EffectRow) (parent ordinal : Nat)
     (h : decodeEffect row = some (parent, ordinal)) :
@@ -763,6 +780,47 @@ example : resultMatches
         if observation.key = ⟨.agentToolCall, 400⟩ then { observation with state := .denied }
         else observation) [] [] [] [child])
     (.ok [⟨.agentToolCall, 300⟩]) = true := by native_decide
+
+def nestedEffect (id parent : DocId) : EffectRow :=
+  { id, parent := some parent, ordinal := some 1, spawned := false
+  , toolCallId := effectIdentity parent 1, terminal := none }
+
+def nestedArguments (segId childId parentId : DocId) : Segment :=
+  effectSegment segId (.toolEffectArguments childId) (.request 7) .arguments
+    (some ⟨effectIdentity parentId 1, none, "echo"⟩) [123, 125]
+
+def nestedDepth1 : EffectRow := nestedEffect 501 300
+def nestedDepth2 : EffectRow := nestedEffect 502 501
+def nestedDepth3 : EffectRow := nestedEffect 503 502
+def nestedDepth4 : EffectRow := nestedEffect 504 503
+def nestedDepth5 : EffectRow := nestedEffect 505 504
+def cyclicEffectA : EffectRow := nestedEffect 510 511
+def cyclicEffectB : EffectRow := nestedEffect 511 510
+
+def nestedEffects : List EffectRow :=
+  [nestedDepth1, nestedDepth2, nestedDepth3, nestedDepth4, nestedDepth5,
+    cyclicEffectA, cyclicEffectB]
+
+def nestedSegments : List Segment :=
+  [ nestedArguments 521 501 300
+  , nestedArguments 522 502 501
+  , nestedArguments 523 503 502
+  , nestedArguments 524 504 503
+  , nestedArguments 525 505 504 ]
+
+def nestedAccess : List ProvenanceAccess :=
+  effectAccess ++ [501, 502, 503, 504, 505, 510, 511, 521, 522, 523, 524, 525].flatMap fun id =>
+    [ ⟨scope, ⟨.agentToolCall, id⟩, .authorized⟩
+    , ⟨scope, ⟨.agentOutputSegment, id⟩, .authorized⟩ ]
+
+example : resultMatches
+    (buildManifest scope 2 [.toolCall 300] [] [] [] nestedSegments nestedAccess
+      [] [] [] nestedEffects)
+    (.ok [⟨.agentRequest, 10⟩, ⟨.agentToolCall, 300⟩,
+      ⟨.agentToolCall, 501⟩, ⟨.agentToolCall, 502⟩,
+      ⟨.agentToolCall, 503⟩, ⟨.agentToolCall, 504⟩,
+      ⟨.agentOutputSegment, 521⟩, ⟨.agentOutputSegment, 522⟩,
+      ⟨.agentOutputSegment, 523⟩, ⟨.agentOutputSegment, 524⟩]) = true := by native_decide
 
 end Examples
 end CanonicalOutput.Hydration

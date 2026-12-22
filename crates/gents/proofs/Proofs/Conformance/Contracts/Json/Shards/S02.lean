@@ -18,6 +18,7 @@ import Proofs.Conformance.RootCandidates.CompletionLoop
 import Proofs.Conformance.SessionCustody
 import Proofs.Conformance.SurfacePublication
 import Proofs.Conformance.ToolRoot
+import Proofs.Conformance.ToolSurfaceFailure
 import Proofs.Conformance.TurnProgress
 import Proofs.Conformance.WorkspacePathCapability
 import Proofs.Session.Request.RemoteDelivery

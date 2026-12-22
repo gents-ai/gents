@@ -716,6 +716,8 @@ impl AgentDaemon {
         );
         options.configuration_guard = inputs.in_flight_selection.configuration_guard();
         options.prior_file_activity = prior_file_activity.clone();
+        options.prior_checkpoint = (!summaries.is_empty())
+            .then(|| gents_loop::prompt::join_compaction_summaries(&summaries));
         let pre_split = compaction::pre_split_action(options.mode);
         let projected = match pre_split {
             compaction::PreSplitAction::StripAll => provider_view_tagged(history)?,
@@ -800,7 +802,6 @@ impl AgentDaemon {
             repaired
         };
         if let Some(exact) = result.exact_reduction() {
-            let summary = exact.checkpoint;
             let sequence_rows = sequenced_history
                 .iter()
                 .map(|row| {
@@ -843,9 +844,7 @@ impl AgentDaemon {
                 )
                 .await
                 {
-                    Ok(entry) => {
-                        summaries.push(compaction::bounded_summary(entry.summary));
-                    }
+                    Ok(_) => {}
                     Err(error)
                         if gents_session::session::StaleCompactionGeneration::occurs_in(
                             error.as_ref(),
@@ -868,7 +867,6 @@ impl AgentDaemon {
                             session_id = %request.session_id,
                             "compaction generation advanced twice; using the verified request-local compaction without appending it"
                         );
-                        summaries.push(compaction::bounded_summary(summary.to_string()));
                     }
                     Err(error) => return Err(error),
                 }
@@ -880,15 +878,14 @@ impl AgentDaemon {
                         .saturating_add(exact.compacted_prefix.len()),
                     "using non-durable request-local compaction because no canonical session cursor could be proven"
                 );
-                summaries.push(compaction::bounded_summary(summary.to_string()));
             } else {
                 tracing::info!(
                     request_id = %request.request_id,
                     session_id = %request.session_id,
                     "using request-local compaction for an older background snapshot"
                 );
-                summaries.push(compaction::bounded_summary(summary.to_string()));
             }
+            summaries = vec![compaction::bounded_summary(exact.checkpoint.to_owned())];
         }
 
         let built = self

@@ -78,6 +78,11 @@ pub fn default_hidden(name: &str) -> bool {
     )
 }
 
+/// Lean `ToolPresentation.defaultHiddenPlugin`.
+pub fn default_hidden_plugin(name: &str) -> bool {
+    !is_gateway(name)
+}
+
 /// Lean `ToolPresentation.listedAfterWiring`.
 pub fn listed_after_wiring(
     default_hidden: bool,

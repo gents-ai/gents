@@ -50,3 +50,6 @@ gents-p2p = { path = ".", features = ["test-fixtures", "typescript"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
+
+[lints]
+workspace = true

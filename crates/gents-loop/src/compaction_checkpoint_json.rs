@@ -9,7 +9,7 @@ use super::ContinuationCheckpoint;
 /// Only the non-guided JSON boundary accepts singleton text for a canonical
 /// string-list property. The type's schema selects those properties; unknown
 /// fields, mixed arrays and duplicate names still fail canonical validation.
-pub(super) fn decode(raw: &str) -> Result<ContinuationCheckpoint, serde_json::Error> {
+pub(super) fn decode(raw: &str) -> Result<(ContinuationCheckpoint, bool), serde_json::Error> {
     let mut decoder = serde_json::Deserializer::from_str(raw);
     let mut object = decoder.deserialize_map(CheckpointObject)?;
     decoder.end()?;
@@ -23,7 +23,11 @@ pub(super) fn decode(raw: &str) -> Result<ContinuationCheckpoint, serde_json::Er
             }
         }
     }
-    serde_json::from_value(Value::Object(object))
+    let has_next_actions = object.contains_key("next_actions");
+    Ok((
+        serde_json::from_value(Value::Object(object))?,
+        has_next_actions,
+    ))
 }
 
 struct CheckpointObject;

@@ -72,7 +72,7 @@ impl BuildStanding {
 pub async fn claim_startup_readiness(
     node: &std::sync::Arc<defra_node::Node>,
     node_did: &str,
-) -> anyhow::Result<()> {
+) -> anyhow::Result<gents_protocol::startup_recovery::PriorRunObservation> {
     crate::runtime::node_readiness_publisher::claim_node_readiness_for_new_process(node, node_did)
         .await
 }

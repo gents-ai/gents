@@ -1,6 +1,13 @@
 use super::*;
 
 #[test]
+fn active_summary_ranges_match_executed_model() {
+    gents_lean_vocab::families::compaction_checkpoint_active_summaries::replay(|entries| {
+        active_summaries(entries).to_vec()
+    });
+}
+
+#[test]
 fn checkpoint_wire_fallback_matches_executed_model() {
     gents_lean_vocab::families::compaction_checkpoint_fallback_checkpoint::replay(|i| {
         parse_fallback_checkpoint(&i.raw)

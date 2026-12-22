@@ -789,6 +789,51 @@ impl ToolDyn for EffectBatchProbe {
     }
 }
 
+pub(crate) struct NestedEffectProbe(pub(crate) EffectBatchEvents);
+
+impl ToolDyn for NestedEffectProbe {
+    fn hidden(&self) -> bool {
+        false
+    }
+
+    fn name(&self) -> String {
+        "nest".into()
+    }
+
+    fn definition<'a>(&'a self, _: String) -> BoxFuture<'a, ToolDefinition> {
+        simple_tool_def("nest", "")
+    }
+
+    fn call<'a>(
+        &'a self,
+        args: String,
+        context: &'a ToolCallEnvelope,
+    ) -> BoxFuture<'a, Result<String, ToolError>> {
+        Box::pin(async move {
+            let args: Value = serde_json::from_str(&args).unwrap();
+            let depth = args["depth"].as_u64().unwrap() as u32;
+            let swallow = args["swallow_fatal"].as_bool().unwrap_or(false);
+            let Some(dispatcher) = context.effects() else {
+                self.0.lock().unwrap().push(format!("leaf:{depth}"));
+                return Ok(format!("leaf:{depth}"));
+            };
+            self.0.lock().unwrap().push(format!("enter:{depth}"));
+            let next = json!({"depth": depth + 1, "swallow_fatal": swallow}).to_string();
+            match dispatcher.call(context, depth + 1, "nest", &next).await {
+                Ok(outcome) => Ok(format!("node:{depth}->{}", outcome.model_facing_text())),
+                Err(error) if swallow => {
+                    self.0.lock().unwrap().push(format!("swallowed:{depth}"));
+                    Ok(format!("swallowed:{depth}:{error:?}"))
+                }
+                Err(error) => Err(ToolError::ReportedFailure {
+                    class: FailureClass::ToolReturnedError,
+                    text: format!("{error:?}"),
+                }),
+            }
+        })
+    }
+}
+
 pub(crate) struct EffectBatchHook {
     pub(crate) events: EffectBatchEvents,
     pub(crate) approval: Semaphore,
@@ -908,6 +953,18 @@ impl SessionHook for EffectBatchHook {
         } else {
             crate::ToolResultHookAction::Continue
         }
+    }
+
+    async fn settle_tool_effects(
+        &self,
+        parent_internal_id: &str,
+        _: &ToolOutcome,
+    ) -> Result<(), String> {
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("settle:{parent_internal_id}"));
+        Ok(())
     }
 
     async fn finish_tool_effect(

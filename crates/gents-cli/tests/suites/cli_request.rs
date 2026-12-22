@@ -333,3 +333,208 @@ async fn create_started_session(
     .await?;
     Ok(())
 }
+
+/// While a read-only CLI command holds the home store lock and a polling CLI
+/// runs `gents utils debug request show`, starting `gents runtime server` still
+/// wins the home instead of failing with "another Gents runtime is already
+/// using", and the polling CLI waits for startup and succeeds against the live
+/// runtime.
+#[nuclei::test(threads = 2)]
+async fn starting_runtime_wins_home_over_cli_lock_and_polling_debug_show() -> Result<()> {
+    use anyhow::Context as _;
+    use gents_store::local::home::{is_runtime_startup_reserved, lock_home_store_as, StoreHolder};
+
+    let home = CliServedMockHome::builder("cli-lock-yield").initialize()?;
+    let node_did = home.node_did().to_owned();
+    let home_dir = home.home_dir().to_path_buf();
+    let gents_home = home_dir.join(".gents");
+    let request_id = format!("lock-yield-{}", Uuid::new_v4().simple());
+    let session_id = format!("lock-yield-session-{}", Uuid::new_v4().simple());
+
+    // Boot once to seed a request row, then stop the server so the home is
+    // offline as during a service restart (while `home` keeps the tempdir alive).
+    let wait_deadline = gents_store::test_support::STALL_CEILING;
+    let seed_port = allocate_port()?;
+    let seed_graphql = graphql_url(seed_port);
+    {
+        let _seed_server = spawn_server(&home_dir, seed_port)?;
+        wait_for_runtime_state_graphql(&home_dir, &seed_graphql, wait_deadline).await?;
+        graphql_query(
+            &seed_graphql,
+            &format!(
+                r#"mutation {{
+                    create_AgentRequest(input: {{purpose: "normal",
+                        request_id: "{request_id}",
+                        node_did: "{node_did}",
+                        agent_did: "test-agent",
+                        session_id: "{session_id}",
+                        content: "request inspected across service restart",
+                        lifecycle_state: "completed",
+                        created_at: "2026-05-20T10:00:00Z",
+                        retry_count: 0,
+                        request_hop: 0
+                    }}) {{ _docID }}
+                }}"#
+            ),
+        )
+        .await?;
+    }
+    // Wait until the stopped seed server has released `data.lock` before taking it as a CLI.
+    nuclei::time::timeout(
+        wait_deadline,
+        gents_store::local::home::wait_for_store_release(
+            &gents_home,
+            &gents_store::local::home::default_data_dir(&gents_home),
+        ),
+    )
+    .await
+    .context("timed out waiting for seed server to release store")??;
+
+    // Remove the unheld reservation file left by the seed server so creating it
+    // emits an OS filesystem event as soon as the restarted server enters startup.
+    let _ = std::fs::remove_file(
+        gents_home.join(gents_store::local::home::RUNTIME_STARTUP_LOCK_FILE_NAME),
+    );
+
+    // 1. Hold `data.lock` as a CLI command (`gents utils debug request show`).
+    let cli_lock = lock_home_store_as(
+        &gents_home,
+        &StoreHolder::cli(Some("gents utils debug request show".to_owned())),
+    )
+    .context("holding store lock as CLI command")?;
+
+    let (fs_tx, fs_rx) = std::sync::mpsc::channel();
+    let mut watcher = notify::recommended_watcher(move |event| {
+        let _ = fs_tx.send(event);
+    })
+    .context("watching home for runtime-startup.lock")?;
+    notify::Watcher::watch(
+        &mut watcher,
+        &gents_home,
+        notify::RecursiveMode::NonRecursive,
+    )
+    .context("watching gents home directory")?;
+
+    // 2. Start `gents runtime server` while `cli_lock` holds `data.lock`.
+    let port = allocate_port()?;
+    let graphql = graphql_url(port);
+    let mut server = nuclei::process::Command::new(cli_bin())
+        .env("HOME", &home_dir)
+        .env("RUST_LOG", "error")
+        .current_dir(&home_dir)
+        .args(["runtime", "server", "--http-port", &port.to_string()])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .context("spawning gents runtime server")?;
+    let mut server_stderr = nuclei::io::AsyncBufReadExt::lines(nuclei::io::BufReader::new(
+        server.stderr.take().context("taking server stderr")?,
+    ));
+    let stderr_drain = nuclei::spawn(async move {
+        let mut rest = String::new();
+        while let Ok(Some(line)) = server_stderr.next_line().await {
+            rest.push_str(&line);
+            rest.push('\n');
+        }
+        rest
+    });
+
+    // Wait for the OS event showing `runtime-startup.lock` is reserved by the starting server.
+    let gents_home_for_wait = gents_home.clone();
+    let reserved = nuclei::task::spawn_blocking(move || -> Result<bool> {
+        let deadline = std::time::Instant::now() + wait_deadline;
+        loop {
+            if is_runtime_startup_reserved(&gents_home_for_wait)? {
+                return Ok(true);
+            }
+            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+            if remaining.is_zero() {
+                return Ok(false);
+            }
+            let _ = fs_rx.recv_timeout(remaining.min(std::time::Duration::from_millis(50)));
+        }
+    })
+    .await?;
+    drop(watcher);
+    if !reserved {
+        let _ = server.kill().await;
+        let stderr = stderr_drain.join().await.unwrap_or_default();
+        anyhow::bail!(
+            "starting server did not reserve runtime-startup.lock while waiting on CLI holder; server stderr:\n{stderr}"
+        );
+    }
+    if let Some(status) = server.try_wait()? {
+        let stderr = stderr_drain.join().await.unwrap_or_default();
+        anyhow::bail!(
+            "server exited prematurely ({status}) while CLI held data.lock; server stderr:\n{stderr}"
+        );
+    }
+
+    // 3. While the server holds `runtime-startup.lock` and waits for `cli_lock`,
+    //    launch two concurrent `gents utils debug request show` subprocesses.
+    let spawn_debug_show = || {
+        nuclei::process::Command::new(cli_bin())
+            .env("HOME", &home_dir)
+            .current_dir(&home_dir)
+            .args([
+                "utils",
+                "debug",
+                "request",
+                "show",
+                "--output",
+                "json",
+                &request_id,
+            ])
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::piped())
+            .kill_on_drop(true)
+            .spawn()
+            .context("spawning polling debug request show")
+    };
+    let polling_cli_a = spawn_debug_show()?;
+    let polling_cli_b = spawn_debug_show()?;
+
+    // 4. Release the initial CLI lock: the server wins `data.lock`, boots, and
+    //    publishes `runtime.json`, then both polling CLIs succeed against it.
+    drop(cli_lock);
+
+    if let Err(error) = wait_for_runtime_state_graphql(&home_dir, &graphql, wait_deadline).await {
+        let _ = server.kill().await;
+        let stderr = stderr_drain.join().await.unwrap_or_default();
+        return Err(error.context(format!("server stderr:\n{stderr}")));
+    }
+    for polling_cli in [polling_cli_a, polling_cli_b] {
+        let cli_output = match nuclei::time::timeout(wait_deadline, polling_cli.wait_with_output())
+            .await
+        {
+            Ok(output) => output?,
+            Err(elapsed) => {
+                let _ = server.kill().await;
+                let stderr = stderr_drain.join().await.unwrap_or_default();
+                anyhow::bail!(
+                    "timed out waiting for polling debug request show ({elapsed}); server stderr:\n{stderr}"
+                );
+            }
+        };
+        if !cli_output.status.success() {
+            let _ = server.kill().await;
+            let stderr = stderr_drain.join().await.unwrap_or_default();
+            anyhow::bail!(
+                "polling debug request show failed: stdout={}, stderr={}\nserver stderr:\n{stderr}",
+                String::from_utf8_lossy(&cli_output.stdout),
+                String::from_utf8_lossy(&cli_output.stderr),
+            );
+        }
+        let shown: Value = serde_json::from_slice(&cli_output.stdout)
+            .context("decoding polling debug request show JSON")?;
+        assert_eq!(
+            shown.pointer("/request/request_id").and_then(Value::as_str),
+            Some(request_id.as_str())
+        );
+    }
+
+    let _ = server.kill().await;
+    let _ = stderr_drain.join().await;
+    Ok(())
+}

@@ -106,7 +106,13 @@ impl SessionMessageCall for ToolCallLifecycle {
         start: &DispatchStart,
         admission: &Self::Admission,
     ) -> Result<Option<DateTime<Utc>>> {
-        super::delivery::start_running_in_txn(txn, start, None, Some(admission)).await
+        Ok(
+            match super::delivery::start_running_in_txn(txn, start, None, Some(admission)).await? {
+                super::delivery::DispatchStartOutcome::Started(started_at) => Some(started_at),
+                super::delivery::DispatchStartOutcome::Reused(_)
+                | super::delivery::DispatchStartOutcome::Rejected => None,
+            },
+        )
     }
 
     async fn publish_background_receipt_in_txn(

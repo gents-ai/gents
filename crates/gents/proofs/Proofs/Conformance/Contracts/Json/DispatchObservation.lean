@@ -24,13 +24,15 @@ def StepWire.ofModel (input : Input) : StepWire := ⟨input.acknowledged, input.
 
 def StepWire.toModel (step : StepWire) : Input := ⟨step.acknowledged, step.policyAllows⟩
 
-/-- The call hook's action projected from the model's observation. The hook reports a refusal
-only as a reason string, and a dispatch whose commit receipt is lost is retried idempotently and
-then refused as no longer pending, exactly like a replay, so production cannot tell the model's
-`unacknowledged` from `replay`; that finer distinction is model-only. -/
+/-- The call hook's action projected from the model's observation. A single
+ambiguous commit recovers idempotently inside `start_running_canonical`, so an
+unacknowledged dispatch (`acknowledged = false`) is one whose every retry loses
+its commit receipt and fails with a storage refusal (`"refused"`), whereas a
+second caller replaying an already-running row is rejected as no longer pending
+(`"refused_not_pending"`). -/
 def hookActionClass : Observation → String
   | .fresh => "invoke"
-  | .unacknowledged => "refused_not_pending"
+  | .unacknowledged => "refused"
   | .replay => "refused_not_pending"
   | .rejected => "refused"
 

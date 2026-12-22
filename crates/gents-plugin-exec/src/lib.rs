@@ -14,6 +14,7 @@ pub mod job_calls;
 pub mod model_calls;
 pub mod rounds;
 mod service;
+mod service_lifecycle;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
 #[cfg(test)]

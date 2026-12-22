@@ -448,7 +448,7 @@ pub struct InitArgs {
     #[arg(
         long,
         value_name = "LABEL",
-        help = "Keychain label for --identity-backend macos-keychain or macos-system-keychain."
+        help = "Keychain label for --identity-backend macos-keychain or macos-system-keychain (macos-system-keychain is for single-user or dedicated daemon hosts only)."
     )]
     pub keychain_label: Option<String>,
     #[arg(

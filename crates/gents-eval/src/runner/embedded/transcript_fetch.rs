@@ -80,6 +80,7 @@ pub(super) struct ChildLink {
     pub(super) lifecycle_state: Option<String>,
     pub(super) caused_by_tool_call_id: Option<String>,
     pub(super) caused_by_tool_call_doc_id: Option<String>,
+    pub(super) same_session: bool,
 }
 
 pub(super) struct RequestForest {
@@ -219,6 +220,7 @@ impl RequestForest {
                             .map(|state| state.as_str().to_owned()),
                         caused_by_tool_call_id: child.caused_by_parent_tool_call_id.clone(),
                         caused_by_tool_call_doc_id: child.caused_by_parent_tool_call_doc_id.clone(),
+                        same_session: same,
                     };
                     if let Some(child_doc_id) = child.doc_id.clone() {
                         if !self.request_by_doc_id.contains_key(&child_doc_id) {

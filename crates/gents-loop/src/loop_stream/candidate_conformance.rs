@@ -110,6 +110,20 @@ fn has_control(value: &serde_json::Value) -> bool {
 }
 
 fn error(kind: &str) -> CompletionError {
+    if kind == "capture_store" {
+        return CompletionError::HttpError(crate::provider::http::Error::Instance(Box::new(
+            crate::rendered_request::transport::TransportError::CaptureFailed {
+                capture_scope: "inference.1".to_string(),
+                turn_index: 0,
+                attempt: 0,
+                source: crate::rendered_request::scope::CaptureBodyError::Persist(
+                    crate::rendered_request::RenderedRequestError::TransientStore(Box::new(
+                        std::io::Error::other("embedded transaction commit timed out after 60s"),
+                    )),
+                ),
+            },
+        )));
+    }
     CompletionError::ProviderError(match kind {
         "parse" => "BadRequestError: Expecting value [same]: line 1 column 28 (char 27)",
         "reasoning" => "400 invalid_request_error: messages.1.content.0: Invalid `signature` in `thinking` block",
@@ -227,6 +241,11 @@ fn config(
         context_calibration: Default::default(),
         retry_policy: CompletionRetryPolicy {
             transport_backoff: vec![Duration::from_millis(5); input.transport as usize],
+            store_transient_backoff: vec![
+                Duration::from_millis(5);
+                crate::completion_retry::DEFAULT_STORE_TRANSIENT_BACKOFF
+                    .len()
+            ],
             max_resample: input.resample as u32,
             max_empty_resample: 1,
             allow_repair: input.repair,

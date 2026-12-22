@@ -9,6 +9,25 @@ pub const MAX_DECLARED_OUTPUT_MIB: u32 = 4;
 /// Bounds the host-serviced request rounds one guest invocation may take, at
 /// four times the unset default of 64.
 pub const MAX_DECLARED_ROUNDS: u32 = 256;
+/// Maximum byte length of a single plugin namespace or name component.
+pub const MAX_PLUGIN_COMPONENT_LEN: usize = 128;
+
+pub fn is_valid_plugin_component(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= MAX_PLUGIN_COMPONENT_LEN
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+}
+
+pub fn parse_plugin_coordinate(coordinate: &str) -> Option<(&str, &str)> {
+    let (namespace, name) = coordinate.split_once('/')?;
+    if is_valid_plugin_component(namespace) && is_valid_plugin_component(name) {
+        Some((namespace, name))
+    } else {
+        None
+    }
+}
 
 /// Host-authored evidence for an installed plugin attempt. The enclosing tool
 /// record supplies request identity and generation; guests cannot supply it.

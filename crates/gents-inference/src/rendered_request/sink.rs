@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use anyhow::{anyhow, Context, Result};
 use defra_node::Node as EmbeddedNode;
+use rapidhash::RapidHashMap;
 use serde_json::Value;
 
 async fn capture_session_binding(
@@ -44,6 +45,7 @@ pub enum CaptureOutcome {
 pub struct DefraRenderedRequestSink {
     node: Arc<EmbeddedNode>,
     agent_signer: Option<gents_store::identity::ManagedAgentSigner>,
+    block_pins: Arc<BlockPinCache>,
 }
 
 impl std::fmt::Debug for DefraRenderedRequestSink {
@@ -57,6 +59,7 @@ impl DefraRenderedRequestSink {
         Self {
             node,
             agent_signer: None,
+            block_pins: Arc::default(),
         }
     }
 
@@ -68,6 +71,7 @@ impl DefraRenderedRequestSink {
         Self {
             node,
             agent_signer: Some(agent_signer),
+            block_pins: Arc::default(),
         }
     }
 
@@ -85,6 +89,7 @@ impl DefraRenderedRequestSink {
         Ok(Self {
             node,
             agent_signer: Some(signer),
+            block_pins: Arc::default(),
         })
     }
 
@@ -370,11 +375,13 @@ impl DefraRenderedRequestSink {
         let provenance_chunks = super::encoding::chunk_capture_layout(&provenance_payload_layout);
         let blocks = unique_blocks(&[&request_chunks, &provenance_chunks]);
 
+        let pin_cache = self.block_pins.clone();
         let capture_container = access
             .transact_write("rendered_request.capture", |txn| {
                 let (request_chunks, provenance_chunks) = (&request_chunks, &provenance_chunks);
                 let (blocks, rendered, provenance_json) = (&blocks, &rendered, &provenance_json);
                 let context_accounting = &context_accounting;
+                let pin_cache = pin_cache.clone();
                 Box::pin(async move {
                     let (session_doc_id, agent_did) =
                         capture_session_binding(txn, rendered).await?;
@@ -386,11 +393,13 @@ impl DefraRenderedRequestSink {
                         session_doc_id,
                         agent_did,
                     };
-                    let mut pins = pin_blocks_in_txn(txn, &scope, blocks).await?;
+                    let cache = Some(pin_cache.as_ref());
+                    let mut pins = pin_blocks_in_txn(txn, &scope, blocks, cache).await?;
                     let request =
-                        encode_payload_tree(txn, &scope, request_chunks, &mut pins).await?;
+                        encode_payload_tree(txn, &scope, request_chunks, &mut pins, cache).await?;
                     let provenance =
-                        encode_payload_tree(txn, &scope, provenance_chunks, &mut pins).await?;
+                        encode_payload_tree(txn, &scope, provenance_chunks, &mut pins, cache)
+                            .await?;
                     let container = super::encoding::encode_container(&request, &provenance)?;
                     Self::create_in_txn(
                         txn,
@@ -408,13 +417,14 @@ impl DefraRenderedRequestSink {
                         )
                         .await?;
                     }
-                    Ok(container)
+                    Ok((scope.session_doc_id, pins))
                 })
             })
             .await;
 
         match capture_container {
-            Ok(_) => {
+            Ok((session_doc_id, pins)) => {
+                self.block_pins.record(&session_doc_id, pins);
                 tracing::debug!(
                     capture_key = %rendered.capture_key,
                     request_id = %rendered.request_id,
@@ -447,8 +457,9 @@ impl DefraRenderedRequestSink {
                 Ok(None) => Err(create_error.context(
                     "no RenderedRequest matches the capture key to reconcile with the failed create",
                 )),
-                Err(lookup_error) => Err(create_error.context(format!(
-                    "re-reading the RenderedRequest by capture key after the failed create also failed: {lookup_error:#}"
+                Err(lookup_error) => Err(anyhow::Error::new(CaptureReconcileError::new(
+                    create_error,
+                    lookup_error,
                 ))),
             },
         }
@@ -582,6 +593,67 @@ struct BlockPin {
     field_commit_cid: String,
 }
 
+/// Committed pins, so a follow-up capture reads commits only for the blocks it
+/// adds. A stored block's `payload` field commit never changes.
+#[derive(Default)]
+struct BlockPinCache {
+    sessions: std::sync::Mutex<RapidHashMap<String, RapidHashMap<String, BlockPin>>>,
+}
+
+const PIN_CACHE_MAX_PINS: usize = 8192;
+
+impl BlockPinCache {
+    fn take(
+        &self,
+        session_doc_id: &str,
+        blocks: &[&super::encoding::ChunkedBlock],
+    ) -> std::collections::BTreeMap<String, BlockPin> {
+        let sessions = self.lock();
+        let Some(session) = sessions.get(session_doc_id) else {
+            return std::collections::BTreeMap::new();
+        };
+        blocks
+            .iter()
+            .filter_map(|block| {
+                session
+                    .get(&block.content_key)
+                    .map(|pin| (block.content_key.clone(), pin.clone()))
+            })
+            .collect()
+    }
+
+    fn record(&self, session_doc_id: &str, pins: std::collections::BTreeMap<String, BlockPin>) {
+        let mut sessions = self.lock();
+        sessions
+            .entry(session_doc_id.to_owned())
+            .or_default()
+            .extend(pins);
+        while sessions.values().map(RapidHashMap::len).sum::<usize>() > PIN_CACHE_MAX_PINS {
+            let victim = sessions
+                .keys()
+                .find(|session| session.as_str() != session_doc_id)
+                .cloned();
+            match victim {
+                Some(victim) => {
+                    sessions.remove(&victim);
+                }
+                None => {
+                    sessions.remove(session_doc_id);
+                    break;
+                }
+            }
+        }
+    }
+
+    fn lock(
+        &self,
+    ) -> std::sync::MutexGuard<'_, RapidHashMap<String, RapidHashMap<String, BlockPin>>> {
+        self.sessions
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
 /// Typed variables preserve canonical JSON block bytes without GraphQL escaping.
 const CREATE_RENDERED_REQUEST_BLOCKS_MUTATION: &str = "mutation($input: \
 [RenderedRequestBlockMutationInputArg!]!) { create_RenderedRequestBlock(input: $input) { _docID content_key } }";
@@ -599,6 +671,26 @@ impl BlockScope {
     }
 }
 
+pub(crate) fn stored_blocks_query(
+    scope: &BlockScope,
+    keys: &[&str],
+) -> gents_protocol::document_query::Rendered {
+    use gents_protocol::document_query::{
+        fields::rendered_request_block as fields, Filter, Query, Selection,
+    };
+    let (session_doc_id, _) = scope.key("");
+    // Composite unique index `(content_key, session_doc_id)` plans `_in` on
+    // `content_key` + `_eq` on `session_doc_id` as exact composite lookups
+    // (`InScan { values, suffix_values }` / `ExactMatch`).
+    Query::select(Selection::doc_id().field(fields::CONTENT_KEY))
+        .filter(Filter::any_of(
+            fields::CONTENT_KEY,
+            keys.iter().map(|key| scope.key(key).1),
+        ))
+        .filter(Filter::eq(fields::SESSION_DOC_ID, session_doc_id))
+        .render()
+}
+
 async fn stored_block_doc_ids_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     scope: &BlockScope,
@@ -608,18 +700,7 @@ async fn stored_block_doc_ids_in_txn(
     if keys.is_empty() {
         return Ok(stored);
     }
-    let query = {
-        use gents_protocol::document_query::{
-            fields::rendered_request_block as fields, Filter, Query, Selection,
-        };
-        Query::select(Selection::doc_id().field(fields::CONTENT_KEY))
-            .filter(Filter::eq(fields::SESSION_DOC_ID, scope.key("").0))
-            .filter(Filter::any_of(
-                fields::CONTENT_KEY,
-                keys.iter().map(|key| scope.key(key).1),
-            ))
-            .render()
-    };
+    let query = stored_blocks_query(scope, keys);
     let response = txn.run(&query).await?;
     let rows = response
         .get("data")
@@ -717,25 +798,43 @@ async fn pin_blocks_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     scope: &BlockScope,
     blocks: &[&super::encoding::ChunkedBlock],
+    cache: Option<&BlockPinCache>,
 ) -> Result<std::collections::BTreeMap<String, BlockPin>> {
-    let mut pins = std::collections::BTreeMap::new();
+    let cached = cache
+        .map(|cache| cache.take(&scope.session_doc_id, blocks))
+        .unwrap_or_default();
+    // Existence is read every time so a lost block still refuses the capture;
+    // only the commit lookup is skipped for cached blocks.
     let keys = blocks
         .iter()
         .map(|block| block.content_key.as_str())
         .collect::<Vec<_>>();
     let mut doc_ids = stored_block_doc_ids_in_txn(txn, scope, &keys).await?;
-    let missing = blocks
+    let created = blocks
         .iter()
         .copied()
         .filter(|block| !doc_ids.contains_key(&block.content_key))
         .collect::<Vec<_>>();
-    doc_ids.extend(create_blocks_in_txn(txn, scope, &missing).await?);
-    let witness_docs = blocks
+    doc_ids.extend(create_blocks_in_txn(txn, scope, &created).await?);
+    let mut pins = std::collections::BTreeMap::new();
+    let mut unpinned = Vec::new();
+    for block in blocks.iter().copied() {
+        match cached.get(&block.content_key) {
+            Some(pin) if pin.doc_id == doc_ids[&block.content_key] => {
+                pins.insert(block.content_key.clone(), pin.clone());
+            }
+            _ => unpinned.push(block),
+        }
+    }
+    if unpinned.is_empty() {
+        return Ok(pins);
+    }
+    let witness_docs = unpinned
         .iter()
         .map(|block| doc_ids[&block.content_key].clone())
         .collect::<Vec<_>>();
     let witnesses = super::commits::field_commits_in_txn(txn, &witness_docs, "payload").await?;
-    for ((block, doc_id), commit) in blocks.iter().zip(witness_docs).zip(witnesses) {
+    for ((block, doc_id), commit) in unpinned.iter().zip(witness_docs).zip(witnesses) {
         let commit = commit
             .with_context(|| format!("capture block {doc_id} lacks a payload field commit"))?;
         pins.insert(
@@ -776,6 +875,7 @@ async fn encode_payload_tree(
     scope: &BlockScope,
     chunks: &[super::encoding::ChunkedBlock],
     pins: &mut std::collections::BTreeMap<String, BlockPin>,
+    cache: Option<&BlockPinCache>,
 ) -> Result<super::encoding::EncodedJson> {
     use super::encoding::{self, ChunkedBlock, ManifestTree};
     anyhow::ensure!(
@@ -810,7 +910,7 @@ async fn encode_payload_tree(
             .map(|range| encoding::manifest_node_boundary_key(&boundary_keys[range]))
             .collect();
         let blocks = unique_blocks(&[&nodes]);
-        pins.extend(pin_blocks_in_txn(txn, scope, &blocks).await?);
+        pins.extend(pin_blocks_in_txn(txn, scope, &blocks, cache).await?);
         entries = payload_entries(&nodes, pins)?;
         height += 1;
     }
@@ -834,8 +934,8 @@ pub async fn store_shared_json_in_txn(
         return Ok(json.to_owned());
     }
     let blocks = unique_blocks(&[&chunks]);
-    let mut pins = pin_blocks_in_txn(txn, scope, &blocks).await?;
-    Ok(encode_payload_tree(txn, scope, &chunks, &mut pins)
+    let mut pins = pin_blocks_in_txn(txn, scope, &blocks, None).await?;
+    Ok(encode_payload_tree(txn, scope, &chunks, &mut pins, None)
         .await?
         .stored)
 }
@@ -870,7 +970,58 @@ pub fn defra_rendered_request_capture_factory_for_signer(
     Ok(capture_factory(DefraRenderedRequestSink {
         node,
         agent_signer: Some(signer),
+        block_pins: Arc::default(),
     }))
+}
+
+/// Both causes when persisting a rendered request and reconciling its durable
+/// fact both fail. When `create` failed neither transiently nor permanently on
+/// permissions/storage exhaustion and `lookup` hit a transient store timeout,
+/// `Error::source` exposes `lookup` so the store's transient classifier sees it.
+#[derive(Debug)]
+pub(crate) struct CaptureReconcileError {
+    create: gents_protocol::error_chain::PassedThrough,
+    lookup: gents_protocol::error_chain::PassedThrough,
+    source_is_lookup: bool,
+}
+
+impl CaptureReconcileError {
+    pub(crate) fn new(create: anyhow::Error, lookup: anyhow::Error) -> Self {
+        let create_transient =
+            gents_store::config_client::is_transient_store_failure_in(create.as_ref());
+        let create_hard_permanent =
+            gents_store::config_client::is_permission_denied_in(create.as_ref())
+                || gents_store::graphql::is_storage_full(create.as_ref());
+        let source_is_lookup = !create_transient
+            && !create_hard_permanent
+            && gents_store::config_client::is_transient_store_failure_in(lookup.as_ref());
+        Self {
+            create: gents_protocol::error_chain::PassedThrough::new(create),
+            lookup: gents_protocol::error_chain::PassedThrough::new(lookup),
+            source_is_lookup,
+        }
+    }
+}
+
+impl std::fmt::Display for CaptureReconcileError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "re-reading the RenderedRequest by capture key after the failed create also failed (create: {}; lookup: {})",
+            gents_protocol::error_chain::ErrorChain(&self.create),
+            gents_protocol::error_chain::ErrorChain(&self.lookup),
+        )
+    }
+}
+
+impl std::error::Error for CaptureReconcileError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        if self.source_is_lookup {
+            Some(&self.lookup)
+        } else {
+            Some(&self.create)
+        }
+    }
 }
 
 fn capture_factory(sink: DefraRenderedRequestSink) -> RenderedRequestCaptureFactory {

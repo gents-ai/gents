@@ -53,6 +53,8 @@ pub use execute::ResourceRelationship;
 pub(super) use fault_injection::record_statement;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use fault_injection::NativeOperationObservation;
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
+pub use fault_injection::{arm_node_operation_commit_timeout, NodeOperationFaultHandle};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use fault_injection::{count_statements, StatementCounts};
 #[cfg(feature = "embedded-node")]
@@ -64,9 +66,9 @@ pub(super) fn abandoned_operation_for_test(
 ) -> ConfigClientError {
     native::native_operation_abandoned(phase)
 }
-pub use owner_staged::CallbackAgentSelection;
 pub(super) use owner_staged::OwnerStagedRevocations;
 pub(super) use owner_staged::StagedRelation;
+pub use owner_staged::{CallbackAgentSelection, EventCursorSeedOutcome};
 pub use runtime_actor_authority::{
     actor_admitted, check_runtime_actor_authority, ensure_access_for_runtime_path,
     is_runtime_actor_authority_error, required_authority, ActingPrincipal, RequiredAuthority,

@@ -39,7 +39,7 @@ pub(crate) struct ProvisionArgs {
     #[arg(
         long,
         default_value_t = false,
-        help = "Create/load a macOS System-keychain software identity when the home is uninitialized."
+        help = "Create/load a macOS System-keychain software identity when the home is uninitialized (single-user or dedicated daemon hosts only; System keychain access is scoped by executable, not per-user)."
     )]
     pub(crate) bootstrap_macos_system_keychain: bool,
     #[arg(

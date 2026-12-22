@@ -93,7 +93,7 @@ fn equivalent(left: &str, right: &str) -> bool {
             "relationship" | "relationships" => "relationship",
             "embedding" | "embeddings" => "embedding",
             "version" | "versions" => "version",
-            "migration" | "migrations" => "migration",
+            "lens" | "lenses" | "migration" | "migrations" => "migration",
             "evolve" | "evolving" => "evolution",
             other => other,
         }
@@ -126,6 +126,21 @@ pub(super) fn resolve(path: &[String]) -> Option<Vec<String>> {
     }
     if lookup(path).is_ok() {
         return Some(path.to_vec());
+    }
+    let exact_len: Vec<Vec<String>> = PATHS
+        .iter()
+        .filter_map(|candidate| {
+            let words: Vec<_> = candidate.split_whitespace().map(str::to_owned).collect();
+            (words.len() == path.len()
+                && words
+                    .iter()
+                    .zip(path)
+                    .all(|(actual, requested)| equivalent(actual, requested)))
+            .then_some(words)
+        })
+        .collect();
+    if exact_len.len() == 1 {
+        return exact_len.into_iter().next();
     }
     for start in 0..path.len() {
         let matches = suffix_matches(&path[start..]);
@@ -231,7 +246,7 @@ fn lookup(path: &[String]) -> Result<&'static str> {
         ["collection", "list"] => Ok("collection list: no ID. Returns the application collection names; options.scope \"all\" adds the collections the runtime manages. Inspect one with collection get NAME."),
         ["collection", "get"] => Ok("collection get NAME: returns DefraDB field types, directives, version and metadata for any app or runtime collection. NAME may instead use target_id. Takes no options (no scope or sdl)."),
         ["collection", "create"] => Ok(r#"collection preview create: options.sdl is GraphQL SDL; collection names come from it, so omit target_id. Example: {"argv":["schema","collection","preview","create"],"options":{"sdl":"type WorkItem { handoff_id: String, title: String }"}}. Inspect the effect, then use next_call to create with options.digest. Scalars include String, Int, Float, Boolean and DateTime. An existing matching definition is a no-op; use collection update to change one."#),
-        ["collection", "update"] => Ok(r#"collection preview update NAME: options.patch is an RFC 6902 array using DefraDB's field names and /COLLECTION/... paths. Example: {"argv":["schema","collection","preview","update","WorkItem"],"options":{"patch":[{"op":"add","path":"/WorkItem/Fields/-","value":{"Name":"handoff_id","Kind":"String"}}]}}. For scalar Kind names, use SDL spelling: Boolean, not Bool. Read db help schema fields types. Inspect get before using field indexes, then review the preview and use next_call. DefraDB validates changes and may create a new version. A nullable field addition needs no lens; old rows have no supplied value. options.migration {"lenses":[{"source":LENS}]} carries verified lens workspaces (config source, use migration) that map old rows to the new version; it needs the get-collection, patch-collection and set-migration node permissions. Update writers separately through config; never fabricate historical values."#),
+        ["collection", "update"] => Ok(r#"collection preview update NAME: options.patch is an RFC 6902 array using DefraDB's field names and /COLLECTION/... paths. Example: {"argv":["schema","collection","preview","update","WorkItem"],"options":{"patch":[{"op":"add","path":"/WorkItem/Fields/-","value":{"Name":"handoff_id","Kind":"String"}}]}}. For scalar Kind names, use SDL spelling: Boolean, not Bool. Read db help schema fields types. Inspect get before using field indexes, then review the preview and use next_call. DefraDB validates changes and may create a new version. A nullable field addition needs no lens; old rows have no supplied value. options.migration {"lenses":[{"source":LENS}]} carries verified lens workspaces (config source, use migration) that map old rows to the new version; it needs the get-collection, patch-collection and set-migration node permissions. Follow a migration with collection preview materialize NAME and its next_call to advance cached rows. Update writers separately through config; never fabricate historical values."#),
         ["collection", "materialize"] => Ok("collection preview materialize NAME: no options. Review the preview and use next_call to advance cached documents through registered migrations to the active version. This creates no document commits and synthesizes no business values."),
         ["collection", "empty"] => Ok(r#"collection preview empty NAME: no options. The preview's loss counts the documents and lists the indexes whose entries go and the views reading the collection; review it, then use next_call. Every document is deleted from this node with its history; this cannot be undone, issues no replicated delete, and leaves the definition and its versions. Peers keep their own copies. A materialized view keeps its cached rows. A datastore surface entry, page data grant, event source, installed pack or P2P pairing that names the collection keeps working and is listed in loss.still_used_by: those are what will see the data disappear. Gents-managed collections are never emptied here. Needs the truncate-collection node permission, which the schema tool grant carries."#),
         ["collection", "remove"] => Ok(r#"collection preview remove NAME: no options. Removes an empty application collection: every version, its name and its indexes. Empty it first with collection preview empty NAME; the error for a non-empty collection returns that call. Review the preview's loss, then use next_call. A view reading the collection is left without a source, and DefraDB refuses while another collection's field relates to this one: remove that field or collection first. Refused while a datastore surface entry, a page data grant, an event source, an installed pack or a P2P pairing names the collection: the error lists each one with the call that releases it. After removal the name is free: collection create may reuse it and starts with no documents. Local to this node; peers keep their definitions and documents. Needs the patch-collection node permission."#),

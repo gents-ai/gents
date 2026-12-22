@@ -1032,3 +1032,11 @@ def retainedOutcomeRecovery : Family RetainedInput RetainedRecovery where
   model := retainedRecovery
 
 end Conformance.TriggerDelivery
+
+namespace Triggers.FireBudget
+
+deriving instance Lean.ToJson for RuntimeStatus, RuntimeStatusAction
+
+attribute [conformance_function] runtimeStatusAction
+
+end Triggers.FireBudget
