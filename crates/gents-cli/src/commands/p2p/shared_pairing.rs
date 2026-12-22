@@ -1091,9 +1091,9 @@ mod tests {
     async fn manual_exchange_authenticates_the_exact_invitation_candidate_and_progress(
     ) -> Result<()> {
         let directory = tempfile::tempdir()?;
-        let active = KeyIdentity::load_or_create(&directory.path().join("active.key"), None)?;
-        let candidate = KeyIdentity::load_or_create(&directory.path().join("candidate.key"), None)?;
-        let account = KeyIdentity::load_or_create(&directory.path().join("account.key"), None)?;
+        let active = KeyIdentity::load_or_create(directory.path().join("active.key"), None)?;
+        let candidate = KeyIdentity::load_or_create(directory.path().join("candidate.key"), None)?;
+        let account = KeyIdentity::load_or_create(directory.path().join("account.key"), None)?;
         let account = identity::Did::new(account.did())?;
         let active_did = identity::Did::new(active.did())?;
         let candidate_did = identity::Did::new(candidate.did())?;
