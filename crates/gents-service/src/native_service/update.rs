@@ -121,7 +121,11 @@ where
         executable(self.platform, bytes)
     }
 
-    pub fn definition_env_value(&self, bytes: &[u8], key: &str) -> Result<Option<String>> {
+    pub fn definition_env_value(
+        &self,
+        bytes: &[u8],
+        key: &str,
+    ) -> Result<super::environment::DefinitionEnvValue> {
         self.ensure_owned_definition(bytes)?;
         super::environment::read_definition_env_value(self.platform, bytes, key)
     }

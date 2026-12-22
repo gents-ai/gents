@@ -170,10 +170,10 @@ async fn publish(document_acp: DocumentAcp) -> anyhow::Result<Published> {
     })
 }
 
-/// Lean `Identity.NodePublication.periodic`: on a home on the node store the
-/// heartbeats and the directory publish and keep their records current
-/// (`heartbeats_on_the_node_store_beat_as_before`); on a Vera home no
-/// periodic publication writes a peer record at all
+/// Lean `Identity.NodePublication.periodic` + `P2pBroadcastGating.activity`:
+/// on a home on the node store with an active peer audience, the heartbeats
+/// publish and keep their records current; on a Vera home awaiting transport
+/// grants no periodic publication writes a peer record at all
 /// (`no_heartbeat_writes_a_peer_record_on_a_vera_home`), so none is readable
 /// and no beat fails updating one.
 #[nuclei::test(threads = 4)]

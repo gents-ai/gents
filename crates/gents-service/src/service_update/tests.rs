@@ -235,7 +235,7 @@ fn fixture_plan(home: &Path) -> Plan {
         enabled: false,
         accepted_deadline: (chrono::Utc::now() - chrono::Duration::seconds(1)).to_rfc3339(),
         p2p_enabled: false,
-        target_p2p_transport: crate::args::P2pTransportArg::None,
+        target_p2p_transport: Some(crate::args::P2pTransportArg::None),
         prior_peer_id: None,
         service_config_dir: home.join("missing-service"),
         user_home: home.into(),
@@ -1010,29 +1010,36 @@ fn verify_p2p_transition_handles_all_four_transport_transitions() {
     execute::verify_p2p_transition(
         true,
         Some("peer-1"),
-        P2pTransportArg::Pinc,
+        Some(P2pTransportArg::Pinc),
         &state("pinc", Some("peer-1")),
     )
     .unwrap();
     assert!(execute::verify_p2p_transition(
         true,
         Some("peer-1"),
-        P2pTransportArg::Pinc,
+        Some(P2pTransportArg::Pinc),
         &state("pinc", Some("peer-2")),
+    )
+    .is_err());
+    assert!(execute::verify_p2p_transition(
+        true,
+        None,
+        Some(P2pTransportArg::Pinc),
+        &state("pinc", None),
     )
     .is_err());
 
     execute::verify_p2p_transition(
         true,
         Some("peer-1"),
-        P2pTransportArg::None,
+        Some(P2pTransportArg::None),
         &state("none", None),
     )
     .unwrap();
     assert!(execute::verify_p2p_transition(
         true,
         Some("peer-1"),
-        P2pTransportArg::None,
+        Some(P2pTransportArg::None),
         &state("none", Some("peer-1")),
     )
     .is_err());
@@ -1040,25 +1047,41 @@ fn verify_p2p_transition_handles_all_four_transport_transitions() {
     execute::verify_p2p_transition(
         false,
         None,
-        P2pTransportArg::Pinc,
+        Some(P2pTransportArg::Pinc),
         &state("pinc", Some("peer-1")),
     )
     .unwrap();
     assert!(execute::verify_p2p_transition(
         false,
         None,
-        P2pTransportArg::Pinc,
+        Some(P2pTransportArg::Pinc),
         &state("pinc", None),
     )
     .is_err());
 
-    execute::verify_p2p_transition(false, None, P2pTransportArg::None, &state("none", None))
-        .unwrap();
+    execute::verify_p2p_transition(
+        false,
+        None,
+        Some(P2pTransportArg::None),
+        &state("none", None),
+    )
+    .unwrap();
     assert!(execute::verify_p2p_transition(
         false,
         None,
-        P2pTransportArg::None,
+        Some(P2pTransportArg::None),
         &state("pinc", Some("peer-1")),
+    )
+    .is_err());
+
+    execute::verify_p2p_transition(true, Some("peer-1"), None, &state("none", None)).unwrap();
+    execute::verify_p2p_transition(true, Some("peer-1"), None, &state("pinc", Some("peer-1")))
+        .unwrap();
+    assert!(execute::verify_p2p_transition(
+        true,
+        Some("peer-1"),
+        None,
+        &state("pinc", Some("peer-2"))
     )
     .is_err());
 }
@@ -1067,7 +1090,8 @@ fn verify_p2p_transition_handles_all_four_transport_transitions() {
 fn service_definition_env_overrides_network_settings_for_target_transport() {
     use crate::args::P2pTransportArg;
     use crate::native_service::{
-        NativeServiceConfig, NativeServiceManager, NativeServicePlatform, ProcessCommandRunner,
+        DefinitionEnvValue, NativeServiceConfig, NativeServiceManager, NativeServicePlatform,
+        ProcessCommandRunner,
     };
     use std::collections::BTreeMap;
 
@@ -1091,16 +1115,15 @@ fn service_definition_env_overrides_network_settings_for_target_transport() {
     let env_val = mac_manager
         .definition_env_value(&mac_updated, "GENTS_P2P_TRANSPORT")
         .unwrap();
-    assert_eq!(env_val.as_deref(), Some("pinc"));
-    let env_transport = env_val
-        .as_deref()
-        .map(stage::parse_p2p_transport_env)
-        .transpose()
-        .unwrap();
+    assert_eq!(env_val, DefinitionEnvValue::Set("pinc".to_owned()));
+    let DefinitionEnvValue::Set(raw) = env_val else {
+        unreachable!();
+    };
+    let env_transport = P2pTransportArg::parse_strict(&raw).unwrap();
     assert_eq!(
         crate::network_settings::resolve_p2p_transport(
             None,
-            env_transport,
+            Some(env_transport),
             Some(P2pTransportArg::None),
             None,
         ),
@@ -1120,8 +1143,47 @@ fn service_definition_env_overrides_network_settings_for_target_transport() {
     assert_eq!(
         linux_manager
             .definition_env_value(&linux_updated, "GENTS_P2P_TRANSPORT")
-            .unwrap()
-            .as_deref(),
-        Some("none")
+            .unwrap(),
+        DefinitionEnvValue::Set("none".to_owned())
     );
+
+    let with_nonmatching_unset = String::from_utf8(linux_updated.clone()).unwrap().replacen(
+        "[Service]\n",
+        "[Service]\nUnsetEnvironment=GENTS_P2P_TRANSPORT=pinc\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_nonmatching_unset.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::Set("none".to_owned())
+    );
+
+    let with_matching_unset = String::from_utf8(linux_updated.clone()).unwrap().replacen(
+        "[Service]\n",
+        "[Service]\nUnsetEnvironment=GENTS_P2P_TRANSPORT=none\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_matching_unset.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::Unset
+    );
+
+    let with_env_file = String::from_utf8(linux_updated).unwrap().replacen(
+        "[Service]\n",
+        "[Service]\nEnvironmentFile=/etc/gents.env\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_env_file.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::External
+    );
+
+    let bad_env_file = temp.path().join("bad-env.json");
+    std::fs::write(&bad_env_file, r#"{"GENTS_P2P_TRANSPORT": " none "}"#).unwrap();
+    assert!(crate::native_service::read_environment_file(&bad_env_file).is_err());
 }

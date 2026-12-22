@@ -268,7 +268,7 @@ async fn registry_heartbeat(
         nuclei::select! {
             _ = cancel.cancelled() => {
                 let should_mark_offline = ctx.published.is_some()
-                    || has_owned_online_registry_row(&ctx.node, &ctx.node_did, &ctx.network_id).await;
+                    || has_owned_online_registry_row(&ctx.node, &ctx.p2p, &ctx.node_did).await;
                 if should_mark_offline {
                     if let Err(error) = tick_registry(
                         &ctx.node,
@@ -318,7 +318,10 @@ async fn maybe_tick_registry(
     cancel: &CancellationToken,
     failure_message: &'static str,
 ) {
-    if !gate.evaluate(cancel).await.activity.writes_peer_record() {
+    let Some(snapshot) = gate.evaluate(cancel).await else {
+        return;
+    };
+    if !snapshot.activity.writes_peer_record() || cancel.is_cancelled() {
         return;
     }
     if let Err(error) = tick_registry(
@@ -343,28 +346,59 @@ async fn maybe_tick_registry(
 
 async fn has_owned_online_registry_row(
     node: &Arc<EmbeddedNode>,
+    p2p: &Arc<dyn defra_p2p_adapter::P2POperations>,
     node_did: &str,
-    network_id: &str,
 ) -> bool {
     use gents_protocol::document_query::{
         fields::peer_registry as fields, Filter, Query, Selection,
     };
 
+    let peer_id = match p2p.local_peer_id().await {
+        Ok(peer_id) => peer_id,
+        Err(error) => {
+            tracing::warn!(
+                node_did = %node_did,
+                error = %error,
+                "registry heartbeat: failed to read local peer id while checking shutdown retraction"
+            );
+            return false;
+        }
+    };
     let query = Query::select(Selection::new().field(fields::STATUS))
         .filter(
-            Filter::eq(fields::NODE_DID, node_did)
-                .and(Filter::eq(fields::NETWORK_ID, network_id))
+            Filter::eq(fields::PEER_ID, &peer_id)
+                .and(Filter::eq(fields::NODE_DID, node_did))
                 .and(Filter::eq(fields::STATUS, "online")),
         )
         .limit(1)
         .render();
-    let Ok(response) =
-        gents_store::graphql::read_rendered(node, &query, "query owned online PeerRegistry").await
-    else {
-        return false;
-    };
-    gents_store::graphql::rows::<serde_json::Value>(&response, "PeerRegistry")
-        .is_ok_and(|rows| !rows.is_empty())
+    let response =
+        match gents_store::graphql::read_rendered(node, &query, "query owned online PeerRegistry")
+            .await
+        {
+            Ok(response) => response,
+            Err(error) => {
+                tracing::warn!(
+                    node_did = %node_did,
+                    peer_id = %peer_id,
+                    error = %error,
+                    "registry heartbeat: failed to inspect owned PeerRegistry row during shutdown"
+                );
+                return false;
+            }
+        };
+    match gents_store::graphql::rows::<serde_json::Value>(&response, "PeerRegistry") {
+        Ok(rows) => !rows.is_empty(),
+        Err(error) => {
+            tracing::warn!(
+                node_did = %node_did,
+                peer_id = %peer_id,
+                error = %error,
+                "registry heartbeat: failed to decode PeerRegistry rows during shutdown"
+            );
+            false
+        }
+    }
 }
 
 async fn tick_registry(

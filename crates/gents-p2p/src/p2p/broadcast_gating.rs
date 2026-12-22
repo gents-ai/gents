@@ -174,7 +174,9 @@ mod tests {
 
     #[test]
     fn broadcast_gating_conforms_to_lean_model() {
-        use gents_lean_vocab::families::p2p_broadcast_gating_activity;
+        use gents_lean_vocab::families::{
+            p2p_broadcast_gating_activity, p2p_broadcast_gating_writes_peer_record,
+        };
 
         p2p_broadcast_gating_activity::replay::<BroadcastActivity, LeanLoop, TransportMode>(
             |input| {
@@ -196,6 +198,9 @@ mod tests {
                 activity
             },
         );
+        p2p_broadcast_gating_writes_peer_record::replay::<BroadcastActivity>(|input| {
+            input.state.writes_peer_record()
+        });
     }
 
     #[nuclei::test]

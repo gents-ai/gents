@@ -55,6 +55,11 @@ fn validate(environment: &BTreeMap<String, String>) -> Result<()> {
         if value.chars().any(char::is_control) {
             bail!("service environment variable {key:?} contains unsupported control characters");
         }
+        if key == "GENTS_P2P_TRANSPORT" {
+            crate::args::P2pTransportArg::parse_strict(value).map_err(|error| {
+                anyhow::anyhow!("service environment variable {key:?}: {error}")
+            })?;
+        }
     }
     Ok(())
 }
@@ -269,12 +274,23 @@ fn split_directives(text: &str) -> Result<Vec<String>> {
     Ok(directives)
 }
 
+/// Effective value of an environment variable observed in a rendered native
+/// service definition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DefinitionEnvValue {
+    Set(String),
+    Unset,
+    /// The systemd definition uses `EnvironmentFile=` or `PassEnvironment=`, so
+    /// the runtime value depends on host files or the user manager environment.
+    External,
+}
+
 /// Read the effective value of `key` from a rendered native service definition.
 pub(super) fn read_definition_env_value(
     platform: NativeServicePlatform,
     definition: &[u8],
     key: &str,
-) -> Result<Option<String>> {
+) -> Result<DefinitionEnvValue> {
     match platform {
         NativeServicePlatform::Macos => {
             let plist = plist::Value::from_reader_xml(definition)
@@ -284,11 +300,11 @@ pub(super) fn read_definition_env_value(
                 .and_then(|dictionary| dictionary.get("EnvironmentVariables"))
                 .and_then(plist::Value::as_dictionary)
             else {
-                return Ok(None);
+                return Ok(DefinitionEnvValue::Unset);
             };
             match env.get(key) {
-                None => Ok(None),
-                Some(value) => Ok(Some(
+                None => Ok(DefinitionEnvValue::Unset),
+                Some(value) => Ok(DefinitionEnvValue::Set(
                     value
                         .as_string()
                         .with_context(|| {
@@ -303,7 +319,8 @@ pub(super) fn read_definition_env_value(
                 std::str::from_utf8(definition).context("service definition is not UTF-8")?;
             let mut lines = text.lines();
             let mut in_service = false;
-            let mut found = None;
+            let mut found: Option<String> = None;
+            let mut unsets: Vec<String> = Vec::new();
             while let Some(line) = lines.next() {
                 let trimmed = line.trim();
                 if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
@@ -321,8 +338,16 @@ pub(super) fn read_definition_env_value(
                     continue;
                 };
                 match directive_key.trim() {
+                    "EnvironmentFile" | "PassEnvironment" => {
+                        return Ok(DefinitionEnvValue::External);
+                    }
                     "Environment" => {
-                        for assignment in parse_systemd_assignments(raw_value.trim()) {
+                        let rhs = raw_value.trim();
+                        if rhs.is_empty() {
+                            found = None;
+                            continue;
+                        }
+                        for assignment in parse_systemd_assignments(rhs) {
                             if let Some((var, val)) = assignment.split_once('=') {
                                 if var == key {
                                     found = Some(val.to_owned());
@@ -331,16 +356,30 @@ pub(super) fn read_definition_env_value(
                         }
                     }
                     "UnsetEnvironment" => {
-                        for token in parse_systemd_assignments(raw_value.trim()) {
-                            if token == key || token.starts_with(&format!("{key}=")) {
-                                found = None;
-                            }
+                        let rhs = raw_value.trim();
+                        if rhs.is_empty() {
+                            unsets.clear();
+                        } else {
+                            unsets.extend(parse_systemd_assignments(rhs));
                         }
                     }
                     _ => {}
                 }
             }
-            Ok(found)
+            // Per systemd.exec(5), UnsetEnvironment= applies after Environment=.
+            for token in unsets {
+                if token == key {
+                    found = None;
+                } else if let Some((var, val)) = token.split_once('=') {
+                    if var == key && found.as_deref() == Some(val) {
+                        found = None;
+                    }
+                }
+            }
+            Ok(match found {
+                Some(value) => DefinitionEnvValue::Set(value),
+                None => DefinitionEnvValue::Unset,
+            })
         }
     }
 }
@@ -348,7 +387,7 @@ pub(super) fn read_definition_env_value(
 fn parse_systemd_assignments(raw: &str) -> Vec<String> {
     let mut items = Vec::new();
     let mut current = String::new();
-    let mut in_quotes = false;
+    let mut quote: Option<char> = None;
     let mut escaped = false;
     for ch in raw.chars() {
         if escaped {
@@ -358,19 +397,31 @@ fn parse_systemd_assignments(raw: &str) -> Vec<String> {
             escaped = false;
             continue;
         }
-        match ch {
-            '\\' => {
+        match (quote, ch) {
+            (Some('\''), '\'') => {
+                quote = None;
+            }
+            (Some('\''), c) => {
+                current.push(c);
+            }
+            (Some('"'), '\\') | (None, '\\') => {
                 escaped = true;
             }
-            '"' => {
-                in_quotes = !in_quotes;
+            (Some('"'), '"') => {
+                quote = None;
             }
-            c if c.is_whitespace() && !in_quotes => {
+            (None, '"') => {
+                quote = Some('"');
+            }
+            (None, '\'') => {
+                quote = Some('\'');
+            }
+            (None, c) if c.is_whitespace() => {
                 if !current.is_empty() {
                     items.push(std::mem::take(&mut current));
                 }
             }
-            c => current.push(c),
+            (_, c) => current.push(c),
         }
     }
     if !current.is_empty() {

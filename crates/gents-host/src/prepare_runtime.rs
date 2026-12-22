@@ -47,18 +47,17 @@ fn refusal_reason(error: &anyhow::Error) -> RuntimePreparationRefusal {
 }
 
 fn recorded_transport(home: &Path, state: &StoredRuntimeState) -> Result<P2pTransportArg> {
-    match state.p2p_transport.as_str() {
-        "none" => Ok(P2pTransportArg::None),
-        "pinc" => Ok(P2pTransportArg::Pinc),
-        other => Err(anyhow::Error::from(refusal(
+    P2pTransportArg::parse_strict(&state.p2p_transport).map_err(|_| {
+        anyhow::Error::from(refusal(
             RuntimePreparationRefusal::Unsupported,
             format!(
-                "{} records p2p_transport {other:?}, which this release does not run (it runs \"pinc\" or \"none\"). Stop the runtime that recorded it, run `gents runtime reset --home {}`, then start again.",
+                "{} records p2p_transport {:?}, which this release does not run (it runs \"pinc\" or \"none\"). Stop the runtime that recorded it, run `gents runtime reset --home {}`, then start again.",
                 gents_service::home_state::runtime_state_path(home).display(),
+                state.p2p_transport,
                 home.display()
             ),
-        ))),
-    }
+        ))
+    })
 }
 
 pub struct PreparedStartup {
@@ -235,7 +234,7 @@ async fn prepare_inner(
                 let authorization =
                     GraphqlEndpoint::as_principal(endpoint.to_string(), identity.did())
                         .with_client_signing_capability(identity.client_signing_capability()?)?;
-                if requested_root.is_some() {
+                if requested_root.is_some() || !transport_matches {
                     let status = crate::readiness::fetch_local_operator_status(&authorization, CONTROL_TIMEOUT)
                         .await
                         .map_err(|error| anyhow::Error::from(refusal(

@@ -41,6 +41,11 @@ pub(crate) async fn idles(
 
 /// Single owner of periodic peer-publication gating and wake subscriptions
 /// (`Proofs/P2P/BroadcastGating.lean`, `PeerPublicationGate.tla`).
+///
+/// External premise: `defradb.rs@9c9d52a` (`pinc/src/endpoint.rs:571-607`)
+/// inserts a peer into its connected-peers map before emitting `PeerConnected`,
+/// so subscribing before initial observation and re-reading `connected_peers()`
+/// after each wake observes every connected peer.
 pub(crate) struct PeerPublicationGate {
     node: Arc<EmbeddedNode>,
     publication: Periodic,
@@ -92,7 +97,16 @@ impl PeerPublicationGate {
         }
     }
 
-    pub(crate) async fn evaluate(&mut self, cancel: &CancellationToken) -> BroadcastStatusSnapshot {
+    /// Evaluates live audience and provider eligibility, recording the latest
+    /// snapshot on the node. Returns `None` if `cancel` fired before a decision
+    /// completed so callers never write after cancellation.
+    pub(crate) async fn evaluate(
+        &mut self,
+        cancel: &CancellationToken,
+    ) -> Option<BroadcastStatusSnapshot> {
+        if cancel.is_cancelled() {
+            return None;
+        }
         let provider = node_periodic(&self.node, self.publication);
         let Some(p2p) = gents_store::node_access::operations(&self.node) else {
             let snapshot = BroadcastStatusSnapshot {
@@ -108,7 +122,7 @@ impl PeerPublicationGate {
                 audience_known: true,
             };
             record_broadcast_status(&self.node, snapshot.clone());
-            return snapshot;
+            return Some(snapshot);
         };
 
         if provider == PeriodicLoop::Idle {
@@ -125,13 +139,13 @@ impl PeerPublicationGate {
                 audience_known: true,
             };
             record_broadcast_status(&self.node, snapshot.clone());
-            return snapshot;
+            return Some(snapshot);
         }
 
         let hub_count = configured_hub_count(&self.node);
         let mut audience_known = true;
 
-        let connected_peer_count = match p2p.connected_peers().await {
+        let mut connected_peer_count = match p2p.connected_peers().await {
             Ok(peers) => peers.len(),
             Err(error) => {
                 tracing::warn!(
@@ -144,7 +158,7 @@ impl PeerPublicationGate {
             }
         };
 
-        let replicator_count = match p2p.get_replicators().await {
+        let mut replicator_count = match p2p.get_replicators().await {
             Ok(replicators) => replicators.len(),
             Err(error) => {
                 tracing::warn!(
@@ -158,18 +172,22 @@ impl PeerPublicationGate {
         };
 
         let mut enrolled_peer_count = 0usize;
-        if let Some(enrollment) = &self.enrollment {
-            // Wait for the enrollment owner's first verified projection when
-            // no other positive audience signal is present yet.
+        if let Some(enrollment) = self.enrollment.clone() {
             if hub_count == 0
                 && connected_peer_count == 0
                 && replicator_count == 0
                 && enrollment.active_enrolled_peer_count().is_none()
             {
-                if let Some(changes) = self.enrollment_changes.as_mut() {
-                    nuclei::select! {
-                        _ = cancel.cancelled() => {}
-                        _ = changes.changed() => {}
+                let woke_on_audience = self.wait_initial_authority_or_wake(cancel).await;
+                if cancel.is_cancelled() {
+                    return None;
+                }
+                if woke_on_audience {
+                    if let Ok(peers) = p2p.connected_peers().await {
+                        connected_peer_count = peers.len();
+                    }
+                    if let Ok(replicators) = p2p.get_replicators().await {
+                        replicator_count = replicators.len();
                     }
                 }
             }
@@ -204,13 +222,15 @@ impl PeerPublicationGate {
                         )
                         .await
                         {
-                            Ok((outcomes, _)) => {
-                                enrolled_peer_count = outcomes
+                            Ok((outcomes, authorized_server_peers)) => {
+                                let current_count = outcomes
                                     .values()
                                     .filter(|outcome| {
                                         matches!(outcome, EnrollmentAuthorityOutcome::Current(_))
                                     })
                                     .count();
+                                enrolled_peer_count =
+                                    current_count.max(authorized_server_peers.len());
                             }
                             Err(error) => {
                                 tracing::warn!(
@@ -232,6 +252,10 @@ impl PeerPublicationGate {
                     }
                 }
             }
+        }
+
+        if cancel.is_cancelled() {
+            return None;
         }
 
         let activity = decide_broadcast_activity(
@@ -266,7 +290,55 @@ impl PeerPublicationGate {
         } else {
             self.idle_logged = false;
         }
-        snapshot
+        Some(snapshot)
+    }
+
+    async fn wait_initial_authority_or_wake(&mut self, cancel: &CancellationToken) -> bool {
+        let connections_open = self.connections.is_some();
+        let pairing_open = self.pairing_applied.is_some();
+        let enrollment_open = self.enrollment_changes.is_some();
+        if !enrollment_open {
+            return false;
+        }
+        nuclei::select! {
+            _ = cancel.cancelled() => false,
+            changed = async {
+                match self.enrollment_changes.as_mut() {
+                    Some(receiver) => receiver.changed().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if changed.is_err() {
+                    self.enrollment_changes = None;
+                }
+                false
+            }
+            message = async {
+                match self.connections.as_mut() {
+                    Some(subscription) => subscription.recv().await,
+                    None => std::future::pending().await,
+                }
+            }, if connections_open => {
+                if message.is_none() {
+                    self.connections = None;
+                } else if let Some(subscription) = self.connections.as_mut() {
+                    while subscription.try_recv().is_ok() {}
+                    let _ = subscription.check_and_reset_dropped();
+                }
+                true
+            }
+            change = async {
+                match self.pairing_applied.as_mut() {
+                    Some(subscription) => subscription.recv().await,
+                    None => std::future::pending().await,
+                }
+            }, if pairing_open => {
+                if change.is_none() {
+                    self.pairing_applied = None;
+                }
+                true
+            }
+        }
     }
 
     pub(crate) async fn wait_for_wake(&mut self) {

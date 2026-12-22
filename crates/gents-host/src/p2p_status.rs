@@ -1,10 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use gents_p2p::p2p::broadcast_gating::{
-    configured_hub_count, latest_broadcast_status, BroadcastActivity,
+    configured_hub_count, decide_broadcast_activity, latest_broadcast_status,
+    subscribe_broadcast_status, BroadcastActivity, BroadcastAudience, TransportMode,
 };
+use gents_protocol::serve_lifecycle::ServeLifecycle;
 use gents_service::args::P2pTransportArg;
 use gents_service::home_state::read_runtime_state;
 use gents_service::state::StoredRuntimeState;
@@ -15,6 +18,8 @@ use serde_json::{json, Value};
 
 use crate::http::router::RuntimeHttpState;
 use crate::http_client::{http_get_json, normalize_optional_string};
+
+const INITIAL_GATE_SNAPSHOT_WAIT: Duration = Duration::from_millis(500);
 
 fn p2p_collection_names(
     collection_ids: &[String],
@@ -140,7 +145,7 @@ pub fn disabled_p2p_status() -> Value {
 }
 
 /// Authoritative server-side P2P status for `/status`, anchored to the serving
-/// runtime's live node, transport, standby state, and `PeerPublicationGate`.
+/// runtime's live node, transport, lifecycle state, and `PeerPublicationGate`.
 pub async fn load_runtime_http_p2p_status(
     state: &RuntimeHttpState,
     reader: &GraphqlEndpoint,
@@ -148,6 +153,17 @@ pub async fn load_runtime_http_p2p_status(
     if let Some(node) = state.observation_node() {
         if gents_store::node_access::operations(node).is_none() {
             return disabled_p2p_status();
+        }
+        if state.activation_runtime.get().is_some() && latest_broadcast_status(node).is_none() {
+            let mut rx = subscribe_broadcast_status(node);
+            let _ = nuclei::time::timeout(INITIAL_GATE_SNAPSHOT_WAIT, async {
+                while rx.borrow().is_none() {
+                    if rx.changed().await.is_err() {
+                        break;
+                    }
+                }
+            })
+            .await;
         }
     }
     let mut p2p = load_live_http_p2p_status(state.home.as_deref().map(Path::new), reader).await;
@@ -178,37 +194,72 @@ fn overlay_runtime_broadcast_state(state: &RuntimeHttpState, p2p: &mut Value) {
     map.insert("p2p_hub_count".to_string(), json!(hub_count));
 
     if state.activation_runtime.get().is_none() {
+        let is_standby = state.serve_lifecycle.current() == ServeLifecycle::Ready;
+        let (label, note) = if is_standby {
+            (
+                "standby",
+                "runtime is in standby; periodic peer heartbeats start when the agent runtime activates",
+            )
+        } else {
+            (
+                "starting",
+                "agent runtime is starting; periodic peer heartbeats have not started yet",
+            )
+        };
         map.insert(
             "p2p_broadcast_state".to_string(),
-            Value::String("standby".to_string()),
+            Value::String(label.to_string()),
         );
         map.insert(
             "p2p_broadcast_note".to_string(),
-            Value::String(
-                "runtime is in standby; periodic peer heartbeats start when the agent runtime activates"
-                    .to_string(),
-            ),
+            Value::String(note.to_string()),
         );
         return;
     }
 
+    let provider = node_periodic(node, Periodic::RegistryHeartbeat);
+    let live_connected = map
+        .get("p2p_connected_peers")
+        .and_then(Value::as_array)
+        .map_or(0, Vec::len);
+    let live_replicators = map
+        .get("p2p_replicator_count")
+        .and_then(Value::as_u64)
+        .map(|count| count as usize);
+
     if let Some(snapshot) = latest_broadcast_status(node) {
+        let activity = decide_broadcast_activity(
+            TransportMode::Enabled,
+            provider,
+            BroadcastAudience {
+                audience_known: snapshot.audience_known && live_replicators.is_some(),
+                has_connected_peers: live_connected > 0 || snapshot.connected_peer_count > 0,
+                has_enrolled_peers: snapshot.enrolled_peer_count > 0,
+                has_replicators: live_replicators.is_some_and(|count| count > 0)
+                    || snapshot.replicator_count > 0,
+                has_hub: hub_count > 0 || snapshot.hub_count > 0,
+            },
+        );
         map.insert(
             "p2p_enrolled_peer_count".to_string(),
-            json!(snapshot.enrolled_peer_count),
+            if snapshot.audience_known || snapshot.enrolled_peer_count > 0 {
+                json!(snapshot.enrolled_peer_count)
+            } else {
+                Value::Null
+            },
         );
-        map.insert("p2p_hub_count".to_string(), json!(snapshot.hub_count));
+        map.insert("p2p_hub_count".to_string(), json!(hub_count));
         map.insert(
             "p2p_broadcast_state".to_string(),
-            Value::String(snapshot.activity.as_str().to_string()),
+            Value::String(activity.as_str().to_string()),
         );
         map.insert(
             "p2p_broadcast_note".to_string(),
-            broadcast_note(snapshot.activity)
+            broadcast_note(activity)
                 .map(|note| Value::String(note.to_string()))
                 .unwrap_or(Value::Null),
         );
-    } else if node_periodic(node, Periodic::RegistryHeartbeat) == PeriodicLoop::Idle {
+    } else if provider == PeriodicLoop::Idle {
         map.insert(
             "p2p_broadcast_state".to_string(),
             Value::String(
@@ -223,6 +274,13 @@ fn overlay_runtime_broadcast_state(state: &RuntimeHttpState, p2p: &mut Value) {
                 .map(|note| Value::String(note.to_string()))
                 .unwrap_or(Value::Null),
         );
+    } else if live_connected > 0 || live_replicators.is_some_and(|count| count > 0) || hub_count > 0
+    {
+        map.insert(
+            "p2p_broadcast_state".to_string(),
+            Value::String(BroadcastActivity::Active.as_str().to_string()),
+        );
+        map.insert("p2p_broadcast_note".to_string(), Value::Null);
     }
 }
 
@@ -233,6 +291,8 @@ pub async fn load_live_http_p2p_status(home: Option<&Path>, graphql: &GraphqlEnd
             let runtime_state = recorded_runtime_state(home, graphql).await.ok().flatten();
             let mut status = persisted_p2p_status(runtime_state.as_ref());
             if let Some(map) = status.as_object_mut() {
+                map.insert("p2p_broadcast_state".to_string(), Value::Null);
+                map.insert("p2p_broadcast_note".to_string(), Value::Null);
                 map.insert("p2p_error".to_string(), Value::String(error.to_string()));
             }
             status
@@ -249,29 +309,56 @@ where
         .await
 }
 
+/// Fetches `/api/v0/p2p/shareable-address`, returning `Ok(None)` only when the
+/// live server returns HTTP 400 (`defradb.rs@9c9d52a` `PeerError::NoP2P`) along
+/// with empty listen addresses.
+async fn fetch_shareable_address_or_disabled(
+    graphql: &GraphqlEndpoint,
+    url: &str,
+    listen_addresses: &[String],
+) -> Result<Option<String>> {
+    use crate::http::version::P2pShareableAddressResponse;
+    let client = p2p_http_client()?;
+    let response = graphql
+        .send_resolving(|graphql| graphql.authorize(client.get(url)))
+        .await?
+        .with_context(|| format!("sending a request to {graphql}"))?;
+    let status = response.status();
+    let body = response
+        .bytes()
+        .await
+        .with_context(|| format!("reading the response body from {url}"))?;
+    if status == axum::http::StatusCode::BAD_REQUEST && listen_addresses.is_empty() {
+        return Ok(None);
+    }
+    if !status.is_success() {
+        let detail = String::from_utf8_lossy(&body);
+        anyhow::bail!("HTTP {status} from {url}: {}", detail.trim());
+    }
+    let parsed: P2pShareableAddressResponse = serde_json::from_slice(&body)
+        .with_context(|| format!("decoding JSON response from {url}"))?;
+    let address = normalize_optional_string(parsed.address.as_deref())
+        .context("runtime reported an empty shareable P2P address")?;
+    Ok(Some(address))
+}
+
 pub async fn fetch_live_http_p2p_status(
     home: Option<&Path>,
     graphql: &GraphqlEndpoint,
 ) -> Result<Value> {
-    use crate::http::version::{NodeIdentityResponse, P2pShareableAddressResponse};
+    use crate::http::version::NodeIdentityResponse;
     let runtime_state = recorded_runtime_state(home, graphql).await?;
     let api_base = gents_store::config_client::graphql_api_base(graphql.url())?;
     let listen_addresses: Vec<String> =
         get_authorized_json(graphql, &format!("{api_base}/p2p/info")).await?;
-    let shareable_address_result = get_authorized_json::<P2pShareableAddressResponse>(
+    let Some(shareable_address) = fetch_shareable_address_or_disabled(
         graphql,
         &format!("{api_base}/p2p/shareable-address"),
+        &listen_addresses,
     )
-    .await;
-    let shareable_address = match shareable_address_result {
-        Ok(response) => normalize_optional_string(response.address.as_deref())
-            .context("runtime reported an empty shareable P2P address")?,
-        Err(_) if listen_addresses.is_empty() => {
-            // DefraDB returns HTTP 200 `[]` from `/p2p/info` and refuses
-            // `/p2p/shareable-address` when the live node has no P2P transport.
-            return Ok(disabled_p2p_status());
-        }
-        Err(error) => return Err(error),
+    .await?
+    else {
+        return Ok(disabled_p2p_status());
     };
     let identity =
         get_authorized_json::<NodeIdentityResponse>(graphql, &format!("{api_base}/node/identity"))
@@ -330,7 +417,7 @@ pub async fn fetch_live_http_p2p_status(
 pub fn broadcast_note(activity: BroadcastActivity) -> Option<&'static str> {
     match activity {
         BroadcastActivity::IdleNoPeers => Some(
-            "no connected peers, enrolled peers, replicators, or hubs; periodic peer heartbeats are idle while P2P stays ready to accept peers. To disable P2P transport completely, run: gents runtime service install --p2p-transport none",
+            "no connected peers, enrolled peers, replicators, or hubs; periodic peer heartbeats are idle while P2P stays ready to accept peers (set p2p_transport to \"none\" in network.json or pass --p2p-transport none to disable P2P)",
         ),
         BroadcastActivity::AwaitsTransportGrants => Some(
             "peer publication awaits provider transport grants; periodic peer heartbeats are idle",

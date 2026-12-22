@@ -247,10 +247,12 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
         .get("p2p_error")
         .and_then(Value::as_str)
         .map(ToOwned::to_owned);
-    let p2p_ok = if p2p_transport == P2pTransportArg::None.as_str() {
+    let p2p_ok = if p2p_error.is_some() {
+        false
+    } else if p2p_transport == P2pTransportArg::None.as_str() {
         true
     } else {
-        p2p_peer_id.is_some() && p2p_error.is_none()
+        p2p_peer_id.is_some()
     };
     let schemas_ok = schema_checks
         .iter()

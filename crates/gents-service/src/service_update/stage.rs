@@ -100,6 +100,7 @@ pub(super) fn prepare(
         &expected,
         &home,
         keychain,
+        intent.network.p2p_transport.is_some(),
         &ProcessCommandRunner,
     )?;
     let helper_exec = stage_executable(&current, temp.path(), "helper")?;
@@ -131,17 +132,29 @@ pub(super) fn prepare(
         next_manager.definition_executable(&next_definition)? == target,
         "rendered service executable does not match the verified target"
     );
-    let env_p2p_transport = next_manager
+    let target_p2p_transport = match next_manager
         .definition_env_value(&next_definition, "GENTS_P2P_TRANSPORT")?
-        .as_deref()
-        .map(parse_p2p_transport_env)
-        .transpose()?;
-    let target_p2p_transport = crate::network_settings::resolve_p2p_transport(
-        None,
-        env_p2p_transport,
-        intent.network.p2p_transport,
-        None,
-    );
+    {
+        crate::native_service::DefinitionEnvValue::External => None,
+        crate::native_service::DefinitionEnvValue::Unset => {
+            Some(crate::network_settings::resolve_p2p_transport(
+                None,
+                None,
+                intent.network.p2p_transport,
+                None,
+            ))
+        }
+        crate::native_service::DefinitionEnvValue::Set(raw) => {
+            let env_transport = crate::args::P2pTransportArg::parse_strict(&raw)
+                .map_err(|err| anyhow::anyhow!("service environment GENTS_P2P_TRANSPORT: {err}"))?;
+            Some(crate::network_settings::resolve_p2p_transport(
+                None,
+                Some(env_transport),
+                intent.network.p2p_transport,
+                None,
+            ))
+        }
+    };
     // The asynchronous owner verifies that the installed executable's digest
     // equals the signed live build before registering any updater.
     let plan = Plan {
@@ -187,6 +200,7 @@ pub(super) fn prepare_with_preflight(
     expected: &str,
     home: &Path,
     keychain: bool,
+    requires_p2p_transport: bool,
     runner: &impl crate::native_service::CommandRunner,
 ) -> Result<(tempfile::TempDir, Phase, PathBuf)> {
     let temp = tempfile::Builder::new().prefix("stage-").tempdir_in(root)?;
@@ -197,7 +211,8 @@ pub(super) fn prepare_with_preflight(
         "artifact changed during staging"
     );
     validate_native_executable(&executable)?;
-    let phase = super::preflight::probe(runner, &executable, home, keychain)?;
+    let phase =
+        super::preflight::probe(runner, &executable, home, keychain, requires_p2p_transport)?;
     let relative = executable
         .strip_prefix(temp.path())
         .context("staged executable lies outside stage directory")?
@@ -241,14 +256,4 @@ pub(super) fn reject_pending(root: &Path) -> Result<()> {
         anyhow::ensure!(matches!(receipt.phase, Phase::Healthy | Phase::Failed), "update {} already pending; inspect service update-status before submitting another operation", receipt.operation_id);
     }
     Ok(())
-}
-
-pub(super) fn parse_p2p_transport_env(raw: &str) -> Result<crate::args::P2pTransportArg> {
-    match raw.trim() {
-        "none" => Ok(crate::args::P2pTransportArg::None),
-        "pinc" => Ok(crate::args::P2pTransportArg::Pinc),
-        other => anyhow::bail!(
-            "service environment GENTS_P2P_TRANSPORT has unsupported value {other:?}; expected \"none\" or \"pinc\""
-        ),
-    }
 }

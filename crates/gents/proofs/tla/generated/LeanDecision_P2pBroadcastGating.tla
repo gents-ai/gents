@@ -136,4 +136,15 @@ activity_table ==
 activity(transport, provider, audience_known, has_connected_peers, has_enrolled_peers, has_replicators, has_hub) ==
   activity_table[<<transport, provider, audience_known, has_connected_peers, has_enrolled_peers, has_replicators, has_hub>>]
 
+\* Lean `P2pBroadcastGating.writesPeerRecord`.
+writesPeerRecord_table ==
+  (((<<"disabled">> :> FALSE
+     @@ <<"awaits_transport_grants">> :> FALSE)
+    @@ <<"idle_no_peers">> :> FALSE)
+   @@ (<<"observation_unavailable">> :> TRUE
+       @@ <<"active">> :> TRUE))
+
+writesPeerRecord(state) ==
+  writesPeerRecord_table[<<state>>]
+
 ====

@@ -249,7 +249,10 @@ async fn maybe_tick_endpoint(
     cancel: &CancellationToken,
     failure_message: &'static str,
 ) {
-    if !gate.evaluate(cancel).await.activity.writes_peer_record() {
+    let Some(snapshot) = gate.evaluate(cancel).await else {
+        return;
+    };
+    if !snapshot.activity.writes_peer_record() || cancel.is_cancelled() {
         return;
     }
     if let Err(error) = tick_endpoint(

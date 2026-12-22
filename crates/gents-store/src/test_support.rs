@@ -410,79 +410,49 @@ pub fn keyed_node_builder() -> (
     )
 }
 
-struct EnvLockState {
-    owner: Option<std::thread::ThreadId>,
-    depth: usize,
-}
+static ENV_LOCKS: std::sync::OnceLock<
+    std::sync::Mutex<rapidhash::RapidHashMap<&'static str, &'static std::sync::Mutex<()>>>,
+> = std::sync::OnceLock::new();
 
-static ENV_LOCK: (std::sync::Mutex<EnvLockState>, std::sync::Condvar) = (
-    std::sync::Mutex::new(EnvLockState {
-        owner: None,
-        depth: 0,
-    }),
-    std::sync::Condvar::new(),
-);
-
-struct ReentrantEnvLock;
-
-impl ReentrantEnvLock {
-    fn acquire() -> Self {
-        let current = std::thread::current().id();
-        let (mutex, condvar) = &ENV_LOCK;
-        let mut state = mutex
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        while state.owner.is_some() && state.owner != Some(current) {
-            state = condvar
-                .wait(state)
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-        }
-        state.owner = Some(current);
-        state.depth += 1;
-        Self
-    }
-}
-
-impl Drop for ReentrantEnvLock {
-    fn drop(&mut self) {
-        let (mutex, condvar) = &ENV_LOCK;
-        let mut state = mutex
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        state.depth = state.depth.saturating_sub(1);
-        if state.depth == 0 {
-            state.owner = None;
-            condvar.notify_all();
-        }
-    }
+fn env_key_lock(key: &'static str) -> &'static std::sync::Mutex<()> {
+    let table = ENV_LOCKS.get_or_init(|| std::sync::Mutex::new(rapidhash::RapidHashMap::default()));
+    let mut map = table
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    map.entry(key)
+        .or_insert_with(|| Box::leak(Box::new(std::sync::Mutex::new(()))))
 }
 
 pub struct EnvVarGuard {
     key: &'static str,
-    previous: Option<String>,
-    _lock: ReentrantEnvLock,
+    previous: Option<std::ffi::OsString>,
+    _guard: Option<std::sync::MutexGuard<'static, ()>>,
 }
 
 impl EnvVarGuard {
     pub fn set(key: &'static str, value: impl AsRef<std::ffi::OsStr>) -> Self {
-        let lock = ReentrantEnvLock::acquire();
-        let previous = std::env::var(key).ok();
+        let guard = env_key_lock(key)
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = std::env::var_os(key);
         std::env::set_var(key, value);
         Self {
             key,
             previous,
-            _lock: lock,
+            _guard: Some(guard),
         }
     }
 
     pub fn unset(key: &'static str) -> Self {
-        let lock = ReentrantEnvLock::acquire();
-        let previous = std::env::var(key).ok();
+        let guard = env_key_lock(key)
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = std::env::var_os(key);
         std::env::remove_var(key);
         Self {
             key,
             previous,
-            _lock: lock,
+            _guard: Some(guard),
         }
     }
 }
@@ -493,6 +463,7 @@ impl Drop for EnvVarGuard {
             Some(previous) => std::env::set_var(self.key, previous),
             None => std::env::remove_var(self.key),
         }
+        self._guard.take();
     }
 }
 

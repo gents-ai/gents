@@ -175,6 +175,9 @@ fn p2p_summary_line(output: &Value) -> Option<String> {
         Some("idle_no_peers") => Some(format!(
             "p2p        {transport} (no peers; periodic heartbeats idle, ready to accept peers)"
         )),
+        Some("starting") => Some(format!(
+            "p2p        {transport} (starting; periodic heartbeats pending)"
+        )),
         Some("standby") => Some(format!(
             "p2p        {transport} (standby; periodic heartbeats start on promotion)"
         )),
@@ -185,10 +188,15 @@ fn p2p_summary_line(output: &Value) -> Option<String> {
             "p2p        {transport} (audience observation unavailable)"
         )),
         Some("active") => {
+            let fmt_count = |value: &Value| {
+                value
+                    .as_u64()
+                    .map_or_else(|| "?".to_owned(), |count| count.to_string())
+            };
             let connected = output["p2p_connected_peers"].as_array().map_or(0, Vec::len);
-            let enrolled = output["p2p_enrolled_peer_count"].as_u64().unwrap_or(0);
-            let replicators = output["p2p_replicator_count"].as_u64().unwrap_or(0);
-            let hubs = output["p2p_hub_count"].as_u64().unwrap_or(0);
+            let enrolled = fmt_count(&output["p2p_enrolled_peer_count"]);
+            let replicators = fmt_count(&output["p2p_replicator_count"]);
+            let hubs = fmt_count(&output["p2p_hub_count"]);
             Some(format!(
                 "p2p        {transport} (active: {connected} connected, {enrolled} enrolled, {replicators} replicators, {hubs} hubs)"
             ))

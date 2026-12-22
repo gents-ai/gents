@@ -6,6 +6,6 @@ namespace P2pBroadcastGating
 
 deriving instance Lean.ToJson for TransportMode, BroadcastActivity
 
-attribute [conformance_function] activity
+attribute [conformance_function] activity writesPeerRecord
 
 end P2pBroadcastGating

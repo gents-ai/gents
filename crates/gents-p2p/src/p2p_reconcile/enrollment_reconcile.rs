@@ -100,16 +100,30 @@ impl EnrollmentAuthorityHandle {
         self.receiver.clone()
     }
 
-    /// Count distinct active enrolled members from the verified projection:
-    /// `None` while the initial projection is still pending, `Some(Ok(n))`
-    /// once verified, or `Some(Err(reason))` when projection failed.
+    /// Count distinct currently unexpired active enrolled members from the
+    /// verified projection: `None` while the initial projection is still
+    /// pending, `Some(Ok(n))` once verified (including a home with no `Network`
+    /// row yet), or `Some(Err(reason))` when an existing network's authority
+    /// projection failed or conflicted.
     pub(crate) fn active_enrolled_peer_count(&self) -> Option<Result<usize, Arc<str>>> {
         match &*self.receiver.borrow() {
             EnrollmentAuthorityState::Pending => None,
             EnrollmentAuthorityState::Ready(projection) => {
+                if let (Some(_), Some(conflict)) =
+                    (projection.network_id.as_ref(), projection.conflict.as_ref())
+                {
+                    return Some(Err(Arc::from(conflict.as_str())));
+                }
+                let now = Utc::now();
                 let distinct: RapidHashSet<&str> = projection
                     .active
                     .iter()
+                    .filter(|entry| {
+                        chrono::DateTime::parse_from_rfc3339(
+                            &entry.revision.authorization_expires_at,
+                        )
+                        .is_ok_and(|expires| expires.with_timezone(&Utc) > now)
+                    })
                     .map(|entry| entry.request.candidate_did.as_str())
                     .collect();
                 Some(Ok(distinct.len()))

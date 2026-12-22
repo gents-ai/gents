@@ -20,6 +20,16 @@ impl P2pTransportArg {
             Self::Pinc => "pinc",
         }
     }
+
+    pub fn parse_strict(raw: &str) -> Result<Self, String> {
+        match raw {
+            "none" => Ok(Self::None),
+            "pinc" => Ok(Self::Pinc),
+            other => Err(format!(
+                "unsupported P2P transport {other:?}; expected \"none\" or \"pinc\""
+            )),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
