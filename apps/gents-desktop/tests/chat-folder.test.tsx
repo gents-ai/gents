@@ -70,6 +70,7 @@ const ran = (local: boolean) =>
           { sessionId: "unnamed", nodeDid: "node" },
         ],
         mailboxItems: [],
+        questions: [],
       },
     ],
     selection: { nodeDid: "node", sessionId: "worked" },
@@ -141,7 +142,9 @@ describe("sending with a chat folder", () => {
   it("sends the new chat's folder as cwd and hands it to the session the send created", async () => {
     const sendChatMessage = vi.fn(acceptedChatReply);
     const stores = shellStores({
-      deployments: [{ nodeDid: "agent", sessions: [], mailboxItems: [] }],
+      deployments: [
+        { nodeDid: "agent", sessions: [], mailboxItems: [], questions: [] },
+      ],
       selection: { nodeDid: "agent" },
     });
     const actions = createChatActions({

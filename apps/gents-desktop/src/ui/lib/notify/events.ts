@@ -1,6 +1,11 @@
-import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
+import type {
+  MailboxItemView,
+  QuestionView,
+  SessionSummary,
+} from "@source-inc/gents-desktop-client";
+import { questionOpen } from "@source-inc/gents-desktop-client";
 import type { FleetState } from "../../../hooks/fleetStore";
-import { isSessionQuestion, sessionKeyOf } from "../../../hooks/fleetStore";
+import { sessionKeyOf } from "../../../hooks/fleetStore";
 import type { Route } from "../router";
 import { stateOf } from "../live";
 import type { About } from "./withdraw";
@@ -14,7 +19,8 @@ export type NotifyKind = "finished" | "failed" | "question" | "mailbox";
 export type NotifyEvent = {
   kind: NotifyKind;
   key: string;
-  /** a session's or a mailbox item's title; never transcript content */
+  /** a session's, a mailbox item's or a question's title; never transcript
+      content */
   title: string;
   /** the session it is about, to stay quiet while it is on screen */
   session: { nodeDid: string; sessionId: string } | null;
@@ -40,13 +46,14 @@ const ended = (session: SessionSummary) => {
 };
 
 /** What changed between two views of the fleet that the person may want
-    to hear about: a session's latest request that finished or failed, and
-    a mailbox item or question that arrived. Nothing from before `since`
+    to hear about: a session's latest request that finished or failed, a
+    mailbox item that arrived, and a question newly put to this reader.
+    Nothing from before `since`
     counts: a session first seen in `next` was not watched while it ran,
     and an item created before it is history a node is still syncing. */
 export function changesBetween(
-  prev: Pick<FleetState, "sessions" | "mailboxOf">,
-  next: Pick<FleetState, "sessions" | "mailboxOf">,
+  prev: Pick<FleetState, "sessions" | "mailboxOf" | "questionsOf">,
+  next: Pick<FleetState, "sessions" | "mailboxOf" | "questionsOf">,
   since: string,
 ): NotifyEvent[] {
   const events: NotifyEvent[] = [];
@@ -90,33 +97,61 @@ export function changesBetween(
   for (const item of Object.values(next.mailboxOf).flat()) {
     if (item.status !== "open" || known.has(item.itemId)) continue;
     if (!(Date.parse(item.createdAt) > after)) continue;
-    events.push(itemEvent(item, next));
+    events.push(itemEvent(item));
+  }
+  const asked = new Set(
+    Object.values(prev.questionsOf)
+      .flat()
+      .map((q) => q.questionId),
+  );
+  for (const question of Object.values(next.questionsOf).flat()) {
+    if (!questionOpen(question) || asked.has(question.questionId)) continue;
+    if (!(Date.parse(question.createdAt) > after)) continue;
+    events.push(questionEvent(question, next));
   }
   return events;
 }
 
-function itemEvent(
-  item: MailboxItemView,
+/* a mailbox item is told as one; it asks nothing, whatever its kind */
+function itemEvent(item: MailboxItemView): NotifyEvent {
+  return {
+    kind: "mailbox",
+    key: `item\u0000${item.itemId}`,
+    title: item.title,
+    session:
+      item.sessionId !== null
+        ? { nodeDid: item.targetNodeDid ?? item.nodeDid, sessionId: item.sessionId }
+        : null,
+    worker: false,
+    to: { name: "mailbox" },
+    /* under the node that holds it, as opened items are kept */
+    about: { item: { nodeDid: item.nodeDid, itemId: item.itemId } },
+  };
+}
+
+/* a question is answered in its session, so it is told under the session's
+   title and leads there */
+function questionEvent(
+  question: QuestionView,
   fleet: Pick<FleetState, "sessions">,
 ): NotifyEvent {
-  const question = isSessionQuestion(item);
-  const session =
-    item.sessionId !== null
-      ? { nodeDid: item.targetNodeDid ?? item.nodeDid, sessionId: item.sessionId }
-      : null;
+  const session = question.sessionId
+    ? { nodeDid: question.nodeDid, sessionId: question.sessionId }
+    : null;
   const owner = session
     ? Object.values(fleet.sessions).find(
         (s) => s.sessionId === session.sessionId && s.nodeDid === session.nodeDid,
       )
     : undefined;
   return {
-    kind: question ? "question" : "mailbox",
-    key: `item\u0000${item.itemId}`,
-    title: question && owner ? titled(owner) : item.title,
+    kind: "question",
+    key: `question\u0000${question.questionId}`,
+    title: owner ? titled(owner) : question.title,
     session,
     worker: false,
-    to: question && session ? sessionRoute(session) : { name: "mailbox" },
-    /* under the node that holds it, as opened items are kept */
-    about: { item: { nodeDid: item.nodeDid, itemId: item.itemId } },
+    to: session ? sessionRoute(session) : { name: "sessions" },
+    about: {
+      item: { nodeDid: question.nodeDid, itemId: question.questionId, question: true },
+    },
   };
 }

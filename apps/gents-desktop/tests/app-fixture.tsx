@@ -23,7 +23,7 @@ import type { SendAttachmentStore } from "../src/hooks/sendAttachments";
 import { memorySendAttachments } from "./send-attachments-fixture";
 
 export function node(overrides: Record<string, unknown> = {}) {
-  return { ...deployment, sessions: [], mailboxItems: [], ...overrides };
+  return { ...deployment, sessions: [], mailboxItems: [], questions: [], ...overrides };
 }
 
 export function publish(app: DesktopApp, deployments: unknown[]) {

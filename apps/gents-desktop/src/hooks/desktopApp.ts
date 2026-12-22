@@ -33,7 +33,7 @@ import { sharingFor } from "./joinRequestSharing";
 import { createDraftStore } from "./draftStore";
 import type { ShellStores } from "./shellProjection";
 import { createShellView, type ShellViewStore } from "./shellView";
-import { observeMailboxAnswerRetirement } from "./mailboxAnswerRetirement";
+import { observeAnswerRetirement } from "./mailboxAnswerRetirement";
 import { observeLandedChatSends } from "./chatDelivery";
 import { pruneChatDraftAttachments } from "./chatDrafts";
 import { indexedDbSendAttachments, type SendAttachmentStore } from "./sendAttachments";
@@ -126,7 +126,7 @@ export function createDesktopApp({
     if (state.snapshot !== prev.snapshot)
       reads.forgetWithdrawnReads(state.snapshot?.client ?? null);
   });
-  observeMailboxAnswerRetirement({ api, stores });
+  observeAnswerRetirement({ api, stores });
   keepSendDeadlineClock(stores.chat);
   observeLandedChatSends(stores);
   const drafts = createDraftStore();

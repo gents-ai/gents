@@ -1,7 +1,8 @@
 import type {
   DesktopApiAdapter,
-  MailboxItemObservation,
+  QuestionObservation,
 } from "@source-inc/gents-desktop-client";
+import { questionOpen } from "@source-inc/gents-desktop-client";
 import {
   chatDraftKey,
   chatDraftRequest,
@@ -20,46 +21,81 @@ export type AnswerCacheBinding = {
   sourceItemId: string;
   confirmed: boolean;
 };
-type AnswerObservation = Pick<MailboxItemObservation, "terminal"> & {
-  item: Pick<
-    MailboxItemObservation["item"],
-    | "itemId"
-    | "requesterDid"
-    | "targetNodeDid"
-    | "targetAgentDid"
-    | "sessionId"
-    | "kind"
-    | "action"
+type AnswerObservation = Pick<QuestionObservation, "terminal"> & {
+  question: Pick<
+    QuestionObservation["question"],
+    "questionId" | "nodeDid" | "askerDid" | "replyAgentDid" | "sessionId"
   >;
 };
 
-/** Only an exact native terminal observation of a confirmed answer can retire
- * it. Open-list absence provides no authority. */
-export function mayRetireMailboxAnswer(
+/** Lean `ClientOptimisticSend.answerRetires`: a confirmed answer this client
+    sent, bound to the question it names, retires once that same question is
+    observed settled. */
+export const answerRetires = (
+  confirmed: boolean,
+  sameClient: boolean,
+  bound: boolean,
+  same: boolean,
+  settled: boolean,
+) => confirmed && sameClient && bound && same && settled;
+
+/** Lean `ClientOptimisticSend.answerReleased`: a confirmed answer this client
+    sent, bound to a question its node does not hold, is released: nothing
+    there could ever settle it. */
+export const answerReleased = (
+  confirmed: boolean,
+  sameClient: boolean,
+  bound: boolean,
+  absent: boolean,
+) => confirmed && sameClient && bound && absent;
+
+const bound = (binding: AnswerCacheBinding) =>
+  binding.sourceItemId === binding.itemId &&
+  [
+    binding.clientDid,
+    binding.nodeDid,
+    binding.agentDid,
+    binding.sessionId,
+    binding.itemId,
+  ].every((id) => id.length > 0);
+
+/** Only an exact read of the answered question at its node, settled there
+ * (answered or withdrawn), retires a confirmed answer. Absence from the open
+ * list provides no authority. */
+export function mayRetireAnswer(
   binding: AnswerCacheBinding,
   observation: AnswerObservation | null,
   currentClient: string | null,
 ): boolean {
-  const item = observation?.item;
-  return Boolean(
-    binding.confirmed &&
-    currentClient === binding.clientDid &&
-    binding.sourceItemId === binding.itemId &&
-    [
-      binding.clientDid,
-      binding.nodeDid,
-      binding.agentDid,
-      binding.sessionId,
-      binding.itemId,
-    ].every((id) => id.length > 0) &&
-    item &&
-    observation?.terminal &&
-    item.targetNodeDid === binding.nodeDid &&
-    item.targetAgentDid === binding.agentDid &&
-    item.sessionId === binding.sessionId &&
-    item.itemId === binding.itemId &&
-    item.kind === "ask" &&
-    item.action === "start_request",
+  const question = observation?.question;
+  return answerRetires(
+    binding.confirmed,
+    currentClient === binding.clientDid,
+    bound(binding),
+    Boolean(
+      question &&
+      question.nodeDid === binding.nodeDid &&
+      (question.replyAgentDid ?? question.askerDid) === binding.agentDid &&
+      question.sessionId === binding.sessionId &&
+      question.questionId === binding.itemId,
+    ),
+    observation?.terminal === true,
+  );
+}
+
+/** An exact read at the node that holds no such question releases the
+ * answer: one confirmed before questions moved to core names a mailbox item,
+ * which is never a question. A failed read is no observation. */
+export function mayReleaseAnswer(
+  binding: AnswerCacheBinding,
+  observation: AnswerObservation | null,
+  currentClient: string | null,
+): boolean {
+  return answerReleased(
+    binding.confirmed,
+    currentClient === binding.clientDid,
+    bound(binding),
+    observation === null,
   );
 }
 
@@ -81,7 +117,7 @@ function bindingOf(draft: ChatDraft): AnswerCacheBinding | null {
   }
 }
 
-export function observeMailboxAnswerRetirement({
+export function observeAnswerRetirement({
   api,
   stores,
 }: {
@@ -107,7 +143,7 @@ export function observeMailboxAnswerRetirement({
     });
   }
   function sweep() {
-    if (!clientDid() || typeof api.observeMailboxItem !== "function") return;
+    if (!clientDid() || typeof api.observeQuestion !== "function") return;
     const state = stores.chat.getState();
     for (const draft of state.chatDrafts) {
       const binding = bindingOf(draft);
@@ -115,8 +151,9 @@ export function observeMailboxAnswerRetirement({
       if (
         stores.fleet
           .getState()
-          .mailboxOf[draft.mailbox!.nodeDid]?.some(
-            (item) => item.itemId === binding.itemId && item.status === "open",
+          .questionsOf[draft.mailbox!.nodeDid]?.some(
+            (question) =>
+              question.questionId === binding.itemId && questionOpen(question),
           )
       )
         continue;
@@ -154,15 +191,20 @@ export function observeMailboxAnswerRetirement({
         saved.chatDrafts.some(matches)
       );
     };
-    const observation = await api.observeMailboxItem({
+    const observation = await api.observeQuestion({
       clientDid: binding.clientDid,
       nodeDid: draft.mailbox!.nodeDid,
-      itemId: binding.itemId,
+      questionId: binding.itemId,
     });
+    if (!current()) return;
+    if (observation === null) {
+      if (mayReleaseAnswer(binding, observation, clientDid()))
+        removeChatDraft(stores.chat, draft);
+      return;
+    }
     if (
-      observation?.item.nodeDid !== draft.mailbox!.nodeDid ||
-      !current() ||
-      !mayRetireMailboxAnswer(binding, observation, clientDid())
+      observation?.question.nodeDid !== draft.mailbox!.nodeDid ||
+      !mayRetireAnswer(binding, observation, clientDid())
     )
       return;
     removeChatDraft(stores.chat, draft);
@@ -183,7 +225,7 @@ export function observeMailboxAnswerRetirement({
       if (state.chatDrafts !== previous.chatDrafts) schedule();
     }),
     stores.fleet.subscribe((state, previous) => {
-      if (state.mailboxOf !== previous.mailboxOf) schedule();
+      if (state.questionsOf !== previous.questionsOf) schedule();
     }),
   ];
   schedule();

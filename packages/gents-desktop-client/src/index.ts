@@ -72,7 +72,7 @@ export { PROVIDER_CREDENTIAL_KIND } from "./providerLogin.js";
 
 export * from "./capturedContext.js";
 
-export { parseMailboxQuestion } from "./mailboxQuestion.js";
+export { parseQuestion, questionOpen } from "./question.js";
 
 export type { PackInstallRefusal } from "./generated/PackInstallRefusal.js";
 export type { PackInstallRefusalClass } from "./generated/PackInstallRefusalClass.js";

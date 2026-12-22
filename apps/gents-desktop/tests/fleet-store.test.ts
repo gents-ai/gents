@@ -42,6 +42,7 @@ const read = (parentTitle = "parent") =>
             session("a", "local-worker", "parent"),
           ],
           mailboxItems: [{ itemId: "m1", status: "open" }],
+          questions: [],
         },
         {
           nodeDid: "b",
@@ -50,6 +51,7 @@ const read = (parentTitle = "parent") =>
           agents: [],
           sessions: [session("b", "remote-worker", "parent"), session("b", "alone")],
           mailboxItems: [],
+          questions: [],
         },
       ],
     },

@@ -114,7 +114,10 @@ function Step({
             /* find counts a step's output on its own */
             <div data-find-part={`step:${tool.itemKey}`} className="contents">
               {asked ? (
-                <FiledQuestion itemId={asked.itemId} question={asked.question} />
+                <FiledQuestion
+                  questionId={asked.questionId}
+                  question={asked.question}
+                />
               ) : (
                 <ToolBody tool={tool} />
               )}

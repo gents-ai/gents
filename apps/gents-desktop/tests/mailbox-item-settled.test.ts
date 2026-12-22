@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { MailboxItemObservation } from "@source-inc/gents-desktop-client";
+import type {
+  MailboxItemObservation,
+  QuestionObservation,
+} from "@source-inc/gents-desktop-client";
 import type { ClientStore } from "../src/hooks/clientStore";
 import { settledAtNodeVia } from "../src/hooks/mailboxItemSettled";
 
@@ -21,6 +24,10 @@ const clientOf = (state: {
     }),
   }) as unknown as ClientStore;
 
+const unasked = async (): Promise<QuestionObservation | null> => {
+  throw new Error("a mailbox item is never read as a question");
+};
+
 const observed = (
   terminal: boolean,
   item: { nodeDid: string; itemId: string } = ITEM,
@@ -36,6 +43,7 @@ describe("asking a node whether an item was settled", () => {
             reads.push(read);
             return observation;
           },
+          observeQuestion: unasked,
         },
         clientOf({ clientDid: "did:key:client" }),
       )(ITEM);
@@ -56,6 +64,10 @@ describe("asking a node whether an item was settled", () => {
         reads += 1;
         return observed(true);
       },
+      observeQuestion: async () => {
+        reads += 1;
+        return null;
+      },
     };
     for (const client of [
       clientOf({ starting: true, clientDid: "did:key:client" }),
@@ -70,9 +82,41 @@ describe("asking a node whether an item was settled", () => {
         observeMailboxItem: async () => {
           throw new Error("unreachable");
         },
+        observeQuestion: unasked,
       },
       clientOf({ clientDid: "did:key:client" }),
     );
     await expect(failing(ITEM)).rejects.toThrow("unreachable");
+  });
+
+  it("reads a question as a question, settled once answered or withdrawn", async () => {
+    const QUESTION = { ...ITEM, question: true as const };
+    const reads: unknown[] = [];
+    const ask = (observation: QuestionObservation | null) =>
+      settledAtNodeVia(
+        {
+          observeMailboxItem: async () => {
+            throw new Error("a question is never read as a mailbox item");
+          },
+          observeQuestion: async (read) => {
+            reads.push(read);
+            return observation;
+          },
+        },
+        clientOf({ clientDid: "did:key:client" }),
+      )(QUESTION);
+    const question = (terminal: boolean, questionId = "q", nodeDid = ITEM.nodeDid) =>
+      ({
+        terminal,
+        question: { questionId, nodeDid },
+      }) as unknown as QuestionObservation;
+    expect(await ask(question(true))).toBe(true);
+    expect(reads).toEqual([
+      { clientDid: "did:key:client", nodeDid: ITEM.nodeDid, questionId: "q" },
+    ]);
+    expect(await ask(question(false))).toBe(false);
+    expect(await ask(null)).toBe(false);
+    expect(await ask(question(true, "other"))).toBe(false);
+    expect(await ask(question(true, "q", "did:key:other"))).toBe(false);
   });
 });

@@ -1,28 +1,24 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import type {
-  MailboxItemView,
-  RenderedToolCallView,
-} from "@source-inc/gents-desktop-client";
+import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
 import { FiledQuestion, filedQuestion } from "../src/ui/screens/FiledQuestion";
 import { node, testApp, withApp } from "./app-fixture";
+import { asked } from "./question-fixture";
 
-const payload = JSON.stringify({
-  version: 2,
+const question = {
   prompt: "Which colour should the button be?",
   options: [
     { id: "red", label: "Red", description: "Matches the logo" },
     { id: "blue", label: "Blue" },
   ],
-  multi_select: false,
   allow_free_text: true,
   optional: true,
-});
+};
 
-const filing = (
-  item: Record<string, unknown> | null,
-  toolName = "mailbox",
-  input = JSON.stringify({ argv: ["ask"] }),
+const call = (
+  output: unknown,
+  toolName = "ask",
+  input: unknown = { title: "Colour", question },
 ) =>
   ({
     toolName,
@@ -30,66 +26,55 @@ const filing = (
     presentation: {
       kind: "generic",
       summary: null,
-      input,
-      output: item ? JSON.stringify({ item, outcome: "created" }) : null,
+      input: JSON.stringify(input),
+      output: output === null ? null : JSON.stringify(output),
     },
   }) as unknown as RenderedToolCallView;
 
-const stored = { _docID: "item-1", kind: "ask", action: "start_request", payload };
+const receipt = {
+  outcome: "asked",
+  question: { doc_id: "question-1", title: "Colour", status: "open" },
+};
 
 const show = (open: boolean) => {
-  const asked = filedQuestion(filing(stored))!;
+  const filed = filedQuestion(call(receipt))!;
   const app = testApp({
     deployments: [
       node({
         nodeDid: "did:key:node",
-        mailboxItems: open
-          ? [
-              {
-                itemId: "item-1",
-                kind: "ask",
-                action: "start_request",
-                status: "open",
-                payload,
-                sessionId: "session-1",
-                targetNodeDid: "did:key:node",
-                createdAt: new Date().toISOString(),
-              } as MailboxItemView,
-            ]
-          : [],
+        questions: open ? [asked("question-1", question)] : [],
       }),
     ],
   });
-  render(<FiledQuestion itemId={asked.itemId} question={asked.question} />, {
+  render(<FiledQuestion questionId={filed.questionId} question={filed.question} />, {
     wrapper: withApp(app),
   });
 };
 
 describe("a question in the transcript", () => {
-  it("reads the question from the stored item in the tool's result", () => {
-    expect(filedQuestion(filing(stored))).toMatchObject({
-      itemId: "item-1",
+  it("reads the question an ask call put, under the id its result names", () => {
+    expect(filedQuestion(call(receipt))).toMatchObject({
+      questionId: "question-1",
       question: { prompt: "Which colour should the button be?" },
     });
-    expect(filedQuestion(filing({ ...stored, kind: "finished" }))).toBeNull();
-    expect(filedQuestion(filing(null))).toBeNull();
-    expect(filedQuestion(filing(stored, "web_request"))).toBeNull();
+    expect(filedQuestion(call(null))).toBeNull();
+    expect(filedQuestion(call({ error: "refused" }))).toBeNull();
+    expect(filedQuestion(call(receipt, "web_request"))).toBeNull();
+    expect(filedQuestion(call(receipt, "ask", { title: "Colour" }))).toBeNull();
   });
 
-  it("ignores non-ask mailbox verbs even when the result holds a question item", () => {
-    for (const argv of [
-      ["get", "item-1"],
-      ["list"],
-      ["update", "item-1"],
-      ["dismiss", "item-1"],
-      ["delete", "item-1"],
-      ["file"],
-      ["help", "ask"],
-    ]) {
-      expect(
-        filedQuestion(filing(stored, "mailbox", JSON.stringify({ argv }))),
-      ).toBeNull();
-    }
+  it("reads no question from a mailbox call, whatever it filed", () => {
+    expect(
+      filedQuestion(
+        call(
+          {
+            item: { _docID: "item-1", kind: "ask", payload: JSON.stringify(question) },
+          },
+          "mailbox",
+          { argv: ["ask"] },
+        ),
+      ),
+    ).toBeNull();
   });
 
   it("shows the prompt, the choices and how it may be answered", () => {

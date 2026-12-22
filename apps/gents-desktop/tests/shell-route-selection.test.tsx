@@ -12,6 +12,7 @@ const node = (nodeDid: string, sessionIds: string[]) =>
     agents: [],
     sessions: sessionIds.map((sessionId) => ({ nodeDid, sessionId })),
     mailboxItems: [],
+    questions: [],
   }) as unknown as DeploymentView;
 
 function routeOwner(initial = { nodeDid: "a", sessionId: "a-1" as string | null }) {

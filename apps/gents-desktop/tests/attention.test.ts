@@ -1,6 +1,10 @@
 import { act } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
+import type {
+  MailboxItemView,
+  QuestionView,
+  SessionSummary,
+} from "@source-inc/gents-desktop-client";
 
 import { markMenuBar } from "../src/hooks/menuBarMark";
 import type { MenuBarStatus } from "../src/lib/nativeShell";
@@ -8,6 +12,7 @@ import { sessionKeyOf } from "../src/hooks/fleetStore";
 import { mailboxSeen, resetMailboxSeen } from "../src/ui/app/mailboxSeen";
 import { resetSessionViews, seenMarks, sessionViews } from "../src/ui/app/sessionViews";
 import { node, publish, testApp } from "./app-fixture";
+import { asked } from "./question-fixture";
 
 const NODE = "did:key:z6MkAgent";
 const later = () => new Date(Date.now() + 60_000).toISOString();
@@ -29,29 +34,13 @@ const session = (
     title: sessionId,
   }) as SessionSummary;
 
-const question = (itemId: string, sessionId: string): MailboxItemView =>
-  ({
-    itemId,
-    nodeDid: NODE,
-    targetNodeDid: NODE,
-    sessionId,
-    kind: "ask",
-    action: "start_request",
-    status: "open",
-    title: "Which colour?",
-    payload: JSON.stringify({
-      version: 2,
-      prompt: "Which colour?",
-      options: [
-        { id: "red", label: "Red" },
-        { id: "blue", label: "Blue" },
-      ],
-      multi_select: false,
-      allow_free_text: false,
-      optional: false,
-    }),
-    createdAt: later(),
-  }) as MailboxItemView;
+const question = (questionId: string, sessionId: string): QuestionView =>
+  asked(questionId, {}, { nodeDid: NODE, sessionId, createdAt: later() });
+
+/* a question filed through the mailbox before questions moved to their
+   sessions: a plain item now */
+const storedAsk = (itemId: string, sessionId: string): MailboxItemView =>
+  ({ ...note(itemId, "ask", sessionId), action: "start_request" }) as MailboxItemView;
 
 const note = (
   itemId: string,
@@ -73,7 +62,11 @@ const note = (
 
 /** an app whose main window tells the menu bar, and what it told */
 function watched(
-  fleet: { sessions?: SessionSummary[]; mailboxItems?: MailboxItemView[] },
+  fleet: {
+    sessions?: SessionSummary[];
+    mailboxItems?: MailboxItemView[];
+    questions?: QuestionView[];
+  },
   speaks = true,
 ) {
   const app = testApp({ deployments: [node({ nodeDid: NODE, ...fleet })] });
@@ -126,7 +119,8 @@ describe("the menu bar mark", () => {
         session("s3", "running"),
         archived,
       ],
-      mailboxItems: [question("q1", "s3"), note("i1"), note("i2", "finished")],
+      mailboxItems: [note("i1"), note("i2", "finished")],
+      questions: [question("q1", "s3")],
     });
     expect(sent()).toEqual([told(4, 1)]);
   });
@@ -140,7 +134,7 @@ describe("the menu bar mark", () => {
   it("lights for a question, and clears once its session is on screen", () => {
     const { app, sent } = watched({
       sessions: [session("s1", "completed")],
-      mailboxItems: [question("q1", "s1")],
+      questions: [question("q1", "s1")],
     });
     expect(sent()).toEqual([told(1)]);
     show(app, "s1");
@@ -156,7 +150,7 @@ describe("the menu bar mark", () => {
         node({
           nodeDid: NODE,
           sessions: [session("s1", "completed")],
-          mailboxItems: [question("q1", "s1")],
+          questions: [question("q1", "s1")],
         }),
       ]),
     );
@@ -210,9 +204,34 @@ describe("the menu bar mark", () => {
   it("counts a question a session asked as one with its session", () => {
     const { sent } = watched({
       sessions: [session("s1", "completed")],
-      mailboxItems: [question("q1", "s1"), question("q2", "s1")],
+      questions: [question("q1", "s1"), question("q2", "s1")],
     });
     expect(sent()).toEqual([told(1)]);
+  });
+
+  it("stops counting a question once it is answered or withdrawn", () => {
+    const { app, sent } = watched({ questions: [question("q1", "s9")] });
+    expect(sent()).toEqual([told(1)]);
+    act(() =>
+      publish(app, [
+        node({
+          nodeDid: NODE,
+          questions: [{ ...question("q1", "s9"), status: "withdrawn" }],
+        }),
+      ]),
+    );
+    expect(sent()).toEqual([told(1), told(0)]);
+  });
+
+  it("counts a stored mailbox ask as a mailbox item, never opened by its session", () => {
+    const { app, sent } = watched({
+      sessions: [session("s1", "completed")],
+      mailboxItems: [storedAsk("i1", "s1")],
+    });
+    expect(sent()).toEqual([told(1)]);
+    show(app, "s1");
+    expect(sent()).toEqual([told(1)]);
+    expect(mailboxSeen.state().opened).toHaveLength(0);
   });
 
   it("hears nothing from another window's write that changed no mark or item", () => {

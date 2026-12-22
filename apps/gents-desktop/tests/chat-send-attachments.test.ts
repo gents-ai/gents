@@ -68,7 +68,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 function fixture(kept: SendAttachmentStore = memorySendAttachments()) {
   const stores = shellStores({
-    deployments: [{ nodeDid: "node", sessions: [], mailboxItems: [] }],
+    deployments: [{ nodeDid: "node", sessions: [], mailboxItems: [], questions: [] }],
     selection: { nodeDid: "node", sessionId: "session" },
   });
   stores.client.setState({

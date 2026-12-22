@@ -4,7 +4,7 @@ import { act, fireEvent, render, renderHook, screen } from "@testing-library/rea
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   DesktopSessionSnapshot,
-  MailboxItemView,
+  QuestionView,
 } from "@source-inc/gents-desktop-client";
 import { MemoryNavProvider } from "@gents/shell";
 import { SessionScreen } from "../src/ui/screens/SessionScreen";
@@ -13,6 +13,7 @@ import { focusDraft } from "../src/hooks/draftStore";
 import { node, publish, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { composerText, typeInComposer, typeText } from "./composer-field";
+import { asked } from "./question-fixture";
 import { useSessionQuestions } from "../src/ui/hooks/useSessionQuestions";
 
 vi.mock("../src/ui/screens/Markdown", () => ({
@@ -41,38 +42,22 @@ const session = {
   foldedInputs: [],
 } as unknown as DesktopSessionSnapshot;
 
-const question: MailboxItemView = {
-  itemId: "question",
-  itemKey: "question",
-  requesterDid: "did:key:person",
-  nodeDid: NODE,
-  status: "open",
-  kind: "ask",
-  action: "start_request",
-  title: "Question",
-  summary: null,
-  payload: JSON.stringify({
-    version: 1,
-    prompt: "Which backend should the crew use?",
+const question: QuestionView = asked(
+  "question",
+  {
     options: [
       { id: "local", label: "Local model" },
       { id: "claude", label: "Claude" },
     ],
-    multi_select: false,
-    allow_free_text: true,
-  }),
-  sourceKind: "session",
-  sourceId: "session",
-  sessionId: "session",
-  requestId: "request",
-  causeDocId: null,
-  targetNodeDid: NODE,
-  targetAgentDid: "default",
-  expectedCollection: null,
-  parentItemId: null,
-  deadlineAt: null,
-  createdAt: new Date().toISOString(),
-};
+  },
+  {
+    nodeDid: NODE,
+    sessionId: "session",
+    requestId: "request",
+    askerDid: "default",
+    replyAgentDid: "default",
+  },
+);
 
 function renderSession() {
   const sendChatMessage = vi.fn(acceptedChatReply);
@@ -96,7 +81,7 @@ function renderSession() {
 }
 
 const ask = (app: DesktopApp, item = question) =>
-  act(() => publish(app, [node({ mailboxItems: [item] })]));
+  act(() => publish(app, [node({ questions: [item] })]));
 
 beforeEach(() => {
   vi.stubGlobal("localStorage", goalDeliveryStorage());
@@ -150,14 +135,7 @@ describe("opening a session on a phone", () => {
 describe("a question that arrives in an open session", () => {
   it.each([
     question,
-    {
-      ...question,
-      payload: JSON.stringify({
-        ...JSON.parse(question.payload!),
-        version: 2,
-        optional: true,
-      }),
-    },
+    { ...question, question: { ...question.question, optional: true } },
   ])(
     "offers the open question beside the composer while preserving the draft and keys",
     async (item) => {
@@ -176,7 +154,7 @@ describe("a question that arrives in an open session", () => {
     },
   );
 
-  it("does not revisit an unchanged mailbox while typing", () => {
+  it("does not revisit unchanged questions while typing", () => {
     const { app, message } = renderSession();
     let reads = 0;
     const elsewhere = {
@@ -194,25 +172,24 @@ describe("a question that arrives in an open session", () => {
     expect(reads).toBe(0);
   });
 
-  it("finds a question filed on another node only in its target session", () => {
-    const filer = "did:key:filer";
-    const filed = { ...question, nodeDid: filer };
+  it("finds a question only on the node and in the session that asked it", () => {
+    const other = "did:key:other";
     const app = testApp({
-      deployments: [node(), node({ nodeDid: filer, mailboxItems: [filed] })],
+      deployments: [node({ questions: [question] }), node({ nodeDid: other })],
     });
     const target = { nodeDid: NODE, sessionId: session.sessionId };
     const { result, rerender } = renderHook((scope) => useSessionQuestions(scope), {
       wrapper: withApp(app),
       initialProps: target,
     });
-    expect(result.current).toEqual([filed]);
-    rerender({ ...target, nodeDid: filer });
+    expect(result.current).toEqual([question]);
+    rerender({ ...target, nodeDid: other });
     expect(result.current).toEqual([]);
     rerender({ ...target, sessionId: "other" });
     expect(result.current).toEqual([]);
     rerender(target);
-    expect(result.current).toEqual([filed]);
-    act(() => publish(app, [node(), node({ nodeDid: filer })]));
+    expect(result.current).toEqual([question]);
+    act(() => publish(app, [node(), node({ nodeDid: other })]));
     expect(result.current).toEqual([]);
   });
 
@@ -222,5 +199,24 @@ describe("a question that arrives in an open session", () => {
     ask(app);
     expect(screen.getByTestId("question-panel")).toBeVisible();
     expect(screen.getByTestId("composer")).not.toBeVisible();
+  });
+
+  it("leaves once the question is withdrawn", () => {
+    const { app, message } = renderSession();
+    act(() => message.blur());
+    ask(app);
+    expect(screen.getByTestId("question-panel")).toBeVisible();
+    ask(app, { ...question, status: "withdrawn" });
+    expect(screen.queryByTestId("question-panel")).toBeNull();
+    expect(screen.queryByText(/has a question for you/)).toBeNull();
+    expect(screen.getByTestId("composer")).toBeVisible();
+  });
+
+  it("leaves once its answer is present, before the next snapshot drops it", () => {
+    const { app, message } = renderSession();
+    act(() => message.blur());
+    ask(app);
+    ask(app, { ...question, answered: true });
+    expect(screen.queryByTestId("question-panel")).toBeNull();
   });
 });

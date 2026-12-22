@@ -1,10 +1,9 @@
 import type {
   DesktopApiAdapter,
   MailboxItemView,
-  MailboxQuestionAnswer,
+  QuestionResponse,
   ChatSendResult,
 } from "@source-inc/gents-desktop-client";
-import { parseMailboxQuestion } from "@source-inc/gents-desktop-client";
 import { createChatDelivery } from "./chatDelivery";
 import { loadChatDrafts, removeChatDraft, type ChatDraft } from "./chatDrafts";
 import { actionFailure, shownFailure } from "./actionFailure";
@@ -12,6 +11,7 @@ import { selection } from "./selectionStore";
 import { keepSelectedSession } from "./sessionStore";
 import type { SendAttachmentStore } from "./sendAttachments";
 import type { ShellStores } from "./shellProjection";
+import type { SessionQuestion } from "./fleetStore";
 
 type MailboxActionParams = {
   api: DesktopApiAdapter;
@@ -99,9 +99,12 @@ export function createMailboxActions({
     return false;
   }
 
-  async function answerMailboxQuestion(
-    item: MailboxItemView,
-    answer: MailboxQuestionAnswer,
+  /** Send `answer` to `question` as a person's reply in its session, to the
+      Agent it names for replies. The draft keeps the question's id, so a
+      reload neither offers it again nor loses a failed send. */
+  async function answerQuestion(
+    question: SessionQuestion,
+    answer: QuestionResponse,
     acceptsView: () => boolean = () => true,
   ): Promise<boolean> {
     const intent = selection.captureIntent(store);
@@ -109,14 +112,14 @@ export function createMailboxActions({
     try {
       if (!clientDid)
         throw new Error("Connect this client before answering a question.");
-      if (!item.sessionId)
+      if (!question.sessionId)
         throw new Error(
           "This question has no destination chat. Refresh it before answering.",
         );
-      const question = parseMailboxQuestion(item);
       const summary = [
         ...answer.option_ids.map(
-          (id) => question?.options.find((option) => option.id === id)?.label ?? id,
+          (id) =>
+            question.question.options.find((option) => option.id === id)?.label ?? id,
         ),
         answer.free_text,
       ]
@@ -125,17 +128,17 @@ export function createMailboxActions({
       await delivery.submit(
         {
           clientDid,
-          nodeDid: item.targetNodeDid,
-          agentDid: item.targetAgentDid,
-          sessionId: item.sessionId,
+          nodeDid: question.nodeDid,
+          agentDid: question.replyAgentDid ?? question.askerDid,
+          sessionId: question.sessionId,
           content: "",
-          causedBySourceDocId: item.itemId,
+          causedBySourceDocId: question.questionId,
           answer,
         },
-        item.sessionId,
+        question.sessionId,
         false,
         (result, draft) => applyAnswer(result, draft, intent, acceptsView),
-        { nodeDid: item.nodeDid, itemId: item.itemId, summary },
+        { nodeDid: question.nodeDid, itemId: question.questionId, summary },
       );
       if (
         acceptsView() &&
@@ -195,7 +198,7 @@ export function createMailboxActions({
   return {
     openMailboxItem,
     dismissMailboxItem,
-    answerMailboxQuestion,
+    answerQuestion,
     retryMailboxAnswer,
     discardMailboxAnswer,
   };

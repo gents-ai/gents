@@ -1,20 +1,14 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Check, ChevronLeft, ChevronRight, Pencil, X } from "lucide-react";
-import type {
-  MailboxItemView,
-  MailboxQuestion,
-  MailboxQuestionAnswer,
-} from "@source-inc/gents-desktop-client";
+import type { Question, QuestionResponse } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
 import { Kbd } from "@gents/ui/components/kbd";
 import { cn } from "@gents/ui/lib/utils";
 import { useApp } from "@/app/AppContext";
 import { toastFailure } from "@/lib/failure";
-import { nodeOf } from "../../../hooks/fleetStore";
+import { nodeOf, type SessionQuestion } from "../../../hooks/fleetStore";
 import { useFleet } from "../../hooks/useFleet";
 import { agentName } from "../behavior";
-import { parseQuestion } from "../MailboxQuestion";
-import { Markdown } from "../Markdown";
 import { useMorph } from "@/lib/morph";
 
 /* a field the panel's composer hides as it opens is not one being written in */
@@ -34,7 +28,8 @@ const drafts = new Map<string, Draft>();
     question while nothing is chosen. Where one answer is allowed, picking a
     choice sends it; a choice's pencil copies it into the field to change. One of several open questions shows at
     a time, with arrows between them. A long question scrolls between its
-    header and last row. */
+    header and last row, so the panel never grows past its share of the
+    window. */
 export function QuestionPanel({
   items,
   onTypeInstead,
@@ -44,7 +39,7 @@ export function QuestionPanel({
   aside,
   kind,
 }: {
-  items: readonly MailboxItemView[];
+  items: readonly SessionQuestion[];
   /** the person would rather write a message; the question stays open */
   onTypeInstead?: () => void;
   className?: string;
@@ -61,15 +56,14 @@ export function QuestionPanel({
   const [at, setAt] = useState(0);
   const shown = Math.min(at, items.length - 1);
   const item = items[shown];
-  const question = item ? parseQuestion(item) : null;
-  if (!item || !question) return null;
+  if (!item) return null;
   const step = (by: number) =>
     morph(() => setAt((items.length + shown + by) % items.length));
   return (
     <QuestionForm
-      key={item.itemId}
+      key={item.questionId}
       item={item}
-      question={question}
+      question={item.question}
       position={items.length > 1 ? { at: shown, of: items.length, step } : null}
       onTypeInstead={onTypeInstead}
       className={className}
@@ -92,8 +86,8 @@ function QuestionForm({
   aside,
   kind,
 }: {
-  item: MailboxItemView;
-  question: MailboxQuestion;
+  item: SessionQuestion;
+  question: Question;
   position: { at: number; of: number; step: (by: number) => void } | null;
   onTypeInstead?: () => void;
   className?: string;
@@ -103,10 +97,10 @@ function QuestionForm({
   kind?: ReactNode;
 }) {
   const {
-    actions: { answerMailboxQuestion },
+    actions: { answerQuestion },
   } = useApp();
   const filer = useFleet((state) => nodeOf(state, item.nodeDid));
-  const agent = agentName(item.targetAgentDid, filer);
+  const agent = agentName(item.askerDid, filer);
   const root = useRef<HTMLElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const mounted = useRef(true);
@@ -122,18 +116,17 @@ function QuestionForm({
       mounted.current = false;
     };
   }, [textOnly]);
-  const kept = drafts.get(item.itemId);
+  const kept = drafts.get(item.questionId);
   const [selected, setSelected] = useState<string[]>(kept?.selected ?? []);
   const [other, setOther] = useState(kept?.other ?? "");
   useEffect(() => {
-    drafts.set(item.itemId, { selected, other });
-  }, [item.itemId, selected, other]);
+    drafts.set(item.questionId, { selected, other });
+  }, [item.questionId, selected, other]);
   const [sending, setSending] = useState(false);
   const note = question.allow_free_text ? other.trim() || null : null;
-  const unavailable = question.version >= 2 && !item.questionHash;
   const chosen = selected.length > 0 || note !== null;
-  const skippable = question.version >= 2 && Boolean(question.optional);
-  const busy = sending || unavailable;
+  const skippable = question.optional;
+  const busy = sending;
 
   /* one answer allowed: picking a row is the answer, so it goes at once */
   const choose = (id: string) => {
@@ -141,7 +134,7 @@ function QuestionForm({
     if (!question.multi_select) {
       setOther("");
       setSelected([id]);
-      void send({ option_ids: [id], free_text: null });
+      void send({ option_ids: [id] });
       return;
     }
     setSelected((current) =>
@@ -161,19 +154,12 @@ function QuestionForm({
       field.current?.setSelectionRange(label.length, label.length);
     });
   };
-  const send = async (answer: MailboxQuestionAnswer) => {
+  const send = async (answer: QuestionResponse) => {
     if (busy) return;
     setSending(true);
     try {
-      const applied = await answerMailboxQuestion(
-        item,
-        {
-          ...answer,
-          ...(question.version >= 2 ? { question_hash: item.questionHash } : {}),
-        },
-        () => mounted.current,
-      );
-      if (applied) drafts.delete(item.itemId);
+      const applied = await answerQuestion(item, answer, () => mounted.current);
+      if (applied) drafts.delete(item.questionId);
     } catch (error) {
       if (mounted.current) toastFailure("send the answer", error);
     } finally {
@@ -181,9 +167,13 @@ function QuestionForm({
     }
   };
   const submit = () => {
-    if (chosen && !busy) void send({ option_ids: selected, free_text: note });
+    if (chosen && !busy)
+      void send({
+        option_ids: selected,
+        ...(note === null ? {} : { free_text: note }),
+      });
   };
-  const skip = () => void send({ option_ids: [], free_text: null, skip: true });
+  const skip = () => void send({ option_ids: [], skip: true });
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     /* WebKit can send the IME's final key with code 229 after compositionend. */
@@ -307,15 +297,15 @@ function QuestionForm({
             : "pb-3",
         )}
       >
-        <h3 className="mt-1 mb-2 font-heading text-base font-normal break-words text-foreground">
+        {/* the short name it was filed under, when it says more than the prompt */}
+        {item.title.trim() && item.title.trim() !== question.prompt.trim() && (
+          <p className="mt-1 text-xs break-words text-muted-foreground">{item.title}</p>
+        )}
+        {/* a prompt can run long (an MCP task lists what it needs): its lines
+            stay, and it scrolls here rather than pushing the field away */}
+        <h3 className="mt-1 mb-2 font-heading text-base font-normal break-words whitespace-pre-line text-foreground">
           {question.prompt}
         </h3>
-        {/* the agent's own account of why it asks, when it gave one */}
-        {item.summary?.trim() && (
-          <div className="prose-app mb-3 text-sm text-muted-foreground">
-            <Markdown breaks>{item.summary}</Markdown>
-          </div>
-        )}
         {question.multi_select && (
           <p className="-mt-1 mb-2 text-xs text-muted-foreground">
             Choose any that apply
@@ -412,11 +402,6 @@ function QuestionForm({
               );
             })}
           </div>
-        )}
-        {unavailable && (
-          <p role="status" className="mt-2 text-xs text-muted-foreground">
-            Reconnect to load this question before answering.
-          </p>
         )}
       </div>
       {/* with one choice to click and nothing to write or skip, a choice is

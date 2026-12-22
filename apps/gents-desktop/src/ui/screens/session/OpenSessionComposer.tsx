@@ -212,7 +212,7 @@ export function OpenSessionComposer({
       : null,
   );
   const questions = useUnansweredQuestions(questionScope);
-  const questionsKey = questions.map((q) => q.itemId).join(" ");
+  const questionsKey = questions.map((q) => q.questionId).join(" ");
   const [typingFor, setTypingFor] = useState<string | null>(null);
   const [folderOpen, setFolderOpen] = useState(false);
   /* a question that arrives while the person writes waits beside the

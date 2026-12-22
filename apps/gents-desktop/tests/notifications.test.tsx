@@ -2,7 +2,11 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStore } from "zustand/vanilla";
-import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
+import type {
+  MailboxItemView,
+  QuestionView,
+  SessionSummary,
+} from "@source-inc/gents-desktop-client";
 
 import { sessionKeyOf, type FleetState, type NodeView } from "../src/hooks/fleetStore";
 import { createSessionShownStore } from "../src/hooks/sessionShown";
@@ -35,6 +39,8 @@ import {
 import { mailboxSeen, resetMailboxSeen } from "../src/ui/app/mailboxSeen";
 import { resetSessionViews, seenMarks } from "../src/ui/app/sessionViews";
 import { seenMarkOf } from "../src/ui/lib/seen";
+import { questionItem } from "../src/hooks/fleetStore";
+import { asked } from "./question-fixture";
 
 const NODE = "did:key:node";
 const START = Date.parse("2026-11-02T12:00:00Z");
@@ -71,37 +77,44 @@ const item = (itemId: string, more: Partial<MailboxItemView> = {}) =>
     ...more,
   }) as MailboxItemView;
 
-const question = (itemId: string, sessionId: string) =>
-  item(itemId, {
-    kind: "ask",
-    action: "start_request",
-    sourceKind: "session",
-    sourceId: sessionId,
-    requestId: "request",
-    targetAgentDid: "default",
-    sessionId,
-    payload: JSON.stringify({
-      version: 1,
+/* a question put to this reader in session `sessionId` */
+const question = (questionId: string, sessionId: string): QuestionView =>
+  asked(
+    questionId,
+    {
       prompt: "Which one?",
       options: [
         { id: "a", label: "A" },
         { id: "b", label: "B" },
       ],
-      multi_select: false,
-      allow_free_text: true,
-    }),
-  });
+    },
+    {
+      nodeDid: NODE,
+      sessionId,
+      requestId: "request",
+      askerDid: "default",
+      replyAgentDid: "default",
+      createdAt: new Date(START + 1000).toISOString(),
+    },
+  );
 
-/* the node lists its sessions and open items; `listed: false` drops it out
-   of the fleet, and `connection` is how its runtime connection reads */
+type Listed = MailboxItemView | QuestionView;
+const isQuestion = (listed: Listed): listed is QuestionView => "questionId" in listed;
+
+/* the node lists its sessions, open mailbox items and the questions put to
+   this reader; `listed: false` drops it out of the fleet, and `connection`
+   is how its runtime connection reads */
 const fleetOf = (
   sessions: SessionSummary[],
-  items: MailboxItemView[] = [],
+  items: Listed[] = [],
   node: { listed?: boolean; connection?: string } = {},
-): Pick<FleetState, "sessions" | "mailboxOf" | "nodes" | "sessionsOf"> => ({
+): Pick<
+  FleetState,
+  "sessions" | "mailboxOf" | "questionsOf" | "nodes" | "sessionsOf"
+> => ({
   sessions: Object.fromEntries(sessions.map((s) => [sessionKeyOf(s), s])),
   ...(node.listed === false
-    ? { nodes: {}, sessionsOf: {}, mailboxOf: {} }
+    ? { nodes: {}, sessionsOf: {}, mailboxOf: {}, questionsOf: {} }
     : {
         nodes: {
           [NODE]: {
@@ -110,7 +123,12 @@ const fleetOf = (
           } as NodeView,
         },
         sessionsOf: { [NODE]: sessions },
-        mailboxOf: { [NODE]: items },
+        mailboxOf: {
+          [NODE]: items.filter(
+            (listed): listed is MailboxItemView => !isQuestion(listed),
+          ),
+        },
+        questionsOf: { [NODE]: items.filter(isQuestion) },
       }),
 });
 
@@ -176,9 +194,35 @@ describe("what the notifications tell", () => {
     const after = fleetOf([session("a", "running")], [question("q", "a"), item("m")]);
     const events = changesBetween(before, after, since);
     expect(events.map((e) => [e.kind, e.title, e.to])).toEqual([
-      ["question", "Session a", { name: "session", sessionId: "a", nodeDid: NODE }],
       ["mailbox", "Item m", { name: "mailbox" }],
+      ["question", "Session a", { name: "session", sessionId: "a", nodeDid: NODE }],
     ]);
+    expect(events[1]!.about).toEqual({
+      item: { nodeDid: NODE, itemId: "q", question: true },
+    });
+  });
+
+  it("tells a stored mailbox ask as a mailbox item, never as a question", () => {
+    const before = fleetOf([session("a", "running")]);
+    const after = fleetOf(
+      [session("a", "running")],
+      [item("old-ask", { kind: "ask", action: "start_request", sessionId: "a" })],
+    );
+    expect(changesBetween(before, after, since).map((e) => [e.kind, e.to])).toEqual([
+      ["mailbox", { name: "mailbox" }],
+    ]);
+  });
+
+  it("tells no question that is answered or withdrawn as it is first listed", () => {
+    const before = fleetOf([session("a", "running")]);
+    const after = fleetOf(
+      [session("a", "running")],
+      [
+        { ...question("q1", "a"), answered: true },
+        { ...question("q2", "a"), status: "withdrawn" },
+      ],
+    );
+    expect(changesBetween(before, after, since)).toEqual([]);
   });
 });
 
@@ -332,7 +376,7 @@ describe("the notification owner", () => {
     stops.push(stop);
     const set = (
       sessions: SessionSummary[],
-      items: MailboxItemView[] = [],
+      items: Listed[] = [],
       node: Parameters<typeof fleetOf>[2] = {},
     ) => fleet.setState(fleetOf(sessions, items, node) as FleetState, true);
     /* this window alone comes back to the front */
@@ -1219,6 +1263,21 @@ describe("the notification owner", () => {
     ]);
   });
 
+  it("withdraws a question's notice once its asker withdrew it, while it is still listed", async () => {
+    withdrawable = () => true;
+    const { set } = start([session("a", "running")]);
+    set([session("a", "running")], [question("q", "a")]);
+    await pass(BURST_QUIET);
+    expect(shown.map(named)).toEqual(["A session needs your answer: Session a"]);
+    settledAtNode.add("q");
+    set([session("a", "running")], [{ ...question("q", "a"), status: "withdrawn" }]);
+    await pass(0);
+    expect({ withdrawn, askedNode }).toEqual({
+      withdrawn: ["A session needs your answer: Session a"],
+      askedNode: ["q"],
+    });
+  });
+
   it("keeps an item's notice while its node is gone, refused or empty, and withdraws it once the node lists its mailbox without it", async () => {
     withdrawable = () => true;
     settledAtNode.add("q");
@@ -1479,7 +1538,7 @@ describe("the notification owner", () => {
     const { set } = start([session("a", "running")]);
     set([session("a", "running")], [question("q", "a"), item("m")]);
     await pass(BURST_QUIET);
-    mailboxSeen.open([question("q", "a"), item("m")]);
+    mailboxSeen.open([questionItem(question("q", "a")), item("m")]);
     await pass(0);
     expect(withdrawn).toEqual(["A session needs your answer: Session a"]);
   });

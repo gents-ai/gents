@@ -44,7 +44,11 @@ pub(super) fn question_reply_view(request: &AgentRequestRow) -> Option<QuestionR
     )?;
     Some(QuestionReplyView {
         source_doc_id: source.to_owned(),
-        answer: Some(evidence.answer.clone()),
+        answer: gents_protocol::question::QuestionResponse {
+            option_ids: evidence.answer.option_ids.clone(),
+            free_text: evidence.answer.free_text.clone(),
+            skip: evidence.answer.skip == Some(true),
+        },
     })
 }
 

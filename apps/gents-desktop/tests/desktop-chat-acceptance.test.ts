@@ -23,7 +23,7 @@ function fixture(
   retry: (requestId: string) => Promise<unknown> = async () => null,
 ) {
   const stores = shellStores({
-    deployments: [{ nodeDid: "agent", sessions: [], mailboxItems: [] }],
+    deployments: [{ nodeDid: "agent", sessions: [], mailboxItems: [], questions: [] }],
     selection: { nodeDid: "agent", sessionId: "session" },
   });
   const store = stores.selection;

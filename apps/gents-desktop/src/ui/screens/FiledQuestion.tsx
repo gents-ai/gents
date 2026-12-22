@@ -1,66 +1,50 @@
 import {
-  parseMailboxQuestion,
-  type MailboxItemView,
-  type MailboxQuestion,
+  parseQuestion,
+  questionOpen,
+  type Question,
   type RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
 import { useFleet } from "../hooks/useFleet";
 
-function mailboxVerb(input: string | null): string | null {
-  try {
-    const args = JSON.parse(input ?? "") as { argv?: unknown };
-    return Array.isArray(args.argv) && typeof args.argv[0] === "string"
-      ? args.argv[0]
-      : null;
-  } catch {
-    return null;
-  }
-}
-
-/** The question a mailbox filing stored, read from the item in the tool's
-    result rather than its arguments, so the transcript shows what the
-    person was actually asked. */
+/** The question an `ask` call put, read from its arguments, with the id its
+    result names: a call the node refused files nothing and shows as a tool
+    call. */
 export function filedQuestion(
   tool: RenderedToolCallView,
-): { itemId: string; question: MailboxQuestion } | null {
+): { questionId: string; question: Question } | null {
   const p = tool.presentation;
-  if (tool.toolName !== "mailbox" || p.kind !== "generic") return null;
-  const verb = mailboxVerb(p.input);
-  if (verb !== null && verb !== "ask") return null;
+  if (tool.toolName !== "ask" || p.kind !== "generic") return null;
   try {
-    const { item } = JSON.parse(p.output ?? "") as {
-      item?: { _docID?: unknown; kind?: unknown; action?: unknown; payload?: unknown };
-    };
-    if (!item || typeof item._docID !== "string" || typeof item.payload !== "string")
-      return null;
-    const question = parseMailboxQuestion({
-      kind: item.kind,
-      action: item.action,
-      payload: item.payload,
-    } as MailboxItemView);
-    return question ? { itemId: item._docID, question } : null;
+    const args = JSON.parse(p.input ?? "") as { question?: unknown };
+    const result = JSON.parse(p.output ?? "") as { question?: { doc_id?: unknown } };
+    const questionId = result.question?.doc_id;
+    if (typeof questionId !== "string" || questionId === "") return null;
+    const question = parseQuestion(args.question);
+    return question ? { questionId, question } : null;
   } catch {
     return null;
   }
 }
 
 /** A question in the transcript where the agent asked it: the prompt, its
-    choices, and whether the mailbox item is still open. */
+    choices, and whether it still waits for this reader's answer. */
 export function FiledQuestion({
-  itemId,
+  questionId,
   question,
 }: {
-  itemId: string;
-  question: MailboxQuestion;
+  questionId: string;
+  question: Question;
 }) {
   const open = useFleet((state) =>
-    Object.values(state.mailboxOf).some((items) =>
-      items.some((m) => m.itemId === itemId && m.status === "open"),
+    Object.values(state.questionsOf).some((questions) =>
+      questions.some((q) => q.questionId === questionId && questionOpen(q)),
     ),
   );
   return (
     <div className="grid gap-1.5 pb-1 font-sans text-sm" data-testid="filed-question">
-      <p className="break-words text-foreground">{question.prompt}</p>
+      <p className="break-words whitespace-pre-line text-foreground">
+        {question.prompt}
+      </p>
       {question.options.length > 0 && (
         <ul className="grid gap-1">
           {question.options.map((option) => (
@@ -86,7 +70,7 @@ export function FiledQuestion({
           question.multi_select && "Any that apply",
           question.allow_free_text &&
             (question.options.length ? "Or a written answer" : "A written answer"),
-          question.version >= 2 && question.optional && "Optional",
+          question.optional && "Optional",
           open && "Open question",
         ]
           .filter(Boolean)

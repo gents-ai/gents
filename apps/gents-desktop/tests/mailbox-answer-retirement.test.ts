@@ -2,42 +2,33 @@ import { act, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type {
   ChatSendRequest,
-  MailboxItemObservation,
-  MailboxItemView,
+  QuestionObservation,
+  QuestionView,
 } from "@source-inc/gents-desktop-client";
 import { testApp, node, publish, publishSnapshot } from "./app-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import { deferred } from "./deferred";
 import { loadChatDrafts, chatDraftOf, saveChatDraft } from "../src/hooks/chatDrafts";
+import { asked } from "./question-fixture";
 
 beforeEach(() => vi.stubGlobal("localStorage", goalDeliveryStorage()));
 afterEach(() => vi.unstubAllGlobals());
 const NODE = "node";
-const question: MailboxItemView = {
-  itemId: "question",
-  itemKey: "question",
-  requesterDid: "test-client",
-  nodeDid: NODE,
-  status: "open",
-  kind: "ask",
-  action: "start_request",
-  title: "Question",
-  summary: null,
-  payload: null,
-  sourceKind: "session",
-  sourceId: "session",
-  sessionId: "session",
-  requestId: null,
-  causeDocId: null,
-  targetNodeDid: NODE,
-  targetAgentDid: "agent",
-  expectedCollection: null,
-  parentItemId: null,
-  deadlineAt: null,
-  createdAt: "2026-10-28T00:00:00Z",
-};
-const closed = (status = "acted"): MailboxItemObservation => ({
-  item: { ...question, status },
+const question: QuestionView = asked(
+  "question",
+  {},
+  {
+    nodeDid: NODE,
+    askerDid: "agent",
+    replyAgentDid: "agent",
+    sessionId: "session",
+    createdAt: "2026-10-28T00:00:00Z",
+  },
+);
+const closed = (
+  over: Partial<QuestionView> = { answered: true },
+): QuestionObservation => ({
+  question: { ...question, ...over },
   terminal: true,
 });
 function answer(requestId = "answer", sourceNodeDid = NODE) {
@@ -60,39 +51,109 @@ function answer(requestId = "answer", sourceNodeDid = NODE) {
     confirmed: true as const,
   };
 }
-function fixture(items: MailboxItemView[] = []) {
+function fixture(questions: QuestionView[] = []) {
   const observe = vi.fn().mockResolvedValue(closed());
   const app = testApp({
-    api: { observeMailboxItem: observe },
-    deployments: [node({ nodeDid: NODE, mailboxItems: items })],
+    api: { observeQuestion: observe },
+    deployments: [node({ nodeDid: NODE, questions })],
   });
   return { app, observe };
 }
 const flush = () => act(async () => {});
 
-it("keeps an open answer latched and requires a positive exact native closure after list disappearance", async () => {
+it("keeps an open answer latched and requires a positive exact read of the question after it leaves the list", async () => {
   const f = fixture([question]);
   saveChatDraft(f.app.stores.chat, answer());
   await flush();
   expect(f.observe).not.toHaveBeenCalled();
-  f.observe.mockResolvedValueOnce(null);
+  f.observe.mockResolvedValueOnce({ question, terminal: false });
   publish(f.app, [node({ nodeDid: NODE })]);
   await flush();
   expect(f.observe).toHaveBeenCalledExactlyOnceWith({
     clientDid: "test-client",
     nodeDid: NODE,
-    itemId: "question",
+    questionId: "question",
   });
   expect(loadChatDrafts().chatDrafts).toHaveLength(1);
-  publish(f.app, [node({ nodeDid: NODE, mailboxItems: [question] })]);
+  publish(f.app, [node({ nodeDid: NODE, questions: [question] })]);
   await flush();
   publish(f.app, [node({ nodeDid: NODE })]);
   await waitFor(() => expect(loadChatDrafts().chatDrafts).toHaveLength(0));
 });
 
+it("asks the node once the listed question shows its answer, before the next snapshot drops it", async () => {
+  const f = fixture([question]);
+  saveChatDraft(f.app.stores.chat, answer());
+  await flush();
+  expect(f.observe).not.toHaveBeenCalled();
+  publish(f.app, [
+    node({ nodeDid: NODE, questions: [{ ...question, answered: true }] }),
+  ]);
+  await waitFor(() => expect(loadChatDrafts().chatDrafts).toHaveLength(0));
+});
+
+it("releases an answer whose question its node does not hold, as one bound to a mailbox item before questions moved to core", async () => {
+  const f = fixture();
+  f.observe.mockResolvedValue(null);
+  saveChatDraft(f.app.stores.chat, answer());
+  await waitFor(() => expect(loadChatDrafts().chatDrafts).toHaveLength(0));
+  expect(f.observe).toHaveBeenCalledExactlyOnceWith({
+    clientDid: "test-client",
+    nodeDid: NODE,
+    questionId: "question",
+  });
+});
+
+it("keeps an answer while its node cannot be read", async () => {
+  const f = fixture();
+  f.observe.mockRejectedValue(new Error("node unreachable"));
+  saveChatDraft(f.app.stores.chat, answer());
+  await waitFor(() => expect(f.observe).toHaveBeenCalled());
+  await flush();
+  expect(loadChatDrafts().chatDrafts).toHaveLength(1);
+});
+
+it("keeps an answer the node does not hold while another client reads", async () => {
+  const f = fixture();
+  const missing = deferred<QuestionObservation | null>();
+  f.observe.mockReturnValue(missing.promise);
+  saveChatDraft(f.app.stores.chat, answer());
+  await waitFor(() => expect(f.observe).toHaveBeenCalledTimes(1));
+  const snapshot = f.app.stores.client.getState().snapshot!;
+  publishSnapshot(f.app, {
+    ...snapshot,
+    client: { ...snapshot.client!, clientDid: "other-client" },
+  });
+  await act(async () => missing.resolve(null));
+  expect(loadChatDrafts().chatDrafts).toHaveLength(1);
+});
+
+it("retires an answer to a question its asker withdrew", async () => {
+  const f = fixture();
+  f.observe.mockResolvedValue(closed({ status: "withdrawn" }));
+  saveChatDraft(f.app.stores.chat, answer());
+  await waitFor(() => expect(loadChatDrafts().chatDrafts).toHaveLength(0));
+});
+
+it("keeps an answer while the read names another session or Agent", async () => {
+  const f = fixture();
+  f.observe.mockResolvedValue(closed({ answered: true, sessionId: "elsewhere" }));
+  saveChatDraft(f.app.stores.chat, answer());
+  await waitFor(() => expect(f.observe).toHaveBeenCalled());
+  await flush();
+  expect(loadChatDrafts().chatDrafts).toHaveLength(1);
+  f.observe.mockResolvedValue(closed({ answered: true, replyAgentDid: "other" }));
+  /* listed again and gone again: the node is asked again */
+  publish(f.app, [node({ nodeDid: NODE, questions: [question] })]);
+  await flush();
+  publish(f.app, [node({ nodeDid: NODE })]);
+  await waitFor(() => expect(f.observe).toHaveBeenCalledTimes(2));
+  await flush();
+  expect(loadChatDrafts().chatDrafts).toHaveLength(1);
+});
 it("coalesces updates into one closure observation", async () => {
   const f = fixture();
-  const observed = deferred<MailboxItemObservation>();
+  const observed = deferred<QuestionObservation>();
   f.observe.mockReturnValue(observed.promise);
   saveChatDraft(f.app.stores.chat, answer());
   await flush();
@@ -106,7 +167,7 @@ it("coalesces updates into one closure observation", async () => {
 
 it("fences a client switch during observation", async () => {
   const f = fixture();
-  const waiting = deferred<MailboxItemObservation>();
+  const waiting = deferred<QuestionObservation>();
   f.observe.mockReturnValue(waiting.promise);
   saveChatDraft(f.app.stores.chat, answer());
   await flush();
@@ -121,7 +182,7 @@ it("fences a client switch during observation", async () => {
 
 it("checks persisted data again after observation and preserves newer or changed answers", async () => {
   const f = fixture();
-  const observed = deferred<MailboxItemObservation>();
+  const observed = deferred<QuestionObservation>();
   f.observe.mockReturnValue(observed.promise);
   saveChatDraft(f.app.stores.chat, answer());
   await waitFor(() => expect(f.observe).toHaveBeenCalledTimes(1));
@@ -135,30 +196,4 @@ it("checks persisted data again after observation and preserves newer or changed
     "newer",
   ]);
   expect(loadChatDrafts().chatDrafts[0].confirmed).toBeUndefined();
-});
-
-it("observes closure at the mailbox host when the reply targets another runtime", async () => {
-  const source = "source-runtime";
-  const hostedQuestion = { ...question, nodeDid: source };
-  const f = fixture();
-  publish(f.app, [node({ nodeDid: source, mailboxItems: [hostedQuestion] })]);
-  saveChatDraft(f.app.stores.chat, answer("answer", source));
-  await flush();
-  expect(f.observe).not.toHaveBeenCalled();
-  publish(f.app, [node({ nodeDid: source })]);
-  await flush();
-  expect(f.observe).toHaveBeenCalledExactlyOnceWith({
-    clientDid: "test-client",
-    nodeDid: source,
-    itemId: "question",
-  });
-  expect(loadChatDrafts().chatDrafts).toHaveLength(1);
-  f.observe.mockResolvedValue({
-    item: { ...hostedQuestion, status: "acted" },
-    terminal: true,
-  });
-  publish(f.app, [node({ nodeDid: source, mailboxItems: [hostedQuestion] })]);
-  await flush();
-  publish(f.app, [node({ nodeDid: source })]);
-  await waitFor(() => expect(loadChatDrafts().chatDrafts).toHaveLength(0));
 });

@@ -4,8 +4,11 @@ it announced has been seen (`ui/lib/notify/withdraw.ts`, fed by
 it in `bridge/notifications.rs`).
 
 The main window keeps a ledger of the notices it delivered for the fleet, each
-with what it announces: a session's request that finished or failed, or a
-mailbox item or question that arrived. A notice is withdrawn once everything
+with what it announces: a session's request that finished or failed, a
+mailbox item that arrived, or a core question put to the person. A question is
+an item like a mailbox item: listed open while its node serves it to this
+reader with no answer present, and settled once its node, asked, reports it
+answered or withdrawn. A notice is withdrawn once everything
 in its latest post has been seen, and never re-posted with what is left, since
 posting again presents the banner again. A notice that took another's place
 answers only for its own post. What an event announces that is already seen
@@ -48,9 +51,10 @@ def sessionSeen (marked same done moved after : Bool) : Bool :=
 
 /-- Whether a node's mailbox says anything of its items: the node is listed
 (`nodeListed`), its read was not refused (`refused`), and it shows anything at
-all (`showsAnything`), sessions or items. A refused read empties the node's
-store before the refusal is reported, and a node that dropped out keeps
-nothing. -/
+all (`showsAnything`), sessions, mailbox items or questions. A refused read
+empties the node's store before the refusal is reported, and a node that
+dropped out keeps nothing; the questions a node serves are read and emptied
+with the rest of its store, so one premise answers for both lists. -/
 def mailboxListed (nodeListed refused showsAnything : Bool) : Bool :=
   nodeListed && !refused && showsAnything
 
@@ -63,7 +67,9 @@ notice announces was there when its event was made, however soon it left: one
 settled elsewhere between being told and its post is asked about like any
 other. The fleet lists only a node's open items, but an item leaves that list
 in more ways than being settled: read access to mailbox items alone revoked
-reads as an empty mailbox, and its creator may delete it while it is open.
+reads as an empty mailbox, and its creator may delete it while it is open. A
+question answered while this client watches may stay listed until the next
+snapshot, so it counts open only while no answer is present.
 Leaving the list is therefore only a reason to ask, never an answer, as for a
 mailbox answer's retirement (`hooks/mailboxAnswerRetirement.ts`), and a
 mailbox that is not listed says nothing about its items. A read that answers
@@ -72,17 +78,19 @@ only an answer settles. -/
 def asksNode (listed stillOpen : Bool) : Bool :=
   listed && !stillOpen
 
-/-- Whether a mailbox item a notice announced was settled elsewhere:
-answered, dismissed or expired on another device or from the command line.
-`terminal`: the node, asked (`asksNode`), read the item and reported it
-answered, dismissed or expired. An item the node no longer holds or no longer
+/-- Whether an item a notice announced was settled elsewhere: a mailbox item
+answered, dismissed or expired, or a question answered or withdrawn, on
+another device, from the command line or by its asker. `terminal`: the node,
+asked (`asksNode`), read the item and reported it so; a question is answered
+only once its answer document is present, never by its status alone. An item the node no longer holds or no longer
 lets this client read (deleted, or its read revoked) is not settled, and its
 notice stays until it is opened here or dismissed. -/
 def itemSettled (listed stillOpen terminal : Bool) : Bool :=
   asksNode listed stillOpen && terminal
 
 /-- Whether a mailbox item or question a notice announced has been seen:
-opened here (`opened`), or settled anywhere (`itemSettled`). -/
+opened here (`opened`), or settled anywhere (`itemSettled`). A question is
+opened here along with the session that asked it. -/
 def itemSeen (opened settled : Bool) : Bool :=
   opened || settled
 
@@ -246,7 +254,7 @@ theorem a_mailbox_is_listed_only_while_it_says_something
   cases nodeListed <;> cases refused <;> cases showsAnything <;> simp [mailboxListed]
 
 /-- Leaving the open list never settles an item by itself: only the node's
-report that it is answered, dismissed or expired does. -/
+report that it is answered, dismissed, expired or withdrawn does. -/
 theorem absence_alone_never_settles (listed stillOpen : Bool) :
     itemSettled listed stillOpen false = false := by
   simp [itemSettled]

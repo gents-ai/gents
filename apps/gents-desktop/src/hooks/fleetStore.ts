@@ -1,10 +1,11 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 
 import {
-  parseMailboxQuestion,
+  questionOpen,
   type DeploymentView,
   type DesktopClientSnapshot,
   type MailboxItemView,
+  type QuestionView,
   type SessionSummary,
   type UnkeptChangeView,
 } from "@source-inc/gents-desktop-client";
@@ -28,6 +29,8 @@ export type FleetState = {
   sessionsOf: Readonly<Record<NodeKey, readonly SessionSummary[]>>;
   byNodeSessionId: Readonly<Record<NodeKey, ReadonlyMap<string, SessionSummary>>>;
   mailboxOf: Readonly<Record<NodeKey, readonly MailboxItemView[]>>;
+  /** the questions each node serves to this reader */
+  questionsOf: Readonly<Record<NodeKey, readonly QuestionView[]>>;
   parentOf: Readonly<Record<SessionKey, SessionSummary>>;
   workersOf: Readonly<Record<SessionKey, readonly SessionSummary[]>>;
   bySessionId: Readonly<Record<string, SessionSummary>>;
@@ -79,17 +82,27 @@ export const sessionItems = (
         m.targetNodeDid === scope.nodeDid,
     );
 
-/** Whether an item is a question its session asked. The one place
-    questions are told apart, so a change in who files them changes only
-    this. */
-export const isSessionQuestion = (m: MailboxItemView) =>
-  m.kind === "ask" && parseMailboxQuestion(m) !== null;
+/** A question an Agent put to this reader, the value every screen that shows,
+    answers, counts or tells of one takes. */
+export type SessionQuestion = QuestionView;
 
-/** The open questions the agent in a session asked this client. */
+/** The open questions the Agent in a session put to this reader, whoever
+    started the session. */
 export const sessionQuestions = (
-  fleet: Pick<FleetState, "mailboxOf">,
+  fleet: Pick<FleetState, "questionsOf">,
   scope: SessionScope,
-): MailboxItemView[] => sessionItems(fleet, scope).filter(isSessionQuestion);
+): SessionQuestion[] =>
+  (fleet.questionsOf[nodeKeyOf(scope)] ?? []).filter(
+    (q) => questionOpen(q) && q.sessionId === scope.sessionId,
+  );
+
+/** A question as the item its notices and opened marks name, under the node
+    that holds it. */
+export const questionItem = (q: SessionQuestion) => ({
+  nodeDid: q.nodeDid,
+  itemId: q.questionId,
+  createdAt: q.createdAt,
+});
 
 const EMPTY: FleetState = {
   nodeKeys: [],
@@ -98,6 +111,7 @@ const EMPTY: FleetState = {
   sessionsOf: {},
   byNodeSessionId: {},
   mailboxOf: {},
+  questionsOf: {},
   parentOf: {},
   workersOf: {},
   bySessionId: {},
@@ -119,9 +133,10 @@ function reconcile(prev: FleetState, snapshot: DesktopClientSnapshot): FleetStat
   const sessionsOf: Record<NodeKey, readonly SessionSummary[]> = {};
   const byNodeSessionId: Record<NodeKey, ReadonlyMap<string, SessionSummary>> = {};
   const mailboxOf: Record<NodeKey, readonly MailboxItemView[]> = {};
+  const questionsOf: Record<NodeKey, readonly QuestionView[]> = {};
   for (const deployment of deployments) {
     const key = nodeKeyOf(deployment);
-    const { sessions: listed, mailboxItems, ...node } = deployment;
+    const { sessions: listed, mailboxItems, questions, ...node } = deployment;
     nodes[key] = keep(prev.nodes[key], node);
     const own = listed.map((session) => {
       const sessionKey = sessionKeyOf(session);
@@ -141,6 +156,11 @@ function reconcile(prev: FleetState, snapshot: DesktopClientSnapshot): FleetStat
     const before = new Map((prev.mailboxOf[key] ?? []).map((m) => [m.itemId, m]));
     const items = mailboxItems.map((item) => keep(before.get(item.itemId), item));
     mailboxOf[key] = keepList(prev.mailboxOf[key], items);
+    const asked = new Map((prev.questionsOf[key] ?? []).map((q) => [q.questionId, q]));
+    questionsOf[key] = keepList(
+      prev.questionsOf[key],
+      questions.map((q) => keep(asked.get(q.questionId), q)),
+    );
   }
   const nodeKeys = deployments.map(nodeKeyOf);
   const unkept = (snapshot.client?.unkeptChanges ?? []).map((entry, i) =>
@@ -163,6 +183,9 @@ function reconcile(prev: FleetState, snapshot: DesktopClientSnapshot): FleetStat
       ? prev.byNodeSessionId
       : byNodeSessionId,
     mailboxOf: sameRecord(prev.mailboxOf, mailboxOf) ? prev.mailboxOf : mailboxOf,
+    questionsOf: sameRecord(prev.questionsOf, questionsOf)
+      ? prev.questionsOf
+      : questionsOf,
     unkeptChanges: keepList(prev.unkeptChanges, unkept),
     ...lineage,
   };

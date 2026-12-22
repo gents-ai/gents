@@ -488,11 +488,8 @@ fn question_reply_keeps_the_signed_choice_on_the_persons_request() {
     }}));
     let view = crate::snapshot::session::question_reply_view(&answer).unwrap();
     assert_eq!(view.source_doc_id, "question-doc");
-    assert_eq!(view.answer.as_ref().unwrap().option_ids, ["blue"]);
-    assert_eq!(
-        view.answer.as_ref().unwrap().free_text.as_deref(),
-        Some("please")
-    );
+    assert_eq!(view.answer.option_ids, ["blue"]);
+    assert_eq!(view.answer.free_text.as_deref(), Some("please"));
     answer.caused_by_source_doc_id = Some("different-question".into());
     assert!(crate::snapshot::session::question_reply_view(&answer).is_none());
     answer.caused_by_source_doc_id = Some("question-doc".into());

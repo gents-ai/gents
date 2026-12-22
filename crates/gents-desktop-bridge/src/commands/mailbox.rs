@@ -73,40 +73,6 @@ pub fn start_mailbox_request(
     Ok(MailboxItemView::from(row))
 }
 
-pub(crate) fn question_reply_content(
-    core: &ClientRuntime,
-    item_id: Option<&str>,
-    session_id: Option<&str>,
-    node_did: &str,
-    agent_did: Option<&str>,
-    answer: &gents_protocol::mailbox_question::MailboxQuestionAnswer,
-) -> Result<gents_protocol::operations::mailbox::PreparedMailboxReply> {
-    use gents_protocol::operations::mailbox::{MailboxReply, MailboxReplyRoute};
-    let item_id = item_id
-        .map(str::trim)
-        .filter(|id| !id.is_empty())
-        .context("an answer requires causedBySourceDocId")?;
-    let snapshot = core.stores().snapshot(node_did);
-    let row = snapshot
-        .mailbox_items
-        .iter()
-        .find(|row| row.doc_id == item_id)
-        .context("MailboxItem not found")?;
-    gents_session::operations::mailbox::prepare_reply(
-        row.into(),
-        MailboxReply::Answer(answer.clone()),
-        &MailboxReplyRoute {
-            session_id: Some(session_id.unwrap_or_default().to_owned()),
-            node_did: Some(node_did.to_owned()),
-            agent_did: agent_did
-                .map(str::trim)
-                .filter(|agent| !agent.is_empty())
-                .map(ToOwned::to_owned),
-        },
-    )
-    .map_err(gents_store::client_error::mailbox_operation_failure)
-}
-
 pub async fn dismiss_mailbox(core: &ClientRuntime, node_did: &str, item_id: &str) -> Result<()> {
     core.dismiss_mailbox_item(node_did, item_id)
         .await

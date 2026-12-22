@@ -24,16 +24,13 @@ import {
 import { Kbd } from "@gents/ui/components/kbd";
 import { cn } from "@gents/ui/lib/utils";
 import { href, navigate } from "@/lib/router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { agentName } from "./behavior";
 import type { ShellActions } from "@/../hooks/shellActions";
 import { NodeAgentStack } from "./NodeBehaviorStack";
 import { deadlineOf, dueSoon } from "./mailbox-triage";
-import { QuestionPanel } from "./session/QuestionPanel";
 import { MorphProvider, useMorph, useMorphCard } from "@/lib/morph";
 import { mailboxSeen, useNewItem } from "@/app/mailboxSeen";
-import { ChatDeliveryFeedback } from "./session/ChatDeliveryFeedback";
-import { parseQuestion, useAnswerDelivery } from "./MailboxQuestion";
 import { Hint } from "./Hint";
 import { Markdown } from "./Markdown";
 import { span, when } from "./time";
@@ -160,11 +157,13 @@ function RowDismiss({ item }: { item: MailboxItemView }) {
   );
 }
 
-/* newer questions are answered or skipped, never dismissed */
-const isDismissible = (m: MailboxItemView) => {
-  const question = parseQuestion(m);
-  return !question || question.version < 2;
-};
+/* every mailbox item can be dismissed: one stored as a question before
+   questions moved to their sessions asks nothing now */
+const isDismissible = (_m: MailboxItemView) => true;
+
+/* an item filed as a question before questions moved to their sessions: it
+   is read as a plain item, and offers nothing to answer or start */
+const storedAsk = (m: MailboxItemView) => m.kind === "ask";
 
 export const kindOf = (m: MailboxItemView) =>
   KIND[m.kind] ?? { icon: CircleHelp, label: m.kind };
@@ -232,10 +231,9 @@ function Age({ item, now }: { item: MailboxItemView; now: number }) {
 }
 
 /** The opened item, one of the list it was opened from, with the next ones
-    stacked behind it. ← and → or the arrows move through the list; answering
-    or dismissing moves on to the next, and past the last one it closes. A
-    question an agent is waiting on is the question panel the session shows;
-    anything else shows its details and its actions. */
+    stacked behind it. ← and → or the arrows move through the list;
+    dismissing moves on to the next, and past the last one it closes. Each
+    shows its details and its actions. */
 export function ItemDialog({
   items,
   openId,
@@ -418,81 +416,21 @@ function Opened({
   onDone: () => void;
 }) {
   const { part } = useMorph();
-  const question = parseQuestion(m);
-  const { pending, confirmed, inFlight } = useAnswerDelivery(m);
-  const answered = pending || confirmed;
-  /* an answer already sent from here when the item opened shows where its
-     delivery stands rather than asking again */
-  const [answeredAtOpen] = useState(answered);
-  const [confirmedAtOpen] = useState(confirmed);
-  const moved = useRef(false);
-  /* an answer moves on once its delivery is confirmed, from the question or
-     from Resume; one whose delivery is uncertain stays, with Check and Resume */
-  useEffect(() => {
-    if (!question || !confirmed || confirmedAtOpen || moved.current) return;
-    moved.current = true;
-    onDone();
-  }, [question, confirmed, confirmedAtOpen, onDone]);
-  const asking =
-    question !== null && !answeredAtOpen && (!answered || inFlight || confirmed);
   useEffect(() => mailboxSeen.open([m]), [m]);
   return (
     <>
-      {/* a question's prompt is its heading; the dialog is named by the item */}
-      {asking && <DialogTitle className="sr-only">{m.title}</DialogTitle>}
       <div className="relative min-h-0 min-w-0">
         <Stack behind={behind} />
         <div
           ref={part("card")}
           className="h-full min-h-0 [view-transition-class:morph-card]"
         >
-          {asking ? (
-            <QuestionPanel
-              items={[m]}
-              className="h-full max-h-full"
-              where={<AskedWhere item={m} />}
-              aside={
-                <span className="shrink-0 whitespace-nowrap">
-                  <When item={m} now={now} />
-                </span>
-              }
-              kind={<KindLabel item={m} />}
-              icon={
-                <NodeAgentStack
-                  nodeDid={m.nodeDid}
-                  agentDid={m.targetAgentDid}
-                  size="sm"
-                />
-              }
-            />
-          ) : (
-            <Details item={m} now={now} />
-          )}
+          <Details item={m} now={now} />
         </div>
       </div>
       <div className={cn(behind > 0 && "pt-3")}>
-        <Footer item={m} question={question} onDone={onDone} />
+        <Footer item={m} onDone={onDone} />
       </div>
-    </>
-  );
-}
-
-/** " · in <session> · 4m ago", after the agent's name in a question's header */
-function AskedWhere({ item: m }: { item: MailboxItemView }) {
-  const session = useFleet((state) => listedSession(state, m.nodeDid, m.sessionId));
-  return (
-    <>
-      {m.sessionId && (
-        <>
-          {" · in "}
-          <a
-            href={href({ name: "session", sessionId: m.sessionId })}
-            className="text-foreground underline-offset-2 hover:underline"
-          >
-            {session?.title?.trim() || "a session"}
-          </a>
-        </>
-      )}
     </>
   );
 }
@@ -501,8 +439,7 @@ function Details({ item: m, now }: { item: MailboxItemView; now: number }) {
   const filer = useFleet((state) => nodeOf(state, m.nodeDid));
   const session = useFleet((state) => listedSession(state, m.nodeDid, m.sessionId));
   const { openMailboxItem } = useApp().actions;
-  const question = parseQuestion(m);
-  const body = [m.summary, m.payload && !question ? payloadMarkdown(m.payload) : null]
+  const body = [m.summary, m.payload ? payloadMarkdown(m.payload) : null]
     .filter((part): part is string => Boolean(part?.trim()))
     .join("\n\n");
   return (
@@ -560,7 +497,6 @@ function Details({ item: m, now }: { item: MailboxItemView; now: number }) {
           <Markdown breaks>{body}</Markdown>
         </div>
       )}
-      {question && <ChatDeliveryFeedback mailboxItem={m} />}
       {m.action === "write_document" && m.expectedCollection && (
         <p className="text-xs text-muted-foreground">
           Answer with a{" "}
@@ -573,15 +509,7 @@ function Details({ item: m, now }: { item: MailboxItemView; now: number }) {
 }
 
 /** Dismiss, where the item allows it, and its way onward. */
-function Footer({
-  item: m,
-  question,
-  onDone,
-}: {
-  item: MailboxItemView;
-  question: ReturnType<typeof parseQuestion>;
-  onDone: () => void;
-}) {
+function Footer({ item: m, onDone }: { item: MailboxItemView; onDone: () => void }) {
   const { dismissMailboxItem } = useApp().actions;
   const dismissible = isDismissible(m);
   return (
@@ -599,25 +527,13 @@ function Footer({
           <X className="size-3" /> Dismiss
         </Button>
       )}
-      {/* a question is answered in its panel; the way onward is its session */}
-      {question
-        ? m.sessionId && (
-            <Button
-              size="sm"
-              variant="raised"
-              nativeButton={false}
-              render={<a href={href({ name: "session", sessionId: m.sessionId })} />}
-            >
-              Open session
-            </Button>
-          )
-        : openable(m) && <Primary item={m} variant="raised" />}
+      {openable(m) && <Primary item={m} variant="raised" />}
     </div>
   );
 }
 
 export const openable = (m: MailboxItemView) =>
-  Boolean(m.sessionId) || m.action !== "ack";
+  !storedAsk(m) && (Boolean(m.sessionId) || m.action !== "ack");
 
 const openLabel = (m: MailboxItemView) =>
   m.action === "ack" ? "Open" : m.sessionId ? "Reply" : "Reply in new session";
@@ -655,6 +571,7 @@ export async function openItem(
   m: MailboxItemView,
   openMailboxItem: ShellActions["openMailboxItem"],
 ) {
+  if (storedAsk(m)) return;
   if (m.action === "ack") {
     if (m.sessionId) navigate({ name: "session", sessionId: m.sessionId });
     return;

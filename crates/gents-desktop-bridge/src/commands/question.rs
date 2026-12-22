@@ -1,6 +1,7 @@
 use crate::client_runtime::ClientRuntime;
-use anyhow::Result;
-use gents_protocol::operations::question::QuestionOperationError;
+use anyhow::{Context, Result};
+use gents_protocol::operations::question::{PreparedQuestionReply, QuestionOperationError};
+use gents_protocol::question::QuestionResponse;
 
 use super::super::types::{QuestionObservation, QuestionObservationRequest, QuestionView};
 
@@ -52,6 +53,35 @@ pub(crate) fn question_observation(
 /// Lean `ClientOptimisticSend.questionSettled`.
 pub(crate) fn question_settled(answered: bool, withdrawn: bool) -> bool {
     answered || withdrawn
+}
+
+/// The reply that answers the question `question_id` with `response`, read
+/// at its node and sent on the route it was asked from.
+pub(crate) async fn question_reply(
+    core: &ClientRuntime,
+    question_id: Option<&str>,
+    session_id: Option<&str>,
+    node_did: &str,
+    response: &QuestionResponse,
+) -> Result<PreparedQuestionReply> {
+    let question_id = question_id
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .context("an answer requires causedBySourceDocId")?;
+    let question =
+        gents_session::operations::question::get(&core.operator_access(node_did)?, question_id)
+            .await
+            .map_err(gents_store::client_error::question_operation_failure)?;
+    anyhow::ensure!(
+        question.node_did == node_did,
+        "question belongs to another runtime"
+    );
+    anyhow::ensure!(
+        session_id.is_none_or(|session| question.session_id.as_deref() == Some(session)),
+        "the answer names another session than the question"
+    );
+    gents_session::operations::question::prepare_reply(&question, response.clone())
+        .map_err(gents_store::client_error::question_operation_failure)
 }
 
 #[cfg(test)]

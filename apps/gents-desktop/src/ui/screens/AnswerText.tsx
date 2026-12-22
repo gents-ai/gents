@@ -2,8 +2,13 @@ import { useMemo, type ReactNode } from "react";
 import { Check } from "lucide-react";
 import type { QuestionReplyView } from "@source-inc/gents-desktop-client";
 import { useSessionFacts } from "@/hooks/useSelectedSession";
+import { useFleet } from "../hooks/useFleet";
 import { filedQuestion } from "./FiledQuestion";
 
+/** A person's answer to a question, under the question it answers: the
+    `ask` call in this transcript, or the question still listed for this
+    reader (one an MCP task filed has no call to read). Without either, the
+    reply reads as its plain text. */
 export function AnswerText({
   reply,
   fallback,
@@ -12,15 +17,22 @@ export function AnswerText({
   fallback: ReactNode;
 }) {
   const tools = useSessionFacts()?.tools;
-  const question = useMemo(() => {
+  const listed = useFleet(
+    (state) =>
+      Object.values(state.questionsOf)
+        .flat()
+        .find((q) => q.questionId === reply.sourceDocId)?.question ?? null,
+  );
+  const asked = useMemo(() => {
     for (const tool of tools ?? []) {
       const filed = filedQuestion(tool);
-      if (filed?.itemId === reply.sourceDocId) return filed.question;
+      if (filed?.questionId === reply.sourceDocId) return filed.question;
     }
     return null;
   }, [tools, reply.sourceDocId]);
+  const question = asked ?? listed;
   const answer = reply.answer;
-  if (!question || !answer) return <>{fallback}</>;
+  if (!question) return <>{fallback}</>;
   const chosen = answer.option_ids.map(
     (id) => question.options.find((option) => option.id === id)?.label ?? id,
   );
@@ -29,7 +41,7 @@ export function AnswerText({
     <span data-testid="question-answer" className="grid gap-3 py-0.5">
       <span className="grid gap-1">
         <span className="text-xs font-medium text-muted-foreground">Answered</span>
-        <span className="break-words text-sm text-muted-foreground">
+        <span className="break-words whitespace-pre-line text-sm text-muted-foreground">
           {question.prompt}
         </span>
       </span>

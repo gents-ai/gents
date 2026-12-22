@@ -7,9 +7,7 @@ use super::operations::DerivedCancelCauseView;
 #[serde(rename_all = "camelCase")]
 pub struct QuestionReplyView {
     pub source_doc_id: String,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
-    pub answer: Option<gents_protocol::mailbox_question::MailboxQuestionAnswer>,
+    pub answer: gents_protocol::question::QuestionResponse,
 }
 
 /// Observed physical request ownership; absent lifecycle facts remain unknown.

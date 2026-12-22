@@ -418,174 +418,36 @@ const questionItem = (question: Record<string, unknown>) =>
     }),
   });
 
-describe("a question in the mailbox", () => {
-  it.each([2, 3])(
-    "skips a version %i optional question with its observed source",
-    async (version) => {
-      const answer = vi.fn(acceptedChatReply);
-      const ask = {
-        ...questionItem({ version, optional: true }),
-        questionHash: "original-question",
-      };
-      renderMailbox(mailboxWith([ask], answer));
-      expect(screen.queryByRole("button", { name: "Dismiss Backend" })).toBeNull();
-      open("Backend");
-      expect(within(dialog()).queryByRole("button", { name: "Dismiss" })).toBeNull();
-      fireEvent.click(within(dialog()).getByRole("button", { name: "Skip" }));
-      expect(answer).toHaveBeenCalledWith(
-        expect.objectContaining({
-          causedBySourceDocId: ask.itemId,
-          answer: {
-            option_ids: [],
-            free_text: null,
-            skip: true,
-            question_hash: "original-question",
-          },
-        }),
-      );
-      await waitFor(() => expect(screen.queryByTestId("mailbox-dialog")).toBeNull());
-    },
-  );
-
-  it.each([2, 3])(
-    "keeps version %i required free-text questions pending until an explicit answer",
-    async (version) => {
-      const answer = vi.fn(acceptedChatReply);
-      const ask = {
-        ...questionItem({ version, options: [], allow_free_text: true }),
-        questionHash: "required-question",
-      };
-      renderMailbox(mailboxWith([ask], answer));
-      open("Backend");
-      expect(within(dialog()).queryByRole("button", { name: "Skip" })).toBeNull();
-      expect(within(dialog()).queryByRole("button", { name: "Dismiss" })).toBeNull();
-      expect(within(dialog()).getByRole("button", { name: "Send" })).toBeDisabled();
-      fireEvent.change(within(dialog()).getByRole("textbox", { name: "Your answer" }), {
-        target: { value: "Ship Friday" },
-      });
-      expect(answer).not.toHaveBeenCalled();
-      fireEvent.click(within(dialog()).getByRole("button", { name: "Send" }));
-      expect(answer).toHaveBeenCalledWith(
-        expect.objectContaining({
-          answer: {
-            option_ids: [],
-            free_text: "Ship Friday",
-            question_hash: "required-question",
-          },
-        }),
-      );
-      await waitFor(() => expect(screen.queryByTestId("mailbox-dialog")).toBeNull());
-    },
-  );
-
-  it.each([2, 3])(
-    "refuses to invent a source observation for a version %i question",
-    (version) => {
-      const answer = vi.fn();
-      renderMailbox(mailboxWith([questionItem({ version, optional: true })], answer));
-      open("Backend");
-      expect(within(dialog()).getByRole("status")).toHaveTextContent(
-        "Reconnect to load this question",
-      );
-      expect(within(dialog()).getByRole("button", { name: "Skip" })).toBeDisabled();
-      expect(
-        within(dialog()).getByRole("radio", { name: /Local model/ }),
-      ).toBeDisabled();
-      expect(answer).not.toHaveBeenCalled();
-    },
-  );
-
-  it("sends a single choice when it is picked, with the context the agent gave", async () => {
-    const answer = vi.fn(acceptedChatReply);
-    const ask = { ...questionItem({}), summary: "The crew needs a model tonight." };
-    renderMailbox(mailboxWith([ask], answer));
+/* a question filed through the mailbox before questions moved to their
+   sessions asks nothing now: it shows as a plain item, to dismiss */
+describe("a question stored in the mailbox", () => {
+  it.each([
+    ["an early one", {}],
+    ["an optional one", { version: 2, optional: true }],
+    ["a text-only one", { version: 3, options: [], allow_free_text: true }],
+    ["a malformed one", { multi_select: "yes" }],
+  ])("shows %s as its details, to dismiss only", async (_, question) => {
+    const send = vi.fn(acceptedChatReply);
+    const dismiss = vi.fn().mockResolvedValue(undefined);
+    const app = testApp({
+      api: { sendChatMessage: send, dismissMailboxItem: dismiss },
+      deployments: [deploymentWith([questionItem(question)])],
+    });
+    renderMailbox(app);
+    expect(screen.getByRole("button", { name: "Dismiss Backend" })).toBeVisible();
     open("Backend");
-    const panel = within(dialog()).getByTestId("question-panel");
-    expect(within(panel).getByText("Which backend should the crew use?")).toBeVisible();
-    expect(within(panel).getByText("The crew needs a model tonight.")).toBeVisible();
-    expect(within(panel).getByRole("link", { name: "Mailbox cleanup" })).toBeVisible();
-    expect(within(panel).queryByText(/"version"/)).toBeNull();
-    expect(within(panel).getByText("Runs on this Mac")).toBeVisible();
-    fireEvent.click(within(panel).getByRole("radio", { name: /Claude/ }));
-    expect(answer).toHaveBeenCalledWith(
-      expect.objectContaining({
-        causedBySourceDocId: ask.itemId,
-        answer: { option_ids: ["claude"], free_text: null },
-      }),
-    );
-    await waitFor(() => expect(screen.queryByTestId("mailbox-dialog")).toBeNull());
+    expect(screen.queryByTestId("question-panel")).toBeNull();
+    expect(within(dialog()).getByRole("heading", { name: "Backend" })).toBeVisible();
+    expect(within(dialog()).queryByTestId("mailbox-selection-open")).toBeNull();
+    expect(within(dialog()).queryByRole("button", { name: "Send" })).toBeNull();
+    expect(within(dialog()).queryByRole("button", { name: "Skip" })).toBeNull();
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Dismiss" }));
+    await waitFor(() => expect(dismiss).toHaveBeenCalled());
+    expect(send).not.toHaveBeenCalled();
+    act(() => resetOpen());
   });
 
-  it("toggles several choices and sends them with a written note", () => {
-    const answer = vi.fn(acceptedChatReply);
-    const ask = questionItem({ multi_select: true, allow_free_text: true });
-    renderMailbox(mailboxWith([ask], answer));
-    open("Backend");
-    const send = within(dialog()).getByRole("button", { name: "Send" });
-    expect(send).toBeDisabled();
-    const local = within(dialog()).getByRole("checkbox", { name: /Local model/ });
-    fireEvent.click(local);
-    fireEvent.click(within(dialog()).getByRole("checkbox", { name: /Claude/ }));
-    fireEvent.click(local);
-    expect(local).toHaveAttribute("aria-checked", "false");
-    fireEvent.change(
-      within(dialog()).getByRole("textbox", { name: "Something else" }),
-      {
-        target: { value: "and a fallback" },
-      },
-    );
-    fireEvent.click(send);
-    expect(answer).toHaveBeenCalledWith(
-      expect.objectContaining({
-        causedBySourceDocId: ask.itemId,
-        answer: { option_ids: ["claude"], free_text: "and a fallback" },
-      }),
-    );
-  });
-
-  it("sends a written answer instead of a choice", () => {
-    const answer = vi.fn(acceptedChatReply);
-    const ask = questionItem({ allow_free_text: true });
-    renderMailbox(mailboxWith([ask], answer));
-    open("Backend");
-    fireEvent.change(
-      within(dialog()).getByRole("textbox", { name: "Something else" }),
-      {
-        target: { value: "Ollama" },
-      },
-    );
-    fireEvent.click(within(dialog()).getByRole("button", { name: "Send" }));
-    expect(answer).toHaveBeenCalledWith(
-      expect.objectContaining({
-        causedBySourceDocId: ask.itemId,
-        answer: { option_ids: [], free_text: "Ollama" },
-      }),
-    );
-  });
-
-  it("moves on with the arrow keys from a text-only question's empty field", () => {
-    renderMailbox(
-      mailboxWith([
-        {
-          ...questionItem({ version: 2, options: [], allow_free_text: true }),
-          questionHash: "text-question",
-          createdAt: new Date().toISOString(),
-        },
-        item({ itemId: "b", title: "Second" }),
-      ]),
-    );
-    open("Backend");
-    const field = within(dialog()).getByRole("textbox", { name: "Your answer" });
-    expect(field).toHaveFocus();
-    fireEvent.change(field, { target: { value: "Ship" } });
-    fireEvent.keyDown(field, { key: "ArrowRight" });
-    expect(within(dialog()).getByText("1 of 2")).toBeVisible();
-    fireEvent.change(field, { target: { value: "" } });
-    fireEvent.keyDown(field, { key: "ArrowRight" });
-    expect(within(dialog()).getByRole("heading", { name: "Second" })).toBeVisible();
-  });
-
-  it("keeps the arrow keys working past a question onto an item without one", () => {
+  it("keeps the arrow keys working from it onto the next item", () => {
     renderMailbox(
       mailboxWith([
         { ...questionItem({}), createdAt: new Date().toISOString() },
@@ -594,59 +456,10 @@ describe("a question in the mailbox", () => {
       ]),
     );
     open("Backend");
-    /* the keys go where focus is, as a keyboard's do */
-    const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
-    press("ArrowRight");
-    expect(within(dialog()).getByRole("heading", { name: "Second" })).toBeVisible();
-    expect(dialog()).toContainElement(document.activeElement as HTMLElement);
-    press("ArrowRight");
-    expect(within(dialog()).getByRole("heading", { name: "Third" })).toBeVisible();
-  });
-
-  it("shows a malformed question as its details", () => {
-    for (const bad of [
-      {
-        options: [
-          { id: "a", label: "A", description: { text: "x" } },
-          { id: "b", label: "B" },
-        ],
-      },
-      {
-        options: [
-          { id: "a", label: "A" },
-          { id: "a", label: "B" },
-        ],
-      },
-      { multi_select: "yes" },
-      { extra: true },
-      {
-        options: [
-          { id: "a", label: "A", icon: "x" },
-          { id: "b", label: "B" },
-        ],
-      },
-      { prompt: " " },
-    ]) {
-      const { unmount } = renderMailbox(mailboxWith([questionItem(bad)]));
-      open("Backend");
-      expect(screen.queryByTestId("question-panel")).toBeNull();
-      expect(within(dialog()).getByRole("heading", { name: "Backend" })).toBeVisible();
-      unmount();
-      act(() => resetOpen());
-    }
-  });
-
-  it("shows a payload that is not a question as its details", () => {
-    renderMailbox(
-      mailboxWith([
-        item({ kind: "ask", action: "start_request", payload: '{"pr":42}' }),
-      ]),
-    );
-    open("Refactor landed");
-    expect(screen.queryByTestId("question-panel")).toBeNull();
-    expect(
-      within(dialog()).getByTestId("mailbox-item-body").querySelector("pre"),
-    ).toHaveTextContent('"pr": 42');
+    expect(within(dialog()).getByText("1 of 3")).toBeVisible();
+    fireEvent.keyDown(dialog(), { key: "ArrowRight" });
+    expect(within(dialog()).getByText("2 of 3")).toBeVisible();
+    expect(within(dialog()).queryByRole("heading", { name: "Backend" })).toBeNull();
   });
 });
 

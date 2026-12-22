@@ -3,11 +3,13 @@ the person (`ui/lib/attention.ts`, set by `hooks/menuBarMark.ts`).
 
 The mark is calm: work that just finished is no reason to come back. It
 lights while a top-level session failed and that failure has not been on
-screen here, or while an open mailbox item that asks something of the
-person, a question among them, arrived after this device started keeping
-what it opened and has not been opened here. Looking clears it: a session
-on screen is seen (`SessionShown.keepsSeen`), and the questions it asked and
-the notices that it failed or finished are opened with it (`shownWithSession`
+screen here, or while an open item that asks something of the person
+arrived after this device started keeping what it opened and has not been
+opened here. Such an item is a core question put to this reader, open while
+no answer is present and it is not withdrawn, or a mailbox item that asks a
+look; a mailbox item is never a question, whatever its kind. Looking clears
+it: a session on screen is seen (`SessionShown.keepsSeen`), and the questions
+it asked and the notices that it failed or finished are opened with it (`shownWithSession`
 in `ui/lib/attention.ts`, called from `keepSeen` in `hooks/desktopApp.ts`); an
 item opened is opened. The menu bar menu counts the same things (`count`), a
 session with its own notices once, and the mark is lit exactly while that count
@@ -31,10 +33,12 @@ person sees; an archived session was put away. -/
 def sessionWaits (turn : Turn) (worker archived unseen : Bool) : Bool :=
   turn == .failed && !worker && !archived && unseen
 
-/-- A mailbox item waits on the person while it is open (`pending`), is not a
-notice that work finished (`notice`, the Mailbox's done items, which ask
-nothing), has not been opened here, and arrived after this device started
-keeping what it opened (`fresh`): history from before is not news. -/
+/-- An item waits on the person while it is open (`pending`), is not a notice
+that work finished (`notice`, the Mailbox's done items, which ask nothing),
+has not been opened here, and arrived after this device started keeping what
+it opened (`fresh`): history from before is not news. A question put to this
+reader is never a notice, and is pending while no answer is present and it is
+not withdrawn; who started the session does not matter. -/
 def itemWaits (pending notice opened fresh : Bool) : Bool :=
   pending && !notice && !opened && fresh
 
@@ -141,9 +145,9 @@ theorem lit_is_monotone (sessions more : List Session) (items extra : List Item)
   simp only [lit, Bool.or_eq_true, List.any_append] at *
   rcases on with h | h <;> simp [h]
 
-/-- A session together with the mailbox items it shows while on screen
-(`shownWithSession`): the questions it asked and the notices that it failed
-or finished. Looking at the session clears them all at once. -/
+/-- A session together with the items it shows while on screen
+(`shownWithSession`): the questions it asked and the mailbox notices that it
+failed or finished. Looking at the session clears them all at once. -/
 structure Thread where
   session : Session
   notices : List Item

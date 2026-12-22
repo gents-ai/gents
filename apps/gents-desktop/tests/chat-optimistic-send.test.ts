@@ -32,7 +32,7 @@ afterEach(() => {
 
 function fixture(sessionId: string | null = "session") {
   const stores = shellStores({
-    deployments: [{ nodeDid: "node", sessions: [], mailboxItems: [] }],
+    deployments: [{ nodeDid: "node", sessions: [], mailboxItems: [], questions: [] }],
     selection: { nodeDid: "node", sessionId },
   });
   stores.client.setState({

@@ -120,7 +120,7 @@ pub struct ChatSendRequest {
     #[serde(default)]
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub answer: Option<gents_protocol::mailbox_question::MailboxQuestionAnswer>,
+    pub answer: Option<gents_protocol::question::QuestionResponse>,
     #[serde(default)]
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     #[serde(skip_serializing_if = "Option::is_none")]

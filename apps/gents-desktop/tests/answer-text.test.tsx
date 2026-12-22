@@ -7,11 +7,11 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import { AnswerText } from "../src/ui/screens/AnswerText";
 import { node, testApp, withApp } from "./app-fixture";
+import { asked } from "./question-fixture";
 
 const NODE = "did:key:node";
 
-const payload = JSON.stringify({
-  version: 2,
+const question = {
   prompt: "Which colour should the button be?",
   options: [
     { id: "red", label: "Red" },
@@ -20,29 +20,33 @@ const payload = JSON.stringify({
   multi_select: true,
   allow_free_text: true,
   optional: true,
-});
+};
 
-const asked = {
+const askCall = {
   itemKey: "ask",
-  toolName: "mailbox",
+  toolName: "ask",
   statusKind: "success",
   requestId: "request-1",
   toolCallId: "call-ask",
   presentation: {
     kind: "generic",
     summary: null,
-    input: "{}",
+    input: JSON.stringify({ title: "Colour", question }),
     output: JSON.stringify({
-      item: { _docID: "item-1", kind: "ask", action: "start_request", payload },
-      outcome: "created",
+      outcome: "asked",
+      question: { doc_id: "question-1", title: "Colour", status: "open" },
     }),
   },
   reconstruction: { state: "ready" },
 } as unknown as RenderedToolCallView;
 
-function show(reply: QuestionReplyView, tools: RenderedToolCallView[] = [asked]) {
+function show(
+  reply: QuestionReplyView,
+  tools: RenderedToolCallView[] = [askCall],
+  questions: unknown[] = [],
+) {
   const app = testApp({
-    deployments: [node({ nodeDid: NODE })],
+    deployments: [node({ nodeDid: NODE, questions })],
     selection: { nodeDid: NODE, sessionId: "session-1" },
     session: {
       nodeDid: NODE,
@@ -59,7 +63,7 @@ function show(reply: QuestionReplyView, tools: RenderedToolCallView[] = [asked])
 describe("a message that answers a question", () => {
   it("names the question and the choices made, with any written answer", () => {
     show({
-      sourceDocId: "item-1",
+      sourceDocId: "question-1",
       answer: { option_ids: ["blue", "red"], free_text: "Blue for links" },
     });
     expect(screen.getByTestId("question-answer")).toHaveTextContent(
@@ -73,19 +77,32 @@ describe("a message that answers a question", () => {
   });
 
   it("says a skipped question was skipped", () => {
-    show({ sourceDocId: "item-1", answer: { option_ids: [], skip: true } });
+    show({ sourceDocId: "question-1", answer: { option_ids: [], skip: true } });
     expect(screen.getByTestId("question-answer")).toHaveTextContent("Skipped");
     expect(screen.queryByTestId("question-answer-choice")).toBeNull();
   });
 
   it("keeps the message's text when its question isn't loaded", () => {
-    show({ sourceDocId: "item-elsewhere", answer: { option_ids: ["blue"] } });
+    show({ sourceDocId: "question-elsewhere", answer: { option_ids: ["blue"] } });
     expect(screen.queryByTestId("question-answer")).toBeNull();
     expect(screen.getByText("Answer text")).toBeVisible();
   });
 
-  it("keeps the message's text when the answer isn't recorded", () => {
-    show({ sourceDocId: "item-1", answer: null });
-    expect(screen.getByText("Answer text")).toBeVisible();
+  it("names a question no call in the transcript put, such as an MCP task's", () => {
+    show(
+      { sourceDocId: "mcp-question", answer: { option_ids: [], free_text: "main" } },
+      [],
+      [
+        asked(
+          "mcp-question",
+          { prompt: "Which branch?", options: [] },
+          { nodeDid: NODE, answered: true },
+        ),
+      ],
+    );
+    expect(screen.getByTestId("question-answer")).toHaveTextContent(
+      /^Answered\s*Which branch\?/,
+    );
+    expect(screen.getByText("main")).toBeVisible();
   });
 });

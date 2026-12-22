@@ -157,17 +157,17 @@ async fn chat_body(
             {
                 bail!("an answer renders its own content; send empty content");
             }
-            let prepared = super::mailbox::question_reply_content(
+            let prepared = super::question::question_reply(
                 core,
                 request.caused_by_source_doc_id.as_deref(),
                 request.session_id.as_deref(),
                 node_did,
-                request.agent_did.as_deref(),
                 answer,
-            )?;
+            )
+            .await?;
             (
                 prepared.content,
-                prepared.question_reply,
+                Some(prepared.question_reply),
                 Some(prepared.agent_did),
             )
         }

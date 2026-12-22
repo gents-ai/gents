@@ -3,50 +3,14 @@ import { goalDeliveryStorage } from "./goal-delivery-storage";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { MailboxItemView } from "@source-inc/gents-desktop-client";
+import type { QuestionView } from "@source-inc/gents-desktop-client";
 import { QuestionPanel } from "../src/ui/screens/session/QuestionPanel";
 import { node, testApp, withApp } from "./app-fixture";
+import { asked } from "./question-fixture";
 
-const ask = (
-  itemId: string,
-  question: Record<string, unknown>,
-  over: Partial<MailboxItemView> = {},
-): MailboxItemView => ({
-  itemId,
-  itemKey: itemId,
-  requesterDid: "did:key:person",
-  nodeDid: "did:key:node",
-  status: "open",
-  kind: "ask",
-  action: "start_request",
-  title: "Question",
-  summary: null,
-  payload: JSON.stringify({
-    version: 1,
-    prompt: "Which backend should the crew use?",
-    options: [
-      { id: "local", label: "Local model", description: "Runs on this Mac" },
-      { id: "claude", label: "Claude" },
-    ],
-    multi_select: false,
-    allow_free_text: true,
-    ...question,
-  }),
-  sourceKind: "session",
-  sourceId: "session-1",
-  sessionId: "session-1",
-  requestId: "request-1",
-  causeDocId: null,
-  targetNodeDid: "did:key:node",
-  targetAgentDid: "engineer",
-  expectedCollection: null,
-  parentItemId: null,
-  deadlineAt: null,
-  createdAt: new Date().toISOString(),
-  ...over,
-});
+const ask = asked;
 
-const renderPanel = (items: MailboxItemView[], send = vi.fn(acceptedChatReply)) => {
+const renderPanel = (items: QuestionView[], send = vi.fn(acceptedChatReply)) => {
   const onTypeInstead = vi.fn();
   const app = testApp({
     api: {
@@ -55,7 +19,7 @@ const renderPanel = (items: MailboxItemView[], send = vi.fn(acceptedChatReply)) 
     deployments: [
       node({
         nodeDid: "did:key:node",
-        mailboxItems: items,
+        questions: items,
         agents: [{ agentDid: "engineer", displayName: "The Engineer" }],
         sessions: [{ sessionId: "session-1", title: "Release" }],
       }),
@@ -79,7 +43,7 @@ describe("the question panel", () => {
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
         causedBySourceDocId: "q1",
-        answer: { option_ids: ["claude"], free_text: null },
+        answer: { option_ids: ["claude"] },
       }),
     );
   });
@@ -89,7 +53,7 @@ describe("the question panel", () => {
     fireEvent.click(screen.getByRole("radio", { name: /Local model/ }));
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
-        answer: { option_ids: ["local"], free_text: null },
+        answer: { option_ids: ["local"] },
       }),
     );
   });
@@ -103,7 +67,7 @@ describe("the question panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
-        answer: { option_ids: ["local", "claude"], free_text: null },
+        answer: { option_ids: ["local", "claude"] },
       }),
     );
   });
@@ -190,9 +154,7 @@ describe("the question panel", () => {
   });
 
   it("offers Skip for an optional question until another answer is written", () => {
-    const { send } = renderPanel([
-      ask("q6", { version: 2, optional: true }, { questionHash: "hash-q6" }),
-    ]);
+    const { send } = renderPanel([ask("q6", { optional: true })]);
     const field = screen.getByRole("textbox", { name: "Something else" });
     fireEvent.change(field, { target: { value: "Neither" } });
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
@@ -201,12 +163,7 @@ describe("the question panel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
-        answer: {
-          option_ids: [],
-          free_text: null,
-          skip: true,
-          question_hash: "hash-q6",
-        },
+        answer: { option_ids: [], skip: true },
       }),
     );
   });
@@ -215,7 +172,7 @@ describe("the question panel", () => {
     const user = userEvent.setup();
     const { send, onTypeInstead } = renderPanel([
       ask("q8", { multi_select: true }),
-      ask("q9", { version: 2, optional: true }, { questionHash: "hash-q9" }),
+      ask("q9", { optional: true }),
     ]);
     const local = screen.getByRole("checkbox", { name: /Local model/ });
     local.focus();
@@ -248,7 +205,7 @@ describe("the question panel", () => {
   });
 
   it("offers no Skip for a required question, only Send once something is written", () => {
-    renderPanel([ask("q7", { version: 2 }, { questionHash: "hash-q7" })]);
+    renderPanel([ask("q7", {})]);
     expect(screen.queryByRole("button", { name: "Skip" })).toBeNull();
     expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
   });
@@ -258,5 +215,45 @@ describe("the question panel", () => {
     expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
     expect(screen.queryByRole("textbox")).toBeNull();
     expect(screen.getByRole("radio", { name: /Claude/ })).toBeVisible();
+  });
+
+  it("sends the answer to the Agent the question names for replies", () => {
+    const { send } = renderPanel([ask("q11", {}, { replyAgentDid: "lead" })]);
+    fireEvent.click(screen.getByRole("radio", { name: /Claude/ }));
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        agentDid: "lead",
+        sessionId: "session-1",
+        causedBySourceDocId: "q11",
+      }),
+    );
+  });
+
+  it("shows an MCP task's long prompt whole, inside its own scrolling area", () => {
+    const needs = Array.from({ length: 40 }, (_, n) => `- field_${n}`).join("\n");
+    const prompt = `github/create_issue needs input:\n${needs}\n\nYour answer goes to the Agent as a new message, not to github.`;
+    const { send, panel } = renderPanel([
+      ask(
+        "mcp",
+        { prompt, options: [], allow_free_text: true },
+        { title: "github/create_issue: input required" },
+      ),
+    ]);
+    expect(screen.getByText("github/create_issue: input required")).toBeVisible();
+    const heading = screen.getByRole("heading");
+    expect(heading.textContent).toBe(prompt);
+    expect(heading.className).toContain("whitespace-pre-line");
+    expect(heading.parentElement?.className).toContain("overflow-y-auto");
+    expect(panel.className).toContain("max-h-[60vh]");
+    const field = screen.getByRole("textbox", { name: "Your answer" });
+    expect(field).toHaveFocus();
+    fireEvent.change(field, { target: { value: "title: Crash on start" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        causedBySourceDocId: "mcp",
+        answer: { option_ids: [], free_text: "title: Crash on start" },
+      }),
+    );
   });
 });

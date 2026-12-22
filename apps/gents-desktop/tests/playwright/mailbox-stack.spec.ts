@@ -34,31 +34,35 @@ test("works through the mailbox in its dialog, and keeps the place across a sess
     page.getByTestId("mailbox-item").filter({ hasText: "Deploy to staging finished" }),
   ).toBeVisible();
 
-  await rowButton(page, "Button colour").click();
-  await expect(dialog).toContainText("1 of 6");
-  await expect(dialog).toContainText("Which colour should the button be?");
+  await rowButton(page, "Choose a workspace").click();
+  await expect(dialog).toContainText("1 of 5");
   await page.keyboard.press("ArrowRight");
-  await expect(dialog).toContainText("Where should this run?");
+  await expect(dialog).toContainText("Nightly build failed");
 
-  await dialog.getByText("Open session", { exact: true }).click();
+  await dialog.getByTestId("mailbox-selection-open").click();
   await expect(page.getByTestId("session-screen")).toBeVisible();
   await expect(dialog).toHaveCount(0);
   await goBack(page);
   await expect(page.getByTestId("mailbox-screen")).toBeVisible();
-  await expect(dialog).toContainText("Where should this run?");
+  await expect(dialog).toContainText("Nightly build failed");
 
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
 });
 
-test("moves with the arrow keys from a question onto an item without one", async ({
+test("shows a question stored in the mailbox as an item to dismiss, and moves on with the arrow keys", async ({
   page,
 }) => {
   await gotoHarness(page, "mailbox-many");
   await openMailbox(page);
   const dialog = page.getByTestId("mailbox-dialog");
   await rowButton(page, "Choose a workspace").click();
-  await expect(dialog).toContainText("Where should this run?");
+  await expect(dialog).toContainText("Choose a workspace");
+  await expect(dialog.getByTestId("question-panel")).toHaveCount(0);
+  await expect(dialog.getByTestId("mailbox-selection-open")).toHaveCount(0);
+  await expect(
+    dialog.getByRole("button", { name: "Dismiss", exact: true }),
+  ).toBeVisible();
   await page.keyboard.press("ArrowRight");
   await expect(dialog).toContainText("Nightly build failed");
   await page.keyboard.press("ArrowRight");
@@ -70,10 +74,7 @@ test("moves through the stack without capturing the session's question card bene
 }) => {
   await gotoHarness(page, "mailbox-many");
   const started = Date.now();
-  await openMailbox(page);
-  const dialog = page.getByTestId("mailbox-dialog");
-  await rowButton(page, "Button colour").click();
-  await dialog.getByText("Open session", { exact: true }).click();
+  await page.getByTestId("session-session-intro").click();
   const session = page.getByTestId("session-screen");
   await expect(session.getByTestId("question-panel")).toBeVisible();
   /* the elements each transition of the stack captures, before and after */
@@ -99,10 +100,11 @@ test("moves through the stack without capturing the session's question card bene
   /* away from the Mailbox the stack holds every item, including the one the
      harness files 2.5s after start; wait it out so the count is settled */
   await page.waitForTimeout(Math.max(0, 3_000 - (Date.now() - started)));
+  const dialog = page.getByTestId("mailbox-dialog");
   await page.keyboard.press("ControlOrMeta+Shift+KeyM");
-  await expect(dialog).toContainText("1 of 6");
+  await expect(dialog).toContainText("1 of 5");
   await page.keyboard.press("ArrowRight");
-  await expect(dialog).toContainText("2 of 6");
+  await expect(dialog).toContainText("2 of 5");
   const captured = await page.evaluate(
     () => (window as unknown as { captured: string[][] }).captured,
   );
@@ -118,7 +120,7 @@ test("opens the mailbox's dialog over another page with its shortcut", async ({
   await expect(page.getByTestId("sessions-screen")).toBeVisible();
   const dialog = page.getByTestId("mailbox-dialog");
   await page.keyboard.press("ControlOrMeta+Shift+KeyM");
-  await expect(dialog).toContainText("Which colour should the button be?");
+  await expect(dialog).toContainText("Choose a workspace");
   await expect(page.getByTestId("sessions-screen")).toBeVisible();
   await page.keyboard.press("ControlOrMeta+Shift+KeyM");
   await expect(dialog).toHaveCount(0);
@@ -166,29 +168,30 @@ test.describe("mobile mailbox", { tag: OWN_VIEWPORT }, () => {
     expect(pageWidth).toBeLessThanOrEqual(390);
   });
 
-  test("the question body scrolls while close and actions stay above the keyboard", async ({
+  test("a long question scrolls inside its panel, which stays on screen in its session", async ({
     page,
   }) => {
     await gotoHarness(page, "mailbox-many");
-    await openMailbox(page);
-    await rowButton(page, "Button colour").tap();
-    await keyboard(page);
-    const dialog = page.getByTestId("mailbox-dialog");
-    const close = dialog.getByRole("button", { name: "Close mailbox" });
-    await visibleAboveKeyboard(close);
-    await visibleAboveKeyboard(dialog.getByRole("button", { name: "Open session" }));
-    const body = dialog.locator('[data-testid="question-panel"] > div.min-h-0');
+    await page.getByTestId("session-session-intro").tap();
+    const panel = page.getByTestId("session-screen").getByTestId("question-panel");
+    await expect(panel).toBeVisible();
+    /* the oldest question shows first: the MCP task's input request */
+    await expect(panel).toContainText("github/create_issue: input required");
+    const body = panel.locator(":scope > div.min-h-0");
     expect(await body.evaluate((el) => el.scrollHeight)).toBeGreaterThan(
       await body.evaluate((el) => el.clientHeight),
     );
+    const box = await panel.boundingBox();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(844);
+    await expect(panel.getByRole("textbox", { name: "Your answer" })).toBeInViewport();
     await body.evaluate((el) => {
-      el.dispatchEvent(new Event("touchmove", { bubbles: true }));
       el.scrollTop = el.scrollHeight;
     });
-    await visibleAboveKeyboard(close);
-    await close.tap();
-    await expect(dialog).toHaveCount(0);
-    await expect(rowButton(page, "Button colour")).toBeVisible();
+    await expect(panel.getByText(/not to github\./)).toBeInViewport();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
   });
 
   test("a detail card can close without dismissing its item with the keyboard open", async ({
@@ -214,18 +217,21 @@ test.describe("mobile mailbox", { tag: OWN_VIEWPORT }, () => {
   }) => {
     await gotoHarness(page, "mailbox-many");
     await openMailbox(page);
-    await rowButton(page, "Button colour").tap();
+    await rowButton(page, "Choose a workspace").tap();
     const dialog = page.getByTestId("mailbox-dialog");
-    await dialog.getByRole("radio", { name: /Blue/ }).evaluate((el) => {
-      el.addEventListener("keydown", (e) => e.preventDefault(), { once: true });
-      el.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "ArrowRight",
-          bubbles: true,
-          cancelable: true,
-        }),
-      );
-    });
-    await expect(dialog).toContainText("Which colour should the button be?");
+    await dialog
+      .getByRole("button", { name: "Dismiss", exact: true })
+      .evaluate((el) => {
+        el.addEventListener("keydown", (e) => e.preventDefault(), { once: true });
+        el.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "ArrowRight",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      });
+    await expect(dialog).toContainText("Choose a workspace");
+    await expect(dialog).not.toContainText("Nightly build failed");
   });
 });

@@ -69,7 +69,8 @@ const SAID: Record<NotifyKind, (e: NotifyEvent) => string> = {
 const MANY_LEADS_TO: Record<NotifyKind, Route> = {
   finished: { name: "sessions" },
   failed: { name: "sessions" },
-  question: { name: "mailbox" },
+  /* questions are answered in their sessions, wherever they were asked */
+  question: { name: "sessions" },
   mailbox: { name: "mailbox" },
 };
 

@@ -346,7 +346,7 @@ fn question_reply_metadata_survives_the_published_user_turn() {
             .expect("snapshot");
     assert!(snapshot.timeline_items.iter().any(|item| matches!(item,
         RenderedTimelineItem::UserMessage { question_reply: Some(reply), .. }
-        if reply.source_doc_id == "question-doc" && reply.answer.as_ref().unwrap().option_ids == ["blue"]
+        if reply.source_doc_id == "question-doc" && reply.answer.option_ids == ["blue"]
     )));
 }
 

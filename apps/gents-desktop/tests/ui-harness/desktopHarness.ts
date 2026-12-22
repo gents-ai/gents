@@ -342,7 +342,7 @@ export type DesktopUiHarnessScenario =
   | "empty-fleet"
   | "bridge-unavailable"
   | "mailbox-overflow"
-  | "mailbox-question"
+  | "session-question"
   | "mailbox-many"
   | "active-turn"
   | "coding"
@@ -563,22 +563,20 @@ export function createDesktopUiHarness(
       inferenceProfiles: [],
     };
   }
-  if (scenario === "mailbox-question") {
+  if (scenario === "session-question") {
     deployment = {
       ...deployment,
-      mailboxItems: [
+      questions: [
         {
-          itemId: "mailbox-question",
-          itemKey: "mailbox-question",
-          requesterDid: "did:key:desktop-harness",
+          questionId: "workspace-question",
           nodeDid: NODE_DID,
-          status: "open",
-          kind: "ask",
-          action: "start_request",
+          askerDid: DEFAULT_AGENT_DID,
+          addresseeDid: "did:key:desktop-harness",
+          sessionId: "session-intro",
+          requestId: null,
+          replyAgentDid: DEFAULT_AGENT_DID,
           title: "Choose a workspace",
-          summary: null,
-          payload: JSON.stringify({
-            version: 1,
+          question: {
             prompt: "Where should this run?",
             options: [
               { id: "local", label: "This computer" },
@@ -586,17 +584,11 @@ export function createDesktopUiHarness(
             ],
             multi_select: true,
             allow_free_text: true,
-          }),
-          sourceKind: "session",
-          sourceId: "session-intro",
-          sessionId: "session-intro",
-          requestId: null,
-          causeDocId: null,
-          targetNodeDid: NODE_DID,
-          targetAgentDid: DEFAULT_AGENT_DID,
-          expectedCollection: null,
-          parentItemId: null,
-          deadlineAt: null,
+            optional: false,
+          },
+          questionHash: "sha256:workspace-question",
+          status: "open",
+          answered: false,
           createdAt: STARTED_AT,
         },
       ],
@@ -623,28 +615,6 @@ export function createDesktopUiHarness(
     deployment = {
       ...deployment,
       mailboxItems: [
-        {
-          ...base,
-          itemId: "many-colour",
-          itemKey: "many-colour",
-          kind: "ask",
-          action: "start_request",
-          title: "Button colour",
-          summary:
-            "The settings page has a primary **Save** button that is the same grey as the secondary actions, so people miss it. I can restyle it now; the colour is the one choice I can't make for you.",
-          payload: JSON.stringify({
-            version: 1,
-            prompt: "Which colour should the button be?",
-            options: [
-              { id: "red", label: "Red" },
-              { id: "blue", label: "Blue" },
-              { id: "green", label: "Green" },
-            ],
-            multi_select: false,
-            allow_free_text: true,
-          }),
-          createdAt: at(4),
-        },
         {
           ...base,
           itemId: "many-workspace",
@@ -702,6 +672,68 @@ export function createDesktopUiHarness(
           summary: "Split the mailbox card into a row and a dialog.",
           payload: null,
           createdAt: at(65),
+        },
+      ],
+    };
+  }
+  /* the questions the session in front puts to the person: a choice, and an
+     MCP task's input request with a long prompt */
+  if (scenario === "mailbox-many") {
+    const asked = (minutesAgo: number) =>
+      new Date(Date.now() - minutesAgo * 60_000).toISOString();
+    const question = {
+      nodeDid: NODE_DID,
+      askerDid: DEFAULT_AGENT_DID,
+      addresseeDid: "did:key:desktop-harness",
+      sessionId: "session-intro",
+      requestId: null,
+      replyAgentDid: DEFAULT_AGENT_DID,
+      status: "open",
+      answered: false,
+    };
+    deployment = {
+      ...deployment,
+      questions: [
+        {
+          ...question,
+          questionId: "many-colour",
+          title: "Button colour",
+          question: {
+            prompt: "Which colour should the button be?",
+            options: [
+              { id: "red", label: "Red" },
+              { id: "blue", label: "Blue" },
+              { id: "green", label: "Green" },
+            ],
+            multi_select: false,
+            allow_free_text: true,
+            optional: false,
+          },
+          questionHash: "sha256:many-colour",
+          createdAt: asked(4),
+        },
+        {
+          ...question,
+          questionId: "many-mcp",
+          title: "github/create_issue: input required",
+          question: {
+            prompt: [
+              "github/create_issue needs input before it can go on:",
+              "",
+              ...Array.from(
+                { length: 30 },
+                (_, n) => `- label_${n + 1}: which label should the issue carry?`,
+              ),
+              "",
+              "Your answer goes to the Agent as a new message, not to github.",
+            ].join("\n"),
+            options: [],
+            multi_select: false,
+            allow_free_text: true,
+            optional: false,
+          },
+          questionHash: "sha256:many-mcp",
+          createdAt: asked(12),
         },
       ],
     };
@@ -4517,7 +4549,7 @@ function normalizeScenario(value?: string | null): DesktopUiHarnessScenario {
     case "empty-fleet":
     case "bridge-unavailable":
     case "mailbox-overflow":
-    case "mailbox-question":
+    case "session-question":
     case "mailbox-many":
     case "active-turn":
     case "coding":

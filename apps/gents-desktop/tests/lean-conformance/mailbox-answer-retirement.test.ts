@@ -1,38 +1,46 @@
 import { expect, it } from "vitest";
-import { mayRetireMailboxAnswer } from "../../src/hooks/mailboxAnswerRetirement";
-import { runLeanGeneratorJson } from "./leanGenerator";
+import { answerReleased, answerRetires } from "../../src/hooks/mailboxAnswerRetirement";
+import { loadLeanFamilyCases } from "./leanGenerator";
 
-type Observation = NonNullable<Parameters<typeof mayRetireMailboxAnswer>[1]>;
-type Case = {
-  name: string;
-  binding: Parameters<typeof mayRetireMailboxAnswer>[0];
-  observation:
-    (Observation & { item: Observation["item"] & { status: string } }) | null;
-  currentClient: string;
-  retire: boolean;
-};
-
-it("derives answer-cache retirement from the executed Mailbox owner", async () => {
-  const { statuses, cases } = await runLeanGeneratorJson<{
-    statuses: { status: string; terminal: boolean }[];
-    cases: Case[];
-  }>(
-    "Proofs.Conformance.MailboxAnswerCacheConformance:olean",
-    "Proofs/Conformance/MailboxAnswerCacheConformance.lean",
-  );
-  // The status vocabulary is the model's enumeration, not the case list, so a
-  // lost status row (such as `expired`) fails here as well as in the Lean build.
-  expect(statuses.length).toBeGreaterThan(0);
-  for (const { status, terminal } of statuses)
+it("retires a saved answer as the model does", async () => {
+  const cases = await loadLeanFamilyCases<{
+    input: {
+      confirmed: boolean;
+      same_client: boolean;
+      bound: boolean;
+      same: boolean;
+      settled: boolean;
+    };
+    expected: boolean;
+  }>("families::client_optimistic_send_answer_retires::cases()");
+  expect(cases).toHaveLength(32);
+  for (const { input, expected } of cases)
     expect(
-      cases.some(
-        (row) => row.observation?.item.status === status && row.retire === terminal,
+      answerRetires(
+        input.confirmed,
+        input.same_client,
+        input.bound,
+        input.same,
+        input.settled,
       ),
-      status,
-    ).toBe(true);
-  for (const row of cases)
+      JSON.stringify(input),
+    ).toBe(expected);
+}, 600_000);
+
+it("releases a saved answer whose question its node does not hold as the model does", async () => {
+  const cases = await loadLeanFamilyCases<{
+    input: {
+      confirmed: boolean;
+      same_client: boolean;
+      bound: boolean;
+      absent: boolean;
+    };
+    expected: boolean;
+  }>("families::client_optimistic_send_answer_released::cases()");
+  expect(cases).toHaveLength(16);
+  for (const { input, expected } of cases)
     expect(
-      mayRetireMailboxAnswer(row.binding, row.observation, row.currentClient),
-      row.name,
-    ).toBe(row.retire);
-}, 300_000);
+      answerReleased(input.confirmed, input.same_client, input.bound, input.absent),
+      JSON.stringify(input),
+    ).toBe(expected);
+}, 600_000);

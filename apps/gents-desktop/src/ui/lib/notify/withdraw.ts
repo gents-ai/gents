@@ -1,12 +1,16 @@
 import type { FleetState, FleetStore, SessionKey } from "../../../hooks/fleetStore";
 import { mailboxSeen, openedHere, type MailboxSeen } from "@/app/mailboxSeen";
 import { seenMarks, type SeenMark } from "@/app/sessionViews";
+import { questionOpen } from "@source-inc/gents-desktop-client";
 import { notShown } from "./pace";
 
-type Item = { nodeDid: string; itemId: string };
+/** An item under the node that holds it; `question`: a core question put to
+    this reader, read from the node's served questions rather than its
+    mailbox. */
+type Item = { nodeDid: string; itemId: string; question?: true };
 
 /** What one line of a notice announces: a session's request that finished
-    or failed, or a mailbox item or question that arrived, under the node
+    or failed, or a mailbox item or core question that arrived, under the node
     that holds it, made only once the fleet listed it open. `after`: the
     request is announced through another session that shows it (a worker's
     failure, under the session that started it). */
@@ -26,7 +30,8 @@ export const sessionSeen = (
 ) => marked && (same && !after ? done : moved);
 
 /** Whether a node's mailbox says anything of its items (Lean
-    `NoticeWithdrawal.mailboxListed`). */
+    `NoticeWithdrawal.mailboxListed`): its mailbox items, questions or
+    sessions. */
 export const mailboxListed = (
   nodeListed: boolean,
   refused: boolean,
@@ -40,7 +45,7 @@ export const asksNode = (listed: boolean, stillOpen: boolean) => listed && !stil
 
 /** Whether an item a notice announced was settled elsewhere (Lean
     `NoticeWithdrawal.itemSettled`): the node, asked, reported it answered,
-    dismissed or expired. */
+    dismissed or expired, or a question answered or withdrawn. */
 export const itemSettled = (listed: boolean, stillOpen: boolean, terminal: boolean) =>
   asksNode(listed, stillOpen) && terminal;
 
@@ -59,10 +64,11 @@ export const LEDGER_KEPT = 64;
 /* the nodes' answers about items that left their mailbox, kept while asked */
 const ANSWERS_KEPT = 256;
 
-type Fleet = Pick<FleetState, "nodes" | "sessionsOf" | "mailboxOf">;
+type Fleet = Pick<FleetState, "nodes" | "sessionsOf" | "mailboxOf" | "questionsOf">;
 
 /** Asks the node that holds `item` whether it was answered, dismissed or
-    expired (`hooks/mailboxItemSettled.ts`); a missing or unreadable item is
+    expired, or for a question answered or withdrawn
+    (`hooks/mailboxItemSettled.ts`); a missing or unreadable item is
     `false`, and a read that was not made or failed rejects. */
 export type SettledAtNode = (item: Item) => Promise<boolean>;
 
@@ -109,8 +115,20 @@ type Watched =
   | { session: SessionKey; request: string; after?: boolean; before: string | null }
   | { item: Item };
 
-const listedItem = (fleet: Fleet, item: Item) =>
-  fleet.mailboxOf[item.nodeDid]?.find((m) => m.itemId === item.itemId);
+/* whether the item is listed open: a question while it has no answer and
+   is not withdrawn, a mailbox item while its status is open */
+const listedOpen = (fleet: Fleet, item: Item) => {
+  if (item.question) {
+    const question = fleet.questionsOf[item.nodeDid]?.find(
+      (q) => q.questionId === item.itemId,
+    );
+    return question !== undefined && questionOpen(question);
+  }
+  return (
+    fleet.mailboxOf[item.nodeDid]?.find((m) => m.itemId === item.itemId)?.status ===
+    "open"
+  );
+};
 
 /* a refused read empties the node's store before the refusal is reported */
 const mailboxListedIn = (fleet: Fleet, nodeDid: string) => {
@@ -119,11 +137,13 @@ const mailboxListedIn = (fleet: Fleet, nodeDid: string) => {
     node !== undefined,
     node?.runtimeConnection === "refused",
     (fleet.mailboxOf[nodeDid]?.length ?? 0) > 0 ||
+      (fleet.questionsOf[nodeDid]?.length ?? 0) > 0 ||
       (fleet.sessionsOf[nodeDid]?.length ?? 0) > 0,
   );
 };
 
-const itemKey = (item: Item) => `${item.nodeDid}\u0000${item.itemId}`;
+const itemKey = (item: Item) =>
+  `${item.question ? "question" : "mailbox"}\u0000${item.nodeDid}\u0000${item.itemId}`;
 
 /** The ledger of the notices this view delivered, each withdrawn once all
     it announces was seen (Lean `NoticeWithdrawal`, `tla/NoticeWithdrawal.tla`).
@@ -202,7 +222,7 @@ export function createWithdrawals(deps: WithdrawalDeps) {
   const terminal = (watched: { item: Item }, fleet: Fleet) => {
     const key = itemKey(watched.item);
     const listed = mailboxListedIn(fleet, watched.item.nodeDid);
-    const stillOpen = listedItem(fleet, watched.item)?.status === "open";
+    const stillOpen = listedOpen(fleet, watched.item);
     if (!asksNode(listed, stillOpen)) answers.delete(key);
     else if (!answers.has(key)) ask(watched.item, key);
     return itemSettled(listed, stillOpen, answers.get(key) === true);
@@ -244,7 +264,8 @@ export function createWithdrawals(deps: WithdrawalDeps) {
       "item" in about
         ? "item" in w &&
           w.item.nodeDid === about.item.nodeDid &&
-          w.item.itemId === about.item.itemId
+          w.item.itemId === about.item.itemId &&
+          (w.item.question ?? false) === (about.item.question ?? false)
         : "session" in w &&
           w.session === about.session &&
           w.request === about.request &&

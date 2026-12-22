@@ -18,6 +18,7 @@ const deployment = {
   agents: [{ agentDid: "setup", enabled: true, isDefault: true }],
   sessions: [{ sessionId: "session-1", agentDid: "setup" }],
   mailboxItems: [],
+  questions: [],
 } as unknown as DeploymentView;
 
 function send(running: boolean) {

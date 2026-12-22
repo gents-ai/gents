@@ -1,7 +1,4 @@
-import type {
-  ChatSendRequest,
-  MailboxItemView,
-} from "@source-inc/gents-desktop-client";
+import type { ChatSendRequest } from "@source-inc/gents-desktop-client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
@@ -65,11 +62,9 @@ function keepsFiles(draft: ChatDraft) {
   }
 }
 
-export function ChatDeliveryFeedback({
-  mailboxItem,
-}: {
-  mailboxItem?: MailboxItemView;
-}) {
+/** The selected session's sends this device keeps, a question's answers
+    among them, with where each stands and what can be done with it. */
+export function ChatDeliveryFeedback() {
   const { actions, stores } = useApp();
   const clientDid = useStore(
     stores.client,
@@ -77,21 +72,15 @@ export function ChatDeliveryFeedback({
   );
   const selectedNode = stores.selection.use.nodeDid();
   const selectedSession = stores.selection.use.sessionId();
-  const nodeDid = mailboxItem?.targetNodeDid ?? selectedNode;
-  const sessionId = mailboxItem ? mailboxItem.sessionId : selectedSession;
+  const nodeDid = selectedNode;
+  const sessionId = selectedSession;
   const entries = stores.chat.use.chatDrafts();
   const readError = stores.chat.use.chatDraftError();
   const sending = stores.chat.use.sending();
   const now = useSendDeadlineClock(stores.chat);
   const draws = stores.chat.use.transcriptDraws();
   const storing = stores.chat.use.storingSend();
-  const kept = chatDraftsFor(
-    entries,
-    clientDid,
-    nodeDid,
-    sessionId,
-    mailboxItem?.itemId ?? null,
-  );
+  const kept = chatDraftsFor(entries, clientDid, nodeDid, sessionId, null);
   const connected = useStore(
     stores.client,
     (state) =>
@@ -102,20 +91,16 @@ export function ChatDeliveryFeedback({
     .filter((draft) => draft.locallyRetained && keepsFiles(draft))
     .map((draft) => draft.requestId)
     .join("\n");
-  const itemId = mailboxItem?.itemId;
   // A runtime can refuse the files of a message this device kept for it. Only
-  // sending it again says so, once each time the runtime connects.
+  // sending it again says so, once each time the runtime connects. An answer
+  // carries no files.
   useEffect(() => {
     if (!connected || !waiting) return;
     for (const requestId of waiting.split("\n"))
-      void (
-        itemId
-          ? actions.retryMailboxAnswer(itemId, requestId)
-          : actions.retryChatMessage(requestId)
-      ).catch(() => {});
-  }, [actions, connected, waiting, itemId]);
+      void actions.retryChatMessage(requestId).catch(() => {});
+  }, [actions, connected, waiting]);
   const held = useSessionValue(stores.session, (state) =>
-    !mailboxItem && heldFor(state.session, sessionId, nodeDid)
+    heldFor(state.session, sessionId, nodeDid)
       ? kept
           .filter((draft) => sessionHoldsRequest(state, draft.requestId))
           .map((draft) => draft.requestId)
@@ -124,7 +109,7 @@ export function ChatDeliveryFeedback({
   );
 
   const shownElsewhere = (draft: ChatDraft, status: SendStatus) => {
-    if (mailboxItem || draft.mailbox) return false;
+    if (draft.mailbox) return false;
     if (
       drawnInTranscript(draft, nodeDid, sessionId) &&
       (draft.requestId === storing ||

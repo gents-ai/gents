@@ -453,16 +453,16 @@ mod tests {
         let mut message = user_message("answer", 1, "Decision on colour: Blue");
         message.question_reply = Some(crate::types::QuestionReplyView {
             source_doc_id: "question".into(),
-            answer: Some(gents_protocol::mailbox_question::MailboxQuestionAnswer {
+            answer: gents_protocol::question::QuestionResponse {
                 option_ids: vec!["blue".into()],
                 ..Default::default()
-            }),
+            },
         });
         let timeline = build_rendered_timeline(&[message], &[], &[]);
         assert!(
             matches!(timeline.as_slice(), [RenderedTimelineItem::UserMessage {
             question_reply: Some(reply), ..
-        }] if reply.source_doc_id == "question" && reply.answer.as_ref().unwrap().option_ids == ["blue"])
+        }] if reply.source_doc_id == "question" && reply.answer.option_ids == ["blue"])
         );
     }
 

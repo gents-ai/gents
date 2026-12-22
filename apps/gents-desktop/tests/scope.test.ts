@@ -24,7 +24,14 @@ const node = (
   source: string,
   sessions: SessionSummary[],
   mailboxItems: MailboxItemView[] = [],
-) => ({ nodeDid, source, sessions, mailboxItems }) as unknown as DeploymentView;
+) =>
+  ({
+    nodeDid,
+    source,
+    sessions,
+    mailboxItems,
+    questions: [],
+  }) as unknown as DeploymentView;
 
 const local = node(
   "did:local",

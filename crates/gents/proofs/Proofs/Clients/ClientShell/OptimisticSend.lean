@@ -63,10 +63,12 @@ Decisions (#3538, user):
   and the owner's create is idempotent on it.
 * A late reply is still applied: a confirmed reply after a client timeout
   confirms the message, because the runtime holds it.
-* Chat sends never block the composer. A mailbox answer does while it is
-  pending, failed or confirmed: a second answer to one question is a new
+* Chat sends never block the composer. An answer to a question does while it
+  is pending, failed or confirmed: a second answer to one question is a new
   authored answer, not a retry, and a confirmed answer stays shown until the
-  question is observed closed (the runtime claims it after the reply).
+  question is observed settled (`answerRetires`): its answer document present,
+  or the question withdrawn by its asker. One whose node holds no such
+  question is released (`answerReleased`): nothing could ever settle it.
 * `compose` moves the authored text out of the composer into the kept
   message, which shows it with Retry and Discard. The composer therefore never
   holds text that a second send would author again under a fresh identity
@@ -723,7 +725,7 @@ structure View where
   blocksComposer : Bool
   deriving DecidableEq, Repr
 
-/-- `mailbox` marks an answer to a mailbox question. `refused` marks a failure
+/-- `mailbox` marks an answer to a question. `refused` marks a failure
 that a resend under the same identity meets again: the runtime denied this
 client the operation (the bridge's `permissionDenied`). Its view withholds
 Retry and keeps Discard; access is the node owner's to grant. Every other
@@ -773,8 +775,8 @@ composed, as its own row, not beside the composer: sending while pending, and
 failed with Retry and Discard. Once the session is observed holding its
 identity, the session's row stands for it and the kept message draws nothing,
 even while its reply is still on its way, so the message is never drawn twice.
-A confirmed or discarded message draws nothing from the client. A mailbox
-answer is shown with its question, not as a transcript row. -/
+A confirmed or discarded message draws nothing from the client. An answer is
+shown with its question, not as a transcript row. -/
 def keptRow (status : Status) (mailbox observed : Bool) : Option ViewToken :=
   if mailbox || observed then none
   else match status with
@@ -1419,6 +1421,42 @@ says answered without the document settles nothing: an answer arrives only as
 its own document, and the status is the asker's to keep. -/
 def questionSettled (answered withdrawn : Bool) : Bool :=
   answered || withdrawn
+
+/-- Whether this client's kept answer to a question retires, so the question
+may be offered again only as a new answer. `confirmed`: the runtime took the
+answer's send. `sameClient`: the client reading now is the one that sent it.
+`bound`: the kept answer names its question as its source and names a node,
+an Agent and a session. `same`: the question read at its node is that one,
+on the same node and session, routed to the same Agent. `settled`: what
+`questionSettled` says of it. Absence from the listed questions is no
+observation: only an exact read of the question at its node retires an
+answer. -/
+def answerRetires (confirmed sameClient bound same settled : Bool) : Bool :=
+  confirmed && sameClient && bound && same && settled
+
+/-- Whether this client's kept answer is released because the exact read of
+its question at its node holds no such question (`absent`). An answer
+confirmed before questions moved to core names a mailbox item, which is never
+a question, so no read could retire it. `confirmed`, `sameClient` and `bound`
+are as for `answerRetires`. A failed read is no observation and releases
+nothing. -/
+def answerReleased (confirmed sameClient bound absent : Bool) : Bool :=
+  confirmed && sameClient && bound && absent
+
+theorem a_held_question_releases_nothing (confirmed sameClient bound : Bool) :
+    answerReleased confirmed sameClient bound false = false := by
+  cases confirmed <;> cases sameClient <;> cases bound <;> rfl
+
+theorem another_clients_answer_is_not_released (confirmed bound absent : Bool) :
+    answerReleased confirmed false bound absent = false := by
+  cases confirmed <;> rfl
+
+theorem an_unsettled_question_keeps_its_answer (confirmed sameClient bound same : Bool) :
+    answerRetires confirmed sameClient bound same false = false := by
+  cases confirmed <;> cases sameClient <;> cases bound <;> cases same <;> rfl
+
+theorem an_unconfirmed_answer_is_kept (sameClient bound same settled : Bool) :
+    answerRetires false sameClient bound same settled = false := rfl
 
 theorem a_withdrawn_question_settles (answered : Bool) :
     questionSettled answered true = true := by

@@ -4,6 +4,7 @@ import type {
   ChatSendRequest,
   ChatSendResult,
   MailboxItemView,
+  QuestionView,
 } from "@source-inc/gents-desktop-client";
 import { testApp, node, withApp } from "./app-fixture";
 import { acceptedChat } from "./chat-delivery-fixture";
@@ -14,45 +15,60 @@ import { MailboxStack } from "../src/ui/screens/MailboxStack";
 import { ChatDeliveryFeedback } from "../src/ui/screens/session/ChatDeliveryFeedback";
 import { selection } from "../src/hooks/selectionStore";
 import { deferred } from "./deferred";
+import { asked } from "./question-fixture";
+import { QuestionPanel } from "../src/ui/screens/session/QuestionPanel";
+import { useUnansweredQuestions } from "../src/ui/hooks/useSessionQuestions";
 
 const NODE = "did:key:node";
 beforeEach(() => vi.stubGlobal("localStorage", goalDeliveryStorage()));
 afterEach(() => vi.unstubAllGlobals());
 
-function item(id = "question"): MailboxItemView {
-  return {
-    itemId: id,
-    itemKey: id,
-    requesterDid: "test-client",
-    nodeDid: NODE,
-    status: "open",
-    kind: "ask",
-    action: "start_request",
-    title: `Question ${id}`,
-    summary: null,
-    payload: JSON.stringify({
-      version: 1,
+const item = (id = "question"): QuestionView =>
+  asked(
+    id,
+    {
       prompt: "Where should this run?",
       options: [
         { id: "local", label: "This computer" },
         { id: "remote", label: "Remote host" },
       ],
       multi_select: true,
-      allow_free_text: true,
-    }),
-    sourceKind: "session",
-    sourceId: "session",
-    sessionId: "session",
-    requestId: null,
-    causeDocId: null,
-    targetNodeDid: NODE,
-    targetAgentDid: "engineer",
-    expectedCollection: null,
-    parentItemId: null,
-    deadlineAt: null,
-    createdAt: "2026-10-27T10:00:00Z",
-  };
-}
+    },
+    {
+      nodeDid: NODE,
+      sessionId: "session",
+      askerDid: "engineer",
+      replyAgentDid: "engineer",
+      title: `Question ${id}`,
+      createdAt: "2026-10-27T10:00:00Z",
+    },
+  );
+
+/* a question filed through the mailbox before questions moved to their
+   sessions */
+const storedAsk: MailboxItemView = {
+  itemId: "stored",
+  itemKey: "stored",
+  requesterDid: "test-client",
+  nodeDid: NODE,
+  status: "open",
+  kind: "ask",
+  action: "start_request",
+  title: "Stored question",
+  summary: "Asked before questions moved to their sessions",
+  payload: JSON.stringify({ version: 1, prompt: "Where?", allow_free_text: true }),
+  sourceKind: "session",
+  sourceId: "session",
+  sessionId: "session",
+  requestId: null,
+  causeDocId: null,
+  targetNodeDid: NODE,
+  targetAgentDid: "engineer",
+  expectedCollection: null,
+  parentItemId: null,
+  deadlineAt: null,
+  createdAt: "2026-10-27T10:00:00Z",
+};
 const original = { option_ids: ["local"], free_text: "Keep the workspace local" };
 
 /* the mailbox page with its app-wide dialog, and an item opened in it */
@@ -72,7 +88,7 @@ const openItem = (title: string) => {
   return screen.getByTestId("mailbox-dialog");
 };
 
-function fixture(items = [item()]) {
+function fixture(questions = [item()], mailboxItems: MailboxItemView[] = []) {
   const send = vi
     .fn<(request: ChatSendRequest) => Promise<ChatSendResult>>()
     .mockRejectedValue(new Error("Outer reply was lost"));
@@ -85,7 +101,7 @@ function fixture(items = [item()]) {
       fetchDesktopSnapshot: refresh,
       dismissMailboxItem: dismiss,
     },
-    deployments: [node({ nodeDid: NODE, mailboxItems: items })],
+    deployments: [node({ nodeDid: NODE, questions, mailboxItems })],
     selection: { nodeDid: NODE, sessionId: "session" },
     reportFailure: report,
   });
@@ -114,7 +130,7 @@ it("freezes the structured answer, question and caller identity before dispatch"
     });
     throw new Error("Lost reply");
   });
-  await expect(f.app.actions.answerMailboxQuestion(item(), original)).rejects.toThrow(
+  await expect(f.app.actions.answerQuestion(item(), original)).rejects.toThrow(
     "Lost reply",
   );
   expect(f.send).toHaveBeenCalledTimes(1);
@@ -122,12 +138,12 @@ it("freezes the structured answer, question and caller identity before dispatch"
 
 it("reloads a failed answer, blocks a second answer and retries the original choices", async () => {
   const f = fixture();
-  await f.app.actions.answerMailboxQuestion(item(), original).catch(() => {});
+  await f.app.actions.answerQuestion(item(), original).catch(() => {});
   const request = f.send.mock.calls[0][0];
   const reloaded = fixture();
   reloaded.app.drafts.setState({ drafts: { newer: "Keep this newer input" } });
   await expect(
-    reloaded.app.actions.answerMailboxQuestion(item(), {
+    reloaded.app.actions.answerQuestion(item(), {
       option_ids: ["remote"],
       free_text: null,
     }),
@@ -140,80 +156,68 @@ it("reloads a failed answer, blocks a second answer and retries the original cho
   expect(loadChatDrafts().chatDrafts[0].confirmed).toBe(true);
 });
 
-it("keeps Retry available in the dialog after reloading a failed question", async () => {
+it("keeps Retry beside the session after reloading a failed answer", async () => {
   const f = fixture();
-  await f.app.actions.answerMailboxQuestion(item(), original).catch(() => {});
+  await f.app.actions.answerQuestion(item(), original).catch(() => {});
   const request = f.send.mock.calls[0][0];
   const reloaded = fixture();
   reloaded.send.mockImplementationOnce(async (request) => acceptedChat(request));
-  render(<Mailbox />, { wrapper: withApp(reloaded.app) });
-  const dialog = openItem("Question question");
-  const panel = within(dialog).getByRole("status", { name: "Saved answer" });
+  render(<ChatDeliveryFeedback />, { wrapper: withApp(reloaded.app) });
+  const panel = screen.getByRole("status", { name: "Saved answer" });
   fireEvent.click(within(panel).getByText("Saved answer"));
   expect(within(panel).getByText("This computer", { exact: false })).toHaveTextContent(
     "Keep the workspace local",
   );
-  expect(within(dialog).queryByRole("button", { name: "Send" })).toBeNull();
   fireEvent.click(within(panel).getByRole("button", { name: "Retry answer" }));
-  /* confirmed, the dialog moves on: past the only item, it closes */
-  await vi.waitFor(() => expect(screen.queryByTestId("mailbox-dialog")).toBeNull());
+  await screen.findByText("Answer sent");
   expect(reloaded.send).toHaveBeenCalledExactlyOnceWith(request);
 });
 
-it.each([2, 3])(
-  "retains version %i signed source for an optional skip that failed",
-  async (version) => {
-    /* an item of its own: the panel keeps an unsent answer per item */
-    const question = {
-      ...item("skip"),
-      questionHash: "observed-question",
-      payload: JSON.stringify({
-        ...JSON.parse(item().payload!),
-        version,
-        optional: true,
-      }),
-    };
-    const f = fixture([question]);
-    render(<Mailbox />, { wrapper: withApp(f.app) });
-    const dialog = openItem("Question skip");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Skip" }));
+it("keeps an optional skip that failed, to retry as it was", async () => {
+  /* a question of its own: the panel keeps an unsent answer per question */
+  const question = {
+    ...item("skip"),
+    question: { ...item().question, optional: true },
+  };
+  const f = fixture([question]);
+  render(
+    <>
+      <QuestionPanel items={[question]} />
+      <ChatDeliveryFeedback />
+    </>,
+    { wrapper: withApp(f.app) },
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Skip" }));
+  expect(await screen.findByRole("button", { name: "Retry answer" })).toBeEnabled();
+  expect(f.send.mock.calls[0][0].answer).toEqual({ option_ids: [], skip: true });
+  expect(JSON.parse(loadChatDrafts().chatDrafts[0].requestJson).answer).toEqual(
+    f.send.mock.calls[0][0].answer,
+  );
+});
 
-    expect(
-      await within(dialog).findByRole("button", { name: "Retry answer" }),
-    ).toBeEnabled();
-    expect(f.send.mock.calls[0][0].answer).toEqual({
-      option_ids: [],
-      free_text: null,
-      skip: true,
-      question_hash: "observed-question",
-    });
-    expect(within(dialog).queryByRole("button", { name: "Skip" })).toBeNull();
-    expect(JSON.parse(loadChatDrafts().chatDrafts[0].requestJson).answer).toEqual(
-      f.send.mock.calls[0][0].answer,
-    );
-  },
-);
+function Unanswered() {
+  const questions = useUnansweredQuestions({ nodeDid: NODE, sessionId: "session" });
+  return <p data-testid="unanswered">{questions.map((q) => q.questionId).join(" ")}</p>;
+}
 
-it("retains confirmed acceptance across reload while the native question is still open", async () => {
+it("retains confirmed acceptance across reload while the question is still open", async () => {
   const f = fixture();
   f.send.mockImplementationOnce(async (request) => acceptedChat(request));
-  expect(await f.app.actions.answerMailboxQuestion(item(), original)).toBe(true);
+  expect(await f.app.actions.answerQuestion(item(), original)).toBe(true);
   expect(loadChatDrafts().chatDrafts[0].confirmed).toBe(true);
   const reloaded = fixture();
-  render(<Mailbox />, { wrapper: withApp(reloaded.app) });
-  const dialog = openItem("Question question");
+  render(<Unanswered />, { wrapper: withApp(reloaded.app) });
   /* answered from here, it is not asked again */
-  expect(within(dialog).queryByTestId("question-panel")).toBeNull();
-  expect(within(dialog).queryByRole("button", { name: "Send" })).toBeNull();
-  await expect(
-    reloaded.app.actions.answerMailboxQuestion(item(), original),
-  ).rejects.toThrow("Retry or discard the saved answer");
+  expect(screen.getByTestId("unanswered")).toHaveTextContent(/^$/);
+  await expect(reloaded.app.actions.answerQuestion(item(), original)).rejects.toThrow(
+    "Retry or discard the saved answer",
+  );
   expect(reloaded.send).not.toHaveBeenCalled();
 });
 
 it("retries the answer from its chat even if the question card has disappeared", async () => {
   const f = fixture();
-  await f.app.actions.answerMailboxQuestion(item(), original).catch(() => {});
+  await f.app.actions.answerQuestion(item(), original).catch(() => {});
   const request = f.send.mock.calls[0][0];
   const reloaded = fixture([]);
   reloaded.send.mockImplementationOnce(async (request) => acceptedChat(request));
@@ -229,10 +233,8 @@ it("does not confuse two pending questions in the same session", async () => {
   f.send
     .mockReturnValueOnce(first.promise)
     .mockImplementationOnce(async (request) => acceptedChat(request));
-  const pending = f.app.actions.answerMailboxQuestion(item("first"), original);
-  expect(await f.app.actions.answerMailboxQuestion(item("second"), original)).toBe(
-    true,
-  );
+  const pending = f.app.actions.answerQuestion(item("first"), original);
+  expect(await f.app.actions.answerQuestion(item("second"), original)).toBe(true);
   expect(f.send).toHaveBeenCalledTimes(2);
   first.resolve(acceptedChat(f.send.mock.calls[0][0]));
   await pending;
@@ -248,7 +250,7 @@ it("does not let a late answer release a replacement compose route", async () =>
   const f = fixture();
   const reply = deferred<ChatSendResult>();
   f.send.mockReturnValueOnce(reply.promise);
-  const pending = f.app.actions.answerMailboxQuestion(item(), original);
+  const pending = f.app.actions.answerQuestion(item(), original);
   await vi.waitFor(() => expect(f.send).toHaveBeenCalledTimes(1));
   const request = f.send.mock.calls[0][0];
   selection.advanceIntent(f.app.stores.selection);
@@ -268,14 +270,14 @@ it("does not let a late answer release a replacement compose route", async () =>
 it("does not turn a failed snapshot refresh into a failed answer", async () => {
   const f = fixture();
   f.send.mockImplementationOnce(async (request) => acceptedChat(request));
-  expect(await f.app.actions.answerMailboxQuestion(item(), original)).toBe(true);
+  expect(await f.app.actions.answerQuestion(item(), original)).toBe(true);
   await vi.waitFor(() => expect(f.refresh).toHaveBeenCalled());
   expect(f.report).not.toHaveBeenCalled();
 });
 
 it("rejects a retry from another question without publishing", async () => {
   const f = fixture();
-  await f.app.actions.answerMailboxQuestion(item(), original).catch(() => {});
+  await f.app.actions.answerQuestion(item(), original).catch(() => {});
   await expect(
     f.app.actions.retryMailboxAnswer(
       "other-question",
@@ -285,11 +287,15 @@ it("rejects a retry from another question without publishing", async () => {
   expect(f.send).toHaveBeenCalledTimes(1);
 });
 
-it("retires a confirmed form after explicit question dismissal", async () => {
-  const f = fixture();
-  f.send.mockImplementationOnce(async (request) => acceptedChat(request));
-  await f.app.actions.answerMailboxQuestion(item(), original);
-  expect(loadChatDrafts().chatDrafts).toHaveLength(1);
-  await expect(f.app.actions.dismissMailboxItem("question")).resolves.toBeUndefined();
-  expect(loadChatDrafts().chatDrafts).toHaveLength(0);
+it("offers only Dismiss for a question stored in the mailbox", async () => {
+  const f = fixture([], [storedAsk]);
+  render(<Mailbox />, { wrapper: withApp(f.app) });
+  const dialog = openItem("Stored question");
+  expect(within(dialog).queryByTestId("question-panel")).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: /Reply/ })).toBeNull();
+  expect(within(dialog).queryByRole("button", { name: "Send" })).toBeNull();
+  expect(within(dialog).queryByTestId("mailbox-selection-open")).toBeNull();
+  fireEvent.click(within(dialog).getByRole("button", { name: "Dismiss" }));
+  await vi.waitFor(() => expect(f.dismiss).toHaveBeenCalledWith("stored", NODE));
+  expect(f.send).not.toHaveBeenCalled();
 });

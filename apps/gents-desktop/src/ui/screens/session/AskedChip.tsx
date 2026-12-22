@@ -1,6 +1,5 @@
 import { CircleHelp } from "lucide-react";
-import type { MailboxItemView } from "@source-inc/gents-desktop-client";
-import { nodeOf } from "../../../hooks/fleetStore";
+import { nodeOf, type SessionQuestion } from "../../../hooks/fleetStore";
 import { useFleet } from "../../hooks/useFleet";
 import { agentName } from "../behavior";
 
@@ -10,11 +9,11 @@ export function AskedChip({
   item,
   onAnswer,
 }: {
-  item: MailboxItemView;
+  item: SessionQuestion;
   onAnswer: () => void;
 }) {
   const filer = useFleet((state) => nodeOf(state, item.nodeDid));
-  const agent = agentName(item.targetAgentDid, filer);
+  const agent = agentName(item.askerDid, filer);
   return (
     <p className="mb-2 flex items-center gap-1.5 text-xs text-muted-foreground">
       <CircleHelp className="size-3.5 shrink-0" />

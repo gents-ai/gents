@@ -31,6 +31,7 @@ const initialDeployment = {
     { sessionId: "first-coding", agentDid: "coding" },
   ],
   mailboxItems: [],
+  questions: [],
 } as unknown as DeploymentView;
 
 function useHarness(

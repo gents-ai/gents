@@ -128,6 +128,7 @@ describe("generated menu bar attention", () => {
       const fleet = {
         sessions: Object.fromEntries(sessions.map((s) => [sessionKeyOf(s), s])),
         mailboxOf: { [NODE]: items },
+        questionsOf: {},
       };
       expect(attentionCount(fleet), input.name).toBe(expected);
     }
