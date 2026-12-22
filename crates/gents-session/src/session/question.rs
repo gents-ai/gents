@@ -1,5 +1,7 @@
 #[cfg(feature = "embedded-node")]
 pub(crate) mod addressee;
+#[cfg(feature = "embedded-node")]
+mod filing;
 pub(crate) mod reply;
 #[cfg(all(test, feature = "embedded-node"))]
 mod reply_tests;
@@ -11,6 +13,10 @@ mod waiting;
 
 #[cfg(feature = "embedded-node")]
 pub(crate) use addressee::addressee;
+#[cfg(feature = "embedded-node")]
+pub use addressee::addressee_for_request_doc;
+#[cfg(feature = "embedded-node")]
+pub use filing::{file, withdraw, withdraw_open, FileQuestion, Filing, Occasion, Withdrawal};
 #[cfg(feature = "embedded-node")]
 pub use reply::question_hash;
 #[cfg(feature = "embedded-node")]

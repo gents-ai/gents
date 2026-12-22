@@ -221,3 +221,214 @@ async fn ask_refuses_a_call_outside_an_admitted_request() {
     assert!(questions_as(&agent_access(&node)).await.is_empty());
     node.shutdown().await.expect("shut down test node");
 }
+
+fn free_text(prompt: &str) -> gents_protocol::question::Question {
+    gents_protocol::question::Question {
+        prompt: prompt.into(),
+        options: Vec::new(),
+        multi_select: false,
+        allow_free_text: true,
+        optional: false,
+        recommended_order: None,
+    }
+}
+
+fn filing<'a>(
+    addressee: &'a str,
+    title: &'a str,
+    question: &'a gents_protocol::question::Question,
+) -> super::FileQuestion<'a> {
+    static ROOT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    super::FileQuestion {
+        node_did: ROOT.get_or_init(|| fixture_root().did().to_owned()),
+        addressee_did: addressee,
+        session_id: "ask-session",
+        request_id: "ask-request",
+        title,
+        question,
+        occasion: None,
+    }
+}
+
+async fn status_of(access: &ConfigAccess, doc_id: &str) -> String {
+    questions_as(access)
+        .await
+        .into_iter()
+        .find(|row| row.doc_id == doc_id)
+        .map(|row| row.status)
+        .unwrap()
+}
+
+#[nuclei::test]
+async fn a_question_filed_for_a_stored_request_reaches_its_signer() {
+    use crate::test_support::{AgentHome, ClaimedRequest, Stage};
+    let home = AgentHome::start("question-file-request-doc").await;
+    let claimed = ClaimedRequest::client_signed(&home.home, &home.binding)
+        .drive(Stage::Claimed)
+        .await;
+    let addressee = super::addressee_for_request_doc(
+        &home.store.node,
+        &home.agent_access,
+        &claimed.doc_id,
+        home.node_did(),
+        home.agent_did(),
+    )
+    .await
+    .unwrap()
+    .expect("a client-signed request has an addressee");
+    assert_eq!(addressee, home.user.did());
+
+    let question = free_text("Approve the deploy?");
+    let file = || super::FileQuestion {
+        node_did: home.node_did(),
+        addressee_did: &addressee,
+        session_id: "mcp-session",
+        request_id: "mcp-request",
+        title: "wrasse/deploy_release: input required",
+        question: &question,
+        occasion: Some(super::Occasion {
+            scope: "tool-call",
+            ordinal: 1,
+        }),
+    };
+    let (outcome, row) = super::file(&home.agent_access, file()).await.unwrap();
+    assert_eq!(outcome, super::Filing::Asked);
+    assert_eq!(row.asker_did, home.agent_did());
+    assert_eq!(row.reply_agent_did.as_deref(), Some(home.agent_did()));
+    assert_eq!(row.addressee_did, home.user.did());
+    assert_eq!(row.status, "open");
+    let [seen] = questions_as(&home.user_access).await.try_into().unwrap();
+    assert_eq!(seen.doc_id, row.doc_id);
+
+    let (again, same) = super::file(&home.agent_access, file()).await.unwrap();
+    assert_eq!(again, super::Filing::AlreadyAsked);
+    assert_eq!(same.doc_id, row.doc_id);
+
+    let (next, other) = super::file(
+        &home.agent_access,
+        super::FileQuestion {
+            occasion: Some(super::Occasion {
+                scope: "tool-call",
+                ordinal: 2,
+            }),
+            ..file()
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(next, super::Filing::Asked);
+    assert_ne!(other.doc_id, row.doc_id);
+    home.store
+        .node
+        .shutdown()
+        .await
+        .expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn the_asker_withdraws_an_open_question_once() {
+    let node = test_node().await;
+    let asker = agent_access(&node);
+    let signer = person(&node).await;
+    let question = free_text("Approve?");
+    let (_, row) = super::file(&asker, filing(&signer, "Approval", &question))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        super::withdraw(&asker, &row.doc_id).await.unwrap(),
+        super::Withdrawal::Withdrawn
+    );
+    assert_eq!(status_of(&asker, &row.doc_id).await, "withdrawn");
+    assert_eq!(
+        super::withdraw(&asker, &row.doc_id).await.unwrap(),
+        super::Withdrawal::Closed
+    );
+    assert_eq!(status_of(&asker, &row.doc_id).await, "withdrawn");
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn an_answered_question_is_left_answered() {
+    let node = test_node().await;
+    let asker = agent_access(&node);
+    let signer = person(&node).await;
+    let question = free_text("Approve?");
+    let (_, row) = super::file(&asker, filing(&signer, "Approval", &question))
+        .await
+        .unwrap();
+    let escaped = gents_store::graphql::escape_graphql_string(&row.doc_id);
+    asker
+        .write(
+            "test.question.answered",
+            &format!(
+                r#"mutation {{ update_{QUESTION_NAME}(docID: "{escaped}", input: {{ status: "answered" }}) {{ _docID }} }}"#
+            ),
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        super::withdraw(&asker, &row.doc_id).await.unwrap(),
+        super::Withdrawal::Closed
+    );
+    assert_eq!(status_of(&asker, &row.doc_id).await, "answered");
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn only_the_asker_withdraws() {
+    let node = test_node().await;
+    let asker = agent_access(&node);
+    let signer = person(&node).await;
+    let question = free_text("Approve?");
+    let (_, row) = super::file(&asker, filing(&signer, "Approval", &question))
+        .await
+        .unwrap();
+
+    let addressee = ConfigAccess::local_as(node.clone(), identity::Did::new(&signer).unwrap());
+    let outsider = ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(person(&node).await).unwrap(),
+    );
+    for other in [&addressee, &outsider] {
+        assert!(super::withdraw(other, &row.doc_id).await.is_err());
+    }
+    assert_eq!(status_of(&asker, &row.doc_id).await, "open");
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn withdrawing_one_scope_leaves_a_sibling_with_the_same_title_open() {
+    let node = test_node().await;
+    let asker = agent_access(&node);
+    let signer = person(&node).await;
+    let question = free_text("Approve the deploy?");
+    let title = "wrasse/deploy: input required";
+    let filed_by = |scope: &'static str| super::FileQuestion {
+        occasion: Some(super::Occasion { scope, ordinal: 1 }),
+        ..filing(&signer, title, &question)
+    };
+    let (_, recovered) = super::file(&asker, filed_by("call-1")).await.unwrap();
+    let (_, sibling) = super::file(&asker, filed_by("call-2")).await.unwrap();
+    let (_, asked) = super::file(&asker, filing(&signer, title, &question))
+        .await
+        .unwrap();
+
+    assert_eq!(
+        super::withdraw_open(&asker, "ask-request", "call-1")
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(status_of(&asker, &recovered.doc_id).await, "withdrawn");
+    assert_eq!(status_of(&asker, &sibling.doc_id).await, "open");
+    assert_eq!(status_of(&asker, &asked.doc_id).await, "open");
+    assert_eq!(
+        super::withdraw_open(&asker, "ask-request", "call-1")
+            .await
+            .unwrap(),
+        0
+    );
+    node.shutdown().await.expect("shut down test node");
+}

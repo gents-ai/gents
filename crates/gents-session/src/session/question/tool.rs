@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -8,11 +7,8 @@ use serde_json::{json, Value};
 use gents_loop::tool::{ToolDefinition, ToolRequestContext};
 use gents_protocol::question::Question;
 use gents_protocol::row::QuestionRow;
-use gents_protocol::schemas::QUESTION_NAME;
 use gents_protocol::tool_names::ASK_TOOL_NAME;
 use gents_store::config_client::ConfigAccess;
-
-use super::QuestionStatus;
 
 pub(crate) const NO_ADDRESSEE: &str = "no one to ask for this run. Decide yourself, or put the question in your reply; whoever started you reads it.";
 
@@ -112,92 +108,21 @@ impl AskTool {
         let addressee = super::addressee(&self.node, &self.access, request)
             .await?
             .ok_or_else(|| AskToolError::Refused(NO_ADDRESSEE.into()))?;
-        let question = serde_json::to_string(&params.question).context("serialize question")?;
-        let key = question_key(&request.request_id, &title, &question)?;
-        if let Some(row) = load_by_key(&self.access, &key).await? {
-            return Ok(receipt(&row, "already_asked"));
-        }
-        let now = chrono::Utc::now().to_rfc3339();
-        let mutation = {
-            use gents_protocol::document_query::{fields::question as fields, Create, Input};
-            Create::new(
-                Input::new()
-                    .set(fields::QUESTION_KEY, &key)
-                    .set(fields::NODE_DID, &request.node_did)
-                    .set(fields::ASKER_DID, &request.agent_did)
-                    .set(fields::ADDRESSEE_DID, &addressee)
-                    .set(fields::STATUS, QuestionStatus::Open.as_str())
-                    .set(fields::TITLE, &title)
-                    .set(fields::QUESTION, &question)
-                    .set(fields::SESSION_ID, &request.session_id)
-                    .set(fields::REQUEST_ID, &request.request_id)
-                    .set(fields::REPLY_AGENT_DID, &request.agent_did)
-                    .set(fields::CREATED_AT, &now)
-                    .set(fields::UPDATED_AT, &now),
-            )
-            .returning(gents_protocol::document_query::Selection::doc_id())
-            .render()
-        };
-        let recipient = identity::Did::new(&addressee).map_err(anyhow::Error::from)?;
-        let created = self
-            .access
-            .transact_write("question.ask", |txn| {
-                let mutation = &mutation;
-                let recipient = &recipient;
-                Box::pin(async move {
-                    let value = txn.run(mutation).await?;
-                    let doc = gents_store::graphql::created_doc_id(&value, QUESTION_NAME)?;
-                    txn.add_actor_relationship(QUESTION_NAME, &doc, "recipient", recipient)
-                        .await?;
-                    Ok::<_, anyhow::Error>(())
-                })
-            })
-            .await;
-        let outcome = if created.is_ok() {
-            "asked"
-        } else {
-            "already_asked"
-        };
-        match (load_by_key(&self.access, &key).await?, created) {
-            (Some(row), _) => Ok(receipt(&row, outcome)),
-            (None, Err(error)) => Err(error.context("ask").into()),
-            (None, Ok(_)) => Err(anyhow::anyhow!("the asked Question cannot be read back").into()),
-        }
+        let (outcome, row) = super::file(
+            &self.access,
+            super::FileQuestion {
+                node_did: &request.node_did,
+                addressee_did: &addressee,
+                session_id: &request.session_id,
+                request_id: &request.request_id,
+                title: &title,
+                question: &params.question,
+                occasion: None,
+            },
+        )
+        .await?;
+        Ok(receipt(&row, outcome.as_str()))
     }
-}
-
-fn question_selection(
-) -> gents_protocol::document_query::Selection<gents_protocol::document_query::fields::question::Doc>
-{
-    use gents_protocol::document_query::{fields::question as fields, Selection};
-    Selection::all().field(fields::DOC_ID)
-}
-
-fn question_key(request_id: &str, title: &str, question: &str) -> Result<String> {
-    use sha2::Digest;
-    let digest =
-        sha2::Sha256::digest(serde_json::to_vec(&(title, question)).context("digest question")?);
-    let short: String = digest[..8]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    Ok(format!("{request_id}:question:{short}"))
-}
-
-async fn load_by_key(access: &ConfigAccess, key: &str) -> Result<Option<QuestionRow>> {
-    let query = {
-        use gents_protocol::document_query::{fields::question as fields, Filter, Query};
-        Query::select(question_selection())
-            .filter(Filter::eq(fields::QUESTION_KEY, key))
-            .limit(2)
-            .render()
-    };
-    let response = access.read(&query).await?;
-    let mut found: Vec<QuestionRow> =
-        serde_json::from_value(response["data"][QUESTION_NAME].clone())
-            .context("decode Question")?;
-    anyhow::ensure!(found.len() < 2, "question_key names more than one Question");
-    Ok(found.pop())
 }
 
 fn receipt(row: &QuestionRow, outcome: &str) -> String {
