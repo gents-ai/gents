@@ -502,7 +502,15 @@ fn a_service_serving_another_home_names_that_home_and_the_move() {
             "/home/me/.config/systemd/user/gents-runtime.service",
         )),
     };
-    let idle = || status_from(&ManagedServerRuntimeState::default(), None, None, None, None);
+    let idle = || {
+        status_from(
+            &ManagedServerRuntimeState::default(),
+            None,
+            None,
+            None,
+            None,
+        )
+    };
 
     let mut status = idle();
     project_another_homes_service(&mut status, Some(&another), false);
