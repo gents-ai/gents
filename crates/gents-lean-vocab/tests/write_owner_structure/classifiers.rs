@@ -83,6 +83,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-store/src/local/store_compat.rs", &["StoreCompatibilityError::unregistered_crdt"]),
     ("crates/gents-store/src/local/store_key.rs", &["store_key_unavailable"]),
     ("crates/gents-store/src/schema/catalog/error.rs", &["SchemaError::in_chain"]),
+    ("crates/gents-store/src/schema/export.rs", &["SchemaExportError::unsupported_in"]),
     ("crates/gents-toolcalls/src/background/job/records.rs", &["RecordError::in_error"]),
     ("crates/gents-toolcalls/src/call/hook/persistence/conflict_denial.rs", &["persistence_stage"]),
     ("crates/gents-toolcalls/src/call/hook/persistence/helpers.rs", &["BackgroundSlotRefusal::in_failure"]),
