@@ -101,3 +101,6 @@ gents-lean-vocab.workspace = true
 
 [build-dependencies]
 cc = "1"
+
+[lints]
+workspace = true

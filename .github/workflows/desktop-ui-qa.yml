@@ -10,6 +10,10 @@ on:
   schedule:
     - cron: "17 9 * * 1-5"
 
+concurrency:
+  group: desktop-ui-qa-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
   DESKTOP_QA_FUZZ_TIME: ${{ github.event.inputs.fuzz_time || '5m' }}
 
@@ -62,7 +66,17 @@ jobs:
 
       - name: Capture mobile interaction evidence
         working-directory: apps/gents-desktop
-        run: npm run perf:mobile -- --runs=5 --output=test-results/mobile-performance/qa
+        timeout-minutes: 15
+        run: npm run perf:mobile -- --runs=5 --port=0 --output=test-results/mobile-performance/qa
+
+      - name: Publish mobile interaction summary
+        if: always()
+        shell: bash
+        run: |
+          summary="apps/gents-desktop/test-results/mobile-performance/qa/mobile-performance.md"
+          if [[ -f "${summary}" && -n "${GITHUB_STEP_SUMMARY:-}" ]]; then
+            cat "${summary}" >> "${GITHUB_STEP_SUMMARY}"
+          fi
 
       - name: Capture deterministic desktop screenshots
         working-directory: apps/gents-desktop

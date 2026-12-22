@@ -575,10 +575,23 @@ pub async fn plan_archive_pins(
     archive: &crate::pack::archive::PackArchive,
     moving: PinsToMove<'_>,
 ) -> Result<PinPlan, PinMigrationError> {
+    plan_archive_pins_for_home(access, owner, archive, None, moving).await
+}
+
+/// [`plan_archive_pins`] with an optional local `plugin_home` so first-install
+/// dangling pins (Lean `PackPinMigration.stageDangling`) are classified through
+/// the same owner that `prepare_archive_for_home` executes.
+pub async fn plan_archive_pins_for_home(
+    access: &ConfigAccess,
+    owner: &str,
+    archive: &crate::pack::archive::PackArchive,
+    plugin_home: Option<&std::path::Path>,
+    moving: PinsToMove<'_>,
+) -> Result<PinPlan, PinMigrationError> {
     let manifest = archive.manifest();
     let coordinate = format!("{}/{}", manifest.metadata.namespace, manifest.name);
     let next = archive_installed_plugins(archive)?;
-    plan_pins(access, owner, &coordinate, &next, moving).await
+    plan_pins_for_home(access, owner, &coordinate, &next, plugin_home, moving).await
 }
 
 /// Reads, in one transaction, the installation `next` replaces, every pin
@@ -638,8 +651,17 @@ async fn plan_pins_for_home(
                     Some(names) => names.clone(),
                     None => conflicts
                         .iter()
-                        .filter(|conflict| {
-                            previous(&conflict.plugin).as_deref() == Some(conflict.pin.as_str())
+                        .filter(|conflict| match (&replaced, plugin_home) {
+                            (Some(_), _) => {
+                                previous(&conflict.plugin).as_deref() == Some(conflict.pin.as_str())
+                            }
+                            (None, Some(home)) => move_dangling_pin(
+                                true,
+                                false,
+                                pin_installed_in_home(home, &conflict.plugin, &conflict.pin),
+                                conflict.pin != conflict.replacement,
+                            ),
+                            (None, None) => false,
                         })
                         .map(|conflict| conflict.tools.clone())
                         .collect::<std::collections::BTreeSet<_>>()
@@ -648,16 +670,26 @@ async fn plan_pins_for_home(
                 };
                 for conflict in &conflicts {
                     let before = previous(&conflict.plugin);
+                    let dangling = replaced.is_none()
+                        && plugin_home.is_some_and(|home| {
+                            move_dangling_pin(
+                                true,
+                                false,
+                                pin_installed_in_home(home, &conflict.plugin, &conflict.pin),
+                                conflict.pin != conflict.replacement,
+                            )
+                        });
                     plan.found.push(FoundPin {
                         tools: conflict.tools.clone(),
                         plugin: conflict.plugin.clone(),
                         pin: conflict.pin.clone(),
                         observation: PinObservation {
                             named: names.contains(&conflict.tools),
-                            replacing: before
-                                .as_deref()
-                                .is_some_and(|before| before != conflict.replacement),
-                            pin: if before.as_deref() == Some(conflict.pin.as_str()) {
+                            replacing: dangling
+                                || before
+                                    .as_deref()
+                                    .is_some_and(|before| before != conflict.replacement),
+                            pin: if dangling || before.as_deref() == Some(conflict.pin.as_str()) {
                                 Pin::Previous
                             } else {
                                 Pin::Different

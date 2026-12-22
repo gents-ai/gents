@@ -14,7 +14,8 @@ pub use custody::{
 pub use init_config::{
     default_key_path, ensure_home_identity_can_serve, init_config_path, keys_dir,
     normalize_registry, read_init_config, recorded_client_identity, recorded_registry,
-    write_init_config, StoredInitConfig, SECURE_ENCLAVE_IDENTITY_BACKEND,
+    write_init_config, StoredInitConfig, KEYCHAIN_IDENTITY_BACKEND,
+    SECURE_ENCLAVE_IDENTITY_BACKEND, SYSTEM_KEYCHAIN_IDENTITY_BACKEND,
 };
 pub use lock::{
     acquire_home_store, acquire_store, acquire_store_at, lock_home_store, lock_store,
@@ -157,7 +158,7 @@ pub enum HomeError {
         source: serde_json::Error,
     },
     #[error(
-        "home {} uses the {SECURE_ENCLAVE_IDENTITY_BACKEND} identity backend, whose key cannot own the served node's access control; re-initialize the home with a file or macos-keychain identity (`gents init --home {} --dangerously-overwrite --identity-backend file`) to serve it",
+        "home {} uses the {SECURE_ENCLAVE_IDENTITY_BACKEND} identity backend, whose key cannot own the served node's access control; re-initialize the home with a file, {KEYCHAIN_IDENTITY_BACKEND}, or {SYSTEM_KEYCHAIN_IDENTITY_BACKEND} identity (`gents init --home {} --dangerously-overwrite --identity-backend file`) to serve it",
         home.display(),
         home.display()
     )]
@@ -426,6 +427,7 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     SETUP_UNFINISHED_FILE_NAME,
     KEYS_DIR_NAME,
     RUNTIME_STATE_FILE_NAME,
+    gents_protocol::startup_recovery::STARTUP_RECOVERY_REPORT_FILE,
     SERVED_MARKER_FILE_NAME,
     NETWORK_CONFIG_FILE_NAME,
     CLIENT_CONFIG_FILE_NAME,

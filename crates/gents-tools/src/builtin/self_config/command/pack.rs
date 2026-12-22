@@ -245,8 +245,8 @@ impl ConfigCommandTool {
                         matches!(operation, PackOperation::Install | PackOperation::Update)
                     })
                     .context("pack preview supports install, update, remove and wire")?;
-                let (change, _, _) = parse_pack_change(operation, &argv[2..])?;
-                installer.preview(operation, change).await
+                let (change, edited, _) = parse_pack_change(operation, &argv[2..])?;
+                installer.preview(operation, change, edited).await
             }
             "install" | "update" => {
                 let operation = if verb == "install" {
