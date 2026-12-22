@@ -9,14 +9,111 @@ use std::sync::Mutex;
 
 use super::{default_data_dir, HomeError, Result, RUNTIME_STARTUP_LOCK_FILE_NAME};
 
-/// The lock file holds the holder's pid on its first line. A holder that
-/// begins to stop appends [`RELEASING`] before it releases anything, and never
-/// withdraws it, so an opener that finds the lock held reads whether the
-/// holder is in the act of shutting down (Lean `StoreHandoff`). The append is
-/// one small write: a concurrent reader sees none of it (the holder still
-/// serves at that read) or a prefix of it, and any byte after the pid line
-/// counts as the declaration.
+/// The lock file holds the holder's pid, kind (`runtime` or `cli`), and optional
+/// CLI command label on its first line. A holder that begins to stop appends
+/// [`RELEASING`] before it releases anything, and never withdraws it, so an
+/// opener that finds the lock held reads who holds it and whether it is in the
+/// act of shutting down (Lean `StoreHandoff`). Only an explicit `releasing`
+/// second line counts as the declaration, so leftover bytes prior to `set_len`
+/// are never misread as releasing.
 const RELEASING: &[u8] = b"releasing\n";
+const MAX_HOLDER_COMMAND_BYTES: usize = 128;
+const LOCK_DECLARATION_READ_LIMIT: u64 = 256;
+
+/// What kind of process holds the store lock (Lean `StoreHandoff.HolderKind`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StoreHolderKind {
+    /// A long-lived serving runtime (`gents runtime server`, `ServedHome`, desktop client).
+    Runtime,
+    /// A short-lived offline CLI command (`resolve_config_access`).
+    Cli,
+    /// An unpublished/empty header (between lock acquisition and header write)
+    /// or a stale header whose recorded PID is no longer alive.
+    Unknown,
+}
+
+impl StoreHolderKind {
+    fn as_token(self) -> &'static str {
+        match self {
+            Self::Runtime => "runtime",
+            Self::Cli => "cli",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    fn from_token(token: &str) -> Option<Self> {
+        match token {
+            "runtime" => Some(Self::Runtime),
+            "cli" => Some(Self::Cli),
+            "unknown" => Some(Self::Unknown),
+            _ => None,
+        }
+    }
+}
+
+/// Identity metadata a holder writes to the store lock file's header line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoreHolder {
+    kind: StoreHolderKind,
+    command: Option<String>,
+}
+
+impl StoreHolder {
+    pub fn runtime() -> Self {
+        Self {
+            kind: StoreHolderKind::Runtime,
+            command: None,
+        }
+    }
+
+    pub fn cli(command: Option<String>) -> Self {
+        Self {
+            kind: StoreHolderKind::Cli,
+            command: command.and_then(|value| sanitize_holder_command(&value)),
+        }
+    }
+
+    pub fn kind(&self) -> StoreHolderKind {
+        self.kind
+    }
+
+    pub fn command(&self) -> Option<&str> {
+        self.command.as_deref()
+    }
+}
+
+fn sanitize_holder_command(raw: &str) -> Option<String> {
+    let cleaned: String = raw
+        .chars()
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect();
+    let normalized = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if normalized.is_empty() {
+        return None;
+    }
+    let mut end = normalized.len().min(MAX_HOLDER_COMMAND_BYTES);
+    while !normalized.is_char_boundary(end) {
+        end -= 1;
+    }
+    let truncated = normalized[..end].trim_end();
+    (!truncated.is_empty()).then(|| truncated.to_owned())
+}
+
+/// Decision for a store lock observed held by another process (Lean `StoreHandoff.decideHeld`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HeldDecision {
+    Wait,
+    Refuse,
+}
+
+pub(crate) fn decide_held(kind: StoreHolderKind, releasing: bool) -> HeldDecision {
+    match (kind, releasing) {
+        (StoreHolderKind::Runtime, false) => HeldDecision::Refuse,
+        (StoreHolderKind::Runtime, true)
+        | (StoreHolderKind::Cli, _)
+        | (StoreHolderKind::Unknown, _) => HeldDecision::Wait,
+    }
+}
 
 /// The storage engine's own lock on the data directory (regolith's).
 #[cfg(unix)]
@@ -69,9 +166,13 @@ struct HeldStore {
 }
 
 impl HeldStore {
-    /// The OS lock first, then any caller-attached release guards, then the notice.
+    /// Clears the lock header while still holding the exclusive OS lock so no
+    /// subsequent opener can observe a stale `runtime` header before the next
+    /// holder publishes its own (`tla/ServiceCliLockPriority.tla`), then drops
+    /// the OS lock, caller release guards, and release notice in order.
     fn release_with(self, guards: ReleaseGuards) {
         let Self { lock, released } = self;
+        let _ = lock.file().set_len(0);
         drop(lock);
         drop(guards);
         drop(released);
@@ -526,54 +627,78 @@ impl StoreTarget {
 }
 
 pub fn lock_store(home_dir: &Path, data_dir: &Path) -> Result<StoreLock> {
-    lock_target(home_dir, StoreTarget::of(data_dir)?, false)
+    lock_store_as(home_dir, data_dir, &StoreHolder::runtime())
+}
+
+pub fn lock_store_as(home_dir: &Path, data_dir: &Path, holder: &StoreHolder) -> Result<StoreLock> {
+    lock_target(home_dir, StoreTarget::of(data_dir)?, holder, false)
 }
 
 /// What a try of the store lock decides (Lean `StoreHandoff.decide`).
 #[derive(Debug)]
 pub enum StoreAttempt {
     Acquired(StoreLock),
-    /// The holder declared that it is releasing.
+    /// The holder declared that it is releasing or is a transient CLI command.
     Wait(StoreLockHeld),
     Refused(StoreLockHeld),
 }
 
 pub fn try_store(home_dir: &Path, data_dir: &Path) -> Result<StoreAttempt> {
-    try_target(home_dir, StoreTarget::of(data_dir)?)
+    try_target(
+        home_dir,
+        StoreTarget::of(data_dir)?,
+        &StoreHolder::runtime(),
+    )
 }
 
-fn try_target(home_dir: &Path, target: StoreTarget) -> Result<StoreAttempt> {
-    match lock_target(home_dir, target, false) {
+fn try_target(home_dir: &Path, target: StoreTarget, holder: &StoreHolder) -> Result<StoreAttempt> {
+    match lock_target(home_dir, target, holder, false) {
         Ok(lock) => Ok(StoreAttempt::Acquired(lock)),
-        Err(HomeError::LockHeld(held)) if held.releasing => Ok(StoreAttempt::Wait(held)),
-        Err(HomeError::LockHeld(held)) => Ok(StoreAttempt::Refused(held)),
+        Err(HomeError::LockHeld(held)) => match decide_held(held.holder_kind, held.releasing) {
+            HeldDecision::Wait => Ok(StoreAttempt::Wait(held)),
+            HeldDecision::Refuse => Ok(StoreAttempt::Refused(held)),
+        },
         Err(error) => Err(error),
     }
 }
 
 /// Opens the store for a process that may start while its previous holder is
-/// still shutting down. A serving holder is refused at once with its pid and
-/// how to stop it. A holder that declared its release is awaited on the OS
-/// lock itself, for at most `release_wait`, the opening operation's own
-/// deadline; past it the holder is reported as still releasing. The wait runs
-/// on a dedicated OS thread (see [`wait_for_store_release`]): an abandoned
-/// wait drops the lock it later acquires.
+/// still shutting down or while a transient CLI command finishes. A serving
+/// runtime is refused at once with its pid and how to stop it. A releasing
+/// runtime or a CLI command is awaited on the OS lock itself, for at most
+/// `release_wait`, the opening operation's own deadline; past it the current
+/// holder is reported. The wait runs on a dedicated OS thread (see
+/// [`wait_for_store_release`]): an abandoned wait drops the lock it later
+/// acquires.
 pub async fn acquire_store(
     home_dir: &Path,
     data_dir: &Path,
     release_wait: Duration,
 ) -> Result<StoreLock> {
-    acquire_target(home_dir, StoreTarget::of(data_dir)?, release_wait).await
+    acquire_store_as(home_dir, data_dir, StoreHolder::runtime(), release_wait).await
 }
 
-/// [`acquire_store`] for a data directory that may not exist yet, as
-/// [`lock_store_at`] takes it.
+pub async fn acquire_store_as(
+    home_dir: &Path,
+    data_dir: &Path,
+    holder: StoreHolder,
+    release_wait: Duration,
+) -> Result<StoreLock> {
+    acquire_target(home_dir, StoreTarget::of(data_dir)?, holder, release_wait).await
+}
+
 pub async fn acquire_store_at(
     home_dir: &Path,
     data_dir: &Path,
     release_wait: Duration,
 ) -> Result<StoreLock> {
-    acquire_target(home_dir, StoreTarget::at(data_dir)?, release_wait).await
+    acquire_target(
+        home_dir,
+        StoreTarget::at(data_dir)?,
+        StoreHolder::runtime(),
+        release_wait,
+    )
+    .await
 }
 
 /// [`acquire_store_at`] on the home's default data directory, as
@@ -582,25 +707,71 @@ pub async fn acquire_home_store(home_dir: &Path, release_wait: Duration) -> Resu
     acquire_store_at(home_dir, &default_data_dir(home_dir), release_wait).await
 }
 
+struct CancelFlagGuard {
+    cancelled: std::sync::Arc<AtomicBool>,
+    disarmed: bool,
+}
+
+impl CancelFlagGuard {
+    fn new(cancelled: std::sync::Arc<AtomicBool>) -> Self {
+        Self {
+            cancelled,
+            disarmed: false,
+        }
+    }
+
+    fn disarm(mut self) {
+        self.disarmed = true;
+    }
+}
+
+impl Drop for CancelFlagGuard {
+    fn drop(&mut self) {
+        if !self.disarmed {
+            self.cancelled.store(true, Ordering::Release);
+        }
+    }
+}
+
 async fn acquire_target(
     home_dir: &Path,
     target: StoreTarget,
+    holder: StoreHolder,
     release_wait: Duration,
 ) -> Result<StoreLock> {
-    match try_target(home_dir, target.clone())? {
+    match try_target(home_dir, target.clone(), &holder)? {
         StoreAttempt::Acquired(lock) => Ok(lock),
         StoreAttempt::Refused(held) => Err(HomeError::LockHeld(held)),
         StoreAttempt::Wait(held) => {
+            if release_wait.is_zero() {
+                return Err(HomeError::LockHeld(held));
+            }
             tracing::info!(
                 home = %home_dir.display(),
                 holder_pid = held.holder_pid,
-                "waiting for the store's previous holder to release it"
+                holder_kind = ?held.holder_kind,
+                releasing = held.releasing,
+                "waiting for the store's current holder to release it"
             );
-            let (receive, worker) = start_store_acquire_waiter(home_dir, target)?;
+            let cancelled = std::sync::Arc::new(AtomicBool::new(false));
+            let cancel_guard = CancelFlagGuard::new(std::sync::Arc::clone(&cancelled));
+            let (receive, worker) =
+                start_store_acquire_waiter(home_dir, target.clone(), holder.clone(), cancelled)?;
             drop(worker);
             match nuclei::time::timeout(release_wait, receive).await {
-                Ok(acquired) => acquired.map_err(HomeError::ReleaseWaiterStopped)?,
-                Err(_) => Err(HomeError::LockHeld(held)),
+                Ok(acquired) => {
+                    cancel_guard.disarm();
+                    acquired.map_err(HomeError::ReleaseWaiterStopped)?
+                }
+                Err(_) => {
+                    drop(cancel_guard);
+                    match try_target(home_dir, target, &holder)? {
+                        StoreAttempt::Acquired(lock) => Ok(lock),
+                        StoreAttempt::Wait(current) | StoreAttempt::Refused(current) => {
+                            Err(HomeError::LockHeld(current))
+                        }
+                    }
+                }
             }
         }
     }
@@ -609,6 +780,8 @@ async fn acquire_target(
 fn start_store_acquire_waiter(
     home_dir: &Path,
     target: StoreTarget,
+    holder: StoreHolder,
+    cancelled: std::sync::Arc<AtomicBool>,
 ) -> Result<(
     nuclei::sync::oneshot::Receiver<Result<StoreLock>>,
     std::thread::JoinHandle<()>,
@@ -618,7 +791,8 @@ fn start_store_acquire_waiter(
     let worker = std::thread::Builder::new()
         .name("gents-store-acquire-wait".into())
         .spawn(move || {
-            let _ = send.send(lock_target(&home_dir, target, true));
+            let result = lock_target_wait(&home_dir, target, &holder, &cancelled);
+            let _ = send.send(result);
         })
         .map_err(HomeError::StartReleaseWaiter)?;
     Ok((receive, worker))
@@ -650,8 +824,9 @@ pub(super) fn start_store_release_waiter(
     let worker = std::thread::Builder::new()
         .name("gents-store-release-wait".into())
         .spawn(move || {
+            let holder = StoreHolder::runtime();
             let result = StoreTarget::of(&data_dir)
-                .and_then(|target| lock_target(&home_dir, target, true))
+                .and_then(|target| lock_target(&home_dir, target, &holder, true))
                 .map(drop);
             let _ = send.send(result);
         })
@@ -660,20 +835,42 @@ pub(super) fn start_store_release_waiter(
 }
 
 pub fn lock_home_store(home_dir: &Path) -> Result<StoreLock> {
-    lock_store_at(home_dir, &default_data_dir(home_dir))
+    lock_home_store_as(home_dir, &StoreHolder::runtime())
+}
+
+pub fn lock_home_store_as(home_dir: &Path, holder: &StoreHolder) -> Result<StoreLock> {
+    lock_target(
+        home_dir,
+        StoreTarget::at(&default_data_dir(home_dir))?,
+        holder,
+        false,
+    )
 }
 
 pub fn lock_store_at(home_dir: &Path, data_dir: &Path) -> Result<StoreLock> {
-    lock_target(home_dir, StoreTarget::at(data_dir)?, false)
+    lock_target(
+        home_dir,
+        StoreTarget::at(data_dir)?,
+        &StoreHolder::runtime(),
+        false,
+    )
 }
 
 #[derive(Debug)]
 pub struct StoreLockHeld {
     pub home: PathBuf,
     pub holder_pid: Option<u32>,
+    pub holder_kind: StoreHolderKind,
+    pub holder_command: Option<String>,
     /// The holder declared that it is stopping; reported only once the
     /// opener's own deadline passed while it waited for the release.
     pub releasing: bool,
+}
+
+impl StoreLockHeld {
+    pub fn is_serving_runtime(&self) -> bool {
+        decide_held(self.holder_kind, self.releasing) == HeldDecision::Refuse
+    }
 }
 
 impl std::fmt::Display for StoreLockHeld {
@@ -683,23 +880,138 @@ impl std::fmt::Display for StoreLockHeld {
             .map(|pid| format!(" (process {pid})"))
             .unwrap_or_default();
         let home = self.home.display();
-        if self.releasing {
-            return write!(
-                f,
-                "the Gents runtime{holder} that was using {home} is still shutting down and has not released it. Try again once that process has exited; if it does not exit, stop it: `gents runtime service stop --home {home}` if it runs as the background service"
-            );
+        match self.holder_kind {
+            StoreHolderKind::Runtime => {
+                if self.releasing {
+                    return write!(
+                        f,
+                        "the Gents runtime{holder} that was using {home} is still shutting down and has not released it. Try again once that process has exited; if it does not exit, stop it: `gents runtime service stop --home {home}` if it runs as the background service"
+                    );
+                }
+                write!(
+                    f,
+                    "another Gents runtime{holder} is already using {home}. Stop it first: `gents runtime service stop --home {home}` if it runs as the background service, or Ctrl-C in the terminal running `gents runtime server`"
+                )
+            }
+            StoreHolderKind::Cli => {
+                let command = self
+                    .holder_command
+                    .as_deref()
+                    .map(|cmd| format!(" (`{cmd}`)"))
+                    .unwrap_or_default();
+                if self.releasing {
+                    return write!(
+                        f,
+                        "a Gents CLI command{command}{holder} that was using {home} is still shutting down and has not released it. Wait for that process to exit or stop it before retrying"
+                    );
+                }
+                write!(
+                    f,
+                    "a Gents CLI command{command}{holder} is already using {home}. Wait for it to finish, or stop that process if it is stuck"
+                )
+            }
+            StoreHolderKind::Unknown => {
+                if self.releasing {
+                    return write!(
+                        f,
+                        "another Gents process{holder} that was using {home} is still shutting down and has not released it. Wait a moment and try again"
+                    );
+                }
+                write!(
+                    f,
+                    "another Gents process{holder} is already using {home}. Wait a moment and try again"
+                )
+            }
         }
-        write!(
-            f,
-            "another Gents runtime{holder} is already using {home}. Stop it first: `gents runtime service stop --home {home}` if it runs as the background service, or Ctrl-C in the terminal running `gents runtime server`"
-        )
     }
 }
 
 impl std::error::Error for StoreLockHeld {}
 
-fn lock_target(home_dir: &Path, target: StoreTarget, wait: bool) -> Result<StoreLock> {
-    use std::io::{Read as _, Seek as _, Write as _};
+fn format_lock_header(pid: u32, holder: &StoreHolder) -> String {
+    let kind = holder.kind.as_token();
+    let command = holder.command.as_deref().and_then(sanitize_holder_command);
+    match command.as_deref() {
+        Some(command) => format!("{pid} {kind} {command}\n"),
+        None => format!("{pid} {kind}\n"),
+    }
+}
+
+#[cfg(unix)]
+fn process_is_dead(pid: u32) -> bool {
+    let Ok(pid) = libc::pid_t::try_from(pid) else {
+        return false;
+    };
+    if pid <= 0 {
+        return false;
+    }
+    // SAFETY: `kill(pid, 0)` checks process existence without sending a signal.
+    let rc = unsafe { libc::kill(pid, 0) };
+    rc == -1 && std::io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+
+#[cfg(not(unix))]
+fn process_is_dead(_pid: u32) -> bool {
+    false
+}
+
+fn read_lock_declaration(home_dir: &Path, file: &mut fs::File) -> StoreLockHeld {
+    use std::io::Read as _;
+    let mut declared = Vec::new();
+    let _ = file
+        .take(LOCK_DECLARATION_READ_LIMIT)
+        .read_to_end(&mut declared);
+    parse_lock_declaration(home_dir, &declared)
+}
+
+fn parse_lock_declaration(home_dir: &Path, declared: &[u8]) -> StoreLockHeld {
+    let text = std::str::from_utf8(declared).unwrap_or("");
+    let mut lines = text.split('\n');
+    let header = lines.next().unwrap_or("").trim();
+    let releasing = lines.next().is_some_and(|line| line.trim() == "releasing");
+    let mut parts = header.splitn(3, ' ');
+    let holder_pid = parts.next().and_then(|pid| pid.parse::<u32>().ok());
+    let mut holder_kind = parts
+        .next()
+        .and_then(StoreHolderKind::from_token)
+        .unwrap_or(StoreHolderKind::Unknown);
+    let holder_command = parts
+        .next()
+        .map(str::trim)
+        .filter(|cmd| !cmd.is_empty())
+        .map(ToOwned::to_owned);
+    if holder_kind == StoreHolderKind::Runtime
+        && holder_pid.is_some_and(process_is_dead)
+        && !releasing
+    {
+        holder_kind = StoreHolderKind::Unknown;
+    }
+    StoreLockHeld {
+        home: home_dir.to_path_buf(),
+        holder_pid,
+        holder_kind,
+        holder_command,
+        releasing,
+    }
+}
+
+fn write_lock_header(file: &mut fs::File, holder: &StoreHolder) -> std::io::Result<()> {
+    use std::io::{Seek as _, Write as _};
+    // Write the header at offset 0 before trimming trailing bytes so a
+    // concurrent reader never observes an empty intermediate state.
+    let header = format_lock_header(std::process::id(), holder);
+    file.rewind()?;
+    file.write_all(header.as_bytes())?;
+    file.set_len(header.len() as u64)?;
+    file.flush()
+}
+
+fn lock_target(
+    home_dir: &Path,
+    target: StoreTarget,
+    holder: &StoreHolder,
+    wait: bool,
+) -> Result<StoreLock> {
     let StoreTarget {
         lock: path,
         data_dir,
@@ -714,28 +1026,16 @@ fn lock_target(home_dir: &Path, target: StoreTarget, wait: bool) -> Result<Store
         match file.try_lock() {
             Ok(()) => {}
             Err(fs::TryLockError::WouldBlock) => {
-                let mut declared = Vec::new();
-                let _ = (&mut file).take(64).read_to_end(&mut declared);
-                let (pid, releasing) = match declared.iter().position(|byte| *byte == b'\n') {
-                    Some(end) => (&declared[..end], end + 1 < declared.len()),
-                    None => (&declared[..], false),
-                };
-                return Err(HomeError::LockHeld(StoreLockHeld {
-                    home: home_dir.to_path_buf(),
-                    holder_pid: std::str::from_utf8(pid)
-                        .ok()
-                        .and_then(|pid| pid.trim().parse::<u32>().ok()),
-                    releasing,
-                }));
+                return Err(HomeError::LockHeld(read_lock_declaration(
+                    home_dir, &mut file,
+                )));
             }
             Err(fs::TryLockError::Error(source)) => {
                 return Err(HomeError::Lock { path, source });
             }
         }
     }
-    file.set_len(0)?;
-    file.rewind()?;
-    writeln!(file, "{}", std::process::id())?;
+    write_lock_header(&mut file, holder)?;
     Ok(StoreLock {
         held: Some(HeldStore {
             lock: crate::local::file_lock::FileLock::adopt(file),
@@ -746,6 +1046,75 @@ fn lock_target(home_dir: &Path, target: StoreTarget, wait: bool) -> Result<Store
         releasing: AtomicBool::new(false),
         release_guards: ReleaseGuards::default(),
     })
+}
+
+fn lock_target_wait(
+    home_dir: &Path,
+    target: StoreTarget,
+    holder: &StoreHolder,
+    cancelled: &AtomicBool,
+) -> Result<StoreLock> {
+    let StoreTarget {
+        lock: path,
+        data_dir,
+    } = target;
+    let file = open_runtime_lock(&path)?;
+    if let Err(source) = file.lock() {
+        return Err(HomeError::WaitForLock { path, source });
+    }
+    let mut adopted = crate::local::file_lock::FileLock::adopt(file);
+    if cancelled.load(Ordering::Acquire) {
+        // Abandoned waiter: drop the OS lock without clobbering the file header.
+        drop(adopted);
+        return Err(HomeError::LockHeld(StoreLockHeld {
+            home: home_dir.to_path_buf(),
+            holder_pid: None,
+            holder_kind: StoreHolderKind::Unknown,
+            holder_command: None,
+            releasing: false,
+        }));
+    }
+    write_lock_header(adopted.file_mut(), holder)?;
+    Ok(StoreLock {
+        held: Some(HeldStore {
+            lock: adopted,
+            released: nuclei::sync::watch::Sender::new(()),
+        }),
+        path,
+        data_dir,
+        releasing: AtomicBool::new(false),
+        release_guards: ReleaseGuards::default(),
+    })
+}
+
+fn open_existing_runtime_lock_readonly(path: &Path) -> Result<Option<fs::File>> {
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(source) => {
+            return Err(HomeError::OpenLock {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
+    };
+    let metadata = file.metadata().map_err(|source| HomeError::InspectLock {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    if !metadata.is_file() {
+        return Err(HomeError::LockNotRegular {
+            path: path.to_path_buf(),
+        });
+    }
+    Ok(Some(file))
 }
 
 pub(super) fn open_runtime_lock(path: &Path) -> Result<fs::File> {
@@ -820,4 +1189,69 @@ pub(super) fn start_runtime_startup_waiter(
         })
         .map_err(HomeError::StartStartupWaiter)?;
     Ok((receive, worker))
+}
+
+/// Whether a runtime startup currently holds the exclusive
+/// [`RUNTIME_STARTUP_LOCK_FILE_NAME`] reservation on `home_dir`. Probes with a
+/// non-blocking shared lock without creating the file, so concurrent CLI
+/// observers never contend with one another (`tla/ServiceCliLockPriority.tla`).
+pub fn is_runtime_startup_reserved(home_dir: &Path) -> Result<bool> {
+    let home = match fs::canonicalize(home_dir) {
+        Ok(home) => home,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(source) => {
+            return Err(HomeError::ResolveRuntimeHome {
+                path: home_dir.to_path_buf(),
+                source,
+            });
+        }
+    };
+    let path = home.join(RUNTIME_STARTUP_LOCK_FILE_NAME);
+    let Some(file) = open_existing_runtime_lock_readonly(&path)? else {
+        return Ok(false);
+    };
+    match crate::local::file_lock::FileLock::try_shared(file) {
+        Ok(lock) => {
+            drop(lock);
+            Ok(false)
+        }
+        Err(fs::TryLockError::WouldBlock) => Ok(true),
+        Err(fs::TryLockError::Error(source)) => Err(HomeError::Lock { path, source }),
+    }
+}
+
+/// Waits on a dedicated OS thread until any active exclusive runtime startup
+/// reservation releases [`RUNTIME_STARTUP_LOCK_FILE_NAME`], using a shared lock
+/// so multiple waiting CLI commands wake in parallel without serializing one
+/// another (`tla/ServiceCliLockPriority.tla`).
+pub async fn wait_for_runtime_startup(home_dir: &Path) -> Result<()> {
+    let home_dir = home_dir.to_path_buf();
+    let (send, receive) = nuclei::sync::oneshot::channel();
+    let worker = std::thread::Builder::new()
+        .name("gents-runtime-startup-observer".into())
+        .spawn(move || {
+            let result = (|| {
+                let home = match fs::canonicalize(&home_dir) {
+                    Ok(home) => home,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                    Err(source) => {
+                        return Err(HomeError::ResolveRuntimeHome {
+                            path: home_dir.clone(),
+                            source,
+                        });
+                    }
+                };
+                let path = home.join(RUNTIME_STARTUP_LOCK_FILE_NAME);
+                let Some(file) = open_existing_runtime_lock_readonly(&path)? else {
+                    return Ok(());
+                };
+                crate::local::file_lock::FileLock::shared(file)
+                    .map(drop)
+                    .map_err(|source| HomeError::WaitForLock { path, source })
+            })();
+            let _ = send.send(result);
+        })
+        .map_err(HomeError::StartStartupWaiter)?;
+    drop(worker);
+    receive.await.map_err(HomeError::StartupWaiterStopped)?
 }
