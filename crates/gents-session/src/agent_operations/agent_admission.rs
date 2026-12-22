@@ -219,7 +219,7 @@ mod tests {
                 }
                 Err(error) => panic!("{:?}: {error:?}", case.input.caller),
             };
-            assert_eq!(observed, case.expected, "{:?}", case.input.caller);
+            case.check(observed);
         }
     }
 
