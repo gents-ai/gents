@@ -227,18 +227,42 @@ struct Invoked {
 impl PluginTool {
     async fn invoke(&self, mut input: serde_json::Value, context: &ToolCallEnvelope) -> Invoked {
         if let Some((node, node_did, agent_did)) = &self.bind_dir_tenant_check {
-            let tier = gents_store::identity::resolve_agent_tier(node, node_did, agent_did)
-                .await
-                .unwrap_or_else(|_| gents_store::identity::AgentTenantTier::fail_closed());
-            if tier.is_tenant_bounded() {
-                return Invoked {
-                    result: Err(tool_error(format!(
-                        "plugin {}/{} declares host directory binding (bind_dir), which is forbidden under tenant tool ceiling",
-                        self.record.namespace, self.record.name
-                    ))),
-                    receipt: super::executor::initial_receipt(&self.record, &input),
-                    deferred_writes: None,
-                };
+            match gents_store::identity::resolve_agent_tier(node, node_did, agent_did).await {
+                Ok(tier) if tier.is_tenant_bounded() => {
+                    return Invoked {
+                        result: Err(tool_error(format!(
+                            "plugin {}/{} declares host directory binding (bind_dir), which is forbidden under tenant tool ceiling",
+                            self.record.namespace, self.record.name
+                        ))),
+                        receipt: super::executor::initial_receipt(&self.record, &input),
+                        deferred_writes: None,
+                    };
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    let message = if gents_store::config_client::is_transient_store_failure_in(
+                        &error,
+                    ) {
+                        format!(
+                            "temporarily unable to verify agent tier for plugin {}/{} due to a transient store error ({}); retry the tool call",
+                            self.record.namespace,
+                            self.record.name,
+                            gents_protocol::error_chain::ErrorChain(&error)
+                        )
+                    } else {
+                        format!(
+                            "unable to verify agent tier for plugin {}/{}: {}",
+                            self.record.namespace,
+                            self.record.name,
+                            gents_protocol::error_chain::ErrorChain(&error)
+                        )
+                    };
+                    return Invoked {
+                        result: Err(tool_error(message)),
+                        receipt: super::executor::initial_receipt(&self.record, &input),
+                        deferred_writes: None,
+                    };
+                }
             }
         }
         if let Err(error) = fill_inputs(context, &mut input, &self.input_fields) {
@@ -271,10 +295,11 @@ impl PluginTool {
                     deferred_writes = self.defer_writes(context, &mut call.outcome.output)?;
                     Ok((call.outcome.output, call.binding_note))
                 }
-                _ => Err(tool_error(format!(
-                    "plugin {} did not return a result: {}",
-                    call.coordinate, call.outcome.diagnostics
-                ))),
+                _ => Err(tool_error(
+                    call.outcome
+                        .failure_summary(&call.coordinate)
+                        .expect("non-success plugin outcome has a failure summary"),
+                )),
             });
         Invoked {
             result,

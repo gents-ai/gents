@@ -2,18 +2,6 @@ use super::*;
 use crate::call::lifecycle::delivery::{RawPresentation, TerminalFields};
 
 impl ToolCallLifecycle {
-    pub(crate) fn selected_tool_fields_fragment(&self) -> String {
-        match self.selected_tool_identity.as_ref() {
-            Some(selected) => format!(
-                "selected_service_id: \"{}\",\n                    selected_tool_name: \"{}\",",
-                escape_graphql_string(&selected.service_id),
-                escape_graphql_string(&selected.tool_name),
-            ),
-            _ => "selected_service_id: null,\n                    selected_tool_name: null,"
-                .to_string(),
-        }
-    }
-
     pub async fn start_running(&mut self) -> Result<()> {
         self.start_running_with_time(None, None).await
     }

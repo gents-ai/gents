@@ -46,7 +46,12 @@ pub async fn build_meta_tools(
         .await;
         let catalog = match catalog {
             Ok(catalog) => catalog,
-            Err(error) if !selection.required => {
+            Err(error)
+                if !selection.required
+                    && !gents_store::config_client::is_transient_store_failure_in(
+                        error.as_ref(),
+                    ) =>
+            {
                 tracing::warn!(service_id = %selection.mcp_service_id, error = %error, "optional flat MCP catalog unavailable");
                 continue;
             }

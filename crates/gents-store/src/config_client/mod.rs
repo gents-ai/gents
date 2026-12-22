@@ -256,6 +256,8 @@ pub use txn::{
     ReceiptWriteError, ReentrantEmbeddedWrite, RequiredAuthority, RuntimeActorAuthorityError,
     RuntimePath, TransactionFinalityError,
 };
+#[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
+pub use txn::{arm_node_operation_commit_timeout, NodeOperationFaultHandle};
 #[cfg(feature = "embedded-node")]
 pub use txn::{classify_acting_principal, ensure_runtime_path_actor, LocalConfigAccess};
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -277,7 +279,10 @@ pub use held_audience::ResolveAudience;
 pub use relationship_fence::{decide_grant, CompletionDecision, GrantOrigin};
 pub use relationships::ConfigRelationshipGrant;
 pub(crate) use retry::access_owner;
-pub use retry::{is_transient_store_failure_in, transient_store_class_in, TransactionFailure};
+pub use retry::{
+    deleted_document_id_in, is_permission_denied_in, is_transient_store_failure_in,
+    transient_store_class_in, TransactionFailure,
+};
 
 /// The DefraDB access failure an erased error carries, if any. Callers that
 /// must classify a failure without downcasting ask this instead of naming a
@@ -1203,11 +1208,14 @@ impl ConfigAccess {
                         local,
                         query,
                         None,
-                        "config GraphQL",
+                        "",
                         txn::ReadAccess::Partial,
                     )
                     .await?;
-                    crate::graphql::ensure_no_errors(&response, "config GraphQL")?;
+                    if response.has_errors() {
+                        let operation = crate::acp_telemetry::graphql_operation_label(query);
+                        crate::graphql::ensure_no_errors(&response, &operation)?;
+                    }
                     Ok(crate::graphql::into_data_envelope(response.data))
                 }
             }
@@ -1239,15 +1247,13 @@ impl ConfigAccess {
                 }
                 #[cfg(feature = "embedded-node")]
                 Self::Local(local) => {
-                    let response = Self::read_local_response_owned(
-                        local,
-                        query,
-                        Some(variables),
-                        "config GraphQL",
-                        access,
-                    )
-                    .await?;
-                    crate::graphql::ensure_no_errors(&response, "config GraphQL")?;
+                    let response =
+                        Self::read_local_response_owned(local, query, Some(variables), "", access)
+                            .await?;
+                    if response.has_errors() {
+                        let operation = crate::acp_telemetry::graphql_operation_label(query);
+                        crate::graphql::ensure_no_errors(&response, &operation)?;
+                    }
                     Ok(crate::graphql::into_data_envelope(response.data))
                 }
             }

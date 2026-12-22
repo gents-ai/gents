@@ -515,11 +515,72 @@ pub(super) fn spawn_node_tasks(
     if let Some(plugin_home) = agent.plugins().home().map(std::path::Path::to_path_buf) {
         let actors_node = agent.node.clone();
         let actors_cancel = cancel.child_token();
+        let services_plugins = Arc::clone(agent.plugins());
+        let services_cancel = cancel.child_token();
         background_tasks.spawn(async move {
             gents_pack::actor::run_pack_actor_supervisor(actors_node, plugin_home, actors_cancel)
                 .await;
             BackgroundTaskResult::PackActors(Ok(()))
         });
+        background_tasks.spawn(async move {
+            run_pack_service_reconciler(services_plugins, services_cancel).await;
+            BackgroundTaskResult::PackServices(Ok(()))
+        });
+    }
+}
+
+const PACK_SERVICE_RECONCILE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+
+async fn run_pack_service_reconciler(
+    plugins: Arc<gents_plugin_exec::executor::PluginExecutor>,
+    cancel: CancellationToken,
+) {
+    let mut ticker = nuclei::time::interval(PACK_SERVICE_RECONCILE_INTERVAL);
+    ticker.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Skip);
+    loop {
+        nuclei::select! {
+            () = cancel.cancelled() => break,
+            _ = ticker.tick() => {
+                if !plugins.has_tracked_services() {
+                    continue;
+                }
+                let Some(pin) = plugins.store_pin().cloned() else {
+                    continue;
+                };
+                let observed_before_seq = plugins.service_seq();
+                let listed = nuclei::task::spawn_blocking(move || {
+                    let guard = pin.try_shared()?;
+                    gents_pack::plugin::store::list_records(guard.home())
+                        .map_err(gents_pack::plugin::store::PublishedPluginReadError::Read)
+                })
+                .join()
+                .await;
+                match listed {
+                    Ok(Ok(records)) => {
+                        let retired = plugins.reconcile_services(&records, observed_before_seq).await;
+                        if retired > 0 {
+                            tracing::info!(retired, "retired obsolete pack-owned native services");
+                        }
+                    }
+                    Ok(Err(gents_pack::plugin::store::PublishedPluginReadError::Absent(_))) => {
+                        let retired = plugins.reconcile_services(&[], observed_before_seq).await;
+                        if retired > 0 {
+                            tracing::info!(
+                                retired,
+                                "retired pack-owned native services after plugin store became absent"
+                            );
+                        }
+                    }
+                    Ok(Err(gents_pack::plugin::store::PublishedPluginReadError::Busy)) => {}
+                    Ok(Err(error)) => {
+                        tracing::warn!(%error, "pack service reconciler deferred on store observation");
+                    }
+                    Err(error) => {
+                        tracing::warn!(%error, "pack service reconciler task failed");
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -5,6 +5,16 @@ import Proofs.Session.PromptAssembly.ClaudeOutput
 namespace Conformance.CompactionCheckpoint
 open Lean
 
+@[conformance_family]
+def activeSummaries : Conformance.Family (List String) (List String) where
+  inputs :=
+    let first := Compaction.Checkpoint.workingTitle ++ "first"
+    let second := Compaction.Checkpoint.workingTitle ++ "second"
+    [ [], ["one", "two"], [first], [first, second], ["one", "two", first],
+      [first, "another range"], [first, "another range", second, "last range"],
+      [first, "quoted: " ++ second] ]
+  model := Compaction.Checkpoint.activeSummaries
+
 private def rawObject (fields : List (String × Json)) : String :=
   "{" ++ String.intercalate "," (fields.map fun (key, value) =>
     (Json.str key).compress ++ ":" ++ value.compress) ++ "}"
@@ -33,6 +43,10 @@ private def cases : List (String × List (String × Json)) :=
   , ("blank_goal_rejected", fieldCase "goal" (.str whitespace))
   , ("missing_next_rejected", base.filter (fun field => field.1 != "next_actions"))
   , ("blank_next_rejected", fieldCase "next_actions" (.str whitespace))
+  , ("empty_next_without_progress", fieldCase "next_actions" (.arr #[]))
+  , ("explicitly_finished", fieldCase "next_actions" (.arr #[]) ++ [("completed_work", .str "done")])
+  , ("missing_next_with_progress", [("goal", .str "goal"), ("completed_work", .str "done")])
+  , ("blank_progress", fieldCase "next_actions" (.arr #[]) ++ [("completed_work", .str whitespace)])
   , ("duplicate_goal_rejected", base ++ [("goal", .str "second")])
   , ("duplicate_list_rejected", base ++ [("current_work", .str "first"), ("current_work", .str "second")]) ]
 

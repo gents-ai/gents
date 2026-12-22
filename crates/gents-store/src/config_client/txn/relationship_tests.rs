@@ -687,6 +687,7 @@ async fn http_relationships_and_ownership_use_the_transaction_actor() {
         revoked_relationships: Mutex::new(Vec::new()),
         owed_deliveries: Mutex::new(Vec::new()),
         rerun_notes: Vec::new(),
+        prior_commit_unconfirmed: false,
         owner_staged_revocations: Mutex::new(super::OwnerStagedRevocations::Send),
         agent_proof: None,
         client_authorization: None,

@@ -4,18 +4,19 @@ use gents_session::session::output_render::ordered;
 impl PackInstaller {
     pub async fn documents(
         &self,
-        operation: &str,
+        operation: PackOperation,
         args: &PackChangeInput,
         distribution: &Distribution,
         commit: bool,
         edited: EditedDocuments,
         move_pin_tools: &[String],
     ) -> anyhow::Result<String> {
+        let verb = operation.as_str();
         let access = self.core.access()?;
         let packs = self.packs(&access);
         let node_binding = self.core.refresh_node_binding().await?;
         let plan = packs
-            .plan_documents(operation, args, distribution, node_binding.as_ref())
+            .plan_documents(verb, args, distribution, node_binding.as_ref())
             .await?;
         let (prior, dependencies) = (plan.prior, plan.dependencies);
         if !commit && !plan.missing_slots.is_empty() {
@@ -29,7 +30,7 @@ impl PackInstaller {
                 "missing_inference_slots": plan.missing_slots,
                 "next": "repeat --inference-slot NAME=PROFILE_ID for every missing slot, using exact eligible profile IDs",
                 "inference": without_nulls(serde_json::to_value(&plan.inspected)?),
-                "operation": operation,
+                "operation": verb,
                 "package": distribution.manifest().name, "version": distribution.manifest().version,
                 "installed": prior,
                 "source": distribution.source(), "artifact_digest": distribution.digest(),
@@ -106,17 +107,31 @@ impl PackInstaller {
             "version": dependency.manifest().version, "artifact_digest": dependency.digest(),
         })).collect::<Vec<_>>();
         if !commit {
+            let classified = self.classify_pin_conflicts(distribution).await?;
+            let edited_documents = self
+                .edited_documents(&distribution.coordinate(), false)
+                .await?;
+            let edited_undecided = edited_documents.is_some() && edited == EditedDocuments::Refuse;
+            let ready = blockers.is_empty() && classified.blocking.is_empty() && !edited_undecided;
             return ordered! {
-                "ready": blockers.is_empty(), "committed": false,
-                "apply_with": blockers.is_empty().then(|| json!({
-                    "argv_prefix": ["pack", operation, distribution.pinned_spec(&args.package), "--digest", distribution.digest()],
-                    "repeat_inference_slots": args.inference_slots, "repeat_variables": repeat_variables(&args.variables),
+                "ready": ready, "committed": false,
+                "apply_with": ready.then(|| pack_installer::pack_apply_call(
+                    operation,
+                    distribution,
+                    args,
+                    edited,
+                    &classified.movable_tools,
+                )),
+                "next_call": classified.blocking.first().map(|conflict| json!({
+                    "argv": ["tools", "get"],
+                    "options": {"agent": conflict.agent},
                 })),
                 "installation_blockers": blockers,
-                "edited_documents": self.edited_documents(&distribution.coordinate(), false).await?,
+                "pin_conflicts": (!classified.rows.is_empty()).then_some(&classified.rows),
+                "edited_documents": edited_documents,
                 "would_grant": authority,
                 "job_blocks": (!job_blocks.is_empty()).then_some(&job_blocks),
-                "operation": operation,
+                "operation": verb,
                 "package": distribution.manifest().name, "version": distribution.manifest().version,
                 "installed": prior,
                 "inference": bound_inference(serde_json::to_value(&prepared.inference)?),
@@ -179,7 +194,7 @@ impl PackInstaller {
             "install": without_empty_lists(serde_json::to_value(&receipt)?),
             "granted_authority": authority,
             "job_blocks": (!job_blocks.is_empty()).then_some(&job_blocks),
-            "operation": operation,
+            "operation": verb,
             "inference": bound_inference(serde_json::to_value(&prepared.inference)?),
             "dependency_inference": (!prepared.dependency_inference.is_empty()).then_some(&prepared.dependency_inference),
             "dependencies": (!dependency_receipts.is_empty()).then_some(&dependency_receipts),
@@ -188,20 +203,6 @@ impl PackInstaller {
         }
         .pretty()
     }
-}
-
-/// The supplied variables as the `--var` values that repeat them.
-fn repeat_variables(variables: &gents_protocol::operations::pack::PackVariables) -> Vec<String> {
-    let shared = variables
-        .shared
-        .iter()
-        .map(|(name, value)| format!("{name}={value}"));
-    let scoped = variables.scoped.iter().flat_map(|(coordinate, values)| {
-        values
-            .iter()
-            .map(move |(name, value)| format!("{coordinate}:{name}={value}"))
-    });
-    shared.chain(scoped).collect()
 }
 
 /// Every slot is bound, so the receipt keeps the bindings and slots and leaves

@@ -405,6 +405,20 @@ impl SurfaceToolDecl {
             }
         }
     }
+
+    pub fn has_runtime_fill(&self) -> bool {
+        let is_runtime = |field: &WriteToolField| {
+            field
+                .fill
+                .as_ref()
+                .is_some_and(WriteToolFieldFill::is_runtime_fill)
+        };
+        match self {
+            Self::Create(decl) => decl.fields.iter().any(is_runtime),
+            Self::Update(decl) => decl.fields.iter().any(is_runtime),
+            Self::Query(decl) => decl.filter_fields.iter().any(is_runtime),
+        }
+    }
 }
 
 /// The authored shape the `Deserialize` impl below accepts. It trims `kind`

@@ -27,6 +27,42 @@ fn init_uses_the_runtime_backend_defaults_and_preserves_overrides() {
 }
 
 #[test]
+fn system_keychain_identity_is_selectable_for_init_and_provision() {
+    let init = parse_init(&[
+        "--identity-only",
+        "--identity-backend",
+        "macos-system-keychain",
+        "--keychain-label",
+        "fixture",
+    ]);
+    assert_eq!(
+        init.identity_backend,
+        IdentityBackendArg::MacosSystemKeychain
+    );
+    assert_eq!(init.keychain_label.as_deref(), Some("fixture"));
+
+    let cli = Cli::try_parse_from([
+        "gents",
+        "runtime",
+        "provision",
+        "--root",
+        "/tmp/root",
+        "--bootstrap-macos-system-keychain",
+        "--keychain-label",
+        "fixture",
+    ])
+    .expect("provision should parse");
+    let Some(Command::Runtime {
+        command: RuntimeCommand::Provision(args),
+    }) = cli.command
+    else {
+        panic!("expected `runtime provision`");
+    };
+    assert!(args.bootstrap_macos_system_keychain);
+    assert_eq!(args.keychain_label.as_deref(), Some("fixture"));
+}
+
+#[test]
 fn pairing_reader_commands_require_a_physical_document_and_reason() {
     let base = [
         "gents",

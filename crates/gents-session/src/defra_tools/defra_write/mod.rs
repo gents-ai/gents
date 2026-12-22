@@ -626,7 +626,8 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
                             .await
                     })
                 })
-                .await?
+                .await
+                .map_err(|error| explain_write_error(collection, error))?
         } else if self.surface_scope.is_some() || key_filter.is_some() {
             self.access
                 .transact_write("tool.defra_write", |txn| {
@@ -640,13 +641,14 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
                             .await
                     })
                 })
-                .await?
+                .await
+                .map_err(|error| explain_write_error(collection, error))?
         } else {
             let response = self
                 .access
                 .write("tool.defra_write", &create)
                 .await
-                .map_err(anyhow::Error::from)?;
+                .map_err(|error| explain_write_error(collection, anyhow::Error::from(error)))?;
             let (doc_id, document) = written_document(&response, collection, false)?;
             (doc_id, document, false)
         };
@@ -660,6 +662,20 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
         }
         Ok(crate::session::output_render::render(&output, &order)?)
     }
+}
+
+pub fn tombstone_recreate_guidance(collection: &str, doc_id: &str) -> String {
+    format!(
+        "cannot recreate deleted document {doc_id} in {collection}: DefraDB permanently tombstones deleted content-addressed _docIDs (derived from initial field values). Vary at least one field value to create a new document, or update an existing document in place instead of deleting and recreating identical content"
+    )
+}
+
+fn explain_write_error(collection: &str, error: anyhow::Error) -> anyhow::Error {
+    if let Some(doc_id) = gents_store::config_client::deleted_document_id_in(error.as_ref()) {
+        let guidance = tombstone_recreate_guidance(collection, doc_id);
+        return error.context(guidance);
+    }
+    error
 }
 
 /// The one document a create or an update returned, with its ID, or `None`

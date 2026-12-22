@@ -87,15 +87,27 @@ pub(super) async fn compaction_runtime_reduces_valid_canonical_history() {
     assert!(checkpoint.request_doc_id.is_some());
     assert!(cursor < (SEEDED_TURNS as u32) * 2);
 
+    let first_calls = backend.observed_turn_completion_bodies().len();
+    append_bulky_history(&actors, &session_id, 100).await;
     let second = run_request(&actors, &session_id, "second").await;
     assert_eq!(second.lifecycle_state, RequestLifecycleState::Completed);
     assert!(backend.observed_requests(REQUEST_MARKER) >= 2);
-    assert!(
+    let entries =
         support::snapshots::fetch_compaction_entry_snapshots_for_session(&actors, &session_id)
-            .await
-            .len()
-            >= first_entries.len()
+            .await;
+    assert_eq!(entries.len(), first_entries.len() + 1);
+    assert!(entries.last().unwrap().compacted_through_sequence.unwrap() > cursor);
+    let bodies = backend.observed_turn_completion_bodies();
+    let second_calls = &bodies[first_calls..];
+    let first_chunk = second_calls[0].to_string();
+    assert!(first_chunk.contains(compaction_marker));
+    assert!(
+        first_chunk.contains("canonical history summarized"),
+        "the first chunk of the next session reduction needs the previous state"
     );
+    let answer = second_calls.last().unwrap().to_string();
+    assert!(!answer.contains(compaction_marker));
+    assert_eq!(answer.matches("# Continuation checkpoint").count(), 1);
 
     agent.shutdown().await;
 }
@@ -125,7 +137,6 @@ async fn run_request(actors: &RequestActors, session_id: &str, suffix: &str) -> 
 
 /// Earlier turns of the Agent's own session, enough to cross the threshold.
 async fn seed_bulky_history(actors: &RequestActors, session_id: &str) {
-    use gents_protocol::output::MessageRole;
     actors.session(session_id, &canonical_now()).await;
     actors
         .set_session_title(
@@ -136,7 +147,11 @@ async fn seed_bulky_history(actors: &RequestActors, session_id: &str) {
             },
         )
         .await;
-    let mut sequence = 0u32;
+    append_bulky_history(actors, session_id, 0).await;
+}
+
+async fn append_bulky_history(actors: &RequestActors, session_id: &str, mut sequence: u32) {
+    use gents_protocol::output::MessageRole;
     for turn in 0..SEEDED_TURNS {
         let payload = "h".repeat(SEEDED_TURN_BYTES);
         for (role, content) in [

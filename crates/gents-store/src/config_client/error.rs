@@ -6,7 +6,8 @@ use super::txn::{
 use super::write_telemetry::{ConflictSource, WriteTelemetryError};
 
 /// Lean `AccessClassification.StoreTransientClass`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum StoreTransientClass {
     NotTransient,
     TransientUncommitted,
@@ -415,7 +416,7 @@ pub enum ConfigClientError {
     #[error(fmt = gents_protocol::error_chain::held)]
     Database(#[from] gents_protocol::database_error::GraphqlFailure),
     /// Error list returned by the embedded DefraDB node.
-    #[error("graphql returned errors: {errors:?}")]
+    #[error("graphql returned errors: {}", format_embedded_graphql_errors(.errors))]
     EmbeddedGraphqlErrors {
         errors: Vec<query::QueryResponseError>,
     },
@@ -985,6 +986,27 @@ impl ConfigClientError {
     }
 }
 
+fn format_embedded_graphql_errors(errors: &[query::QueryResponseError]) -> String {
+    errors
+        .iter()
+        .map(|error| {
+            let mut details = Vec::new();
+            if let Some(code) = error.code().filter(|code| !code.is_empty()) {
+                details.push(format!("code={code}"));
+            }
+            if let Some(path) = error.path.as_deref().filter(|path| !path.is_empty()) {
+                details.push(format!("path={}", path.join(".")));
+            }
+            if details.is_empty() {
+                error.message.clone()
+            } else {
+                format!("{} ({})", error.message, details.join(", "))
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("; ")
+}
+
 impl From<query::error::QueryError> for ConfigClientError {
     fn from(error: query::error::QueryError) -> Self {
         Self::Query(Box::new(error))
@@ -1272,5 +1294,34 @@ mod tests {
             }
             .to_owned()
         });
+    }
+
+    #[test]
+    fn embedded_graphql_errors_display_messages_without_debug_structs() {
+        let single = ConfigClientError::EmbeddedGraphqlErrors {
+            errors: vec![query::QueryResponseError::new(
+                "a document with the given ID has been deleted. DocID: bae-123",
+            )],
+        }
+        .to_string();
+        assert_eq!(
+            single,
+            "graphql returned errors: a document with the given ID has been deleted. DocID: bae-123"
+        );
+        assert!(!single.contains("QueryResponseError"), "{single}");
+
+        let rich = ConfigClientError::EmbeddedGraphqlErrors {
+            errors: vec![
+                query::QueryResponseError::new("permission denied").with_code("PERMISSION_DENIED"),
+                query::QueryResponseError::new("invalid input")
+                    .with_code("INVALID_INPUT")
+                    .with_path(vec!["update_Shipment".into(), "status".into()]),
+            ],
+        }
+        .to_string();
+        assert_eq!(
+            rich,
+            "graphql returned errors: permission denied (code=PERMISSION_DENIED); invalid input (code=INVALID_INPUT, path=update_Shipment.status)"
+        );
     }
 }

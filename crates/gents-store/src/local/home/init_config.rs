@@ -146,6 +146,8 @@ where
     Ok(Some(state))
 }
 
+pub const KEYCHAIN_IDENTITY_BACKEND: &str = "macos-keychain";
+pub const SYSTEM_KEYCHAIN_IDENTITY_BACKEND: &str = "macos-system-keychain";
 pub const SECURE_ENCLAVE_IDENTITY_BACKEND: &str = "macos-secure-enclave";
 
 /// Refuse to serve a home whose node cannot own DefraDB node access

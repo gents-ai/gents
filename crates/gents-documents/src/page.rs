@@ -317,6 +317,110 @@ impl PageDocument {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PageDataProblem {
+    pub surface: String,
+    pub tool: Option<String>,
+    pub message: String,
+}
+
+/// Resolves one `(surface_id, tool_name)` pair for a desktop page against a
+/// live `DatastoreToolSurfaceDocument`, enforcing every runtime gate shared by
+/// `ux_data`, `page lint`, and `config validate`: surface exists, passes
+/// `validate_datastore_surface` (enabled, well-formed entries, unique tool
+/// names), declares `tool_name`, has no runtime-filled fields, and writes only
+/// application collections.
+pub fn resolve_page_data_tool<'a>(
+    node_did: &str,
+    surface_id: &str,
+    tool_name: &str,
+    surface: Option<&'a super::DatastoreToolSurfaceDocument>,
+) -> Result<&'a super::SurfaceToolDecl> {
+    let surface = surface.ok_or_else(|| {
+        anyhow::anyhow!("surface {surface_id:?} is not installed on node {node_did}")
+    })?;
+    super::validate_datastore_surface(surface)?;
+    let entry = surface
+        .entries
+        .as_deref()
+        .unwrap_or(&[])
+        .iter()
+        .find(|entry| entry.tool_name() == tool_name)
+        .ok_or_else(|| anyhow::anyhow!("surface {surface_id:?} has no tool {tool_name:?}"))?;
+    anyhow::ensure!(
+        !entry.has_runtime_fill(),
+        "tool {tool_name:?} has runtime-filled fields and is not callable from a page"
+    );
+    if let super::SurfaceToolDecl::Create(_) | super::SurfaceToolDecl::Update(_) = entry {
+        let collection = entry.collection();
+        anyhow::ensure!(
+            !gents_store::schema::catalog::is_runtime_collection(collection),
+            "a page writes application collections only; {collection} is managed by Gents",
+        );
+    }
+    Ok(entry)
+}
+
+/// Checks each `(surface, tool)` pair in `page.data()` against surfaces
+/// resolved by `lookup`, delegating to [`validate_datastore_surface`] and
+/// [`resolve_page_data_tool`] so lint, config audit, and runtime execution
+/// enforce the same rules.
+pub fn validate_page_data_with<'a, F>(
+    page: &PageDocument,
+    node_did: &str,
+    lookup: F,
+) -> Vec<PageDataProblem>
+where
+    F: Fn(&str) -> Option<&'a super::DatastoreToolSurfaceDocument>,
+{
+    let mut problems = Vec::new();
+    for grant in page.data() {
+        let Some(surface) = lookup(grant.surface.as_str()) else {
+            problems.push(PageDataProblem {
+                surface: grant.surface.clone(),
+                tool: None,
+                message: format!(
+                    "data grant: surface {:?} is not installed on node {node_did}",
+                    grant.surface
+                ),
+            });
+            continue;
+        };
+        if let Err(error) = super::validate_datastore_surface(surface) {
+            problems.push(PageDataProblem {
+                surface: grant.surface.clone(),
+                tool: None,
+                message: format!("data grant: {error:#}"),
+            });
+            continue;
+        }
+        for tool in &grant.tools {
+            if let Err(error) =
+                resolve_page_data_tool(node_did, &grant.surface, tool, Some(surface))
+            {
+                problems.push(PageDataProblem {
+                    surface: grant.surface.clone(),
+                    tool: Some(tool.clone()),
+                    message: format!("data grant: {error:#}"),
+                });
+            }
+        }
+    }
+    problems
+}
+
+pub fn validate_page_data_against_surfaces(
+    page: &PageDocument,
+    node_did: &str,
+    surfaces: &[super::DatastoreToolSurfaceDocument],
+) -> Vec<PageDataProblem> {
+    let by_id: rapidhash::RapidHashMap<&str, &super::DatastoreToolSurfaceDocument> = surfaces
+        .iter()
+        .map(|surface| (surface.surface_id.as_str(), surface))
+        .collect();
+    validate_page_data_with(page, node_did, |id| by_id.get(id).copied())
+}
+
 /// Every page document `node_did` owns that `access` may read, by id. Through
 /// the embedded node or a served node's GraphQL endpoint, so document ACP
 /// decides what the reader sees.

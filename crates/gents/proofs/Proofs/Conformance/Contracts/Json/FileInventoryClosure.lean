@@ -203,6 +203,13 @@ def hydrationBaseParentInput : FileInventory.ClosureInput :=
     segments := [CanonicalOutput.Hydration.Examples.childArguments,
       CanonicalOutput.Hydration.Examples.childOutput] }
 
+def hydrationNestedEffectInput : FileInventory.ClosureInput :=
+  { hydrationBaseParentInput with
+    segments := CanonicalOutput.Hydration.Examples.nestedSegments
+    access := CanonicalOutput.Hydration.Examples.nestedAccess.map fun observation =>
+      { observation with scope := hydrationRequest.authorizationScope }
+    effects := CanonicalOutput.Hydration.Examples.nestedEffects }
+
 def fileInventoryClosureCases : List (String × FileInventory.ClosureInput) :=
   [ ("exact_request_closure", hydrationClosureInput)
   , ("wrong_root_session_rejected",
@@ -239,7 +246,8 @@ def fileInventoryClosureCases : List (String × FileInventory.ClosureInput) :=
           then { observation with state := .denied } else observation) })
   , ("plugin_effect_arguments_missing",
       { hydrationEffectInput with segments := [CanonicalOutput.Hydration.Examples.parentOutput,
-          CanonicalOutput.Hydration.Examples.childOutput] }) ]
+          CanonicalOutput.Hydration.Examples.childOutput] })
+  , ("plugin_effect_nested_depth_and_cycle", hydrationNestedEffectInput) ]
 
 example : ["fork_copy_without_origin", "fork_copy_preferred_over_visible_origin",
     "fork_copy_acp_denied"].all (fun name => (fileInventoryClosureCases.map (·.1)).contains name) =

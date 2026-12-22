@@ -30,7 +30,33 @@ private def admitted : World := match admitPluginEffect baseline 7 admission wit
 private def backgroundParent : World := match changeToolControl baseline 7 600 .background with
   | .ok post => post | .error _ => baseline
 
+private def nestedArguments (segId childDoc : Nat) : Segment :=
+  { id := segId, coordinate := ⟨10, .toolEffectArguments childDoc⟩, writer := .request 7
+    flush := some ⟨0, [⟨0, 2, some { block := 0, part := 0, kind := .arguments, tool := some ⟨"plugin-effect", none, "query"⟩ }⟩], [123, 125]⟩
+    close := some (.closed .complete 1 [2]), createdAt := 5 }
+
+private def nestedAdmission (parentDoc childDoc segId : Nat) : PluginEffectAdmission :=
+  { document := childDoc, parentToolDoc := parentDoc, ordinal := 1, name := "query"
+    context := { foregroundToolContext with callId := childDoc }
+    arguments := nestedArguments segId childDoc }
+
+private def runningNestedChain : Nat → World × DocId
+  | 0 => (baseline, 600)
+  | n + 1 =>
+      let (before, parentDoc) := runningNestedChain n
+      let childDoc := 700 + n
+      let segId := 720 + n
+      let step := nestedAdmission parentDoc childDoc segId
+      match admitPluginEffect before 7 step with
+      | .error _ => (before, parentDoc)
+      | .ok accepted =>
+          match dispatch accepted 7 ⟨childDoc, true, true⟩ with
+          | .error _ => (accepted, childDoc)
+          | .ok live => (live, childDoc)
+
 private def scenarios : List (String × World × Nat × PluginEffectAdmission) :=
+  let (depth1World, depth1Parent) := runningNestedChain 1
+  let (depthCapWorld, depthCapParent) := runningNestedChain ToolPolicy.PluginCalls.maxCompositionDepth
   [ ("valid", baseline, 7, admission)
   , ("replay", admitted, 7, admission)
   , ("terminal_parent_replay", { admitted with toolContexts := admitted.toolContexts.map (fun p => if p.document == 600 then { p with context := { p.context with state := .completed } } else p) }, 7, admission)
@@ -44,7 +70,8 @@ private def scenarios : List (String × World × Nat × PluginEffectAdmission) :
   , ("stale_generation", baseline, 8, admission)
   , ("terminal_parent", parentState (fun p =>
         { p with context := { p.context with state := .completed } }), 7, admission)
-  , ("nested", parentState (fun p => { p with provenance := .pluginEffect 599 1 }), 7, admission)
+  , ("nested_within_limit", depth1World, 7, nestedAdmission depth1Parent 750 760)
+  , ("nested_at_depth_cap", depthCapWorld, 7, nestedAdmission depthCapParent 751 761)
   , ("ordinal_zero", baseline, 7, { admission with ordinal := 0 })
   , ("ordinal_last", baseline, 7, { admission with ordinal := 64 })
   , ("ordinal_exceeded", baseline, 7, { admission with ordinal := 65 })
@@ -57,7 +84,7 @@ private def scenarios : List (String × World × Nat × PluginEffectAdmission) :
 theorem admission_regressions :
     (scenarios.map fun (_, before, generation, call) =>
       succeeds (admitPluginEffect before generation call)) =
-      [true, true, false, false, false, false, false, false, false, false, false,
+      [true, true, false, false, false, false, false, false, false, true, false, false,
        true, false, false, true, true] := by native_decide
 
 structure ToolWire where
@@ -129,6 +156,7 @@ def segmentWire (segment : Segment) : SegmentWire :=
 structure ParentWire where
   present : Bool
   provenance : Option String
+  depth : Option Nat
   state : Option String
   request : Option Nat
   session : Option Nat
@@ -158,11 +186,12 @@ private def awaitSpelling : ToolExecution.AwaitMode → String
 private def admissionInput (item : String × World × Nat × PluginEffectAdmission) : AdmissionInput :=
   let (name, before, generation, call) := item
   let parent : ParentWire := match ownedToolByDocument? before call.parentToolDoc with
-    | none => ⟨false, none, none, none, none, none, none⟩
+    | none => ⟨false, none, none, none, none, none, none, none⟩
     | some p => ⟨true,
         some (match p.provenance with
           | .acceptedIntent => "accepted" | .spawnedBackground _ => "spawned"
           | .pluginEffect _ _ => "plugin_effect"),
+        pluginEffectDepth (before.toolContexts.length + 1) before p,
         some (match p.context.state with
           | .pending => "pending" | .running => "running" | .completed => "completed"
           | .failed => "failed" | .cancelled => "cancelled" | .timedOut => "timed_out"),

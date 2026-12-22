@@ -351,6 +351,11 @@ fn plural_resource_correction(args: &SchemaParams) -> Option<(String, SchemaPara
                 target_id: args.target_id.clone(),
                 options: Map::new(),
             },
+            "view" => SchemaParams {
+                argv: vec!["view".into(), "list".into()],
+                target_id: None,
+                options: Map::new(),
+            },
             _ => help_params(&[singular]),
         };
         let message = format!(

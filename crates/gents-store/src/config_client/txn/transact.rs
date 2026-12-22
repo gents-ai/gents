@@ -473,6 +473,7 @@ where
         let mut max_attempts = mode.max_attempts();
         let mut attempt = 0;
         let mut rerun_notes: Vec<RerunNote> = Vec::new();
+        let mut prior_commit_unconfirmed = false;
         let mut resent_unit = false;
         // `Identity.OwnerStaged.applyOverHttp`: `None` while planning, then
         // the revocations sent before the WRITE attempts.
@@ -537,6 +538,7 @@ where
                 .map(|endpoint| endpoint.delegation_audience.record())
                 .unwrap_or_default();
             txn.rerun_notes = rerun_notes.clone();
+            txn.prior_commit_unconfirmed = prior_commit_unconfirmed;
             txn.drive_owner_staged(owner_staged_plan.as_deref());
             telemetry.cancelled_rollback = match backend {
                 WriteBackend::Embedded => RollbackStatus::NotNeeded,
@@ -723,6 +725,9 @@ where
                                 .await;
                                 let confirmed_abort =
                                     definitely_not_committed || discarded_before_commit;
+                                if !confirmed_abort {
+                                    prior_commit_unconfirmed = true;
+                                }
                                 let failure = AttemptFailure::of_access(&error);
                                 let mut error = error;
                                 if !client_may_repeat(

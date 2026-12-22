@@ -4,10 +4,17 @@ use std::sync::Arc;
 
 use super::{ConfigApplyTxn, ConfigClientError, Result};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReceiptLoss {
+    None,
+    Once,
+    Persistent,
+}
+
 pub(super) struct SuccessfulMutationFault {
     fail_after: Option<usize>,
     count: AtomicUsize,
-    lose_receipt: bool,
+    receipt_loss: ReceiptLoss,
     receipt_operation: Option<&'static str>,
     receipt_fired: AtomicBool,
     pause: Option<SuccessfulMutationPause>,
@@ -202,14 +209,15 @@ pub(super) fn mark_cleanup_scheduled_for_test() {
 pub(super) fn post_commit_receipt_loss_for_test(operation: Option<&str>) -> bool {
     SUCCESSFUL_MUTATION_FAULT
         .try_with(|fault| {
-            if !fault.lose_receipt
+            if fault.receipt_loss == ReceiptLoss::None
                 || fault
                     .receipt_operation
                     .is_some_and(|target| Some(target) != operation)
             {
                 return false;
             }
-            !fault.receipt_fired.swap(true, Ordering::Relaxed)
+            let already_fired = fault.receipt_fired.swap(true, Ordering::Relaxed);
+            fault.receipt_loss == ReceiptLoss::Persistent || !already_fired
         })
         .unwrap_or(false)
 }
@@ -459,7 +467,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -544,10 +552,31 @@ impl ConfigApplyTxn<'_> {
     where
         F: Future,
     {
+        Self::with_receipt_loss_mode_for_operation(ReceiptLoss::Once, operation, future).await
+    }
+
+    pub async fn with_persistent_post_commit_receipt_loss_for_operation<F>(
+        operation: Option<&'static str>,
+        future: F,
+    ) -> (F::Output, bool)
+    where
+        F: Future,
+    {
+        Self::with_receipt_loss_mode_for_operation(ReceiptLoss::Persistent, operation, future).await
+    }
+
+    async fn with_receipt_loss_mode_for_operation<F>(
+        receipt_loss: ReceiptLoss,
+        operation: Option<&'static str>,
+        future: F,
+    ) -> (F::Output, bool)
+    where
+        F: Future,
+    {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: true,
+            receipt_loss,
             receipt_operation: operation,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -654,7 +683,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: Some(SuccessfulMutationPause {
@@ -715,7 +744,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -741,7 +770,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -767,7 +796,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -794,7 +823,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -847,7 +876,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -878,7 +907,7 @@ impl ConfigApplyTxn<'_> {
         let fault = Arc::new(SuccessfulMutationFault {
             fail_after: None,
             count: AtomicUsize::new(0),
-            lose_receipt: false,
+            receipt_loss: ReceiptLoss::None,
             receipt_operation: None,
             receipt_fired: AtomicBool::new(false),
             pause: None,
@@ -962,4 +991,98 @@ where
         .expect("statement log lock is never poisoned")
         .clone();
     (output, StatementCounts { statements })
+}
+
+#[cfg(feature = "embedded-node")]
+#[derive(Default)]
+struct NodeOperationCommitFaults {
+    entries: std::sync::Mutex<Vec<Arc<NodeOperationFaultState>>>,
+}
+
+#[cfg(feature = "embedded-node")]
+struct NodeOperationFaultState {
+    operation: &'static str,
+    remaining: AtomicUsize,
+    fired: AtomicUsize,
+}
+
+#[cfg(feature = "embedded-node")]
+pub struct NodeOperationFaultHandle {
+    state: Arc<NodeOperationFaultState>,
+}
+
+#[cfg(feature = "embedded-node")]
+impl NodeOperationFaultHandle {
+    pub fn injected_count(&self) -> usize {
+        self.state.fired.load(Ordering::Acquire)
+    }
+}
+
+#[cfg(feature = "embedded-node")]
+impl Drop for NodeOperationFaultHandle {
+    fn drop(&mut self) {
+        self.state.remaining.store(0, Ordering::Release);
+    }
+}
+
+/// Arms `count` transient commit timeouts (`ConfigClientError::PhaseTimeout`)
+/// on embedded transactions for `operation` across every background task using
+/// `node`. Dropping the returned handle disarms any remaining injections.
+#[cfg(feature = "embedded-node")]
+pub fn arm_node_operation_commit_timeout(
+    node: &Arc<defra_node::Node>,
+    operation: &'static str,
+    count: usize,
+) -> NodeOperationFaultHandle {
+    let state = Arc::new(NodeOperationFaultState {
+        operation,
+        remaining: AtomicUsize::new(count),
+        fired: AtomicUsize::new(0),
+    });
+    let faults = crate::node_extension::attached_or_default::<NodeOperationCommitFaults>(node);
+    let mut entries = faults
+        .entries
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    entries.retain(|entry| entry.remaining.load(Ordering::Acquire) > 0);
+    entries.push(Arc::clone(&state));
+    NodeOperationFaultHandle { state }
+}
+
+#[cfg(feature = "embedded-node")]
+pub(super) fn take_node_operation_commit_timeout_for_test(
+    node: &Arc<defra_node::Node>,
+    operation: Option<&str>,
+) -> bool {
+    let Some(operation) = operation else {
+        return false;
+    };
+    let Some(faults) = crate::node_extension::attached::<NodeOperationCommitFaults>(node) else {
+        return false;
+    };
+    let entries = faults
+        .entries
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    for entry in entries.iter() {
+        if entry.operation != operation {
+            continue;
+        }
+        let mut current = entry.remaining.load(Ordering::Acquire);
+        while current > 0 {
+            match entry.remaining.compare_exchange_weak(
+                current,
+                current - 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => {
+                    entry.fired.fetch_add(1, Ordering::AcqRel);
+                    return true;
+                }
+                Err(next) => current = next,
+            }
+        }
+    }
+    false
 }

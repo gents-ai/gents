@@ -5,8 +5,8 @@ use gents_service::native_service::{SERVICE_LABEL, SYSTEMD_UNIT};
 use crate::shell_word;
 
 /// What `gents runtime service uninstall` removed and kept. The keychain
-/// items are named by the login-keychain services the store key and the
-/// `macos-keychain` identity use; no gents command deletes them.
+/// items are named by the services the store key and the macOS keychain
+/// identities use; no gents command deletes them.
 pub(crate) fn uninstall_summary(
     home: &Path,
     definition: &Path,
@@ -33,7 +33,7 @@ pub(crate) fn uninstall_summary(
     ));
     if macos {
         lines.push(
-            "  keychain  login-keychain items com.source-inc.gents.store-key and com.source-inc.gents.identity, when this home uses them"
+            "  keychain  com.source-inc.gents.store-key and com.source-inc.gents.identity items, when this home uses them"
                 .to_owned(),
         );
     }
@@ -54,7 +54,7 @@ pub(crate) fn uninstall_summary(
             shell_word(home)
         ));
         lines.push(
-            "  keychain: delete the com.source-inc.gents items in Keychain Access".to_owned(),
+            "  keychain: delete the com.source-inc.gents items in Keychain Access or the System keychain".to_owned(),
         );
     } else {
         lines.push(format!("  home: delete {}", home.display()));

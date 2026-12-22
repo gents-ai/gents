@@ -1,12 +1,13 @@
 import Proofs.ToolCalls.ToolDispatch
 import Proofs.Shared.ToolExecution.Parallel
+import Proofs.Conformance.Functions.ToolCalls
 import Proofs.Conformance.Family
 
 namespace ToolDispatch
 
-deriving instance Lean.ToJson for Settlement, DeadlineDispatch
+deriving instance Lean.ToJson for Settlement, DeadlineDispatch, DispatchStartDecision
 
-attribute [conformance_function] settleReady dispatchUnderDeadline
+attribute [conformance_function] settleReady dispatchUnderDeadline dispatchStartDecision
 
 end ToolDispatch
 

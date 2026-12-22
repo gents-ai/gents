@@ -77,7 +77,7 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
     assert_eq!(help["examples"], json!({}));
     assert_eq!(help["topics"], json!([]));
 
-    for topic in ["schema", "query", "mutate", "p2p"] {
+    for topic in ["schema", "query", "p2p"] {
         let err = tool
             .call(
                 serde_json::from_value(json!({"argv": ["help", topic]})).unwrap(),
@@ -87,6 +87,27 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
             .unwrap_err()
             .to_string();
         assert!(err.contains("not granted"), "help {topic}: {err}");
+    }
+    for argv in [json!(["help", "mutate"]), json!(["mutate", "--help"])] {
+        let mutate_help: Value = serde_json::from_str(
+            &tool
+                .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+                .await
+                .expect("mutate help should work read-only even when ungranted"),
+        )
+        .unwrap();
+        assert_eq!(mutate_help["granted"], json!(false), "{mutate_help}");
+        assert!(
+            mutate_help["help"].as_str().unwrap().contains("db mutate"),
+            "{mutate_help}"
+        );
+        assert!(
+            mutate_help["grant_guidance"]
+                .as_str()
+                .unwrap()
+                .contains("write_collections"),
+            "{mutate_help}"
+        );
     }
     let enrollment_err = tool
         .call(
@@ -98,7 +119,6 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
         .to_string();
     assert!(enrollment_err.contains("not granted"), "{enrollment_err}");
 
-    // Without grants, bare subcommands never suggest ungranted domains or list ungranted verbs.
     let ungranted_bare_err: Value = serde_json::from_str(
         &tool
             .call(
@@ -113,9 +133,16 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
             .to_string(),
     )
     .unwrap();
+    assert!(
+        ungranted_bare_err["error"]
+            .as_str()
+            .unwrap()
+            .contains("not granted"),
+        "{ungranted_bare_err}"
+    );
     assert_eq!(
         ungranted_bare_err["recovery"],
-        json!({"tool": "db", "args": {"argv": ["help"]}})
+        json!({"tool": "config", "args": {"argv": ["help", "tools"]}})
     );
     let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
     let query_tool = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
@@ -418,4 +445,540 @@ async fn db_tenant_bounded_refusals_never_suggest_schema_or_p2p_self_grants() {
     );
 
     node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn db_plural_suggest_domain_singularizes_and_ungranted_subcommands_guide_to_query_fields() {
+    let store = gents_store::test_support::TestStore::start(
+        "db-plural-and-discovery",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = store.node.clone();
+    node.add_collection("type Shipment { reference: String }")
+        .await
+        .unwrap();
+    let env = ToolCallEnvelope::default();
+
+    let with_schema =
+        DbTool::for_schema(crate::builtin::schema_help::SchemaTool::new(node.clone()));
+    for (input, expected_argv) in [
+        (
+            json!(["collections"]),
+            json!(["schema", "collection", "list"]),
+        ),
+        (
+            json!(["collections", "get", "Shipment"]),
+            json!(["schema", "collection", "get", "Shipment"]),
+        ),
+        (json!(["versions"]), json!(["schema", "version", "list"])),
+        (
+            json!(["versions", "Shipment"]),
+            json!(["schema", "version", "list", "Shipment"]),
+        ),
+        (json!(["views"]), json!(["schema", "view", "list"])),
+        (
+            json!(["migrations"]),
+            json!(["help", "schema", "migration"]),
+        ),
+        (
+            json!(["migrations", "set"]),
+            json!(["help", "schema", "migration", "set"]),
+        ),
+    ] {
+        let err: Value = serde_json::from_str(
+            &with_schema
+                .call(
+                    serde_json::from_value(json!({"argv": input})).unwrap(),
+                    &env,
+                )
+                .await
+                .unwrap_err()
+                .to_string(),
+        )
+        .unwrap();
+        assert_eq!(
+            err["recovery"],
+            json!({"tool": "db", "args": {"argv": expected_argv}}),
+            "input {input}: {err}"
+        );
+        with_schema
+            .call(
+                serde_json::from_value(err["recovery"]["args"].clone()).unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_or_else(|e| panic!("suggested recovery for {input} failed: {e}"));
+    }
+
+    let query_only = DbTool::for_query(
+        crate::builtin::defra_query::DefraQueryTool::new(
+            node.clone(),
+            crate::builtin::defra_query::CollectionScope::restricted(vec![
+                "Archived".into(),
+                "Agent".into(),
+                "Shipment".into(),
+            ]),
+        )
+        .with_tenant_bounded(true),
+    )
+    .with_tenant_bounded(true);
+
+    for bare in [json!(["collection", "list"]), json!(["collections"])] {
+        let err: Value = serde_json::from_str(
+            &query_only
+                .call(serde_json::from_value(json!({"argv": bare})).unwrap(), &env)
+                .await
+                .unwrap_err()
+                .to_string(),
+        )
+        .unwrap();
+        assert!(
+            !err["error"]
+                .as_str()
+                .unwrap()
+                .contains("unknown db subcommand"),
+            "bare {bare} should report ungranted domain, not unknown subcommand: {err}"
+        );
+        assert_eq!(
+            err["recovery"],
+            json!({"tool": "db", "args": {"argv": ["query", "fields"]}}),
+            "{err}"
+        );
+    }
+
+    let engineer_with_query = DbTool::for_query(
+        crate::builtin::defra_query::DefraQueryTool::new(
+            node.clone(),
+            crate::builtin::defra_query::CollectionScope::restricted(vec!["Shipment".into()]),
+        )
+        .with_tools_category(true),
+    )
+    .with_tools_category(true);
+    let engineer_schema_err: Value = serde_json::from_str(
+        &engineer_with_query
+            .call(
+                serde_json::from_value(json!({"argv": ["schema", "collection", "create"]}))
+                    .unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_err()
+            .to_string(),
+    )
+    .unwrap();
+    assert_eq!(
+        engineer_schema_err["recovery"],
+        json!({"tool": "config", "args": {"argv": ["help", "tools"]}}),
+        "{engineer_schema_err}"
+    );
+    let engineer_scope_err: Value = serde_json::from_str(
+        &engineer_with_query
+            .call(
+                serde_json::from_value(json!({
+                    "argv": ["query", "find"],
+                    "options": {"collection": "Other", "fields": ["_docID"]}
+                }))
+                .unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_err()
+            .to_string(),
+    )
+    .unwrap();
+    assert!(
+        engineer_scope_err["error"]
+            .as_str()
+            .unwrap()
+            .contains("Tools.datastore.defra_query_collections"),
+        "{engineer_scope_err}"
+    );
+    let tenant_scope_err: Value = serde_json::from_str(
+        &query_only
+            .call(
+                serde_json::from_value(json!({
+                    "argv": ["query", "find"],
+                    "options": {"collection": "Other", "fields": ["_docID"]}
+                }))
+                .unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_err()
+            .to_string(),
+    )
+    .unwrap();
+    assert!(
+        !tenant_scope_err["error"]
+            .as_str()
+            .unwrap()
+            .contains("Tools.datastore.defra_query_collections"),
+        "{tenant_scope_err}"
+    );
+
+    let listed: Value = serde_json::from_str(
+        &query_only
+            .call(
+                serde_json::from_value(json!({"argv": ["query", "fields"]})).unwrap(),
+                &env,
+            )
+            .await
+            .expect("query fields without collection should list visible collections"),
+    )
+    .unwrap();
+    assert_eq!(listed["collections"], json!(["Shipment"]));
+    assert_eq!(listed["application_collections"], json!(["Shipment"]));
+    assert_eq!(listed["runtime_collections_count"], json!(1));
+    assert_eq!(
+        listed["next_call"],
+        json!({
+            "tool": "db",
+            "args": {"argv": ["query", "fields"], "options": {"collection": "Shipment"}}
+        })
+    );
+    let followed: Value = serde_json::from_str(
+        &query_only
+            .call(
+                serde_json::from_value(listed["next_call"]["args"].clone()).unwrap(),
+                &env,
+            )
+            .await
+            .expect("following next_call from query fields must succeed"),
+    )
+    .unwrap();
+    assert_eq!(followed["collection"], json!("Shipment"));
+
+    let all_query = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
+        node.clone(),
+        crate::builtin::defra_query::CollectionScope::all(),
+    ));
+    let introspected: Value = serde_json::from_str(
+        &all_query
+            .call(
+                serde_json::from_value(json!({"argv": ["query", "fields"]})).unwrap(),
+                &env,
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(introspected["collections"], json!(["Shipment"]));
+    assert_eq!(introspected["application_collections"], json!(["Shipment"]));
+    assert!(
+        introspected["runtime_collections_count"].as_u64().unwrap() > 0,
+        "{introspected}"
+    );
+    let rendered = introspected.to_string();
+    for protected in gents_documents::PROTECTED_DATASTORE_COLLECTIONS {
+        assert!(
+            !rendered.contains(protected),
+            "discovery must never expose protected collection {protected}: {rendered}"
+        );
+    }
+    assert_eq!(
+        introspected["next_call"],
+        json!({
+            "tool": "db",
+            "args": {"argv": ["query", "fields"], "options": {"collection": "Shipment"}}
+        })
+    );
+
+    let missing_col: Value = serde_json::from_str(
+        &query_only
+            .call(
+                serde_json::from_value(json!({"argv": ["query", "find"]})).unwrap(),
+                &env,
+            )
+            .await
+            .unwrap_err()
+            .to_string(),
+    )
+    .unwrap();
+    assert!(
+        missing_col["error"].as_str().unwrap().contains("Shipment"),
+        "{missing_col}"
+    );
+    assert_eq!(
+        missing_col["recovery"],
+        json!({"tool": "db", "args": {"argv": ["query", "fields"]}})
+    );
+
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn db_help_shortcuts_route_lens_singular_schema_mutate_and_p2p_scope() {
+    let store = gents_store::test_support::TestStore::start(
+        "db-help-shortcuts",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let node = store.node.clone();
+    let tool = DbTool::new()
+        .with_schema(crate::builtin::schema_help::SchemaTool::new(node.clone()))
+        .with_query(crate::builtin::defra_query::DefraQueryTool::new(
+            node.clone(),
+            crate::builtin::defra_query::CollectionScope::all(),
+        ))
+        .with_p2p(crate::builtin::p2p::P2pTool::new(
+            node.clone(),
+            None,
+            None,
+            false,
+        ));
+    let env = ToolCallEnvelope::default();
+
+    for argv in [
+        json!(["help", "lens"]),
+        json!(["help", "lenses"]),
+        json!(["help", "lens", "workflow"]),
+        json!(["help", "schema", "lens"]),
+        json!(["help", "schema", "lenses"]),
+        json!(["help", "schema", "migrations"]),
+        json!(["help", "collection"]),
+        json!(["help", "view"]),
+        json!(["help", "version"]),
+        json!(["help", "versions"]),
+        json!(["help", "migration"]),
+        json!(["help", "migrations"]),
+        json!(["help", "batch"]),
+        json!(["help", "create"]),
+        json!(["help", "update"]),
+        json!(["help", "delete"]),
+        json!(["help", "scope"]),
+    ] {
+        let out = tool
+            .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+            .await
+            .unwrap_or_else(|e| panic!("help shortcut {argv} should resolve cleanly, got: {e}"));
+        assert!(!out.is_empty(), "{argv}");
+    }
+
+    let create_help: Value = serde_json::from_str(
+        &tool
+            .call(
+                serde_json::from_value(json!({"argv": ["help", "create"]})).unwrap(),
+                &env,
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(create_help["granted"], json!(false));
+    assert!(
+        create_help["help"].as_str().unwrap().contains("preview"),
+        "{create_help}"
+    );
+
+    let scope_help: Value = serde_json::from_str(
+        &tool
+            .call(
+                serde_json::from_value(json!({"argv": ["help", "scope"]})).unwrap(),
+                &env,
+            )
+            .await
+            .unwrap(),
+    )
+    .unwrap();
+    assert!(
+        scope_help["outcome"]["help"]
+            .as_str()
+            .unwrap()
+            .contains("P2P"),
+        "{scope_help}"
+    );
+
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn bundled_help_strings_db_and_config_help_paths_resolve_cleanly() {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
+    let agent_home = gents_session::test_support::AgentHome::start("help-path-scan").await;
+    let db_tool = DbTool::new()
+        .with_schema(crate::builtin::schema_help::SchemaTool::new(
+            agent_home.node.clone(),
+        ))
+        .with_query(crate::builtin::defra_query::DefraQueryTool::new(
+            agent_home.node.clone(),
+            crate::builtin::defra_query::CollectionScope::all(),
+        ))
+        .with_p2p(crate::builtin::p2p::P2pTool::new(
+            agent_home.node.clone(),
+            None,
+            None,
+            true,
+        ))
+        .with_tools_category(true);
+
+    let cfg = crate::surface::SelfConfigToolConfig {
+        enabled: true,
+        agent_did: agent_home.agent_did().to_owned(),
+        preview: true,
+        enable_schema_tool: true,
+        enable_pack_install: true,
+        enable_pack_authority: true,
+        categories: [
+            "agent",
+            "context",
+            "tools",
+            "inference",
+            "automation",
+            "policy",
+            "node",
+        ]
+        .into_iter()
+        .map(str::to_owned)
+        .collect(),
+        ..Default::default()
+    };
+    let config_tools = crate::builtin::self_config::build_runtime_self_config_tools(
+        std::sync::Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        std::sync::Arc::new(crate::plugin_host::NoPluginHost),
+        std::sync::Arc::new(gents_session::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build self-config tool for help scan");
+    let config_tool = config_tools[0].as_ref();
+
+    let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let help_files = [
+        "src/builtin/db.rs",
+        "src/builtin/p2p.rs",
+        "src/builtin/schema_help/help.rs",
+        "src/builtin/schema_help/help/collections.rs",
+        "src/builtin/schema_help/help/concepts.rs",
+        "src/builtin/schema_help/help/indexes.rs",
+        "src/builtin/schema_help/help/lenses.rs",
+        "src/builtin/self_config/command/help.rs",
+        "src/builtin/self_config/command/source/help.rs",
+    ];
+
+    let is_help_token = |word: &str| {
+        !word.is_empty()
+            && word
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
+            && !matches!(
+                word,
+                "for" | "with" | "to" | "or" | "and" | "is" | "in" | "on" | "by" | "the" | "a"
+            )
+    };
+
+    let extract_prose_help_paths =
+        |content: &str, prefix: &str, out: &mut BTreeSet<Vec<String>>| {
+            let mut rest = content;
+            while let Some(idx) = rest.find(prefix) {
+                let before = &rest[..idx];
+                let after = &rest[idx + prefix.len()..];
+                if before.ends_with("unknown ") {
+                    rest = after;
+                    continue;
+                }
+                let mut argv = vec!["help".to_owned()];
+                for raw in after.split_whitespace() {
+                    let clean = raw.trim_end_matches(|c: char| {
+                        matches!(c, '.' | ',' | ';' | ':' | ')' | '`' | '"' | '\'' | '|')
+                    });
+                    let ended = clean.len() != raw.len();
+                    if is_help_token(clean) {
+                        argv.push(clean.to_owned());
+                        if ended {
+                            break;
+                        }
+                    } else {
+                        break;
+                    }
+                }
+                if argv.len() > 1 {
+                    out.insert(argv);
+                }
+                rest = after;
+            }
+        };
+
+    let extract_json_help_paths = |content: &str, prefix: &str, out: &mut BTreeSet<Vec<String>>| {
+        let mut rest = content;
+        while let Some(idx) = rest.find(prefix) {
+            let after = &rest[idx + prefix.len()..];
+            if let Some(end) = after.find(']') {
+                let slice = format!("[{}]", &after[..end]);
+                let unescaped = slice.replace(r#"\""#, "\"");
+                if let Ok(mut words) = serde_json::from_str::<Vec<String>>(&unescaped) {
+                    if words.iter().all(|w| {
+                        !w.is_empty()
+                            && !w.chars().any(|c| c.is_ascii_uppercase())
+                            && !w.contains('|')
+                    }) {
+                        words.insert(0, "help".to_owned());
+                        out.insert(words);
+                    }
+                }
+            }
+            rest = after;
+        }
+    };
+
+    let mut db_paths = BTreeSet::new();
+    let mut config_paths = BTreeSet::new();
+    for rel in help_files {
+        let content = std::fs::read_to_string(manifest_dir.join(rel))
+            .unwrap_or_else(|e| panic!("read {rel}: {e}"));
+        extract_prose_help_paths(&content, "db help ", &mut db_paths);
+        extract_prose_help_paths(&content, "config help ", &mut config_paths);
+        extract_json_help_paths(&content, r#"db ["help","#, &mut db_paths);
+        extract_json_help_paths(&content, r#"db [\"help\","#, &mut db_paths);
+        extract_json_help_paths(&content, r#"config ["help","#, &mut config_paths);
+        extract_json_help_paths(&content, r#"config `["help","#, &mut config_paths);
+        extract_json_help_paths(&content, r#"config [\"help\","#, &mut config_paths);
+        if rel.ends_with("self_config/command/help.rs") {
+            for marker in ["(help ", "See help ", "Workflow: help ", "outcomes: help "] {
+                extract_prose_help_paths(&content, marker, &mut config_paths);
+            }
+        }
+    }
+
+    assert!(
+        db_paths.len() >= 20,
+        "expected scanner to find at least 20 db help paths, found {}: {db_paths:?}",
+        db_paths.len()
+    );
+    assert!(
+        config_paths.len() >= 4,
+        "expected scanner to find at least 4 config help paths, found {}: {config_paths:?}",
+        config_paths.len()
+    );
+
+    let env = ToolCallEnvelope::default();
+    for argv in &db_paths {
+        db_tool
+            .call(
+                DbParams {
+                    argv: argv.clone(),
+                    options: Default::default(),
+                },
+                &env,
+            )
+            .await
+            .unwrap_or_else(|e| panic!("bundled db help path {argv:?} failed: {e}"));
+    }
+    for argv in &config_paths {
+        config_tool
+            .call(json!({"argv": argv}).to_string(), &env)
+            .await
+            .unwrap_or_else(|e| panic!("bundled config help path {argv:?} failed: {e}"));
+    }
+
+    agent_home
+        .node
+        .shutdown()
+        .await
+        .expect("shut down agent home node");
 }

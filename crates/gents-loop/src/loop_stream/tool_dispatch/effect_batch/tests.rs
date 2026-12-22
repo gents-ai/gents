@@ -14,7 +14,9 @@ fn dispatcher_with_hook(hook: Arc<Hook>) -> (EffectDispatcher, Events) {
         tools: Arc::new(vec![Box::new(Probe(events.clone()))]),
         hook,
         parent_internal_id: "parent".into(),
+        depth: 0,
         fatal: Default::default(),
+        ancestor_fatals: Vec::new(),
         composed: Default::default(),
     };
     (dispatcher, events)
@@ -372,4 +374,142 @@ async fn replaced_tool_result_reaches_caller_without_fatal_termination() {
     let events = events.lock().unwrap();
     assert!(events.contains(&"finish:1:false".into()));
     assert!(events.contains(&"finish:2:false".into()));
+}
+
+#[test]
+fn child_dispatcher_depth_conforms_to_lean() {
+    gents_lean_vocab::families::plugin_resources_child_dispatchers::replay(|case| {
+        let depth = u32::try_from(case.parent_depth).unwrap();
+        gents_lean_vocab::families::plugin_resources_child_dispatchers::CompositionDepthOutput {
+            child_dispatcher: child_dispatcher_at(depth),
+        }
+    });
+}
+
+#[nuclei::test]
+async fn nested_composition_reaches_depth_cap_and_propagates_fatal() {
+    use crate::test_support::doubles::NestedEffectProbe;
+
+    let hook = Arc::new(Hook::default());
+    let events = hook.events.clone();
+    let dispatcher = EffectDispatcher {
+        tools: Arc::new(vec![Box::new(NestedEffectProbe(events.clone()))]),
+        hook,
+        parent_internal_id: "parent".into(),
+        depth: 0,
+        fatal: Default::default(),
+        ancestor_fatals: Vec::new(),
+        composed: Default::default(),
+    };
+    let outcome = dispatcher
+        .call(&parent(Default::default()), 1, "nest", r#"{"depth":1}"#)
+        .await
+        .unwrap();
+    assert_eq!(
+        outcome.model_facing_text(),
+        "node:1->node:2->node:3->leaf:4"
+    );
+    let events = events.lock().unwrap().clone();
+    let at = |event: &str| events.iter().position(|seen| seen == event).unwrap();
+    assert!(at("enter:1") < at("enter:2"));
+    assert!(at("enter:2") < at("enter:3"));
+    assert!(at("enter:3") < at("leaf:4"));
+    assert!(at("finish:4:false") < at("settle:3"));
+    assert!(at("settle:3") < at("finish:3:false"));
+    assert!(at("finish:3:false") < at("settle:2"));
+    assert!(at("settle:2") < at("finish:2:false"));
+    assert!(at("finish:2:false") < at("settle:1"));
+    assert!(at("settle:1") < at("finish:1:false"));
+
+    // A fatal hook termination at depth 2 propagates through depth 1 to the
+    // root dispatcher even when the depth-1 guest swallows the error.
+    let hook = Arc::new(Hook {
+        terminate_result: Some(2),
+        ..Hook::default()
+    });
+    let events = hook.events.clone();
+    let dispatcher = EffectDispatcher {
+        tools: Arc::new(vec![Box::new(NestedEffectProbe(events.clone()))]),
+        hook,
+        parent_internal_id: "parent".into(),
+        depth: 0,
+        fatal: Default::default(),
+        ancestor_fatals: Vec::new(),
+        composed: Default::default(),
+    };
+    let result = dispatcher
+        .call(
+            &parent(Default::default()),
+            1,
+            "nest",
+            r#"{"depth":1,"swallow_fatal":true}"#,
+        )
+        .await;
+    assert!(
+        matches!(&result, Err(ToolEffectError::Fatal(reason)) if reason == "settlement failed"),
+        "depth-2 fatal must propagate to depth-0 caller: {result:?}"
+    );
+    let action = dispatcher
+        .settle_parent_result(
+            "parent_tool",
+            None,
+            "{}",
+            &ToolOutcome::Completed("ok".into()),
+        )
+        .await;
+    assert!(
+        matches!(action, crate::ToolResultHookAction::Terminate { ref reason } if reason == "settlement failed"),
+        "root parent settlement must terminate on descendant fatal: {action:?}"
+    );
+    {
+        let events = events.lock().unwrap();
+        assert!(events.contains(&"swallowed:1".into()));
+        assert!(events.contains(&"finish:1:true".into()));
+    }
+
+    // Dropping the outer dispatch future mid-settlement after a grandchild
+    // records fatal still preserves the shared fatal latch on the root.
+    let hook = Arc::new(Hook {
+        terminate_result: Some(2),
+        ..Hook::default()
+    });
+    let events = hook.events.clone();
+    let root = EffectDispatcher {
+        tools: Arc::new(vec![Box::new(NestedEffectProbe(events))]),
+        hook: hook.clone(),
+        parent_internal_id: "parent".into(),
+        depth: 0,
+        fatal: Default::default(),
+        ancestor_fatals: Vec::new(),
+        composed: Default::default(),
+    };
+    let child_dispatcher = EffectDispatcher {
+        tools: root.tools.clone(),
+        hook,
+        parent_internal_id: "1".into(),
+        depth: 1,
+        fatal: Default::default(),
+        ancestor_fatals: vec![Arc::clone(&root.fatal)],
+        composed: Default::default(),
+    };
+    let grandchild_result = child_dispatcher
+        .call(&parent(Default::default()), 2, "nest", r#"{"depth":2}"#)
+        .await;
+    assert!(matches!(
+        grandchild_result,
+        Err(ToolEffectError::Fatal(ref reason)) if reason == "settlement failed"
+    ));
+    drop(child_dispatcher);
+    let action = root
+        .settle_parent_result(
+            "parent_tool",
+            None,
+            "{}",
+            &ToolOutcome::TimedOut { deadline_at: None },
+        )
+        .await;
+    assert!(
+        matches!(action, crate::ToolResultHookAction::Terminate { ref reason } if reason == "settlement failed"),
+        "shared fatal latch must survive dropped intermediate dispatcher: {action:?}"
+    );
 }
