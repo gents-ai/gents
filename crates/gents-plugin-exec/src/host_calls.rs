@@ -319,7 +319,13 @@ pub async fn run(
     };
     loop {
         nuclei::select! {
-            result = worker.as_mut() => return Ok(result??),
+            result = worker.as_mut() => {
+                let mut outcome = result??;
+                if let Some(session) = tools.as_mut() {
+                    session.attach_forwarded_parts(&mut outcome);
+                }
+                return Ok(outcome);
+            }
             _ = nuclei::time::sleep_until(deadline) => return Ok(failure(PluginVerdict::Timeout, "the plugin exceeded its wall-clock budget".into())),
             Some(call) = receiver.recv() => {
                 let response = nuclei::time::timeout_at(deadline, serve(&call.bytes, &mut tools, deadline)).await;

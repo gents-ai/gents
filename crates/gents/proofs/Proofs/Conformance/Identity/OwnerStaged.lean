@@ -231,4 +231,56 @@ def hostAccess : Family HostInput HostOutput where
     let carrier := if i.carrier == "host_access" then KeyCarrier.hostAccess else .foreign
     { outcome := (hostCursorGrant carrier i.target).name }
 
+structure CursorSeedInput where
+  requester : String
+  writer : String
+  tenantScoped : Bool
+  deriving ToJson, FromJson
+
+structure CursorSeedOutput where
+  outcome : String
+  writerReadable : Bool
+  adminCanRevoke : Bool
+  reseedPreservesRevocation : Bool
+  deriving ToJson
+
+private def cursorSeedFixture : State :=
+  { objects := ⟨"tenants", "tenant", "runtime"⟩ :: emptyHome.objects,
+    relations := ⟨"tenants", "tenant", "tenant_owner", .actor "user"⟩ :: emptyHome.relations,
+    enrolled := [] }
+
+private def cursorSeedCase (i : CursorSeedInput) : CursorSeedOutput :=
+  let parent := if i.tenantScoped then "tenant" else "node"
+  let dec := seedCursorDecision cursorSeedFixture "runtime" agentsOf i.requester cursorAuthority
+    i.writer i.tenantScoped
+  let seeded := seedCursor cursorSeedFixture "runtime" agentsOf i.requester "cursor" parent
+    i.writer cursorAuthority i.tenantScoped
+  let writerReadable := match dec with
+    | .direct | .staged _ => cursorReadable seeded i.writer
+    | _ => false
+  let (adminCanRevoke, reseedPreservesRevocation) := match dec with
+    | .direct | .staged _ =>
+        let revoked := request seeded "runtime" agentsOf "admin" cursorAuthority
+          ⟨"configuration", "cursor", "writer", .actor i.writer⟩ false
+        let revokedOk := !cursorReadable revoked i.writer
+        let reseeded := seedCursor revoked "runtime" agentsOf i.requester "cursor" parent
+          i.writer cursorAuthority i.tenantScoped
+        let preserved := cursorReadable reseeded i.writer == cursorReadable revoked i.writer
+        (revokedOk, preserved)
+    | _ => (false, true)
+  { outcome := dec.name, writerReadable, adminCanRevoke, reseedPreservesRevocation }
+
+/-- Cursor seeding per requester, target writer, and tenant scope, plus whether
+a Node administrator can revoke the seeded writer and whether re-seeding an
+existing cursor preserves that revocation. -/
+@[conformance_family]
+def cursorSeed : Family CursorSeedInput CursorSeedOutput where
+  inputs :=
+    (["user", "admin", "runtime", "agent", "outsider"].flatMap fun requester =>
+      ["agent", "outsider"].map fun writer =>
+        { requester, writer, tenantScoped := false }) ++
+    [{ requester := "agent", writer := "sibling", tenantScoped := false },
+     { requester := "user", writer := "agent", tenantScoped := true }]
+  model := cursorSeedCase
+
 end Conformance.OwnerStaged

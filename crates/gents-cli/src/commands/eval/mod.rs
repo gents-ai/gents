@@ -96,6 +96,7 @@ pub(crate) struct Deps<'a> {
 pub(crate) fn usage_error(command: &EvalCommand) -> Option<String> {
     match command {
         EvalCommand::Run(args) => run::profiles_by_cell(args).err(),
+        EvalCommand::Export(args) => export::validate_args(args).err(),
         _ => None,
     }
 }

@@ -39,6 +39,10 @@ impl FileLock {
     pub(crate) fn file(&self) -> &File {
         &self.0
     }
+
+    pub(crate) fn file_mut(&mut self) -> &mut File {
+        &mut self.0
+    }
 }
 
 impl Drop for FileLock {

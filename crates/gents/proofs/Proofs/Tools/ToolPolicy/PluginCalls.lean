@@ -312,4 +312,74 @@ theorem a_headless_call_never_asks (operatorAllows : Bool) :
       (uncoveredBind false operatorAllows).allowHint = true := by
   cases operatorAllows <;> decide
 
+/-- Bounds on multimodal image parts hoisted on the host from composed child
+tool results and forwarded up through the parent plugin's output envelope. -/
+def maxForwardedParts : Nat := 8
+def maxForwardedTotalBytes : Nat := 4 * 1024 * 1024
+
+/-- Whether one more child image part of `partBytes` (covering both `data` and
+`mimeType`) may be buffered on the host for forwarding to the parent plugin's
+final output. -/
+def admitForwardedPart (currentCount currentBytes partBytes : Nat) : Bool :=
+  currentCount < maxForwardedParts && currentBytes + partBytes ≤ maxForwardedTotalBytes
+
+theorem admitted_part_keeps_count_and_bytes_bounded
+    (currentCount currentBytes partBytes : Nat)
+    (h : admitForwardedPart currentCount currentBytes partBytes = true) :
+    currentCount + 1 ≤ maxForwardedParts ∧
+      currentBytes + partBytes ≤ maxForwardedTotalBytes := by
+  simp only [admitForwardedPart, Bool.and_eq_true, decide_eq_true_eq] at h
+  omega
+
+/-- Top-level shape of a parent plugin's final JSON output when merging
+host-buffered child multimodal image parts.
+`envelopeWithParts`: object with a `parts` array and no non-envelope sibling
+fields (only `response`, `parts`, and optional host-consumed `writes`).
+`objectWithPartsAndSiblings`: object with a `parts` array plus additional fields
+that `ToolResultContent::from_tool_output` would otherwise ignore unless folded
+into `response`. -/
+inductive ParentOutputShape where
+  | envelopeWithParts
+  | objectWithPartsAndSiblings
+  | bareImage
+  | other
+  deriving DecidableEq, Repr
+
+/-- How the host attaches buffered child multimodal parts to the parent
+plugin's output without losing the parent's own fields, `parts`, or top-level
+host-consumed `writes`. -/
+inductive MergeForwardedPlan where
+  | passThrough
+  | appendParts
+  | foldSiblingsAndAppendParts
+  | promoteBareImage
+  | wrapResponse
+  deriving DecidableEq, Repr
+
+def mergeForwardedParts
+    (parentSuccess hasForwarded : Bool)
+    (shape : ParentOutputShape) : MergeForwardedPlan :=
+  if !parentSuccess || !hasForwarded then
+    .passThrough
+  else
+    match shape with
+    | .envelopeWithParts => .appendParts
+    | .objectWithPartsAndSiblings => .foldSiblingsAndAppendParts
+    | .bareImage => .promoteBareImage
+    | .other => .wrapResponse
+
+theorem failed_parent_never_attaches_forwarded_parts
+    (hasForwarded : Bool) (shape : ParentOutputShape) :
+    mergeForwardedParts false hasForwarded shape = .passThrough := by
+  cases hasForwarded <;> cases shape <;> rfl
+
+theorem empty_forwarded_parts_preserves_parent_output
+    (parentSuccess : Bool) (shape : ParentOutputShape) :
+    mergeForwardedParts parentSuccess false shape = .passThrough := by
+  cases parentSuccess <;> cases shape <;> rfl
+
+theorem success_with_forwarded_parts_always_merges (shape : ParentOutputShape) :
+    mergeForwardedParts true true shape ≠ .passThrough := by
+  cases shape <;> decide
+
 end ToolPolicy.PluginCalls

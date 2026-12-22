@@ -96,13 +96,43 @@ fn text(value: &Value, field: &str) -> Option<String> {
     value[field].as_str().map(str::to_owned)
 }
 
-async fn source_matches(
+enum FilterEvaluation {
+    Matched,
+    DidNotMatch,
+    Failed(String),
+}
+
+async fn evaluate_source_filter(
     txn: &ConfigApplyTxn<'_>,
     collection: &str,
-    filter: Option<&str>,
+    filter: &str,
     doc_id: &str,
-) -> Result<bool> {
-    let filter = selection_filter(filter, Some(("_docID", doc_id)))?;
+) -> Result<FilterEvaluation> {
+    let combined = match selection_filter(Some(filter), Some(("_docID", doc_id))) {
+        Ok(combined) => combined,
+        Err(error) => return Ok(FilterEvaluation::Failed(error.to_string())),
+    };
+    let response = match txn
+        .execute(&format!(
+            "{{ {collection}(filter: {combined}, limit: 1) {{ _docID }} }}"
+        ))
+        .await
+    {
+        Ok(response) => response,
+        Err(error) if error.is_graphql_query_rejection() => {
+            return Ok(FilterEvaluation::Failed(error.to_string()));
+        }
+        Err(error) => return Err(error.into()),
+    };
+    Ok(if first_row(&response, collection)?.is_some() {
+        FilterEvaluation::Matched
+    } else {
+        FilterEvaluation::DidNotMatch
+    })
+}
+
+async fn source_exists(txn: &ConfigApplyTxn<'_>, collection: &str, doc_id: &str) -> Result<bool> {
+    let filter = selection_filter(None, Some(("_docID", doc_id)))?;
     let response = txn
         .execute(&format!(
             "{{ {collection}(filter: {filter}, limit: 1) {{ _docID }} }}"
@@ -132,16 +162,6 @@ async fn cursor_facts(
     else {
         return Ok(None);
     };
-    let doc_filter = doc_id
-        .map(|id| format!(", docID: [\"{}\"]", escape_graphql_string(id)))
-        .unwrap_or_default();
-    let response = txn
-        .execute(&format!(
-            "{{ _documentArrivals(collection: \"{}\", after: \"0\", limit: 1{doc_filter}) {{ head entries {{ cursor docID }} }} }}",
-            escape_graphql_string(collection),
-        ))
-        .await?;
-    let page = &response["data"]["_documentArrivals"];
     let parse = |value: &Value, what: &str| -> Result<u64> {
         value
             .as_str()
@@ -149,19 +169,42 @@ async fn cursor_facts(
             .parse()
             .with_context(|| format!("arrival journal {what} is not a position"))
     };
-    let arrival = page["entries"]
-        .as_array()
-        .context("arrival journal omitted entries")?
-        .first()
-        .map(|entry| parse(&entry["cursor"], "cursor"))
-        .transpose()?;
+    let escaped_collection = escape_graphql_string(collection);
+    let (head, arrival) = match doc_id {
+        None => {
+            let response = txn
+                .execute(&format!(
+                    "{{ _documentArrivals(collection: \"{escaped_collection}\", after: \"0\", limit: 1) {{ head }} }}",
+                ))
+                .await?;
+            let page = &response["data"]["_documentArrivals"];
+            (parse(&page["head"], "head")?, None)
+        }
+        Some(id) => {
+            let response = txn
+                .execute(&format!(
+                    "{{ _documentArrivals(collection: \"{escaped_collection}\", after: \"0\", limit: 1, docID: [\"{}\"]) {{ head entries {{ cursor }} }} }}",
+                    escape_graphql_string(id),
+                ))
+                .await?;
+            let page = &response["data"]["_documentArrivals"];
+            let head = parse(&page["head"], "head")?;
+            let arrival = page["entries"]
+                .as_array()
+                .context("arrival journal omitted entries")?
+                .first()
+                .map(|entry| parse(&entry["cursor"], "cursor"))
+                .transpose()?;
+            (head, arrival)
+        }
+    };
     Ok(Some(CursorFacts {
         after: record
             .cursor
             .after
             .parse()
             .context("arrival cursor is not a position")?,
-        head: parse(&page["head"], "head")?,
+        head,
         arrival,
     }))
 }
@@ -361,14 +404,25 @@ pub async fn explain_trigger_in_txn(
         None => None,
     };
     let grouped = source.as_ref().is_some_and(|source| source.group.is_some());
+    let mut filter_passed = false;
     if let (Some(source), Some(collection)) = (&source, &collection) {
         match &doc_id {
             None => {
                 let detail = "no source document given and none attempted yet";
                 trace.not_checked("source_document", detail);
-                trace.not_checked("filter", detail);
+                match source.filter.as_deref() {
+                    Some(filter) => match selection_filter(Some(filter), None) {
+                        Ok(_) => trace.not_checked("filter", detail),
+                        Err(error) => trace.failed(
+                            "filter",
+                            format!("event source filter {filter:?} is invalid: {error}"),
+                            "Fix the EventSource filter syntax or field names with `event-source update` (use unquoted GraphQL filter keys such as `{status: {_eq: \"open\"}}`).",
+                        ),
+                    },
+                    None => trace.not_checked("filter", detail),
+                }
             }
-            Some(id) if !source_matches(txn, collection, None, id).await? => {
+            Some(id) if !source_exists(txn, collection, id).await? => {
                 trace.failed(
                     "source_document",
                     format!("document {id} is not in {collection} on this node"),
@@ -382,15 +436,27 @@ pub async fn explain_trigger_in_txn(
                     format!("{collection} document {id} exists"),
                 );
                 match source.filter.as_deref() {
-                    None => trace.passed("filter", "the event source has no filter"),
-                    Some(filter) if source_matches(txn, collection, Some(filter), id).await? => {
-                        trace.passed("filter", format!("document matched {filter}"));
+                    None => {
+                        filter_passed = true;
+                        trace.passed("filter", "the event source has no filter");
                     }
-                    Some(filter) => trace.failed(
-                        "filter",
-                        format!("document does not match {filter}"),
-                        "Correct the event source filter or the document fields it tests.",
-                    ),
+                    Some(filter) => match evaluate_source_filter(txn, collection, filter, id).await?
+                    {
+                        FilterEvaluation::Matched => {
+                            filter_passed = true;
+                            trace.passed("filter", format!("document matched {filter}"));
+                        }
+                        FilterEvaluation::DidNotMatch => trace.failed(
+                            "filter",
+                            format!("document does not match {filter}"),
+                            "Correct the event source filter or the document fields it tests.",
+                        ),
+                        FilterEvaluation::Failed(error) => trace.failed(
+                            "filter",
+                            format!("event source filter {filter:?} failed to evaluate: {error}"),
+                            "Fix the EventSource filter syntax or field names with `event-source update` (use unquoted GraphQL filter keys such as `{status: {_eq: \"open\"}}`).",
+                        ),
+                    },
                 }
             }
         }
@@ -420,11 +486,17 @@ pub async fn explain_trigger_in_txn(
                 ),
                 (Some(arrival), _) => trace.passed(
                     "cursor",
-                    format!("cursor {} is at or past arrival {arrival} (journal head {})", facts.after, facts.head),
+                    format!(
+                        "cursor {} is at or past arrival {arrival} (journal head {})",
+                        facts.after, facts.head
+                    ),
                 ),
                 (None, Some(id)) => trace.failed(
                     "cursor",
-                    format!("document {id} has no arrival in the journal (cursor {}, head {})", facts.after, facts.head),
+                    format!(
+                        "document {id} has no arrival in the journal (cursor {}, head {})",
+                        facts.after, facts.head
+                    ),
                     "Only documents created after the Trigger registered arrive; a replicated document appears once it syncs.",
                 ),
                 (None, None) => trace.passed(
@@ -447,6 +519,10 @@ pub async fn explain_trigger_in_txn(
     let (mut fire_key, mut request_id, mut session_id) = (None, None, None);
     let attempted_this_doc =
         doc_id.as_ref().is_some() && observation.last_doc.as_ref() == doc_id.as_ref();
+    let cursor_at_or_past_arrival = cursor
+        .as_ref()
+        .is_some_and(|facts| facts.arrival.is_some_and(|arrival| facts.after >= arrival));
+    let past_without_rewind = filter_passed && cursor_at_or_past_arrival;
     match &fire_scope {
         Some(identity) => {
             let key = identity.fire_key();
@@ -474,9 +550,16 @@ pub async fn explain_trigger_in_txn(
                     trace.passed("materialization", "the fire committed its request");
                 }
                 None => {
-                    let reason = attempted_this_doc
-                        .then(|| observation.last_error.clone())
-                        .flatten();
+                    let status_is_success = matches!(
+                        observation.last_status.as_deref(),
+                        Some("fired" | "duplicate" | "skipped")
+                    );
+                    let active_last_error = (!status_is_success)
+                        .then_some(observation.last_error.as_deref())
+                        .flatten()
+                        .map(str::trim)
+                        .filter(|error| !error.is_empty());
+                    let reason = attempted_this_doc.then_some(active_last_error).flatten();
                     let advice = if trigger.session_id_template.is_some()
                         && trigger.create_session != Some(true)
                     {
@@ -484,23 +567,56 @@ pub async fn explain_trigger_in_txn(
                     } else {
                         ""
                     };
-                    let (detail, how) = match &reason {
-                        Some(reason) => (
-                            format!("no receipt for this document; the last attempt failed: {reason}"),
-                            format!("{advice}Fix the reported cause; the arrival is retried when configuration or the document changes."),
+                    let no_rewind = "Editing an EventSource, Trigger, or an already-arrived source document does not rewind the arrival cursor or create a new arrival, so past arrivals will not re-fire automatically; create a new source document to emit a fresh arrival.";
+                    let (detail, how, materialization) = match (reason, active_last_error) {
+                        (Some(reason), _) => (
+                            format!(
+                                "no receipt for this document; the last attempt failed: {reason}"
+                            ),
+                            if past_without_rewind {
+                                format!("{advice}Fix the reported cause. {no_rewind}")
+                            } else {
+                                format!(
+                                    "{advice}Fix the reported cause; the arrival is retried when configuration or the document changes."
+                                )
+                            },
+                            reason.to_owned(),
                         ),
-                        None => (
+                        (None, Some(prior_error)) => {
+                            let scope = match observation.last_doc.as_deref() {
+                                Some(doc) => format!("on {doc}"),
+                                None => "on an unrecorded document".to_owned(),
+                            };
+                            (
+                                format!(
+                                    "no receipt for this document (separate trigger last_error {scope}: {prior_error})"
+                                ),
+                                if past_without_rewind {
+                                    format!("{advice}{no_rewind} Also inspect trigger last_error {scope}.")
+                                } else {
+                                    format!(
+                                        "{advice}Inspect trigger last_error {scope}; otherwise wait for delivery."
+                                    )
+                                },
+                                format!(
+                                    "no attempt recorded for this document (separate trigger last_error {scope}: {prior_error})"
+                                ),
+                            )
+                        }
+                        (None, None) => (
                             "no receipt for this document".to_owned(),
-                            format!("{advice}A cursor past this arrival with no receipt means it was excluded or predates the Trigger; otherwise wait for delivery."),
+                            if past_without_rewind {
+                                format!("{advice}{no_rewind}")
+                            } else {
+                                format!(
+                                    "{advice}A cursor past this arrival with no receipt means it was excluded or predates the Trigger; otherwise wait for delivery."
+                                )
+                            },
+                            "no attempt recorded for this document".to_owned(),
                         ),
                     };
-                    trace.failed("fire", detail.clone(), how);
-                    trace.failed(
-                        "materialization",
-                        reason
-                            .unwrap_or_else(|| "no attempt recorded for this document".to_owned()),
-                        "",
-                    );
+                    trace.failed("fire", detail, how);
+                    trace.failed("materialization", materialization, "");
                 }
             }
         }
@@ -583,9 +699,14 @@ pub async fn explain_trigger_in_txn(
         "session_id_template": trigger.session_id_template,
         "create_session": trigger.create_session.unwrap_or(false),
         "max_fires_per_hour": trigger.effective_max_fires_per_hour(),
-        "cursor": cursor.as_ref().map(|facts| json!({"after": facts.after.to_string(), "journal_head": facts.head.to_string(), "arrival": facts.arrival.map(|a| a.to_string())})),
+        "cursor": cursor.as_ref().map(|facts| json!({
+            "after": facts.after.to_string(),
+            "journal_head": facts.head.to_string(),
+            "arrival": facts.arrival.map(|a| a.to_string()),
+        })),
         "last_status": observation.last_status,
         "last_error": observation.last_error,
+        "last_fired_source_doc_id": observation.last_doc,
         "fire_count": observation.fire_count,
     });
     Ok(trace.finish(
@@ -594,3 +715,6 @@ pub async fn explain_trigger_in_txn(
         metadata,
     ))
 }
+
+#[cfg(test)]
+mod tests;

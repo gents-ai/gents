@@ -587,11 +587,12 @@ async fn event_configuration_publication_rebinding_and_revocation_use_native_gra
                 &identity::Did::new(second.did())?,
             )
             .await?;
-            user.delete_actor_relationship(
-                "EventSourceCursor",
-                cursor_doc,
-                "writer",
-                &identity::Did::new(second.did())?,
+            user.request_owner_staged(
+                &gents_protocol::owner_staged::OwnerStagedChange::EventCursorWriter {
+                    cursor_doc_id: cursor_doc.to_owned(),
+                    agent_did: second.did().to_owned(),
+                },
+                false,
             )
             .await?;
             apply(&user, vec![document(Collection::Task, task(second.did()))]).await?;
