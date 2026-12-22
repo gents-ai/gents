@@ -1,7 +1,8 @@
 /* Preview data must go through the calling Agent's node door, never the
    desktop's User bridge, whether in a native webview or under CDP. */
-import { invoke, isTauri } from "@tauri-apps/api/core";
 import ReactDOM from "react-dom/client";
+
+import { inNativeShell, invokePreview } from "../../lib/nativeShell";
 
 import { installUxHost, type UxDataCallResult, type UxHost } from "@/contrib/plugin";
 import { loadRuntimeUxPlugin, probeId, sandboxHostOf } from "@/contrib/loader";
@@ -32,7 +33,7 @@ interface Target extends Binding {
 const DOOR_QUIET_MS = 400;
 const SETTLE_DEADLINE_MS = 15_000;
 
-const native = isTauri();
+const native = inNativeShell();
 const errors: PreviewConsoleEntry[] = [];
 const previewConsole = native
   ? capturePreviewConsole((entry) => errors.push(entry))
@@ -45,7 +46,7 @@ async function request<T>(
   verb: string,
   body: unknown,
 ): Promise<{ value: T } | { error: string }> {
-  if (native) return invoke("preview", { verb, body });
+  if (native) return invokePreview(verb, body);
   const response = await fetch(`/__preview/${verb}`, {
     method: "POST",
     body: JSON.stringify(body),
@@ -221,10 +222,7 @@ async function finish() {
       auditError = error instanceof Error ? error.message : String(error);
     }
   }
-  await invoke("preview", {
-    verb: "finished",
-    body: { status, audit, auditError, console: errors },
-  });
+  await invokePreview<void>("finished", { status, audit, auditError, console: errors });
 }
 
 window.__UX_PREVIEW__ = { settled, audit };

@@ -34,6 +34,9 @@ const previewTarget = {
     export default {
       id: "preview_probe",
       async register(ctx) {
+        if ("__TAURI_INTERNALS__" in window) throw new Error("native bridge reached the plugin frame");
+        // A hidden webview may never draw an animation frame.
+        window.requestAnimationFrame = () => 0;
         const { output } = await ctx.data.call("probe", "list", { limit: 1 }).catch(error => {
           console.error("Preview data:", error.message);
           throw error;
@@ -103,28 +106,30 @@ declare global {
 }
 
 async function nativePreview(page: Page, theme: string, reply: unknown) {
-  await page.addInitScript(
-    ({ target, reply }) => {
-      /* Hidden webviews may never draw an animation frame. */
-      window.requestAnimationFrame = () => 0;
-      if (window !== window.top) return;
-      const calls: unknown[] = [];
-      window.previewFinished = new Promise((resolve) => {
-        Object.assign(window, {
-          isTauri: true,
-          __TAURI_INTERNALS__: {
-            invoke: async (command: string, args: { verb: string }) => {
-              calls.push({ command, ...args });
-              if (args.verb === "finished") resolve(calls);
-              if (args.verb === "target") return { value: target };
-              return reply;
+  // Hold the preview entry point until the shell mock is installed in the
+  // top document only. No initialization script runs in plugin frames.
+  await page.route("**/src/ui/preview/main.tsx*", async (route) => {
+    await page.evaluate(
+      ({ target, reply }) => {
+        window.requestAnimationFrame = () => 0;
+        const calls: unknown[] = [];
+        window.previewFinished = new Promise((resolve) => {
+          Object.assign(window, {
+            __TAURI_INTERNALS__: {
+              invoke: async (command: string, args: { verb: string }) => {
+                calls.push({ command, ...args });
+                if (args.verb === "finished") resolve(calls);
+                if (args.verb === "target") return { value: target };
+                return reply;
+              },
             },
-          },
+          });
         });
-      });
-    },
-    { target: previewTarget, reply },
-  );
+      },
+      { target: previewTarget, reply },
+    );
+    await route.continue();
+  });
   await page.goto(`/ux-preview.html?theme=${theme}`);
   return page.evaluate(() => window.previewFinished);
 }

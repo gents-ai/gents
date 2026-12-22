@@ -86,11 +86,12 @@ mod tests {
 
     #[test]
     fn only_the_active_desktop_for_this_home_and_binary_counts() {
+        let install = tempfile::tempdir().unwrap();
         let root = tempfile::tempdir().unwrap();
         let other = tempfile::tempdir().unwrap();
         let home = root.path();
-        let cli = home.join("gents");
-        let app = home.join("gents-desktop-tauri");
+        let cli = install.path().join("gents");
+        let app = install.path().join("gents-desktop-tauri");
         let attached = |dir| Renderer::paired(dir, &cli).and_then(Renderer::attached);
         assert!(attached(home).is_none());
         File::create(&app)
@@ -105,7 +106,7 @@ mod tests {
         drop(lease);
         assert!(attached(home).is_none());
         let _lease = renderer.hold().unwrap();
-        let old = home.join("previous");
+        let old = install.path().join("previous");
         fs::rename(&app, &old).unwrap();
         symlink(&old, &app).unwrap();
         assert!(attached(home).is_none());

@@ -11,6 +11,11 @@ import type { ZoomAction } from "../ui/lib/zoom";
 export const inNativeShell = () =>
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+/** The isolated preview webview exposes this command, not the Desktop User bridge. */
+export function invokePreview<T>(verb: string, body: unknown) {
+  return invoke<T>("preview", { verb, body });
+}
+
 export const windowLabel = () => getCurrentWindow().label;
 
 /** The label of a plugin's own window, spelled as the shell spells it

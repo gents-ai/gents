@@ -940,16 +940,16 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             next: "policy get to see what you hold; policy check --permission NAME to test one permission.",
         },
         "page" => Page {
-            what: "a desktop page held on this node as a document: one ES module, optional stylesheet and datastore tool grants (tools grant). TypeScript/JSX compiles in process via oxc in source (kind: \"page\"), ux lint/preview, and pack build; page create/update stores compiled ESM directly.",
+            what: "a desktop page held on this node: one ES module, optional CSS and datastore grants. Use compiled ESM for page create/update. Source pages, ux lint/preview and pack build compile TypeScript/JSX with oxc.",
             commands: &[
-                "ux lint FILE  the static lint on one page file inside the tool root, compiling a .tsx, .ts, .jsx or .mts entry first; page/ID lints a page document",
-                "page lint ID  the static lint on a stored page's module and stylesheet",
-                "ux preview PLUGIN  render page/ID, a listed id or a page file in the real sandbox with this node's data, when a page renderer is attached; ux preview --help",
-                "ux list  options: limit, cursor; every page on this node with its door, areas and data grants",
-                "ux module ID  the module the desktop receives for a listed id, source capped at 64 KiB",
+                "ux lint FILE  lint a page file in the tool root (.tsx, .ts, .jsx, .mts or JS)",
+                "page lint ID  check a stored module and CSS",
+                "ux preview PLUGIN  render page/ID, a listed id or a file in the sandbox; ux preview --help",
+                "ux list  pages, areas and data grants; options: limit, cursor",
+                "ux module ID  source sent to Desktop (up to 64 KiB)",
             ],
             notes: "Each set replaces the whole field. set.enabled false unloads the page and withdraws its data access. A page document registers nav and plugin.pages only.",
-            next: "page lint ID, then ux preview page/ID if this build renders (lint says); fix what the reports name before saying the page works.",
+            next: "page lint ID, then ux preview page/ID. Fix reported issues before claiming success.",
         },
         "source" => Page {
             what: super::source::help::WHAT,
@@ -1013,7 +1013,7 @@ pub fn recipes(resource: &str) -> Vec<(&'static str, Vec<Step>)> {
                 (json!({"argv":["page","lint"],"target_id":"notes"}), None),
                 (
                     json!({"argv":["ux","preview","page/notes"]}),
-                    Some("where this build renders: read the visible text, console errors and each data call's rows"),
+                    Some("check visible text, console errors and data calls"),
                 ),
             ],
         )],
@@ -1323,7 +1323,7 @@ fn crud_page(
         }
     }
     let next = if resource == "page" && !context.renders {
-        "page lint ID (no page renderer attached; select this local node in Gents Desktop to render); fix what the report names before saying the page works."
+        "page lint ID (no page renderer attached). To render, select this local node in Gents Desktop."
     } else {
         page.next
     };
