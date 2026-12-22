@@ -80,8 +80,8 @@ def applyStep (s : State) (step : StepInput) : State :=
   else revoke s step.request
 
 def observe (subjects : List String) (s : State) : StepObservation :=
-  { holdings := subjects.map fun subject => { subject, 
-      tuples := (observedTuples.filter (holds s subject)).map Tuple.name }
+  { holdings := subjects.map fun subject =>
+      { subject, tuples := (observedTuples.filter (holds s subject)).map Tuple.name }
     receipts := s.receipts.reverse.map fun r =>
       { request := r.request, member := r.member, tuples := r.tuples.map Tuple.name
         withdrawn := r.withdrawn, owed := r.owed, restore := r.restore } }

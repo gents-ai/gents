@@ -792,10 +792,7 @@ async fn verify_denial_owed_until_owner_settles(
         1,
         "{provider:?}: {receipts:?}"
     );
-    assert!(
-        administration_owed(member.as_str(), &receipts),
-        "{provider:?}"
-    );
+    assert!(withdrawal_owed(member.as_str(), &receipts), "{provider:?}");
     assert_eq!(home.direct_permissions(&member).await?, 0, "{provider:?}");
     assert!(home.administers(&member).await?, "{provider:?}");
 
@@ -821,7 +818,7 @@ async fn verify_denial_owed_until_owner_settles(
     );
     assert!(home.administers(&member).await?, "{provider:?}");
     assert!(
-        administration_owed(member.as_str(), &home.receipts(&member).await?),
+        withdrawal_owed(member.as_str(), &home.receipts(&member).await?),
         "{provider:?}"
     );
 
@@ -832,7 +829,7 @@ async fn verify_denial_owed_until_owner_settles(
     );
     assert!(!home.administers(&member).await?, "{provider:?}");
     assert!(
-        !administration_owed(member.as_str(), &home.receipts(&member).await?),
+        !withdrawal_owed(member.as_str(), &home.receipts(&member).await?),
         "{provider:?}"
     );
     assert_eq!(

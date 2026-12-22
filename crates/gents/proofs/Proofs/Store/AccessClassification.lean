@@ -294,6 +294,7 @@ inductive StoreWrapper where
   | enrollmentGrantErrorIssueNotAbandoned
   | enrollmentGrantErrorRevoke
   | enrollmentGrantErrorRetire
+  | enrollmentLevelErrorRead
   | grantSetErrorGrant
   | grantSetErrorRollback
   | grantSetErrorRevoke

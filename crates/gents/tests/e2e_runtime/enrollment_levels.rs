@@ -22,14 +22,18 @@ use gents_session::request::lifecycle::{
     build_signed_client_request, submit_client_request, ExecutionOrigin, RequestIdentity,
     RequestSigner, RequestSpec,
 };
+use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::{
     approve_enrollment, settle_owed_withdrawals, EnrollmentApproval, EnrollmentApprovalError,
-    EnrollmentGrantError, EnrollmentLevelError, KeyIdentity, NodeIdentity,
+    EnrollmentGrantError, EnrollmentLevelError, GrantSet, NodeIdentity,
 };
-use gents_store::test_support::rows_when;
+use gents_store::test_support::{rows_when, TestStore};
 use serde_json::json;
+
+/// How many cases the model emits for each admission.
+const PROBES: usize = 13;
 
 const QUESTION: &str = "enrollment-levels-question";
 
@@ -59,9 +63,27 @@ enum Probe {
     UpdateOwnSession,
 }
 
+/// A User joining from a device of its own, whose transport identity is the
+/// User's.
+struct Candidate {
+    device: TestStore,
+}
+
+impl Candidate {
+    async fn new(name: &str) -> Self {
+        Self {
+            device: gents_session::test_support::test_p2p_db(name).await,
+        }
+    }
+
+    fn identity(&self) -> &dyn NodeIdentity {
+        self.device.node_identity.as_ref()
+    }
+}
+
 struct Member {
     name: &'static str,
-    identity: KeyIdentity,
+    candidate: Candidate,
     access: ConfigAccess,
     session: String,
     enrollment: EnrollmentRequestRecord,
@@ -104,16 +126,39 @@ async fn reads(access: &ConfigAccess, collection: &str, doc: &str) -> bool {
         .is_ok_and(|rows| rows["data"][collection][0]["_docID"] == doc)
 }
 
-async fn updates(access: &ConfigAccess, collection: &str, doc: &str, input: &str) -> bool {
-    access
-        .write(
-            "test.enrollment_levels.update",
-            &format!(
-                r#"mutation {{ update_{collection}(docID: "{doc}", input: {{ {input} }}) {{ _docID }} }}"#
-            ),
-        )
+/// Whether `member`'s signed update of the document took effect, as `owner`
+/// then reads it.
+async fn updates(
+    owner: &ConfigAccess,
+    member: &Member,
+    admission: Admission,
+    collection: Collection,
+    doc: &str,
+) -> bool {
+    let name = collection.graphql_type();
+    let probed = format!("probed as {admission:?}");
+    let attempt = member
+        .access
+        .transact_signed_conflict_rebuild("test.enrollment_levels.update", |txn| {
+            let mutation = format!(
+                r#"mutation($input: {name}MutationInputArg!) {{ update_{name}(docID: "{doc}", input: $input) {{ _docID }} }}"#
+            );
+            let variables = json!({"input": {"display_name": probed}});
+            Box::pin(async move {
+                txn.execute_desired_state_mutation(&mutation, &variables, collection, false)
+                    .await
+            })
+        })
+        .await;
+    let rows = owner
+        .execute(&format!(
+            r#"{{ {name}(docID: "{doc}") {{ display_name }} }}"#
+        ))
         .await
-        .is_ok_and(|rows| rows["data"][format!("update_{collection}")][0]["_docID"] == doc)
+        .unwrap();
+    let changed = rows["data"][name][0]["display_name"] == probed;
+    assert!(!changed || attempt.is_ok(), "{attempt:?}");
+    changed
 }
 
 async fn shares(access: &ConfigAccess, collection: &str, doc: &str, relation: &str) -> bool {
@@ -127,6 +172,13 @@ async fn shares(access: &ConfigAccess, collection: &str, doc: &str, relation: &s
 impl Home {
     async fn start(name: &str, backend: &ScriptedBackend) -> Self {
         let runtime_home = AgentRuntimeHome::start_with_p2p(name, backend.endpoint()).await;
+        GrantSet::HouseholdOwner
+            .grant(
+                &runtime_home.home.node_access(),
+                &runtime_home.home.user.did().parse().unwrap(),
+            )
+            .await
+            .unwrap();
         let owner = &runtime_home.home.user_access;
         let node = doc_id(owner, "Node", "node_did", runtime_home.home.node_did()).await;
         owner
@@ -179,9 +231,9 @@ impl Home {
         GraphqlEnrollmentStore::new(store.node.clone(), store.node_identity.clone())
     }
 
-    async fn request_to_join(&self, member: &KeyIdentity, label: &str) -> EnrollmentRequestRecord {
+    async fn request_to_join(&self, member: &Candidate, label: &str) -> EnrollmentRequestRecord {
         let store = &self.runtime_home.home.store;
-        let (peer, address) = wait_for_peer_identity(&store.node).await;
+        let (peer, address) = wait_for_peer_identity(&member.device.node).await;
         pending_enrollment_request(
             &store.node,
             &EnrollmentGeneration {
@@ -191,7 +243,7 @@ impl Home {
                 lease: Duration::from_secs(3600),
             },
             store.node_identity.as_ref(),
-            member,
+            member.identity(),
             &peer,
             &address,
         )
@@ -202,7 +254,7 @@ impl Home {
         &self,
         request: &EnrollmentRequestRecord,
         level: &EnrollmentLevel,
-    ) -> Result<(), EnrollmentApprovalError> {
+    ) -> Result<(), Box<EnrollmentApprovalError>> {
         let home = &self.runtime_home.home;
         let runtime = home.node_access();
         approve_enrollment(
@@ -228,11 +280,12 @@ impl Home {
         )
         .await
         .map(|_| ())
+        .map_err(Box::new)
     }
 
     async fn ask(
         &self,
-        member: &KeyIdentity,
+        member: &dyn NodeIdentity,
         access: &ConfigAccess,
         agent_did: &str,
         name: &str,
@@ -276,13 +329,22 @@ impl Home {
     /// A member approved at `level`, whose first question the shared Agent
     /// answered.
     async fn admit(&self, name: &'static str, level: &EnrollmentLevel) -> Member {
-        let identity = gents_store::test_support::test_identity("enrollment-levels");
-        let enrollment = self.request_to_join(&identity, name).await;
+        let candidate = Candidate::new(name).await;
+        let enrollment = self.request_to_join(&candidate, name).await;
         self.approve(&enrollment, level).await.unwrap();
-        let access = self.runtime_home.home.store.client_access(&identity);
-        self.ask(&identity, &access, &self.documents.shared_did, name)
-            .await
-            .unwrap();
+        let access = self
+            .runtime_home
+            .home
+            .store
+            .client_access(candidate.identity());
+        self.ask(
+            candidate.identity(),
+            &access,
+            &self.documents.shared_did,
+            name,
+        )
+        .await
+        .unwrap();
         self.completed(&access, name).await;
         let session = doc_id(
             &access,
@@ -293,7 +355,7 @@ impl Home {
         .await;
         Member {
             name,
-            identity,
+            candidate,
             access,
             session,
             enrollment,
@@ -302,27 +364,32 @@ impl Home {
 
     async fn probe(&self, member: &Member, admission: Admission, probe: Probe) -> bool {
         let (documents, access) = (&self.documents, &member.access);
+        let owner = &self.runtime_home.home.user_access;
         match probe {
             Probe::ReadNode => reads(access, "Node", &documents.node).await,
-            Probe::UpdateNode => updates(access, "Node", &documents.node, "enabled: true").await,
+            Probe::UpdateNode => {
+                updates(owner, member, admission, Collection::Node, &documents.node).await
+            }
             Probe::AdministerNode => shares(access, "Node", &documents.node, "administrator").await,
             Probe::ReadConfiguration => reads(access, "Tools", &documents.configuration).await,
             Probe::UpdateConfiguration => {
                 updates(
-                    access,
-                    "Tools",
+                    owner,
+                    member,
+                    admission,
+                    Collection::Tools,
                     &documents.configuration,
-                    r#"display_name: "probed""#,
                 )
                 .await
             }
             Probe::ReadSharedAgent => reads(access, "Agent", &documents.shared).await,
             Probe::UpdateSharedAgent => {
                 updates(
-                    access,
-                    "Agent",
+                    owner,
+                    member,
+                    admission,
+                    Collection::Agent,
                     &documents.shared,
-                    r#"description: "probed""#,
                 )
                 .await
             }
@@ -333,7 +400,7 @@ impl Home {
                     &documents.other_did
                 };
                 self.ask(
-                    &member.identity,
+                    member.candidate.identity(),
                     access,
                     agent,
                     &format!("{admission:?}-{probe:?}"),
@@ -351,7 +418,7 @@ impl Home {
             Probe::UpdateOwnSession => gents_session::session::update_session_title_with_source(
                 access,
                 self.runtime_home.home.node_did(),
-                Some(member.identity.did()),
+                Some(member.candidate.identity().did()),
                 &format!("{}-session", member.name),
                 "probed",
                 gents_protocol::session::SessionTitleSource::User,
@@ -361,16 +428,16 @@ impl Home {
         }
     }
 
-    async fn replay(&self, member: &Member, admission: Admission) {
-        let mut replayed = 0;
-        for case in family::cases::<bool, Admission, Probe>() {
-            if case.input.admission == admission {
-                let reached = self.probe(member, admission, case.input.probe).await;
-                case.check(reached);
-                replayed += 1;
-            }
+    async fn replay(
+        &self,
+        cases: &mut family::Cases<Admission, Probe>,
+        member: &Member,
+        admission: Admission,
+    ) {
+        for case in cases.drain(..PROBES) {
+            assert_eq!(case.input.admission, admission);
+            case.check(self.probe(member, admission, case.input.probe).await);
         }
-        assert_eq!(replayed, 13);
     }
 }
 
@@ -394,16 +461,21 @@ async fn each_enrollment_level_reaches_what_the_model_admits() {
         agents: vec![home.documents.shared_did.clone()],
     };
 
+    let mut cases = family::cases::<Admission, Probe>();
     let participant = home.admit("participant", &shared).await;
-    home.replay(&participant, Admission::Participant).await;
+    home.replay(&mut cases, &participant, Admission::Participant)
+        .await;
     let operator = home.admit("operator", &EnrollmentLevel::Operator).await;
-    home.replay(&operator, Admission::Operator).await;
+    home.replay(&mut cases, &operator, Admission::Operator)
+        .await;
 
     home.enrollments()
         .revoke_request(&participant.enrollment.request_id)
         .await
         .unwrap();
-    home.replay(&participant, Admission::EndedParticipant).await;
+    home.replay(&mut cases, &participant, Admission::EndedParticipant)
+        .await;
+    assert!(cases.is_empty());
 
     let owner = &home.runtime_home.home.user_access;
     let node_access = home.runtime_home.home.node_access();
@@ -415,7 +487,7 @@ async fn each_enrollment_level_reaches_what_the_model_admits() {
             "Agent",
             &home.documents.shared,
             "session_writer",
-            &participant.identity.did().parse().unwrap(),
+            &participant.candidate.identity().did().parse().unwrap(),
         )
         .await
         .unwrap());
@@ -428,21 +500,21 @@ async fn an_approval_never_shares_node_administration_or_narrows_a_live_member()
     let home = Home::start("enrollment-level-refusals", &backend).await;
     let owner = &home.runtime_home.home.user_access;
     let (member, second) = (
-        gents_store::test_support::test_identity("enrollment-levels"),
-        gents_store::test_support::test_identity("enrollment-levels"),
+        Candidate::new("first-member").await,
+        Candidate::new("second-member").await,
     );
     let every = EnrollmentLevel::Participant { agents: Vec::new() };
     let naming = |agent: &str| EnrollmentLevel::Participant {
         agents: vec![agent.to_owned()],
     };
-    let invokes = async |agent: &str, member: &KeyIdentity| {
+    let invokes = async |agent: &str, member: &Candidate| {
         let agent = doc_id(owner, "Agent", "agent_did", agent).await;
         owner
             .observe_actor_relationship(
                 "Agent",
                 &agent,
                 "session_writer",
-                &member.did().parse().unwrap(),
+                &member.identity().did().parse().unwrap(),
             )
             .await
             .unwrap()
@@ -450,13 +522,14 @@ async fn an_approval_never_shares_node_administration_or_narrows_a_live_member()
     let administrator = home.runtime_home.binding.agent_did.clone();
 
     let request = home.request_to_join(&member, "first").await;
-    let refused = home.approve(&request, &naming(&administrator)).await;
+    let refused = home
+        .approve(&request, &naming(&administrator))
+        .await
+        .unwrap_err();
     assert!(
         matches!(
-            refused,
-            Err(EnrollmentApprovalError::Level(
-                EnrollmentLevelError::AgentAdministers(_)
-            ))
+            *refused,
+            EnrollmentApprovalError::Level(EnrollmentLevelError::AgentAdministers(_))
         ),
         "{refused:?}"
     );
@@ -480,13 +553,11 @@ async fn an_approval_never_shares_node_administration_or_narrows_a_live_member()
         .await
         .unwrap();
     let narrower = home.request_to_join(&second, "third").await;
-    let refused = home.approve(&narrower, &every).await;
+    let refused = home.approve(&narrower, &every).await.unwrap_err();
     assert!(
         matches!(
-            refused,
-            Err(EnrollmentApprovalError::Grant(
-                EnrollmentGrantError::LevelExceeded
-            ))
+            *refused,
+            EnrollmentApprovalError::Grant(EnrollmentGrantError::LevelExceeded)
         ),
         "{refused:?}"
     );
@@ -501,7 +572,7 @@ async fn an_approval_never_shares_node_administration_or_narrows_a_live_member()
             "Node",
             &home.documents.node,
             "administrator",
-            &second.did().parse().unwrap(),
+            &second.identity().did().parse().unwrap(),
         )
         .await
         .unwrap());

@@ -460,7 +460,7 @@ pub enum EnrollmentGrantError {
          receipt kept, so approving the request again reissues it"
     )]
     Issue {
-        tuple: String,
+        tuple: Box<str>,
         #[source]
         source: ConfigClientError,
     },
@@ -470,14 +470,14 @@ pub enum EnrollmentGrantError {
          it withdraws them"
     )]
     IssueNotAbandoned {
-        tuple: String,
-        removing: String,
+        tuple: Box<str>,
+        removing: Box<str>,
         #[source]
         source: ConfigClientError,
     },
     #[error("revoking the derived {tuple} failed; the revocation was not published")]
     Revoke {
-        tuple: String,
+        tuple: Box<str>,
         #[source]
         source: ConfigClientError,
     },
@@ -774,14 +774,14 @@ where
                         "an abandoned enrollment grant kept authority it had issued"
                     );
                     return Err(EnrollmentGrantError::IssueNotAbandoned {
-                        tuple: tuple.name().into_owned(),
-                        removing: removed.name().into_owned(),
+                        tuple: tuple.name().into(),
+                        removing: removed.name().into(),
                         source,
                     });
                 }
             }
             return Err(EnrollmentGrantError::Issue {
-                tuple: tuple.name().into_owned(),
+                tuple: tuple.name().into(),
                 source,
             });
         }
@@ -860,7 +860,7 @@ impl EnrollmentGrantWithdrawal {
                     .revoke_node_permission(&self.member, *permission)
                     .await
                     .map_err(|source| EnrollmentGrantError::Revoke {
-                        tuple: tuple.name().into_owned(),
+                        tuple: tuple.name().into(),
                         source,
                     })?;
             }
@@ -900,7 +900,7 @@ impl EnrollmentGrantWithdrawal {
                 .remove(tuple)
                 .await
                 .map_err(|source| EnrollmentGrantError::Revoke {
-                    tuple: tuple.name().into_owned(),
+                    tuple: tuple.name().into(),
                     source,
                 })?;
         }

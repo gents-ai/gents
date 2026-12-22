@@ -455,7 +455,18 @@ fn level_steps_match_lean() {
 #[test]
 fn shareable_agents_match_lean() {
     use gents_lean_vocab::families::enrollment_grant_traces_share_cases as shares;
-    shares::replay(|input| shareable_agents(&input.agents));
+    shares::replay(|input| {
+        let agents: Vec<_> = input
+            .agents
+            .iter()
+            .map(|agent| AgentReach {
+                agent: agent.agent.clone(),
+                administers: agent.administers,
+                controls: agent.controls.clone(),
+            })
+            .collect();
+        shareable_agents(&agents)
+    });
 }
 
 #[test]
@@ -522,7 +533,7 @@ async fn a_grant_failing_at_any_tuple_leaves_none_of_its_authority() {
         let tuples = InMemoryTuples::holding(&other.tuples, Some(fail_at), false);
         let failed = issue_or_abandon(&tuples, &this, &receipts).await;
         assert!(
-            matches!(failed, Err(EnrollmentGrantError::Issue { tuple, .. }) if tuple == derived[fail_at].name()),
+            matches!(&failed, Err(EnrollmentGrantError::Issue { tuple, .. }) if **tuple == *derived[fail_at].name()),
             "{fail_at}: {failed:?}"
         );
         assert_eq!(tuples.held(), other.tuples, "{fail_at}");
@@ -554,9 +565,9 @@ async fn a_grant_whose_abandon_fails_is_repaired_by_a_retry_or_a_revocation() {
     let failed = issue_or_abandon(&tuples, &this, &receipts).await;
     assert!(
         matches!(
-            failed,
+            &failed,
             Err(EnrollmentGrantError::IssueNotAbandoned { tuple, removing, .. })
-                if tuple == derived[1].name() && removing == derived[0].name()
+                if **tuple == *derived[1].name() && **removing == *derived[0].name()
         ),
         "{failed:?}"
     );

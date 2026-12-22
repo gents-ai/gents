@@ -252,7 +252,7 @@ pub async fn resolve_level(
         .iter()
         .filter(|agent| {
             agent.node_did.as_deref() == Some(node_did)
-                && agent.tenant_id.is_none()
+                && agent.tenant_id.as_deref().is_none_or(str::is_empty)
                 && agent.enabled != Some(false)
         })
         .collect();
