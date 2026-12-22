@@ -21,22 +21,65 @@ use crate::p2p_reconcile::enrollment_reconcile::{
 const PAIRING_APPLIED_COLLECTION: [&str; 1] = ["PeerPairingApplied"];
 
 /// Whether `publication` stays idle on `node` (`Identity.NodePublication.periodic`):
-/// when it does, this says so once and returns only once `cancel` fires, and
-/// the caller writes nothing.
+/// when it does, this records `AwaitsTransportGrants` on the node, logs once,
+/// and returns only once `cancel` fires so the caller opens no subscriptions
+/// and writes nothing.
 pub(crate) async fn idles(
-    node: &EmbeddedNode,
+    node: &Arc<EmbeddedNode>,
     publication: Periodic,
     cancel: &CancellationToken,
 ) -> bool {
     if node_periodic(node, publication) == PeriodicLoop::Beats {
         return false;
     }
+    let transport = if gents_store::node_access::operations(node).is_some() {
+        TransportMode::Enabled
+    } else {
+        TransportMode::Disabled
+    };
+    let hub_count = configured_hub_count(node);
+    record_broadcast_status(
+        node,
+        BroadcastStatusSnapshot {
+            activity: decide_broadcast_activity(
+                transport,
+                PeriodicLoop::Idle,
+                BroadcastAudience::default(),
+            ),
+            connected_peer_count: 0,
+            enrolled_peer_count: 0,
+            replicator_count: 0,
+            hub_count,
+            audience_known: true,
+        },
+    );
     tracing::info!(
         ?publication,
         "peer publication waits for the home's provider to grant transport relationships"
     );
     cancel.cancelled().await;
     true
+}
+
+/// Record disabled broadcast state when an embedded node has no P2P transport
+/// without opening event or collection subscriptions.
+pub(crate) fn record_disabled(node: &Arc<EmbeddedNode>, publication: Periodic) {
+    let provider = node_periodic(node, publication);
+    record_broadcast_status(
+        node,
+        BroadcastStatusSnapshot {
+            activity: decide_broadcast_activity(
+                TransportMode::Disabled,
+                provider,
+                BroadcastAudience::default(),
+            ),
+            connected_peer_count: 0,
+            enrolled_peer_count: 0,
+            replicator_count: 0,
+            hub_count: 0,
+            audience_known: true,
+        },
+    );
 }
 
 /// Single owner of periodic peer-publication gating and wake subscriptions

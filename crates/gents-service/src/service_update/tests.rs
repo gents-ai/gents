@@ -1171,7 +1171,7 @@ fn service_definition_env_overrides_network_settings_for_target_transport() {
         DefinitionEnvValue::Unset
     );
 
-    let with_env_file = String::from_utf8(linux_updated).unwrap().replacen(
+    let with_env_file = String::from_utf8(linux_updated.clone()).unwrap().replacen(
         "[Service]\n",
         "[Service]\nEnvironmentFile=/etc/gents.env\n",
         1,
@@ -1181,6 +1181,69 @@ fn service_definition_env_overrides_network_settings_for_target_transport() {
             .definition_env_value(with_env_file.as_bytes(), "GENTS_P2P_TRANSPORT")
             .unwrap(),
         DefinitionEnvValue::External
+    );
+
+    let with_commented_continuation = linux_base.replacen(
+        "[Service]\n",
+        "[Service]\nEnvironment=FOO=1 \\\n# GENTS_P2P_TRANSPORT=none\nBAR=2\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(
+                with_commented_continuation.as_bytes(),
+                "GENTS_P2P_TRANSPORT"
+            )
+            .unwrap(),
+        DefinitionEnvValue::Unset
+    );
+
+    let with_tight_continuation = linux_base.replacen(
+        "[Service]\n",
+        "[Service]\nEnvironment=FOO=1\\\nGENTS_P2P_TRANSPORT=none\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_tight_continuation.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::Set("none".to_owned())
+    );
+
+    let with_unrelated_pass_env = linux_base.replacen(
+        "[Service]\n",
+        "[Service]\nPassEnvironment=UNRELATED_VAR\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_unrelated_pass_env.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::Unset
+    );
+
+    let with_matching_pass_env = linux_base.replacen(
+        "[Service]\n",
+        "[Service]\nPassEnvironment=GENTS_P2P_TRANSPORT\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_matching_pass_env.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::External
+    );
+
+    let with_reset_pass_env = linux_base.replacen(
+        "[Service]\n",
+        "[Service]\nPassEnvironment=GENTS_P2P_TRANSPORT\nPassEnvironment=\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_reset_pass_env.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::Unset
     );
 
     let bad_env_file = temp.path().join("bad-env.json");

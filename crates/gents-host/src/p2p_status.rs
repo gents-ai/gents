@@ -154,7 +154,10 @@ pub async fn load_runtime_http_p2p_status(
         if gents_store::node_access::operations(node).is_none() {
             return disabled_p2p_status();
         }
-        if state.activation_runtime.get().is_some() && latest_broadcast_status(node).is_none() {
+        if state.activation_runtime.get().is_some()
+            && node_periodic(node, Periodic::RegistryHeartbeat) == PeriodicLoop::Beats
+            && latest_broadcast_status(node).is_none()
+        {
             let mut rx = subscribe_broadcast_status(node);
             let _ = nuclei::time::timeout(INITIAL_GATE_SNAPSHOT_WAIT, async {
                 while rx.borrow().is_none() {
@@ -233,11 +236,10 @@ fn overlay_runtime_broadcast_state(state: &RuntimeHttpState, p2p: &mut Value) {
             provider,
             BroadcastAudience {
                 audience_known: snapshot.audience_known && live_replicators.is_some(),
-                has_connected_peers: live_connected > 0 || snapshot.connected_peer_count > 0,
+                has_connected_peers: live_connected > 0,
                 has_enrolled_peers: snapshot.enrolled_peer_count > 0,
-                has_replicators: live_replicators.is_some_and(|count| count > 0)
-                    || snapshot.replicator_count > 0,
-                has_hub: hub_count > 0 || snapshot.hub_count > 0,
+                has_replicators: live_replicators.unwrap_or(snapshot.replicator_count) > 0,
+                has_hub: hub_count > 0,
             },
         );
         map.insert(

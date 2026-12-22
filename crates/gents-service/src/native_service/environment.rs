@@ -321,6 +321,8 @@ pub(super) fn read_definition_env_value(
             let mut in_service = false;
             let mut found: Option<String> = None;
             let mut unsets: Vec<String> = Vec::new();
+            let mut passed: Vec<String> = Vec::new();
+            let mut has_env_file = false;
             while let Some(line) = lines.next() {
                 let trimmed = line.trim();
                 if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
@@ -330,7 +332,7 @@ pub(super) fn read_definition_env_value(
                     in_service = trimmed == "[Service]";
                     continue;
                 }
-                let directive = logical_line(line, &mut lines)?;
+                let directive = normalize_systemd_continuation(&logical_line(line, &mut lines)?);
                 if !in_service {
                     continue;
                 }
@@ -338,8 +340,16 @@ pub(super) fn read_definition_env_value(
                     continue;
                 };
                 match directive_key.trim() {
-                    "EnvironmentFile" | "PassEnvironment" => {
-                        return Ok(DefinitionEnvValue::External);
+                    "EnvironmentFile" => {
+                        has_env_file = !raw_value.trim().is_empty();
+                    }
+                    "PassEnvironment" => {
+                        let rhs = raw_value.trim();
+                        if rhs.is_empty() {
+                            passed.clear();
+                        } else {
+                            passed.extend(parse_systemd_assignments(rhs));
+                        }
                     }
                     "Environment" => {
                         let rhs = raw_value.trim();
@@ -366,6 +376,9 @@ pub(super) fn read_definition_env_value(
                     _ => {}
                 }
             }
+            if has_env_file || passed.iter().any(|var| var == key) {
+                return Ok(DefinitionEnvValue::External);
+            }
             // Per systemd.exec(5), UnsetEnvironment= applies after Environment=.
             for token in unsets {
                 if token == key {
@@ -382,6 +395,32 @@ pub(super) fn read_definition_env_value(
             })
         }
     }
+}
+
+/// Normalize a multi-line systemd directive per `systemd.syntax(7)`: drop
+/// comment lines inside continuations and replace each trailing continuation
+/// backslash + newline with a single space separator.
+fn normalize_systemd_continuation(directive: &str) -> String {
+    let mut normalized = String::with_capacity(directive.len());
+    let mut first = true;
+    for raw_line in directive.split('\n') {
+        let trimmed_start = raw_line.trim_start();
+        if !first && (trimmed_start.starts_with('#') || trimmed_start.starts_with(';')) {
+            continue;
+        }
+        let segment = if continuation(raw_line) {
+            let without_trailing_ws = raw_line.trim_end();
+            &without_trailing_ws[..without_trailing_ws.len() - 1]
+        } else {
+            raw_line
+        };
+        if !first {
+            normalized.push(' ');
+        }
+        normalized.push_str(segment);
+        first = false;
+    }
+    normalized
 }
 
 fn parse_systemd_assignments(raw: &str) -> Vec<String> {

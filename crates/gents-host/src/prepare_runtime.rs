@@ -241,7 +241,12 @@ async fn prepare_inner(
                             RuntimePreparationRefusal::Unavailable,
                             format!("Could not confirm the running runtime's access settings: {error:#}"),
                         )))?;
-                    validate_running_authority(&status, &config)?;
+                    validate_running_authority_for_change(
+                        &status,
+                        &config,
+                        requested_root.is_some(),
+                        !transport_matches,
+                    )?;
                 }
                 if let Some(root) = &requested_root {
                     ensure_requested_root_published(&authorization, &config, root).await?;
@@ -414,7 +419,17 @@ async fn ensure_requested_root_published(
     })
 }
 
+#[cfg(test)]
 fn validate_running_authority(status: &serde_json::Value, config: &StoredInitConfig) -> Result<()> {
+    validate_running_authority_for_change(status, config, true, false)
+}
+
+fn validate_running_authority_for_change(
+    status: &serde_json::Value,
+    config: &StoredInitConfig,
+    changing_root: bool,
+    changing_transport: bool,
+) -> Result<()> {
     let expected_ceiling = crate::tool_ceiling::format_tool_ceiling(config.tool_ceiling);
     let matches = status.get("node_did").and_then(serde_json::Value::as_str)
         == Some(config.node_did.as_str())
@@ -430,9 +445,16 @@ fn validate_running_authority(status: &serde_json::Value, config: &StoredInitCon
             .and_then(serde_json::Value::as_array)
             .is_some_and(Vec::is_empty);
     if !matches {
+        let change = match (changing_root, changing_transport) {
+            (true, true) => "changing the workspace root or P2P transport",
+            (true, false) => "changing the workspace root",
+            (false, _) => "changing the P2P transport",
+        };
         return Err(anyhow::Error::from(refusal(
             RuntimePreparationRefusal::Unavailable,
-            "The running runtime's access settings differ from its saved configuration. Stop it through its owner and reconcile access before changing the workspace root.",
+            format!(
+                "The running runtime's access settings differ from its saved configuration. Stop it through its owner and reconcile access before {change}."
+            ),
         )));
     }
     Ok(())

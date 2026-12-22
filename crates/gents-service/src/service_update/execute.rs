@@ -327,11 +327,10 @@ pub(super) async fn apply(
                         state.p2p_transport != crate::args::P2pTransportArg::None.as_str()
                     }),
                 };
-                let connected = if probe_restarted_peers {
-                    active_peers(&client, &authorization).await
-                } else {
-                    Ok(Vec::new())
-                };
+                if !probe_restarted_peers {
+                    break;
+                }
+                let connected = active_peers(&client, &authorization).await;
                 if peers_reconnected(&expected_peers, connected) {
                     break;
                 }

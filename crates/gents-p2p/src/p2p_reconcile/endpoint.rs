@@ -174,12 +174,6 @@ async fn endpoint_heartbeat(
     enrollment: Option<crate::p2p_reconcile::enrollment_reconcile::EnrollmentAuthorityHandle>,
     cancel: CancellationToken,
 ) -> Result<()> {
-    let mut gate = crate::peer_publication::PeerPublicationGate::new(
-        node.clone(),
-        gents_store::local::document_acp::Periodic::EndpointHeartbeat,
-        enrollment,
-        Some(identity.clone()),
-    );
     if crate::peer_publication::idles(
         &node,
         gents_store::local::document_acp::Periodic::EndpointHeartbeat,
@@ -190,13 +184,22 @@ async fn endpoint_heartbeat(
         return Ok(());
     }
     let Some(p2p) = gents_store::node_access::operations(&node) else {
-        let _ = gate.evaluate(&cancel).await;
+        crate::peer_publication::record_disabled(
+            &node,
+            gents_store::local::document_acp::Periodic::EndpointHeartbeat,
+        );
         tracing::debug!(
             "PeerRegistry endpoint heartbeat idle because embedded node has no P2P transport"
         );
         cancel.cancelled().await;
         return Ok(());
     };
+    let mut gate = crate::peer_publication::PeerPublicationGate::new(
+        node.clone(),
+        gents_store::local::document_acp::Periodic::EndpointHeartbeat,
+        enrollment,
+        Some(identity.clone()),
+    );
 
     let mut interval = nuclei::time::interval(intervals.endpoint_heartbeat);
     interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
