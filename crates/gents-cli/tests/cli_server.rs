@@ -167,10 +167,7 @@ fn wait_for_server_exit(
     serve: &mut ServeProcess,
     timeout: Duration,
 ) -> Result<std::process::ExitStatus> {
-    use wait_timeout::ChildExt as _;
-    if let Some(status) = serve
-        .child
-        .wait_timeout(timeout)
+    if let Some(status) = gents_store::native_spawn::wait_timeout(&mut serve.child, timeout)
         .context("waiting for server exit")?
     {
         return Ok(status);

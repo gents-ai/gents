@@ -55,7 +55,6 @@ hyper = { workspace = true, optional = true }
 net.workspace = true
 nuclei.workspace = true
 url.workspace = true
-eventsource-stream = "0.2.3"
 lens.workspace = true
 identity.workspace = true
 libc = "0.2"

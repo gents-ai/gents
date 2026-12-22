@@ -274,7 +274,6 @@ fn run_browser_helper(
 ) -> Result<()> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     use std::process::Stdio;
-    use wait_timeout::ChildExt as _;
     let temporary = tempfile::tempdir().context("creating browser clearing receipt directory")?;
     let receipt = temporary.path().join("browser-clear.json");
     let mut stderr = tempfile::tempfile().context("creating browser clearing stderr capture")?;
@@ -291,7 +290,7 @@ fn run_browser_helper(
         .stdout(Stdio::null())
         .stderr(stderr.try_clone()?);
     let mut child = gents_store::native_spawn::spawn_std(&mut command).context("starting Gents to clear browser data; install the matching Gents desktop app before resetting")?;
-    let status = match child.wait_timeout(timeout) {
+    let status = match gents_store::native_spawn::wait_timeout(&mut child, timeout) {
         Ok(Some(status)) => status,
         result => {
             let kill_error = child.kill().err();

@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use eventsource_stream::Eventsource;
+use gents_store::sse::{EventStreamError, Eventsource};
 use futures::StreamExt;
 use gents_protocol::mcp::{
     encode_mcp_header_value, extract_mcp_param_headers, is_recognized_modern_error_code,
@@ -779,7 +779,7 @@ async fn read_sse_rpc_response(
     while let Some(item) = stream.next().await {
         let event = match item {
             Ok(event) => event,
-            Err(eventsource_stream::EventStreamError::Transport(error)) => {
+            Err(EventStreamError::Transport(error)) => {
                 return Err(McpClientError::from_net(error));
             }
             Err(error) => {

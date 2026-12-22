@@ -4448,17 +4448,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "eventsource-stream"
-version = "0.2.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74fef4569247a5f429d9156b9d0a2599914385dd189c539334c625d8099d90ab"
-dependencies = [
- "futures-core",
- "nom",
- "pin-project-lite",
-]
-
-[[package]]
 name = "eyre"
 version = "0.6.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5351,7 +5340,6 @@ dependencies = [
  "tui-test-rs",
  "url",
  "uuid",
- "wait-timeout",
  "webbrowser",
 ]
 
@@ -5513,7 +5501,6 @@ dependencies = [
  "gents-store",
  "gents-tools",
  "gents-workspace-hack",
- "heck 0.5.0",
  "hostname",
  "identity",
  "libc",
@@ -6274,7 +6261,6 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "uuid",
- "wait-timeout",
 ]
 
 [[package]]
@@ -6299,7 +6285,6 @@ dependencies = [
  "document",
  "edge",
  "events",
- "eventsource-stream",
  "futures",
  "gents-claude",
  "gents-documents",
@@ -6424,7 +6409,6 @@ dependencies = [
  "document",
  "edge",
  "events",
- "eventsource-stream",
  "futures",
  "gents-claude",
  "gents-fs-runner",
@@ -6674,7 +6658,6 @@ dependencies = [
  "memchr",
  "miniz_oxide 0.8.9",
  "mio",
- "nom",
  "nuclei",
  "num-bigint",
  "num-integer",
