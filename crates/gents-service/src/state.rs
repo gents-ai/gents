@@ -49,6 +49,12 @@ pub struct StoredRuntimeState {
     pub p2p_listen_addresses: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub p2p_admission: Option<P2pAdmissionState>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub p2p_hub_count: usize,
+}
+
+fn is_zero(value: &usize) -> bool {
+    *value == 0
 }
 
 fn default_p2p_transport() -> String {

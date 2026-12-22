@@ -291,16 +291,22 @@ async fn diagnose_with_explicit_graphql_does_not_reuse_unrelated_local_p2p_state
             "http://127.0.0.1:1/api/v0/graphql",
         ],
     )?;
-    assert_eq!(
-        output.get("p2p_transport").and_then(Value::as_str),
-        Some("none")
+    assert!(
+        output.get("p2p_transport").is_some_and(Value::is_null),
+        "unreachable explicit graphql must not reuse local transport or fabricate none: {output}"
     );
     assert!(output.get("p2p_peer_id").is_none_or(Value::is_null));
-    assert_eq!(
+    assert!(
+        output
+            .get("p2p_broadcast_state")
+            .is_some_and(Value::is_null),
+        "unreachable explicit graphql must not fabricate broadcast state: {output}"
+    );
+    assert!(
         output
             .pointer("/checks/p2p/transport")
-            .and_then(Value::as_str),
-        Some("none")
+            .is_some_and(Value::is_null),
+        "unreachable explicit graphql check must not reuse local transport or fabricate none: {output}"
     );
 
     Ok(())

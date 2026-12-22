@@ -17,7 +17,7 @@ mod isolation;
 mod status_tests;
 mod systemd_status;
 pub mod update;
-pub use environment::read_environment_file;
+pub use environment::{read_environment_file, DefinitionEnvValue};
 pub use holder::{AnotherHomesService, ServiceHolder, ServiceRecord};
 
 #[cfg(not(all(feature = "native-e2e", debug_assertions)))]
@@ -1571,7 +1571,10 @@ fn definition_matches(
     })
 }
 
-fn render(platform: NativeServicePlatform, config: &NativeServiceConfig) -> Result<String> {
+pub(crate) fn render(
+    platform: NativeServicePlatform,
+    config: &NativeServiceConfig,
+) -> Result<String> {
     match platform {
         NativeServicePlatform::Macos => render_launchd(config),
         NativeServicePlatform::Linux => render_systemd(config),

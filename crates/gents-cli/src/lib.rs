@@ -128,7 +128,7 @@ Examples:
   gents runtime reset
   gents runtime reset --home /path/to/home";
 const SERVER_AFTER_HELP: &str = "\
-`server` reads the initialized home directory, starts the embedded DefraDB runtime, serves GraphQL locally, and starts PINC P2P for desktop pairing.
+`server` reads the initialized home directory, starts the embedded DefraDB runtime, serves GraphQL locally, and starts PINC P2P unless `--p2p-transport none`, `GENTS_P2P_TRANSPORT=none`, or `<HOME>/network.json` disables it.
 
 Common flow:
   gents

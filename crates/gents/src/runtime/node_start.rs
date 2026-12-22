@@ -116,6 +116,7 @@ async fn start_with_plugins(
     if let Some(desk) = &desk {
         composition.attach(desk.clone())?;
     }
+    let hub_count = p2p.as_ref().map_or(0, |config| config.hubs.len());
     let started = preflight
         .start_node_with_projection(
             key,
@@ -142,6 +143,7 @@ async fn start_with_plugins(
             &composition,
         )
         .await?;
+    gents_p2p::p2p::broadcast_gating::set_configured_hub_count(&started.0, hub_count);
     #[cfg(feature = "vera")]
     if let Some(desk) = desk {
         desk.attach(&started.0);
