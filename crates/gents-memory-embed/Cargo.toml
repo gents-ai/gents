@@ -7,9 +7,10 @@ repository.workspace = true
 description = "Bundled in-process multilingual embeddings for Gents agent memory"
 
 [dependencies]
-model2vec-rs = { version = "0.5.1", default-features = false, features = ["fancy-regex", "local-only"] }
-thiserror.workspace = true
 nuclei.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
 
 [lints]
 workspace = true
