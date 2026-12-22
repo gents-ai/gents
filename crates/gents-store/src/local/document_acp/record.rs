@@ -93,4 +93,16 @@ pub struct PendingPairingGrant {
     pub key: String,
     pub candidate: identity::Did,
     pub group: String,
+    pub standing: PairingGrant,
+}
+
+/// `DeviceList.PairingGrant`; a pairing that never reached its grant is
+/// `Absent` and records nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PairingGrant {
+    Absent,
+    Attempted,
+    Held,
+    Granted,
 }

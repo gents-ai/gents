@@ -260,10 +260,10 @@ pub(crate) async fn leave_bounded(
     let active = match begin_handover_follow(data, &certificate).await {
         Ok(active) => active,
         Err(error) => {
-            if let Err(resume_error) = hosted.resume().await {
+            if let Err(settle_error) = resume_unjournaled(data, resumed(hosted)).await {
                 tracing::warn!(
-                    error = %resume_error,
-                    "failed to resume proposals after handover recording failed before sending"
+                    error = %settle_error,
+                    "proposals stay paused after handover recording failed before sending"
                 );
             }
             return Err(error);
@@ -338,21 +338,24 @@ pub(crate) async fn leave_bounded(
             Ok(Moved::To(successor))
         }
         AfterDelivery::Resume => {
-            resume_after_refusal(data, async {
-                hosted
-                    .resume()
-                    .await
-                    .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))
-            })
-            .await?;
+            resume_unjournaled(data, resumed(hosted)).await?;
             Ok(Moved::Stayed)
         }
     }
 }
 
-// The watcher can redeliver a journaled certificate, so proposals must
-// remain fenced until the refusal is durably recorded.
-async fn resume_after_refusal(
+async fn resumed(hosted: &defra_node::EmbeddedVeraNode) -> Result<()> {
+    hosted
+        .resume()
+        .await
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))
+}
+
+/// Resume proposals once the journal holds no handover. The watcher
+/// redelivers a journaled certificate, and a journal write that reported an
+/// error may still have replaced the record, so proposals stay paused until
+/// the record is known to be clear.
+async fn resume_unjournaled(
     data: &Path,
     resume: impl std::future::Future<Output = Result<()>>,
 ) -> Result<()> {

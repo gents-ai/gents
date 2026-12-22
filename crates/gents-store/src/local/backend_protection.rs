@@ -346,7 +346,7 @@ async fn build_configured_within(
 /// failed with `error` starts its node once more on a port the system picks:
 /// the start was refused the kept port and `hooks` decide so
 /// (`HomeReach.restartsFresh`).
-pub fn restarts_fresh(
+pub async fn restarts_fresh(
     error: &BackendProtectionError,
     hooks: Option<&dyn document_acp::SharedHomeLifecycle>,
     data: &Path,
@@ -359,7 +359,7 @@ pub fn restarts_fresh(
     );
     match hooks {
         Some(hooks) if refused && asked == document_acp::ListenAsk::Kept => {
-            Ok(hooks.restarts_fresh(data, own_node)?)
+            Ok(hooks.restarts_fresh(data, own_node).await?)
         }
         _ => Ok(false),
     }
@@ -1218,7 +1218,7 @@ impl ProtectedBackendStore<'_> {
                     return Ok(started);
                 }
                 Err(error) => {
-                    if !restarts_fresh(&error, hooks, &self.data, did, listen)? {
+                    if !restarts_fresh(&error, hooks, &self.data, did, listen).await? {
                         return Err(error);
                     }
                     listen = document_acp::ListenAsk::Fresh;
@@ -1412,7 +1412,9 @@ impl PreflightProtectedBackendStore<'_> {
                     return Ok((node, admission));
                 }
                 Err(error) => {
-                    if !restarts_fresh(&error, hooks, &self.store.data, runtime.did(), listen)? {
+                    if !restarts_fresh(&error, hooks, &self.store.data, runtime.did(), listen)
+                        .await?
+                    {
                         return Err(error);
                     }
                     listen = document_acp::ListenAsk::Fresh;

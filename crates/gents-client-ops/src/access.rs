@@ -268,12 +268,16 @@ async fn resolve_config_access_inner(
     let runtime_identity = load_initialized_home_identity(&home_dir, &config)?;
     #[cfg(feature = "vera")]
     let p2p = match channel {
-        Some(OfflineChannel::Device(device)) => gents_host::serve::offline_device_channel_config(
-            &home_dir,
-            &data_dir,
-            runtime_identity.did(),
-            device,
-        )?,
+        Some(OfflineChannel::Device(device)) => {
+            let home = home_dir.clone();
+            let data = data_dir.clone();
+            let own = runtime_identity.did().to_owned();
+            let device = device.to_owned();
+            nuclei::task::spawn_blocking(move || {
+                gents_host::serve::offline_device_channel_config(&home, &data, &own, &device)
+            })
+            .await?
+        }
         Some(OfflineChannel::Pairing(bind)) => {
             let home = home_dir.clone();
             let data = data_dir.clone();

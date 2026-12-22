@@ -15,7 +15,7 @@ use gents_store::config_client::ConfigAccess;
 use gents_store::local::document_acp::administration::{self, AdministerNext};
 use gents_store::local::document_acp::{
     embedded_vera, recorded_deployment, update_deployment, DocumentAcpError, HomeDevice,
-    PendingPairingGrant, VeraConnection,
+    PairingGrant, PendingPairingGrant, VeraConnection,
 };
 use nuclei::sync::Mutex;
 use serde::{Deserialize, Serialize};
@@ -402,7 +402,7 @@ pub async fn remove_device(
     })?
 }
 
-pub(super) async fn record_pairing_grant(data: &Path, grant: PendingPairingGrant) -> Result<()> {
+async fn record_pairing_grant(data: &Path, grant: PendingPairingGrant) -> Result<()> {
     run_blocking_record(data, move |data| {
         update_deployment(data, |deployment| {
             if deployment
@@ -446,16 +446,99 @@ pub(super) async fn clear_pairing_grant(data: &Path, key: &str) -> Result<()> {
     .await
 }
 
-/// `DeviceList.mayFinishInterruptedPairing`.
-fn may_finish_interrupted_pairing(grant_attempted: bool) -> bool {
-    !grant_attempted
+/// `DeviceList.GrantCleanup`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum GrantCleanup {
+    Finish,
+    Revoke,
+    Retain,
 }
 
-pub(super) async fn confirm_pairing_grant_absent(data: &Path, key: &str) -> Result<()> {
-    if !may_finish_interrupted_pairing(pending_pairing_grant(data, key).await?.is_some()) {
-        return Err(DocumentAcpError::PairingGrantOwnershipUnknown);
+/// `DeviceList.settleInterruptedGrant`.
+fn settle_interrupted_grant(grant: PairingGrant) -> GrantCleanup {
+    match grant {
+        PairingGrant::Absent | PairingGrant::Held => GrantCleanup::Finish,
+        PairingGrant::Granted => GrantCleanup::Revoke,
+        PairingGrant::Attempted => GrantCleanup::Retain,
     }
-    Ok(())
+}
+
+/// Journal the grant this pairing is about to write, with whether `candidate`
+/// already holds it, then write it and journal that it was written.
+pub(super) async fn grant_pairing_membership(
+    data: &Path,
+    owner: &ConfigAccess,
+    key: &str,
+    candidate: &identity::Did,
+    group: &str,
+) -> Result<String> {
+    let held = owner
+        .holds_shared_device_membership(group, candidate)
+        .await
+        .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
+    record_pairing_grant(
+        data,
+        PendingPairingGrant {
+            operation: rand::random(),
+            key: key.to_owned(),
+            candidate: candidate.clone(),
+            group: group.to_owned(),
+            standing: if held == Some(true) {
+                PairingGrant::Held
+            } else {
+                PairingGrant::Attempted
+            },
+        },
+    )
+    .await?;
+    let document = owner
+        .set_shared_device_membership(group, candidate, true)
+        .await
+        .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
+    if held == Some(false) {
+        confirm_pairing_grant(data, key).await?;
+    }
+    Ok(document)
+}
+
+async fn confirm_pairing_grant(data: &Path, key: &str) -> Result<()> {
+    let key = key.to_owned();
+    run_blocking_record(data, move |data| {
+        update_deployment(data, |deployment| {
+            let grant = deployment
+                .pending_pairing_grants
+                .iter_mut()
+                .find(|grant| grant.key == key)
+                .ok_or(DocumentAcpError::DevicesDamaged)?;
+            grant.standing = PairingGrant::Granted;
+            Ok(Some(()))
+        })?;
+        Ok(())
+    })
+    .await
+}
+
+/// Once the interrupted pairing's Vera key is gone, settle the grant its
+/// journal records.
+pub(super) async fn settle_pairing_grant(
+    data: &Path,
+    owner: &ConfigAccess,
+    key: &str,
+) -> Result<()> {
+    let grant = pending_pairing_grant(data, key).await?;
+    let standing = grant
+        .as_ref()
+        .map_or(PairingGrant::Absent, |grant| grant.standing);
+    match (settle_interrupted_grant(standing), grant) {
+        (GrantCleanup::Finish, _) => clear_pairing_grant(data, key).await,
+        (GrantCleanup::Revoke, Some(grant)) => {
+            revoke_attempted_grant(data, owner, &grant.group, &grant).await
+        }
+        (GrantCleanup::Revoke | GrantCleanup::Retain, _) => {
+            Err(DocumentAcpError::PairingGrantOwnershipUnknown)
+        }
+    }
 }
 
 /// `DeviceList.withdrawInterruptedPairing`.
@@ -495,7 +578,13 @@ pub async fn withdraw_unenrolled_device(
         .as_ref()
         .is_some_and(|device| device.key != expected_key)
     {
-        return confirm_pairing_grant_absent(data, expected_key).await;
+        // The candidate's current membership belongs to its later key.
+        return match grant.map(|grant| settle_interrupted_grant(grant.standing)) {
+            None | Some(GrantCleanup::Finish) => clear_pairing_grant(data, expected_key).await,
+            Some(GrantCleanup::Revoke | GrantCleanup::Retain) => {
+                Err(DocumentAcpError::PairingGrantOwnershipUnknown)
+            }
+        };
     }
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
     let key = embedded_vera::device_key(expected_key)?;
@@ -545,9 +634,7 @@ pub async fn withdraw_unenrolled_device(
             return Err(unsettled.error);
         }
     }
-    if !may_finish_interrupted_pairing(grant.is_some()) {
-        return Err(DocumentAcpError::PairingGrantOwnershipUnknown);
-    }
+    settle_pairing_grant(data, owner, expected_key).await?;
     if let Some(device) = listed {
         for replaced in &device.replaced {
             if replaced != expected_key {

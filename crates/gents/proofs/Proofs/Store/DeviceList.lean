@@ -236,15 +236,48 @@ def withdrawInterruptedPairing (voterCertified : Bool) : Bool :=
 theorem a_certified_pairing_survives_a_lost_confirmation :
     withdrawInterruptedPairing true = false := rfl
 
-/-- Decision: a pairing that never attempted its ACP grant owns no grants to
-withdraw; it may finish after removing its Vera key. An attempted grant with
-unknown provenance keeps its recovery journal. External premise: the embedded
-Vera provider stages relationship writes and cannot establish prior tuple
-existence or conditionally remove the tuple it created. -/
-def mayFinishInterruptedPairing (grantAttempted : Bool) : Bool :=
-  !grantAttempted
+/-- What the pairing's journal says of its ACP grant. -/
+inductive PairingGrant where
+  /-- The pairing never reached its grant. -/
+  | absent
+  /-- The grant was journaled, and nothing says whether it was written or
+  whose relations the candidate holds. -/
+  | attempted
+  /-- The candidate held every relation before the pairing granted any. -/
+  | held
+  /-- The candidate held no relation before the pairing, and the pairing's
+  grant was written. -/
+  | granted
+  deriving DecidableEq, Repr
 
-theorem an_ambiguous_grant_keeps_recovery_intent :
-    mayFinishInterruptedPairing true = false := rfl
+inductive GrantCleanup where
+  | finish
+  | revoke
+  /-- Keep the journal until the account removes the device. -/
+  | retain
+  deriving DecidableEq, Repr
+
+/-- Decision: once its Vera key is gone, an interrupted pairing revokes only
+the grant its journal shows it wrote, leaves relations that predate it, and
+keeps the journal of a grant of unknown ownership. The pairing journals the
+attempt before it grants and the ownership once the grant returned.
+External premises: DefraDB answers whether a relation is held only once the
+relation has no unsettled write. Relations are keyed by document, relation and
+actor, so an account that grants a relation the pairing already granted adds
+nothing the store can tell apart; only an operation recorded with the relation
+could attribute it, which the pinned provider does not offer. -/
+def settleInterruptedGrant : PairingGrant → GrantCleanup
+  | .absent => .finish
+  | .held => .finish
+  | .granted => .revoke
+  | .attempted => .retain
+
+theorem only_a_grant_the_pairing_wrote_is_revoked (grant : PairingGrant) :
+    settleInterruptedGrant grant = .revoke ↔ grant = .granted := by
+  cases grant <;> simp [settleInterruptedGrant]
+
+theorem only_an_ambiguous_grant_blocks_the_next_pairing (grant : PairingGrant) :
+    settleInterruptedGrant grant = .retain ↔ grant = .attempted := by
+  cases grant <;> simp [settleInterruptedGrant]
 
 end DeviceList

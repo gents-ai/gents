@@ -1157,7 +1157,9 @@ async fn start_init_node(
             Ok(node) => return Ok((node, graphql_url, owner_staged)),
             Err(error) => {
                 let own = initialized_identity.node_identity_did.as_str();
-                if !restarts_fresh(&error, Some(shared_home.as_ref()), data_dir, own, listen)? {
+                if !restarts_fresh(&error, Some(shared_home.as_ref()), data_dir, own, listen)
+                    .await?
+                {
                     return Err(anyhow::Error::from(error)
                         .context("building embedded DefraDB node for init"));
                 }

@@ -539,7 +539,7 @@ async fn failed_handover_cleanup_keeps_proposals_paused() -> anyhow::Result<()> 
     let home = tempfile::tempdir()?;
     std::fs::write(home.path().join(super::DEPLOYMENT_RECORD), b"{")?;
     let mut resumed = false;
-    let result = super::resume_after_refusal(home.path(), async {
+    let result = super::resume_unjournaled(home.path(), async {
         resumed = true;
         Ok(())
     })
@@ -547,4 +547,36 @@ async fn failed_handover_cleanup_keeps_proposals_paused() -> anyhow::Result<()> 
     assert!(result.is_err());
     assert!(!resumed);
     Ok(())
+}
+
+#[nuclei::test(threads = 4)]
+async fn proposals_resume_only_after_the_journaled_handover_is_gone() -> anyhow::Result<()> {
+    use gents_store::local::document_acp::{recorded_deployment, PendingHandover, PendingSwitch};
+    let paired = Paired::start().await?;
+    let data = &paired.active_home.data;
+    let holder = paired.key_of(&paired.backup_home)?;
+    // A journal write can report an error after it replaced the record.
+    crate::role::begin_handover(
+        data,
+        PendingSwitch::Backup {
+            holder: holder.clone(),
+            active: free_listen()?,
+        },
+        PendingHandover {
+            holder,
+            term: 1,
+            certificate: serde_json::Value::Null,
+        },
+    )?;
+    let mut journaled = None;
+    super::resume_unjournaled(data, async {
+        journaled =
+            Some(recorded_deployment(data)?.is_some_and(|record| {
+                record.pending.is_some() || record.pending_handover.is_some()
+            }));
+        Ok(())
+    })
+    .await?;
+    assert_eq!(journaled, Some(false));
+    paired.stop().await
 }

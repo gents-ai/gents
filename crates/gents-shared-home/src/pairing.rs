@@ -57,7 +57,7 @@ use gents_store::local::backend_protection::{
 };
 use gents_store::local::document_acp::{
     embedded_vera, recorded_deployment, vera_dir, Deployment, DevicePart, DocumentAcpError,
-    HomeDevice, Membership, PendingPairingGrant, SharedDevice, VeraConnection, DEPLOYMENT_RECORD,
+    HomeDevice, Membership, SharedDevice, VeraConnection, DEPLOYMENT_RECORD,
 };
 use gents_store::local::store_key::StoreKey;
 use gents_store::schema::catalog::SharedTransportHome;
@@ -473,20 +473,14 @@ async fn pair_device_inner(
         previous,
     };
     let grant = async {
-        device_state::record_pairing_grant(
+        let device_node = device_state::grant_pairing_membership(
             data,
-            PendingPairingGrant {
-                operation: rand::random(),
-                key: rollback.key.clone(),
-                candidate: candidate.clone(),
-                group: scope.group.clone(),
-            },
+            owner,
+            &rollback.key,
+            &candidate,
+            &scope.group,
         )
         .await?;
-        let device_node = owner
-            .set_shared_device_membership(&scope.group, &candidate, true)
-            .await
-            .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
         let key = rollback.key.clone();
         let document = device_node.clone();
         device_sync::with_devices(data, move |book| book.register_node(&key, document)).await?;
@@ -686,7 +680,7 @@ async fn rollback_failed_pairing(
         tracing::warn!(error = %unsettled.error, key = %rollback.key, "paired key removal did not settle");
         return;
     }
-    if let Err(error) = device_state::confirm_pairing_grant_absent(data, &rollback.key).await {
+    if let Err(error) = device_state::settle_pairing_grant(data, owner, &rollback.key).await {
         tracing::warn!(%error, key = %rollback.key, "paired membership removal did not settle");
         if rollback.previous.is_none() {
             return;

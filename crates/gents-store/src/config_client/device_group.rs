@@ -159,6 +159,50 @@ impl ConfigAccess {
         registration_evidence(signer, device, node).await
     }
 
+    /// Whether `device` holds every relation
+    /// [`set_shared_device_membership`](Self::set_shared_device_membership)
+    /// writes, or none of them; `None` when it holds only some.
+    pub async fn holds_shared_device_membership(
+        &self,
+        group: &str,
+        device: &Did,
+    ) -> Result<Option<bool>, ConfigClientError> {
+        use gents_protocol::schemas::NODE_NAME;
+
+        let response = self
+            .execute_with_variables(
+                "query($did: String!) { Node(filter: {node_did: {_eq: $did}}, limit: 2) { _docID } }",
+                &serde_json::json!({"did": device.as_str()}),
+            )
+            .await?;
+        let rows = response["data"][NODE_NAME]
+            .as_array()
+            .ok_or(ConfigClientError::SharedDeviceAdmission)?;
+        let mut held = vec![
+            self.observe_actor_relationship(ACCOUNT_DEVICE_GROUP_NAME, group, "member", device)
+                .await?,
+        ];
+        match rows.as_slice() {
+            [] => held.push(false),
+            [row] => {
+                let node = row["_docID"]
+                    .as_str()
+                    .ok_or(ConfigClientError::SharedDeviceAdmission)?;
+                for relation in ["transport_publisher", "runtime_reader"] {
+                    held.push(
+                        self.observe_actor_relationship(NODE_NAME, node, relation, device)
+                            .await?,
+                    );
+                }
+            }
+            _ => return Err(ConfigClientError::SharedDeviceAdmission),
+        }
+        Ok(held
+            .iter()
+            .all(|other| *other == held[0])
+            .then_some(held[0]))
+    }
+
     /// Update the publisher grant on this device's Node together with its group
     /// membership. Only the account holding both objects may enroll the device.
     pub async fn set_shared_device_membership(

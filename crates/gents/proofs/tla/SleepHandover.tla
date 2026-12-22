@@ -11,8 +11,11 @@ EXTENDS LeanDecision_DeviceSwitch
 \* An approved certificate is journaled before delivery, and the switch
 \* watcher redelivers a journaled certificate on every probe, so a refused
 \* handover may resume proposals only after its journal entry is gone.
+\* A journal write that reports an error may still have replaced the record,
+\* so it is settled like a refusal. Vera stores the announcement before it
+\* returns the change, so a restart keeps the pause (`HostedNode::hand_over`).
 CONSTANTS ContinueOnRelease, FollowWithoutRoute, ResumeOnApprovalError,
-          ResumeBeforeAbandon
+          ResumeBeforeAbandon, ResumeOnJournalError
 VARIABLES pc, locked, paused, journaled, successor
 vars == <<pc, locked, paused, journaled, successor>>
 
@@ -31,6 +34,14 @@ Release == /\ locked
 Approval == /\ pc = "approval"
             /\ pc' = "delivery" /\ journaled' = TRUE
             /\ UNCHANGED <<locked, paused, successor>>
+
+JournalError == \E landed \in BOOLEAN:
+                /\ pc = "approval"
+                /\ journaled' = landed
+                /\ IF ResumeOnJournalError
+                     THEN pc' = "done" /\ paused' = FALSE
+                     ELSE pc' = "cleanup" /\ UNCHANGED paused
+                /\ UNCHANGED <<locked, successor>>
 
 ApprovalError == /\ pc = "approval"
                  /\ pc' = "done"
@@ -66,7 +77,7 @@ RouteError == /\ pc = "route"
 Follow == /\ pc = "follow" /\ pc' = "done" /\ paused' = FALSE /\ journaled' = FALSE
           /\ UNCHANGED <<locked, successor>>
 
-Next == Announce \/ Release \/ Approval \/ ApprovalError \/ Delivery \/ Route \/ RouteError \/ Follow
+Next == Announce \/ Release \/ Approval \/ JournalError \/ ApprovalError \/ Delivery \/ Route \/ RouteError \/ Follow
         \/ AbandonDone \/ AbandonFailed \/ Redeliver
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 Settled == (pc \in {"done", "abandoned"}) => ~paused

@@ -45,7 +45,8 @@ pub use host_answer::HostAnswer;
 #[cfg(feature = "http-server")]
 pub use http_edge::HttpEdge;
 pub use record::{
-    DevicePart, HomeDevice, PendingHandover, PendingPairingGrant, PendingSwitch, RelayedAddress,
+    DevicePart, HomeDevice, PairingGrant, PendingHandover, PendingPairingGrant, PendingSwitch,
+    RelayedAddress,
 };
 
 const VERA_DIR_NAME: &str = "vera";
@@ -71,7 +72,11 @@ pub trait SharedHomeLifecycle: Send + Sync {
     /// After a start that asked for the kept port was refused its listener:
     /// whether the open starts its node once more on a port the system picks
     /// (`HomeReach.restartsFresh`).
-    fn restarts_fresh(&self, data: &Path, own_node: &str) -> Result<bool>;
+    fn restarts_fresh<'a>(
+        &'a self,
+        data: &'a Path,
+        own_node: &'a str,
+    ) -> futures::future::BoxFuture<'a, Result<bool>>;
 
     /// Before the node of a shared home starts: wait for its kept port when
     /// another program holds it and other devices dial it.
