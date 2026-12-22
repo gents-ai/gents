@@ -641,4 +641,45 @@ theorem aggregate_actor_window_bound (receipts : List ActorReceipt) (actors : Li
       have hrest := ih (fun x hx => heach x (List.mem_cons_of_mem _ hx))
       omega
 
+/-- Coarse classification of a Trigger's `last_status` for monotonic
+runtime-field updates. -/
+inductive RuntimeStatus where
+  | none
+  | fired
+  | duplicate
+  | skipped
+  | error
+  | unacknowledged
+  | budgetExhausted
+  deriving DecidableEq, Repr
+
+/-- Whether `update_trigger_runtime_fields` applies an incoming status/error
+write or preserves a disabled Trigger's `budget_exhausted` stop. While
+disabled after a budget stop, lagging detached writes (`fired`, `duplicate`,
+`error`, `unacknowledged`) and queued post-stop dispatches (`skipped`) keep
+`last_status = "budget_exhausted"` and `last_error` intact while still
+applying any `fire_count` delta. Re-enabling (`enabled = true`) allows new
+runtime statuses to replace it. -/
+inductive RuntimeStatusAction where
+  | apply
+  | preserveBudgetStop
+  deriving DecidableEq, Repr
+
+def runtimeStatusAction (enabled : Bool) (current incoming : RuntimeStatus) :
+    RuntimeStatusAction :=
+  if !enabled && current == .budgetExhausted && incoming != .none && incoming != .budgetExhausted
+  then .preserveBudgetStop
+  else .apply
+
+theorem budget_stop_status_is_preserved_while_disabled
+    (incoming : RuntimeStatus) (h_some : incoming ≠ .none)
+    (h_ne : incoming ≠ .budgetExhausted) :
+    runtimeStatusAction false .budgetExhausted incoming = .preserveBudgetStop := by
+  cases incoming <;> simp_all [runtimeStatusAction]
+
+theorem reenabled_trigger_accepts_new_runtime_status
+    (current incoming : RuntimeStatus) :
+    runtimeStatusAction true current incoming = .apply := by
+  cases current <;> cases incoming <;> rfl
+
 end Triggers.FireBudget
