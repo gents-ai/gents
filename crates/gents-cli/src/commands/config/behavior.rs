@@ -454,37 +454,37 @@ pub(super) async fn agent_tools(args: AgentToolsArgs) -> Result<()> {
             Some(Value::String(args.tools_id.clone())),
         )],
     )];
-    if let Err(error) =
-        gents_observe::client_operations::patch_config_components_on(&access, &owner, &patches)
-            .await
-    {
-        if let Some(refusal) = error
-            .chain()
-            .find_map(|cause| cause.downcast_ref::<OwnerToolsRefusal>())
-        {
-            let holder = cli_owner_tools_holder(
-                &home_dir,
-                &refusal.runtime_owner_did,
-                access.actor_did().as_deref(),
-            );
-            let command = with_node_did(
-                with_target(
-                    &refusal.command,
-                    args.home.as_deref(),
-                    args.graphql.as_deref(),
-                ),
-                args.node_did.as_deref(),
-            );
-            anyhow::bail!("{}\nNext: {command}", refusal.explanation(&holder));
-        }
-        return Err(error);
-    }
+    gents_observe::client_operations::patch_config_components_on(&access, &owner, &patches)
+        .await
+        .map_err(|error| agent_tools_error(error, &args, &home_dir, access.actor_did().as_deref()))?;
     print_json(&json!({
         "node_did": owner,
         "agent_did": args.agent_did,
         "context_id": context_id,
         "tools_id": args.tools_id,
     }))
+}
+
+fn agent_tools_error(
+    error: anyhow::Error,
+    args: &AgentToolsArgs,
+    home: &std::path::Path,
+    actor: Option<&str>,
+) -> anyhow::Error {
+    let Some(refusal) = OwnerToolsRefusal::in_chain(error.as_ref()) else {
+        return error;
+    };
+    let holder = cli_owner_tools_holder(home, &refusal.runtime_owner_did, actor);
+    let command = with_node_did(
+        with_target(
+            &refusal.command,
+            args.home.as_deref(),
+            args.graphql.as_deref(),
+        ),
+        args.node_did.as_deref(),
+    );
+    let message = format!("{}\nNext: {command}", refusal.explanation(&holder));
+    error.context(message)
 }
 
 fn cli_owner_tools_holder(
@@ -498,7 +498,7 @@ fn cli_owner_tools_holder(
     if let Some(path) = gents_service::home_state::cli_identity_dir_for(home, owner_did) {
         return format!("the CLI identity at {}", path.display());
     }
-    "another local client".to_owned()
+    "an unidentified holder".to_owned()
 }
 
 fn scoped_row<T>(rows: Vec<T>, collection: Collection, owner: &str, id: &str) -> Result<Option<T>> {
@@ -710,11 +710,25 @@ mod tests {
             "owner-tools",
             vec!["bash".to_owned()],
         );
-        let next = |home: Option<&std::path::Path>, graphql, node_did| {
-            super::with_node_did(
-                super::with_target(&refusal.command, home, graphql),
-                node_did,
+        let next = |home: Option<&std::path::Path>, graphql: Option<&str>, node: Option<&str>| {
+            let args = AgentToolsArgs {
+                home: home.map(ToOwned::to_owned),
+                graphql: graphql.map(str::to_owned),
+                node_did: node.map(str::to_owned),
+                agent_did: refusal.agent_did.clone(),
+                tools_id: refusal.tools_id.clone(),
+            };
+            super::agent_tools_error(
+                anyhow::Error::new(refusal.clone()),
+                &args,
+                std::path::Path::new("/other/home"),
+                Some("did:key:owner"),
             )
+            .to_string()
+            .split_once("\nNext: ")
+            .unwrap()
+            .1
+            .to_owned()
         };
         assert_eq!(
             next(None, None, None),

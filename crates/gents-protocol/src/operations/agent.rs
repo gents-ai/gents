@@ -207,7 +207,25 @@ pub struct OwnerToolsRefusal {
     pub command: String,
 }
 
+#[derive(Debug, thiserror::Error)]
+#[error("{refusal}")]
+pub struct OwnerToolsFailure {
+    pub refusal: OwnerToolsRefusal,
+    #[source]
+    pub source: crate::error_chain::PassedThrough,
+}
+
 impl OwnerToolsRefusal {
+    pub fn in_chain<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a Self> {
+        crate::error_chain::find_map_source(error, |cause| {
+            cause.downcast_ref::<Self>().or_else(|| {
+                cause
+                    .downcast_ref::<OwnerToolsFailure>()
+                    .map(|failure| &failure.refusal)
+            })
+        })
+    }
+
     pub fn new(
         node_did: impl Into<String>,
         runtime_owner_did: impl Into<String>,

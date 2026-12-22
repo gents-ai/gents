@@ -175,12 +175,7 @@ pub async fn patch_config_components_on(
     match result {
         Ok(()) => Ok(()),
         Err(error) => {
-            let projection_denied =
-                gents_store::config_client::TransactionFailure::config_client_error(&error)
-                    .is_some_and(
-                        gents_store::config_client::ConfigClientError::is_source_projection_denied,
-                    );
-            if projection_denied {
+            if super::owner_tools::projection_denied(&error) {
                 match super::owner_tools::patch_candidates(access, node_did, patches).await {
                     Ok(candidates) => {
                         if let Some(refusal) = super::owner_tools::refusal_for_error(
@@ -191,7 +186,7 @@ pub async fn patch_config_components_on(
                         )
                         .await
                         {
-                            return Err(anyhow::Error::new(refusal));
+                            return Err(super::owner_tools::failure(refusal, error));
                         }
                     }
                     Err(read_error) => tracing::warn!(

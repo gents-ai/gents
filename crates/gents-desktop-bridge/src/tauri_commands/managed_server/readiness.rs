@@ -167,7 +167,7 @@ where
         let (observed_booting, occupied) = match probe().await? {
             PortReadiness::Ready(status) => return Ok(Readiness::Ready(status)),
             PortReadiness::StatusUnreadable { cause, .. } => {
-                return Err(StartError::Bridge(status_unreadable_error(&cause)))
+                return Err(StartError::from(status_unreadable_error(&cause)))
             }
             PortReadiness::Outdated { version } => {
                 return Ok(Readiness::Outdated {
@@ -195,10 +195,10 @@ where
             NativeProgress::Refused(store) => {
                 return Err(StartError::Refused {
                     kind: RefusedStoreKind(store.kind),
-                    source: BridgeError::new(
+                    source: Box::new(BridgeError::new(
                         BridgeErrorCode::IncompatibleLocalStore,
                         store.to_string(),
-                    ),
+                    )),
                 });
             }
             NativeProgress::Stopped => {
@@ -221,9 +221,9 @@ where
                 return Err(match store_refusal(&exit) {
                     Some(kind) => StartError::Refused {
                         kind: RefusedStoreKind(kind),
-                        source: error,
+                        source: Box::new(error),
                     },
-                    None => StartError::Bridge(error),
+                    None => StartError::from(error),
                 });
             }
             NativeProgress::Failed(exit) => {
@@ -293,12 +293,18 @@ pub(crate) enum StartError {
     #[error("{kind}")]
     Refused {
         kind: RefusedStoreKind,
-        source: BridgeError,
+        source: Box<BridgeError>,
     },
     #[error(transparent)]
-    Bridge(#[from] BridgeError),
+    Bridge(Box<BridgeError>),
     #[error(fmt = gents_protocol::error_chain::held)]
     Other(#[from] anyhow::Error),
+}
+
+impl From<BridgeError> for StartError {
+    fn from(error: BridgeError) -> Self {
+        Self::Bridge(Box::new(error))
+    }
 }
 
 impl StartError {

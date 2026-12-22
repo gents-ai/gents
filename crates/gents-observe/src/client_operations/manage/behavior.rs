@@ -37,16 +37,6 @@ pub async fn upsert_agent_with_publication_on(
         agent_did: document.agent_did.clone(),
     };
     let owner = document.node_did.as_str();
-    let candidate = super::owner_tools::agent_save_candidate(
-        access,
-        owner,
-        &document.agent_did,
-        context_patch
-            .map(|patch| patch.context_id.as_str())
-            .or(document.context_id.as_deref()),
-        context_patch.and_then(|patch| patch.changes.get("tools_id")),
-    )
-    .await;
     let admission = observe(
         access,
         owner,
@@ -77,7 +67,20 @@ pub async fn upsert_agent_with_publication_on(
     match result {
         Ok(()) => Ok(()),
         Err(error) => {
-            if let Some(candidate) = candidate {
+            if !super::owner_tools::projection_denied(&error) {
+                return Err(error);
+            }
+            if let Some(candidate) = super::owner_tools::agent_save_candidate(
+                access,
+                owner,
+                &document.agent_did,
+                context_patch
+                    .map(|patch| patch.context_id.as_str())
+                    .or(document.context_id.as_deref()),
+                context_patch.and_then(|patch| patch.changes.get("tools_id")),
+            )
+            .await
+            {
                 if let Some(refusal) = super::owner_tools::refusal_for_error(
                     access,
                     owner,
@@ -86,7 +89,7 @@ pub async fn upsert_agent_with_publication_on(
                 )
                 .await
                 {
-                    return Err(anyhow::Error::new(refusal));
+                    return Err(super::owner_tools::failure(refusal, error));
                 }
             }
             Err(error)

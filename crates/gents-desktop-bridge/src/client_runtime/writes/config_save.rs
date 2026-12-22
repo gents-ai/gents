@@ -392,15 +392,14 @@ impl ClientRuntime {
     }
 
     fn describe_owner_tools_refusal(&self, node_did: &str, error: anyhow::Error) -> anyhow::Error {
-        let Some(refusal) = error.chain().find_map(|cause| {
-            cause.downcast_ref::<gents_protocol::operations::agent::OwnerToolsRefusal>()
-        }) else {
+        let Some(refusal) =
+            gents_protocol::operations::agent::OwnerToolsRefusal::in_chain(error.as_ref())
+        else {
             return error;
         };
         let held_by = self.owner_tools_holder(node_did, &refusal.runtime_owner_did);
-        anyhow::Error::new(gents_store::client_error::BridgeError::owner_tools_refusal(
-            refusal, &held_by,
-        ))
+        let bridge = gents_store::client_error::BridgeError::owner_tools_refusal(refusal, &held_by);
+        error.context(bridge)
     }
 
     fn owner_tools_holder(&self, node_did: &str, owner_did: &str) -> String {
@@ -417,6 +416,6 @@ impl ClientRuntime {
                 }
             }
         }
-        "another local client".to_owned()
+        "an unidentified holder".to_owned()
     }
 }

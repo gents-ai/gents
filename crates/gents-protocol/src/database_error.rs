@@ -214,9 +214,15 @@ impl GraphqlFailure {
     }
 
     pub fn is_source_projection_refusal(&self) -> bool {
-        self.error_messages()
-            .into_iter()
-            .any(is_source_projection_refusal_message)
+        self.errors.as_array().into_iter().flatten().any(|error| {
+            error
+                .pointer("/extensions/code")
+                .is_none_or(|code| code.as_str() == Some(PERMISSION_DENIED_CODE))
+                && error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .is_some_and(is_source_projection_refusal_message)
+        })
     }
 
     /// Whether the node refused the whole operation to this caller on node
@@ -362,6 +368,14 @@ mod tests {
             }]),
         );
         assert!(!unrelated.is_source_projection_refusal());
+        let mixed = GraphqlFailure::new(
+            "write",
+            serde_json::json!([
+                {"message": SOURCE_PROJECTION_REFUSED, "extensions": {"code": TXN_CONFLICT_CODE}},
+                {"message": "opaque", "extensions": {"code": PERMISSION_DENIED_CODE}}
+            ]),
+        );
+        assert!(!mixed.is_source_projection_refusal());
     }
 
     #[test]

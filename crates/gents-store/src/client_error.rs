@@ -304,10 +304,10 @@ impl BridgeError {
         {
             return classified.clone();
         }
-        if let Some(refusal) = error.chain().find_map(|cause| {
-            cause.downcast_ref::<gents_protocol::operations::agent::OwnerToolsRefusal>()
-        }) {
-            return Self::owner_tools_refusal(refusal, "another local client");
+        if let Some(refusal) =
+            gents_protocol::operations::agent::OwnerToolsRefusal::in_chain(error.as_ref())
+        {
+            return Self::owner_tools_refusal(refusal, "an unidentified holder");
         }
         if crate::config_client::TransactionFailure::config_client_error(&error)
             .is_some_and(crate::config_client::ConfigClientError::edge_requires_delegation)

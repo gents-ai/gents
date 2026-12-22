@@ -14,6 +14,19 @@ use gents_store::collection::Collection;
 use gents_store::config_client::{ConfigAccess, ConfigClientError, TransactionFailure};
 use serde_json::Value;
 
+pub(super) fn projection_denied(error: &anyhow::Error) -> bool {
+    TransactionFailure::config_client_error(error)
+        .is_some_and(ConfigClientError::is_source_projection_denied)
+}
+
+pub(super) fn failure(refusal: OwnerToolsRefusal, error: anyhow::Error) -> anyhow::Error {
+    gents_protocol::operations::agent::OwnerToolsFailure {
+        refusal,
+        source: gents_protocol::error_chain::PassedThrough::new(error.into_boxed_dyn_error()),
+    }
+    .into()
+}
+
 #[derive(Clone)]
 pub(super) struct Candidate {
     agent_did: String,
@@ -207,10 +220,7 @@ pub(super) async fn refusal_for_error(
     candidates: &[Candidate],
     error: &anyhow::Error,
 ) -> Option<OwnerToolsRefusal> {
-    if candidates.is_empty()
-        || !TransactionFailure::config_client_error(error)
-            .is_some_and(ConfigClientError::is_source_projection_denied)
-    {
+    if candidates.is_empty() || !projection_denied(error) {
         return None;
     }
 
