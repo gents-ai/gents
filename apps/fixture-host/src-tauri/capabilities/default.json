@@ -5,7 +5,6 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "opener:default",
     "gents-desktop-bridge:default",
     "gents-desktop-bridge:session-read",
     "gents-desktop-bridge:chat-write",
