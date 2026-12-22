@@ -155,6 +155,34 @@ pub(super) async fn status_handler(
                 backend_probe_reports(&health.snapshot().await),
             );
         }
+        let startup_recovery = match state
+            .activation_runtime
+            .get()
+            .and_then(|runtime| runtime.last_startup_recovery())
+        {
+            Some(report) => Some(report),
+            None => match state.home.clone() {
+                Some(home) => {
+                    let expected_node_did = state.node_did.clone();
+                    nuclei::task::spawn_blocking(move || {
+                        gents_protocol::startup_recovery::read_startup_recovery_report(
+                            std::path::Path::new(&home),
+                        )
+                        .ok()
+                        .flatten()
+                        .filter(|report| report.node_did == expected_node_did)
+                    })
+                    .await
+                }
+                None => None,
+            },
+        };
+        if let Some(report) = startup_recovery {
+            map.insert(
+                gents_protocol::startup_recovery::STARTUP_RECOVERY_STATUS_FIELD.to_owned(),
+                json!(report),
+            );
+        }
     }
     append_status_contracts(&state, &mut body).await;
     attest_status(&state, nonce, &mut body).await;

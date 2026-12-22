@@ -10,3 +10,6 @@ description = "Bundled in-process multilingual embeddings for Gents agent memory
 model2vec-rs = { version = "0.5.1", default-features = false, features = ["fancy-regex", "local-only"] }
 thiserror.workspace = true
 nuclei.workspace = true
+
+[lints]
+workspace = true

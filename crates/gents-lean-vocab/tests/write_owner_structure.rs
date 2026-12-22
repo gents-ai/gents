@@ -26,6 +26,8 @@ mod fixtures;
 mod layers;
 #[path = "write_owner_structure/lean_runtime.rs"]
 mod lean_runtime;
+#[path = "write_owner_structure/lints.rs"]
+mod lints;
 #[path = "write_owner_structure/oauth.rs"]
 mod oauth;
 #[path = "write_owner_structure/one_owner.rs"]
@@ -54,5 +56,7 @@ mod test_layout;
 mod tokio;
 #[path = "write_owner_structure/transaction_fences.rs"]
 mod transaction_fences;
+#[path = "write_owner_structure/view_selections.rs"]
+mod view_selections;
 #[path = "write_owner_structure/where_clauses.rs"]
 mod where_clauses;

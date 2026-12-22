@@ -266,9 +266,9 @@ impl Group {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Group {
     fn drop(&mut self) {
-        #[cfg(unix)]
         if let Some(pgid) = self.pgid {
             signal(pgid, libc::SIGKILL);
             self.reaped();

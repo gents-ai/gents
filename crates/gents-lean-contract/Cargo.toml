@@ -32,3 +32,6 @@ identity.workspace = true
 tempfile = "3"
 edge = { workspace = true, features = ["testing"] }
 nuclei.workspace = true
+
+[lints]
+workspace = true

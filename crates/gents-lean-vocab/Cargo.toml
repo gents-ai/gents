@@ -34,3 +34,6 @@ tempfile = "3"
 name = "decoders_from_snapshot"
 path = "examples/decoders_from_snapshot/main.rs"
 test = true
+
+[lints]
+workspace = true
