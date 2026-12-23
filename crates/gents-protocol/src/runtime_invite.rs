@@ -1,16 +1,18 @@
 use std::collections::BTreeMap;
 
 use base64::Engine as _;
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
-use crate::enrollment::{canonical_domain_payload, SIGNED_COMMAND_MAX_FUTURE_SKEW_SECS};
+use crate::enrollment::{
+    canonical_domain_payload, invite_window_error_at, linkable_offer_length, InviteWindowError,
+    INVITE_DEFAULT_LIFETIME_SECONDS, INVITE_MAX_LIFETIME_SECONDS,
+};
 
 pub const RUNTIME_INVITE_VERSION: u8 = 1;
 pub const RUNTIME_INVITE_SCOPE_NODE: &str = "node";
-pub const RUNTIME_INVITE_MAX_VALIDITY_SECS: u64 = 24 * 60 * 60;
-pub const RUNTIME_INVITE_DEFAULT_VALIDITY_SECS: u64 = 60 * 60;
-pub const RUNTIME_INVITE_MAX_LINK_CHARS: usize = crate::enrollment::MAX_LINKABLE_OFFER_CHARACTERS;
+pub const RUNTIME_INVITE_MAX_VALIDITY_SECS: u64 = INVITE_MAX_LIFETIME_SECONDS;
+pub const RUNTIME_INVITE_DEFAULT_VALIDITY_SECS: u64 = INVITE_DEFAULT_LIFETIME_SECONDS;
 pub const RUNTIME_INVITE_PREFIX: &str = "gents://invite?";
 pub const RUNTIME_INVITE_PATH: &str = "/clients/invite";
 
@@ -93,16 +95,16 @@ impl RuntimeInviteRecord {
         let version = self.version.to_string();
         canonical_domain_payload(
             INVITE_SIGNATURE_DOMAIN,
-            &[
+            [
                 version.as_str(),
-                &self.invite_id,
-                &self.node_did,
-                &self.admin_did,
-                &self.graphql,
-                &self.label,
-                &self.scope,
-                &self.issued_at,
-                &self.expires_at,
+                self.invite_id.as_str(),
+                self.node_did.as_str(),
+                self.admin_did.as_str(),
+                self.graphql.as_str(),
+                self.label.as_str(),
+                self.scope.as_str(),
+                self.issued_at.as_str(),
+                self.expires_at.as_str(),
             ],
         )
     }
@@ -115,17 +117,13 @@ impl RuntimeInviteRecord {
         let expires = DateTime::parse_from_rfc3339(&self.expires_at)
             .map_err(|_| RuntimeInviteError::InvalidField("expires_at"))?
             .with_timezone(&Utc);
-        let window = expires - issued;
-        if window <= Duration::zero()
-            || window > Duration::seconds(RUNTIME_INVITE_MAX_VALIDITY_SECS as i64)
-        {
-            return Err(RuntimeInviteError::InvalidValidity);
-        }
-        if issued > now + Duration::seconds(SIGNED_COMMAND_MAX_FUTURE_SKEW_SECS as i64) {
-            return Err(RuntimeInviteError::Future);
-        }
-        if expires <= now {
-            return Err(RuntimeInviteError::Expired);
+        match invite_window_error_at(issued, expires, now) {
+            None => {}
+            Some(InviteWindowError::FromFuture) => return Err(RuntimeInviteError::Future),
+            Some(InviteWindowError::Expired) => return Err(RuntimeInviteError::Expired),
+            Some(InviteWindowError::Reversed | InviteWindowError::TooLong) => {
+                return Err(RuntimeInviteError::InvalidValidity);
+            }
         }
         Ok(())
     }
@@ -177,7 +175,7 @@ impl RuntimeInviteRecord {
         query.append_pair("expires", &self.expires_at);
         query.append_pair("sig", &signature);
         let link = format!("{RUNTIME_INVITE_PREFIX}{}", query.finish());
-        if !linkable_invite_length(link.len()) {
+        if !linkable_offer_length(link.len()) {
             return Err(RuntimeInviteError::TooLarge);
         }
         Ok(link)
@@ -187,7 +185,7 @@ impl RuntimeInviteRecord {
         if link.is_empty() {
             return Err(RuntimeInviteError::Empty);
         }
-        if !linkable_invite_length(link.len()) {
+        if !linkable_offer_length(link.len()) {
             return Err(RuntimeInviteError::TooLarge);
         }
         let url = url::Url::parse(link).map_err(|_| RuntimeInviteError::InvalidLink)?;
@@ -209,7 +207,7 @@ impl RuntimeInviteRecord {
                 return Err(RuntimeInviteError::UnknownField);
             }
         }
-        let take = |key: &str| fields.remove(key).ok_or(RuntimeInviteError::UnknownField);
+        let mut take = |key: &str| fields.remove(key).ok_or(RuntimeInviteError::UnknownField);
         let version = take("v")?
             .parse::<u8>()
             .map_err(|_| RuntimeInviteError::InvalidField("v"))?;
@@ -244,10 +242,6 @@ impl RuntimeInviteRecord {
     }
 }
 
-pub fn linkable_invite_length(length: usize) -> bool {
-    length > 0 && length <= RUNTIME_INVITE_MAX_LINK_CHARS
-}
-
 pub fn is_runtime_invite_link(value: &str) -> bool {
     value.trim().starts_with("gents://invite")
 }
@@ -269,6 +263,8 @@ fn validate_graphql_endpoint(value: &str) -> Result<(), RuntimeInviteError> {
 
 #[cfg(test)]
 mod tests {
+    use chrono::Duration;
+
     use super::*;
 
     fn record() -> RuntimeInviteRecord {
@@ -287,41 +283,13 @@ mod tests {
         }
     }
 
-    fn record_between(issued: DateTime<Utc>, expires: DateTime<Utc>) -> RuntimeInviteRecord {
-        RuntimeInviteRecord {
-            issued_at: issued.to_rfc3339(),
-            expires_at: expires.to_rfc3339(),
-            ..record()
-        }
-    }
-
     #[test]
     fn invite_link_round_trips_and_stays_link_sized() {
         let invite = record();
         let link = invite.to_link().unwrap();
         assert!(link.starts_with(RUNTIME_INVITE_PREFIX));
-        assert!(link.len() <= RUNTIME_INVITE_MAX_LINK_CHARS);
+        assert!(link.len() <= crate::enrollment::MAX_LINKABLE_OFFER_CHARACTERS);
         assert_eq!(RuntimeInviteRecord::parse_link(&link).unwrap(), invite);
-    }
-
-    #[test]
-    fn link_lengths_match_the_executable_model() {
-        use gents_lean_vocab::families::enrollment_invite_linkable as family;
-        family::replay(|length| {
-            linkable_invite_length(usize::try_from(*length).expect("model length fits usize"))
-        });
-    }
-
-    #[test]
-    fn validity_window_matches_the_executable_model() {
-        use gents_lean_vocab::families::enrollment_invite_admissible as family;
-        family::replay(|input| {
-            let timestamp =
-                |seconds: u64| DateTime::from_timestamp(seconds.try_into().unwrap(), 0).unwrap();
-            record_between(timestamp(input.issued), timestamp(input.expires))
-                .validate_at(timestamp(input.now))
-                .is_ok()
-        });
     }
 
     #[test]

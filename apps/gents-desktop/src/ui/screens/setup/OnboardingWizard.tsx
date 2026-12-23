@@ -35,7 +35,11 @@ import { useApp } from "@/app/AppContext";
 import { useBootstrap, useAccessRequests, useStartup } from "@/hooks/useClient";
 import { useHomeFolder } from "@/hooks/useHomeFolder";
 import { shortPath } from "@/lib/paths";
-import { parseRuntimeInvite, type RuntimeInvitePreview } from "@/lib/runtimeInvite";
+import {
+  parseRuntimeInvite,
+  type RuntimeInvitePreview,
+} from "../../../lib/runtimeInvite";
+import { RuntimeInviteReview } from "@/components/RuntimeInviteReview";
 import { Field, Frame, Nav, Option, Title } from "./parts";
 import { InferenceSetup } from "./InferenceSetup";
 import type { ProviderId } from "./inferenceSetupForm";
@@ -130,53 +134,6 @@ function runReducer(run: Run, event: RunEvent): Run {
 function shortDid(did: string | null) {
   if (!did) return "a new node identity";
   return did.length > 24 ? `${did.slice(0, 14)}…${did.slice(-6)}` : did;
-}
-
-function InvitationReview({
-  invite,
-  onBack,
-}: {
-  invite: RuntimeInvitePreview;
-  onBack: () => void;
-}) {
-  return (
-    <div className="grid min-w-0 gap-3 text-sm">
-      <p className="break-words font-medium">{invite.label} invited this device.</p>
-      <dl className="grid gap-2 break-all text-muted-foreground">
-        <div>
-          <dt>Node</dt>
-          <dd>{shortDid(invite.nodeDid)}</dd>
-        </div>
-        <div>
-          <dt>Invited by</dt>
-          <dd>{shortDid(invite.adminDid)}</dd>
-        </div>
-        <div>
-          <dt>Access</dt>
-          <dd>Full node access after the administrator approves this device</dd>
-        </div>
-        <div>
-          <dt>Server</dt>
-          <dd>{invite.graphql}</dd>
-        </div>
-        <div>
-          <dt>Expires</dt>
-          <dd>{new Date(invite.expiresAt).toLocaleString()}</dd>
-        </div>
-      </dl>
-      {invite.expired && (
-        <p role="alert" className="text-destructive">
-          This invitation has expired.
-        </p>
-      )}
-      <p className="text-xs text-muted-foreground">
-        Accepting sends an access request. It does not grant access by itself.
-      </p>
-      <Button type="button" variant="outline" onClick={onBack}>
-        Use another address
-      </Button>
-    </div>
-  );
 }
 
 export function ceilingFromInit(
@@ -669,7 +626,7 @@ export function OnboardingWizard({
               icon={Wifi}
             >
               {inviteReview ? (
-                <InvitationReview
+                <RuntimeInviteReview
                   invite={inviteReview}
                   onBack={() => setInviteReview(null)}
                 />
@@ -709,9 +666,9 @@ export function OnboardingWizard({
                   )}
                   <p className="text-xs text-muted-foreground">
                     Enter the node’s server address or invitation link, or scan its QR
-                    code. For a node on a computer, these are shown under the node’s Other
-                    devices. The node’s administrator must approve this device’s access
-                    request.
+                    code. For a node on a computer, these are shown under the node’s
+                    Other devices. The node’s administrator must approve this device’s
+                    access request.
                   </p>
                 </form>
               )}
@@ -726,14 +683,20 @@ export function OnboardingWizard({
         <Nav
           onBack={onCancel}
           next={where === "local" ? createNode : () => void enrol()}
-          nextLabel={where === "local" ? "Next" : inviteReview ? "Accept invitation" : "Request access"}
+          nextLabel={
+            where === "local"
+              ? "Next"
+              : inviteReview
+                ? "Accept invitation"
+                : "Request access"
+          }
           busy={busy}
           disabled={
             where === "local"
               ? !nodeName.trim() || !authority || !homeRoot
               : inviteReview
                 ? inviteReview.expired
-              : !address.trim()
+                : !address.trim()
           }
         />
       </Frame>

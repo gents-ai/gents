@@ -43,7 +43,8 @@ export function parseRuntimeInvite(value: string): RuntimeInvitePreview | null {
   ) {
     return null;
   }
-  const field = (name: (typeof INVITE_FIELDS)[number]) => url.searchParams.get(name) ?? "";
+  const field = (name: (typeof INVITE_FIELDS)[number]) =>
+    url.searchParams.get(name) ?? "";
   if (field("v") !== "1" || field("scope") !== "node") return null;
   const graphql = field("graphql");
   let endpoint: URL;

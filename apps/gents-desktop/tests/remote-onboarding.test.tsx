@@ -105,7 +105,9 @@ describe("remote onboarding", () => {
       screen.getByText("https://my-node.example:8787/api/v0/graphql"),
     ).toBeVisible();
     expect(
-      screen.getByText("Accepting sends an access request. It does not grant access by itself."),
+      screen.getByText(
+        "Accepting sends an access request. It does not grant access by itself.",
+      ),
     ).toBeVisible();
 
     await userEvent.click(screen.getByRole("button", { name: "Accept invitation" }));
@@ -123,10 +125,7 @@ describe("remote onboarding", () => {
 
     fireEvent.change(screen.getByRole("textbox", { name: "Server address" }), {
       target: {
-        value: inviteLink(
-          "2020-01-01T00:00:00.000Z",
-          "2020-01-01T01:00:00.000Z",
-        ),
+        value: inviteLink("2020-01-01T00:00:00.000Z", "2020-01-01T01:00:00.000Z"),
       },
     });
     await userEvent.click(screen.getByRole("button", { name: "Request access" }));

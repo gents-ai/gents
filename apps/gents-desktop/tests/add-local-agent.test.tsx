@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DesktopApp } from "../src/hooks/desktopApp";
@@ -49,6 +49,21 @@ const remote: DeploymentView = {
     displayName: "Remote",
   },
 };
+
+function inviteLink() {
+  return `gents://invite?${new URLSearchParams({
+    v: "1",
+    id: "invite-1",
+    node: "did:key:z6MkInvited",
+    admin: "did:key:admin",
+    graphql: "https://invited.example/api/v0/graphql",
+    label: "Invited node",
+    scope: "node",
+    issued: "2030-01-01T00:00:00.000Z",
+    expires: "2030-01-01T01:00:00.000Z",
+    sig: "c2lnbmF0dXJl",
+  })}`;
+}
 
 function status(overrides: Partial<ManagedServerStatus> = {}): ManagedServerStatus {
   return {
@@ -305,6 +320,28 @@ describe("Add node enrollment", () => {
       expect(api.requestRuntimeAccess).toHaveBeenCalledWith("server.example:9191"),
     );
     expect(api.fetchDesktopSnapshot).toHaveBeenCalled();
+  });
+
+  it("reviews an invitation before requesting access from Add node", async () => {
+    const { api, app } = fleet([forge]);
+    api.requestRuntimeAccess.mockResolvedValue({ requestId: "request-1" });
+    const link = inviteLink();
+    const dialog = await openAddAgent(app);
+
+    fireEvent.change(within(dialog).getByLabelText("Node server address"), {
+      target: { value: link },
+    });
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Request access" }),
+    );
+
+    expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
+    expect(within(dialog).getByText("Invited node invited this device.")).toBeVisible();
+    await userEvent.click(
+      within(dialog).getByRole("button", { name: "Accept invitation" }),
+    );
+
+    await waitFor(() => expect(api.requestRuntimeAccess).toHaveBeenCalledWith(link));
   });
 });
 

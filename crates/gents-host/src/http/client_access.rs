@@ -5,7 +5,7 @@ use axum::{
     Json,
 };
 use gents_protocol::client_access::{ClientAccessRequest, DecideClientAccess};
-use gents_protocol::runtime_invite::{CreateRuntimeInvite, RuntimeInviteView};
+use gents_protocol::runtime_invite::CreateRuntimeInvite;
 use gents_store::{
     config_client::{client_authentication::ClientAuthorization, TransactionFailure},
     identity::client_access::{ClientAccessError, ClientAccessOwner},

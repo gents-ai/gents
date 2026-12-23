@@ -555,14 +555,13 @@ fn validate_runtime_identity(runtime: &StoredRuntimeState, init: &StoredInitConf
 #[cfg(test)]
 mod tests {
     use chrono::{Duration, Utc};
-    use gents_store::config_client::ClientSigningCapability;
-    use gents_store::identity::NodeIdentity;
+    use gents_store::identity::{KeyIdentity, NodeIdentity};
 
     use super::*;
 
     async fn signed_invite(graphql: &str) -> gents_protocol::runtime_invite::RuntimeInviteRecord {
-        let node = ClientSigningCapability::from_ed25519_key(&[7; 32]).unwrap();
-        let admin = ClientSigningCapability::from_ed25519_key(&[9; 32]).unwrap();
+        let node = KeyIdentity::generate().unwrap();
+        let admin = KeyIdentity::generate().unwrap();
         let issued = Utc::now();
         let mut invite = gents_protocol::runtime_invite::RuntimeInviteRecord {
             version: gents_protocol::runtime_invite::RUNTIME_INVITE_VERSION,

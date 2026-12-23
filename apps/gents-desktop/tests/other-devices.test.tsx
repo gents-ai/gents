@@ -213,11 +213,12 @@ describe("letting other devices reach the local node", () => {
     });
     const link = `gents://invite?${query}`;
     api.createRuntimeInvite = vi.fn(async () => link);
-    renderIn(testApp({ api }), <OtherDevices nodeDid="did:key:node" />);
-
-    await user.click(
-      await screen.findByRole("button", { name: "Create invitation" }),
+    renderIn(
+      testApp({ api, snapshot: { client: { deployments: [] } } }),
+      <OtherDevices nodeDid="did:key:node" />,
     );
+
+    await user.click(await screen.findByRole("button", { name: "Create invitation" }));
 
     expect(api.createRuntimeInvite).toHaveBeenCalledWith("did:key:node");
     expect(await screen.findByText(link)).toBeInTheDocument();

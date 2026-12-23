@@ -313,6 +313,7 @@ export type DesktopCommands = {
   desktop_runtime_access_decide: { args: { request: RuntimeAccessDecisionRequest }; result: ClientAccessRequestView };
   desktop_runtime_access_list: { args: { nodeDid: string }; result: Array<ClientAccessRequestView> };
   desktop_runtime_access_request: { args: { request: RuntimeAccessConnectRequest }; result: ClientAccessRequestView };
+  desktop_runtime_invite_create: { args: { nodeDid: string }; result: string };
   desktop_runtime_remove: { args: { nodeDid: string }; result: RuntimeRemoveResponse };
   desktop_runtime_rename: { args: { nodeDid: string; label: string }; result: DesktopClientSnapshot };
   desktop_schedule_delete: { args: { request: ScheduleDeleteRequest }; result: DesktopClientSnapshot };

@@ -11,7 +11,7 @@ use gents_protocol::{
         Filter, Input, Query, Selection, Update,
     },
     runtime_invite::{
-        CreateRuntimeInvite, RuntimeInviteRecord, RuntimeInviteView,
+        CreateRuntimeInvite, RuntimeInviteError, RuntimeInviteRecord, RuntimeInviteView,
         RUNTIME_INVITE_DEFAULT_VALIDITY_SECS, RUNTIME_INVITE_MAX_VALIDITY_SECS,
         RUNTIME_INVITE_SCOPE_NODE, RUNTIME_INVITE_VERSION,
     },
@@ -165,16 +165,17 @@ impl ClientAccessOwner {
     ) -> Result<bool, ClientAccessError> {
         let approver = ConfigAccess::local_as(self.node.clone(), caller.actor().clone())
             .with_client_authorization(caller.clone())?;
+        let doc_ids = [node_doc_id.to_owned()];
         approver
             .transact_readonly("client_access.approver", |txn| {
-                let doc_id = node_doc_id;
+                let doc_ids = &doc_ids;
                 let actor = caller.actor();
                 Box::pin(async move {
                     Ok::<_, ClientAccessError>(matches!(
                         txn.observe_document_access(
                             actor,
                             "Node",
-                            std::slice::from_ref(doc_id),
+                            doc_ids,
                             defra_node::DocumentAccessMode::Document {
                                 permission: acp::DocumentPermission::Update,
                                 node_permission: NodePermission::DocumentUpdate,
