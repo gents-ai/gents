@@ -112,6 +112,7 @@ impl DeviceHub {
                             if consecutive_failures.is_power_of_two() {
                                 tracing::warn!(%error, consecutive_failures, "the home could not verify relay membership");
                             }
+                            self.close().await;
                             continue;
                         }
                     }

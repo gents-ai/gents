@@ -480,6 +480,7 @@ pub(super) async fn grant_pairing_membership(
     record_pairing_grant(
         data,
         PendingPairingGrant {
+            operation: rand::random(),
             key: key.to_owned(),
             candidate: candidate.clone(),
             group: group.to_owned(),

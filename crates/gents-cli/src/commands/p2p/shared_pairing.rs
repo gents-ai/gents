@@ -792,6 +792,15 @@ async fn stop_operator(resolved: LocalOperatorAccess) -> Result<()> {
     Ok(())
 }
 
+fn finish_pairing_step<T>(result: Result<T>, stopped: Result<()>) -> Result<T> {
+    if let (Err(_), Err(error)) = (&result, &stopped) {
+        tracing::warn!(%error, "could not stop the pairing runtime after pairing failed");
+    }
+    let value = result?;
+    stopped?;
+    Ok(value)
+}
+
 pub(super) async fn pair(args: PairSharedArgs) -> Result<()> {
     require_listen(args.p2p_listen)?;
     let resolved = resolve_local_pairing_access(&args.home, args.p2p_listen)
@@ -810,11 +819,7 @@ pub(super) async fn pair(args: PairSharedArgs) -> Result<()> {
     }
     .await;
     let stopped = stop_operator(resolved).await;
-    if let (Err(_), Err(error)) = (&initial, &stopped) {
-        tracing::warn!(%error, "could not stop the operator after pairing failed");
-    }
-    let (request, key) = initial?;
-    stopped?;
+    let (request, key) = finish_pairing_step(initial, stopped)?;
     let resolved = resolve_local_pairing_access(&args.home, args.p2p_listen)
         .await?
         .context("restart the active home locally to load the certified transport")?;
@@ -842,7 +847,7 @@ pub(super) async fn pair(args: PairSharedArgs) -> Result<()> {
     }
     .await;
     let stopped = stop_operator(resolved).await;
-    result.and(stopped)
+    finish_pairing_step(result, stopped)
 }
 
 pub(super) async fn join(args: JoinSharedArgs, edge: &edge::Edge) -> Result<()> {
@@ -949,7 +954,7 @@ pub(super) async fn join(args: JoinSharedArgs, edge: &edge::Edge) -> Result<()> 
         .shutdown()
         .await
         .context("stop the joined backup");
-    result.and(stopped)
+    finish_pairing_step(result, stopped)
 }
 
 #[cfg(test)]

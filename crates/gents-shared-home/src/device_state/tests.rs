@@ -505,6 +505,7 @@ async fn interrupted_pairing_removes_attempt_before_node_creation() -> anyhow::R
         }
         let key = hex::encode(DeviceKey::generate()?.public_key().as_ref());
         let intent = super::PendingPairingGrant {
+            operation: rand::random(),
             key: key.clone(),
             candidate: candidate.clone(),
             group: group.clone(),
@@ -553,6 +554,7 @@ async fn interrupted_pairing_retains_ambiguous_grant_and_preexisting_relations(
         .delete_actor_relationship("AccountDeviceGroup", &scope.group, "member", &candidate)
         .await?;
     let intent = PendingPairingGrant {
+        operation: rand::random(),
         key: key.clone(),
         candidate: candidate.clone(),
         group: scope.group.clone(),
