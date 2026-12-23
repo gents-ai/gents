@@ -932,6 +932,42 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
         "managed agent apply must succeed: {apply_tool}"
     );
     assert_eq!(apply_tool["sessions_appended"].as_u64(), Some(1));
+
+    let recalled = |inject_sessions, inject_imported_sessions| {
+        let limits = gents_documents::tool_limits::MemoryRecallLimits {
+            inject_sessions,
+            inject_imported_sessions,
+            ..Default::default()
+        };
+        let request = gents_tools::session_recall::RecallRequest {
+            node_did: &node_did,
+            agent_did: &agent_did,
+            requester_did: Some(&requester_did),
+            session_id: "sess-cobalt-991",
+        };
+        let access = &db.agent_access;
+        async move {
+            gents_tools::session_recall::inject(
+                access,
+                &request,
+                "DiskANN index tuning parameters",
+                &limits,
+            )
+            .await
+        }
+    };
+    let imported = recalled(false, true)
+        .await
+        .expect("an imported session is recalled when its switch is on");
+    assert!(
+        imported.contains("codex-thread-001") && imported.contains("lBuild=100"),
+        "{imported}"
+    );
+    assert_eq!(
+        recalled(true, false).await,
+        None,
+        "the native switch does not admit an imported session"
+    );
 }
 
 #[nuclei::test]

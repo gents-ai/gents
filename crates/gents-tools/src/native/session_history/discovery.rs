@@ -432,7 +432,10 @@ async fn execute(
             let candidate_cap = needed.saturating_add(1).saturating_mul(4).max(40);
             let indexed = crate::external_import::search_session_chunks_in_txn(
                 txn,
-                agent,
+                &crate::external_import::ChunkSearchScope {
+                    node_did: agent,
+                    within: None,
+                },
                 needle,
                 candidate_cap,
             )
