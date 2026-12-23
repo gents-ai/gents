@@ -77,9 +77,16 @@ RouteError == /\ pc = "route"
 Follow == /\ pc = "follow" /\ pc' = "done" /\ paused' = FALSE /\ journaled' = FALSE
           /\ UNCHANGED <<locked, successor>>
 
+\* A failed follow can leave an older record without a pending switch.
+\* settle_refused must still honor the outgoing certificate on restart.
+Restart(resume) == /\ pc = "held" /\ journaled
+                   /\ paused' = IF resume THEN FALSE ELSE paused
+                   /\ UNCHANGED <<pc, locked, journaled, successor>>
 Next == Announce \/ Release \/ Approval \/ JournalError \/ ApprovalError \/ Delivery \/ Route \/ RouteError \/ Follow
-        \/ AbandonDone \/ AbandonFailed \/ Redeliver
+        \/ AbandonDone \/ AbandonFailed \/ Redeliver \/ Restart(FALSE)
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
+\* Removing the restart check allows the old holder to resume before redelivery.
+UnsafeRestart == Init /\ [][Next \/ Restart(TRUE)]_vars
 Settled == (pc \in {"done", "abandoned"}) => ~paused
 Fenced == successor => paused
 Concludes == <>((pc = "done" /\ ~locked /\ ~paused) \/ pc = "held")

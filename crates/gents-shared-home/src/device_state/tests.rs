@@ -482,6 +482,41 @@ async fn interrupted_pairing_resolves_an_add_before_reclaiming_the_key() -> anyh
 }
 
 #[nuclei::test(threads = 4)]
+async fn interrupted_pairing_removes_attempt_before_node_creation() -> anyhow::Result<()> {
+    let paired = Paired::start_unenrolled().await?;
+    let data = &paired.active_home.data;
+    let group = recorded_deployment(data)?.unwrap().transport.unwrap().group;
+    let candidate = identity::Did::new("did:key:z6MkfXG2FkNy3u7Eg3jm8e2YQpGz7Z1JqWgHDAP1hLk9r2bR")?;
+    for member in [false, true] {
+        if member {
+            paired
+                .owner
+                .add_actor_relationship("AccountDeviceGroup", &group, "member", &candidate)
+                .await?;
+        }
+        let key = hex::encode(DeviceKey::generate()?.public_key().as_ref());
+        let intent = super::PendingPairingGrant {
+            operation: rand::random(),
+            key: key.clone(),
+            candidate: candidate.clone(),
+            group: group.clone(),
+            standing: super::PairingGrant::Attempted,
+        };
+        super::record_pairing_grant(data, intent).await?;
+        remove_device(data, &paired.active, &paired.owner, &key).await?;
+        assert!(super::pending_pairing_grant(data, &key).await?.is_none());
+        assert_eq!(
+            paired
+                .owner
+                .holds_shared_device_membership(&group, &candidate)
+                .await?,
+            Some(false)
+        );
+    }
+    paired.stop().await
+}
+
+#[nuclei::test(threads = 4)]
 async fn interrupted_pairing_retains_ambiguous_grant_and_preexisting_relations(
 ) -> anyhow::Result<()> {
     use gents_store::local::document_acp::{Deployment, DocumentAcpError, PendingPairingGrant};

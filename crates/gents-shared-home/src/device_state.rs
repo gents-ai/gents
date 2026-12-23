@@ -769,14 +769,17 @@ async fn revoke_attempted_grant(
     grant: &PendingPairingGrant,
 ) -> Result<()> {
     let document = owner
-        .set_shared_device_membership(group, &grant.candidate, false)
+        .revoke_pairing_membership(group, &grant.candidate)
         .await
         .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
-    for (collection, id, relation) in [
-        ("AccountDeviceGroup", group, "member"),
-        ("Node", document.as_str(), "transport_publisher"),
-        ("Node", document.as_str(), "runtime_reader"),
-    ] {
+    let membership = std::iter::once(("AccountDeviceGroup", group, "member"));
+    let node_grants = document.as_deref().into_iter().flat_map(|id| {
+        [
+            ("Node", id, "transport_publisher"),
+            ("Node", id, "runtime_reader"),
+        ]
+    });
+    for (collection, id, relation) in membership.chain(node_grants) {
         if owner
             .observe_actor_relationship(collection, id, relation, &grant.candidate)
             .await

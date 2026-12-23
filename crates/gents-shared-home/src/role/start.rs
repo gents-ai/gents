@@ -108,6 +108,11 @@ pub(crate) async fn settle_refused(
             Ok(true)
         }
         Settle::Resume => {
+            // Older records may have lost the pending switch while retaining
+            // a certificate that the successor can still accept.
+            if deployment.pending_handover.is_some() {
+                return Ok(false);
+            }
             resume_stopped(data, key, node).await?;
             Ok(true)
         }

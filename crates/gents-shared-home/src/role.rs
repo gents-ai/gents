@@ -222,7 +222,9 @@ pub(crate) fn abandon(data: &Path) -> Result<()> {
 #[cfg(feature = "vera")]
 pub(crate) fn abandon_follow(data: &Path) -> Result<()> {
     rewrite(data, |deployment| {
-        deployment.pending = None;
+        if deployment.pending_handover.is_none() {
+            deployment.pending = None;
+        }
         Ok(())
     })
 }

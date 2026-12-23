@@ -29,6 +29,13 @@ pub enum DeviceGroupReadError {
     Ambiguous,
 }
 
+#[derive(Clone, Copy)]
+enum MembershipChange {
+    Admit,
+    Remove,
+    RecoverPairing,
+}
+
 fn publisher_input(device: &Did) -> serde_json::Value {
     serde_json::json!({"node_did": device.as_str(), "enabled": true})
 }
@@ -211,8 +218,35 @@ impl ConfigAccess {
         device: &Did,
         admit: bool,
     ) -> Result<String, ConfigClientError> {
+        let change = if admit {
+            MembershipChange::Admit
+        } else {
+            MembershipChange::Remove
+        };
+        self.change_shared_device_membership(group, device, change)
+            .await?
+            .ok_or(ConfigClientError::SharedDeviceAdmission)
+    }
+
+    /// An interrupted admission may have journaled its intent before creating a Node.
+    pub async fn revoke_pairing_membership(
+        &self,
+        group: &str,
+        device: &Did,
+    ) -> Result<Option<String>, ConfigClientError> {
+        self.change_shared_device_membership(group, device, MembershipChange::RecoverPairing)
+            .await
+    }
+
+    async fn change_shared_device_membership(
+        &self,
+        group: &str,
+        device: &Did,
+        change: MembershipChange,
+    ) -> Result<Option<String>, ConfigClientError> {
         use gents_protocol::schemas::{HomePolicyIds, NODE, NODE_NAME};
 
+        let admit = matches!(change, MembershipChange::Admit);
         let timer = AcpOpTimer::start(if admit {
             "admit_device"
         } else {
@@ -262,6 +296,10 @@ impl ConfigAccess {
                         ).await?;
                         crate::graphql::created_doc_id(&created, NODE_NAME)?
                     }
+                    [] if matches!(change, MembershipChange::RecoverPairing) => {
+                        txn.delete_actor_relationship(ACCOUNT_DEVICE_GROUP_NAME, group, "member", device).await?;
+                        return Ok(None);
+                    }
                     _ => return Err(ConfigClientError::SharedDeviceAdmission),
                 };
                 if admit {
@@ -273,7 +311,7 @@ impl ConfigAccess {
                     txn.delete_actor_relationship(NODE_NAME, &node, "transport_publisher", device).await?;
                     txn.delete_actor_relationship(NODE_NAME, &node, "runtime_reader", device).await?;
                 }
-                Ok(node)
+                Ok(Some(node))
             })
         }).await;
         timer.finish_for_access(self, ACCOUNT_DEVICE_GROUP_NAME, "member", result.is_ok());

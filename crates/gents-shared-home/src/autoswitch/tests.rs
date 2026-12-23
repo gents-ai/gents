@@ -577,6 +577,10 @@ async fn proposals_resume_only_after_the_journaled_handover_is_gone() -> anyhow:
             certificate: serde_json::Value::Null,
         },
     )?;
+    crate::role::abandon_follow(data)?;
+    let record = recorded_deployment(data)?.unwrap();
+    assert!(matches!(record.pending, Some(PendingSwitch::Backup { .. })));
+    assert_eq!(record.pending_handover.unwrap().term, 1);
     let mut journaled = None;
     super::resume_unjournaled(data, async {
         journaled =
