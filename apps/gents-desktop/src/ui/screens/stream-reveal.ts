@@ -7,61 +7,45 @@ import type {
   RequestLifecycleState,
 } from "@source-inc/gents-desktop-client";
 
-const MIN_CPS = 45;
-const MIN_GAP_MS = 40;
-const MAX_GAP_MS = 2_000;
-const DRAIN_OVER_GAP = 1.5;
+/* Smooth a batch over a few frames. Time spent waiting for a delivery
+   must never lengthen the animation of text we already have. */
+const REVEAL_MS = 100;
 const MAX_BACKLOG = 1_200;
 
 export type RevealState = {
   shown: number;
-  carry: number;
-  cps: number;
   targetLen: number;
-  lastGrowthAt: number | null;
-  gapMs: number;
+  rate: number;
+  carry: number;
 };
 
 export function initialReveal(startFrom = 0, targetLen = startFrom): RevealState {
   const shown = Math.min(startFrom, targetLen);
-  return {
-    shown,
-    carry: 0,
-    cps: Math.max(MIN_CPS, ((targetLen - shown) / (1_000 * DRAIN_OVER_GAP)) * 1_000),
-    targetLen,
-    lastGrowthAt: null,
-    gapMs: 1_000,
-  };
+  return { shown, targetLen, rate: revealRate(targetLen - shown), carry: 0 };
+}
+
+function revealRate(backlog: number) {
+  return Math.max(1, Math.min(backlog, MAX_BACKLOG) / REVEAL_MS);
 }
 
 export function stepReveal(
   state: RevealState,
   targetLen: number,
-  now: number,
   dtMs: number,
 ): RevealState {
-  let { shown, carry, cps, lastGrowthAt, gapMs } = state;
-  if (targetLen < shown) {
-    shown = targetLen;
-    carry = 0;
-  }
-  if (targetLen > state.targetLen) {
-    if (lastGrowthAt !== null) {
-      const gap = Math.min(MAX_GAP_MS, Math.max(MIN_GAP_MS, now - lastGrowthAt));
-      gapMs = gapMs * 0.6 + gap * 0.4;
-    }
-    lastGrowthAt = now;
-    const backlog = targetLen - shown;
-    cps = Math.max(MIN_CPS, (backlog / (gapMs * DRAIN_OVER_GAP)) * 1_000);
-  }
-  if (targetLen - shown > MAX_BACKLOG) shown = targetLen - MAX_BACKLOG;
-  if (shown < targetLen) {
-    carry += (cps * Math.max(0, dtMs)) / 1_000;
-    const whole = Math.floor(carry);
-    carry -= whole;
-    shown = Math.min(targetLen, shown + whole);
-  } else carry = 0;
-  return { shown, carry, cps, targetLen, lastGrowthAt, gapMs };
+  if (targetLen <= state.shown) return initialReveal(targetLen);
+  const shown = Math.max(state.shown, targetLen - MAX_BACKLOG);
+  const rate =
+    targetLen === state.targetLen ? state.rate : revealRate(targetLen - shown);
+  const advance = state.carry + rate * Math.max(0, dtMs);
+  const whole = Math.floor(advance);
+  const next = Math.min(targetLen, shown + whole);
+  return {
+    shown: next,
+    targetLen,
+    rate,
+    carry: next === targetLen ? 0 : advance - whole,
+  };
 }
 
 export function revealedText(text: string, shown: number): string {
