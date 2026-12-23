@@ -114,6 +114,40 @@ describe("createProjectionController", () => {
     },
   );
 
+  it("keeps a later foreground pass serial while the first list is in flight", async () => {
+    vi.useFakeTimers();
+    const first = deferred<null>();
+    const second = deferred<null>();
+    const list = deferred();
+    const refreshSession = vi
+      .fn(() => second.promise)
+      .mockReturnValueOnce(first.promise);
+    const refreshSnapshot = vi.fn(async () => {}).mockReturnValueOnce(list.promise);
+    const projection = controller({
+      canOverlapForeground: () => true,
+      refreshSession,
+      refreshSnapshot,
+    });
+    try {
+      const shown = projection.request("mobileForeground");
+      await vi.advanceTimersByTimeAsync(BURST_MS);
+      expect(refreshSnapshot).toHaveBeenCalledOnce();
+      const focused = projection.request("mobileForeground");
+      first.resolve(null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refreshSession).toHaveBeenCalledTimes(2);
+      list.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refreshSnapshot).toHaveBeenCalledOnce();
+      second.resolve(null);
+      await Promise.all([shown, focused]);
+      expect(refreshSnapshot).toHaveBeenCalledTimes(2);
+    } finally {
+      projection.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("reads a trailing health notice even when both foreground replies arrive together", async () => {
     vi.useFakeTimers();
     const session = deferred<null>();

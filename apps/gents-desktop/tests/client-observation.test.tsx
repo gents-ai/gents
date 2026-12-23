@@ -11,6 +11,7 @@ import {
   UNREGISTERED_READ_MS,
   startClientObservation,
 } from "../src/hooks/clientObservation";
+import { BURST_MS } from "../src/hooks/projectionController";
 import * as shellPlatform from "../src/lib/shellPlatform";
 import { listedSession } from "../src/hooks/fleetStore";
 import { node, testApp } from "./app-fixture";
@@ -120,6 +121,8 @@ describe("foreground refresh of a loaded session", () => {
     const shown = () => app.stores.session.getState().session;
     showWindow(false);
     showWindow(true);
+    // Focus can follow visibility in another task within the same burst.
+    await vi.advanceTimersByTimeAsync(BURST_MS / 2);
     window.dispatchEvent(new Event("focus"));
     return { app, api, chat, list, other, shown };
   }
@@ -218,8 +221,10 @@ describe("foreground refresh of a loaded session", () => {
     "tracked",
     "hidden",
     "sending",
+    "storing send",
     "failed",
     "cached",
+    "other load",
     "other node",
     "not found",
   ] as const)("keeps the serial order when %s at drain", async (reason) => {
@@ -229,6 +234,11 @@ describe("foreground refresh of a loaded session", () => {
     });
     if (reason === "hidden") showWindow(false);
     if (reason === "sending") app.stores.chat.setState({ sending: true });
+    if (reason === "storing send") app.stores.chat.setState({ storingSend: "send" });
+    if (reason === "other load")
+      app.stores.session.setState(({ load }) => ({
+        load: { ...load, nodeDid: "elsewhere" },
+      }));
     if (reason === "failed" || reason === "cached")
       app.stores.session.setState(({ load }) => ({ load: { ...load, phase: reason } }));
     if (reason === "other node")
