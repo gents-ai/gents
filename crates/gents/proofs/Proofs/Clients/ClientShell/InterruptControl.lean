@@ -31,6 +31,29 @@ def control (phase : Phase) (turn : ClientTurnState) (requested observed : Bool)
   if phase == .blocked || phase == .idle || turn.isTerminal then .hidden
   else if requested || observed then .stopping else .available
 
+inductive ComposerAction where
+  | send | stop | stopping | steer | queue
+  deriving DecidableEq, Repr
+
+/-- The primary button and Enter share the same delivery. An empty
+composer never turns Enter into an interrupt. Only a claimed turn still
+accepting input offers a choice between steering and queueing. -/
+def composerAction (button : Control) (running draft preferSteer : Bool) : ComposerAction :=
+  match button with
+  | .hidden => .send
+  | .stopping => if draft then .queue else .stopping
+  | .available =>
+    if !draft then .stop
+    else if running && preferSteer then .steer else .queue
+
+theorem steer_only_into_running_turn (button : Control) (running draft preferSteer : Bool)
+    (h : composerAction button running draft preferSteer = .steer) :
+    button = .available ∧ running ∧ draft ∧ preferSteer := by
+  cases button <;> cases running <;> cases draft <;> cases preferSteer <;> simp_all [composerAction]
+
+theorem empty_composer_keeps_stop (running preferSteer : Bool) :
+    composerAction .available running false preferSteer = .stop := rfl
+
 structure Identity where
   node : NodeDid
   session : SessionId

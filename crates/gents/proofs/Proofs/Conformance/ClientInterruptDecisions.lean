@@ -3,8 +3,8 @@ import Proofs.Conformance.Functions.Session
 
 namespace ClientShell.InterruptControl
 
-deriving instance Lean.ToJson for Phase, Control, Identity, Route, Placement, LocalInput, SteerAction
-attribute [conformance_function] control acceptsEscape placement preserveFeedback steerAction staleTip refreshSoon
+deriving instance Lean.ToJson for Phase, Control, Identity, Route, Placement, LocalInput, SteerAction, ComposerAction
+attribute [conformance_function] control composerAction acceptsEscape placement preserveFeedback steerAction staleTip refreshSoon
 
 structure RoutingInput where
   phase : Phase

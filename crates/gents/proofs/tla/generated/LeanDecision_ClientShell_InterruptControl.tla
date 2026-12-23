@@ -24,6 +24,36 @@ acceptsEscape_table ==
 acceptsEscape(handled, composing, modified, repeated) ==
   acceptsEscape_table[<<handled, composing, modified, repeated>>]
 
+\* Lean `ClientShell.InterruptControl.composerAction`.
+composerAction_table ==
+  (((((<<"hidden", FALSE, FALSE, FALSE>> :> "send"
+       @@ <<"hidden", FALSE, FALSE, TRUE>> :> "send")
+      @@ <<"hidden", FALSE, TRUE, FALSE>> :> "send")
+     @@ ((<<"hidden", FALSE, TRUE, TRUE>> :> "send"
+          @@ <<"hidden", TRUE, FALSE, FALSE>> :> "send")
+         @@ <<"hidden", TRUE, FALSE, TRUE>> :> "send"))
+    @@ (((<<"hidden", TRUE, TRUE, FALSE>> :> "send"
+          @@ <<"hidden", TRUE, TRUE, TRUE>> :> "send")
+         @@ <<"available", FALSE, FALSE, FALSE>> :> "stop")
+        @@ ((<<"available", FALSE, FALSE, TRUE>> :> "stop"
+             @@ <<"available", FALSE, TRUE, FALSE>> :> "queue")
+            @@ <<"available", FALSE, TRUE, TRUE>> :> "queue")))
+   @@ ((((<<"available", TRUE, FALSE, FALSE>> :> "stop"
+          @@ <<"available", TRUE, FALSE, TRUE>> :> "stop")
+         @@ <<"available", TRUE, TRUE, FALSE>> :> "queue")
+        @@ ((<<"available", TRUE, TRUE, TRUE>> :> "steer"
+             @@ <<"stopping", FALSE, FALSE, FALSE>> :> "stopping")
+            @@ <<"stopping", FALSE, FALSE, TRUE>> :> "stopping"))
+       @@ (((<<"stopping", FALSE, TRUE, FALSE>> :> "queue"
+             @@ <<"stopping", FALSE, TRUE, TRUE>> :> "queue")
+            @@ <<"stopping", TRUE, FALSE, FALSE>> :> "stopping")
+           @@ ((<<"stopping", TRUE, FALSE, TRUE>> :> "stopping"
+                @@ <<"stopping", TRUE, TRUE, FALSE>> :> "queue")
+               @@ <<"stopping", TRUE, TRUE, TRUE>> :> "queue"))))
+
+composerAction(button, running, draft, prefer_steer) ==
+  composerAction_table[<<button, running, draft, prefer_steer>>]
+
 \* Lean `ClientShell.InterruptControl.control`.
 control_table ==
   (((((((<<"idle", "waiting_for_claim", FALSE, FALSE>> :> "hidden"

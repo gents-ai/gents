@@ -367,7 +367,7 @@
       "after": {
         "ack": false,
         "away": false,
-        "delivery": "steer",
+        "delivery": "queue",
         "draft": false,
         "held": false,
         "input": "sent",

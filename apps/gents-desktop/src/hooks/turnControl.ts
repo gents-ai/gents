@@ -31,6 +31,18 @@ export function interruptControl(
   return requested || observed ? "stopping" : "available";
 }
 
+export function composerAction(
+  button: ReturnType<typeof interruptControl>,
+  running: boolean,
+  draft: boolean,
+  preferSteer: boolean,
+) {
+  if (button === "hidden") return "send";
+  if (button === "stopping") return draft ? "queue" : "stopping";
+  if (!draft) return "stop";
+  return running && preferSteer ? "steer" : "queue";
+}
+
 export function interruptRoute(
   phase: ChatWorkflowState["kind"],
   nodeDid: string | null,
