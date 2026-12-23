@@ -10,9 +10,9 @@ pub async fn create_runtime_invite(
 ) -> Result<String, BridgeError> {
     let node_did = require_trimmed("node_did", node_did)
         .map_err(|error| BridgeError::untyped(error.to_string()))?;
-    let endpoint = core
-        .operator_graphql(&node_did)
-        .ok_or_else(|| BridgeError::untyped("Connect this runtime before creating an invitation."))?;
+    let endpoint = core.operator_graphql(&node_did).ok_or_else(|| {
+        BridgeError::untyped("Connect this runtime before creating an invitation.")
+    })?;
     let label = core
         .runtime_connections()
         .into_iter()

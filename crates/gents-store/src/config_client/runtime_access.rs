@@ -2,9 +2,7 @@ use chrono::Utc;
 use gents_protocol::client_access::{
     ClientAccessReceipt, ClientAccessRequest, DecideClientAccess, DECIDE_PATH, REQUEST_PATH,
 };
-use gents_protocol::runtime_invite::{
-    CreateRuntimeInvite, RuntimeInviteView, RUNTIME_INVITE_PATH,
-};
+use gents_protocol::runtime_invite::{CreateRuntimeInvite, RuntimeInviteView, RUNTIME_INVITE_PATH};
 
 use super::{ConfigClientError, GraphqlEndpoint};
 
@@ -106,11 +104,7 @@ impl GraphqlEndpoint {
         self.send_runtime_json(path, input).await
     }
 
-    async fn send_runtime_json<B, R>(
-        &self,
-        path: &str,
-        input: &B,
-    ) -> Result<R, RuntimeAccessError>
+    async fn send_runtime_json<B, R>(&self, path: &str, input: &B) -> Result<R, RuntimeAccessError>
     where
         B: serde::Serialize + ?Sized,
         R: serde::de::DeserializeOwned,

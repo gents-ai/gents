@@ -148,12 +148,12 @@ function InvitationReview({
           <dd>{shortDid(invite.nodeDid)}</dd>
         </div>
         <div>
-          <dt>From</dt>
+          <dt>Invited by</dt>
           <dd>{shortDid(invite.adminDid)}</dd>
         </div>
         <div>
           <dt>Access</dt>
-          <dd>Full node access</dd>
+          <dd>Full node access after the administrator approves this device</dd>
         </div>
         <div>
           <dt>Server</dt>
@@ -169,6 +169,9 @@ function InvitationReview({
           This invitation has expired.
         </p>
       )}
+      <p className="text-xs text-muted-foreground">
+        Accepting sends an access request. It does not grant access by itself.
+      </p>
       <Button type="button" variant="outline" onClick={onBack}>
         Use another address
       </Button>

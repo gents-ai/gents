@@ -2160,6 +2160,9 @@ export function createDesktopUiHarness(
     async decideRuntimeAccess() {
       throw new Error("No device access request is selected.");
     },
+    async createRuntimeInvite() {
+      throw new Error("Runtime invitations are unavailable in the UI harness.");
+    },
     async recoverHome() {
       throw new Error("This home is not shared with other devices.");
     },

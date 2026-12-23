@@ -226,7 +226,7 @@ export function AgentPanel({
       {isLocalNode(deployment, bootstrap?.initNodeDid) && (
         <>
           <LocalServer />
-          <OtherDevices />
+          <OtherDevices nodeDid={deployment.nodeDid} />
         </>
       )}
     </div>

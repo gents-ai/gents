@@ -631,9 +631,9 @@ impl ClientHost {
             ClientCommand::RequestRuntimeAccess { request } => {
                 encode(crate::commands::request_runtime_access(&self.core, request).await?)
             }
-            ClientCommand::CreateRuntimeInvite { node_did } => encode(
-                crate::commands::create_runtime_invite(&self.core, node_did).await?,
-            ),
+            ClientCommand::CreateRuntimeInvite { node_did } => {
+                encode(crate::commands::create_runtime_invite(&self.core, node_did).await?)
+            }
             ClientCommand::SessionSnapshot(args) => encode(
                 crate::commands::session_snapshot(
                     &self.core,

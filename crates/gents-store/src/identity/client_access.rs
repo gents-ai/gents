@@ -6,13 +6,14 @@ use gents_protocol::{
         admit_request, ClientAccessDecision, ClientAccessReceipt, ClientAccessRequest,
         ClientAccessState, DecideClientAccess, RequestAdmission,
     },
-    runtime_invite::{
-        CreateRuntimeInvite, RuntimeInviteRecord, RuntimeInviteView, RUNTIME_INVITE_DEFAULT_VALIDITY_SECS,
-        RUNTIME_INVITE_MAX_VALIDITY_SECS, RUNTIME_INVITE_SCOPE_NODE, RUNTIME_INVITE_VERSION,
-    },
     document_query::{
         fields::{client_runtime_access_request as fields, node as node_fields},
         Filter, Input, Query, Selection, Update,
+    },
+    runtime_invite::{
+        CreateRuntimeInvite, RuntimeInviteRecord, RuntimeInviteView,
+        RUNTIME_INVITE_DEFAULT_VALIDITY_SECS, RUNTIME_INVITE_MAX_VALIDITY_SECS,
+        RUNTIME_INVITE_SCOPE_NODE, RUNTIME_INVITE_VERSION,
     },
 };
 use serde::Deserialize;
@@ -199,7 +200,10 @@ impl ClientAccessOwner {
         }
         let runtime = self.runtime()?;
         let node_doc_id = self.node_document(&runtime).await?;
-        if !self.caller_may_administer_node(&caller, &node_doc_id).await? {
+        if !self
+            .caller_may_administer_node(&caller, &node_doc_id)
+            .await?
+        {
             return Err(ClientAccessError::Refused);
         }
         let validity = request
@@ -213,7 +217,7 @@ impl ClientAccessOwner {
             version: RUNTIME_INVITE_VERSION,
             invite_id: format!("invite-{}", uuid::Uuid::new_v4().simple()),
             node_did: self.identity.did().to_owned(),
-            admin_did: self.identity.did().to_owned(),
+            admin_did: caller.actor().as_str().to_owned(),
             graphql: graphql.to_owned(),
             label: request.label,
             scope: RUNTIME_INVITE_SCOPE_NODE.to_owned(),

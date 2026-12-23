@@ -157,6 +157,7 @@ export function createBridgeHttpAdapter(
     },
     requestRuntimeAccess: async (serverAddress) =>
       client.postJson("/desktop/runtime/access/request", { serverAddress }),
+    createRuntimeInvite: unsupported("createRuntimeInvite"),
     fetchSessionSnapshot: async (sessionId, nodeDid, requestId, timelinePage) =>
       client.postJson<DesktopSessionSnapshot | null>("/desktop/session/snapshot", {
         sessionId,

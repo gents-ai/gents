@@ -94,10 +94,8 @@ pub async fn invite(
     let Ok(caller) = ClientAuthorization::from_http(&actor, &headers) else {
         return StatusCode::UNAUTHORIZED.into_response();
     };
-    match owner
-        .create_invite(caller, request, state.graphql.url())
-        .await
-    {
+    let graphql = invite_graphql(state.advertised_graphql.as_deref(), state.graphql.url());
+    match owner.create_invite(caller, request, graphql).await {
         Ok(view) => Json(view).into_response(),
         Err(ClientAccessError::Refused) => StatusCode::FORBIDDEN.into_response(),
         Err(error)
@@ -111,5 +109,35 @@ pub async fn invite(
             tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "runtime invite creation failed");
             StatusCode::SERVICE_UNAVAILABLE.into_response()
         }
+    }
+}
+
+fn invite_graphql<'a>(advertised: Option<&'a str>, listener: &'a str) -> &'a str {
+    advertised
+        .filter(|url| !url.trim().is_empty())
+        .unwrap_or(listener)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::invite_graphql;
+
+    #[test]
+    fn invitations_prefer_the_advertised_endpoint() {
+        assert_eq!(
+            invite_graphql(
+                Some("https://node.example/api/v0/graphql"),
+                "http://127.0.0.1:9191/api/v0/graphql",
+            ),
+            "https://node.example/api/v0/graphql"
+        );
+        assert_eq!(
+            invite_graphql(None, "http://192.168.99.26:9191/api/v0/graphql"),
+            "http://192.168.99.26:9191/api/v0/graphql"
+        );
+        assert_eq!(
+            invite_graphql(Some("  "), "http://192.168.99.26:9191/api/v0/graphql"),
+            "http://192.168.99.26:9191/api/v0/graphql"
+        );
     }
 }

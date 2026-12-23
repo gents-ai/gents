@@ -58,7 +58,7 @@ describe("letting other devices reach the local node", () => {
         advertisedAddress: null,
       },
     );
-    renderIn(testApp({ api }), <OtherDevices />);
+    renderIn(testApp({ api }), <OtherDevices nodeDid="did:key:node" />);
 
     await user.click(
       await screen.findByRole("switch", { name: "Allow devices on this network" }),
@@ -85,7 +85,7 @@ describe("letting other devices reach the local node", () => {
       },
       { listenAddress: null, port: 9191, offered: [lan], advertisedAddress: null },
     );
-    renderIn(testApp({ api }), <OtherDevices />);
+    renderIn(testApp({ api }), <OtherDevices nodeDid="did:key:node" />);
     expect(await screen.findByText("http://192.168.99.26:9191")).toBeInTheDocument();
 
     await user.click(
@@ -107,7 +107,7 @@ describe("letting other devices reach the local node", () => {
       offered: [lan, tailnet],
       advertisedAddress: null,
     });
-    renderIn(testApp({ api }), <OtherDevices />);
+    renderIn(testApp({ api }), <OtherDevices nodeDid="did:key:node" />);
 
     await user.click(await screen.findByRole("combobox", { name: "Network" }));
     await user.click(await screen.findByRole("option", { name: /100\.64\.0\.7/ }));
@@ -126,7 +126,7 @@ describe("letting other devices reach the local node", () => {
       offered: [],
       advertisedAddress: null,
     });
-    renderIn(testApp({ api }), <OtherDevices />);
+    renderIn(testApp({ api }), <OtherDevices nodeDid="did:key:node" />);
 
     expect(
       await screen.findByText(/This computer isn't on a private network/),
@@ -147,7 +147,7 @@ describe("letting other devices reach the local node", () => {
     vi.mocked(api.setManagedServerReach!).mockRejectedValue(
       new Error("192.168.99.26 is not an address of this computer"),
     );
-    renderIn(testApp({ api }), <OtherDevices />);
+    renderIn(testApp({ api }), <OtherDevices nodeDid="did:key:node" />);
 
     await user.click(
       await screen.findByRole("switch", { name: "Allow devices on this network" }),
@@ -165,7 +165,7 @@ describe("letting other devices reach the local node", () => {
       offered: [lan],
       advertisedAddress: null,
     });
-    renderIn(testApp({ api }), <OtherDevices />);
+    renderIn(testApp({ api }), <OtherDevices nodeDid="did:key:node" />);
 
     expect(
       await screen.findByText(/This computer no longer has 10\.0\.0\.5/),
@@ -180,7 +180,7 @@ describe("letting other devices reach the local node", () => {
       offered: [{ address: "172.29.92.134", interface: "eth0" }],
       advertisedAddress: "http://192.168.99.26:9191",
     });
-    renderIn(testApp({ api }), <OtherDevices />);
+    renderIn(testApp({ api }), <OtherDevices nodeDid="did:key:node" />);
 
     expect(
       await screen.findByRole("img", { name: "QR code for http://192.168.99.26:9191" }),
@@ -189,5 +189,41 @@ describe("letting other devices reach the local node", () => {
     expect(
       screen.queryByRole("switch", { name: "Allow devices on this network" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("creates a signed invitation link to share", async () => {
+    const user = userEvent.setup();
+    const api = apiReaching({
+      listenAddress: lan.address,
+      port: 9191,
+      offered: [lan],
+      advertisedAddress: null,
+    });
+    const query = new URLSearchParams({
+      v: "1",
+      id: "invite-1",
+      node: "did:key:node",
+      admin: "did:key:admin",
+      graphql: "http://192.168.99.26:9191/api/v0/graphql",
+      label: "Workshop Node",
+      scope: "node",
+      issued: "2030-01-01T00:00:00.000Z",
+      expires: "2030-01-01T01:00:00.000Z",
+      sig: "c2lnbmF0dXJl",
+    });
+    const link = `gents://invite?${query}`;
+    api.createRuntimeInvite = vi.fn(async () => link);
+    renderIn(testApp({ api }), <OtherDevices nodeDid="did:key:node" />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Create invitation" }),
+    );
+
+    expect(api.createRuntimeInvite).toHaveBeenCalledWith("did:key:node");
+    expect(await screen.findByText(link)).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Copy invitation link" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Expires/)).toBeInTheDocument();
   });
 });

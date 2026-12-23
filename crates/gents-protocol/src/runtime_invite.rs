@@ -9,8 +9,8 @@ use crate::enrollment::{canonical_domain_payload, SIGNED_COMMAND_MAX_FUTURE_SKEW
 pub const RUNTIME_INVITE_VERSION: u8 = 1;
 pub const RUNTIME_INVITE_SCOPE_NODE: &str = "node";
 pub const RUNTIME_INVITE_MAX_VALIDITY_SECS: u64 = 24 * 60 * 60;
-pub const RUNTIME_INVITE_DEFAULT_VALIDITY_SECS: u64 = 24 * 60 * 60;
-pub const RUNTIME_INVITE_MAX_LINK_CHARS: usize = 2048;
+pub const RUNTIME_INVITE_DEFAULT_VALIDITY_SECS: u64 = 60 * 60;
+pub const RUNTIME_INVITE_MAX_LINK_CHARS: usize = crate::enrollment::MAX_LINKABLE_OFFER_CHARACTERS;
 pub const RUNTIME_INVITE_PREFIX: &str = "gents://invite?";
 pub const RUNTIME_INVITE_PATH: &str = "/clients/invite";
 
@@ -177,7 +177,7 @@ impl RuntimeInviteRecord {
         query.append_pair("expires", &self.expires_at);
         query.append_pair("sig", &signature);
         let link = format!("{RUNTIME_INVITE_PREFIX}{}", query.finish());
-        if link.len() > RUNTIME_INVITE_MAX_LINK_CHARS {
+        if !linkable_invite_length(link.len()) {
             return Err(RuntimeInviteError::TooLarge);
         }
         Ok(link)
@@ -187,7 +187,7 @@ impl RuntimeInviteRecord {
         if link.is_empty() {
             return Err(RuntimeInviteError::Empty);
         }
-        if link.len() > RUNTIME_INVITE_MAX_LINK_CHARS {
+        if !linkable_invite_length(link.len()) {
             return Err(RuntimeInviteError::TooLarge);
         }
         let url = url::Url::parse(link).map_err(|_| RuntimeInviteError::InvalidLink)?;
@@ -202,15 +202,14 @@ impl RuntimeInviteRecord {
         }
         let mut fields = BTreeMap::new();
         for (key, value) in url.query_pairs() {
-            if fields.insert(key.into_owned(), value.into_owned()).is_some() {
+            if fields
+                .insert(key.into_owned(), value.into_owned())
+                .is_some()
+            {
                 return Err(RuntimeInviteError::UnknownField);
             }
         }
-        let take = |key: &str| {
-            fields
-                .remove(key)
-                .ok_or(RuntimeInviteError::UnknownField)
-        };
+        let take = |key: &str| fields.remove(key).ok_or(RuntimeInviteError::UnknownField);
         let version = take("v")?
             .parse::<u8>()
             .map_err(|_| RuntimeInviteError::InvalidField("v"))?;
@@ -243,6 +242,10 @@ impl RuntimeInviteRecord {
         record.validate_shaped()?;
         Ok(record)
     }
+}
+
+pub fn linkable_invite_length(length: usize) -> bool {
+    length > 0 && length <= RUNTIME_INVITE_MAX_LINK_CHARS
 }
 
 pub fn is_runtime_invite_link(value: &str) -> bool {
@@ -284,6 +287,14 @@ mod tests {
         }
     }
 
+    fn record_between(issued: DateTime<Utc>, expires: DateTime<Utc>) -> RuntimeInviteRecord {
+        RuntimeInviteRecord {
+            issued_at: issued.to_rfc3339(),
+            expires_at: expires.to_rfc3339(),
+            ..record()
+        }
+    }
+
     #[test]
     fn invite_link_round_trips_and_stays_link_sized() {
         let invite = record();
@@ -291,6 +302,26 @@ mod tests {
         assert!(link.starts_with(RUNTIME_INVITE_PREFIX));
         assert!(link.len() <= RUNTIME_INVITE_MAX_LINK_CHARS);
         assert_eq!(RuntimeInviteRecord::parse_link(&link).unwrap(), invite);
+    }
+
+    #[test]
+    fn link_lengths_match_the_executable_model() {
+        use gents_lean_vocab::families::enrollment_invite_linkable as family;
+        family::replay(|length| {
+            linkable_invite_length(usize::try_from(*length).expect("model length fits usize"))
+        });
+    }
+
+    #[test]
+    fn validity_window_matches_the_executable_model() {
+        use gents_lean_vocab::families::enrollment_invite_admissible as family;
+        family::replay(|input| {
+            let timestamp =
+                |seconds: u64| DateTime::from_timestamp(seconds.try_into().unwrap(), 0).unwrap();
+            record_between(timestamp(input.issued), timestamp(input.expires))
+                .validate_at(timestamp(input.now))
+                .is_ok()
+        });
     }
 
     #[test]
