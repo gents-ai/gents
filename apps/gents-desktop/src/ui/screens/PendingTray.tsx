@@ -122,9 +122,7 @@ export function SelectedPendingTray({ stopping = false }: { stopping?: boolean }
   if (!pending?.sessionId) return null;
   const { nodeDid, sessionId, latestRequestId, latestRequestDocId } = pending;
   const first = queued[0]?.requestId;
-  const running =
-    !stopping &&
-    (pending.turnState === "running" || pending.turnState === "waitingForClaim");
+  const running = !stopping && pending.turnState === "running";
   const resolving =
     nodeDid &&
     latestRequestId &&
@@ -185,6 +183,7 @@ export function PendingTray({
 }) {
   const rows = useMemo(() => pendingRows(queued, queue), [queued, queue]);
   const [busy, setBusy] = useState(false);
+  const steeringNow = useRef(false);
   const [steering, setSteering] = useState<string | null>(null);
   const edited = useRef(new Set<string>()).current;
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -231,13 +230,15 @@ export function PendingTray({
   /* the messages steered leave the queue for the running turn, so they show
      as picked up rather than as an edit */
   const steer = async (id: string, run: () => Promise<void>) => {
-    if (locked) return;
+    if (locked || steeringNow.current) return;
+    steeringNow.current = true;
     setSteering(id);
     try {
       await run();
     } catch {
       // The action owner reports the failure; the runtime retains the queue.
     } finally {
+      steeringNow.current = false;
       setSteering(null);
     }
   };

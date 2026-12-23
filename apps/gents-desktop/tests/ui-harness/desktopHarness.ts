@@ -3702,6 +3702,8 @@ export function createDesktopUiHarness(
             sessions.set("session-large", {
               ...session,
               latestRequestId: requestId,
+              turnState: stage === "pending" ? "waitingForClaim" : "running",
+              latestRequestOutcome: null,
               timelineItems,
             });
             syncSessions();

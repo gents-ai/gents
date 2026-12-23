@@ -21,7 +21,7 @@
         "draft": false,
         "held": false,
         "input": "absent",
-        "life": "running",
+        "life": "waiting_for_claim",
         "localRow": false,
         "observed": [
           "A"
@@ -39,7 +39,7 @@
         "draft": false,
         "held": false,
         "input": "absent",
-        "life": "running",
+        "life": "waiting_for_claim",
         "localRow": false,
         "observed": [],
         "owed": [],
@@ -50,6 +50,46 @@
       }
     },
     {
+      "action": "Start",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "life": "running",
+        "localRow": false,
+        "observed": [
+          "A"
+        ],
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [],
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [
+          "A"
+        ],
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [],
+        "turn": "A"
+      }
+    },
+    {
       "action": "Navigate",
       "actor": null,
       "after": {
@@ -90,11 +130,11 @@
       }
     },
     {
-      "action": "Navigate",
+      "action": "ObserveStop",
       "actor": null,
       "after": {
         "ack": false,
-        "away": false,
+        "away": true,
         "delivery": "none",
         "draft": false,
         "held": false,
@@ -102,7 +142,8 @@
         "life": "running",
         "localRow": false,
         "observed": [
-          "A"
+          "A",
+          "X"
         ],
         "owed": [],
         "repeatedStop": false,
@@ -121,6 +162,48 @@
         "localRow": false,
         "observed": [
           "A"
+        ],
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [],
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Navigate",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "life": "running",
+        "localRow": false,
+        "observed": [
+          "A",
+          "X"
+        ],
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [],
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "away": true,
+        "delivery": "none",
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "life": "running",
+        "localRow": false,
+        "observed": [
+          "A",
+          "X"
         ],
         "owed": [],
         "repeatedStop": false,
@@ -142,7 +225,8 @@
         "life": "running",
         "localRow": false,
         "observed": [
-          "A"
+          "A",
+          "X"
         ],
         "owed": [],
         "repeatedStop": false,
@@ -160,7 +244,8 @@
         "life": "running",
         "localRow": false,
         "observed": [
-          "A"
+          "A",
+          "X"
         ],
         "owed": [],
         "repeatedStop": false,
@@ -182,7 +267,8 @@
         "life": "running",
         "localRow": false,
         "observed": [
-          "A"
+          "A",
+          "X"
         ],
         "owed": [],
         "repeatedStop": false,
@@ -200,47 +286,8 @@
         "life": "running",
         "localRow": false,
         "observed": [
-          "A"
-        ],
-        "owed": [],
-        "repeatedStop": false,
-        "replies": [],
-        "requested": [],
-        "turn": "A"
-      }
-    },
-    {
-      "action": "Fold",
-      "actor": null,
-      "after": {
-        "ack": false,
-        "away": false,
-        "delivery": "steer",
-        "draft": false,
-        "held": false,
-        "input": "folded",
-        "life": "running",
-        "localRow": false,
-        "observed": [
-          "A"
-        ],
-        "owed": [],
-        "repeatedStop": false,
-        "replies": [],
-        "requested": [],
-        "turn": "A"
-      },
-      "before": {
-        "ack": false,
-        "away": false,
-        "delivery": "steer",
-        "draft": false,
-        "held": false,
-        "input": "sent",
-        "life": "running",
-        "localRow": false,
-        "observed": [
-          "A"
+          "A",
+          "X"
         ],
         "owed": [],
         "repeatedStop": false,
@@ -258,10 +305,12 @@
         "delivery": "steer",
         "draft": false,
         "held": false,
-        "input": "folded",
+        "input": "sent",
         "life": "running",
         "localRow": false,
-        "observed": [],
+        "observed": [
+          "X"
+        ],
         "owed": [],
         "repeatedStop": false,
         "replies": [],
@@ -274,11 +323,12 @@
         "delivery": "steer",
         "draft": false,
         "held": false,
-        "input": "folded",
+        "input": "sent",
         "life": "running",
         "localRow": false,
         "observed": [
-          "A"
+          "A",
+          "X"
         ],
         "owed": [],
         "repeatedStop": false,
@@ -288,7 +338,7 @@
       }
     },
     {
-      "action": "Click",
+      "action": "ObserveQueue",
       "actor": null,
       "after": {
         "ack": false,
@@ -296,52 +346,12 @@
         "delivery": "steer",
         "draft": false,
         "held": false,
-        "input": "folded",
+        "input": "queued",
         "life": "running",
         "localRow": false,
-        "observed": [],
-        "owed": [
-          "B"
+        "observed": [
+          "X"
         ],
-        "repeatedStop": false,
-        "replies": [
-          "B"
-        ],
-        "requested": [
-          "B"
-        ],
-        "turn": "B"
-      },
-      "before": {
-        "ack": false,
-        "away": false,
-        "delivery": "steer",
-        "draft": false,
-        "held": false,
-        "input": "folded",
-        "life": "running",
-        "localRow": false,
-        "observed": [],
-        "owed": [],
-        "repeatedStop": false,
-        "replies": [],
-        "requested": [],
-        "turn": "B"
-      }
-    },
-    {
-      "action": "Reject",
-      "actor": "B",
-      "after": {
-        "ack": false,
-        "away": false,
-        "delivery": "steer",
-        "draft": false,
-        "held": false,
-        "input": "folded",
-        "life": "running",
-        "localRow": false,
-        "observed": [],
         "owed": [],
         "repeatedStop": false,
         "replies": [],
@@ -354,20 +364,16 @@
         "delivery": "steer",
         "draft": false,
         "held": false,
-        "input": "folded",
+        "input": "sent",
         "life": "running",
         "localRow": false,
-        "observed": [],
-        "owed": [
-          "B"
+        "observed": [
+          "X"
         ],
+        "owed": [],
         "repeatedStop": false,
-        "replies": [
-          "B"
-        ],
-        "requested": [
-          "B"
-        ],
+        "replies": [],
+        "requested": [],
         "turn": "B"
       }
     },
@@ -380,11 +386,12 @@
         "delivery": "steer",
         "draft": false,
         "held": false,
-        "input": "folded",
+        "input": "queued",
         "life": "running",
         "localRow": false,
         "observed": [
-          "B"
+          "B",
+          "X"
         ],
         "owed": [],
         "repeatedStop": false,
@@ -398,10 +405,12 @@
         "delivery": "steer",
         "draft": false,
         "held": false,
-        "input": "folded",
+        "input": "queued",
         "life": "running",
         "localRow": false,
-        "observed": [],
+        "observed": [
+          "X"
+        ],
         "owed": [],
         "repeatedStop": false,
         "replies": [],
@@ -418,11 +427,12 @@
         "delivery": "steer",
         "draft": false,
         "held": false,
-        "input": "folded",
+        "input": "queued",
         "life": "running",
         "localRow": false,
         "observed": [
-          "B"
+          "B",
+          "X"
         ],
         "owed": [],
         "repeatedStop": false,
@@ -436,11 +446,12 @@
         "delivery": "steer",
         "draft": false,
         "held": false,
-        "input": "folded",
+        "input": "queued",
         "life": "running",
         "localRow": false,
         "observed": [
-          "B"
+          "B",
+          "X"
         ],
         "owed": [],
         "repeatedStop": false,

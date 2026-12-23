@@ -913,9 +913,9 @@ describe("SessionScreen messages queued behind a running turn", () => {
     },
   );
 
-  it("withdraws the queue promotion as soon as Stop starts", async () => {
+  it("offers queued Steer only from claim until Stop starts", async () => {
     const session = heldSession({
-      turnState: "running",
+      turnState: "waitingForClaim",
       latestRequestId: "A",
       queuedTurns: [queuedTurn("q", "do this later")],
       pendingQueue: [
@@ -934,6 +934,9 @@ describe("SessionScreen messages queued behind a running turn", () => {
       api: { interruptRequest: vi.fn().mockResolvedValue({ accepted: true }) },
     });
     renderScreen(app);
+    expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    hold(app, { ...session, turnState: "running" });
     expect(screen.getByRole("button", { name: "Steer" })).toBeEnabled();
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Stop" }));

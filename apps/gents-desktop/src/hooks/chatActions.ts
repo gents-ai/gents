@@ -65,8 +65,9 @@ function queueEditFailure(
   after: DesktopSessionSnapshot | null,
   requestIds: string[],
   error: unknown,
-  doing = "change pending messages",
+  operation: "edit" | "steer" = "edit",
 ): string {
+  const doing = operation === "steer" ? "steer the message" : "change pending messages";
   if (!after || requestIds.length === 0) return actionFailure(doing, error);
   const waiting = new Set((after.pendingQueue ?? []).map((entry) => entry.requestId));
   const taken = new Set([
@@ -77,7 +78,7 @@ function queueEditFailure(
     return requestIds.length > 1
       ? "These messages already reached the agent"
       : "This message already reached the agent";
-  if (requestIds.every((id) => waiting.has(id)))
+  if (operation === "edit" && requestIds.every((id) => waiting.has(id)))
     return "The queue changed before it was saved";
   return actionFailure(doing, error);
 }
@@ -582,8 +583,7 @@ export function createChatActions({
         session?.nodeDid === nodeDid &&
         session.sessionId === sessionId &&
         session.latestRequestId === owner.requestId &&
-        !!session.turnState &&
-        !isTerminalTurnState(session.turnState) &&
+        session.turnState === "running" &&
         session.latestRequestOutcome?.cancelCause?.source !== "requestInterrupt" &&
         (!owner.requestDocId || owner.requestDocId === session.latestRequestDocId) &&
         !stores.chat.getState().stoppingTurns.some((s) => sameTurn(s, owner))
@@ -644,9 +644,7 @@ export function createChatActions({
       if (showing()) await refreshSession(request.sessionId);
     } catch (error) {
       const after = showing() ? await refreshSession(request.sessionId) : null;
-      reportFailure(
-        queueEditFailure(after, at < 0 ? [] : requestIds, error, "steer the message"),
-      );
+      reportFailure(queueEditFailure(after, at < 0 ? [] : requestIds, error, "steer"));
       throw shownFailure(error);
     }
   }
