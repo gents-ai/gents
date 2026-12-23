@@ -6,6 +6,7 @@ use gents_store::graphql::escape_graphql_string;
 
 fn user_cancel(request_id: &str, node: Option<&str>) -> DesktopInterruptRequest {
     DesktopInterruptRequest {
+        request_doc_id: None,
         request_id: request_id.into(),
         node_did: node.map(str::to_owned),
         cause: "userCancelled".into(),
@@ -59,7 +60,7 @@ async fn interrupt_routes_by_hosting_runtime_and_refuses_invalid_or_missing_targ
     );
 
     // Interrupting on the hosting runtime preserves sibling requests, is idempotent, and skips terminal ones.
-    submit_request(
+    let parent = submit_request(
         core,
         &served.runtime,
         &served.agent,
@@ -75,9 +76,12 @@ async fn interrupt_routes_by_hosting_runtime_and_refuses_invalid_or_missing_targ
         "child",
     )
     .await;
-    let first = interrupt_request(core, &user_cancel("parent", Some(first_did)))
-        .await
-        .unwrap();
+    let mut scoped = user_cancel("child", Some(first_did));
+    scoped.request_doc_id = Some(parent);
+    assert!(interrupt_request(core, &scoped).await.is_err());
+    assert!(!interrupted(core, first_did, "parent").await);
+    scoped.request_id = "parent".into();
+    let first = interrupt_request(core, &scoped).await.unwrap();
     assert!(first.accepted);
     assert!(!first.already_interrupted);
     assert!(interrupted(core, first_did, "parent").await);

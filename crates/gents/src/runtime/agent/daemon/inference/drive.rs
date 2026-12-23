@@ -40,7 +40,7 @@ pub(super) struct StreamDrive<'a> {
 
 pub(super) async fn drive_inference_stream<S>(
     drive: StreamDrive<'_>,
-    mut stream: S,
+    stream: S,
     lifecycle: &mut RequestLifecycle,
     shutdown: &mut nuclei::sync::watch::Receiver<bool>,
     interrupt_rx: &mut nuclei::sync::watch::Receiver<
@@ -75,13 +75,21 @@ where
     )
     .with_capture(capture.cloned());
     let mut stream_error = None;
+    let mut stream = Some(stream);
 
     // The drain and flush futures are large. Construct them only
     // after their branch wins so polling the live stream retains
     // enough stack for nested provider and storage owners.
     loop {
         let mut flush_failure = None;
-        let flush_deadline = processor.next_flush_deadline().await;
+        let (flush_deadline, _) = during_write(
+            &mut stream,
+            request_token,
+            interrupt_rx,
+            processor.next_flush_deadline(),
+            false,
+        )
+        .await;
         let item = match nuclei::select! {
             biased;
             _ = async {
@@ -95,7 +103,7 @@ where
                 drop(stream);
                 let processor = &mut processor;
                 return box_stream_branch(move || {
-                    drain_for_interrupt(processor, persistence_hook, request_id, session_id)
+                    drain_for_interrupt(processor, persistence_hook, request_id, session_id, None)
                 })
                 .await;
             }
@@ -159,13 +167,16 @@ where
                 }
             } => {
                 let processor = &mut processor;
-                let stream = &mut stream;
-                let (flushed, item) = box_stream_branch(move || async move {
-                    let progress = stream.next();
-                    gents_protocol::flush_while_polling::flush_while_polling(
-                        processor.flush_pending(), progress,
-                    ).await
-                }).await;
+                let source = &mut stream;
+                let (flushed, item) = box_stream_branch(|| during_write(
+                    source, request_token, interrupt_rx, processor.flush_pending(), true,
+                )).await;
+                if request_token.is_cancelled() && !matches!(item, Some(Some(_))) {
+                    let failure = flushed.err().map(processor_failure);
+                    return box_stream_branch(move || drain_for_interrupt(
+                        processor, persistence_hook, request_id, session_id, failure
+                    )).await;
+                }
                 match item {
                     Some(Some(item)) => {
                         flush_failure = flushed.err().map(processor_failure);
@@ -178,7 +189,7 @@ where
             result = await_with_request_deadline(
                 request_deadline,
                 driven_deadline,
-                stream.next(),
+                async {stream.as_mut()?.next().await},
                 "waiting for inference stream item",
             ) => {
                 match result {
@@ -207,10 +218,29 @@ where
             Some(item) => item,
             None => break,
         };
-        let processed = match Box::pin(processor.process_item(item))
-            .await
-            .map_err(processor_failure)
-        {
+        let (processed, _) = during_write(
+            &mut stream,
+            request_token,
+            interrupt_rx,
+            Box::pin(processor.process_item(item)),
+            false,
+        )
+        .await;
+        if request_token.is_cancelled() && !processor.natural_finished {
+            drop(stream);
+            let failure = processed.err().map(processor_failure).or(flush_failure);
+            return box_stream_branch(|| {
+                drain_for_interrupt(
+                    &mut processor,
+                    persistence_hook,
+                    request_id,
+                    session_id,
+                    failure,
+                )
+            })
+            .await;
+        }
+        let processed = match processed.map_err(processor_failure) {
             Ok(processed) => processed,
             Err(error) => {
                 drop(stream);
@@ -290,12 +320,63 @@ where
     finish_inference_stream(drive, processor, stream_error).await
 }
 
+/// Interrupt the producer while the consumer is committing a received item.
+/// The pinned write and the (at most one) item polled alongside a flush
+/// outlive the select. Losing that branch must not discard either one.
+async fn during_write<S, T>(
+    stream: &mut Option<S>,
+    token: &CancellationToken,
+    interrupt: &mut nuclei::sync::watch::Receiver<
+        Option<gents_session::request::interrupt::InterruptIntent>,
+    >,
+    work: impl std::future::Future<Output = T>,
+    poll_next: bool,
+) -> (T, Option<Option<S::Item>>)
+where
+    S: Stream + Unpin,
+{
+    let mut work = std::pin::pin!(work);
+    let mut item = None;
+    let result = {
+        let progress = async {
+            if poll_next {
+                if let Some(source) = stream.as_mut() {
+                    item = Some(source.next().await);
+                    return;
+                }
+            }
+            std::future::pending::<()>().await;
+        };
+        nuclei::select! {
+            biased;
+            _ = token.cancelled() => None,
+            () = super::super::request::wait_for_interrupt(interrupt) => None,
+            (value, _) = gents_protocol::flush_while_polling::flush_while_polling(&mut work, progress) => Some(value),
+        }
+    };
+    match result {
+        Some(value) => (value, item),
+        None => {
+            token.cancel();
+            drop(stream.take());
+            (work.await, item)
+        }
+    }
+}
+
 async fn drain_for_interrupt(
     processor: &mut Processor<'_>,
     persistence_hook: &DefraSessionHook,
     request_id: &str,
     session_id: &str,
+    failure: Option<anyhow::Error>,
 ) -> Result<HandleRequestOutcome> {
+    if failure
+        .as_ref()
+        .is_some_and(gents_session::request::lifecycle::ExecutionOwnershipLost::occurs_in)
+    {
+        return Err(failure.expect("ownership loss was observed"));
+    }
     let output_result = processor
         .persist_received_partial_turn("persist interrupted assistant turn")
         .await
@@ -308,16 +389,20 @@ async fn drain_for_interrupt(
             "failed to cancel in-flight tool calls during request interrupt"
         );
     }
-    if let Err(error) = output_result {
-        tracing::warn!(
-            request_id = %request_id,
-            session_id = %session_id,
-            error = %error,
-            "failed to persist received provider audit before interrupt terminal transition"
-        );
-        return Err(error.context("persisting received provider audit during interrupt"));
+    retain_interrupt_result(failure, output_result.err())?;
+    Ok(HandleRequestOutcome::Interrupted(
+        super::super::RequestInterruptionSource::Inference,
+    ))
+}
+
+fn retain_interrupt_result(
+    write: Option<anyhow::Error>,
+    drain: Option<anyhow::Error>,
+) -> Result<()> {
+    match write.or(drain) {
+        Some(error) => Err(super::super::request::InterruptWriteFailure(error).into()),
+        None => Ok(()),
     }
-    Err(anyhow!("request interrupted during inference"))
 }
 
 async fn drain_for_deadline(
@@ -448,4 +533,115 @@ async fn finish_inference_stream(
         return Err(error);
     }
     Ok(HandleRequestOutcome::Completed)
+}
+
+#[cfg(test)]
+mod cancellation_tests {
+    use super::{during_write, retain_interrupt_result};
+
+    #[test]
+    fn interrupt_retention_matches_lean() {
+        use gents_lean_vocab::families::session_queue_interrupt_generation_drain_outcome as family;
+        family::replay::<String>(|input| {
+            let write = input.write_failed.then(|| anyhow::anyhow!("write"));
+            let drain = input.drain_failed.then(|| anyhow::anyhow!("drain"));
+            match retain_interrupt_result(write, drain) {
+                Ok(()) => "interrupted",
+                Err(error) if error.root_cause().to_string() == "write" => "write_failure",
+                Err(_) => "drain_failure",
+            }
+            .to_owned()
+        });
+    }
+
+    #[test]
+    fn the_stop_acknowledgement_cannot_hide_a_write_failure() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../proofs/tla/generated/traces/MCInterruptDeliveryMask.json"
+        ))
+        .unwrap();
+        let steps = trace["steps"].as_array().unwrap();
+        let last = steps.last().unwrap();
+        assert_eq!(last["action"], "FailWrite");
+        assert_eq!(last["before"]["cancelled"], true);
+        let failure =
+            retain_interrupt_result(Some(anyhow::anyhow!("store failure")), None).unwrap_err();
+        use super::super::super::request::InterruptWriteFailure;
+        assert!(InterruptWriteFailure::occurs_in(&failure));
+        let failure = failure.context("finishing interrupted inference");
+        assert!(InterruptWriteFailure::occurs_in(&failure));
+        assert!(!InterruptWriteFailure::occurs_in(&anyhow::anyhow!(
+            "other failure"
+        )));
+        assert_eq!(failure.root_cause().to_string(), "store failure");
+    }
+    use futures::StreamExt;
+    use gents_session::request::interrupt::InterruptIntent;
+    use nuclei::sync::{oneshot, watch, CancellationToken};
+
+    #[nuclei::test(start_paused = true)]
+    async fn provider_cancels_while_the_owner_still_has_a_write_to_drain() {
+        let trace: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../../../proofs/tla/generated/traces/MCInterruptDeliveryStall.json"
+        ))
+        .unwrap();
+        let steps = trace["steps"].as_array().unwrap();
+        assert_eq!(
+            steps
+                .iter()
+                .map(|step| step["action"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["Commit", "Read"]
+        );
+        assert_eq!(steps[1]["before"]["writing"], true);
+        let (tx, mut rx) = watch::channel(None);
+        let token = CancellationToken::new();
+        let child = token.child_token();
+        let (writing, started) = oneshot::channel();
+        let (finish, pending) = oneshot::channel();
+        let start = nuclei::time::Instant::now();
+        let (connection, closed) = oneshot::channel::<()>();
+        let provider = futures::stream::iter([17]).chain(futures::stream::poll_fn(move |_| {
+            let _keep_alive = &connection;
+            std::task::Poll::Pending
+        }));
+        let owner = nuclei::spawn(async move {
+            let mut provider = Some(provider);
+            during_write(
+                &mut provider,
+                &token,
+                &mut rx,
+                async {
+                    writing.send(()).unwrap();
+                    pending.await.unwrap()
+                },
+                true,
+            )
+            .await
+        });
+        started.await.unwrap();
+        assert!(!child.is_cancelled());
+        tx.send(Some(InterruptIntent {
+            at: chrono::Utc::now(),
+        }))
+        .unwrap();
+        nuclei::time::timeout(std::time::Duration::from_secs(1), child.cancelled())
+            .await
+            .unwrap();
+        assert!(closed.await.is_err());
+        assert!(start.elapsed().is_zero());
+        finish.send(42).unwrap();
+        assert_eq!(owner.await, (42, Some(Some(17))));
+    }
+
+    #[nuclei::test]
+    async fn closing_the_observer_does_not_cancel_the_owner() {
+        let (tx, mut rx) = watch::channel(None);
+        drop(tx);
+        let token = CancellationToken::new();
+        let mut provider = Some(futures::stream::pending::<()>());
+        during_write(&mut provider, &token, &mut rx, async {}, false).await;
+        assert!(provider.is_some());
+        assert!(!token.is_cancelled());
+    }
 }

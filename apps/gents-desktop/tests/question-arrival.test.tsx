@@ -1,6 +1,6 @@
 import { acceptedChatReply } from "./chat-delivery-fixture";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   DesktopSessionSnapshot,
@@ -9,9 +9,11 @@ import type {
 import { MemoryNavProvider } from "@gents/shell";
 import { SessionScreen } from "../src/ui/screens/SessionScreen";
 import type { DesktopApp } from "../src/hooks/desktopApp";
+import { focusDraft } from "../src/hooks/draftStore";
 import { node, publish, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
-import { composerText, typeText } from "./composer-field";
+import { composerText, typeInComposer, typeText } from "./composer-field";
+import { useSessionQuestions } from "../src/ui/hooks/useSessionQuestions";
 
 vi.mock("../src/ui/screens/Markdown", () => ({
   CopyButton: () => null,
@@ -108,6 +110,43 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+describe("opening a session on a phone", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    const media = window.matchMedia;
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      ...media(query),
+      matches: query.includes("(pointer: coarse)"),
+    }));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("drops automatic focus but keeps a tap while the keyboard settles", () => {
+    const { message } = renderSession();
+    act(() => message.focus());
+    act(() => void vi.advanceTimersToNextFrame());
+    expect(message).not.toHaveFocus();
+
+    fireEvent.pointerDown(message, { pointerType: "touch" });
+    act(() => message.focus());
+    fireEvent.pointerUp(message, { pointerType: "touch" });
+    fireEvent.click(message);
+    act(() => void vi.advanceTimersByTime(250));
+    expect(message).toHaveFocus();
+  });
+
+  it("keeps focus explicitly requested for the draft before the first frame", () => {
+    const { app, message } = renderSession();
+    act(() => focusDraft(app.drafts, app.project().draftKey));
+    expect(message).toHaveFocus();
+    act(() => void vi.advanceTimersByTime(250));
+    expect(message).toHaveFocus();
+  });
+});
+
 describe("a question that arrives in an open session", () => {
   it.each([
     question,
@@ -136,6 +175,46 @@ describe("a question that arrives in an open session", () => {
       expect(screen.getByTestId("question-panel")).toHaveFocus();
     },
   );
+
+  it("does not revisit an unchanged mailbox while typing", () => {
+    const { app, message } = renderSession();
+    let reads = 0;
+    const elsewhere = {
+      ...question,
+      sessionId: "other",
+      get status() {
+        reads++;
+        return question.status;
+      },
+    };
+    ask(app, elsewhere);
+    reads = 0;
+    for (const text of ["h", "he", "hey"]) typeInComposer(message, text);
+    expect(composerText(message)).toBe("hey");
+    expect(reads).toBe(0);
+  });
+
+  it("finds a question filed on another node only in its target session", () => {
+    const filer = "did:key:filer";
+    const filed = { ...question, nodeDid: filer };
+    const app = testApp({
+      deployments: [node(), node({ nodeDid: filer, mailboxItems: [filed] })],
+    });
+    const target = { nodeDid: NODE, sessionId: session.sessionId };
+    const { result, rerender } = renderHook((scope) => useSessionQuestions(scope), {
+      wrapper: withApp(app),
+      initialProps: target,
+    });
+    expect(result.current).toEqual([filed]);
+    rerender({ ...target, nodeDid: filer });
+    expect(result.current).toEqual([]);
+    rerender({ ...target, sessionId: "other" });
+    expect(result.current).toEqual([]);
+    rerender(target);
+    expect(result.current).toEqual([filed]);
+    act(() => publish(app, [node(), node({ nodeDid: filer })]));
+    expect(result.current).toEqual([]);
+  });
 
   it("takes the place of a composer no one is writing in", () => {
     const { app, message } = renderSession();

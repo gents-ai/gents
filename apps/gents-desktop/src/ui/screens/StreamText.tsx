@@ -46,9 +46,10 @@ export function StreamText({
     ),
   );
   const reveal = useRef<RevealState>(initial);
-  const [visible, setVisible] = useState(() =>
-    enabled ? revealedLength(text, initial.shown, initial.shown) : text.length,
-  );
+  const [{ visible, targetLen }, setFrame] = useState(() => ({
+    visible: enabled ? revealedLength(text, initial.shown, initial.shown) : text.length,
+    targetLen: text.length,
+  }));
   const drawn = useRef(visible);
   const target = useRef(text);
   target.current = text;
@@ -87,7 +88,7 @@ export function StreamText({
       const length = revealedLength(target.current, next.shown, drawn.current);
       if (length !== drawn.current) {
         drawn.current = length;
-        setVisible(length);
+        setFrame({ visible: length, targetLen: next.targetLen });
       }
       frame = requestAnimationFrame(tick);
     };
@@ -97,8 +98,16 @@ export function StreamText({
 
   const shown = !enabled || visible >= text.length ? text : text.slice(0, visible);
   const display = shown.length < text.length ? closeOpenFence(shown) : shown;
+  /* A delivery after catching up must not reparse the same complete frame
+     as partial before the next word is drawn. */
+  const partial = running && visible < targetLen;
   return useMemo(
-    () => (display ? <Markdown directives={directives}>{display}</Markdown> : null),
-    [display, directives],
+    () =>
+      display ? (
+        <Markdown directives={directives} streamKey={revealKey ?? ""} partial={partial}>
+          {display}
+        </Markdown>
+      ) : null,
+    [display, directives, revealKey, partial],
   );
 }

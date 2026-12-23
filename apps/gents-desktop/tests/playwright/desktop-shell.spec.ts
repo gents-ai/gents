@@ -390,10 +390,44 @@ test.describe("kit shell", () => {
     await expect(queued).toHaveCount(2);
     await expect(queued.nth(0)).toContainText("first queued thought");
     await expect(queued.nth(1)).toContainText("second queued thought");
+    await expect(queued.getByRole("button", { name: "Steer" })).toHaveCount(2);
+    await queued.nth(1).getByRole("button", { name: "Steer" }).click();
+    await expect(queued.nth(0)).toContainText("second queued thought");
+    await expect(queued.nth(1)).toContainText("first queued thought");
+    await expect(queued.nth(0).getByTestId("queued-text")).toHaveAttribute(
+      "title",
+      "Steers in at the next step",
+    );
+    await expect(queued.getByRole("button", { name: "Steer" })).toHaveCount(0);
     await expect(
       page.getByTestId("transcript-panel").getByTestId("queued-input"),
     ).toHaveCount(0);
     await expect(composer(page)).toBeEnabled();
+  });
+
+  test("Escape stops the active turn while a follow-up is drafted", async ({
+    page,
+  }) => {
+    await gotoHarness(page, "active-turn");
+    await page
+      .getByTestId("sessions-screen")
+      .getByRole("link", { name: /introduction-and-greetings/ })
+      .click();
+    const field = composer(page);
+    await field.fill("keep this draft");
+    await expect(sendButton(page)).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    const button = page.getByRole("button", { name: "Stop", exact: true });
+    const before = await button.boundingBox();
+    await field.press("Escape");
+    const stopping = page.getByRole("button", { name: "Stopping…" });
+    await expect(stopping).toBeDisabled();
+    expect(await stopping.boundingBox()).toEqual(before);
+    await field.press("Escape");
+    await expect(stopping).toBeDisabled();
+    await expect(field).toContainText("keep this draft");
+    await expect(sendButton(page)).toBeEnabled();
+    await expect(page.getByTestId("queued-input")).toHaveCount(0);
   });
 
   test("session context details have an explicit close control", async ({ page }) => {

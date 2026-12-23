@@ -835,3 +835,76 @@ async fn an_uncheckable_copy_leaves_the_original_store_untouched() -> anyhow::Re
     assert_eq!(after, before);
     Ok(())
 }
+
+/// A store whose collection carries a schema version this build does not know
+/// (another Gents release changed it) is refused by the copy check before the
+/// home's own store is opened, so the refusal's "nothing in it was changed"
+/// holds: every file under the home is byte-identical.
+#[nuclei::test]
+async fn a_store_with_another_versions_schema_is_refused_byte_identical() -> anyhow::Result<()> {
+    use super::backend_protection::BackendProtectionError;
+    let directory = tempfile::tempdir()?;
+    let home = directory.path().to_owned();
+    let store = locked_fresh_store(&home, DocumentAcp::Local, &VeraConnection::default()).await?;
+    let builder = super::backend_protection::configure_temporary_node(
+        super::store_key::persistent_builder(
+            &store.data,
+            &store.key,
+            super::storage_backend::StoreMemory::SERVER,
+        )?,
+        "defra-temp-test",
+    );
+    super::backend_protection::with_default_pool_held(
+        Box::pin(async {
+            let node = builder.build().await?;
+            let patch = serde_json::json!([{
+                "op": "add",
+                "path": "/AgentRequest/Fields/-",
+                "value": {"Name": "another_release_field", "Kind": "String"}
+            }])
+            .to_string();
+            use crate::node_scope::ContextCalls as _;
+            let node_context = defra_core::RequestContext::default()
+                .with_identity(Some(store.node.did().to_owned()));
+            node.patch_collection_as(&node_context, &patch).await?;
+            node.shutdown().await?;
+            Ok::<_, anyhow::Error>(())
+        }),
+        anyhow::Error::from,
+        |error| anyhow::anyhow!("{error}"),
+    )
+    .await?;
+    home::wait_for_engine_release(&store.data).await?;
+    // The build that made the home stamped it with its own fingerprint.
+    std::fs::write(
+        store.data.join(super::store_compat::COMPATIBILITY_STAMP),
+        "another-release",
+    )?;
+    let before = store_bytes(&home)?;
+
+    let refused = ProtectedBackendStore::open(&store.data, &store.key, &store.lock)
+        .await?
+        .preflight(
+            &store.key,
+            &store.node,
+            super::document_acp::DocumentAcp::Local,
+        )
+        .await
+        .err()
+        .context("a store with another release's schema is refused")?;
+    assert!(
+        matches!(
+            &refused,
+            BackendProtectionError::Incompatible(store)
+                if store.kind
+                    == gents_protocol::operations::install_repair::IncompatibleStoreKind::ForeignVersion
+        ),
+        "{refused:?}"
+    );
+    assert_eq!(
+        store_bytes(&home)?,
+        before,
+        "the refused home is byte-identical"
+    );
+    Ok(())
+}

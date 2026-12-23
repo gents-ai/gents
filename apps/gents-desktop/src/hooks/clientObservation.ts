@@ -3,6 +3,7 @@ import { listenToDesktopClientUpdates } from "@source-inc/gents-desktop-client";
 
 import { clientRunning } from "./clientStore";
 import { readSession } from "./sessionStore";
+import { isMobileTauriShell } from "../lib/shellPlatform";
 import type { DesktopApp } from "./desktopApp";
 import { createProjectionController } from "./projectionController";
 import { logShellEvent } from "./clientLifecycle";
@@ -66,7 +67,26 @@ export function startClientObservation(
       refreshSession,
       rereadSession,
       readSessionUpdate,
-
+      selectedSessionUnresolved,
+      canOverlapForeground: () => {
+        const { nodeDid, sessionId } = selection.getState();
+        const { load, session } = stores.session.getState();
+        const { sending, storingSend } = stores.chat.getState();
+        return (
+          !!unlisten &&
+          document.visibilityState === "visible" &&
+          !sending &&
+          !storingSend &&
+          trackedRequestId() === null &&
+          !!nodeDid &&
+          load.phase === "loaded" &&
+          load.found === true &&
+          load.nodeDid === nodeDid &&
+          load.sessionId === sessionId &&
+          session?.nodeDid === nodeDid &&
+          session.sessionId === sessionId
+        );
+      },
       defersUpdates: () => hidden() && !trackedRequestId(),
       onError: reportListenerError,
     });
@@ -111,6 +131,7 @@ export function startClientObservation(
             trackedRequestId(),
             selectedSessionUnresolved(),
             sessionListChanged,
+            isMobileTauriShell(),
           );
           await controller.request(scope);
         },
@@ -163,7 +184,9 @@ export function startClientObservation(
       if (state.nodeDid !== prev.nodeDid) publishSelection();
       if (state.nodeDid !== prev.nodeDid || state.sessionId !== prev.sessionId) {
         actions.selectionMoved();
-        void controller.request("session");
+        void controller.request(
+          state.sessionId && isMobileTauriShell() ? "selection" : "session",
+        );
       }
     });
     const unsubscribeTracked = view.subscribe((state, prev) => {
@@ -183,7 +206,7 @@ export function startClientObservation(
       }
       appEvent(wasHidden ? "shown-again" : "focused");
       wasHidden = false;
-      void controller.request("full");
+      void controller.request(isMobileTauriShell() ? "mobileForeground" : "full");
     };
     document.addEventListener("visibilitychange", refreshForegroundState);
     window.addEventListener("focus", refreshForegroundState);

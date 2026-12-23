@@ -1,0 +1,34 @@
+{
+  "config": "MCInterruptDeliveryQuiet",
+  "constants": {
+    "Fault": "Quiet"
+  },
+  "expect": "violates RetryArmed",
+  "spec": "InterruptDelivery",
+  "steps": [
+    {
+      "action": "FailRead",
+      "actor": null,
+      "after": {
+        "cancelled": false,
+        "committed": false,
+        "display": "running",
+        "failed": true,
+        "feed": false,
+        "seen": "running",
+        "step": "lost",
+        "writing": true
+      },
+      "before": {
+        "cancelled": false,
+        "committed": false,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "initial",
+        "writing": true
+      }
+    }
+  ]
+}

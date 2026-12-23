@@ -169,6 +169,54 @@ describe("transcript list zoom follow (WebKit, DEFERS_WRITES)", () => {
     vi.restoreAllMocks();
   });
 
+  it("keeps estimates through unrelated commits but rekeys a changed transcript", () => {
+    const fake = fakeScroller({ shortBy: 0, floor: false });
+    Object.defineProperty(fake.el, "offsetHeight", { get: () => fake.clientHeight });
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+      function (this: HTMLElement) {
+        return new DOMRect(0, 0, 390, this.dataset.rowKey ? ROW_PX : 0);
+      },
+    );
+    const keyOf = (row: Entry) => row.key;
+    const estimateOf = vi.fn(() => ROW_PX);
+    const rows = Array.from({ length: 600 }, (_, i) => ({ key: String(i) }));
+    function List({ items }: { items: Entry[] }) {
+      const list = useTranscriptList<Entry>({
+        scroller: fake.el,
+        subject: "session",
+        entries: items,
+        keyOf,
+        estimateOf,
+        sentTurn: null,
+        anchorSentTurn: false,
+        tookSentTurn: () => {},
+        turnWorks: () => false,
+        turns: [],
+      });
+      return (
+        <div {...list.listProps}>
+          {list.items.map((row) => (
+            <div
+              key={items[row.index]!.key}
+              {...list.attributes(row.index, row.start)}
+            />
+          ))}
+        </div>
+      );
+    }
+    const mounted = render(<List items={rows} />);
+    expect(estimateOf).toHaveBeenCalled();
+    expect(mounted.container.querySelectorAll("[data-row-key]").length).toBeLessThan(
+      60,
+    );
+    estimateOf.mockClear();
+    for (let i = 0; i < 50; i++) mounted.rerender(<List items={rows} />);
+    expect(estimateOf).not.toHaveBeenCalled();
+    mounted.rerender(<List items={[{ key: "new" }, ...rows]} />);
+    expect(estimateOf).toHaveBeenCalled();
+    mounted.unmount();
+  });
+
   /* renders the owner on `fake`, and lets its landing finish by frames alone:
      the clock does not move, so the owner's own write is as recent as it was
      when made; returns the handle and a re-run of the owner */
