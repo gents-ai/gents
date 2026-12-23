@@ -114,7 +114,7 @@
       "labels": ["self-hosted", "Linux", "X64", "ci-release"]
     },
     "release-linux-arm64": {
-      "labels": ["self-hosted", "Linux", "ARM64", "ci-release"]
+      "labels": ["self-hosted", "Linux", "ARM64", "ci-arm64"]
     }
   }
 }

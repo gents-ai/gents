@@ -139,6 +139,7 @@ impl Desk for MemoryDesk {
             active: false,
             height: 7,
             takeover_ready: true,
+            certificate: None,
         })
     }
 

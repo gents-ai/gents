@@ -267,6 +267,88 @@ async fn finish_installed_backup(
     .await
 }
 
+pub(super) fn try_follow(
+    unique_active: bool,
+    names_peer: bool,
+    newer: bool,
+    supersedes_handover: bool,
+    settled: bool,
+) -> bool {
+    unique_active && names_peer && newer && supersedes_handover && settled
+}
+
+/// Check the certificate against this home before journaling its address.
+/// A crash after Vera accepts it, before the final record write, must
+/// restart the backup at the new holder. Only a later term can supersede
+/// a handover still awaiting delivery.
+pub(super) async fn catch_up(
+    data: &Path,
+    node: &defra_node::Node,
+    unique: bool,
+    peer: &str,
+    certificate: TermCertificate,
+) -> Result<()> {
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    let current = hosted
+        .term()
+        .await
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+    let holder = holder_of(&certificate);
+    let (account, settled, handover) = run_blocking_record(data, move |data| {
+        use gents_store::local::document_acp::{recorded_deployment, VeraConnection};
+        let deployment = recorded_deployment(data)?.ok_or(DocumentAcpError::NotShared)?;
+        let VeraConnection::Shared {
+            account,
+            device: SharedDevice::Backup { .. },
+        } = deployment.connection
+        else {
+            return Err(DocumentAcpError::NotShared);
+        };
+        let handover = deployment.pending_handover.map(|p| p.term);
+        Ok((account, deployment.pending.is_none(), handover))
+    })
+    .await?;
+    let change = certificate.change;
+    if !try_follow(
+        unique,
+        holder == peer,
+        change.term > current,
+        handover.is_none_or(|term| change.term > term),
+        settled,
+    ) || hosted.is_active().await
+    {
+        return Ok(());
+    }
+    let devices = hosted
+        .devices()
+        .await
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+    certificate
+        .verify(
+            &hosted.genesis_id().into(),
+            1,
+            1,
+            |approval, digest| {
+                approval.webauthn.is_none()
+                    && vera_crypto::actor::verify_digest(
+                        account.as_str(),
+                        digest,
+                        approval.signature.as_slice(),
+                    )
+                    .is_ok()
+            },
+            devices.counting(change.cut.height, change.term, current),
+            |device| devices.counts(&device.0, change.cut.height, change.term, current),
+        )
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+    follow(data, node, certificate).await?;
+    tracing::info!(
+        term = change.term,
+        "shared home backup followed a later holder"
+    );
+    Ok(())
+}
+
 /// [`follow`] once the switch is recorded pending. When `may_abandon` is false
 /// (outgoing handover whose certificate may already have left this device),
 /// the `PendingSwitch::Backup` fence and `PendingHandover` journal are NEVER
@@ -332,7 +414,7 @@ pub(crate) async fn follow_begun(
             if !may_abandon {
                 return Err(DocumentAcpError::NotMoved(Box::new(error)));
             }
-            if let Err(abandoned) = run_blocking_record(data, role::abandon).await {
+            if let Err(abandoned) = run_blocking_record(data, role::abandon_follow).await {
                 tracing::warn!(error = %abandoned, "the pending switch of this device's part was not dropped");
             }
             Err(DocumentAcpError::MoveRefused(Box::new(error)))

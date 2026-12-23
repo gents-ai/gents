@@ -391,7 +391,7 @@ class Selection(unittest.TestCase):
                         mock.patch.object(gate, "keep_core_packs_fresh"), \
                         mock.patch.object(gate, "system_preflight", preflight), \
                         mock.patch.object(gate, "rust_target_installed", return_value=True), \
-                        mock.patch.object(gate, "sh", lambda cmd, env=None, **_: calls.append((cmd, env)) or True):
+                        mock.patch.object(gate, "sh", lambda cmd, env=None, calls=calls, **_: calls.append((cmd, env)) or True):
                     gate.run(selection, f"lint-variants:{variant}")
                 self.assertEqual(len(calls), 1, calls)
                 self.assertEqual(calls[0][0][:len(prefix)], prefix)
@@ -876,7 +876,7 @@ class Shards(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory, \
                     mock.patch.dict(os.environ, {"GATE_ARCHIVE_DIR": directory}), \
                     mock.patch.object(gate, "nextest", lambda arguments, **options: events.append(arguments[0]) or True), \
-                    mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: contract)), \
+                    mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls, contract=contract: contract)), \
                     mock.patch.object(gate, "listed_tests", lambda archive, source: (
                         {package: (0 if package in gate.NO_TESTS else 1, 0) for package in self.PORTABLE}, [])):
                 os.environ.pop("GITHUB_ACTIONS", None)
@@ -890,7 +890,7 @@ class Shards(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory, \
                     mock.patch.dict(os.environ, {"GATE_ARCHIVE_DIR": directory}), \
                     mock.patch.object(gate, "nextest", lambda arguments, **options: events.append(arguments[0]) or True), \
-                    mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: contract)):
+                    mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls, contract=contract: contract)):
                 os.environ.pop("GITHUB_ACTIONS", None)
                 gate.run(selection, "build:portable:vera")
             if built:
@@ -1153,10 +1153,10 @@ class VeraTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory, \
                     mock.patch.dict(os.environ, {"GATE_ARCHIVE_DIR": directory}), \
                     mock.patch.object(gate, "ROOT", Path(directory)), \
-                    mock.patch.object(gate, "nextest", lambda arguments, **_: calls.append(arguments[0]) or True), \
+                    mock.patch.object(gate, "nextest", lambda arguments, calls=calls, **_: calls.append(arguments[0]) or True), \
                     mock.patch.object(gate, "listed_tests", lambda *_: (tests, [])), \
                     mock.patch.object(gate, "doctests", lambda _: []), \
-                    mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: contract)), \
+                    mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls, contract=contract: contract)), \
                     mock.patch.object(gate, "results", []), contextlib.redirect_stdout(io.StringIO()):
                 os.environ.pop("GITHUB_ACTIONS", None)
                 gate.run_build(selection, "portable")

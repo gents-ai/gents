@@ -12,7 +12,7 @@ use super::hybrid_switch;
 use gents_store::local::document_acp::{embedded_vera, DocumentAcpError, DEPLOYMENT_RECORD};
 use gents_store::local::store_key::StoreKey;
 use serde::{Deserialize, Serialize};
-use vera_embedded::{TermAuthorization, TermChange};
+use vera_embedded::{TermAuthorization, TermCertificate, TermChange};
 
 use super::role;
 use super::switch::{self, begin_handover_follow, follow_begun};
@@ -145,30 +145,34 @@ pub enum Moved {
     To(String),
 }
 
-/// The peers among `peers` that answer, with where each stands: the backups
-/// as candidates, and whether any answered as the active device.
+/// Peers that answered, with candidate heights or active term evidence.
+#[derive(Default)]
+struct Standings {
+    backups: Vec<Candidate<String>>,
+    active: Vec<(String, Option<Box<TermCertificate>>)>,
+}
+
 async fn standings(
     peers: &[Arc<dyn DevicePeer>],
     hosted: &defra_node::EmbeddedVeraNode,
     cut: u64,
-) -> (Vec<Candidate<String>>, bool) {
+) -> Standings {
     let answers = futures::future::join_all(
         peers
             .iter()
             .map(|peer| async move { (peer.key().to_owned(), peer.standing().await) }),
     )
     .await;
-    let mut backups = Vec::new();
-    let mut active = false;
+    let mut result = Standings::default();
     for (key, standing) in answers {
         match standing {
-            Ok(standing) if standing.active => active = true,
+            Ok(standing) if standing.active => result.active.push((key, standing.certificate)),
             Ok(standing) => {
                 let eligibility = with_transport(
                     eligibility(hosted, &key, cut).await,
                     standing.takeover_ready,
                 );
-                backups.push(Candidate {
+                result.backups.push(Candidate {
                     key,
                     height: standing.height,
                     eligibility,
@@ -177,7 +181,7 @@ async fn standings(
             Err(error) => tracing::info!(%key, %error, "a device of the home did not answer"),
         }
     }
-    (backups, active)
+    result
 }
 
 async fn eligibility(hosted: &defra_node::EmbeddedVeraNode, key: &str, cut: u64) -> Eligibility {
@@ -238,7 +242,7 @@ pub(crate) async fn leave_bounded(
     let deadline = budget.map(|budget| nuclei::time::Instant::now() + budget);
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
     let cut = verified_height(node);
-    let (backups, _) = match deadline {
+    let Standings { backups, .. } = match deadline {
         Some(deadline) => {
             match nuclei::time::timeout_at(deadline, standings(peers, hosted, cut)).await {
                 Ok(result) => result,
@@ -416,6 +420,40 @@ async fn by_devices(
     }
 }
 
+pub(crate) async fn probe_backups(
+    data: &Path,
+    node: &defra_node::Node,
+    backups: &[Arc<dyn DevicePeer>],
+    freshness: Duration,
+) -> Result<Option<(u64, Vec<Candidate<String>>)>> {
+    if !stale(node, freshness) {
+        return Ok(None);
+    }
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    let cut = verified_height(node);
+    let Standings {
+        backups: others,
+        mut active,
+    } = standings(backups, hosted, cut).await;
+    if !stale(node, freshness) {
+        return Ok(None);
+    }
+    let unique = active.len() == 1;
+    if active.len() > 1 {
+        tracing::warn!(
+            holders = active.len(),
+            "multiple active devices answered a shared home probe"
+        );
+    }
+    if let Some((peer, certificate)) = active.pop() {
+        if let Some(certificate) = certificate {
+            switch::catch_up(data, node, unique, &peer, *certificate).await?;
+        }
+        return Ok(None);
+    }
+    Ok(Some((cut, others)))
+}
+
 /// On a backup of the shared home at `data`, whose running node is `node`
 /// and whose store key is `key`: when its newest block is older than
 /// `freshness` and the `active` device does not answer, take the home over
@@ -448,11 +486,9 @@ pub async fn take_over_when_gone(
     if !active_gone(stale(node, freshness), answers) {
         return Ok(Moved::Stayed);
     }
-    let cut = verified_height(node);
-    let (others, someone_active) = standings(backups, hosted, cut).await;
-    if someone_active || !stale(node, freshness) {
+    let Some((cut, others)) = probe_backups(data, node, backups, freshness).await? else {
         return Ok(Moved::Stayed);
-    }
+    };
     let own_key = {
         let data = data.to_path_buf();
         let key = key.duplicate();

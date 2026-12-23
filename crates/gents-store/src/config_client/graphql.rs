@@ -730,27 +730,31 @@ mod tests {
 
     /// A loaded server may take any time to answer a commit; the client's
     /// verdict is the server's, not its own clock's
-    /// (`tla/CommitResponseWait.tla`, `ClientWindow`). Once the connection is
-    /// up the clock is paused, and a paused clock jumps to the next timer
-    /// whenever both sides wait, so a client timer of any length would fire
-    /// before the server's hour.
+    /// (`tla/CommitResponseWait.tla`, `ClientWindow`). Only advance the clock
+    /// after the server has received the commit. TCP setup uses real I/O and
+    /// must not race the paused clock's automatic jump to the connect limit.
     #[test]
     fn a_commit_the_server_answers_late_is_confirmed() {
-        use axum::{
-            routing::{get, post},
-            Router,
-        };
+        use axum::{routing::post, Router};
+        use nuclei::sync::Notify;
+        use std::sync::Arc;
 
         crate::test_support::paused_edge(|edge| async move {
-            let app = Router::new()
-                .route("/api/v0/version", get(|| async { "" }))
-                .route(
-                    "/api/v0/tx/{id}",
-                    post(|| async {
-                        nuclei::time::sleep(std::time::Duration::from_secs(3600)).await;
+            nuclei::time::resume();
+            let received = Arc::new(Notify::new());
+            let release = Arc::new(Notify::new());
+            let app = Router::new().route(
+                "/api/v0/tx/{id}",
+                post({
+                    let received = received.clone();
+                    let release = release.clone();
+                    move || async move {
+                        received.notify_one();
+                        release.notified().await;
                         ""
-                    }),
-                );
+                    }
+                }),
+            );
             let (listener, address) = crate::http_server::bind_loopback()
                 .await
                 .expect("bind loopback test router");
@@ -762,18 +766,18 @@ mod tests {
             let client = gents_protocol::graphql::store_http_client_builder_on(edge)
                 .build()
                 .expect("build store HTTP client on paused edge");
-            let version = endpoint.replace("/graphql", "/version");
-            // Close the probe connection so hyper's pool idle reaper (which
-            // compares against std::time::Instant::now()) does not spin while
-            // the paused nuclei clock jumps forward for the hour-long commit.
-            client
-                .get(version)
-                .header(net::http::header::CONNECTION, "close")
-                .send()
-                .await
-                .unwrap();
-            let started = nuclei::time::Instant::now();
-            let result = txn_commit(&GraphqlEndpoint::anonymous(endpoint), "17", &client).await;
+            let endpoint = GraphqlEndpoint::anonymous(endpoint);
+            let mut commit = std::pin::pin!(txn_commit(&endpoint, "17", &client));
+            nuclei::select! {
+                () = received.notified() => {}
+                _ = &mut commit => panic!("commit finished before the server received it"),
+            }
+            nuclei::time::pause();
+            nuclei::time::advance(std::time::Duration::from_secs(3600)).await;
+            assert!(futures::poll!(commit.as_mut()).is_pending());
+            nuclei::time::resume();
+            release.notify_one();
+            let result = commit.await;
             server.abort();
             let _ = server.join().await;
             if let Err(
@@ -784,7 +788,6 @@ mod tests {
             {
                 panic!("the server's commit is confirmed: {error:?}");
             }
-            assert!(started.elapsed() >= std::time::Duration::from_secs(3600));
         });
     }
 }

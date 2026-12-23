@@ -263,7 +263,7 @@ async fn transport_requests_for_another_device_are_refused() {
     }
 }
 
-async fn serving(directory: &std::path::Path, desk: Arc<MemoryDesk>) -> Arc<Node> {
+async fn serving(directory: &std::path::Path, desk: Arc<dyn super::Desk>) -> Arc<Node> {
     std::fs::create_dir_all(directory).expect("channel node directory");
     Arc::new(
         Node::builder()
@@ -625,3 +625,5 @@ async fn corrupt_nonce_file_fails_closed() -> anyhow::Result<()> {
     assert_eq!(asked.approvals.load(Ordering::SeqCst), 0);
     Ok(())
 }
+
+mod catch_up;

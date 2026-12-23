@@ -410,16 +410,50 @@ pub fn keyed_node_builder() -> (
     )
 }
 
+static ENV_LOCKS: std::sync::OnceLock<
+    std::sync::Mutex<rapidhash::RapidHashMap<&'static str, &'static std::sync::Mutex<()>>>,
+> = std::sync::OnceLock::new();
+
+fn env_key_lock(key: &'static str) -> &'static std::sync::Mutex<()> {
+    let table = ENV_LOCKS.get_or_init(|| std::sync::Mutex::new(rapidhash::RapidHashMap::default()));
+    let mut map = table
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    map.entry(key)
+        .or_insert_with(|| Box::leak(Box::new(std::sync::Mutex::new(()))))
+}
+
 pub struct EnvVarGuard {
     key: &'static str,
-    previous: Option<String>,
+    previous: Option<std::ffi::OsString>,
+    _guard: Option<std::sync::MutexGuard<'static, ()>>,
 }
 
 impl EnvVarGuard {
     pub fn set(key: &'static str, value: impl AsRef<std::ffi::OsStr>) -> Self {
-        let previous = std::env::var(key).ok();
+        let guard = env_key_lock(key)
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = std::env::var_os(key);
         std::env::set_var(key, value);
-        Self { key, previous }
+        Self {
+            key,
+            previous,
+            _guard: Some(guard),
+        }
+    }
+
+    pub fn unset(key: &'static str) -> Self {
+        let guard = env_key_lock(key)
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = std::env::var_os(key);
+        std::env::remove_var(key);
+        Self {
+            key,
+            previous,
+            _guard: Some(guard),
+        }
     }
 }
 
@@ -429,6 +463,7 @@ impl Drop for EnvVarGuard {
             Some(previous) => std::env::set_var(self.key, previous),
             None => std::env::remove_var(self.key),
         }
+        self._guard.take();
     }
 }
 

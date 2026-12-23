@@ -21,6 +21,15 @@ use crate::{pair_device, DevicePeer, HomeDesk};
 #[test]
 fn the_decisions_of_a_switch_nobody_asked_for_match_the_lean_model() {
     use gents_lean_vocab::families as f;
+    f::device_switch_try_follow::replay(|input| {
+        crate::switch::try_follow(
+            input.unique_active,
+            input.names_peer,
+            input.newer,
+            input.supersedes_handover,
+            input.settled,
+        )
+    });
     f::device_switch_on_leave::replay::<Leave>(|input| on_leave(input.backup_answers));
     f::device_switch_active_gone::replay(|input| active_gone(input.stale, input.answers));
     f::device_switch_after_delivery::replay::<AfterDelivery, Delivery>(|input| {

@@ -16,7 +16,11 @@ impl AgentDaemon {
         stream_writer: &DefraStreamWriter,
         capacity: &mut Option<RequestGuard>,
         parked: bool,
+        shutdown: &nuclei::sync::watch::Receiver<bool>,
     ) -> bool {
+        if *shutdown.borrow() {
+            return false;
+        }
         let mut wake = None;
         let claim_result = async {
             if parked {

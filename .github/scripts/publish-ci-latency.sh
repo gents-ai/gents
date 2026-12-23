@@ -34,7 +34,7 @@ for attempt in {1..5}; do
   fi
 
   python3 "$source_root/scripts/ci/ci-latency-batch.py" "$samples" latency.jsonl
-  GITHUB_STEP_SUMMARY= python3 "$source_root/scripts/ci/ci-latency-report.py" \
+  GITHUB_STEP_SUMMARY='' python3 "$source_root/scripts/ci/ci-latency-report.py" \
     --input latency.jsonl --out trend.md >/dev/null
   git add latency.jsonl trend.md
   if ! git diff --cached --quiet; then
