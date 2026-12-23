@@ -21,7 +21,7 @@ import {
   isMobileTauriShell,
   supportsLocalManagedServer,
 } from "../../../lib/shellPlatform";
-import { CameraRefusedError, scanNodeAddress } from "../../../lib/scanNodeAddress";
+import { CameraRefusedError, scanNodeAddress } from "../../../lib/nativeShell";
 import { AvatarRoll } from "@/screens/AvatarRoll";
 import { saveNodeAvatar } from "@/screens/agent/AgentCard";
 import { avatarKey } from "@/lib/avatar";
