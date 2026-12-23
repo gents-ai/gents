@@ -252,4 +252,42 @@ placement_table ==
 placement(published, folded, current, listed, editable, source) ==
   placement_table[<<published, folded, current, listed, editable, source>>]
 
+\* Lean `ClientShell.InterruptControl.preserveFeedback`.
+preserveFeedback_table ==
+  (((((<<FALSE, FALSE, FALSE, FALSE, FALSE>> :> FALSE
+       @@ <<FALSE, FALSE, FALSE, FALSE, TRUE>> :> FALSE)
+      @@ (<<FALSE, FALSE, FALSE, TRUE, FALSE>> :> FALSE
+          @@ <<FALSE, FALSE, FALSE, TRUE, TRUE>> :> FALSE))
+     @@ ((<<FALSE, FALSE, TRUE, FALSE, FALSE>> :> FALSE
+          @@ <<FALSE, FALSE, TRUE, FALSE, TRUE>> :> FALSE)
+         @@ (<<FALSE, FALSE, TRUE, TRUE, FALSE>> :> FALSE
+             @@ <<FALSE, FALSE, TRUE, TRUE, TRUE>> :> FALSE)))
+    @@ (((<<FALSE, TRUE, FALSE, FALSE, FALSE>> :> FALSE
+          @@ <<FALSE, TRUE, FALSE, FALSE, TRUE>> :> FALSE)
+         @@ (<<FALSE, TRUE, FALSE, TRUE, FALSE>> :> FALSE
+             @@ <<FALSE, TRUE, FALSE, TRUE, TRUE>> :> FALSE))
+        @@ ((<<FALSE, TRUE, TRUE, FALSE, FALSE>> :> FALSE
+             @@ <<FALSE, TRUE, TRUE, FALSE, TRUE>> :> FALSE)
+            @@ (<<FALSE, TRUE, TRUE, TRUE, FALSE>> :> FALSE
+                @@ <<FALSE, TRUE, TRUE, TRUE, TRUE>> :> FALSE))))
+   @@ ((((<<TRUE, FALSE, FALSE, FALSE, FALSE>> :> FALSE
+          @@ <<TRUE, FALSE, FALSE, FALSE, TRUE>> :> FALSE)
+         @@ (<<TRUE, FALSE, FALSE, TRUE, FALSE>> :> FALSE
+             @@ <<TRUE, FALSE, FALSE, TRUE, TRUE>> :> FALSE))
+        @@ ((<<TRUE, FALSE, TRUE, FALSE, FALSE>> :> TRUE
+             @@ <<TRUE, FALSE, TRUE, FALSE, TRUE>> :> FALSE)
+            @@ (<<TRUE, FALSE, TRUE, TRUE, FALSE>> :> FALSE
+                @@ <<TRUE, FALSE, TRUE, TRUE, TRUE>> :> FALSE)))
+       @@ (((<<TRUE, TRUE, FALSE, FALSE, FALSE>> :> TRUE
+             @@ <<TRUE, TRUE, FALSE, FALSE, TRUE>> :> TRUE)
+            @@ (<<TRUE, TRUE, FALSE, TRUE, FALSE>> :> FALSE
+                @@ <<TRUE, TRUE, FALSE, TRUE, TRUE>> :> FALSE))
+           @@ ((<<TRUE, TRUE, TRUE, FALSE, FALSE>> :> TRUE
+                @@ <<TRUE, TRUE, TRUE, FALSE, TRUE>> :> TRUE)
+               @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE>> :> FALSE
+                   @@ <<TRUE, TRUE, TRUE, TRUE, TRUE>> :> FALSE)))))
+
+preserveFeedback(same_owner, interrupted, observed, incoming_terminal, incoming_observed) ==
+  preserveFeedback_table[<<same_owner, interrupted, observed, incoming_terminal, incoming_observed>>]
+
 ====

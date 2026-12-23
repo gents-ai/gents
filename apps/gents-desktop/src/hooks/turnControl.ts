@@ -57,3 +57,46 @@ export function interruptRoute(
   );
   return { owner: button === "hidden" ? null : owner, button } as const;
 }
+
+type Snapshot = DesktopSessionSnapshot;
+
+export function preserveFeedback(
+  sameOwner: boolean,
+  interrupted: boolean,
+  observed: boolean,
+  incomingTerminal: boolean,
+  incomingObserved: boolean,
+) {
+  return (
+    sameOwner && !incomingTerminal && (interrupted || (observed && !incomingObserved))
+  );
+}
+
+export function reconcileInterrupt(held: Snapshot | null, next: Snapshot): Snapshot {
+  if (!held || !held.nodeDid || !held.latestRequestId) return next;
+  const interrupted = held.turnState === "interrupted";
+  if (
+    !preserveFeedback(
+      held.nodeDid === next.nodeDid &&
+        held.sessionId === next.sessionId &&
+        held.latestRequestId === next.latestRequestId,
+      interrupted,
+      held.latestRequestOutcome?.cancelCause?.source === "requestInterrupt",
+      isTerminalTurnState(next.turnState),
+      next.latestRequestOutcome?.cancelCause?.source === "requestInterrupt",
+    )
+  )
+    return next;
+
+  // Accept new queue and transcript evidence even when the turn regresses.
+  if (!interrupted) return { ...next, latestRequestOutcome: held.latestRequestOutcome };
+  return {
+    ...next,
+    turnState: held.turnState,
+    latestRequestOutcome: held.latestRequestOutcome,
+    retryEligibility: held.retryEligibility,
+    inferenceActivity: null,
+    liveCursor: null,
+    timelineItems: next.timelineItems.filter((item) => item.kind !== "liveAssistant"),
+  };
+}

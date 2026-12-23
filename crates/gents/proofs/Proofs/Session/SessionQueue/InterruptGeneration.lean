@@ -42,6 +42,25 @@ claim recorded. -/
 def runningInterrupted (recorded current : Generation) : Bool :=
   decide (recorded < current)
 
+/-- A feed event is a wakeup, never authority. Only a usable observation
+of a generation past this claim can cancel work. A failed read needs its
+own retry, even with a healthy but quiet feed. -/
+inductive ObserverStep where
+  | retry | signal | listen | poll
+  deriving DecidableEq, Repr
+
+def observerStep (readable passed subscribed : Bool) : ObserverStep :=
+  if !readable then .retry
+  else if passed then .signal
+  else if subscribed then .listen else .poll
+
+theorem unreadable_retries (passed subscribed : Bool) :
+    observerStep false passed subscribed = .retry := rfl
+
+theorem signal_iff_passed (readable passed subscribed : Bool) :
+    observerStep readable passed subscribed = .signal ↔ readable ∧ passed := by
+  cases readable <;> cases passed <;> cases subscribed <;> decide
+
 /-- How a request a reader observes has settled. -/
 inductive Settlement where
   | unsettled

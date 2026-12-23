@@ -408,8 +408,14 @@ test.describe("kit shell", () => {
     await field.fill("keep this draft");
     await expect(sendButton(page)).toBeEnabled();
     await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    const button = page.getByRole("button", { name: "Stop", exact: true });
+    const before = await button.boundingBox();
     await field.press("Escape");
-    await expect(page.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+    const stopping = page.getByRole("button", { name: "Stopping…" });
+    await expect(stopping).toBeDisabled();
+    expect(await stopping.boundingBox()).toEqual(before);
+    await field.press("Escape");
+    await expect(stopping).toBeDisabled();
     await expect(field).toContainText("keep this draft");
     await expect(sendButton(page)).toBeEnabled();
     await expect(page.getByTestId("queued-input")).toHaveCount(0);

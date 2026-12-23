@@ -87,6 +87,17 @@ theorem held_escape_never_stops_successor (handled composing modified : Bool) :
     acceptsEscape handled composing modified true = false := by
   simp [acceptsEscape]
 
+/-- Refreshes of the same request can trail the interrupt. A terminal
+observation settles it. A distinct owner starts with its own feedback. -/
+def preserveFeedback (sameOwner interrupted observed incomingTerminal incomingObserved : Bool) : Bool :=
+  sameOwner && !incomingTerminal && (interrupted || (observed && !incomingObserved))
+
+theorem interrupted_never_reopens (seen incoming : Bool) :
+    preserveFeedback true true seen false incoming = true := rfl
+
+theorem successor_starts_fresh (ended seen terminal incoming : Bool) :
+    preserveFeedback false ended seen terminal incoming = false := rfl
+
 inductive Placement where
   | transcript | queue | optimistic | absent
   deriving DecidableEq, Repr

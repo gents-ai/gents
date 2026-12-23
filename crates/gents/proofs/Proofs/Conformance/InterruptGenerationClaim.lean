@@ -1,6 +1,9 @@
 import Proofs.Session.SessionQueue.InterruptGeneration
 import Proofs.Conformance.Family
 
+deriving instance Lean.ToJson for SessionQueue.InterruptGeneration.ObserverStep
+attribute [conformance_function] SessionQueue.InterruptGeneration.observerStep
+
 namespace Conformance.InterruptGenerationClaim
 
 open Lean SessionQueue.InterruptGeneration

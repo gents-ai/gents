@@ -1,3 +1,5 @@
+import traceBlink from "../../../crates/gents/proofs/tla/generated/traces/MCInterruptDeliveryBlink.json";
+import traceReopen from "../../../crates/gents/proofs/tla/generated/traces/MCInterruptDeliveryReopen.json";
 import traceClaim from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptClaim.json";
 import traceDraft from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptDraft.json";
 import traceDuplicate from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptDuplicate.json";
@@ -654,6 +656,57 @@ describe("SessionScreen messages queued behind a running turn", () => {
     }
     await act(async () => accepted.resolve());
   });
+
+  it.each([traceBlink, traceReopen])(
+    "keeps interrupt feedback stable through $config",
+    (trace) => {
+      const running = heldSession({ latestRequestId: "A", turnState: "running" });
+      const { app } = screenApp({ session: running });
+      renderScreen(app);
+      const cancelled = {
+        failureReason: null,
+        cancelCause: {
+          cause: "userCancelled",
+          source: "requestInterrupt",
+          confidence: "direct",
+          at: null,
+          evidence: [],
+        },
+      } as const;
+      for (const { action, before } of trace.steps) {
+        switch (action) {
+          case "Commit":
+          case "FinishWrite":
+          case "Read":
+            break; // Internal runtime steps have no projection yet.
+          case "Notice":
+          case "Settle":
+            hold(app, {
+              ...running,
+              turnState: action === "Settle" ? "interrupted" : "running",
+              latestRequestOutcome: {
+                ...cancelled,
+                cancelCause: { ...cancelled.cancelCause, evidence: [] },
+              },
+            });
+            break;
+          case "Refresh":
+            hold(app, { ...running, queuedTurns: [queuedTurn("B", "later input")] });
+            expect(screen.getByTestId("queued-input")).toHaveTextContent("later input");
+            expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+            if (before.seen === "interrupted")
+              expect(screen.getByTestId("stopped-notice")).toBeVisible();
+            else
+              expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+            break;
+          default:
+            throw new Error("Unexpected interrupt delivery action " + action);
+        }
+      }
+      hold(app, { ...running, latestRequestId: "B" });
+      expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    },
+  );
 
   it.each(["running", "waitingForClaim"])(
     "interrupts the %s owner during a follow-up submission",

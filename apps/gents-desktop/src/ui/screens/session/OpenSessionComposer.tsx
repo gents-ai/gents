@@ -353,7 +353,14 @@ export function OpenSessionComposer({
       onClick={stop}
     >
       <Square className="size-3 fill-current" />
-      <span aria-live="polite">{stopping ? "Stopping…" : "Stop"}</span>
+      <span className="inline-grid">
+        <span className="invisible col-start-1 row-start-1" aria-hidden="true">
+          Stopping…
+        </span>
+        <span className="col-start-1 row-start-1" aria-live="polite">
+          {stopping ? "Stopping…" : "Stop"}
+        </span>
+      </span>
     </Button>
   );
 

@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { interruptControl, interruptRoute } from "../../src/hooks/turnControl";
+import {
+  interruptControl,
+  interruptRoute,
+  preserveFeedback,
+} from "../../src/hooks/turnControl";
 import { acceptsEscape } from "../../src/ui/screens/activity-status";
 import { placement } from "../../src/ui/screens/pendingInputs";
 import { loadLeanFamilyCases } from "./leanGenerator";
@@ -101,4 +105,29 @@ it("routes the stop button and dispatch to the same observed owner", async () =>
       button: expected.button,
     });
   }
+}, 600_000);
+
+it("retains confirmed interrupt feedback through a stale refresh", async () => {
+  const cases = await loadLeanFamilyCases<{
+    input: {
+      same_owner: boolean;
+      interrupted: boolean;
+      observed: boolean;
+      incoming_terminal: boolean;
+      incoming_observed: boolean;
+    };
+    expected: boolean;
+  }>("families::client_shell_interrupt_control_preserve_feedback::cases()");
+  expect(cases).toHaveLength(32);
+  for (const { input, expected } of cases)
+    expect(
+      preserveFeedback(
+        input.same_owner,
+        input.interrupted,
+        input.observed,
+        input.incoming_terminal,
+        input.incoming_observed,
+      ),
+      JSON.stringify(input),
+    ).toBe(expected);
 }, 600_000);
