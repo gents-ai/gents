@@ -17,6 +17,7 @@ import { acceptsAsyncResult } from "./observationOrdering";
 import { createContextDetailsCache } from "./sessionContextDetails";
 import { isMobileTauriShell } from "../lib/shellPlatform";
 import { timingConfig } from "./timing";
+import { mobilePreviewQueue } from "./mobilePreviewQueue";
 import {
   mergeSessionTipSnapshot,
   sessionGoalReadOf,
@@ -105,6 +106,7 @@ export function createSessionReads({
   const loadSessionContextDetails = createContextDetailsCache(
     (request) => api.fetchSessionContextDetails?.(request) ?? Promise.resolve(null),
   );
+  const schedulePreview = mobilePreviewQueue();
   let refreshSeq = 0;
   let liveSeq = 0;
   let runEpoch = 0;
@@ -289,8 +291,18 @@ export function createSessionReads({
         reread: true,
       });
       /* only an observer drops drawn rows when the selection moves */
-      if (phase === "loading" && !shown && nodeDid && requestReread)
-        void readPreview(nextSessionId, nodeDid, currentRefresh);
+      if (phase === "loading" && !shown && nodeDid && requestReread) {
+        if (isMobileTauriShell()) {
+          schedulePreview(async () => {
+            if (
+              currentRefresh === refreshSeq &&
+              selects(nextSessionId, nodeDid) &&
+              sessionStore.getState().load.phase === "loading"
+            )
+              await readPreview(nextSessionId, nodeDid, currentRefresh);
+          });
+        } else void readPreview(nextSessionId, nodeDid, currentRefresh);
+      }
     }
     const started = performance.now();
     try {

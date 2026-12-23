@@ -392,6 +392,61 @@ describe("following the client while it runs", () => {
     },
   );
 
+  it.each([true, false])(
+    "bounds stalled mobile previews without delaying full reads (last still loading: %s)",
+    async (loading) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const mobile = vi
+        .spyOn(shellPlatform, "isMobileTauriShell")
+        .mockReturnValue(true);
+      const first = deferred();
+      const rest = deferred();
+      const full = deferred();
+      const api = bridgeApi();
+      const previews: string[] = [];
+      api.fetchSessionRows.mockImplementation(
+        async ({ sessionId }: { sessionId: string }) => {
+          previews.push(sessionId);
+          await (sessionId === "s-1" ? first.promise : rest.promise);
+          return null;
+        },
+      );
+      api.fetchSessionSnapshot.mockImplementation(async (sessionId: string) => {
+        if (loading && sessionId === "s-12") await full.promise;
+        return sessionSnapshot({ sessionId, nodeDid: NODE_DID });
+      });
+      const app = testApp({
+        api,
+        snapshot: running,
+        selection: { nodeDid: NODE_DID, sessionId: "s-1" },
+      });
+      const stop = startClientObservation(app, async () => () => {});
+      try {
+        await vi.advanceTimersByTimeAsync(BURST);
+        for (let n = 2; n <= 12; n++) {
+          app.actions.selectSession(`s-${n}`);
+          await vi.advanceTimersByTimeAsync(0);
+        }
+        expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(12);
+        expect(previews).toEqual(["s-1", "s-2"]);
+        first.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(previews).toEqual(loading ? ["s-1", "s-2", "s-12"] : ["s-1", "s-2"]);
+        full.resolve();
+        rest.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(app.stores.session.getState().session?.sessionId).toBe("s-12");
+      } finally {
+        first.resolve();
+        full.resolve();
+        rest.resolve();
+        stop();
+        mobile.mockRestore();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("opens the new mobile selection while the previous chat is still reading", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
     const mobile = vi.spyOn(shellPlatform, "isMobileTauriShell").mockReturnValue(true);
