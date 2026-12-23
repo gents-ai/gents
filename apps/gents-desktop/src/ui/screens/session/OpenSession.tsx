@@ -409,6 +409,7 @@ export function OpenSession() {
                   atBottom={atBottom}
                   toBottom={toBottom}
                   control={control}
+                  owner={target}
                   stop={stop}
                   running={session?.turnState === "running"}
                   agentDid={session?.agentDid ?? null}

@@ -46,6 +46,14 @@ def composerAction (button : Control) (running draft preferSteer : Bool) : Compo
     if !draft then .stop
     else if running && preferSteer then .steer else .queue
 
+def acceptsPress (pressed current : ComposerAction) (sameOwner repeated : Bool) : Bool :=
+  sameOwner && !repeated && pressed == current
+
+theorem press_cannot_retarget (pressed current : ComposerAction) (sameOwner repeated : Bool)
+    (h : acceptsPress pressed current sameOwner repeated) :
+    sameOwner ∧ repeated = false ∧ pressed = current := by
+  simpa [acceptsPress, and_assoc] using h
+
 theorem steer_only_into_running_turn (button : Control) (running draft preferSteer : Bool)
     (h : composerAction button running draft preferSteer = .steer) :
     button = .available ∧ running ∧ draft ∧ preferSteer := by

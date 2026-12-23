@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  acceptsPress,
   composerAction,
   interruptControl,
   interruptRoute,
@@ -51,6 +52,21 @@ it("replays the shared turn, keyboard and placement decisions", async () => {
   for (const { input, expected } of actions)
     expect(
       composerAction(input.button, input.running, input.draft, input.prefer_steer),
+      JSON.stringify(input),
+    ).toBe(expected);
+  const presses = await loadLeanFamilyCases<{
+    input: {
+      pressed: ReturnType<typeof composerAction>;
+      current: ReturnType<typeof composerAction>;
+      same_owner: boolean;
+      repeated: boolean;
+    };
+    expected: boolean;
+  }>("families::client_shell_interrupt_control_accepts_press::cases()");
+  expect(presses).toHaveLength(5 * 5 * 2 * 2);
+  for (const { input, expected } of presses)
+    expect(
+      acceptsPress(input.pressed, input.current, input.same_owner, input.repeated),
       JSON.stringify(input),
     ).toBe(expected);
   const gestures = await loadLeanFamilyCases<{

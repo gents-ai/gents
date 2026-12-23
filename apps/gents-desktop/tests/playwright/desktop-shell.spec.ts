@@ -409,6 +409,28 @@ test.describe("kit shell", () => {
     await expect(composer(page)).toBeEnabled();
   });
 
+  test("holding Enter on Steer never activates Stop", async ({ page }) => {
+    await gotoHarness(page, "active-turn");
+    await page
+      .getByTestId("sessions-screen")
+      .getByRole("link", { name: /introduction-and-greetings/ })
+      .click();
+    const box = page.locator('[data-slot="composer"]');
+    await composer(page).fill("adjust this turn");
+    await box.getByRole("button", { name: "Steer" }).focus();
+    await page.keyboard.down("Enter");
+    const stop = box.getByRole("button", { name: "Stop", exact: true });
+    await expect(stop).toBeEnabled();
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await expect(stop).toBeEnabled();
+    await expect(page.getByTestId("queued-input")).toHaveCount(1);
+    await expect(page.getByTestId("queued-text")).toHaveAttribute(
+      "title",
+      "Steers in at the next step",
+    );
+  });
+
   test("Escape stops the active turn while a follow-up is drafted", async ({
     page,
   }) => {

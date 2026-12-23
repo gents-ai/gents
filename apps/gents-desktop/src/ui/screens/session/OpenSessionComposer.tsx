@@ -58,8 +58,13 @@ import { ComposerEditContext, lastEditable, useComposerEditing } from "./compose
 import { sentMessages, useComposerHistory } from "./composerHistory";
 import { selectedIn } from "@/hooks/useSelectedSession";
 import { GoalChip, goalCommand, goalIsEditable, useGoalMode } from "./goalMode";
-import { useComposerSend } from "./useComposerSend";
-import { composerAction, type interruptControl } from "../../../hooks/turnControl";
+import { useComposerPress } from "./useComposerPress";
+import { GOAL_COMMAND, useComposerSend } from "./useComposerSend";
+import {
+  composerAction,
+  type interruptControl,
+  type TurnIdentity,
+} from "../../../hooks/turnControl";
 import { useFollowUp } from "@/preferences";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { WorkflowStrip } from "../WorkflowsSurface";
@@ -84,6 +89,7 @@ export function OpenSessionComposer({
   atBottom,
   toBottom,
   control,
+  owner,
   stop,
   running,
   agentDid,
@@ -92,6 +98,7 @@ export function OpenSessionComposer({
   atBottom: boolean;
   toBottom: () => void;
   control: ReturnType<typeof interruptControl>;
+  owner: TurnIdentity | null;
   stop: () => void;
   running: boolean;
   agentDid: string | null;
@@ -304,7 +311,9 @@ export function OpenSessionComposer({
     attachments.hasAttachments,
   );
 
-  const ordinary = !editing && !goalMode.mode && !shownAsking;
+  const rawGoal = !editing && !goalMode.mode && GOAL_COMMAND.test(draft);
+  const settingGoal = !!goalMode.mode || rawGoal;
+  const ordinary = !editing && !settingGoal && !shownAsking;
   const actionFor = (preferSteer: boolean) =>
     composerAction(
       ordinary ? control : "hidden",
@@ -313,6 +322,8 @@ export function OpenSessionComposer({
       preferSteer,
     );
   const action = actionFor(followUp === "steer");
+  const press = useComposerPress(owner, action, actionLabels[action]);
+  const turnKey = JSON.stringify(owner);
   const delivery = action === "queue" || action === "steer" ? action : undefined;
   const other = actionFor(followUp !== "steer");
   const alternate =
@@ -402,6 +413,7 @@ export function OpenSessionComposer({
 
   const stopButton = control !== "hidden" && (
     <Button
+      key={turnKey}
       type="button"
       variant="outline"
       size="sm"
@@ -502,6 +514,7 @@ export function OpenSessionComposer({
           className={cn("[grid-area:1/1]", inputHidden && "invisible")}
         >
           <RichComposer
+            {...press}
             key={editing ? `edit ${editing.docId}` : draftKey}
             editorState={editing ? null : field}
             onEditorStateChange={editing ? undefined : setField}
@@ -539,7 +552,7 @@ export function OpenSessionComposer({
             models={[]}
             leading={
               <>
-                <ComposerActionsMenu actions={addActions} />
+                <ComposerActionsMenu key={turnKey} actions={addActions} />
                 {!inputHidden && (
                   <ModelChip deployment={deployment} agentDid={agentDid} />
                 )}
@@ -557,7 +570,11 @@ export function OpenSessionComposer({
                   editAttachments.hasAttachments
                 : attachments.hasAttachments
             }
-            submitDisabled={activeAttachments.pending || !!editAttachmentLimit}
+            submitDisabled={
+              activeAttachments.pending ||
+              !!editAttachmentLimit ||
+              (rawGoal && inFlight)
+            }
             onPaste={activeAttachments.onPaste}
             disabled={!editing && blocked}
             above={
@@ -657,7 +674,7 @@ export function OpenSessionComposer({
                   : "Save"
                 : goalMode.mode === "edit"
                   ? "Save Goal"
-                  : goalMode.mode
+                  : settingGoal
                     ? "Set Goal"
                     : actionLabels[action]
             }
@@ -715,7 +732,7 @@ export function OpenSessionComposer({
           </>
         }
         status={
-          (shownAsking || goalMode.mode) && stopButton ? (
+          (shownAsking || settingGoal) && stopButton ? (
             stopButton
           ) : reason ? null : (
             <SessionSubmissionStatus

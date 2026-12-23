@@ -24,6 +24,112 @@ acceptsEscape_table ==
 acceptsEscape(handled, composing, modified, repeated) ==
   acceptsEscape_table[<<handled, composing, modified, repeated>>]
 
+\* Lean `ClientShell.InterruptControl.acceptsPress`.
+acceptsPress_table ==
+  (((((((<<"send", "send", FALSE, FALSE>> :> FALSE
+         @@ <<"send", "send", FALSE, TRUE>> :> FALSE)
+        @@ (<<"send", "send", TRUE, FALSE>> :> TRUE
+            @@ <<"send", "send", TRUE, TRUE>> :> FALSE))
+       @@ ((<<"send", "stop", FALSE, FALSE>> :> FALSE
+            @@ <<"send", "stop", FALSE, TRUE>> :> FALSE)
+           @@ <<"send", "stop", TRUE, FALSE>> :> FALSE))
+      @@ (((<<"send", "stop", TRUE, TRUE>> :> FALSE
+            @@ <<"send", "stopping", FALSE, FALSE>> :> FALSE)
+           @@ <<"send", "stopping", FALSE, TRUE>> :> FALSE)
+          @@ ((<<"send", "stopping", TRUE, FALSE>> :> FALSE
+               @@ <<"send", "stopping", TRUE, TRUE>> :> FALSE)
+              @@ <<"send", "steer", FALSE, FALSE>> :> FALSE)))
+     @@ ((((<<"send", "steer", FALSE, TRUE>> :> FALSE
+            @@ <<"send", "steer", TRUE, FALSE>> :> FALSE)
+           @@ <<"send", "steer", TRUE, TRUE>> :> FALSE)
+          @@ ((<<"send", "queue", FALSE, FALSE>> :> FALSE
+               @@ <<"send", "queue", FALSE, TRUE>> :> FALSE)
+              @@ <<"send", "queue", TRUE, FALSE>> :> FALSE))
+         @@ (((<<"send", "queue", TRUE, TRUE>> :> FALSE
+               @@ <<"stop", "send", FALSE, FALSE>> :> FALSE)
+              @@ <<"stop", "send", FALSE, TRUE>> :> FALSE)
+             @@ ((<<"stop", "send", TRUE, FALSE>> :> FALSE
+                  @@ <<"stop", "send", TRUE, TRUE>> :> FALSE)
+                 @@ <<"stop", "stop", FALSE, FALSE>> :> FALSE))))
+    @@ (((((<<"stop", "stop", FALSE, TRUE>> :> FALSE
+            @@ <<"stop", "stop", TRUE, FALSE>> :> TRUE)
+           @@ (<<"stop", "stop", TRUE, TRUE>> :> FALSE
+               @@ <<"stop", "stopping", FALSE, FALSE>> :> FALSE))
+          @@ ((<<"stop", "stopping", FALSE, TRUE>> :> FALSE
+               @@ <<"stop", "stopping", TRUE, FALSE>> :> FALSE)
+              @@ <<"stop", "stopping", TRUE, TRUE>> :> FALSE))
+         @@ (((<<"stop", "steer", FALSE, FALSE>> :> FALSE
+               @@ <<"stop", "steer", FALSE, TRUE>> :> FALSE)
+              @@ <<"stop", "steer", TRUE, FALSE>> :> FALSE)
+             @@ ((<<"stop", "steer", TRUE, TRUE>> :> FALSE
+                  @@ <<"stop", "queue", FALSE, FALSE>> :> FALSE)
+                 @@ <<"stop", "queue", FALSE, TRUE>> :> FALSE)))
+        @@ ((((<<"stop", "queue", TRUE, FALSE>> :> FALSE
+               @@ <<"stop", "queue", TRUE, TRUE>> :> FALSE)
+              @@ <<"stopping", "send", FALSE, FALSE>> :> FALSE)
+             @@ ((<<"stopping", "send", FALSE, TRUE>> :> FALSE
+                  @@ <<"stopping", "send", TRUE, FALSE>> :> FALSE)
+                 @@ <<"stopping", "send", TRUE, TRUE>> :> FALSE))
+            @@ (((<<"stopping", "stop", FALSE, FALSE>> :> FALSE
+                  @@ <<"stopping", "stop", FALSE, TRUE>> :> FALSE)
+                 @@ <<"stopping", "stop", TRUE, FALSE>> :> FALSE)
+                @@ ((<<"stopping", "stop", TRUE, TRUE>> :> FALSE
+                     @@ <<"stopping", "stopping", FALSE, FALSE>> :> FALSE)
+                    @@ <<"stopping", "stopping", FALSE, TRUE>> :> FALSE)))))
+   @@ ((((((<<"stopping", "stopping", TRUE, FALSE>> :> TRUE
+            @@ <<"stopping", "stopping", TRUE, TRUE>> :> FALSE)
+           @@ (<<"stopping", "steer", FALSE, FALSE>> :> FALSE
+               @@ <<"stopping", "steer", FALSE, TRUE>> :> FALSE))
+          @@ ((<<"stopping", "steer", TRUE, FALSE>> :> FALSE
+               @@ <<"stopping", "steer", TRUE, TRUE>> :> FALSE)
+              @@ <<"stopping", "queue", FALSE, FALSE>> :> FALSE))
+         @@ (((<<"stopping", "queue", FALSE, TRUE>> :> FALSE
+               @@ <<"stopping", "queue", TRUE, FALSE>> :> FALSE)
+              @@ <<"stopping", "queue", TRUE, TRUE>> :> FALSE)
+             @@ ((<<"steer", "send", FALSE, FALSE>> :> FALSE
+                  @@ <<"steer", "send", FALSE, TRUE>> :> FALSE)
+                 @@ <<"steer", "send", TRUE, FALSE>> :> FALSE)))
+        @@ ((((<<"steer", "send", TRUE, TRUE>> :> FALSE
+               @@ <<"steer", "stop", FALSE, FALSE>> :> FALSE)
+              @@ <<"steer", "stop", FALSE, TRUE>> :> FALSE)
+             @@ ((<<"steer", "stop", TRUE, FALSE>> :> FALSE
+                  @@ <<"steer", "stop", TRUE, TRUE>> :> FALSE)
+                 @@ <<"steer", "stopping", FALSE, FALSE>> :> FALSE))
+            @@ (((<<"steer", "stopping", FALSE, TRUE>> :> FALSE
+                  @@ <<"steer", "stopping", TRUE, FALSE>> :> FALSE)
+                 @@ <<"steer", "stopping", TRUE, TRUE>> :> FALSE)
+                @@ ((<<"steer", "steer", FALSE, FALSE>> :> FALSE
+                     @@ <<"steer", "steer", FALSE, TRUE>> :> FALSE)
+                    @@ <<"steer", "steer", TRUE, FALSE>> :> TRUE))))
+       @@ (((((<<"steer", "steer", TRUE, TRUE>> :> FALSE
+               @@ <<"steer", "queue", FALSE, FALSE>> :> FALSE)
+              @@ (<<"steer", "queue", FALSE, TRUE>> :> FALSE
+                  @@ <<"steer", "queue", TRUE, FALSE>> :> FALSE))
+             @@ ((<<"steer", "queue", TRUE, TRUE>> :> FALSE
+                  @@ <<"queue", "send", FALSE, FALSE>> :> FALSE)
+                 @@ <<"queue", "send", FALSE, TRUE>> :> FALSE))
+            @@ (((<<"queue", "send", TRUE, FALSE>> :> FALSE
+                  @@ <<"queue", "send", TRUE, TRUE>> :> FALSE)
+                 @@ <<"queue", "stop", FALSE, FALSE>> :> FALSE)
+                @@ ((<<"queue", "stop", FALSE, TRUE>> :> FALSE
+                     @@ <<"queue", "stop", TRUE, FALSE>> :> FALSE)
+                    @@ <<"queue", "stop", TRUE, TRUE>> :> FALSE)))
+           @@ ((((<<"queue", "stopping", FALSE, FALSE>> :> FALSE
+                  @@ <<"queue", "stopping", FALSE, TRUE>> :> FALSE)
+                 @@ <<"queue", "stopping", TRUE, FALSE>> :> FALSE)
+                @@ ((<<"queue", "stopping", TRUE, TRUE>> :> FALSE
+                     @@ <<"queue", "steer", FALSE, FALSE>> :> FALSE)
+                    @@ <<"queue", "steer", FALSE, TRUE>> :> FALSE))
+               @@ (((<<"queue", "steer", TRUE, FALSE>> :> FALSE
+                     @@ <<"queue", "steer", TRUE, TRUE>> :> FALSE)
+                    @@ <<"queue", "queue", FALSE, FALSE>> :> FALSE)
+                   @@ ((<<"queue", "queue", FALSE, TRUE>> :> FALSE
+                        @@ <<"queue", "queue", TRUE, FALSE>> :> TRUE)
+                       @@ <<"queue", "queue", TRUE, TRUE>> :> FALSE))))))
+
+acceptsPress(pressed, current, same_owner, repeated) ==
+  acceptsPress_table[<<pressed, current, same_owner, repeated>>]
+
 \* Lean `ClientShell.InterruptControl.composerAction`.
 composerAction_table ==
   (((((<<"hidden", FALSE, FALSE, FALSE>> :> "send"

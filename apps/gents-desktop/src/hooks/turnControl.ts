@@ -43,6 +43,15 @@ export function composerAction(
   return running && preferSteer ? "steer" : "queue";
 }
 
+export function acceptsPress(
+  pressed: ReturnType<typeof composerAction>,
+  current: ReturnType<typeof composerAction>,
+  sameOwner: boolean,
+  repeated: boolean,
+) {
+  return sameOwner && !repeated && pressed === current;
+}
+
 export function interruptRoute(
   phase: ChatWorkflowState["kind"],
   nodeDid: string | null,
