@@ -535,7 +535,9 @@ fn unrelated_home_changes_do_not_exhaust_watch_descriptors() {
 /// A queue read held inside the blocking pool: its entry is a pipe, whose read
 /// waits until the writer this holds is dropped.
 #[cfg(target_os = "linux")]
-struct HeldRead(std::fs::File);
+struct HeldRead {
+    _writer: std::fs::File,
+}
 
 #[cfg(target_os = "linux")]
 impl HeldRead {
@@ -551,7 +553,9 @@ impl HeldRead {
         });
         let ceiling = gents_store::test_support::STALL_CEILING;
         let writer = nuclei::time::timeout(ceiling, opened).await;
-        Self(writer.expect("no read of the queue began"))
+        Self {
+            _writer: writer.expect("no read of the queue began"),
+        }
     }
 }
 
