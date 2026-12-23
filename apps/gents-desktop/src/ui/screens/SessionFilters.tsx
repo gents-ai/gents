@@ -11,7 +11,7 @@ import {
   Play,
   User,
 } from "lucide-react";
-import type { ComponentType, ReactNode } from "react";
+import { memo, type ComponentType, type ReactNode } from "react";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import {
   emptyFilter,
@@ -298,13 +298,13 @@ function AgentAxis({
   );
 }
 
-export function SessionFilters({
+export const SessionFilters = memo(function SessionFilters({
   sessions,
   nodeDids,
   value,
   onChange,
 }: {
-  sessions: SessionSummary[];
+  sessions: readonly SessionSummary[];
   nodeDids: readonly string[];
   value: SessionFilter;
   onChange: (next: SessionFilter) => void;
@@ -371,7 +371,7 @@ export function SessionFilters({
       />
     </div>
   );
-}
+});
 
 function SheetRow({
   on,

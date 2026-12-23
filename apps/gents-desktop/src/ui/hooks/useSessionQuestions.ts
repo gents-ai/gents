@@ -4,7 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import type { MailboxItemView } from "@source-inc/gents-desktop-client";
 import { useApp } from "../app/AppContext";
 import { chatDraftsFor } from "../../hooks/chatDrafts";
-import { sessionQuestions } from "../../hooks/fleetStore";
+import { sessionQuestions, type FleetState } from "../../hooks/fleetStore";
 import { useFleet } from "./useFleet";
 
 const NONE: readonly MailboxItemView[] = [];
@@ -13,15 +13,23 @@ const NONE: readonly MailboxItemView[] = [];
 export function useSessionQuestions(
   scope: { nodeDid: string; sessionId: string } | null,
 ): readonly MailboxItemView[] {
-  return useFleet(
-    useShallow((state) => {
-      if (!scope) return NONE;
-      const asked = sessionQuestions(state, scope);
-      return asked.length
+  const nodeDid = scope?.nodeDid;
+  const sessionId = scope?.sessionId;
+  const select = useMemo(() => {
+    let mailbox: FleetState["mailboxOf"] | undefined;
+    let questions = NONE;
+    return (state: FleetState) => {
+      if (nodeDid === undefined || sessionId === undefined) return NONE;
+      if (state.mailboxOf === mailbox) return questions;
+      const asked = sessionQuestions(state, { nodeDid, sessionId });
+      questions = asked.length
         ? asked.sort((a, b) => a.createdAt.localeCompare(b.createdAt))
         : NONE;
-    }),
-  );
+      mailbox = state.mailboxOf;
+      return questions;
+    };
+  }, [nodeDid, sessionId]);
+  return useFleet(useShallow(select));
 }
 
 /** The session's open questions this client hasn't answered yet: one sent

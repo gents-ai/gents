@@ -104,6 +104,8 @@ export type TranscriptListOptions<E> = {
   /* where to open a subject instead of its foot; "awaiting" when that
      place is still being read, and the subject shows once it is reached */
   opening?: ReaderPlace | "awaiting" | null;
+  olderBefore?: number | null;
+  newerAfter?: number | null;
   nearTop?: () => void;
   nearFoot?: () => void;
 };
@@ -196,7 +198,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       return measureElement(element, entry, instance);
     },
     estimateSize: (i) => estimateOf(entries[i]!, widthForGuess()),
-    getItemKey: (i) => keyOf(entries[i]!),
+    getItemKey: useCallback((i: number) => keyOf(entries[i]!), [entries, keyOf]),
     enabled: Boolean(scroller),
     initialRect: { width: 0, height: 800 },
     overscan: 6,
@@ -230,7 +232,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       const s = live.current.options.scroller;
       if (s) s.dataset.following = String(next.kind === "follow");
     };
-    let lastWrite = -1;
+    let lastWrite: number | null = null;
     /* the value last asked of the browser, before the browser's clamp */
     let lastAsked = Number.NaN;
     /* the last position accounted for, the owner's own or the reader's */
@@ -589,7 +591,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
        of a fling moves the view by less than a pixel a frame */
     function onScrollEvent() {
       const s = el();
-      if (s && Math.abs(s.scrollTop - lastWrite) >= 1) {
+      if (s && (lastWrite === null || Math.abs(s.scrollTop - lastWrite) >= 1)) {
         lastScrollAt = performance.now();
         moving();
       }
@@ -603,7 +605,9 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       const moved = s.scrollTop - seenTop;
       const down = moved > 0;
       seenTop = s.scrollTop;
-      if (Math.abs(s.scrollTop - lastWrite) < 1) return;
+      /* A write already set seenTop. Once the view moves, a fling back to
+         that exact position is new motion, not the write or its clamp. */
+      lastWrite = null;
       lastScrollAt = performance.now();
       moving();
       glide = null;
@@ -1005,11 +1009,11 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
   useLayoutEffect(() => {
     owner.current!.reconcile();
   });
-  /* rows that just landed may still leave the reader near an end: ask for
-     the next stretch while they are */
+  /* A page of control messages can advance the cursor without adding
+     any visible entries. Keep reading while near that end. */
   useLayoutEffect(() => {
     owner.current!.ahead();
-  }, [entries.length]);
+  }, [entries.length, scroller, subject, options.olderBefore, options.newerAfter]);
 
   const { sentTurn, anchorSentTurn } = options;
   useLayoutEffect(() => {

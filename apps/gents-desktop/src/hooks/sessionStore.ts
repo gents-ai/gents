@@ -13,9 +13,11 @@ import {
   type SessionGoalRead,
   type SessionRowsView,
 } from "@source-inc/gents-desktop-client";
-import type { SessionLoadState } from "../lib/loadingStatus";
+import { selectionMatches, type SessionLoadState } from "../lib/loadingStatus";
+import type { HeldRows } from "../ui/lib/transcriptRows";
 import { reconcileInterrupt } from "./turnControl";
-import { equal } from "./fleetStore";
+import { equal, listedSession, nodeOf, sessionKeyOf } from "./fleetStore";
+import type { ShellStores } from "./shellProjection";
 
 export type SessionFacts = {
   rowsRevision: number;
@@ -38,7 +40,105 @@ export type SessionState = {
   preview: SessionRowsView | null;
 };
 
-export type SessionStore = StoreApi<SessionState>;
+export type SessionStore = StoreApi<SessionState> & {
+  history: ReturnType<typeof createSessionHistory>;
+};
+
+type HistoryStores = Pick<ShellStores, "client" | "fleet" | "session" | "selection">;
+
+export function historyScope(
+  stores: HistoryStores,
+  nodeDid: string | null,
+  sessionId: string | null,
+) {
+  const selected = stores.selection.getState();
+  const { snapshot, stopping } = stores.client.getState();
+  const clientDid = snapshot?.client?.clientDid;
+  const { session, load, preview } = stores.session.getState();
+  const fleet = stores.fleet.getState();
+  const node = nodeOf(fleet, nodeDid);
+  const summary = listedSession(fleet, nodeDid, sessionId);
+  if (
+    stopping ||
+    !session ||
+    preview ||
+    !selectionMatches(selected.sessionId, selected.nodeDid, session) ||
+    session.nodeDid !== nodeDid ||
+    session.sessionId !== sessionId ||
+    load.found === false ||
+    node?.runtimeConnection === "refused" ||
+    summary?.unreadableReason ||
+    (summary && summary.nodeDid !== nodeDid)
+  )
+    return null;
+  const listed = summary && sessionKeyOf(summary);
+  const access = node?.operatorAccess;
+  return {
+    selectedNode: selected.nodeDid,
+    clientDid,
+    access,
+    listed,
+    shared:
+      selected.nodeDid === nodeDid && clientDid && access && listed
+        ? JSON.stringify([clientDid, listed])
+        : null,
+  };
+}
+
+/* History belongs to one continuous selection, not a screen or a recent read.
+   Watch until withdrawal even while no transcript is mounted. */
+export function createSessionHistory(owner: string | null = null) {
+  const history = createStore(() => ({
+    epoch: 0,
+    owner,
+    rows: null as HeldRows | null,
+  }));
+  let release: (() => void) | undefined;
+  const clear = () => {
+    release?.();
+    release = undefined;
+    history.setState(({ epoch }) => ({ epoch: epoch + 1, owner, rows: null }));
+  };
+  const follow = (
+    stores: HistoryStores,
+    nodeDid: string | null,
+    sessionId: string | null,
+    scope: string | null,
+  ) => {
+    const current = () => historyScope(stores, nodeDid, sessionId);
+    const initial = current();
+    const shared = history === stores.session.history;
+    if (!initial || (shared && (!scope || initial.shared !== scope))) return false;
+    if (release) return true;
+    /* A private read may precede the first listing. Bind the requester at
+       publication, not the next render: removal and regrant can precede it. */
+    let observed = initial;
+    const check = () => {
+      const next = current();
+      if (
+        !next ||
+        observed.selectedNode !== next.selectedNode ||
+        (observed.clientDid && observed.clientDid !== next.clientDid) ||
+        (observed.access !== undefined && observed.access !== next.access) ||
+        (observed.listed && observed.listed !== next.listed)
+      )
+        clear();
+      else observed = next;
+    };
+    const stop = [stores.client, stores.fleet, stores.session, stores.selection].map(
+      (store) => store.subscribe(check),
+    );
+    if (!shared)
+      stop.push(
+        stores.session.history.subscribe((next, before) => {
+          if (next.epoch !== before.epoch) clear();
+        }),
+      );
+    release = () => stop.forEach((unsubscribe) => unsubscribe());
+    return true;
+  };
+  return Object.assign(history, { clear, follow, following: () => !!release });
+}
 
 const NO_ITEMS: readonly RenderedTimelineItem[] = [];
 const NO_TOOLS: readonly RenderedToolCallView[] = [];
@@ -69,11 +169,12 @@ export function createSessionStore(session: DesktopSessionSnapshot | null = null
     goal: null,
     preview: null,
   }));
+  const owned = Object.assign(store, { history: createSessionHistory() });
   if (session) {
-    writeSession(store, session);
-    writeSessionGoalRead(store, sessionGoalReadOf(session));
+    writeSession(owned, session);
+    writeSessionGoalRead(owned, sessionGoalReadOf(session));
   }
-  return store;
+  return owned;
 }
 
 export function heldFor<S extends { sessionId: string; nodeDid?: string | null }>(

@@ -17,6 +17,7 @@ import {
   writeSessionRead,
 } from "../src/hooks/sessionStore";
 import { SessionScreen } from "../src/ui/screens/SessionScreen";
+import { sessionViews } from "../src/ui/app/sessionViews";
 import { node, testApp, withApp } from "./app-fixture";
 import {
   assistantMessage,
@@ -196,6 +197,40 @@ describe("a cold session open", () => {
     } finally {
       stop();
       vi.useRealTimers();
+    }
+  });
+
+  it("restores the saved place once a preview can read the surrounding page", async () => {
+    const fetchSessionRows = vi.fn().mockResolvedValue(null);
+    sessionViews.setPlace(SESSION, { key: "user-0", offset: 26, sequence: 0 });
+    try {
+      const app = show({ fetchSessionRows });
+      await act(async () => {});
+      expect(fetchSessionRows).not.toHaveBeenCalled();
+      const session = sessionSnapshot({
+        sessionId: SESSION,
+        nodeDid: NODE,
+        turnState: "completed",
+        context: sessionContext(),
+        timelineItems: rows,
+      });
+      await act(async () => {
+        writeSessionRead(app.stores.session, session, sessionGoalReadOf(session));
+        writeSessionLoad(app.stores.session, {
+          ...loading,
+          phase: "loaded",
+          found: true,
+        });
+      });
+      expect(fetchSessionRows).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sessionId: SESSION,
+          nodeDid: NODE,
+          window: { kind: "around", sequence: 0 },
+        }),
+      );
+    } finally {
+      sessionViews.setPlace(SESSION, null);
     }
   });
 
