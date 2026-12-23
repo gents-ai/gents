@@ -51,6 +51,19 @@ pub fn offered_addresses() -> Result<Vec<OfferedAddress>, ReachError> {
     Ok(offered_addresses)
 }
 
+/// Refuses `address` unless it is offered and this computer has it now.
+pub fn ensure_offered_here(address: IpAddr) -> Result<(), ReachError> {
+    if offered(address)
+        && offered_addresses()?
+            .iter()
+            .any(|offered| offered.address == address)
+    {
+        Ok(())
+    } else {
+        Err(ReachError::NotOffered { address })
+    }
+}
+
 /// The address the home listens on for other devices, `None` when it listens
 /// only on this computer.
 pub fn listen_address(home: &Path) -> Result<Option<IpAddr>, ReachError> {
@@ -65,13 +78,7 @@ pub fn listen_address(home: &Path) -> Result<Option<IpAddr>, ReachError> {
 /// listens there from its next start.
 pub fn set_listen_address(home: &Path, address: Option<IpAddr>) -> Result<bool, ReachError> {
     if let Some(address) = address {
-        if !offered(address)
-            || !offered_addresses()?
-                .iter()
-                .any(|offered| offered.address == address)
-        {
-            return Err(ReachError::NotOffered { address });
-        }
+        ensure_offered_here(address)?;
     }
     let settings =
         NetworkSettings::read(home).map_err(|error| ReachError::Settings(error.into()))?;

@@ -69,8 +69,8 @@ export function OtherDevices() {
           : "The node now accepts connections from this computer only",
       );
     } catch (cause) {
-      setError(errorText(cause));
       await read();
+      setError(errorText(cause));
     } finally {
       setActing(false);
     }

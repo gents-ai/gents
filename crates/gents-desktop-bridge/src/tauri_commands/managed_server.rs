@@ -421,6 +421,13 @@ where
         })
         .transpose()?;
     let home = local_node_home(&state)?;
+    if let Some(address) = address {
+        tokio::task::spawn_blocking(move || {
+            gents_service::node_reach::ensure_offered_here(address).map_err(reach_error)
+        })
+        .await
+        .map_err(|error| BridgeError::untyped(format!("checking the listen address: {error}")))??;
+    }
     let restart = stored_restart(
         &state,
         "other devices reach the local Node this desktop runs; set it up first",

@@ -360,14 +360,24 @@ export function OnboardingWizard({
     }
   };
   const scanAndEnrol = async () => {
-    let scanned: string;
+    let scanned: string | null;
     try {
       scanned = await scanNodeAddress();
     } catch (cause) {
-      if (cause instanceof CameraRefusedError)
-        dispatch({ type: "failed", phase: "client-error", error: cause.message });
+      dispatch({
+        type: "failed",
+        phase: "client-error",
+        error:
+          cause instanceof CameraRefusedError
+            ? cause.message
+            : setupErrorMessage(
+                cause,
+                "The camera could not scan. Type the address instead.",
+              ),
+      });
       return;
     }
+    if (scanned === null) return;
     setAddress(scanned);
     await enrol(scanned);
   };

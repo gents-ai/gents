@@ -136,6 +136,28 @@ describe("letting other devices reach the local node", () => {
     ).toHaveAttribute("aria-disabled", "true");
   });
 
+  it("keeps saying why a change failed after reading the node again", async () => {
+    const user = userEvent.setup();
+    const api = apiReaching({
+      listenAddress: null,
+      port: 9191,
+      offered: [lan],
+      advertisedAddress: null,
+    });
+    vi.mocked(api.setManagedServerReach!).mockRejectedValue(
+      new Error("192.168.99.26 is not an address of this computer"),
+    );
+    renderIn(testApp({ api }), <OtherDevices />);
+
+    await user.click(
+      await screen.findByRole("switch", { name: "Allow devices on this network" }),
+    );
+
+    expect(
+      await screen.findByText("192.168.99.26 is not an address of this computer"),
+    ).toBeInTheDocument();
+  });
+
   it("says when the computer no longer has the address the node listens on", async () => {
     const api = apiReaching({
       listenAddress: "10.0.0.5",

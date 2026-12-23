@@ -79,7 +79,7 @@ describe("connecting a phone by scanning the node's QR code", () => {
   });
 
   it("requests nothing when the person closes the scanner", async () => {
-    camera.scan.mockRejectedValue(new Error("cancelled"));
+    camera.scan.mockRejectedValue("cancelled");
     const app = testApp({ snapshot, supportsManagedServer: false });
     const enroll = vi.spyOn(app.actions, "requestRuntimeAccess");
     renderIn(app, <SetupScreen onDone={vi.fn()} />);
@@ -89,6 +89,20 @@ describe("connecting a phone by scanning the node's QR code", () => {
     expect(camera.scan).toHaveBeenCalled();
     expect(enroll).not.toHaveBeenCalled();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("says when the camera fails to scan", async () => {
+    camera.scan.mockRejectedValue("No camera available on this device");
+    const app = testApp({ snapshot, supportsManagedServer: false });
+    const enroll = vi.spyOn(app.actions, "requestRuntimeAccess");
+    renderIn(app, <SetupScreen onDone={vi.fn()} />);
+
+    await userEvent.click(screen.getByRole("button", { name: "Scan QR code" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "No camera available on this device",
+    );
+    expect(enroll).not.toHaveBeenCalled();
   });
 
   it("offers no scanner on a computer", () => {
