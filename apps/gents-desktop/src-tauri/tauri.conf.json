@@ -36,6 +36,7 @@
         "notifications",
         "open-links",
         "plugin-window",
+        "preview",
         "product-telemetry",
         "run-on-startup"
       ]

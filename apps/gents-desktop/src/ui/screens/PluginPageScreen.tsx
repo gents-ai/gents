@@ -11,10 +11,8 @@
 import { SquareArrowOutUpRight } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@gents/ui/components/button";
-import { ContribBoundary, ContribRender } from "@/contrib/react/boundary";
 import { useUxPluginRecords } from "@/contrib/plugins-store";
-import { useContributions } from "@/contrib/react/use-contributions";
-import { PLUGIN_PAGE_AREA } from "@/contrib/types";
+import { PluginPagePane } from "@/contrib/react/plugin-page";
 import { useApp } from "@/app/AppContext";
 import { switchToNode } from "@/app/NodeSwitcher";
 import { PaneBar } from "@/app/PaneBar";
@@ -37,42 +35,26 @@ export function PluginPageScreen({
   pluginId: string;
   windowed?: boolean;
 }) {
-  const pages = useContributions(PLUGIN_PAGE_AREA);
   const native = !windowed && canOpenPageWindows();
   const elsewhere = usePluginWindowOpen(pluginId, native);
   const { name, nodeDid, onOtherNode } = usePageLocation(pluginId);
-  const page = pages.find((c) => c.source === `plugin:${pluginId}` && c.render);
   if (elsewhere) return <OpenElsewhere pluginId={pluginId} />;
-  if (!page?.render) {
-    return (
-      <div
-        className="flex h-full items-center justify-center text-sm text-muted-foreground"
-        data-testid="plugin-page-missing"
-      >
-        No page for the plugin “{pluginId}”: it is disabled, not installed, or has none.
-      </div>
-    );
-  }
-  if (nodeDid && onOtherNode) {
-    return (
-      <LocalPackPage
-        pluginId={pluginId}
-        name={name}
-        nodeDid={nodeDid}
-        native={native}
-      />
-    );
-  }
   return (
-    <div
-      className="flex h-full min-h-0 w-full min-w-0 flex-col overflow-auto p-2 md:p-3"
-      data-testid="plugin-page"
-    >
-      {native && <OpenInWindow pluginId={pluginId} />}
-      <ContribBoundary id={page.id} variant="pane">
-        <ContribRender render={page.render} />
-      </ContribBoundary>
-    </div>
+    <PluginPagePane
+      pluginId={pluginId}
+      toolbar={native && <OpenInWindow pluginId={pluginId} />}
+      unavailable={
+        nodeDid &&
+        onOtherNode && (
+          <LocalPackPage
+            pluginId={pluginId}
+            name={name}
+            nodeDid={nodeDid}
+            native={native}
+          />
+        )
+      }
+    />
   );
 }
 
