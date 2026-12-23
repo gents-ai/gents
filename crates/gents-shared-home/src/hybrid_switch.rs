@@ -96,8 +96,11 @@ pub(super) async fn collect(
         if votes.contains_key(&vote.device) {
             continue;
         }
-        if hosted.verify_hybrid_approval(&change, &vote).await.is_ok() {
-            votes.insert(vote.device, vote);
+        match hosted.verify_hybrid_approval(&change, &vote).await {
+            Ok(_) => {
+                votes.insert(vote.device, vote);
+            }
+            Err(error) => tracing::warn!(%error, "could not verify hybrid term approval"),
         }
     }
     let certificate = HybridTermCertificate {

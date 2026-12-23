@@ -810,6 +810,9 @@ pub(super) async fn pair(args: PairSharedArgs) -> Result<()> {
     }
     .await;
     let stopped = stop_operator(resolved).await;
+    if let (Err(_), Err(error)) = (&initial, &stopped) {
+        tracing::warn!(%error, "could not stop the operator after pairing failed");
+    }
     let (request, key) = initial?;
     stopped?;
     let resolved = resolve_local_pairing_access(&args.home, args.p2p_listen)
@@ -920,7 +923,9 @@ pub(super) async fn join(args: JoinSharedArgs, edge: &edge::Edge) -> Result<()> 
     }
     .await;
     if let Err(error) = result {
-        let _ = joined.node.shutdown().await;
+        if let Err(stop) = joined.node.shutdown().await {
+            tracing::warn!(%stop, "could not stop the joining node after pairing failed");
+        }
         return Err(error);
     }
     let joined = joined.restart().await?;

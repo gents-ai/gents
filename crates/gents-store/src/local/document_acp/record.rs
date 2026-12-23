@@ -89,7 +89,6 @@ pub struct PendingHandover {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PendingPairingGrant {
-    pub operation: [u8; 32],
     pub key: String,
     pub candidate: identity::Did,
     pub group: String,

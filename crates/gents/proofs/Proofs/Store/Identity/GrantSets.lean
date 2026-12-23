@@ -42,8 +42,8 @@ def nativePermissions : List String :=
    "list-action", "refresh-view", "gc-view", "add-view", "set-migration",
    "backup-export", "backup-import", "backup-store"]
 
-/-- The native permissions the Node is not granted: reading past document ACP,
-and switching document or node access control off, back on, or clearing it. -/
+/-- The Node cannot bypass document ACP, disable, re-enable or clear access
+control, create collections, or export, import or store backups. -/
 def withheldFromNode : List String :=
   ["bypass-dac", "enable-dac", "disable-dac", "purge-dac", "re-enable-nac", "disable-nac",
    "purge-nac", "create-collection", "backup-export", "backup-import", "backup-store"]

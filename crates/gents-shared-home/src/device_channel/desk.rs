@@ -95,7 +95,10 @@ impl Desk for HomeDesk {
     }
 
     async fn listed(&self, key: &str) -> bool {
-        HomeDesk::listed(self, key).await.unwrap_or(false)
+        HomeDesk::listed(self, key).await.unwrap_or_else(|error| {
+            tracing::warn!(%error, "could not verify device channel membership");
+            false
+        })
     }
 
     async fn is_incumbent(&self, key: &str) -> bool {

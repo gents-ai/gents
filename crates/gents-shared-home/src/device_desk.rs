@@ -234,6 +234,16 @@ impl HomeDesk {
         {
             return Err(DocumentAcpError::DevicesDamaged);
         }
+        let roster = hosted
+            .devices()
+            .await
+            .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
+        if !roster
+            .get(&context.device)
+            .is_some_and(|entry| entry.removed.is_none() && entry.admission == context.admission)
+        {
+            return Err(DocumentAcpError::DevicesDamaged);
+        }
         let keys = DeviceTransportKeys::for_home(&self.data, &self.key);
         nuclei::task::spawn_blocking(move || keys.stage(&context, retained))
             .join()
@@ -382,7 +392,7 @@ impl HomeDesk {
         let membership_lock = membership_changes(&node);
         let _membership = membership_lock.0.lock().await;
         let _switching = self.switching.lock().await;
-        let listed = key != self.own_key() && self.listed(&key).await.unwrap_or(false);
+        let listed = key != self.own_key() && self.listed(&key).await?;
         let data = self.data.clone();
         let own_did = node
             .node_identity_did()
@@ -454,6 +464,13 @@ impl HomeDesk {
         relayed: Vec<RelayedAddress>,
         same_peer: impl Fn(&str, &str) -> bool + Send + 'static,
     ) -> Result<()> {
+        if relayed.len() > super::devices::MAX_SHARED_HOME_DEVICES {
+            return Err(DocumentAcpError::DevicesDamaged);
+        }
+        let mut unique = rapidhash::RapidHashSet::default();
+        if !relayed.iter().all(|entry| unique.insert(&entry.key)) {
+            return Err(DocumentAcpError::DevicesDamaged);
+        }
         let node = self.node()?;
         let membership_lock = membership_changes(&node);
         let _membership = membership_lock.0.lock().await;
@@ -461,7 +478,7 @@ impl HomeDesk {
         let own_key = self.own_key();
         let mut listed = rapidhash::RapidHashSet::default();
         for entry in &relayed {
-            if entry.key != own_key && self.listed(&entry.key).await.unwrap_or(false) {
+            if entry.key != own_key && self.listed(&entry.key).await? {
                 listed.insert(entry.key.clone());
             }
         }
@@ -514,7 +531,10 @@ impl HomeDesk {
             )
             && super::terms::takeover_transport_ready(hosted, &device)
                 .await
-                .unwrap_or(false);
+                .unwrap_or_else(|error| {
+                    tracing::warn!(%error, "could not check the successor's transport");
+                    false
+                });
         let certificate = if active {
             hosted.term_certificate().await.ok().flatten().map(Box::new)
         } else {
@@ -574,6 +594,18 @@ impl HomeDesk {
         let hosted = node
             .embedded_vera()
             .ok_or_else(|| ApprovalError::Unreached(Box::new(DocumentAcpError::Unavailable)))?;
+        self.require_holder_transport(hosted, change).await?;
+        hosted
+            .approve_term(change)
+            .await
+            .map_err(ApprovalError::of_node)
+    }
+
+    async fn require_holder_transport(
+        &self,
+        hosted: &defra_node::EmbeddedVeraNode,
+        change: &TermChange,
+    ) -> std::result::Result<(), ApprovalError> {
         if hex::encode(change.holder.as_slice()) == self.own_key()
             && !super::terms::takeover_transport_ready(hosted, &self.device.public_key())
                 .await
@@ -583,10 +615,7 @@ impl HomeDesk {
                 "the successor needs to restart to load its certified transport key".into(),
             ));
         }
-        hosted
-            .approve_term(change)
-            .await
-            .map_err(ApprovalError::of_node)
+        Ok(())
     }
 
     /// This device verifies the requested cut and forms its hybrid approval locally.
@@ -600,6 +629,7 @@ impl HomeDesk {
         let hosted = node
             .embedded_vera()
             .ok_or_else(|| ApprovalError::Unreached(Box::new(DocumentAcpError::Unavailable)))?;
+        self.require_holder_transport(hosted, change).await?;
         super::TermApprover::approve_hybrid_term(hosted, change).await
     }
 
@@ -655,7 +685,9 @@ impl HomeDesk {
             holder == sender_key,
             holder == self.own_key(),
             sender_is_active,
-            self.listed(&holder).await.unwrap_or(false),
+            self.listed(&holder)
+                .await
+                .map_err(|error| ApprovalError::Unreached(Box::new(error)))?,
         ) {
             return Err(ApprovalError::Refused(
                 "the sender cannot nominate this holder".into(),

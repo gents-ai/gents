@@ -295,6 +295,14 @@ mod tests {
             .try_into()
             .expect("32-byte device key");
         let context = active.device_transport_context(device).await?;
+        for offset in 1..=crate::devices::MAX_SHARED_HOME_DEVICES + 1 {
+            let mut stale = context.clone();
+            stale.admission = context.admission.wrapping_add(offset as u64);
+            assert!(matches!(
+                desk.stage_validator_transport(stale, None).await,
+                Err(crate::DocumentAcpError::DevicesDamaged)
+            ));
+        }
         let staged = desk
             .stage_validator_transport(context.clone(), None)
             .await?;

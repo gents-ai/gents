@@ -9,11 +9,11 @@
 use std::net::SocketAddr;
 use std::path::Path;
 
+#[cfg(feature = "vera")]
+use gents_store::local::document_acp::RelayedAddress;
 use gents_store::local::document_acp::{
     recorded_deployment, update_deployment, DocumentAcpError, HomeDevice,
 };
-#[cfg(feature = "vera")]
-use gents_store::local::document_acp::{DevicePart, RelayedAddress};
 
 use crate::Result;
 
@@ -217,41 +217,25 @@ impl DeviceList<'_> {
             .change_with(|devices| {
                 let mut changed = false;
                 for entry in relayed {
-                    let held = devices.iter().position(|device| device.key == entry.key);
-                    let (peer, previous) = held.map_or((true, None), |index| {
-                        let device = &devices[index];
-                        (
-                            device
-                                .peer_address
-                                .as_deref()
-                                .is_none_or(|held| same_peer(held, &entry.address)),
-                            device.peer_address_written,
-                        )
-                    });
-                    let own = held.is_some_and(|index| devices[index].node == own_node);
-                    let newer = previous.is_none_or(|previous| previous < entry.written);
-                    if own || !accepts_relayed_address(listed(&entry.key), peer, newer) {
+                    let Some(device) = devices.iter_mut().find(|device| device.key == entry.key)
+                    else {
+                        continue;
+                    };
+                    let peer = device
+                        .peer_address
+                        .as_deref()
+                        .is_some_and(|held| same_peer(held, &entry.address));
+                    let newer = device
+                        .peer_address_written
+                        .is_none_or(|previous| previous < entry.written);
+                    if device.node == own_node
+                        || !accepts_relayed_address(listed(&entry.key), peer, newer)
+                    {
                         continue;
                     }
-                    match held {
-                        Some(index) => {
-                            let device = &mut devices[index];
-                            device.peer_address = Some(entry.address.clone());
-                            device.peer_address_written = Some(entry.written);
-                            device.address = entry.vera_address;
-                        }
-                        None => devices.push(HomeDevice {
-                            key: entry.key.clone(),
-                            address: entry.vera_address,
-                            peer_address: Some(entry.address.clone()),
-                            peer_address_written: Some(entry.written),
-                            node: String::new(),
-                            node_document: None,
-                            part: DevicePart::Backup,
-                            hub: None,
-                            replaced: Vec::new(),
-                        }),
-                    }
+                    device.peer_address = Some(entry.address.clone());
+                    device.peer_address_written = Some(entry.written);
+                    device.address = entry.vera_address;
                     changed = true;
                 }
                 Ok(changed.then_some(()))

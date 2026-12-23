@@ -92,6 +92,7 @@ impl DeviceHub {
             let mut interval = nuclei::time::interval(std::time::Duration::from_secs(2));
             interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Skip);
             let mut events = node.subscribe(&[defra_node::EventName::AcpHeightAdvanced]);
+            let mut consecutive_failures = 0_u64;
             loop {
                 if *shutdown.borrow() || node.is_shutdown() { break; }
                 nuclei::select! {
@@ -107,11 +108,15 @@ impl DeviceHub {
                             defra_node::defra_pinc::parse_public_peer_addr(&address).ok().map(|(peer, _)| peer.as_str().to_owned())
                         })),
                         Err(error) => {
-                            tracing::debug!(%error, "the home could not verify relay membership");
+                            consecutive_failures = consecutive_failures.saturating_add(1);
+                            if consecutive_failures.is_power_of_two() {
+                                tracing::warn!(%error, consecutive_failures, "the home could not verify relay membership");
+                            }
                             continue;
                         }
                     }
                 }
+                consecutive_failures = 0;
                 if let Err(error) = self.refresh(members).await {
                     tracing::warn!(%error, "the shared-home relay did not restart with its current membership");
                 }

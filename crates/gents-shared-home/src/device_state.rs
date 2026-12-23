@@ -480,7 +480,6 @@ pub(super) async fn grant_pairing_membership(
     record_pairing_grant(
         data,
         PendingPairingGrant {
-            operation: rand::random(),
             key: key.to_owned(),
             candidate: candidate.clone(),
             group: group.to_owned(),
@@ -744,20 +743,37 @@ async fn revoke_grants_and_address(
             return Err(DocumentAcpError::PairingMismatch);
         }
         revoke_attempted_grant(data, owner, &scope.group, &grant).await?;
-        return withdraw_address(data, node, &device.key).await;
-    }
-    match device.node_document {
-        Some(document) => {
-            let signer = owner
-                .client_signer()
+    } else {
+        match device.node_document {
+            Some(document) => {
+                let signer = owner
+                    .client_signer()
+                    .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
+                gents_store::config_client::transport_sentinel::revoke_device_grants(
+                    node, &scope, &document, &did, &signer,
+                )
+                .await
                 .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
-            gents_store::config_client::transport_sentinel::revoke_device_grants(
-                node, &scope, &document, &did, &signer,
-            )
-            .await
-            .map_err(|source| DocumentAcpError::DeviceGrantsNotRevoked(Box::new(source)))?;
+            }
+            None => remove_membership_if_present(owner, &scope.group, &did).await?,
         }
-        None => remove_membership_if_present(owner, &scope.group, &did).await?,
+    }
+    if !device.replaced.is_empty() {
+        let replaced = device.replaced;
+        run_blocking_record(data, move |data| {
+            update_deployment(data, |deployment| {
+                let grants = &mut deployment.pending_pairing_grants;
+                let before = grants.len();
+                grants.retain(|grant| {
+                    grant.candidate != did
+                        || grant.group != scope.group
+                        || !replaced.contains(&grant.key)
+                });
+                Ok((before != grants.len()).then_some(()))
+            })?;
+            Ok(())
+        })
+        .await?;
     }
     withdraw_address(data, node, &device.key).await
 }

@@ -488,10 +488,11 @@ async fn pair_device_inner(
             .device_registration_evidence(&candidate, &device_node)
             .await
             .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
-        Ok::<_, DocumentAcpError>((device_node, registration))
+        let devices = device_sync::read_devices(data).await?;
+        Ok::<_, DocumentAcpError>((device_node, registration, devices))
     }
     .await;
-    let (device_node, registration) = match grant {
+    let (device_node, registration, devices) = match grant {
         Ok(grant) => grant,
         Err(error) => {
             rollback_failed_pairing(data, node, owner, rollback).await;
@@ -505,7 +506,6 @@ async fn pair_device_inner(
         host_node: scope.host_node,
         device_node,
     };
-    let devices = device_sync::read_devices(data).await?;
     Ok((
         Pairing {
             account: account.clone(),

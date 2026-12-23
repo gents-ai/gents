@@ -292,8 +292,17 @@ async fn pairing_a_device_again_removes_the_key_it_was_listed_under() -> anyhow:
         .iter()
         .find(|device| device.node == paired.backup_home.identity.did())
         .expect("the device is stored");
-    assert_eq!((&entry.key, &entry.replaced), (&key, &vec![earlier]));
+    assert_eq!(entry.key, key);
+    assert_eq!(entry.replaced, std::slice::from_ref(&earlier));
     drop(pairing);
+    let data = &paired.active_home.data;
+    assert!(super::pending_pairing_grant(data, &earlier)
+        .await?
+        .is_some());
+    remove_device(data, &paired.active, &paired.owner, &key).await?;
+    assert!(super::pending_pairing_grant(data, &earlier)
+        .await?
+        .is_none());
     paired.stop().await
 }
 
@@ -496,7 +505,6 @@ async fn interrupted_pairing_removes_attempt_before_node_creation() -> anyhow::R
         }
         let key = hex::encode(DeviceKey::generate()?.public_key().as_ref());
         let intent = super::PendingPairingGrant {
-            operation: rand::random(),
             key: key.clone(),
             candidate: candidate.clone(),
             group: group.clone(),
@@ -545,7 +553,6 @@ async fn interrupted_pairing_retains_ambiguous_grant_and_preexisting_relations(
         .delete_actor_relationship("AccountDeviceGroup", &scope.group, "member", &candidate)
         .await?;
     let intent = PendingPairingGrant {
-        operation: rand::random(),
         key: key.clone(),
         candidate: candidate.clone(),
         group: scope.group.clone(),

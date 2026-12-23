@@ -331,13 +331,14 @@ fn a_relayed_address_of_an_unlisted_key_another_peer_or_this_device_is_not_kept(
         vera_address: SocketAddr::from(([127, 0, 0, 1], 4999)),
         written: 9,
     };
-    let only_listed = |key: &str| ["aa", "b1", "b2"].contains(&key);
+    let only_listed = |key: &str| ["aa", "b1", "b2", "unheld"].contains(&key);
     let before = recorded_devices(backup.path()).unwrap();
     let changed = DeviceList::of(backup.path())
         .take_relayed(
             "did:key:z6Mkb1",
             &[
                 relayed("cc", "peer-cc@v9"),
+                relayed("unheld", "intruder@v9"),
                 relayed("b2", "intruder@v9"),
                 relayed("b1", "peer-b1@v9"),
             ],
