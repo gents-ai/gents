@@ -4,8 +4,11 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import signal
+import socket
 import subprocess
 import tempfile
+import time
 
 
 def run(binary, *args):
@@ -28,6 +31,51 @@ def snapshot(directory):
     }
 
 
+def check_signed_send(binary, home):
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = str(sock.getsockname()[1])
+    server = subprocess.Popen(
+        [
+            binary, "runtime", "server", "--home", home, "--http-addr", "127.0.0.1",
+            "--http-port", port, "--p2p-transport", "none", "--tool-ceiling",
+            "meta-only", "--bash-mode", "off",
+        ],
+        stdout=subprocess.DEVNULL,
+    )
+    try:
+        deadline = time.monotonic() + 45
+        while time.monotonic() < deadline:
+            if server.poll() is not None:
+                raise RuntimeError("the test runtime exited before accepting requests")
+            if (home / "runtime.json").exists():
+                status = json.loads(run(binary, "runtime", "diagnose", "--home", home))
+                if status["graphql_reachable"]:
+                    break
+            time.sleep(0.2)
+        else:
+            raise TimeoutError("the test runtime did not become ready")
+        request = (binary, "utils", "debug", "request")
+        receipt = json.loads(run(
+            *request, "submit", "--home", home, "--no-wait", "--max-turns", "1",
+            "--content", "Reply OK only, take no action.",
+        ))
+        row = json.loads(run(
+            *request, "show", receipt["request_id"], "--home", home, "--output", "json",
+        ))["request"]
+        if any(row[key] != receipt[key] for key in ("session_id", "request_id", "agent_did")):
+            raise RuntimeError("the runtime stored a different signed request")
+    finally:
+        if server.poll() is None:
+            server.send_signal(signal.SIGINT)
+            try:
+                server.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                server.kill()
+                server.wait()
+                raise
+
+
 def check(old, new, root):
     home = root / "runtime"
     run(
@@ -47,6 +95,7 @@ def check(old, new, root):
         raise RuntimeError("the retained RC8 store differs from its source")
     if agents(new, home) != expected:
         raise RuntimeError("the upgraded runtime lost agent identities or activation state")
+    check_signed_send(new, home)
     data.rename(home / "upgraded")
     retired.rename(data)
     (home / "data.migration.json").rename(home / "upgraded.migration.json")
