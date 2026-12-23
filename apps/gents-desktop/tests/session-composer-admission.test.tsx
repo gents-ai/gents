@@ -971,13 +971,11 @@ describe("SessionScreen messages queued behind a running turn", () => {
   });
 
   it("stops the physical request shown by the bridge", async () => {
-    const interruptRequest = vi
-      .fn()
-      .mockResolvedValue({
-        requestId: "A",
-        accepted: true,
-        interruptedAt: "2026-12-20T00:00:00Z",
-      });
+    const interruptRequest = vi.fn().mockResolvedValue({
+      requestId: "A",
+      accepted: true,
+      interruptedAt: "2026-12-20T00:00:00Z",
+    });
     const session = heldSession({
       turnState: "running",
       latestRequestId: "A",
