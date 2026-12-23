@@ -122,7 +122,10 @@ export function OpenSession() {
     [session?.nodeDid, session?.sessionId],
   );
   const homeDid = useHomeDid();
-  const [requestedStop, setRequestedStop] = useState<string | null>(null);
+  const [requestedStop, setRequestedStop] = useState<{
+    nodeDid: string;
+    requestId: string;
+  } | null>(null);
   const column = useRef<HTMLDivElement | null>(null);
   const [scroller, ownScroller] = useScroller();
   const columnRef = useCallback(
@@ -177,18 +180,20 @@ export function OpenSession() {
     latestRequestId: session?.latestRequestId ?? null,
     interruptObserved:
       session?.latestRequestOutcome?.cancelCause?.source === "requestInterrupt",
-    requestedStop,
+    requestedStop:
+      requestedStop?.nodeDid === selectedNodeDid
+        ? (requestedStop?.requestId ?? null)
+        : null,
   });
   const stop = async () => {
     const requestId = stoppableRequestId;
-    if (!requestId || stopping) return;
-    setRequestedStop(requestId);
-    const release = () =>
-      setRequestedStop((current) => (current === requestId ? null : current));
+    if (!selectedNodeDid || !requestId || !inFlight || stopping) return;
+    const target = { nodeDid: selectedNodeDid, requestId };
+    setRequestedStop(target);
     try {
-      await interruptRequest({ requestId, nodeDid: selectedNodeDid });
+      await interruptRequest(target);
     } catch (e) {
-      release();
+      setRequestedStop((current) => (current === target ? null : current));
       toastFailure("stop", e);
     }
   };
@@ -416,6 +421,7 @@ export function OpenSession() {
                   roomRef={composer}
                   atBottom={atBottom}
                   toBottom={toBottom}
+                  stopTarget={inFlight && selectedNodeDid ? stoppableRequestId : null}
                   stop={stop}
                   stopping={stopping}
                   agentDid={session?.agentDid ?? null}

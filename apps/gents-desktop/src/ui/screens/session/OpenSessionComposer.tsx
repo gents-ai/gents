@@ -1,6 +1,7 @@
 import { QuestionPanel } from "./QuestionPanel";
 import { MorphProvider, useMorphCard } from "@/lib/morph";
 import { COMPOSER_FIELD } from "./composerField";
+import { acceptsEscape } from "../activity-status";
 import { AskedChip } from "./AskedChip";
 import { useUnansweredQuestions } from "../../hooks/useSessionQuestions";
 import {
@@ -20,7 +21,7 @@ import {
   type RefCallback,
 } from "react";
 import { useStore } from "zustand";
-import { ArrowDown, Check, Pencil, X } from "lucide-react";
+import { ArrowDown, Check, Pencil, Square, X } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { ComposerReasonBox, composerReason } from "./ComposerReason";
 import { RichComposer } from "@gents/ui/conversation";
@@ -64,6 +65,7 @@ export function OpenSessionComposer({
   roomRef,
   atBottom,
   toBottom,
+  stopTarget,
   stop,
   stopping,
   agentDid,
@@ -71,6 +73,7 @@ export function OpenSessionComposer({
   roomRef: RefCallback<HTMLDivElement>;
   atBottom: boolean;
   toBottom: () => void;
+  stopTarget: string | null;
   stop: () => void;
   stopping: boolean;
   agentDid: string | null;
@@ -272,7 +275,7 @@ export function OpenSessionComposer({
     sendStatus,
     attachments.hasAttachments,
   );
-  const queueing = status.kind === "queue";
+
   const addActions = composerActions({
     attach: {
       run: activeAttachments.pick,
@@ -309,6 +312,21 @@ export function OpenSessionComposer({
     }
     if (history.onKeyDown(event, empty)) return;
     if (
+      event.key === "Escape" &&
+      stopTarget &&
+      acceptsEscape(
+        event.defaultPrevented,
+        event.nativeEvent.isComposing,
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey,
+        event.repeat,
+      )
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!stopping) stop();
+      return;
+    }
+    if (
       !event.defaultPrevented &&
       turnRunning &&
       event.key === "Enter" &&
@@ -321,6 +339,23 @@ export function OpenSessionComposer({
       void send(draft, undefined, otherWay, slash.prepare(draft));
     }
   };
+
+  const stopButton = stopTarget && (
+    <Button
+      key={stopTarget}
+      type="button"
+      variant="outline"
+      size="sm"
+      aria-label={stopping ? "Stopping…" : "Stop"}
+      aria-keyshortcuts="Escape"
+      title="Stop current turn (Esc)"
+      disabled={stopping}
+      onClick={stop}
+    >
+      <Square className="size-3 fill-current" />
+      <span aria-live="polite">{stopping ? "Stopping…" : "Stop"}</span>
+    </Button>
+  );
 
   return (
     <div ref={roomRef} className="sticky bottom-0 z-20 mt-auto bg-background pt-6 pb-6">
@@ -556,8 +591,8 @@ export function OpenSessionComposer({
                     : "Send"
             }
             submitIcon={editing && !editing.reached ? <Check /> : undefined}
-            sending={editing ? edit.saving : sending || (inFlight && !queueing)}
-            onStop={!editing && inFlight && !stopping ? stop : undefined}
+            sending={editing ? edit.saving : sending || (inFlight && !turnRunning)}
+            trailing={!shownAsking && stopButton}
             placeholder={
               editing
                 ? "Edit the message"
@@ -594,7 +629,9 @@ export function OpenSessionComposer({
           </>
         }
         status={
-          reason ? null : (
+          shownAsking && stopButton ? (
+            stopButton
+          ) : reason ? null : (
             <SessionSubmissionStatus
               activityStatus={activityStatus}
               refresh={loadingStatus?.quiet ? loadingStatus : null}

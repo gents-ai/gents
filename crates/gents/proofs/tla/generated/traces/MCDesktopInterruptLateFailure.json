@@ -1,0 +1,154 @@
+{
+  "config": "MCDesktopInterruptLateFailure",
+  "constants": {
+    "Fault": "LateFailure"
+  },
+  "expect": "violates ImmediateFeedback",
+  "spec": "DesktopInterrupt",
+  "steps": [
+    {
+      "action": "Click",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": "A",
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Handoff",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": "A",
+        "turn": "B"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": "A",
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Click",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [
+          "A",
+          "B"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A",
+          "B"
+        ],
+        "requested": "B",
+        "turn": "B"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": "A",
+        "turn": "B"
+      }
+    },
+    {
+      "action": "Reject",
+      "actor": "A",
+      "after": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [
+          "B"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "B"
+        ],
+        "requested": "none",
+        "turn": "B"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [
+          "A",
+          "B"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A",
+          "B"
+        ],
+        "requested": "B",
+        "turn": "B"
+      }
+    }
+  ]
+}

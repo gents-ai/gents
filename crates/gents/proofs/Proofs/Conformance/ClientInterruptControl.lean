@@ -17,7 +17,7 @@ def selections : List String :=
       "{\"phase\":" ++ Conformance.Contracts.jsonString (interruptPhaseName phase) ++
       ",\"tracked\":" ++ jsonNatOption tracked ++ ",\"latest\":" ++ jsonNatOption latest ++
       ",\"turn\":" ++ jsonStringOption (turn.map clientTurnStateName) ++
-      ",\"visible\":" ++ boolJson (visible phase) ++
+      ",\"visible\":" ++ boolJson (visible phase turn) ++
       ",\"target\":" ++ jsonNatOption (target tracked latest turn) ++ "}"
 
 def stops : List String :=

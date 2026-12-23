@@ -1,0 +1,106 @@
+{
+  "config": "MCDesktopInterruptRepeat",
+  "constants": {
+    "Fault": "Repeat"
+  },
+  "expect": "violates OnePressOneTurn",
+  "spec": "DesktopInterrupt",
+  "steps": [
+    {
+      "action": "Escape",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "localRow": false,
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": "A",
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Reject",
+      "actor": "A",
+      "after": {
+        "ack": false,
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "localRow": false,
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": "A",
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Escape",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "localRow": false,
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": true,
+        "replies": [
+          "A"
+        ],
+        "requested": "A",
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      }
+    }
+  ]
+}

@@ -396,6 +396,25 @@ test.describe("kit shell", () => {
     await expect(composer(page)).toBeEnabled();
   });
 
+  test("Escape stops the active turn while a follow-up is drafted", async ({
+    page,
+  }) => {
+    await gotoHarness(page, "active-turn");
+    await page
+      .getByTestId("sessions-screen")
+      .getByRole("link", { name: /introduction-and-greetings/ })
+      .click();
+    const field = composer(page);
+    await field.fill("keep this draft");
+    await expect(sendButton(page)).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Stop", exact: true })).toBeVisible();
+    await field.press("Escape");
+    await expect(page.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+    await expect(field).toContainText("keep this draft");
+    await expect(sendButton(page)).toBeEnabled();
+    await expect(page.getByTestId("queued-input")).toHaveCount(0);
+  });
+
   test("session context details have an explicit close control", async ({ page }) => {
     await gotoHarness(page);
     await page

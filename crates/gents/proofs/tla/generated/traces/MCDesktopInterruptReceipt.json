@@ -1,0 +1,76 @@
+{
+  "config": "MCDesktopInterruptReceipt",
+  "constants": {
+    "Fault": "Receipt"
+  },
+  "expect": "violates ImmediateFeedback",
+  "spec": "DesktopInterrupt",
+  "steps": [
+    {
+      "action": "Click",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": "A",
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Accept",
+      "actor": "A",
+      "after": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": "A",
+        "turn": "A"
+      }
+    }
+  ]
+}

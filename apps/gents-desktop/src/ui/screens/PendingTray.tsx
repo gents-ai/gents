@@ -49,6 +49,7 @@ import {
   type QueueSteer,
 } from "@source-inc/gents-desktop-client";
 import { Hint } from "./Hint";
+import { pendingInputs } from "./pendingInputs";
 import { SentText } from "./SkillChips";
 import { useComposerEdit } from "./session/composerEdit";
 import { AutomatedInput } from "./TranscriptInputs";
@@ -60,7 +61,9 @@ export function useSessionQueue() {
       ? {
           sessionId: session.sessionId,
           nodeDid: session.nodeDid,
-          queuedTurns: session.queuedTurns,
+          queuedTurns: session.queuedTurns ?? NO_TURNS,
+          latestRequestId: session.latestRequestId,
+          foldedInputs: session.foldedInputs,
           pendingQueue: session.pendingQueue,
         }
       : null,
@@ -94,7 +97,10 @@ export function SelectedPendingTray() {
       view.sentTurns.find((sent) => sent.requestId === local?.requestId)?.queued ??
       false,
   );
-  const listed = pending?.queuedTurns ?? NO_TURNS;
+  const listed = useMemo(
+    () => (pending ? pendingInputs(pending) : NO_TURNS),
+    [pending],
+  );
   const queued = useMemo(
     () =>
       local &&
@@ -232,6 +238,7 @@ export function PendingTray({
     animateReorders: true,
   });
   if (rows.length === 0 && leaving.length === 0) return null;
+  const waiting = rows.filter((row) => !taken(row.turn.requestId)).length;
 
   return (
     <div
@@ -241,6 +248,11 @@ export function PendingTray({
       role="list"
       aria-label="Pending messages"
     >
+      {waiting > 0 && (
+        <div className="px-3 pt-1.5 text-xs text-muted-foreground" aria-live="polite">
+          {waiting} queued
+        </div>
+      )}
       {leaving.map((row) => (
         <div
           key={`leaving:${row.turn.requestId}`}
@@ -343,7 +355,7 @@ export function PendingTray({
   );
 }
 
-const NO_TURNS: readonly PendingTurnView[] = [];
+const NO_TURNS: PendingTurnView[] = [];
 
 /* whether one line cuts the text off, kept while it is shown whole */
 function useCut(text: RefObject<HTMLElement | null>, expanded: boolean) {

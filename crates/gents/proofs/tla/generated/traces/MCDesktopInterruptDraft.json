@@ -1,0 +1,38 @@
+{
+  "config": "MCDesktopInterruptDraft",
+  "constants": {
+    "Fault": "Draft"
+  },
+  "expect": "violates StopWhileDrafting",
+  "spec": "DesktopInterrupt",
+  "steps": [
+    {
+      "action": "Write",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "draft": true,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      }
+    }
+  ]
+}

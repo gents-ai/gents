@@ -1,4 +1,12 @@
+import draftTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptDraft.json";
+import submitTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptSubmit.json";
+import repeatTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptRepeat.json";
+import receiptTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptReceipt.json";
+import failureTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptLateFailure.json";
+import queueTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptQueue.json";
+import ackTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptLateAck.json";
 import { acceptedChat, acceptedChatReply } from "./chat-delivery-fixture";
+import { deferred } from "./deferred";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import {
   act,
@@ -432,6 +440,221 @@ const userEntry = (
 });
 
 describe("SessionScreen messages queued behind a running turn", () => {
+  it.each([
+    draftTrace,
+    submitTrace,
+    repeatTrace,
+    receiptTrace,
+    failureTrace,
+    queueTrace,
+    ackTrace,
+  ])("replays $config through the session composer", async (trace) => {
+    expect(trace.spec).toBe("DesktopInterrupt");
+    const replies = new Map<string, ReturnType<typeof deferred<void>>>();
+    const interruptRequest = vi.fn(({ requestId }: { requestId: string }) => {
+      const reply = deferred();
+      replies.set(requestId, reply);
+      return reply.promise;
+    });
+    const accepted = deferred();
+    const sendChatMessage = vi.fn(async (request: ChatSendRequest) => {
+      await accepted.promise;
+      return acceptedChat(request);
+    });
+    const { app } = screenApp({
+      session: heldSession({ turnState: "running", latestRequestId: "A" }),
+      api: { interruptRequest },
+      sendChatMessage,
+    });
+    renderScreen(app);
+    const field = screen.getByLabelText("Message");
+    const message = "one follow-up";
+    const button = (name: string) => screen.getByRole("button", { name });
+    for (const { action, actor, before, after } of trace.steps) {
+      switch (action) {
+        case "Write":
+          typeInComposer(field, message);
+          break;
+        case "Send":
+          await act(async () => {
+            fireEvent.keyDown(field, { key: "Enter" });
+          });
+          await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+          break;
+        case "Click":
+        case "Escape": {
+          const calls = interruptRequest.mock.calls.length;
+          if (action === "Click") fireEvent.click(button("Stop"));
+          else fireEvent.keyDown(field, { key: "Escape", repeat: before.held });
+          if (action === "Escape" && before.held) {
+            expect(interruptRequest).toHaveBeenCalledTimes(calls);
+          } else {
+            expect(interruptRequest).toHaveBeenCalledTimes(calls + 1);
+            expect(interruptRequest).toHaveBeenLastCalledWith({
+              nodeDid: NODE,
+              requestId: before.turn,
+              cause: "userCancelled",
+            });
+          }
+          break;
+        }
+        case "KeyUp":
+          fireEvent.keyUp(field, { key: "Escape" });
+          break;
+        case "Accept":
+        case "Reject": {
+          const reply = replies.get(String(actor))!;
+          await act(async () => {
+            if (action === "Accept") reply.resolve();
+            else reply.reject(new Error("interrupt refused"));
+          });
+          break;
+        }
+        case "Handoff":
+        case "ObserveQueue":
+        case "Fold": {
+          const requestId = sendChatMessage.mock.calls[0]?.[0].requestId;
+          const queued = after.input === "queued";
+          const folded = after.input === "folded";
+          hold(
+            app,
+            heldSession({
+              turnState: after.turn === "idle" ? "interrupted" : "running",
+              latestRequestId: after.turn === "idle" ? "A" : after.turn,
+              queuedTurns:
+                queued && after.turn === "A" ? [queuedTurn(requestId!, message)] : [],
+              pendingQueue:
+                queued || folded
+                  ? [
+                      {
+                        requestId: requestId!,
+                        requestDocId: "doc-user",
+                        editable: true,
+                        steerable: true,
+                        content: message,
+                        editGroup: "group",
+                      },
+                    ]
+                  : [],
+              foldedInputs: folded
+                ? [{ requestId: requestId!, foldedIntoRequestId: after.turn }]
+                : [],
+              timelineItems: folded
+                ? [userEntry("folded", 1, message, requestId!)]
+                : [],
+            }),
+          );
+          break;
+        }
+        case "Acknowledge":
+          await act(async () => accepted.resolve());
+          break;
+        default:
+          throw new Error("Unmapped DesktopInterrupt step " + action);
+      }
+      if (after.turn !== "idle") {
+        const owed = action === "Escape" && before.held ? before.owed : after.owed;
+        if ((owed as string[]).includes(after.turn))
+          expect(button("Stopping…")).toBeDisabled();
+        else expect(button("Stop")).toBeEnabled();
+      }
+      if (after.draft) expect(composerText(field)).toBe(message);
+      if (after.input === "queued" || (after.input === "sent" && after.ack)) {
+        expect(screen.getAllByTestId("queued-input")).toHaveLength(1);
+        expect(screen.getByTestId("queued-input")).toHaveTextContent(message);
+      }
+      if (after.input === "folded") {
+        expect(screen.queryByTestId("queued-input")).toBeNull();
+        expect(screen.getByTestId("transcript-panel")).toHaveTextContent(message);
+      }
+    }
+    if (trace.config === "MCDesktopInterruptSubmit") {
+      fireEvent.keyDown(field, { key: "Escape" });
+      expect(interruptRequest).toHaveBeenCalledWith({
+        nodeDid: NODE,
+        requestId: "A",
+        cause: "userCancelled",
+      });
+      expect(button("Stopping…")).toBeDisabled();
+    }
+    await act(async () => accepted.resolve());
+  });
+
+  it("leaves modified Escape and composition to the editor", () => {
+    const interruptRequest = vi.fn();
+    const { app } = screenApp({
+      session: heldSession({ turnState: "running" }),
+      api: { interruptRequest },
+    });
+    renderScreen(app);
+    for (const options of [
+      { isComposing: true },
+      { ctrlKey: true },
+      { shiftKey: true },
+      { metaKey: true },
+      { altKey: true },
+    ]) {
+      fireEvent.keyDown(screen.getByLabelText("Message"), {
+        key: "Escape",
+        ...options,
+      });
+    }
+    expect(interruptRequest).not.toHaveBeenCalled();
+  });
+
+  it("keeps pending user input visible once across a background handoff", () => {
+    const queue = [
+      {
+        requestId: "wake",
+        requestDocId: "doc-wake",
+        content: "internal wake",
+        editable: false,
+        steerable: false,
+        editGroup: null,
+      },
+      {
+        requestId: "user",
+        requestDocId: "doc-user",
+        content: "answer me",
+        editable: true,
+        steerable: true,
+        editGroup: "group",
+      },
+    ];
+    const before = heldSession({
+      turnState: "running",
+      latestRequestId: "background",
+      pendingQueue: queue,
+      queuedTurns: [queuedTurn("user", "answer me")],
+    });
+    const { app } = screenApp({ session: before });
+    renderScreen(app);
+    for (const snapshot of [
+      before,
+      heldSession({
+        turnState: "interrupted",
+        latestRequestId: "background",
+        pendingQueue: queue,
+      }),
+      heldSession({
+        turnState: "running",
+        latestRequestId: "scheduled",
+        pendingQueue: queue,
+      }),
+    ]) {
+      hold(app, snapshot);
+      expect(screen.getAllByTestId("queued-input")).toHaveLength(1);
+      expect(screen.getByTestId("queued-inputs")).toHaveTextContent("1 queued");
+      expect(screen.getByTestId("queued-input")).toHaveTextContent("answer me");
+      expect(screen.queryByText("internal wake")).toBeNull();
+    }
+    hold(
+      app,
+      heldSession({ turnState: "running", latestRequestId: "user", pendingQueue: [] }),
+    );
+    expect(screen.queryByTestId("queued-input")).toBeNull();
+  });
+
   it("stops the background request while retaining queued user messages", async () => {
     const interruptRequest = vi.fn().mockResolvedValue({});
     const { app } = screenApp({

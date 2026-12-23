@@ -1,0 +1,66 @@
+{
+  "config": "MCDesktopInterruptSubmit",
+  "constants": {
+    "Fault": "Submit"
+  },
+  "expect": "violates StopDuringSubmission",
+  "spec": "DesktopInterrupt",
+  "steps": [
+    {
+      "action": "Write",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "draft": true,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Send",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "sent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "draft": true,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      }
+    }
+  ]
+}

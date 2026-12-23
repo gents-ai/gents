@@ -251,6 +251,9 @@ export function useSessionLoad() {
 
 export function useInterruptVisible() {
   return useView((view) => {
-    return interruptVisible(view.shellProjection.workflow.kind);
+    return interruptVisible(
+      view.shellProjection.workflow.kind,
+      view.shellProjection.turnState,
+    );
   });
 }

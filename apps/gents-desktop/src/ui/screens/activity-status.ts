@@ -4,8 +4,37 @@ import {
   type RenderedTimelineItem,
 } from "@source-inc/gents-desktop-client";
 
-export function interruptVisible(kind: ChatWorkflowState["kind"]): boolean {
-  return kind === "awaitingObservation" || kind === "turnInProgress";
+export function acceptsEscape(
+  handled: boolean,
+  composing: boolean,
+  modified: boolean,
+  repeated: boolean,
+) {
+  return !(handled || composing || modified || repeated);
+}
+
+export function stopPending(
+  inFlight: boolean,
+  hasTarget: boolean,
+  requestedHere: boolean,
+  observedHere: boolean,
+) {
+  return inFlight && hasTarget && (requestedHere || observedHere);
+}
+
+export function showStop(active: boolean, submitting: boolean, running: boolean) {
+  return active || (submitting && running);
+}
+
+export function interruptVisible(
+  kind: ChatWorkflowState["kind"],
+  turn: string | null,
+): boolean {
+  return showStop(
+    kind === "awaitingObservation" || kind === "turnInProgress",
+    kind === "submittingRequest",
+    turn === "running",
+  );
 }
 
 export function interruptTarget({
@@ -36,8 +65,7 @@ export function activityStatus(
   return "Thinking";
 }
 
-/** A stop applies only to its request while in flight, until its interrupt
- * is accepted or that request's outcome carries it. */
+/** An accepted interrupt can precede the terminal observation. */
 export function isStopping({
   inFlight,
   requestId,
@@ -51,8 +79,10 @@ export function isStopping({
   interruptObserved: boolean;
   requestedStop: string | null;
 }): boolean {
-  if (!inFlight || !requestId) return false;
-  return (
-    requestedStop === requestId || (latestRequestId === requestId && interruptObserved)
+  return stopPending(
+    inFlight,
+    Boolean(requestId),
+    requestedStop === requestId,
+    latestRequestId === requestId && interruptObserved,
   );
 }

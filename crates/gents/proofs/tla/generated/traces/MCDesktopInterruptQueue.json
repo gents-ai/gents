@@ -1,0 +1,122 @@
+{
+  "config": "MCDesktopInterruptQueue",
+  "constants": {
+    "Fault": "Queue"
+  },
+  "expect": "violates PendingSurvivesHandoff",
+  "spec": "DesktopInterrupt",
+  "steps": [
+    {
+      "action": "Write",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "draft": true,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Send",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "sent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "draft": true,
+        "held": false,
+        "input": "absent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      }
+    },
+    {
+      "action": "ObserveQueue",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "queued",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "sent",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Handoff",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "queued",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "B"
+      },
+      "before": {
+        "ack": false,
+        "draft": false,
+        "held": false,
+        "input": "queued",
+        "localRow": false,
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": "none",
+        "turn": "A"
+      }
+    }
+  ]
+}
