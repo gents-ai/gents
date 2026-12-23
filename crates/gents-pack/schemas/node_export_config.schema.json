@@ -7027,6 +7027,14 @@
         "model": {
           "type": "string"
         },
+        "options": {
+          "additionalProperties": true,
+          "description": "Fields added to every speech request for options the server takes\nbeyond the OpenAI ones, such as mlx-audio's `stream`,\n`streaming_interval`, `instruct` and `lang_code`. They may not name a\nfield Gents sets itself (`model`, `input`, `voice`, `response_format`),\nand the response must stay raw PCM.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "sample_rate": {
           "anyOf": [
             {
