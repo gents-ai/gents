@@ -553,6 +553,7 @@ export function createSessionReads({
     invalidateSessionReads() {
       cancelWaitingReread();
       runEpoch += 1;
+      sessionStore.history.clear();
       refreshSeq += 1;
       liveSeq += 1;
       const load = sessionStore.getState().load;

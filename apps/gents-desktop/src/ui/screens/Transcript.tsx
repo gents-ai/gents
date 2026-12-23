@@ -182,8 +182,6 @@ const ParentContext = createContext<ParentWork | null>(null);
 const ReadOnlyContext = createContext<boolean>(false);
 /* the saved replies that arrived while this transcript was drawn */
 const ArrivedContext = createContext<ReadonlySet<string>>(new Set());
-/* the saved replies drawn with their live text while the message loads */
-const StandInContext = createContext<ReadonlySet<string>>(new Set());
 
 function keptSendItem({ draft }: TranscriptSend): RenderedTimelineItem {
   let request = null;
@@ -364,12 +362,14 @@ function TurnTarget({
 
 const TranscriptItem = memo(function TranscriptItem({
   item,
+  standIn,
   worked,
   background,
   workers,
   kept,
 }: {
   item: RenderedTimelineItem;
+  standIn?: boolean;
   kept?: TranscriptSend;
   /** how long the turn this item ends worked, in milliseconds */
   worked?: number;
@@ -456,7 +456,7 @@ const TranscriptItem = memo(function TranscriptItem({
     }
     case "assistantMessage":
     case "liveAssistant":
-      return <Reply item={item} worked={worked} />;
+      return <Reply item={item} standIn={standIn} worked={worked} />;
     case "toolGroup":
       return null;
     case "requestContextReductionSummary":
@@ -522,9 +522,12 @@ function StoppedNotice({
 
 export function Reply({
   item,
+  standIn = false,
   worked,
 }: {
   item: Extract<RenderedTimelineItem, { kind: "assistantMessage" | "liveAssistant" }>;
+  /** A saved reply showing its live text while its message loads. */
+  standIn?: boolean;
   worked?: number;
 }) {
   const live = item.kind === "liveAssistant";
@@ -539,7 +542,6 @@ export function Reply({
      a saved message longer than the live text waits from its first frame */
   const [typing, setTyping] = useState(live || fresh);
   const [revealed, setRevealed] = useState<number | null>(null);
-  const standIn = useContext(StandInContext).has(item.itemKey);
   const settled =
     !live &&
     !standIn &&
@@ -631,6 +633,7 @@ type ItemChanges = { scope: SessionScope; files: readonly ChangedFile[] };
 const ItemRow = memo(function ItemRow({
   rowKey,
   item,
+  standIn,
   background,
   workers,
   changes,
@@ -641,6 +644,7 @@ const ItemRow = memo(function ItemRow({
   /** the key the row is drawn under, shared by every row for the message */
   rowKey: string;
   item: RenderedTimelineItem;
+  standIn: boolean;
   background?: BackgroundResult[];
   /** the sessions this one's calls reached, for background results */
   workers?: Workers;
@@ -668,6 +672,7 @@ const ItemRow = memo(function ItemRow({
       )}
       <TranscriptItem
         item={item}
+        standIn={standIn}
         worked={worked}
         background={background}
         workers={workers}
@@ -801,12 +806,16 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   const [retrying, setRetrying] = useState(false);
   const sessionKey = session?.sessionId ?? null;
   const noopLoadRows = useCallback(() => Promise.resolve(null), []);
+  /* A preview has no turn state or authority to read a page around a
+     saved place. Leave that request for the full session. */
+  const selected = !readOnly && session?.turnState !== undefined;
   const rows = useHeldRows(
-    session?.nodeDid ?? null,
-    sessionKey,
+    selected ? (session.nodeDid ?? null) : null,
+    selected ? sessionKey : null,
     session?.timelineItems ?? EMPTY_ITEMS,
-    readOnly ? false : (session?.timelinePage?.hasOlder ?? false),
-    readOnly ? noopLoadRows : actions.loadSessionRows,
+    selected ? (session.timelinePage?.hasOlder ?? false) : false,
+    selected ? actions.loadSessionRows : noopLoadRows,
+    selected ? stores : undefined,
   );
 
   const latest = session?.latestRequestOutcome;
@@ -1148,7 +1157,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   const returning = useRef<string | null>(null);
   useEffect(() => {
     if (
-      readOnly ||
+      !selected ||
       !sessionKey ||
       returning.current === sessionKey ||
       entries.length === 0
@@ -1158,7 +1167,11 @@ export const TranscriptPanel = memo(function TranscriptPanel({
     /* a place asked for from elsewhere wins over where the reader left it */
     if (messagePlaces.request()?.sessionId === sessionKey) return;
     const place = sessionViews.placeOf(sessionKey);
-    if (!place || indexOf.has(place.key) || place.sequence === null) return;
+    if (!place || place.sequence === null) return;
+    if (indexOf.has(place.key)) {
+      if (opening === "awaiting") list.goTo(place);
+      return;
+    }
     rows.jump(place.sequence, () => {
       pendingPlace.current = place;
     });
@@ -1180,7 +1193,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   /* state, so the read's arrival draws again and settles the request */
   const [readFor, setReadFor] = useState<number | null>(null);
   useEffect(() => {
-    if (!asked || entries.length === 0) return;
+    if (!asked || !selected || entries.length === 0) return;
     const read = readFor === asked.id;
     const byItem = asked.itemKey
       ? entries.find((entry) =>
@@ -1222,7 +1235,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   /* the reader's place, kept as they read; at the foot there is none */
   const { place } = list;
   useEffect(() => {
-    if (readOnly || !scroller || !sessionKey) return;
+    if (!selected || !scroller || !sessionKey) return;
     let timer = 0;
     const remember = () => {
       if (timer) return;
@@ -1241,7 +1254,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       scroller.removeEventListener("scroll", remember);
       window.clearTimeout(timer);
     };
-  }, [readOnly, scroller, sessionKey, place, entries, indexOf, sequences]);
+  }, [selected, scroller, sessionKey, place, entries, indexOf, sequences]);
 
   /* sending, or going back to the foot, returns to the newest page */
   const { atBottom, toBottom, settle } = list;
@@ -1331,126 +1344,125 @@ export const TranscriptPanel = memo(function TranscriptPanel({
         <WorkerActionsContext.Provider value={workerActions}>
           <ParentContext.Provider value={parentWork}>
             <ArrivedContext.Provider value={arrived}>
-              <StandInContext.Provider value={settled.standIns}>
-                <GroupStateContext.Provider value={groupState}>
-                  <div
-                    {...list.listProps}
-                    data-transcript-list
-                    data-rows={entries.length}
-                  >
-                    {list.items.map(({ index, start }) => {
-                      const entry = entries[index]!;
-                      return (
-                        <div
-                          key={entryKey(entry)}
-                          {...list.attributes(index, start)}
-                          className="grid min-w-0 grid-cols-[minmax(0,1fr)]"
-                        >
-                          {entry.kind === "item" ? (
-                            <ItemRow
-                              rowKey={drawKey(keys, entry.item)}
-                              item={entry.item}
-                              background={entry.background}
-                              workers={entry.background && workers}
-                              changes={changes.get(entry.key)}
-                              worked={worked.get(entry.key)}
-                              day={dayOpens.get(entry.key) ?? null}
-                              kept={keptOf(entry.item)}
-                            />
-                          ) : (
-                            <GroupRow
-                              entry={entry}
-                              workers={workers}
-                              running={inFlight}
-                            />
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {rows.joined ? (
-                    <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-5">
-                      {continuing && showError && (
-                        <FailedEarlier message={responseError} />
-                      )}
-                      {continuing &&
-                        session?.timelineItems
-                          .filter((item) => item.kind === "liveAssistant")
-                          .map((item) => (
-                            <TranscriptItem key={item.itemKey} item={item} />
-                          ))}
-                      {wasInterrupted && !inFlight && (
-                        <StoppedNotice
-                          cause={session?.latestRequestOutcome?.cancelCause ?? null}
-                          stoppedBeforeRunning={
-                            session?.latestRequestOutcome?.stoppedBeforeRunning === true
-                          }
-                        />
-                      )}
-                      {showError && (
-                        <Notice
-                          tone="destructive"
-                          title="This turn couldn't finish"
-                          description={
-                            failureText(latest?.failureReason) ??
-                            (latest?.failureReason
-                              ? "Something went wrong while the agent was answering."
-                              : "The request failed before a response was available.")
-                          }
-                          details={latest?.failureReason?.trim() || undefined}
-                          actions={
-                            session?.retryEligibility?.eligible && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                disabled={retrying}
-                                onClick={retry}
-                              >
-                                {retrying ? "Retrying…" : "Retry"}
-                              </Button>
-                            )
-                          }
-                        >
-                          {session?.timelineItems.some(
-                            (item) =>
-                              (item.kind === "userMessage" ||
-                                item.kind === "pendingUserTurn") &&
-                              !!item.attachments?.length,
-                          ) && (
-                            <p className="text-xs">
-                              Attachments stay in this conversation. Start a new chat to
-                              continue without them.
-                            </p>
-                          )}
-                        </Notice>
-                      )}
-                      {/* the run's line: laid out as a reply is, but not one */}
-                      <div className="relative min-w-0">
-                        <div data-slot="activity-line" className="prose-app px-2">
-                          {creditsRequired ? (
-                            <CreditsRequiredNotice
-                              nodeDid={session?.nodeDid ?? null}
-                              agentDid={session?.agentDid ?? null}
-                              refusedModel={session?.inferenceRefusedModel ?? null}
-                            />
-                          ) : (
-                            <ActivityLine status={status} />
-                          )}
-                        </div>
+              <GroupStateContext.Provider value={groupState}>
+                <div
+                  {...list.listProps}
+                  data-transcript-list
+                  data-rows={entries.length}
+                >
+                  {list.items.map(({ index, start }) => {
+                    const entry = entries[index]!;
+                    return (
+                      <div
+                        key={entryKey(entry)}
+                        {...list.attributes(index, start)}
+                        className="grid min-w-0 grid-cols-[minmax(0,1fr)]"
+                      >
+                        {entry.kind === "item" ? (
+                          <ItemRow
+                            rowKey={drawKey(keys, entry.item)}
+                            item={entry.item}
+                            standIn={settled.standIns.has(entry.item.itemKey)}
+                            background={entry.background}
+                            workers={entry.background && workers}
+                            changes={changes.get(entry.key)}
+                            worked={worked.get(entry.key)}
+                            day={dayOpens.get(entry.key) ?? null}
+                            kept={keptOf(entry.item)}
+                          />
+                        ) : (
+                          <GroupRow
+                            entry={entry}
+                            workers={workers}
+                            running={inFlight}
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {rows.joined ? (
+                  <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-5">
+                    {continuing && showError && (
+                      <FailedEarlier message={responseError} />
+                    )}
+                    {continuing &&
+                      session?.timelineItems
+                        .filter((item) => item.kind === "liveAssistant")
+                        .map((item) => (
+                          <TranscriptItem key={item.itemKey} item={item} />
+                        ))}
+                    {wasInterrupted && !inFlight && (
+                      <StoppedNotice
+                        cause={session?.latestRequestOutcome?.cancelCause ?? null}
+                        stoppedBeforeRunning={
+                          session?.latestRequestOutcome?.stoppedBeforeRunning === true
+                        }
+                      />
+                    )}
+                    {showError && (
+                      <Notice
+                        tone="destructive"
+                        title="This turn couldn't finish"
+                        description={
+                          failureText(latest?.failureReason) ??
+                          (latest?.failureReason
+                            ? "Something went wrong while the agent was answering."
+                            : "The request failed before a response was available.")
+                        }
+                        details={latest?.failureReason?.trim() || undefined}
+                        actions={
+                          session?.retryEligibility?.eligible && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={retrying}
+                              onClick={retry}
+                            >
+                              {retrying ? "Retrying…" : "Retry"}
+                            </Button>
+                          )
+                        }
+                      >
+                        {session?.timelineItems.some(
+                          (item) =>
+                            (item.kind === "userMessage" ||
+                              item.kind === "pendingUserTurn") &&
+                            !!item.attachments?.length,
+                        ) && (
+                          <p className="text-xs">
+                            Attachments stay in this conversation. Start a new chat to
+                            continue without them.
+                          </p>
+                        )}
+                      </Notice>
+                    )}
+                    {/* the run's line: laid out as a reply is, but not one */}
+                    <div className="relative min-w-0">
+                      <div data-slot="activity-line" className="prose-app px-2">
+                        {creditsRequired ? (
+                          <CreditsRequiredNotice
+                            nodeDid={session?.nodeDid ?? null}
+                            agentDid={session?.agentDid ?? null}
+                            refusedModel={session?.inferenceRefusedModel ?? null}
+                          />
+                        ) : (
+                          <ActivityLine status={status} />
+                        )}
                       </div>
                     </div>
-                  ) : (
-                    <div
-                      className="min-h-5 text-center text-xs text-muted-foreground"
-                      data-testid="transcript-newer-status"
-                    >
-                      {rows.loading === "newer" ? "Loading newer messages…" : null}
-                    </div>
-                  )}
-                  {/* the room a held turn's reply fills, below everything drawn */}
-                  <div aria-hidden="true" style={{ height: list.room }} />
-                </GroupStateContext.Provider>
-              </StandInContext.Provider>
+                  </div>
+                ) : (
+                  <div
+                    className="min-h-5 text-center text-xs text-muted-foreground"
+                    data-testid="transcript-newer-status"
+                  >
+                    {rows.loading === "newer" ? "Loading newer messages…" : null}
+                  </div>
+                )}
+                {/* the room a held turn's reply fills, below everything drawn */}
+                <div aria-hidden="true" style={{ height: list.room }} />
+              </GroupStateContext.Provider>
             </ArrivedContext.Provider>
           </ParentContext.Provider>
         </WorkerActionsContext.Provider>

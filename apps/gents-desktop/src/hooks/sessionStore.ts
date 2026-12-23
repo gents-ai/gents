@@ -14,7 +14,9 @@ import {
   type SessionRowsView,
 } from "@source-inc/gents-desktop-client";
 import type { SessionLoadState } from "../lib/loadingStatus";
-import { equal } from "./fleetStore";
+import type { HeldRows } from "../ui/lib/transcriptRows";
+import { equal, listedSession, nodeOf, sessionKeyOf } from "./fleetStore";
+import type { ShellStores } from "./shellProjection";
 
 export type SessionFacts = {
   rowsRevision: number;
@@ -37,7 +39,78 @@ export type SessionState = {
   preview: SessionRowsView | null;
 };
 
-export type SessionStore = StoreApi<SessionState>;
+export type SessionStore = StoreApi<SessionState> & {
+  history: ReturnType<typeof createSessionHistory>;
+};
+
+type HistoryStores = Pick<ShellStores, "client" | "fleet" | "session" | "selection">;
+
+export function historyScope(
+  stores: HistoryStores,
+  nodeDid: string | null,
+  sessionId: string | null,
+) {
+  const selected = stores.selection.getState();
+  const { snapshot, stopping } = stores.client.getState();
+  const clientDid = snapshot?.client?.clientDid;
+  const { session, load, preview } = stores.session.getState();
+  const fleet = stores.fleet.getState();
+  const node = nodeOf(fleet, nodeDid);
+  const summary = listedSession(fleet, nodeDid, sessionId);
+  if (
+    !clientDid ||
+    stopping ||
+    !session ||
+    preview ||
+    selected.nodeDid !== nodeDid ||
+    selected.sessionId !== sessionId ||
+    session.nodeDid !== nodeDid ||
+    session.sessionId !== sessionId ||
+    load.found === false ||
+    !node?.operatorAccess ||
+    node.runtimeConnection === "refused" ||
+    !summary ||
+    summary.unreadableReason ||
+    summary.nodeDid !== nodeDid
+  )
+    return null;
+  return JSON.stringify([clientDid, sessionKeyOf(summary)]);
+}
+
+/* History belongs to one continuous selection, not a screen or a recent read.
+   Watch until withdrawal even while no transcript is mounted. */
+export function createSessionHistory(owner: string | null = null) {
+  const history = createStore(() => ({
+    epoch: 0,
+    owner,
+    rows: null as HeldRows | null,
+  }));
+  let release: (() => void) | undefined;
+  const clear = () => {
+    release?.();
+    release = undefined;
+    history.setState(({ epoch }) => ({ epoch: epoch + 1, owner, rows: null }));
+  };
+  const follow = (
+    stores: HistoryStores,
+    nodeDid: string | null,
+    sessionId: string | null,
+    scope: string,
+  ) => {
+    const current = () => historyScope(stores, nodeDid, sessionId) === scope;
+    if (!current()) return false;
+    if (release) return true;
+    const check = () => {
+      if (!current()) clear();
+    };
+    const stop = [stores.client, stores.fleet, stores.session, stores.selection].map(
+      (store) => store.subscribe(check),
+    );
+    release = () => stop.forEach((unsubscribe) => unsubscribe());
+    return true;
+  };
+  return Object.assign(history, { clear, follow });
+}
 
 const NO_ITEMS: readonly RenderedTimelineItem[] = [];
 const NO_TOOLS: readonly RenderedToolCallView[] = [];
@@ -68,11 +141,12 @@ export function createSessionStore(session: DesktopSessionSnapshot | null = null
     goal: null,
     preview: null,
   }));
+  const owned = Object.assign(store, { history: createSessionHistory() });
   if (session) {
-    writeSession(store, session);
-    writeSessionGoalRead(store, sessionGoalReadOf(session));
+    writeSession(owned, session);
+    writeSessionGoalRead(owned, sessionGoalReadOf(session));
   }
-  return store;
+  return owned;
 }
 
 export function heldFor<S extends { sessionId: string; nodeDid?: string | null }>(
