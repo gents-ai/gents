@@ -55,7 +55,7 @@ describe("the sessions source filter", () => {
       taskId: null,
       taskOrigin: { nodeDid: "did:key:origin", taskId: "review", taskName: "Review" },
     });
-    render(<StartedByAutomation summary={worker} nodeDid="did:key:worker" inherited />);
+    render(<StartedByAutomation summary={worker} inherited />);
     expect(screen.getByText("From task")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Review" })).toHaveAttribute(
       "href",

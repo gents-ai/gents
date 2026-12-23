@@ -344,18 +344,13 @@ export function OpenSession() {
                       <ParentLine work={parentWork} />
                     </div>
                   )}
-                  {summary &&
-                    (summary.taskOrigin ||
-                      summary.taskId ||
-                      (!parentWork.parent && summary.triggerId)) && (
-                      <div className="mt-1 mb-1">
-                        <StartedByAutomation
-                          summary={summary}
-                          nodeDid={deployment?.nodeDid ?? null}
-                          inherited={Boolean(parentWork.parent)}
-                        />
-                      </div>
-                    )}
+                  {summary && (
+                    <StartedByAutomation
+                      summary={summary}
+                      inherited={Boolean(parentWork.parent)}
+                      className="mt-1 mb-1"
+                    />
+                  )}
                   <div className="mt-3 flex flex-wrap items-center gap-2">
                     <NodeAgentStack nodeDid={nodeDid} agentDid={agentDid} />
                     <span className="text-sm text-muted-foreground">

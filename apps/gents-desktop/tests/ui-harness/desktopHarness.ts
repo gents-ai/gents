@@ -1485,9 +1485,30 @@ export function createDesktopUiHarness(
     return streamSequence;
   }
 
+  // The bridge names a session's task from the tasks listed at each snapshot,
+  // so a rename or a removal reaches sessions that already ran the task.
+  function sessionsWithListedTasks(): SessionSummary[] {
+    return deployment.sessions.map((session) => {
+      if (!session.taskId) return session;
+      const listed = deployment.tasks.find((task) => task.taskId === session.taskId);
+      return {
+        ...session,
+        taskName: listed?.name ?? null,
+        taskOrigin: listed
+          ? {
+              nodeDid: session.nodeDid ?? NODE_DID,
+              taskId: listed.taskId,
+              taskName: listed.name,
+            }
+          : null,
+      };
+    });
+  }
+
   function snapshot() {
     const visibleDeployment = {
       ...deployment,
+      sessions: sessionsWithListedTasks(),
 
       runtimeConnection: p2pStatus === "healthy" ? "connected" : "disconnected",
     };
