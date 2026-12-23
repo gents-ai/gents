@@ -408,9 +408,10 @@ export function OpenSession() {
                   roomRef={composer}
                   atBottom={atBottom}
                   toBottom={toBottom}
-                  stopTarget={target?.requestId ?? null}
+                  control={control}
+                  owner={target}
                   stop={stop}
-                  stopping={stopping}
+                  running={session?.turnState === "running"}
                   agentDid={session?.agentDid ?? null}
                 />
               )}

@@ -22,7 +22,15 @@ import {
   type RefCallback,
 } from "react";
 import { useStore } from "zustand";
-import { ArrowDown, Check, Pencil, Square, X } from "lucide-react";
+import {
+  ArrowDown,
+  Check,
+  CornerUpRight,
+  ListEnd,
+  Pencil,
+  Square,
+  X,
+} from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { ComposerReasonBox, composerReason } from "./ComposerReason";
 import { RichComposer } from "@gents/ui/conversation";
@@ -50,7 +58,13 @@ import { ComposerEditContext, lastEditable, useComposerEditing } from "./compose
 import { sentMessages, useComposerHistory } from "./composerHistory";
 import { selectedIn } from "@/hooks/useSelectedSession";
 import { GoalChip, goalCommand, goalIsEditable, useGoalMode } from "./goalMode";
-import { useComposerSend } from "./useComposerSend";
+import { useComposerPress } from "./useComposerPress";
+import { GOAL_COMMAND, useComposerSend } from "./useComposerSend";
+import {
+  composerAction,
+  type interruptControl,
+  type TurnIdentity,
+} from "../../../hooks/turnControl";
 import { useFollowUp } from "@/preferences";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { WorkflowStrip } from "../WorkflowsSurface";
@@ -62,21 +76,31 @@ import { chipSkills, withSkillLines } from "@/lib/skillLines";
 /* the one card the composer box and the question panel share (morph.css) */
 const CARD = "[view-transition-class:morph-card]";
 
+const actionLabels = {
+  send: "Send",
+  steer: "Steer",
+  queue: "Queue",
+  stop: "Stop",
+  stopping: "Stopping…",
+};
+
 export function OpenSessionComposer({
   roomRef,
   atBottom,
   toBottom,
-  stopTarget,
+  control,
+  owner,
   stop,
-  stopping,
+  running,
   agentDid,
 }: {
   roomRef: RefCallback<HTMLDivElement>;
   atBottom: boolean;
   toBottom: () => void;
-  stopTarget: string | null;
+  control: ReturnType<typeof interruptControl>;
+  owner: TurnIdentity | null;
   stop: () => void;
-  stopping: boolean;
+  running: boolean;
   agentDid: string | null;
 }) {
   const shown = goalShown(useSelectedSessionGoal());
@@ -173,7 +197,7 @@ export function OpenSessionComposer({
      modified Enter sends that one message the other way */
   const followUp = useFollowUp();
   const turnRunning = sendStatus.kind === "queue";
-  const otherWay = followUp === "steer" ? "queue" : "steer";
+  const stopping = control === "stopping";
   const blocked = sendStatus.kind === "disabled" && !inFlight;
   const covered = blocked && loadingStatus !== null;
   /* what nothing typed could get past stands in the input's place */
@@ -287,6 +311,27 @@ export function OpenSessionComposer({
     attachments.hasAttachments,
   );
 
+  const rawGoal = !editing && !goalMode.mode && GOAL_COMMAND.test(draft);
+  const settingGoal = !!goalMode.mode || rawGoal;
+  const ordinary = !editing && !settingGoal && !shownAsking;
+  const actionFor = (preferSteer: boolean) =>
+    composerAction(
+      ordinary ? control : "hidden",
+      running,
+      turnRunning && !sending && (draft.trim() !== "" || attachments.hasAttachments),
+      preferSteer,
+    );
+  const action = actionFor(followUp === "steer");
+  const press = useComposerPress(owner, action, actionLabels[action]);
+  const turnKey = JSON.stringify(owner);
+  const delivery = action === "queue" || action === "steer" ? action : undefined;
+  const other = actionFor(followUp !== "steer");
+  const alternate =
+    other !== action && (other === "queue" || other === "steer") ? other : null;
+  const sendAlternate = () => {
+    if (alternate && !activeAttachments.pending)
+      void send(draft, undefined, alternate, slash.prepare(draft));
+  };
   const addActions = composerActions({
     attach: {
       run: activeAttachments.pick,
@@ -294,6 +339,22 @@ export function OpenSessionComposer({
     },
     folder: canPickDirectory() ? () => setFolderOpen(true) : null,
   });
+
+  if (alternate)
+    addActions.push({
+      id: "alternate",
+      label: alternate === "queue" ? "Queue for later" : "Steer this turn",
+      icon: alternate === "queue" ? ListEnd : CornerUpRight,
+      disabled: activeAttachments.pending,
+      run: sendAlternate,
+    });
+  if (delivery && control === "available")
+    addActions.push({
+      id: "stop",
+      label: "Stop current turn",
+      icon: Square,
+      run: stop,
+    });
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (editing) {
@@ -324,7 +385,7 @@ export function OpenSessionComposer({
     if (history.onKeyDown(event, empty)) return;
     if (
       event.key === "Escape" &&
-      stopTarget &&
+      control !== "hidden" &&
       acceptsEscape(
         event.defaultPrevented,
         event.nativeEvent.isComposing,
@@ -339,21 +400,20 @@ export function OpenSessionComposer({
     }
     if (
       !event.defaultPrevented &&
-      turnRunning &&
+      alternate &&
       event.key === "Enter" &&
       (event.metaKey || event.ctrlKey) &&
       !event.shiftKey &&
-      !event.nativeEvent.isComposing &&
-      draft.trim() !== ""
+      !event.nativeEvent.isComposing
     ) {
       event.preventDefault();
-      void send(draft, undefined, otherWay, slash.prepare(draft));
+      sendAlternate();
     }
   };
 
-  const stopButton = stopTarget && (
+  const stopButton = control !== "hidden" && (
     <Button
-      key={stopTarget}
+      key={turnKey}
       type="button"
       variant="outline"
       size="sm"
@@ -454,6 +514,7 @@ export function OpenSessionComposer({
           className={cn("[grid-area:1/1]", inputHidden && "invisible")}
         >
           <RichComposer
+            {...press}
             key={editing ? `edit ${editing.docId}` : draftKey}
             editorState={editing ? null : field}
             onEditorStateChange={editing ? undefined : setField}
@@ -486,12 +547,12 @@ export function OpenSessionComposer({
                   }
                 : goalMode.mode
                   ? (text) => void goalMode.submit(text)
-                  : (text) => send(text, undefined, followUp, slash.prepare(text))
+                  : (text) => send(text, undefined, delivery, slash.prepare(text))
             }
             models={[]}
             leading={
               <>
-                <ComposerActionsMenu actions={addActions} />
+                <ComposerActionsMenu key={turnKey} actions={addActions} />
                 {!inputHidden && (
                   <ModelChip deployment={deployment} agentDid={agentDid} />
                 )}
@@ -509,7 +570,11 @@ export function OpenSessionComposer({
                   editAttachments.hasAttachments
                 : attachments.hasAttachments
             }
-            submitDisabled={activeAttachments.pending || !!editAttachmentLimit}
+            submitDisabled={
+              activeAttachments.pending ||
+              !!editAttachmentLimit ||
+              (rawGoal && inFlight)
+            }
             onPaste={activeAttachments.onPaste}
             disabled={!editing && blocked}
             above={
@@ -609,37 +674,28 @@ export function OpenSessionComposer({
                   : "Save"
                 : goalMode.mode === "edit"
                   ? "Save Goal"
-                  : goalMode.mode
+                  : settingGoal
                     ? "Set Goal"
-                    : "Send"
+                    : actionLabels[action]
             }
-            submitIcon={editing && !editing.reached ? <Check /> : undefined}
-            sending={editing ? edit.saving : sending || (inFlight && !turnRunning)}
-            trailing={
-              !shownAsking &&
-              !editing && (
-                <>
-                  {turnRunning &&
-                    !goalMode.mode &&
-                    followUp === "queue" &&
-                    (draft.trim() !== "" || attachments.hasAttachments) && (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        title="Send into the running turn (⌘/Ctrl + Enter)"
-                        disabled={sending || stopping || activeAttachments.pending}
-                        onClick={() =>
-                          void send(draft, undefined, "steer", slash.prepare(draft))
-                        }
-                      >
-                        Steer
-                      </Button>
-                    )}
-                  {stopButton}
-                </>
-              )
+            submitIcon={
+              editing && !editing.reached ? (
+                <Check />
+              ) : delivery === "steer" ? (
+                <CornerUpRight />
+              ) : delivery === "queue" ? (
+                <ListEnd />
+              ) : undefined
             }
+            sending={
+              editing
+                ? edit.saving
+                : action === "stop" ||
+                  action === "stopping" ||
+                  sending ||
+                  (inFlight && !turnRunning)
+            }
+            onStop={action === "stop" ? stop : undefined}
             placeholder={
               editing
                 ? "Edit the message"
@@ -676,7 +732,7 @@ export function OpenSessionComposer({
           </>
         }
         status={
-          shownAsking && stopButton ? (
+          (shownAsking || settingGoal) && stopButton ? (
             stopButton
           ) : reason ? null : (
             <SessionSubmissionStatus
