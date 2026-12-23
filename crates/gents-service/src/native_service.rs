@@ -478,7 +478,6 @@ pub struct ProcessCommandRunner;
 impl CommandRunner for ProcessCommandRunner {
     fn run(&self, program: &OsStr, args: &[OsString]) -> Result<CommandOutput> {
         use std::io::{Read as _, Seek as _, SeekFrom};
-        use wait_timeout::ChildExt as _;
 
         #[cfg(all(
             any(test, feature = "test-home-guard"),
@@ -503,7 +502,7 @@ impl CommandRunner for ProcessCommandRunner {
         let mut child = gents_store::native_spawn::spawn_std(&mut command)
             .with_context(|| format!("executing {}", Path::new(program).display()))?;
         let timeout = command_timeout(program, args);
-        let waited = match child.wait_timeout(timeout) {
+        let waited = match gents_store::native_spawn::wait_timeout(&mut child, timeout) {
             Ok(waited) => waited,
             Err(error) => {
                 let _ = child.kill();

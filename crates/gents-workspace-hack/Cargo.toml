@@ -71,7 +71,6 @@ libc = { version = "0.2", features = ["extra_traits"] }
 log = { version = "0.4", default-features = false, features = ["std"] }
 memchr = { version = "2" }
 miniz_oxide = { version = "0.8", features = ["simd"] }
-nom = { version = "7" }
 nuclei = { version = "0.5" }
 num-bigint = { version = "0.4" }
 num-integer = { version = "0.1", features = ["i128"] }
