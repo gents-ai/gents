@@ -100,14 +100,14 @@ export function StreamText({
   const display = shown.length < text.length ? closeOpenFence(shown) : shown;
   /* A delivery after catching up must not reparse the same complete frame
      as partial before the next word is drawn. */
-  const partialReply = running && visible < targetLen ? (revealKey ?? "") : undefined;
+  const partial = running && visible < targetLen;
   return useMemo(
     () =>
       display ? (
-        <Markdown directives={directives} partialReply={partialReply}>
+        <Markdown directives={directives} streamKey={revealKey ?? ""} partial={partial}>
           {display}
         </Markdown>
       ) : null,
-    [display, directives, partialReply],
+    [display, directives, revealKey, partial],
   );
 }

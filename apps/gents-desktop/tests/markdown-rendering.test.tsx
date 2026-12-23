@@ -61,12 +61,48 @@ describe("Markdown render boundary", () => {
     }
   });
 
+  it("keeps the closed prefix across pauses but parses each complete delivery canonically", () => {
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
+    });
+    try {
+      const prefix = "A long **reply**.\n\n".repeat(48);
+      let text = prefix + "Next paragraph continues here. ".repeat(4);
+      const revealed = vi.fn();
+      const stream = () => (
+        <StreamText text={text} revealKey="pauses" onRevealed={revealed} />
+      );
+      const view = render(stream());
+      const finish = () => {
+        for (let i = 0; i < 200 && revealed.mock.lastCall?.[0] !== text.length; i++)
+          act(() => vi.advanceTimersToNextFrame());
+        expect(revealed).toHaveBeenLastCalledWith(text.length);
+      };
+      finish();
+      for (let i = 0; i < 3; i++) {
+        markdownParse.mockClear();
+        text += "A few more words in the last paragraph. ".repeat(3);
+        view.rerender(stream());
+        finish();
+        const frames = markdownParse.mock.calls.map(([value]) => value);
+        expect(frames.length).toBeGreaterThan(1);
+        expect(frames.filter((frame) => frame.startsWith(prefix))).toEqual([text]);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("matches a whole parse as block structure, references and earlier text change", () => {
-    const partial = render(<Markdown partialReply="reply">{""}</Markdown>);
+    const partial = render(
+      <Markdown streamKey="reply" partial>
+        {""}
+      </Markdown>,
+    );
     const full = render(<Markdown>{""}</Markdown>);
     const check = (text: string) => {
       partial.rerender(
-        <Markdown directives partialReply="reply">
+        <Markdown directives streamKey="reply" partial>
           {text}
         </Markdown>,
       );

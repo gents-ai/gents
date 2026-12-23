@@ -194,10 +194,12 @@ export const Markdown = memo(function Markdown({
   children,
   breaks = false,
   directives = false,
-  partialReply,
+  streamKey,
+  partial = false,
 }: {
   children: string;
-  partialReply?: string;
+  streamKey?: string;
+  partial?: boolean;
   breaks?: boolean;
   /** render `::name{…}` paragraphs through the plugins that claim them.
       Only for the model's own replies in this session: a mailbox body or a
@@ -205,11 +207,11 @@ export const Markdown = memo(function Markdown({
       must not be reachable from text a third party put there. */
   directives?: boolean;
 }) {
-  const partial = useMemo(
-    () => (partialReply === undefined || breaks ? null : streamInput()),
-    [partialReply, breaks],
+  const stream = useMemo(
+    () => (streamKey === undefined || breaks ? null : streamInput()),
+    [streamKey, breaks],
   );
-  const input = partial?.(children);
+  const input = partial && stream ? stream(children) : null;
   return (
     <ReactMarkdown
       remarkPlugins={input?.remarkPlugins ?? (breaks ? PLUGINS_WITH_BREAKS : PLUGINS)}
