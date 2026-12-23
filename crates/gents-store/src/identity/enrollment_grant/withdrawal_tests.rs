@@ -986,6 +986,112 @@ async fn a_denial_on_a_vera_home_is_owed_until_the_owner_settles() -> anyhow::Re
     home.shutdown().await
 }
 
+#[derive(Debug, Clone, Copy)]
+enum Revocation {
+    Request,
+    Membership,
+    Runtime,
+}
+
+impl Home {
+    async fn revoke(
+        &self,
+        by: Revocation,
+        request: &str,
+        member: &identity::Did,
+    ) -> anyhow::Result<()> {
+        let receipts = self.receipts(member).await?;
+        let withdrawal = match by {
+            Revocation::Runtime => return self.withdraw_denial_as_node(request, member).await,
+            Revocation::Request => EnrollmentGrantWithdrawal::plan(request, &receipts)?,
+            Revocation::Membership => {
+                EnrollmentGrantWithdrawal::plan_membership(member.as_str(), &receipts)?
+            }
+        }
+        .expect("a live receipt to withdraw");
+        let runtime = self.runtime()?;
+        withdrawal
+            .withdraw_as(&self.owner().await?, &runtime, &runtime, &self.node_doc)
+            .await?;
+        Ok(())
+    }
+
+    /// `member` approved again while its administration removal was owed: the
+    /// relation's restoration is owed.
+    async fn approve_over_an_owed_removal(&self, member: &identity::Did) -> anyhow::Result<()> {
+        let first = format!("first {member}");
+        self.approve(&first, member).await?;
+        self.withdraw_denial_as_node(&first, member).await?;
+        self.approve(member.as_str(), member).await?;
+        assert!(self
+            .receipts(member)
+            .await?
+            .iter()
+            .any(|receipt| receipt.restore));
+        Ok(())
+    }
+
+    async fn settle_as_owner(&self) -> anyhow::Result<()> {
+        self.settle_as(self.authorization().await?).await?;
+        Ok(())
+    }
+}
+
+/// Lean `no_restoration_without_a_live_receipt`: once a member approved over
+/// an owed removal is revoked, whoever revokes it, no settlement pass gives
+/// the relation back.
+#[nuclei::test]
+async fn a_revoked_members_administration_is_never_restored() -> anyhow::Result<()> {
+    let home = home(Provider::Local).await?;
+    for by in [
+        Revocation::Request,
+        Revocation::Membership,
+        Revocation::Runtime,
+    ] {
+        let (_member_key, member) = enrolled_client().await?;
+        home.approve_over_an_owed_removal(&member).await?;
+        home.revoke(by, member.as_str(), &member).await?;
+        for pass in 0..2 {
+            home.settle_as_owner().await?;
+            assert!(!home.administers(&member).await?, "{by:?}, pass {pass}");
+        }
+        let receipts = home.receipts(&member).await?;
+        assert!(
+            receipts
+                .iter()
+                .all(|receipt| receipt.withdrawn && !receipt.owed && !receipt.restore),
+            "{by:?}: {receipts:?}"
+        );
+    }
+    home.shutdown().await
+}
+
+/// A settlement pass whose removal lands after an approval took it over
+/// leaves the approved member without the relation; the next pass restores it.
+#[nuclei::test]
+async fn a_removal_overtaking_an_approval_is_restored() -> anyhow::Result<()> {
+    let home = home(Provider::Local).await?;
+    let (_member_key, member) = enrolled_client().await?;
+    home.approve_over_an_owed_removal(&member).await?;
+    home.owner()
+        .await?
+        .delete_actor_relationship(
+            "Node",
+            &home.node_doc,
+            NODE_ADMINISTRATOR_RELATION,
+            &member,
+        )
+        .await?;
+    home.settle_as_owner().await?;
+    assert!(home.administers(&member).await?);
+    assert!(home
+        .receipts(&member)
+        .await?
+        .iter()
+        .all(|receipt| !receipt.restore));
+    home.shutdown().await
+}
+
 /// A receipt another identity created, naming any member, is not one the
 /// runtime reads: it neither accounts for that member's tuples nor owes
 /// anything.
