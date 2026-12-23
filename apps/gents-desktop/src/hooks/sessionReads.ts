@@ -12,7 +12,7 @@ import {
   applySessionLiveDelta,
   sessionLiveDeltaRequest,
 } from "@source-inc/gents-desktop-client";
-import { shareUnchanged } from "./fleetStore";
+import { sessionKeyOf, shareUnchanged } from "./fleetStore";
 import { acceptsAsyncResult } from "./observationOrdering";
 import { createContextDetailsCache } from "./sessionContextDetails";
 import { isMobileTauriShell } from "../lib/shellPlatform";
@@ -79,8 +79,14 @@ const supersedes = (held: DesktopSessionSnapshot, next: DesktopSessionSnapshot) 
   next.projectionRevision != null &&
   held.projectionRevision.storeVersion > next.projectionRevision.storeVersion;
 
+type ReadScope = {
+  nodeDid: string | null;
+  sessionId: string;
+  listedKey?: string;
+};
+
 type RecentRead = {
-  nodeDid: string;
+  scope: ReadScope;
   session: DesktopSessionSnapshot;
   goal: HeldSessionGoal | null;
 };
@@ -148,14 +154,55 @@ export function createSessionReads({
     return Math.max(readCost, quiet() ? QUIET_READ_GAP_MS : base);
   };
   const recent = new Map<string, RecentRead>();
-  let recentClientDid: string | null = null;
+  let observed: DesktopClientSnapshot["client"] = null;
+  let clientDid: string | null = null;
+  let active: ReadScope | null = null;
+
+  /* A summary can leave the list without the session leaving the selection.
+     Keep the last observed key (including a null requester) across that gap. */
+  const withdrawn = (scope: ReadScope, client: DesktopClientSnapshot["client"]) => {
+    if (!client) return false;
+    if (clientDid && client.clientDid && clientDid !== client.clientDid) return true;
+    if (!scope.nodeDid) return false;
+    const node = client.deployments.find((node) => node.nodeDid === scope.nodeDid);
+    const before = observed?.deployments.find((node) => node.nodeDid === scope.nodeDid);
+    if (!node) return !!before;
+    if (
+      node.runtimeConnection === "refused" ||
+      (before?.operatorAccess && node.operatorAccess === false)
+    )
+      return true;
+    const summary = node.sessions?.find(
+      (session) => session.sessionId === scope.sessionId,
+    );
+    if (!summary) return false;
+    const key = sessionKeyOf(summary);
+    scope.listedKey ??= key;
+    return (
+      !!summary.unreadableReason ||
+      summary.nodeDid !== scope.nodeDid ||
+      scope.listedKey !== key
+    );
+  };
+
+  const track = (nodeDid: string | null, sessionId: string) => {
+    if (active?.nodeDid === nodeDid && active.sessionId === sessionId) return true;
+    const scope = (nodeDid && recent.get(recentKey(nodeDid, sessionId))?.scope) || {
+      nodeDid,
+      sessionId,
+    };
+    if (withdrawn(scope, observed)) return false;
+    active = scope;
+    return true;
+  };
   const remember = (nodeDid: string | null, sessionId: string) => {
     const { session, goal } = sessionStore.getState();
     const node = nodeDid ?? session?.nodeDid;
     if (!node || !heldFor(session, sessionId, node)) return;
+    if (active?.nodeDid !== node || active.sessionId !== sessionId) return;
     const key = recentKey(node, sessionId);
     recent.delete(key);
-    recent.set(key, { nodeDid: node, session: session!, goal });
+    recent.set(key, { scope: active, session: session!, goal });
     for (const oldest of recent.keys()) {
       if (recent.size <= RECENT_READS) break;
       recent.delete(oldest);
@@ -165,7 +212,7 @@ export function createSessionReads({
     for (const [key, entry] of recent)
       if (
         entry.session.sessionId === sessionId &&
-        (!nodeDid || entry.nodeDid === nodeDid)
+        (!nodeDid || entry.scope.nodeDid === nodeDid)
       )
         recent.delete(key);
   };
@@ -217,12 +264,43 @@ export function createSessionReads({
     });
   };
 
+  function retireReads() {
+    cancelWaitingReread();
+    runEpoch += 1;
+    refreshSeq += 1;
+    liveSeq += 1;
+  }
+
+  function withdraw(
+    sessionId: string,
+    nodeDid: string | null,
+    error = "Session access changed. Read the session again.",
+  ) {
+    forget(nodeDid, sessionId);
+    active = null;
+    retireReads();
+    lastOutcome = null;
+    if (!selects(sessionId, nodeDid)) return;
+    sessionStore.history.clear();
+    setSession(null);
+    writeSessionGoalRead(sessionStore, { kind: "refused" });
+    setSessionLoad({
+      phase: "failed",
+      sessionId,
+      nodeDid,
+      found: null,
+      error,
+      reread: false,
+    });
+  }
+
   /* The newest rows of a session not on screen come back long before the
      whole session. They are drawn only while they are still the latest
      read's, of the selection, its read has not settled and the session is
      not shown; any other answer, failed or refused included, changes
      nothing (Lean `ClientSessionLoad.landPreview`). */
   async function readPreview(sessionId: string, nodeDid: string, read: number) {
+    const scope = active;
     let rows: SessionRowsView | null;
     try {
       rows = await api.fetchSessionRows({
@@ -237,8 +315,10 @@ export function createSessionReads({
     const { load } = sessionStore.getState();
     if (
       rows?.rows.length &&
+      heldFor(rows, sessionId, nodeDid) &&
       !rows.unreadable &&
       refreshSeq === read &&
+      scope === active &&
       selects(sessionId, nodeDid) &&
       load.phase === "loading" &&
       load.sessionId === sessionId &&
@@ -263,10 +343,21 @@ export function createSessionReads({
     cancelWaitingReread();
     if (!reread) waitingRereads = 0;
     if (!nextSessionId) {
+      active = null;
       setSession(null);
       setSessionLoad(IDLE_LOAD);
       return null;
     }
+    const targetNode =
+      nodeDid ??
+      store.getState().nodeDid ??
+      heldFor(readSession(sessionStore), nextSessionId, null)?.nodeDid ??
+      null;
+    if (!track(targetNode, nextSessionId)) {
+      withdraw(nextSessionId, targetNode);
+      return null;
+    }
+    const scope = active;
     const previous = sessionStore.getState().load;
     const sameSelection =
       previous.sessionId === nextSessionId && previous.nodeDid === nodeDid;
@@ -308,20 +399,25 @@ export function createSessionReads({
     try {
       const next = await api.fetchSessionSnapshot(
         nextSessionId,
-        nodeDid,
+        targetNode,
         trackedRequestId(),
         { limit: isMobileTauriShell() ? MOBILE_TIP_SIZE : SESSION_TIMELINE_PAGE_SIZE },
       );
       /* a newer read owns the load, or the moved selection has its own read
          queued (Lean `ClientSessionLoad.moved_read_leaves_read_queued`) */
-      if (!acceptsAsyncResult(refreshSeq, currentRefresh)) return null;
+      if (!acceptsAsyncResult(refreshSeq, currentRefresh) || scope !== active)
+        return null;
       if (!selects(nextSessionId, nodeDid)) {
         settleMovedRead();
         return null;
       }
       /* A reply for another session cannot be shown, and asking again asks
          the same question, so it fails visibly. */
-      if (next && next.sessionId !== nextSessionId) {
+      if (
+        next &&
+        (!heldFor(next, nextSessionId, targetNode) ||
+          !selects(next.sessionId, next.nodeDid))
+      ) {
         noteRead(nextSessionId, "mismatch", started);
         clearUnconfirmed();
         setSessionLoad({
@@ -334,8 +430,16 @@ export function createSessionReads({
         });
         return null;
       }
+      if (next?.nodeDid && !track(next.nodeDid, nextSessionId)) {
+        withdraw(nextSessionId, next.nodeDid);
+        return null;
+      }
       waitingRereads = 0;
-      const held = readSession(sessionStore);
+      const held = heldFor(
+        readSession(sessionStore),
+        nextSessionId,
+        next?.nodeDid ?? targetNode,
+      );
       let outcome: string | DesktopSessionSnapshot = "missing";
       if (!next) {
         setSession(null);
@@ -365,16 +469,19 @@ export function createSessionReads({
       return next;
     } catch (error) {
       const code = error instanceof BridgeInvokeError ? error.code : null;
-      if (code === "permissionDenied") forget(nodeDid, nextSessionId);
+      const message = error instanceof Error ? error.message : String(error);
+      if (code === "permissionDenied") {
+        if (refreshSeq === currentRefresh && selects(nextSessionId, nodeDid)) {
+          withdraw(nextSessionId, targetNode, message);
+          return null;
+        }
+        forget(targetNode, nextSessionId);
+      }
       if (refreshSeq === currentRefresh && !selects(nextSessionId, nodeDid))
         settleMovedRead();
       else if (refreshSeq === currentRefresh) {
-        if (code === "permissionDenied") {
-          setSession(null);
-          writeSessionGoalRead(sessionStore, { kind: "refused" });
-        } else clearUnconfirmed();
+        clearUnconfirmed();
         const phase = code === "projectionPending" ? "pending" : "failed";
-        const message = error instanceof Error ? error.message : String(error);
         noteRead(
           nextSessionId,
           phase === "failed" ? `failed ${message}` : phase,
@@ -409,6 +516,7 @@ export function createSessionReads({
       projected?.sessionId === nextSessionId
         ? (projected.nodeDid ?? store.getState().nodeDid)
         : store.getState().nodeDid;
+    if (!selects(nextSessionId, nodeDid) || !track(nodeDid, nextSessionId)) return null;
     try {
       setError(null);
       await api.reloadSession(nextSessionId, nodeDid);
@@ -416,6 +524,8 @@ export function createSessionReads({
       return await refreshSession(nextSessionId, nodeDid);
     } catch (error) {
       if (!stillCurrent()) return null;
+      if (error instanceof BridgeInvokeError && error.code === "permissionDenied")
+        withdraw(nextSessionId, nodeDid, error.message);
       setError(String(error));
       return null;
     }
@@ -443,9 +553,12 @@ export function createSessionReads({
       if (gap === null) return 0;
       return Math.max(0, (quiet() ? gap : readCost) - since);
     }
+    const capturedNodeDid = store.getState().nodeDid;
+    const nodeDid = current.nodeDid ?? capturedNodeDid;
+    if (!selects(current.sessionId, nodeDid) || !track(nodeDid, current.sessionId))
+      return null;
     const capturedRefresh = refreshSeq;
     const capturedLive = ++liveSeq;
-    const capturedNodeDid = store.getState().nodeDid;
     const stillCurrent = () =>
       capturedRefresh === refreshSeq &&
       capturedLive === liveSeq &&
@@ -457,14 +570,18 @@ export function createSessionReads({
       if (!stillCurrent()) return null;
       if (!delta) return 0;
       const latest = readSession(sessionStore);
-      if (!latest || latest.sessionId !== current.sessionId) return null;
+      if (!latest || !heldFor(latest, current.sessionId, nodeDid)) return null;
       const next = applySessionLiveDelta(latest, delta);
       if (!next) return 0;
       setSession(next);
       remember(capturedNodeDid, next.sessionId);
       return gap === null ? null : Math.max(0, gap - (performance.now() - readAt));
-    } catch {
+    } catch (error) {
       if (!stillCurrent()) return null;
+      if (error instanceof BridgeInvokeError && error.code === "permissionDenied") {
+        withdraw(current.sessionId, nodeDid, error.message);
+        return null;
+      }
       return 0;
     }
   }
@@ -479,6 +596,8 @@ export function createSessionReads({
     const current = readSession(sessionStore);
     if (!current) return null;
     const nodeDid = current.nodeDid ?? store.getState().nodeDid;
+    if (!selects(current.sessionId, nodeDid) || !track(nodeDid, current.sessionId))
+      return null;
     let rows: SessionRowsView | null;
     try {
       rows = await api.fetchSessionRows({
@@ -488,24 +607,10 @@ export function createSessionReads({
         limit,
       });
     } catch (error) {
-      if (error instanceof BridgeInvokeError && error.code === "permissionDenied")
-        forget(nodeDid, current.sessionId);
-      if (
-        error instanceof BridgeInvokeError &&
-        error.code === "permissionDenied" &&
-        capturedRun === runEpoch &&
-        store.getState().sessionId === current.sessionId &&
-        (store.getState().nodeDid ?? nodeDid) === nodeDid
-      ) {
-        setSession(null);
-        setSessionLoad({
-          phase: "failed",
-          sessionId: current.sessionId,
-          nodeDid,
-          found: null,
-          error: error.message,
-          reread: false,
-        });
+      if (error instanceof BridgeInvokeError && error.code === "permissionDenied") {
+        if (capturedRun === runEpoch && selects(current.sessionId, nodeDid))
+          withdraw(current.sessionId, nodeDid, error.message);
+        else forget(nodeDid, current.sessionId);
       }
       throw error;
     }
@@ -515,7 +620,7 @@ export function createSessionReads({
       (store.getState().nodeDid ?? nodeDid) !== nodeDid
     )
       return null;
-    return rows;
+    return heldFor(rows, current.sessionId, nodeDid);
   }
 
   /* every row of a session, open or not, oldest first */
@@ -563,11 +668,8 @@ export function createSessionReads({
         the held load names its next action rather than a read that will not
         come (Lean `ClientSessionLoad.stop_leaves_action`). */
     invalidateSessionReads() {
-      cancelWaitingReread();
-      runEpoch += 1;
+      retireReads();
       sessionStore.history.clear();
-      refreshSeq += 1;
-      liveSeq += 1;
       const load = sessionStore.getState().load;
       if (
         load.phase === "loading" ||
@@ -587,6 +689,8 @@ export function createSessionReads({
     /** The selection moved: drawn rows go, and a recent read of the new
         selection is shown while it is read again. */
     selectionMoved() {
+      runEpoch += 1;
+      liveSeq += 1;
       dropSessionPreview(sessionStore);
       const { sessionId, nodeDid } = store.getState();
       if (!sessionId || !nodeDid) return;
@@ -606,18 +710,17 @@ export function createSessionReads({
     },
     forgetWithdrawnReads(client: DesktopClientSnapshot["client"]) {
       if (!client) return;
-      const clientDid = client.clientDid ?? null;
-      if (clientDid && recentClientDid && clientDid !== recentClientDid) recent.clear();
-      if (clientDid) recentClientDid = clientDid;
-      const listed = new Set(client.deployments.map((node) => node.nodeDid));
-      const refused = new Set(
-        client.deployments
-          .filter((node) => node.runtimeConnection === "refused")
-          .map((node) => node.nodeDid),
-      );
-      for (const [key, entry] of recent)
-        if (!listed.has(entry.nodeDid) || refused.has(entry.nodeDid))
-          recent.delete(key);
+      const lostActive = active && withdrawn(active, client);
+      let retired = lostActive ? active : null;
+      for (const [key, { scope }] of recent) {
+        const lost = scope === active ? lostActive : withdrawn(scope, client);
+        if (!lost) continue;
+        recent.delete(key);
+        if (selects(scope.sessionId, scope.nodeDid)) retired = scope;
+      }
+      observed = client;
+      if (client.clientDid) clientDid = client.clientDid;
+      if (retired) withdraw(retired.sessionId, retired.nodeDid);
     },
     refreshSession,
     /** a waiting phase's re-read, which continues its streak */

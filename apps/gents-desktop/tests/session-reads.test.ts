@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   DesktopApiAdapter,
+  DesktopClientSnapshot,
   DesktopSessionSnapshot,
   SessionLiveDeltaView,
   SessionRowsView,
@@ -314,6 +315,19 @@ describe("createSessionReads", () => {
     reads.invalidateSessionReads();
     finish(stale);
     expect(await pending).toBeNull();
+
+    const publish = (runtimeConnection: string) =>
+      reads.forgetWithdrawnReads({
+        clientDid: "client",
+        deployments: [{ nodeDid: tip.nodeDid, runtimeConnection, sessions: [] }],
+      } as unknown as DesktopClientSnapshot["client"]);
+    publish("connected");
+    pending = reads.readSessionUpdate();
+    publish("refused");
+    publish("connected");
+    finish(stale);
+    expect(await pending).toBeNull();
+    expect(readSession(reads.sessionStore)).toBeNull();
   });
 
   it("keeps the held session and its load when a re-read finds nothing new", async () => {
