@@ -172,6 +172,10 @@ fn open_browser_impl(url: &str) -> io::Result<()> {
                             if Instant::now() >= deadline {
                                 return Ok(());
                             }
+                            #[expect(
+                                clippy::disallowed_methods,
+                                reason = "blocking host helper runs off async workers while polling a spawned Linux browser launcher"
+                            )]
                             std::thread::sleep(POLL_INTERVAL);
                         }
                         Err(error) => {
