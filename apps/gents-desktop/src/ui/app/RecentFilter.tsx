@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { MoreHorizontal } from "lucide-react";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { Button } from "@gents/ui/components/button";
@@ -35,7 +36,11 @@ import { listViews, recentDefault, useListViews } from "./listViews";
 /** The side nav's options for its recent sessions: whether sessions other
     sessions started show, then the sessions list's agent, state and
     started-by filters, kept apart from that list's. */
-export function RecentFilter({ sessions }: { sessions: SessionSummary[] }) {
+export const RecentFilter = memo(function RecentFilter({
+  sessions,
+}: {
+  sessions: SessionSummary[];
+}) {
   const value = useListViews((views) => views.recentFilter);
   const active = !sameFilter(value, recentDefault);
   const selected = useSelectedNodeDid();
@@ -142,7 +147,7 @@ export function RecentFilter({ sessions }: { sessions: SessionSummary[] }) {
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
+});
 
 function Axis({
   label,

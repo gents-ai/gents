@@ -185,6 +185,35 @@ describe("rows held beyond the newest page", () => {
     expect(drawnRows(held, [user(70), reply(71)], true).joined).toBe(true);
   });
 
+  it.each(["after", "around"] as const)(
+    "does not carry an exhausted %s across a later gap",
+    (kind) => {
+      const exhausted = apply(
+        noRows("s"),
+        { kind, sequence: 90 },
+        read([user(91), reply(95)], 91, null),
+      );
+      expect(drawnRows(exhausted, [reply(95)], true).joined).toBe(true);
+      const next = [user(110), reply(125)];
+      const apart = drawnRows(exhausted, next, true);
+      expect(apart.newerAfter).toBe(95);
+      expect(keys(apart.items)).toEqual(["u91", "a95"]);
+      const filled = apply(
+        exhausted,
+        { kind: "after", sequence: 95 },
+        read([user(96), reply(109)], 96, 109),
+      );
+      expect(keys(drawnRows(filled, next, true).items)).toEqual([
+        "u91",
+        "a95",
+        "u96",
+        "a109",
+        "u110",
+        "a125",
+      ]);
+    },
+  );
+
   it("is not complete once any read came from a copy still arriving", () => {
     let held = apply(
       noRows("s"),
