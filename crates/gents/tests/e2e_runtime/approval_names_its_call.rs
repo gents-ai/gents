@@ -92,13 +92,12 @@ async fn a_queued_edit_names_its_call_and_shows_the_change_it_makes() {
     let activity = listening.changes();
     listening.subscribe("test", "test".to_owned());
     approval::mark_listening(&approval_home).unwrap();
-    let read = approval_home.clone();
     let _watch = nuclei::spawn(watch_queue(
         approval_home.clone(),
         HEARTBEAT_INTERVAL,
         activity,
-        move |_| {
-            let _ = told.send(approval::pending_requests(&read).unwrap());
+        move |_, requests| {
+            let _ = told.send(requests);
         },
     ));
 

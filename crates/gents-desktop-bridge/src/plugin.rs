@@ -272,7 +272,7 @@ where
         home,
         HEARTBEAT_INTERVAL,
         subscriptions,
-        move |changed| {
+        move |changed, _| {
             if changed {
                 let _ = app.emit(crate::contract::PLUGIN_APPROVALS_CHANGED_EVENT, ());
             }

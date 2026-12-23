@@ -19,9 +19,9 @@ pub(super) struct ApprovalAsk {
 /// instead of being denied. Dropping it stops both.
 pub(super) struct Approvals {
     waiting: watch::Receiver<Vec<Request>>,
-    _listening: PromptSubscriptions,
+    listening: PromptSubscriptions,
     /// Cancelled when dropped.
-    _task: Task<()>,
+    task: Task<()>,
 }
 
 impl Approvals {
@@ -34,6 +34,16 @@ impl Approvals {
     pub(super) fn waiting(&self) -> Vec<Request> {
         self.waiting.borrow().clone()
     }
+
+    /// Stops following: once this answers, nothing started here still reads or
+    /// writes the home.
+    pub(super) async fn stop(self) {
+        let Self {
+            listening, task, ..
+        } = self;
+        spawn_blocking(move || drop(listening)).await;
+        task.await;
+    }
 }
 
 /// Follows `home`'s approval queue until the returned `Approvals` is dropped.
@@ -42,24 +52,20 @@ pub(super) fn follow(home: &Path) -> Approvals {
     let mut listening = PromptSubscriptions::default();
     let activity = listening.changes();
     listening.subscribe("shell", "shell".to_owned());
-    let (watched, read) = (home.to_path_buf(), home.to_path_buf());
     let task = nuclei::spawn(watch_queue(
-        watched,
+        home.to_path_buf(),
         HEARTBEAT_INTERVAL,
         activity,
-        move |_| match approval::pending_requests(&read) {
-            Ok(requests) => {
-                if *told.borrow() != requests {
-                    let _ = told.send(requests);
-                }
+        move |_, requests| {
+            if *told.borrow() != requests {
+                let _ = told.send(requests);
             }
-            Err(error) => tracing::warn!(%error, "reading the waiting approvals"),
         },
     ));
     Approvals {
         waiting,
-        _listening: listening,
-        _task: task,
+        listening,
+        task,
     }
 }
 

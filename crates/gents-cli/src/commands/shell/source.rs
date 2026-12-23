@@ -174,7 +174,8 @@ pub(super) async fn run(
     source.reread_work();
     // The queue is this home's own files, so only this computer's node reads its answers, and
     // following it creates its folders, which must not bring back a home that is gone.
-    if source.node.local && source.home.is_dir() {
+    let home = source.home.clone();
+    if source.node.local && nuclei::task::spawn_blocking(move || home.is_dir()).await {
         source.approvals = Some(approvals::follow(&source.home));
     }
     // Held for the run's life: only `changed` marks a change seen, so one that arrives while an
@@ -205,7 +206,9 @@ pub(super) async fn run(
     // end with their reads.
     drop(watched);
     source.stop_voice();
-    source.approvals = None;
+    if let Some(approvals) = source.approvals.take() {
+        approvals.stop().await;
+    }
     if let Some(waiting) = source.signing_in.take() {
         waiting.cancel();
     }

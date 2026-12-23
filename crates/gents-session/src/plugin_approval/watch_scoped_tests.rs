@@ -103,7 +103,7 @@ async fn until_pending_changes(
     nuclei::time::timeout(Duration::from_secs(5), async {
         loop {
             signalled(receive).await;
-            if pending.refresh(home).unwrap() {
+            if pending.refresh(home).unwrap().0 {
                 break;
             }
         }
@@ -118,7 +118,7 @@ async fn changing_workspace_permissions_removes_an_orphaned_prompt_immediately()
     let (send, mut receive) = mpsc::channel(1);
     let _watch = QueueWatch::start(&fixture.home, send).unwrap();
     let mut pending = PendingQueue::default();
-    assert!(!pending.refresh(&fixture.home).unwrap());
+    assert!(!pending.refresh(&fixture.home).unwrap().0);
     fixture.file();
     until_pending_changes(&fixture.home, &mut pending, &mut receive).await;
     assert_eq!(pending.seen.len(), 1);
@@ -145,7 +145,7 @@ async fn choosing_another_chats_permissions_keeps_this_chats_prompt() {
     let (send, mut receive) = mpsc::channel(1);
     let _watch = QueueWatch::start(&fixture.home, send).unwrap();
     let mut pending = PendingQueue::default();
-    assert!(!pending.refresh(&fixture.home).unwrap());
+    assert!(!pending.refresh(&fixture.home).unwrap().0);
     fixture.file();
     until_pending_changes(&fixture.home, &mut pending, &mut receive).await;
     assert_eq!(pending.seen.len(), 1);
@@ -157,10 +157,10 @@ async fn choosing_another_chats_permissions_keeps_this_chats_prompt() {
         .with_session(Some("another-chat"))
         .unwrap();
     workspace::save_mode(&fixture.home, &sibling, 0, Mode::FullAccess, None).unwrap();
-    assert!(!pending.refresh(&fixture.home).unwrap());
+    assert!(!pending.refresh(&fixture.home).unwrap().0);
     assert_eq!(pending.seen.len(), 1);
     let mut reattached = PendingQueue::default();
-    assert!(reattached.refresh(&fixture.home).unwrap());
+    assert!(reattached.refresh(&fixture.home).unwrap().0);
     assert_eq!(reattached.seen, pending.seen);
     fixture.change_mode();
     until_pending_changes(&fixture.home, &mut pending, &mut receive).await;
@@ -191,7 +191,7 @@ async fn atomic_permission_replacements_remain_observable_without_queue_activity
         home.clone(),
         Duration::from_secs(3_600),
         subscriptions.changes(),
-        move |_| {
+        move |_, _| {
             let revision = workspace::resolve(&observing_home, &observing_key, None)
                 .unwrap()
                 .unwrap()

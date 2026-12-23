@@ -109,7 +109,7 @@ impl AttachmentApprovals {
                     home.clone(),
                     HEARTBEAT_INTERVAL,
                     receiver,
-                    move |changed| {
+                    move |changed, _| {
                         if changed {
                             changes.send_replace(());
                         }
