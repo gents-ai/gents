@@ -1802,8 +1802,34 @@ export function createDesktopUiHarness(
         "Goal submission acknowledgement is unavailable in this fixture.",
       );
     },
-    async steerPendingMessage() {
-      throw new Error("Steering is unavailable in this fixture.");
+    async steerPendingMessage(request) {
+      const session = sessions.get(request.sessionId);
+      const queue = session?.pendingQueue ?? [];
+      const at = queue.findIndex(
+        (entry) => entry.requestDocId === request.requestDocId,
+      );
+      if (
+        !session ||
+        session.turnState !== "running" ||
+        at < 0 ||
+        queue.length !== request.expectedRequestDocIds.length ||
+        !queue.every(
+          (entry, i) => entry.requestDocId === request.expectedRequestDocIds[i],
+        ) ||
+        !queue.slice(0, at + 1).every((entry) => entry.steerable)
+      )
+        throw new Error("Stale queue");
+      const chosen = queue[at]!;
+      const pendingQueue = [
+        { ...chosen, steerable: false },
+        ...queue.filter((_, i) => i !== at),
+      ];
+      const queuedTurns = pendingQueue.map((entry) =>
+        session.queuedTurns.find((t) => t.requestId === entry.requestId)!,
+      );
+      sessions.set(request.sessionId, { ...session, queuedTurns, pendingQueue });
+      notify("store");
+      return { requestIds: [], requestDocIds: [] };
     },
     async editPendingQueue() {
       throw new Error("Pending queue edits are unavailable in this fixture.");
@@ -2341,6 +2367,17 @@ export function createDesktopUiHarness(
         ) {
           sessions.set(request.sessionId, {
             ...existing,
+            pendingQueue: [
+              ...(existing.pendingQueue ?? []),
+              {
+                requestId,
+                requestDocId: "doc-" + requestId,
+                content,
+                editable: true,
+                steerable: request.delivery !== "steer",
+                editGroup: "same",
+              },
+            ],
             queuedTurns: [
               ...existing.queuedTurns,
               {
@@ -3668,6 +3705,8 @@ export function createDesktopUiHarness(
             sessions.set("session-large", {
               ...session,
               latestRequestId: requestId,
+              turnState: stage === "pending" ? "waitingForClaim" : "running",
+              latestRequestOutcome: null,
               timelineItems,
             });
             syncSessions();

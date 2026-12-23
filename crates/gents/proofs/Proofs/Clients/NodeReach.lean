@@ -40,6 +40,33 @@ def listenAddress : Option Address → Option Address
   | some address => if offered address then some address else none
   | none => none
 
+/-- The host of an address a device enters to reach a node: an IP address, or
+a name. -/
+inductive Host where
+  | address (address : Address)
+  | name (name : String)
+  deriving DecidableEq, Repr
+
+/-- Whether a name means the device itself. External premise: resolvers answer
+`localhost` and every name under `.localhost` with the device's own loopback
+address (RFC 6761), whatever case it is written in. -/
+def namesThisDevice (name : String) : Bool :=
+  let lower := name.toLower
+  lower == "localhost" || lower.endsWith ".localhost"
+
+/-- Whether another device, such as a phone, could reach a node at `host`, so
+the desktop shows it as a code to scan. A loopback host means whichever device
+uses it, the unspecified address names no device, and a link-local address
+only works on the link with a zone the address does not carry. Any other
+address or name may reach the node; whether it does depends on the networks
+the device is on, which the desktop cannot see. -/
+def otherDevicesReach : Host → Bool
+  | .address (.v4 a b _ _) => a != 127 && a != 0 && !(a == 169 && b == 254)
+  | .address (.v6 segments) =>
+    segments != [0, 0, 0, 0, 0, 0, 0, 1] && segments.any (· != 0)
+      && segments.head?.all (fun first => first / 64 != 0xfe80 / 64)
+  | .name name => !namesThisDevice name
+
 theorem loopback_is_never_offered (b c d : Nat) : offered (.v4 127 b c d) = false := by
   simp [offered]
 
@@ -65,5 +92,28 @@ theorem a_recorded_address_is_offered (choice : Option Address) (address : Addre
     · cases h
 
 theorem this_computer_only_records_nothing : listenAddress none = none := rfl
+
+theorem no_other_device_reaches_a_loopback_host (b c d : Nat) :
+    otherDevicesReach (.address (.v4 127 b c d)) = false
+      ∧ otherDevicesReach (.address (.v6 [0, 0, 0, 0, 0, 0, 0, 1])) = false := by
+  refine ⟨by simp [otherDevicesReach], by decide⟩
+
+theorem an_offered_address_reaches_other_devices (address : Address)
+    (h : offered address = true) : otherDevicesReach (.address address) = true := by
+  cases address with
+  | v4 a b c d =>
+    have private_first : a = 10 ∨ a = 172 ∨ a = 192 ∨ a = 100 := by
+      simp [offered] at h
+      omega
+    simp [otherDevicesReach]
+    omega
+  | v6 segments =>
+    cases segments with
+    | nil => simp [offered] at h
+    | cons first rest =>
+      simp only [offered, beq_iff_eq] at h
+      have hz : first ≠ 0 := by omega
+      have hl : first / 64 ≠ 0xfe80 / 64 := by omega
+      simp [otherDevicesReach, hz, hl]
 
 end NodeReach

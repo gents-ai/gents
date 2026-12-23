@@ -39,6 +39,7 @@ import Proofs.Conformance.DatasetExport
 import Proofs.Conformance.NodePort
 import Proofs.Conformance.NodeReach
 import Proofs.Conformance.ClientShellPackReview
+import Proofs.Conformance.ClientInterruptDecisions
 import Proofs.Conformance.ClientNotifyPermission
 import Proofs.Conformance.ClientNotifyLength
 import Proofs.Conformance.PackPinMigration

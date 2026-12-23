@@ -1,0 +1,88 @@
+{
+  "config": "MCConversationVisibilityBlink",
+  "constants": {
+    "Fault": "Blink"
+  },
+  "expect": "violates Visible",
+  "spec": "ConversationVisibility",
+  "steps": [
+    {
+      "action": "ToolUpdate",
+      "actor": null,
+      "after": {
+        "clicked": false,
+        "compatible": false,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": false,
+        "shown": false,
+        "tool": true,
+        "urgent": true
+      },
+      "before": {
+        "clicked": false,
+        "compatible": false,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": false,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      }
+    },
+    {
+      "action": "Tip",
+      "actor": null,
+      "after": {
+        "clicked": false,
+        "compatible": false,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": false,
+        "shown": true,
+        "tool": true,
+        "urgent": false
+      },
+      "before": {
+        "clicked": false,
+        "compatible": false,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": false,
+        "shown": false,
+        "tool": true,
+        "urgent": true
+      }
+    },
+    {
+      "action": "DelayedTip",
+      "actor": null,
+      "after": {
+        "clicked": false,
+        "compatible": false,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": false,
+        "shown": false,
+        "tool": true,
+        "urgent": false
+      },
+      "before": {
+        "clicked": false,
+        "compatible": false,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": false,
+        "shown": true,
+        "tool": true,
+        "urgent": false
+      }
+    }
+  ]
+}

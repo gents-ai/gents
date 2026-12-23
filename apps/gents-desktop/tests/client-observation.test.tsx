@@ -14,6 +14,7 @@ import {
 import * as shellPlatform from "../src/lib/shellPlatform";
 import { listedSession } from "../src/hooks/fleetStore";
 import { node, testApp } from "./app-fixture";
+import { deferred } from "./deferred";
 import { liveAssistant, sessionSnapshot } from "./timeline-fixture";
 
 const NODE_DID = "did:key:here";
@@ -336,6 +337,151 @@ describe("following the client while it runs", () => {
     } finally {
       stop?.();
       Reflect.deleteProperty(navigator, "connection");
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["store", true],
+    ["health", true],
+    ["store", false],
+    ["health", false],
+  ] as const)(
+    "a %s notice during the first mobile read uses the state at landing (shown: %s)",
+    async (reason, shown) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const mobile = vi
+        .spyOn(shellPlatform, "isMobileTauriShell")
+        .mockReturnValue(true);
+      const api = bridgeApi();
+      const session = sessionSnapshot({ sessionId: "s-1", nodeDid: NODE_DID });
+      const first = deferred<typeof session | null>();
+      api.fetchSessionSnapshot
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValue(session);
+      const app = testApp({
+        api,
+        snapshot: running,
+        selection: { nodeDid: NODE_DID, sessionId: "s-1" },
+      });
+      let update: Parameters<DesktopClientUpdatedListenerFactory>[0] | undefined;
+      const stop = startClientObservation(app, async (listener) => {
+        update = listener;
+        return () => {};
+      });
+      try {
+        await vi.advanceTimersByTimeAsync(BURST);
+        expect(api.fetchSessionSnapshot).toHaveBeenCalledOnce();
+        void update?.({ reason });
+        await vi.advanceTimersByTimeAsync(3_800);
+        first.resolve(shown ? session : null);
+        await vi.advanceTimersByTimeAsync(BURST);
+        expect(app.stores.session.getState().session?.sessionId).toBe("s-1");
+        expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(shown ? 1 : 2);
+        expect(api.fetchDesktopSnapshot).toHaveBeenCalled();
+        await vi.runOnlyPendingTimersAsync();
+        await vi.advanceTimersByTimeAsync(BURST);
+        expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(
+          reason === "store" || !shown ? 2 : 1,
+        );
+      } finally {
+        stop();
+        mobile.mockRestore();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([true, false])(
+    "bounds stalled mobile previews without delaying full reads (last still loading: %s)",
+    async (loading) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const mobile = vi
+        .spyOn(shellPlatform, "isMobileTauriShell")
+        .mockReturnValue(true);
+      const first = deferred();
+      const rest = deferred();
+      const full = deferred();
+      const api = bridgeApi();
+      const previews: string[] = [];
+      api.fetchSessionRows.mockImplementation(
+        async ({ sessionId }: { sessionId: string }) => {
+          previews.push(sessionId);
+          await (sessionId === "s-1" ? first.promise : rest.promise);
+          return null;
+        },
+      );
+      api.fetchSessionSnapshot.mockImplementation(async (sessionId: string) => {
+        if (loading && sessionId === "s-12") await full.promise;
+        return sessionSnapshot({ sessionId, nodeDid: NODE_DID });
+      });
+      const app = testApp({
+        api,
+        snapshot: running,
+        selection: { nodeDid: NODE_DID, sessionId: "s-1" },
+      });
+      const stop = startClientObservation(app, async () => () => {});
+      try {
+        await vi.advanceTimersByTimeAsync(BURST);
+        for (let n = 2; n <= 12; n++) {
+          app.actions.selectSession(`s-${n}`);
+          await vi.advanceTimersByTimeAsync(0);
+        }
+        expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(12);
+        expect(previews).toEqual(["s-1", "s-2"]);
+        first.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(previews).toEqual(loading ? ["s-1", "s-2", "s-12"] : ["s-1", "s-2"]);
+        full.resolve();
+        rest.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(app.stores.session.getState().session?.sessionId).toBe("s-12");
+      } finally {
+        first.resolve();
+        full.resolve();
+        rest.resolve();
+        stop();
+        mobile.mockRestore();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("opens the new mobile selection while the previous chat is still reading", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const mobile = vi.spyOn(shellPlatform, "isMobileTauriShell").mockReturnValue(true);
+    const old = deferred();
+    const api = bridgeApi();
+    api.fetchSessionSnapshot.mockImplementation(async (sessionId: string) => {
+      if (sessionId === "s-1") await old.promise;
+      return sessionSnapshot({ sessionId, nodeDid: NODE_DID });
+    });
+    const app = testApp({
+      api,
+      snapshot: running,
+      selection: { nodeDid: NODE_DID, sessionId: "s-1" },
+    });
+    const stop = startClientObservation(app, async () => () => {});
+    try {
+      await vi.advanceTimersByTimeAsync(BURST);
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledOnce();
+      app.actions.selectSession("s-2");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.fetchSessionRows).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sessionId: "s-2", limit: 8 }),
+      );
+      expect(app.stores.session.getState().session?.sessionId).toBe("s-2");
+      old.resolve();
+      await vi.advanceTimersByTimeAsync(BURST);
+      expect(app.stores.session.getState().session?.sessionId).toBe("s-2");
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(2);
+      app.actions.selectSession("s-1");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(app.stores.session.getState().session?.sessionId).toBe("s-1");
+    } finally {
+      old.resolve();
+      stop();
+      mobile.mockRestore();
       vi.useRealTimers();
     }
   });

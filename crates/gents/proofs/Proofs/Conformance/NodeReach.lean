@@ -42,4 +42,39 @@ def offeredV6 : Family V6Input Bool where
     ⟨[0x2001, 0xdb8, 0, 0, 0, 0, 0, 1]⟩]
   model := fun i => _root_.NodeReach.offered (.v6 i.segments)
 
+structure NameInput where
+  name : String
+  deriving ToJson
+
+/-- Loopback, unspecified and link-local hosts beside the private and public
+addresses next to them. -/
+@[conformance_family]
+def otherDevicesV4 : Family V4Input Bool where
+  inputs := [
+    ⟨[127, 0, 0, 1]⟩, ⟨[127, 255, 255, 254]⟩, ⟨[126, 255, 255, 255]⟩, ⟨[128, 0, 0, 1]⟩,
+    ⟨[0, 0, 0, 0]⟩, ⟨[0, 1, 2, 3]⟩, ⟨[1, 0, 0, 1]⟩,
+    ⟨[169, 254, 3, 4]⟩, ⟨[169, 253, 0, 1]⟩, ⟨[169, 255, 0, 1]⟩,
+    ⟨[192, 168, 99, 26]⟩, ⟨[100, 64, 0, 7]⟩, ⟨[8, 8, 8, 8]⟩]
+  model := fun i => _root_.NodeReach.otherDevicesReach (.address (v4 i.octets))
+
+/-- IPv6 loopback, unspecified and link-local at both ends of `fe80::/10`,
+the neighbours outside it, a unique local and a global address. -/
+@[conformance_family]
+def otherDevicesV6 : Family V6Input Bool where
+  inputs := [
+    ⟨[0, 0, 0, 0, 0, 0, 0, 1]⟩, ⟨[0, 0, 0, 0, 0, 0, 0, 0]⟩, ⟨[0, 0, 0, 0, 0, 0, 0, 2]⟩,
+    ⟨[0xfe80, 0, 0, 0, 1, 2, 3, 4]⟩, ⟨[0xfebf, 0xffff, 0, 0, 0, 0, 0, 1]⟩,
+    ⟨[0xfe7f, 0, 0, 0, 0, 0, 0, 1]⟩, ⟨[0xfec0, 0, 0, 0, 0, 0, 0, 1]⟩,
+    ⟨[0xfd12, 0x3456, 0, 0, 0, 0, 0, 1]⟩, ⟨[0x2001, 0xdb8, 0, 0, 0, 0, 0, 1]⟩]
+  model := fun i => _root_.NodeReach.otherDevicesReach (.address (.v6 i.segments))
+
+/-- `localhost` in any case and names under it, beside names that only
+contain it. -/
+@[conformance_family]
+def otherDevicesName : Family NameInput Bool where
+  inputs := [
+    ⟨"localhost"⟩, ⟨"LocalHost"⟩, ⟨"node.localhost"⟩, ⟨"localhost.example"⟩,
+    ⟨"mylocalhost"⟩, ⟨"amy.example"⟩, ⟨"workshop.tail1234.ts.net"⟩]
+  model := fun i => _root_.NodeReach.otherDevicesReach (.name i.name)
+
 end Conformance.NodeReach
