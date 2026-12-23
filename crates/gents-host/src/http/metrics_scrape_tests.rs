@@ -192,6 +192,7 @@ fn runtime_state(graphql: &str, node_did: &str) -> crate::http::router::RuntimeH
     let (runtime, observation) = crate::http::router::empty_activation_state();
     crate::http::runtime_contract_router(
         crate::http::router::RouterIdentity {
+            advertised_graphql: None,
             graphql: format!("{graphql}/api/v0/graphql"),
             p2p_graphql: gents_store::config_client::GraphqlEndpoint::anonymous(format!(
                 "{graphql}/api/v0/graphql"

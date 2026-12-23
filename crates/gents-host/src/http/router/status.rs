@@ -270,6 +270,12 @@ pub(super) async fn status_route(
 }
 
 async fn append_status_contracts(state: &RuntimeHttpState, body: &mut Value) {
+    if let Some(map) = body.as_object_mut() {
+        map.insert(
+            "advertised_graphql".to_owned(),
+            json!(state.advertised_graphql),
+        );
+    }
     let authentication = match state.observation_node() {
         Some(node) => gents_store::config_client::client_authentication::runtime_authentication(
             &gents_store::config_client::ConfigAccess::local(node.clone()),

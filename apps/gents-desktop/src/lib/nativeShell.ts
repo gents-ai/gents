@@ -547,3 +547,37 @@ export async function pickFile(title: string): Promise<string | null> {
   const picked = await open({ multiple: false, directory: false, title });
   return typeof picked === "string" ? picked : null;
 }
+
+export class CameraRefusedError extends Error {
+  constructor() {
+    super(
+      "Gents can't use the camera. Allow it in the phone's settings for Gents, or type the address.",
+    );
+  }
+}
+
+/** Whether a scan ended because the person closed the scanner. External
+    premise: the barcode scanner plugin rejects a cancelled scan with the
+    message `cancelled` on Android and iOS. */
+function scanCancelled(cause: unknown) {
+  const message = cause instanceof Error ? cause.message : cause;
+  return message === "cancelled";
+}
+
+/** Opens the camera until it reads a QR code and returns what the code holds:
+    the node address a computer running Gents shows under Other devices, or
+    `null` when the person closes the scanner. */
+export async function scanNodeAddress(): Promise<string | null> {
+  const { checkPermissions, Format, requestPermissions, scan } =
+    await import("@tauri-apps/plugin-barcode-scanner");
+  let permission = await checkPermissions();
+  if (permission !== "granted") permission = await requestPermissions();
+  if (permission !== "granted") throw new CameraRefusedError();
+  try {
+    const scanned = await scan({ formats: [Format.QRCode] });
+    return scanned.content.trim();
+  } catch (cause) {
+    if (scanCancelled(cause)) return null;
+    throw cause;
+  }
+}
