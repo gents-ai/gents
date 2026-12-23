@@ -77,15 +77,34 @@ fn hostname_impl() -> io::Result<OsString> {
     ))
 }
 
-/// Opens `url` using the host platform's default browser launcher.
-pub fn open_browser(url: &str) -> io::Result<()> {
-    let url = url.trim();
-    if url.is_empty() || url.starts_with('-') || url.contains(['\n', '\r', '\0']) {
+fn validate_browser_url(raw: &str) -> io::Result<&str> {
+    let url = raw.trim();
+    if url.is_empty() || url.starts_with('-') || url.bytes().any(|byte| byte.is_ascii_control()) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "invalid browser URL",
         ));
     }
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "browser URL must use http or https scheme",
+        ));
+    };
+    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+        || rest.is_empty()
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "browser URL must use http or https scheme",
+        ));
+    }
+    Ok(url)
+}
+
+/// Opens `url` using the host platform's default browser launcher.
+pub fn open_browser(url: &str) -> io::Result<()> {
+    let url = validate_browser_url(url)?;
     open_browser_impl(url)
 }
 
@@ -123,6 +142,11 @@ fn open_browser_impl(url: &str) -> io::Result<()> {
 
 #[cfg(all(unix, not(target_os = "macos")))]
 fn open_browser_impl(url: &str) -> io::Result<()> {
+    use std::time::{Duration, Instant};
+
+    const SETTLE: Duration = Duration::from_millis(1500);
+    const POLL_INTERVAL: Duration = Duration::from_millis(25);
+
     let candidates: &[(&str, &[&str])] = &[("xdg-open", &[]), ("gio", &["open"]), ("open", &[])];
     let mut last_error = None;
     for (program, prefix) in candidates {
@@ -133,10 +157,29 @@ fn open_browser_impl(url: &str) -> io::Result<()> {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        match command.status() {
-            Ok(status) if status.success() => return Ok(()),
-            Ok(status) => {
-                last_error = Some(io::Error::other(format!("{program} exited with {status}")));
+        match command.spawn() {
+            Ok(mut child) => {
+                let deadline = Instant::now() + SETTLE;
+                loop {
+                    match child.try_wait() {
+                        Ok(Some(status)) if status.success() => return Ok(()),
+                        Ok(Some(status)) => {
+                            last_error =
+                                Some(io::Error::other(format!("{program} exited with {status}")));
+                            break;
+                        }
+                        Ok(None) => {
+                            if Instant::now() >= deadline {
+                                return Ok(());
+                            }
+                            std::thread::sleep(POLL_INTERVAL);
+                        }
+                        Err(error) => {
+                            last_error = Some(error);
+                            break;
+                        }
+                    }
+                }
             }
             Err(error) => {
                 last_error = Some(error);
@@ -166,10 +209,29 @@ mod tests {
     }
 
     #[test]
-    fn open_browser_rejects_empty_and_flag_like_urls() {
-        for bad in ["", "   ", "-version", "https://example.com\nrm -rf"] {
+    fn open_browser_rejects_empty_control_chars_and_disallowed_schemes() {
+        for bad in [
+            "",
+            "   ",
+            "-version",
+            "https://example.invalid\nrm -rf",
+            "https://example.invalid\t--flag",
+            "https://example.invalid/\x1b[31m",
+            "file:///tmp/sample",
+            "javascript:alert(1)",
+            "example.invalid/no-scheme",
+            "https://",
+        ] {
             let err = open_browser(bad).expect_err("invalid URL must fail");
-            assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "input: {bad:?}");
         }
+        assert_eq!(
+            validate_browser_url("  https://example.invalid/auth?code=1  ").unwrap(),
+            "https://example.invalid/auth?code=1"
+        );
+        assert_eq!(
+            validate_browser_url("http://127.0.0.1:8080/callback").unwrap(),
+            "http://127.0.0.1:8080/callback"
+        );
     }
 }
