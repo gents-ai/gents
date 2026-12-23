@@ -126,6 +126,7 @@ mod schema_view;
 mod self_config_permission;
 pub mod session_children;
 mod signing_lineage;
+pub use signing_lineage::RequestSigningSchema;
 mod stored_create;
 mod subscription;
 pub mod transport_publication;

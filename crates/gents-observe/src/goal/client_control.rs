@@ -99,11 +99,11 @@ pub(crate) async fn attach_client_goal_graphs(
             return Ok(Err("goal creation actor or physical targets differ".into()));
         }
         let input = gents_store::config_client::client_request_input(request)?;
-        let ids = txn.home_policy_ids().await?;
+        let binding = txn.request_signing_schema().await?;
         let graph = match gents_store::config_client::verify_request_evidence(
             input,
             evidence.request.clone(),
-            ids,
+            binding,
         )
         .await
         {

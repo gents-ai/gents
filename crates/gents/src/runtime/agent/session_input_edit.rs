@@ -308,7 +308,7 @@ async fn physical_session_agent(
 
 async fn verified_graphs(
     command: &SessionInputEdit,
-    ids: &'static gents_protocol::schemas::HomePolicyIds,
+    binding: gents_store::config_client::RequestSigningSchema,
 ) -> Result<Result<Vec<Arc<db::block::builder::VerifiedClientCreate>>, String>> {
     let mut result = Vec::with_capacity(command.replacements.len());
     for (create, evidence) in command
@@ -320,17 +320,20 @@ async fn verified_graphs(
             Ok(input) => input,
             Err(_) => return Ok(Err("invalid replacement input".into())),
         };
-        let graph =
-            match gents_store::config_client::verify_request_evidence(input, evidence.clone(), ids)
-                .await
-            {
-                Ok(graph) => graph,
-                Err(
-                    gents_store::config_client::ConfigClientError::ClientAgentGraph(_)
-                    | gents_store::config_client::ConfigClientError::Json(_),
-                ) => return Ok(Err("invalid replacement evidence".into())),
-                Err(error) => return Err(error.into()),
-            };
+        let graph = match gents_store::config_client::verify_request_evidence(
+            input,
+            evidence.clone(),
+            binding,
+        )
+        .await
+        {
+            Ok(graph) => graph,
+            Err(
+                gents_store::config_client::ConfigClientError::ClientAgentGraph(_)
+                | gents_store::config_client::ConfigClientError::Json(_),
+            ) => return Ok(Err("invalid replacement evidence".into())),
+            Err(error) => return Err(error.into()),
+        };
         if graph.signer_did() != command.requester_did {
             return Ok(Err("replacement signer differs from edit author".into()));
         }
@@ -496,7 +499,7 @@ async fn process_command_with_now(
                 "edit command owner unavailable or ambiguous");
             let owner_matches = owner.as_str() == command.requester_did;
             let graphs = if intrinsic.is_none() && owner_matches {
-                Some(verified_graphs(&command, txn.home_policy_ids().await?).await?)
+                Some(verified_graphs(&command, txn.request_signing_schema().await?).await?)
             } else { None };
             let (outcome, reason, request_doc_ids) = if let Some(reason) = intrinsic {
                 (SessionInputEditOutcome::Rejected, reason, Vec::new())
