@@ -635,6 +635,23 @@ async fn session_repliers_can_answer_and_non_repliers_are_refused() -> anyhow::R
         accepted.lifecycle.claim_with_identity().await?,
         ClaimOutcome::Claimed
     );
+    let stream = crate::request::streaming::DefraStreamWriter::new_for_lifecycle(
+        node.clone(),
+        &accepted.lifecycle,
+        std::time::Duration::ZERO,
+    )?;
+    accepted.lifecycle.begin_owned_execution(&stream).await?;
+    assert_eq!(
+        accepted
+            .lifecycle
+            .terminalize_owned(
+                RequestTerminalOutcome::Completed,
+                gents_protocol::output::TerminalOutput::NoMessage,
+                None
+            )
+            .await?,
+        TerminalizeResult::Won
+    );
     let answered = crate::operations::mailbox::get(&agent_access, &item.doc_id).await?;
     assert_eq!(answered.status, "acted");
     assert_eq!(answered.responded_by.as_deref(), Some(replier.did()));
@@ -668,6 +685,10 @@ async fn session_repliers_can_answer_and_non_repliers_are_refused() -> anyhow::R
         format!("{error:#}").contains("not permitted to answer"),
         "unexpected refusal: {error:#}"
     );
+    refused
+        .lifecycle
+        .reject_admission("mailbox reply rejected")
+        .await?;
     let unchanged = crate::operations::mailbox::get(&agent_access, &refused_item.doc_id).await?;
     assert_eq!(unchanged.status, "open");
     assert!(unchanged.responded_by.is_none());
@@ -715,6 +736,10 @@ async fn session_repliers_can_answer_and_non_repliers_are_refused() -> anyhow::R
         format!("{revoked_error:#}").contains("not permitted to answer"),
         "unexpected refusal: {revoked_error:#}"
     );
+    revoked_reply
+        .lifecycle
+        .reject_admission("mailbox reply rejected")
+        .await?;
 
     let regranted = crate::operations::session_access::grant(
         &owner_local,
