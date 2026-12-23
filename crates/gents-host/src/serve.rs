@@ -785,6 +785,7 @@ async fn serve_foreground(
     .with_client_signing_capability(identity.client_signing_capability()?)?;
     let runtime_routers = runtime_contract_router(
         RouterIdentity {
+            advertised_graphql: advertised_graphql_url.clone(),
             graphql: graphql_url.clone(),
             p2p_graphql: runtime_graphql.clone(),
             node_name: node_name.clone(),

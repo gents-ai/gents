@@ -32,7 +32,10 @@ use watermark::{
 pub use adapters::{
     discover_with_adapters, registered_adapters, DiscoveryContext, ExternalSourceAdapter,
 };
-pub use chunking::{search_session_chunks_in_txn, HybridChunkSearch, SessionChunkHit};
+pub use chunking::{
+    search_session_chunks_in_txn, ChunkSearchScope, HybridChunkSearch, RequesterSessions,
+    SessionChunkHit,
+};
 pub use hooks::{manage_hooks, HookAction, HookConfig, HookStatusEntry};
 pub use tool::{external_import_tool, ExternalImportTool};
 pub use types::{ExternalImportError, ExternalSource};
@@ -427,6 +430,7 @@ async fn apply_bounded(
             requester_did: target.requester_did,
             include_tool_outputs: options.include_tool_outputs,
             archive_imported: options.archive_imported,
+            share_with_archive_workers: options.share_with_archive_workers,
         };
         let session_ctx_ref = &session_ctx;
         let mut results = stream::iter(active_sessions.into_iter().map(

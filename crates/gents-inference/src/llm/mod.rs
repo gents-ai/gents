@@ -2,6 +2,7 @@ pub use gents_protocol::message;
 pub mod admitted;
 pub mod backend_client;
 pub mod provider_stream;
+pub mod reasoning;
 
 pub use gents_loop::{HookAction, ToolCallHookAction, ToolChoice, ToolResultHookAction};
 

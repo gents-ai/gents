@@ -30,7 +30,7 @@ block-buffer = { version = "0.12", default-features = false, features = ["zeroiz
 brotli-decompressor = { version = "6" }
 bytes = { version = "1", features = ["serde"] }
 chacha20 = { version = "0.10", default-features = false, features = ["rng", "xchacha", "zeroize"] }
-compact_str = { version = "0.9", features = ["serde"] }
+compact_str = { version = "0.9" }
 const-hex = { version = "1", default-features = false, features = ["core-error", "serde", "std"] }
 crossbeam-utils = { version = "0.8" }
 crypto-common-6f8ce4dd05d13bba = { package = "crypto-common", version = "0.2", default-features = false, features = ["getrandom"] }
@@ -45,7 +45,6 @@ digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["a
 ed25519 = { version = "3", default-features = false, features = ["alloc", "serde"] }
 ed25519-dalek = { version = "3", features = ["alloc", "serde"] }
 edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "faaa4ebf00e42f7384b4c9da4b537bb0e009aa3f", default-features = false, features = ["testing"] }
-either = { version = "1", features = ["use_std"] }
 fastrand = { version = "2" }
 foldhash = { version = "0.2" }
 form_urlencoded = { version = "1" }
@@ -57,7 +56,6 @@ futures-sink = { version = "0.3" }
 futures-util = { version = "0.3", features = ["channel", "io", "sink"] }
 getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std"] }
 ghash = { version = "0.6", default-features = false, features = ["zeroize"] }
-half = { version = "2" }
 hashbrown-9067fe90e8c1f593 = { package = "hashbrown", version = "0.17", features = ["serde"] }
 hashbrown-986da7b5efc2b80e = { package = "hashbrown", version = "0.16" }
 hybrid-array = { version = "0.4", default-features = false, features = ["alloc", "ctutils", "extra-sizes", "subtle", "zeroize"] }
@@ -82,7 +80,6 @@ percent-encoding = { version = "2" }
 phf = { version = "0.13", features = ["macros"] }
 phf_shared = { version = "0.13", default-features = false, features = ["std"] }
 polyval = { version = "0.7", default-features = false, features = ["hazmat", "zeroize"] }
-portable-atomic = { version = "1", features = ["require-cas"] }
 postcard = { version = "1", features = ["use-std"] }
 ppv-lite86 = { version = "0.2", default-features = false, features = ["simd", "std"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
@@ -127,7 +124,6 @@ deranged = { version = "0.5", features = ["powerfmt"] }
 derive_more = { version = "2", features = ["add", "add_assign"] }
 derive_more-impl = { version = "2", features = ["add", "add_assign", "as_ref", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
 digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "oid"] }
-either = { version = "1", default-features = false, features = ["use_std"] }
 foldhash = { version = "0.2" }
 form_urlencoded = { version = "1", default-features = false, features = ["std"] }
 hashbrown-9067fe90e8c1f593 = { package = "hashbrown", version = "0.17", default-features = false, features = ["default-hasher"] }

@@ -164,5 +164,7 @@ async fn a_bound_plugin_slot_counts_and_keeps_serving_after_the_switch() {
         )
         .await
         .unwrap();
-    assert_eq!(endpoint.url, "http://127.0.0.1:2/v1/chat/completions");
+    assert!(
+        matches!(endpoint.target, crate::plugin::model_binding::ModelTarget::ChatCompletions { url, .. } if url == "http://127.0.0.1:2/v1/chat/completions")
+    );
 }

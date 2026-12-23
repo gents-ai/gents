@@ -12,19 +12,18 @@ const HELP: &str = r#"ux preview: render a UX plugin's page in the real sandbox 
   ux preview PLUGIN [--viewport WxH]
 
 PLUGIN is a listing id (page/ID for a page document), a plugin's or page's name, or a path to a page file inside your tool root (file tools granted; a .tsx, .ts, .jsx or .mts entry is compiled with the files it imports by relative path); a path previews that file under the grants of the installed plugin with the same id.
-The report names console errors, the visible text, elements clipped or past the viewport, CSS variables the sandbox does not define, low-contrast text, and each data call and its rows or error. It writes PNGs and report.json under the home.
+The report names console errors, the visible text, elements clipped or past the viewport, CSS variables the sandbox does not define, low-contrast text, and each data call and its rows or error. It writes report.json under the home. The development browser renderer also writes PNGs.
 Example: {"argv":["ux","preview","examples/board_pack/board"]}"#;
-
-/// Whether this process can render a page at all.
-pub(super) fn renders(assets: Option<&std::path::Path>) -> bool {
-    preview::renderer_available(assets)
-}
 
 pub(super) fn is_ux_preview(argv: &[String]) -> bool {
     matches!(argv, [resource, verb, ..] if resource == "ux" && verb == "preview")
 }
 
 impl ConfigCommandTool {
+    pub(super) fn renders(&self) -> bool {
+        preview::Renderer::resolve(self.plugins.home(), self.ux_preview_assets.as_deref()).is_ok()
+    }
+
     pub(super) async fn ux_preview(&self, argv: &[String]) -> Result<String> {
         if argv
             .iter()
@@ -86,13 +85,12 @@ impl ConfigCommandTool {
             }
             PreviewSource::Draft(_) => json!({"argv": ["ux", "lint", plugin]}),
         };
-        if !renders(self.ux_preview_assets.as_deref()) {
-            return Err(CommandGuidance {
-                message: preview::NO_RENDERER_MESSAGE.to_owned(),
-                next_call: lint_next,
-            }
-            .into());
-        }
+        let guidance = |error: anyhow::Error| CommandGuidance {
+            message: format!("{error:#}"),
+            next_call: lint_next.clone(),
+        };
+        let renderer = preview::Renderer::resolve(Some(home), self.ux_preview_assets.as_deref())
+            .map_err(guidance)?;
         let target = match source {
             PreviewSource::Page(page) => preview::PreviewTarget::page(&page)?,
             PreviewSource::Draft(draft) => {
@@ -112,16 +110,17 @@ impl ConfigCommandTool {
         let report = preview::run(
             PreviewRequest {
                 access: self.core.access()?,
+                renderer,
                 node_did: self.node_did.clone(),
                 out: home
                     .join(gents_store::local::home::UX_PREVIEW_DIR_NAME)
                     .join(slug),
                 viewport,
-                assets: self.ux_preview_assets.clone(),
             },
             target,
         )
-        .await?;
+        .await
+        .map_err(guidance)?;
         Ok(report.to_text(&json!({"argv": argv}).to_string()))
     }
 }

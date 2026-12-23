@@ -4,9 +4,12 @@
 //! the binary, so memory works with no network and no external service. The
 //! model emits 256-dimensional normalized static embeddings.
 
-use std::sync::{Arc, Mutex};
+mod model;
+mod unicode_tables;
 
-use model2vec_rs::model::StaticModel;
+use std::sync::Arc;
+
+use crate::model::StaticModel;
 
 pub const MODEL_ID: &str = "minishlab/blink-multilingual-64M-int8";
 pub const DIMENSIONS: usize = 256;
@@ -19,8 +22,7 @@ fn load_bundled_model() -> Result<StaticModel, EmbedError> {
     let config = include_bytes!("../assets/blink-multilingual-64M-int8/config.json");
     let tokenizer = include_bytes!("../assets/blink-multilingual-64M-int8/tokenizer.json");
     let weights = include_bytes!("../assets/blink-multilingual-64M-int8/model.safetensors");
-    StaticModel::from_bytes(tokenizer, weights, config, None)
-        .map_err(|error| EmbedError::Load(format!("{error:#}")))
+    StaticModel::from_static_bytes(tokenizer, weights, config).map_err(EmbedError::Load)
 }
 
 #[cfg(debug_assertions)]
@@ -95,7 +97,7 @@ pub enum EmbedError {
 
 #[derive(Clone)]
 pub struct StaticEmbedder {
-    model: Arc<Mutex<StaticModel>>,
+    model: Arc<StaticModel>,
 }
 
 impl StaticEmbedder {
@@ -106,11 +108,11 @@ impl StaticEmbedder {
             #[cfg(debug_assertions)]
             let model = {
                 let assets = load_debug_assets()?;
-                StaticModel::from_bytes(&assets.tokenizer, &assets.weights, &assets.config, None)
-                    .map_err(|error| EmbedError::Load(format!("{error:#}")))?
+                StaticModel::from_owned_bytes(&assets.tokenizer, assets.weights, &assets.config)
+                    .map_err(EmbedError::Load)?
             };
             Ok(Self {
-                model: Arc::new(Mutex::new(model)),
+                model: Arc::new(model),
             })
         })
         .join()
@@ -128,29 +130,19 @@ impl StaticEmbedder {
 
     pub async fn embed(&self, texts: Vec<String>) -> Result<Vec<Vec<f32>>, EmbedError> {
         let model = Arc::clone(&self.model);
-        nuclei::task::spawn_blocking(move || {
-            let model = model
-                .lock()
-                .map_err(|error| EmbedError::Load(error.to_string()))?;
-            Ok(model.encode(&texts))
-        })
-        .join()
-        .await
-        .map_err(|error| EmbedError::Join(error.to_string()))?
+        nuclei::task::spawn_blocking(move || model.encode(&texts))
+            .join()
+            .await
+            .map_err(|error| EmbedError::Join(error.to_string()))
     }
 
     pub async fn embed_one(&self, text: impl Into<String>) -> Result<Vec<f32>, EmbedError> {
         let model = Arc::clone(&self.model);
         let text = text.into();
-        nuclei::task::spawn_blocking(move || {
-            let model = model
-                .lock()
-                .map_err(|error| EmbedError::Load(error.to_string()))?;
-            Ok(model.encode_single(&text))
-        })
-        .join()
-        .await
-        .map_err(|error| EmbedError::Join(error.to_string()))?
+        nuclei::task::spawn_blocking(move || model.encode_single(&text))
+            .join()
+            .await
+            .map_err(|error| EmbedError::Join(error.to_string()))
     }
 }
 
@@ -177,6 +169,15 @@ mod tests {
         vector.iter().map(|value| value * value).sum::<f32>().sqrt()
     }
 
+    fn assert_prefix_close(actual: &[f32], expected: &[f32]) {
+        for (idx, (&a, &e)) in actual.iter().zip(expected).enumerate() {
+            assert!(
+                (a - e).abs() < 1e-5,
+                "dimension {idx}: actual {a} != expected {e}"
+            );
+        }
+    }
+
     #[nuclei::test]
     async fn bundled_model_embeds_normalized_multilingual_vectors() {
         let embedder = StaticEmbedder::load().await.expect("model loads");
@@ -190,6 +191,7 @@ mod tests {
         assert_eq!(first.len(), DIMENSIONS);
         assert!(first.iter().all(|value| value.is_finite()));
         assert!((norm(&first) - 1.0).abs() < 0.02, "norm {}", norm(&first));
+        assert_prefix_close(&first, &[0.0, -0.012726, -0.070902, -0.02727]);
 
         let batch = embedder
             .embed(vec![
@@ -201,5 +203,24 @@ mod tests {
         assert_eq!(batch.len(), 2);
         assert!(batch.iter().all(|vector| vector.len() == DIMENSIONS));
         assert!(batch[0] != batch[1]);
+        assert_prefix_close(&batch[0], &[0.06304, 0.013272, 0.0, 0.003318]);
+        assert_prefix_close(&batch[1], &[-0.083909, -0.040276, -0.083909, 0.120829]);
+    }
+
+    #[nuclei::test]
+    async fn tokenizer_matches_added_tokens_and_edge_cases() {
+        let embedder = StaticEmbedder::load().await.expect("model loads");
+        let ids = embedder.model.tokenize_for_test("一个日本ティアード。");
+        assert_eq!(ids, vec![220000, 220004, 249999, 4276]);
+
+        let cjk = embedder
+            .embed_one("一个日本ティアード。")
+            .await
+            .expect("cjk embedding");
+        assert_prefix_close(&cjk, &[0.053683, 0.017894, 0.089471, -0.047718]);
+
+        let empty = embedder.embed_one("").await.expect("empty embedding");
+        assert_eq!(empty.len(), DIMENSIONS);
+        assert!(empty.iter().all(|&v| v == 0.0));
     }
 }

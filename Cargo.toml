@@ -245,7 +245,7 @@ opt-level = 3
 [profile.release.package.aws-lc-rs]
 opt-level = 3
 
-[profile.release.package.model2vec-rs]
+[profile.release.package.gents-memory-embed]
 opt-level = 3
 
 [profile.release.package.blake3]
