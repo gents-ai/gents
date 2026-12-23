@@ -13,6 +13,7 @@ import { ComposerActionsMenu } from "./ComposerActionsMenu";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -218,24 +219,30 @@ export function OpenSessionComposer({
   /* a phone opens a session to read it: the keyboard stays down until the
      person taps the field, as other chat apps behave; a narrow window with a
      pointer still focuses the composer */
-  useEffect(() => {
+  const cancelDrop = useRef<(() => void) | null>(null);
+  const keepFocus = () => cancelDrop.current?.();
+  useLayoutEffect(() => {
     if (!window.matchMedia("(max-width: 767px) and (pointer: coarse)").matches) return;
+    const field = textarea.current;
     const drop = () => {
-      const field = textarea.current;
-      if (field && field.contains(document.activeElement)) {
+      if (field?.contains(document.activeElement)) {
         (document.activeElement as HTMLElement | null)?.blur();
       }
     };
     const frame = window.requestAnimationFrame(drop);
     const later = window.setTimeout(drop, 250);
-    return () => {
+    const cancel = () => {
       window.cancelAnimationFrame(frame);
       window.clearTimeout(later);
+      cancelDrop.current = null;
     };
+    cancelDrop.current = cancel;
+    return cancel;
   }, [draftKey]);
   const focusRequested = useStore(drafts, (state) => state.focus === draftKey);
   useEffect(() => {
     if (!focusRequested || blocked) return;
+    cancelDrop.current?.();
     focusDraft(drafts, null);
     textarea.current?.focus();
   }, [focusRequested, blocked, drafts]);
@@ -406,7 +413,12 @@ export function OpenSessionComposer({
             onEditorStateChange={editing ? undefined : setField}
             /* a size container, so a long name can't widen the row past the page */
             className="@container/composer text-foreground"
-            fieldProps={COMPOSER_FIELD}
+            fieldProps={{
+              ...COMPOSER_FIELD,
+              onPointerDownCapture: keepFocus,
+              onInputCapture: keepFocus,
+              onCompositionStartCapture: keepFocus,
+            }}
             value={editing ? editing.text : draft}
             onChange={editing ? edit.setText : setDraft}
             onSend={

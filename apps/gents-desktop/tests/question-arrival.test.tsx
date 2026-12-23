@@ -9,6 +9,7 @@ import type {
 import { MemoryNavProvider } from "@gents/shell";
 import { SessionScreen } from "../src/ui/screens/SessionScreen";
 import type { DesktopApp } from "../src/hooks/desktopApp";
+import { focusDraft } from "../src/hooks/draftStore";
 import { node, publish, testApp, withApp } from "./app-fixture";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { composerText, typeText } from "./composer-field";
@@ -107,6 +108,43 @@ beforeEach(() => {
   );
 });
 afterEach(() => vi.unstubAllGlobals());
+
+describe("opening a session on a phone", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    const media = window.matchMedia;
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      ...media(query),
+      matches: query.includes("(pointer: coarse)"),
+    }));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  it("drops automatic focus but keeps a tap while the keyboard settles", () => {
+    const { message } = renderSession();
+    act(() => message.focus());
+    act(() => void vi.advanceTimersToNextFrame());
+    expect(message).not.toHaveFocus();
+
+    fireEvent.pointerDown(message, { pointerType: "touch" });
+    act(() => message.focus());
+    fireEvent.pointerUp(message, { pointerType: "touch" });
+    fireEvent.click(message);
+    act(() => void vi.advanceTimersByTime(250));
+    expect(message).toHaveFocus();
+  });
+
+  it("keeps focus explicitly requested for the draft before the first frame", () => {
+    const { app, message } = renderSession();
+    act(() => focusDraft(app.drafts, app.project().draftKey));
+    expect(message).toHaveFocus();
+    act(() => void vi.advanceTimersByTime(250));
+    expect(message).toHaveFocus();
+  });
+});
 
 describe("a question that arrives in an open session", () => {
   it.each([
