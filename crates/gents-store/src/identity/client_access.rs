@@ -6,6 +6,10 @@ use gents_protocol::{
         admit_request, ClientAccessDecision, ClientAccessReceipt, ClientAccessRequest,
         ClientAccessState, DecideClientAccess, RequestAdmission,
     },
+    runtime_invite::{
+        CreateRuntimeInvite, RuntimeInviteRecord, RuntimeInviteView, RUNTIME_INVITE_DEFAULT_VALIDITY_SECS,
+        RUNTIME_INVITE_MAX_VALIDITY_SECS, RUNTIME_INVITE_SCOPE_NODE, RUNTIME_INVITE_VERSION,
+    },
     document_query::{
         fields::{client_runtime_access_request as fields, node as node_fields},
         Filter, Input, Query, Selection, Update,
@@ -42,6 +46,8 @@ pub enum ClientAccessError {
     Json(#[from] serde_json::Error),
     #[error(transparent)]
     Grant(#[from] EnrollmentGrantError),
+    #[error(transparent)]
+    Invite(#[from] gents_protocol::runtime_invite::RuntimeInviteError),
 }
 
 impl crate::config_client::TransactionFailure for ClientAccessError {
@@ -149,6 +155,75 @@ impl ClientAccessOwner {
             .as_str()
             .map(str::to_owned)
             .ok_or(ClientAccessError::Record)
+    }
+
+    async fn caller_may_administer_node(
+        &self,
+        caller: &ClientAuthorization,
+        node_doc_id: &str,
+    ) -> Result<bool, ClientAccessError> {
+        let approver = ConfigAccess::local_as(self.node.clone(), caller.actor().clone())
+            .with_client_authorization(caller.clone())?;
+        approver
+            .transact_readonly("client_access.approver", |txn| {
+                let doc_id = node_doc_id;
+                let actor = caller.actor();
+                Box::pin(async move {
+                    Ok::<_, ClientAccessError>(matches!(
+                        txn.observe_document_access(
+                            actor,
+                            "Node",
+                            std::slice::from_ref(doc_id),
+                            defra_node::DocumentAccessMode::Document {
+                                permission: acp::DocumentPermission::Update,
+                                node_permission: NodePermission::DocumentUpdate,
+                            }
+                        )
+                        .await?
+                        .as_slice(),
+                        [defra_node::DocumentAccessDecision::Visible]
+                    ))
+                })
+            })
+            .await
+    }
+
+    pub async fn create_invite(
+        &self,
+        caller: ClientAuthorization,
+        request: CreateRuntimeInvite,
+        graphql: &str,
+    ) -> Result<RuntimeInviteView, ClientAccessError> {
+        if request.node_did != self.identity.did() {
+            return Err(ClientAccessError::Refused);
+        }
+        let runtime = self.runtime()?;
+        let node_doc_id = self.node_document(&runtime).await?;
+        if !self.caller_may_administer_node(&caller, &node_doc_id).await? {
+            return Err(ClientAccessError::Refused);
+        }
+        let validity = request
+            .valid_for_seconds
+            .unwrap_or(RUNTIME_INVITE_DEFAULT_VALIDITY_SECS);
+        if validity == 0 || validity > RUNTIME_INVITE_MAX_VALIDITY_SECS {
+            return Err(RuntimeInviteError::InvalidValidity.into());
+        }
+        let issued = Utc::now();
+        let mut record = RuntimeInviteRecord {
+            version: RUNTIME_INVITE_VERSION,
+            invite_id: format!("invite-{}", uuid::Uuid::new_v4().simple()),
+            node_did: self.identity.did().to_owned(),
+            admin_did: self.identity.did().to_owned(),
+            graphql: graphql.to_owned(),
+            label: request.label,
+            scope: RUNTIME_INVITE_SCOPE_NODE.to_owned(),
+            issued_at: issued.to_rfc3339(),
+            expires_at: (issued + chrono::Duration::seconds(validity as i64)).to_rfc3339(),
+            signature: vec![0; 64],
+        };
+        record.validate_shaped()?;
+        record.signature = self.identity.sign(&record.signing_payload()).await?;
+        RuntimeInviteView::from_record(&record).map_err(Into::into)
     }
 
     pub async fn request(
@@ -266,27 +341,8 @@ impl ClientAccessOwner {
         {
             return Err(ClientAccessError::Refused);
         }
-        let allowed = approver
-            .transact_readonly("client_access.approver", |txn| {
-                let doc_id = &existing.node_doc_id;
-                let actor = caller.actor();
-                Box::pin(async move {
-                    Ok::<_, ClientAccessError>(matches!(
-                        txn.observe_document_access(
-                            actor,
-                            "Node",
-                            std::slice::from_ref(doc_id),
-                            defra_node::DocumentAccessMode::Document {
-                                permission: acp::DocumentPermission::Update,
-                                node_permission: NodePermission::DocumentUpdate,
-                            }
-                        )
-                        .await?
-                        .as_slice(),
-                        [defra_node::DocumentAccessDecision::Visible]
-                    ))
-                })
-            })
+        let allowed = self
+            .caller_may_administer_node(&caller, &existing.node_doc_id)
             .await?;
         if !allowed {
             return Err(ClientAccessError::Refused);

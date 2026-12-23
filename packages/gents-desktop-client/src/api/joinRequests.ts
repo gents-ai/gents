@@ -13,5 +13,7 @@ export function createJoinRequestCommands(
       invokeDesktop("desktop_join_members_list", { nodeDid }),
     readJoinHistory: (nodeDid) =>
       invokeDesktop("desktop_join_history_read", { nodeDid }),
+    createRuntimeInvite: (nodeDid) =>
+      invokeDesktop("desktop_runtime_invite_create", { nodeDid }),
   };
 }

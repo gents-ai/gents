@@ -312,6 +312,10 @@ pub fn runtime_contract_router(
             gents_protocol::client_access::DECIDE_PATH,
             post(crate::http::client_access::decide),
         )
+        .route(
+            gents_protocol::runtime_invite::RUNTIME_INVITE_PATH,
+            post(crate::http::client_access::invite),
+        )
         .route("/status", get(status_route))
         .route(
             gents_protocol::owed_settlement::OWED_SETTLEMENT_PATH,

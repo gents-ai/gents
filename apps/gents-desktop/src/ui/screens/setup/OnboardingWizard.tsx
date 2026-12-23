@@ -31,6 +31,7 @@ import { useApp } from "@/app/AppContext";
 import { useBootstrap, useAccessRequests, useStartup } from "@/hooks/useClient";
 import { useHomeFolder } from "@/hooks/useHomeFolder";
 import { shortPath } from "@/lib/paths";
+import { parseRuntimeInvite, type RuntimeInvitePreview } from "@/lib/runtimeInvite";
 import { Field, Frame, Nav, Option, Title } from "./parts";
 import { InferenceSetup } from "./InferenceSetup";
 import type { ProviderId } from "./inferenceSetupForm";
@@ -127,6 +128,50 @@ function shortDid(did: string | null) {
   return did.length > 24 ? `${did.slice(0, 14)}…${did.slice(-6)}` : did;
 }
 
+function InvitationReview({
+  invite,
+  onBack,
+}: {
+  invite: RuntimeInvitePreview;
+  onBack: () => void;
+}) {
+  return (
+    <div className="grid min-w-0 gap-3 text-sm">
+      <p className="break-words font-medium">{invite.label} invited this device.</p>
+      <dl className="grid gap-2 break-all text-muted-foreground">
+        <div>
+          <dt>Node</dt>
+          <dd>{shortDid(invite.nodeDid)}</dd>
+        </div>
+        <div>
+          <dt>From</dt>
+          <dd>{shortDid(invite.adminDid)}</dd>
+        </div>
+        <div>
+          <dt>Access</dt>
+          <dd>Full node access</dd>
+        </div>
+        <div>
+          <dt>Server</dt>
+          <dd>{invite.graphql}</dd>
+        </div>
+        <div>
+          <dt>Expires</dt>
+          <dd>{new Date(invite.expiresAt).toLocaleString()}</dd>
+        </div>
+      </dl>
+      {invite.expired && (
+        <p role="alert" className="text-destructive">
+          This invitation has expired.
+        </p>
+      )}
+      <Button type="button" variant="outline" onClick={onBack}>
+        Use another address
+      </Button>
+    </div>
+  );
+}
+
 export function ceilingFromInit(
   value?: string | null,
 ): ManagedServerAuthorityInput["toolCeiling"] {
@@ -188,6 +233,7 @@ export function OnboardingWizard({
     allowLocal ? "local" : "remote",
   );
   const [address, setAddress] = useState("");
+  const [inviteReview, setInviteReview] = useState<RuntimeInvitePreview | null>(null);
   const accessRequests = useAccessRequests();
   const snapshot = useStore(stores.client, (state) => state.snapshot);
   const [enrollment, setEnrollment] = useState<ClientAccessRequestView | null>(null);
@@ -343,9 +389,23 @@ export function OnboardingWizard({
     }
   };
   const enrol = async () => {
+    const target = address.trim();
+    const invite = parseRuntimeInvite(target);
+    if (invite && !inviteReview) {
+      setInviteReview(invite);
+      return;
+    }
+    if (invite?.expired) {
+      dispatch({
+        type: "failed",
+        phase: "client-error",
+        error: "This invitation has expired. Ask for a new invitation link.",
+      });
+      return;
+    }
     dispatch({ type: "requesting" });
     try {
-      const request = await actions.requestRuntimeAccess(address.trim());
+      const request = await actions.requestRuntimeAccess(target);
       setEnrollment(request);
       dispatch({ type: "requested" });
     } catch (e) {
@@ -577,31 +637,41 @@ export function OnboardingWizard({
               hint="Connect to an existing Gents node."
               icon={Wifi}
             >
-              <form
-                className="grid min-w-0 gap-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (!busy && address.trim()) void enrol();
-                }}
-              >
-                <Field label="Server address">
-                  <Input
-                    inputMode="url"
-                    disabled={busy}
-                    enterKeyHint="go"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    value={address}
-                    onChange={(event) => setAddress(event.target.value)}
-                    placeholder="https://your-node.example"
-                  />
-                </Field>
-                <button type="submit" hidden />
-                <p className="text-xs text-muted-foreground">
-                  Enter the node’s server address. The node’s administrator must approve
-                  this device’s access request.
-                </p>
-              </form>
+              {inviteReview ? (
+                <InvitationReview
+                  invite={inviteReview}
+                  onBack={() => setInviteReview(null)}
+                />
+              ) : (
+                <form
+                  className="grid min-w-0 gap-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (!busy && address.trim()) void enrol();
+                  }}
+                >
+                  <Field label="Server address">
+                    <Input
+                      inputMode="url"
+                      disabled={busy}
+                      enterKeyHint="go"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      value={address}
+                      onChange={(event) => {
+                        setAddress(event.target.value);
+                        setInviteReview(null);
+                      }}
+                      placeholder="https://your-node.example or gents://invite?…"
+                    />
+                  </Field>
+                  <button type="submit" hidden />
+                  <p className="text-xs text-muted-foreground">
+                    Enter the node’s server address or an invitation link. The node’s
+                    administrator must approve this device’s access request.
+                  </p>
+                </form>
+              )}
             </Option>
           )}
         </div>
@@ -613,11 +683,13 @@ export function OnboardingWizard({
         <Nav
           onBack={onCancel}
           next={where === "local" ? createNode : enrol}
-          nextLabel={where === "local" ? "Next" : "Request access"}
+          nextLabel={where === "local" ? "Next" : inviteReview ? "Accept invitation" : "Request access"}
           busy={busy}
           disabled={
             where === "local"
               ? !nodeName.trim() || !authority || !homeRoot
+              : inviteReview
+                ? inviteReview.expired
               : !address.trim()
           }
         />

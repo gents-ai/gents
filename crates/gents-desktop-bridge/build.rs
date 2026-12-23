@@ -66,6 +66,7 @@ const COMMANDS: &[&str] = &[
     "desktop_plugin_approval_unsubscribe",
     "desktop_runtime_remove",
     "desktop_runtime_rename",
+    "desktop_runtime_invite_create",
     "desktop_runtime_access_request",
     "desktop_runtime_access_list",
     "desktop_runtime_access_decide",

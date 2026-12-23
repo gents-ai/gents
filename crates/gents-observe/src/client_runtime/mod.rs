@@ -141,6 +141,34 @@ pub async fn runtime_connection_at(
     })
 }
 
+pub async fn runtime_connection_from_invite(
+    link: &str,
+) -> std::result::Result<RuntimeConnection, gents_store::client_error::BridgeError> {
+    use gents_store::client_error::BridgeError;
+    let invite = gents_protocol::runtime_invite::RuntimeInviteRecord::parse_link(link)
+        .map_err(|error| BridgeError::untyped(error.to_string()))?;
+    invite
+        .validate_at(chrono::Utc::now())
+        .map_err(|error| BridgeError::untyped(error.to_string()))?;
+    let verified = gents_store::identity::verify_did_signature(
+        &invite.admin_did,
+        &invite.signing_payload(),
+        &invite.signature,
+    )
+    .unwrap_or(false);
+    if !verified {
+        return Err(BridgeError::untyped("the invitation signature is invalid"));
+    }
+    let mut connection = runtime_connection_at(&invite.graphql).await?;
+    if connection.node_did != invite.node_did {
+        return Err(BridgeError::untyped(
+            "the runtime at the invitation address is a different node",
+        ));
+    }
+    connection.label = invite.label;
+    Ok(connection)
+}
+
 /// Why the User could not read a co-hosted runtime's private status. The read
 /// never falls back to the runtime's node key or to an unsigned request, so
 /// each cause is reported to the caller instead of being masked.

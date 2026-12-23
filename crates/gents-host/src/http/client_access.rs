@@ -5,6 +5,7 @@ use axum::{
     Json,
 };
 use gents_protocol::client_access::{ClientAccessRequest, DecideClientAccess};
+use gents_protocol::runtime_invite::{CreateRuntimeInvite, RuntimeInviteView};
 use gents_store::{
     config_client::{client_authentication::ClientAuthorization, TransactionFailure},
     identity::client_access::{ClientAccessError, ClientAccessOwner},
@@ -79,4 +80,36 @@ pub async fn decide(
         return StatusCode::UNAUTHORIZED.into_response();
     };
     respond(owner.decide(caller, decision).await)
+}
+
+pub async fn invite(
+    State(state): State<RuntimeHttpState>,
+    actor: defra_http::ExtractIdentity,
+    headers: HeaderMap,
+    Json(request): Json<CreateRuntimeInvite>,
+) -> Response {
+    let Some(owner) = owner(&state) else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let Ok(caller) = ClientAuthorization::from_http(&actor, &headers) else {
+        return StatusCode::UNAUTHORIZED.into_response();
+    };
+    match owner
+        .create_invite(caller, request, state.graphql.url())
+        .await
+    {
+        Ok(view) => Json(view).into_response(),
+        Err(ClientAccessError::Refused) => StatusCode::FORBIDDEN.into_response(),
+        Err(error)
+            if error
+                .config_client_error()
+                .is_some_and(|error| error.is_permission_denied()) =>
+        {
+            StatusCode::FORBIDDEN.into_response()
+        }
+        Err(error) => {
+            tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "runtime invite creation failed");
+            StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+    }
 }
