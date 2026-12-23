@@ -18,7 +18,7 @@ const RETIRED_HOUSEHOLD_COLLECTIONS: &[&str] = &["PluginSource"];
 /// a store whose branchability or identity policies another Gents version
 /// declared, or whose collections carry a schema lineage this build does not
 /// know, for a home whose policies have `ids`. Callers decide from it whether
-/// this build can take the store, before opening the store itself (#5080).
+/// this build can take the store, before opening the store itself.
 #[cfg(feature = "embedded-node")]
 pub async fn validate_existing_schema(node: &EmbeddedNode, ids: &HomePolicyIds) -> Result<()> {
     validate_retired_collections(node, ids)?;

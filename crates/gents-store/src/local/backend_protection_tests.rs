@@ -569,7 +569,7 @@ async fn an_uncheckable_copy_leaves_the_original_store_untouched() -> anyhow::Re
 /// A store whose collection carries a schema version this build does not know
 /// (another Gents release changed it) is refused by the copy check before the
 /// home's own store is opened, so the refusal's "nothing in it was changed"
-/// holds: every file under the home is byte-identical (#5080).
+/// holds: every file under the home is byte-identical.
 #[nuclei::test]
 async fn a_store_with_another_versions_schema_is_refused_byte_identical() -> anyhow::Result<()> {
     use super::backend_protection::BackendProtectionError;

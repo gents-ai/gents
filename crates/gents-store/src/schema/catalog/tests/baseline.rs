@@ -696,7 +696,7 @@ async fn unprotected_file_images_are_rejected_without_changing_retained_data() {
     let before = node
         .execute("{ ToolFileChange { _docID tool_call_doc_id } }")
         .await;
-    // The copy check sees the same refusal before the store is opened (#5080).
+    // The copy check must refuse before the store is opened.
     let refused =
         validate_existing_schema(&node, gents_protocol::schemas::HomePolicyIds::node_store())
             .await
