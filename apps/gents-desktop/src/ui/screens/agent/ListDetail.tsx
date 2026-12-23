@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -244,6 +244,92 @@ export function usePackGroups(section: string) {
   };
 }
 
+/** A list's entries as it shows them: the person's own, then each pack's
+    under its name, in name order. */
+export function splitByPack<T>(
+  items: readonly T[],
+  packOf: (item: T) => string | null | undefined,
+): { own: T[]; packs: { pack: string; entries: T[] }[] } {
+  const names = [
+    ...new Set(items.map(packOf).filter((pack): pack is string => Boolean(pack))),
+  ].sort();
+  return {
+    own: items.filter((item) => !packOf(item)),
+    packs: names.map((pack) => ({
+      pack,
+      entries: items.filter((item) => packOf(item) === pack),
+    })),
+  };
+}
+
+/** A list's entries with each pack's under a foldable header that names the
+    pack, counts its entries and links to Packs. A pack's entries start
+    folded under the person's own, so packs don't flood the list; with none
+    of their own showing, the groups are the list, so they start open. */
+export function PackGrouped<T>({
+  section,
+  items,
+  packOf,
+  packsHref,
+  as = "li",
+  forceOpen = false,
+  startsOpen,
+  children,
+}: {
+  /** what the folds are remembered under */
+  section: string;
+  items: readonly T[];
+  packOf: (item: T) => string | null | undefined;
+  packsHref: string;
+  /** the header's element, to suit the list it sits in */
+  as?: "li" | "div";
+  /** every group open whatever was chosen, as while searching */
+  forceOpen?: boolean;
+  /** a group that starts open even under the person's own entries */
+  startsOpen?: (entries: T[]) => boolean;
+  children: (item: T, inPackGroup: boolean) => ReactNode;
+}) {
+  const groups = usePackGroups(section);
+  const { own, packs } = splitByPack(items, packOf);
+  const Header = as;
+  return (
+    <>
+      {own.map((item) => children(item, false))}
+      {packs.map(({ pack, entries }) => {
+        const byDefault = own.length === 0 || Boolean(startsOpen?.(entries));
+        const open = forceOpen || groups.isOpen(pack, byDefault);
+        return (
+          <Fragment key={`pack:${pack}`}>
+            <Header className="flex items-center gap-2 bg-background/40 pr-4">
+              <button
+                type="button"
+                aria-expanded={open}
+                onClick={() => groups.toggle(pack, byDefault)}
+                className="flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-4 text-left text-xs text-muted-foreground hover:text-foreground"
+              >
+                <ChevronDown
+                  aria-hidden
+                  className={`size-3.5 shrink-0 transition-transform ${open ? "" : "-rotate-90"}`}
+                />
+                <Package aria-hidden className="size-3.5 shrink-0" />
+                <span className="truncate font-medium text-foreground">{pack}</span>
+                <span className="shrink-0">· {entries.length} from this pack</span>
+              </button>
+              <a
+                href={packsHref}
+                className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground"
+              >
+                Packs <ArrowUpRight aria-hidden className="size-3" />
+              </a>
+            </Header>
+            {open && entries.map((item) => children(item, true))}
+          </Fragment>
+        );
+      })}
+    </>
+  );
+}
+
 /** What a config list says when it has nothing, inside the list's surface. */
 function EmptyRow({ children }: { children: ReactNode }) {
   return (
@@ -300,20 +386,8 @@ export function ListDetail({
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const [allNested, setAllNested] = useState<Set<string>>(() => new Set());
-  const packGroups = usePackGroups(base.section);
   const hiddenGroup = usePackGroups(`${base.section}.hidden`);
 
-  const origins = useMemo(
-    () =>
-      Array.from(
-        new Set(
-          rows
-            .map((row) => packOrigin(row.tags))
-            .filter((o): o is string => o !== null),
-        ),
-      ).sort(),
-    [rows],
-  );
   const create = async () => {
     if (!onCreate || creatingRef.current) return;
     creatingRef.current = true;
@@ -355,16 +429,8 @@ export function ListDetail({
         t?.toLowerCase().includes(q),
       ),
   );
-  /* a pack's entries start folded under the person's own, so packs don't
-     flood the list; with none of their own showing, the groups are the
-     list, so they start open */
-  const groupsOpenByDefault = !shown.some(
-    (r) => !r.hidden && packOrigin(r.tags) === null,
-  );
   const hiddenRows = shown.filter((r) => r.hidden);
   const hiddenOpen = Boolean(q) || hiddenGroup.isOpen("hidden", false);
-  const groupOpen = (pack: string) => packGroups.isOpen(pack, groupsOpenByDefault);
-  const toggleGroup = (pack: string) => packGroups.toggle(pack, groupsOpenByDefault);
   const renderRow = (r: ListRow, inPackGroup: boolean) => (
     <Fragment key={r.id}>
       <ListItem
@@ -434,41 +500,15 @@ export function ListDetail({
       <ul className="divide-y divide-border/60 rounded-2xl border border-border/60 bg-raised">
         {/* your own entries first, then each pack's under its name, foldable;
             a search shows every match, folded or not */}
-        {shown
-          .filter((r) => !r.hidden && packOrigin(r.tags) === null)
-          .map((r) => renderRow(r, false))}
-        {origins.map((pack) => {
-          const entries = shown.filter((r) => !r.hidden && packOrigin(r.tags) === pack);
-          if (entries.length === 0) return null;
-          const open = Boolean(q) || groupOpen(pack);
-          return (
-            <Fragment key={`pack:${pack}`}>
-              <li className="flex items-center gap-2 bg-background/40 pr-4">
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  onClick={() => toggleGroup(pack)}
-                  className="flex min-w-0 flex-1 items-center gap-2 py-2.5 pl-4 text-left text-xs text-muted-foreground hover:text-foreground"
-                >
-                  <ChevronDown
-                    aria-hidden
-                    className={`size-3.5 shrink-0 transition-transform ${open ? "" : "-rotate-90"}`}
-                  />
-                  <Package aria-hidden className="size-3.5 shrink-0" />
-                  <span className="truncate font-medium text-foreground">{pack}</span>
-                  <span className="shrink-0">· {entries.length} from this pack</span>
-                </button>
-                <a
-                  href={href({ ...base, section: "packs", item: undefined })}
-                  className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground"
-                >
-                  Packs <ArrowUpRight aria-hidden className="size-3" />
-                </a>
-              </li>
-              {open && entries.map((r) => renderRow(r, true))}
-            </Fragment>
-          );
-        })}
+        <PackGrouped
+          section={base.section}
+          items={shown.filter((r) => !r.hidden)}
+          packOf={(r) => packOrigin(r.tags)}
+          packsHref={href({ ...base, section: "packs", item: undefined })}
+          forceOpen={Boolean(q)}
+        >
+          {renderRow}
+        </PackGrouped>
         {/* what this device leaves out of the menus, last and folded */}
         {hiddenRows.length > 0 && (
           <>
