@@ -161,6 +161,39 @@ where
     retire_incompatible_home(&app, &state, confirmation, disposition, full_reset).await
 }
 
+/// Resets this app's own state where no node runs beside it: its identity,
+/// its connections to nodes and its local history. Without a confirmation it
+/// previews what would be retired and the confirmation that authorizes it.
+#[tauri::command]
+pub async fn desktop_client_reset<R>(
+    confirmation: Option<String>,
+    disposition: Option<HomeResetDisposition>,
+    app: AppHandle<R>,
+    state: State<'_, DesktopAppState>,
+) -> Result<ManagedServerResetResult, BridgeError>
+where
+    R: Runtime,
+{
+    if !reset::resets_client_only(&state) {
+        return Err(BridgeError::new(
+            BridgeErrorCode::Unsupported,
+            "This app runs beside a node; reset them together from Developer settings.",
+        ));
+    }
+    let Some(confirmation) = confirmation.as_deref() else {
+        return Ok(plan_state_reset(&state, true).await?.preview());
+    };
+    let _lifecycle = lock_lifecycle_superseding_start(&state).await;
+    retire_incompatible_home(
+        &app,
+        &state,
+        confirmation,
+        disposition.unwrap_or(HomeResetDisposition::Archive),
+        true,
+    )
+    .await
+}
+
 #[tauri::command]
 pub async fn desktop_managed_server_repair<R>(
     app: AppHandle<R>,
