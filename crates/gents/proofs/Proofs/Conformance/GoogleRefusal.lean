@@ -60,7 +60,8 @@ def Kind.outcome : Kind → Outcome
 side of the five-minute reset line. -/
 def cases : List Facts :=
   [none, some .monthly, some .daily].flatMap fun allowanceWindow =>
-    [(none, false), (some .monthly, false), (some .monthly, true), (some .daily, false)].flatMap
+    [(none, false), (none, true), (some .monthly, false), (some .monthly, true),
+      (some .daily, false)].flatMap
       fun (statedWindow, statedZeroLimit) =>
         [false, true].flatMap fun upgradeAsked =>
           [false, true].flatMap fun quotaLimitZero =>

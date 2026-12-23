@@ -322,6 +322,22 @@ fn classifies_monthly_allowance_not_on_plan_and_per_minute_errors() {
         .message
         .contains("is not available on the Google AI Ultra plan"));
 
+    // The free tier states a per-minute zero limit with a Retry-After until
+    // the daily reset, after which the limit is still zero.
+    let free_tier = json!({"error": {
+        "message": "Rate limit exceeded for model gemini-4-neon (limit: 0 input tokens per minute on Free Tier). Please upgrade your tier at https://aistudio.google.com/rate-limit.",
+        "code": "too_many_requests"
+    }})
+    .to_string();
+    let free = classify_http_error(429, Some(30_363), &free_tier, "gemini-4-neon");
+    assert!(!free.retryable);
+    assert!(!free.usage_exhausted);
+    assert!(
+        free.message.contains("is not available"),
+        "{}",
+        free.message
+    );
+
     // Per-minute 429 stays retryable.
     let burst = json!({"error": {"message": "Too many requests."}}).to_string();
     let per_min = classify_http_error(429, Some(30), &burst, "gemini-4-hydrogen");

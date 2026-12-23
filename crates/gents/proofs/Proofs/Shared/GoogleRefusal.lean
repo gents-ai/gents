@@ -14,8 +14,9 @@ def Window.wireName : Window → String
   | .daily => "daily"
 
 /-- What one 429 states. `allowanceWindow`: the message says the monthly or
-today's allowance was reached. `statedWindow` and `statedZeroLimit`: the
-message's `rate limit exceeded (... per month|day)` and whether its limit is 0.
+today's allowance was reached. `statedWindow`: the window of the message's
+`rate limit exceeded (... per month|day)`. `statedZeroLimit`: the message's
+`rate limit exceeded (limit: 0 ...)`, whatever its window.
 `upgradeAsked`: it asks to upgrade the tier without asking to retry.
 `quotaLimitZero` and `quotaWindow`: its `QuotaFailure` violation. `retryAfter`
 and `retryDelay`: the `Retry-After` header and `RetryInfo` delay, in seconds. -/
@@ -52,9 +53,11 @@ def resetWait (facts : Facts) : Option Nat :=
 
 /-- External premise: Google rejects a model outside the plan with a 429 whose
 limit is 0, or one asking only to upgrade the tier; a message naming the
-allowance outranks a 0 quota value. -/
+allowance outranks a 0 quota value. A stated limit of 0 rejects the model
+whatever its window: the free tier states `limit: 0 input tokens per minute`
+with a `Retry-After` until the daily reset, after which the limit is still 0. -/
 def classify (facts : Facts) : Kind :=
-  let zeroStated := facts.statedWindow.isSome && facts.statedZeroLimit
+  let zeroStated := facts.statedZeroLimit
   let upgradeOnly := facts.upgradeAsked && facts.retryAfter.isNone
   if zeroStated || (facts.allowanceWindow.isNone && (facts.quotaLimitZero || upgradeOnly)) then
     .notOnPlan
@@ -95,18 +98,19 @@ theorem a_long_retry_after_is_the_reset (facts : Facts) (secs : Nat)
     resetWait facts = some secs := by
   simp [resetWait, after, Option.filter, long]
 
-theorem a_zero_stated_limit_is_not_on_plan (facts : Facts) (window : Window)
-    (stated : facts.statedWindow = some window) (zero : facts.statedZeroLimit = true) :
+theorem a_zero_stated_limit_is_not_on_plan (facts : Facts)
+    (zero : facts.statedZeroLimit = true) :
     classify facts = .notOnPlan := by
-  simp [classify, stated, zero]
+  simp [classify, zero]
 
 /-- With nothing naming an allowance or a plan limit, short waits leave a
 per-minute limit. -/
 theorem short_waits_alone_are_a_per_minute_limit (facts : Facts)
     (noAllowance : facts.allowanceWindow = none) (noStated : facts.statedWindow = none)
+    (noZero : facts.statedZeroLimit = false)
     (noQuota : facts.quotaWindow = none) (nonZero : facts.quotaLimitZero = false)
     (noUpgrade : facts.upgradeAsked = false) (short : resetWait facts = none) :
     classify facts = .perMinute := by
-  simp [classify, noAllowance, noStated, noQuota, nonZero, noUpgrade, short]
+  simp [classify, noAllowance, noStated, noZero, noQuota, nonZero, noUpgrade, short]
 
 end GoogleRefusal

@@ -148,9 +148,10 @@ fn allowance_message_window(message: &str) -> Option<&'static str> {
     (rest.contains("allowance") || rest.contains("limit")).then_some(window)
 }
 
-/// Parses `"rate limit exceeded ... ([limit: N ]{tokens|requests|usage|allowance} per {month|day})"`.
-/// Returns `Some((is_zero_limit, window_label))` when matched.
-fn sanitized_allowance_match(message: &str) -> Option<(bool, &'static str)> {
+/// Parses `"rate limit exceeded ... ([limit: N ]{tokens|requests|usage|allowance} per <window>)"`.
+/// Returns `Some((is_zero_limit, window_label))` when matched; the label is
+/// `None` for a window other than a month or a day.
+fn sanitized_allowance_match(message: &str) -> Option<(bool, Option<&'static str>)> {
     let lower = message.to_ascii_lowercase();
     let idx = lower.find("rate limit exceeded")?;
     let after = &lower[idx..];
@@ -161,11 +162,11 @@ fn sanitized_allowance_match(message: &str) -> Option<(bool, &'static str)> {
         .iter()
         .any(|unit| inside.contains(unit));
     let window = if inside.contains("per month") {
-        "monthly"
+        Some("monthly")
     } else if inside.contains("per day") {
-        "daily"
+        Some("daily")
     } else {
-        return None;
+        None
     };
     if !has_unit {
         return None;
@@ -184,7 +185,7 @@ impl RateLimitFacts<'static> {
         let stated = sanitized_allowance_match(&parsed.message);
         Self {
             allowance_window: allowance_message_window(&parsed.message),
-            stated_window: stated.map(|(_, window)| window),
+            stated_window: stated.and_then(|(_, window)| window),
             stated_zero_limit: stated.is_some_and(|(zero, _)| zero),
             upgrade_asked: parsed.message.contains("Please upgrade your tier")
                 && !parsed.message.contains("Please retry in"),
@@ -199,7 +200,7 @@ impl RateLimitFacts<'static> {
 impl<'a> RateLimitFacts<'a> {
     pub(super) fn classify(&self) -> RateLimitKind<'a> {
         let allowance_message = self.allowance_window.is_some();
-        let zero_stated = self.stated_window.is_some() && self.stated_zero_limit;
+        let zero_stated = self.stated_zero_limit;
         let upgrade_only = self.upgrade_asked && self.retry_after_secs.is_none();
         if zero_stated || (!allowance_message && (self.quota_limit_zero || upgrade_only)) {
             return RateLimitKind::NotOnPlan;
