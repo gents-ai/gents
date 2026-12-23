@@ -10,7 +10,6 @@ use gents_store::identity::{KeyIdentity, NodeIdentity as _};
 use gents_tools::external_import::{search_session_chunks_in_txn, ChunkSearchScope};
 use gents_tools::session_index::{reindex_sessions, SessionIndexOptions, TriggerKind};
 use gents_tools::session_recall::{inject, RecallRequest};
-use serde_json::Value;
 
 const PROMPT: &str = "why did the quorum checkpoint stall";
 
