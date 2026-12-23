@@ -1,3 +1,4 @@
+import { readableReasoning } from "@source-inc/gents-desktop-chat";
 import type {
   RequestOriginView,
   RenderedTimelineItem,
@@ -102,8 +103,8 @@ export function groupTranscript(items: RenderedTimelineItem[]): TranscriptEntry[
       continue;
     }
     if (open && !says(item) && item.kind === "assistantMessage") {
-      if (item.reasoning?.trim())
-        open.members.push({ kind: "thought", key: item.itemKey, text: item.reasoning });
+      const text = readableReasoning(item.reasoning);
+      if (text) open.members.push({ kind: "thought", key: item.itemKey, text });
       continue;
     }
     if (isBackgroundResult(item)) {
@@ -181,14 +182,20 @@ export function groupLabel(members: GroupMember[]): string {
 export const groupTools = (members: GroupMember[]) =>
   members.flatMap((m) => (m.kind === "tool" ? [m.tool] : []));
 
-export function liveGroupLabel(members: GroupMember[]): string | null {
-  const last = members[members.length - 1];
-  if (!last || last.kind !== "tool") return null;
-  const { statusKind, presentation: p, toolName } = last.tool;
-  if (statusKind !== "running") return null;
+export function liveGroup(members: GroupMember[]) {
+  for (let index = members.length - 1; index >= 0; index--) {
+    const member = members[index]!;
+    if (member.kind === "tool" && member.tool.statusKind === "running")
+      return { tool: member.tool, label: runningLabel(member.tool) };
+  }
+  return null;
+}
+
+function runningLabel({ presentation: p, toolName }: RenderedToolCallView) {
   const file = (path: string | null) =>
     (path ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "a file";
-  const line = (text: string) => (text.length > 60 ? `${text.slice(0, 59)}…` : text);
+  const line = (text: string) =>
+    text.length > 60 ? text.slice(0, 59).trimEnd() : text;
   const doing =
     p.kind === "fileRead"
       ? `Reading ${file(p.target)}`

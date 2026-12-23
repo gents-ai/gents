@@ -1,3 +1,4 @@
+import { isRoutineTarget } from "./transcript/TurnTargetItem.js";
 import type {
   DerivedCancelCauseView,
   RenderedTimelineItem,
@@ -37,7 +38,9 @@ export const MessageList = memo(function MessageList({
   ) => void;
 }) {
   const displayItems = useMemo<CompactTimelineItem[]>(() => {
-    const visible = timelineItems.filter((item) => !isHiddenRuntimeInput(item));
+    const visible = timelineItems.filter(
+      (item) => !isHiddenRuntimeInput(item) && !isRoutineTarget(item),
+    );
     return compactTools ? coalesceToolGroups(visible) : visible;
   }, [compactTools, timelineItems]);
   const window = useListWindow(

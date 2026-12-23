@@ -12,12 +12,8 @@ import type {
 
 vi.mock("@/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
 
-import {
-  isWorkerStep,
-  WorkerStep,
-  failureLine,
-  workerNow,
-} from "../src/ui/screens/WorkerStep";
+import { isWorkerStep } from "../src/ui/screens/worker-gathering";
+import { WorkerStep, failureLine, workerNow } from "../src/ui/screens/WorkerStep";
 import {
   NO_WORKERS,
   type Reached,
@@ -230,6 +226,9 @@ describe("an agent row", () => {
     } as unknown as RenderedToolCallView;
     renderStep(interrupt, null);
     expect(screen.getByText("Interrupted")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Interrupted a session" })).toBeVisible();
+    expect(screen.queryByText("child-session")).toBeNull();
+    expect(screen.getByRole("link", { name: "Open a session" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Stop / })).toBeNull();
   });
 

@@ -1,3 +1,4 @@
+import { readableReasoning } from "@source-inc/gents-desktop-chat";
 import { placement } from "./pendingInputs";
 import { turnKey, type SentTurn } from "../../hooks/sentTurns";
 import type {
@@ -5,7 +6,6 @@ import type {
   RenderedTimelineItem,
   RequestLifecycleState,
 } from "@source-inc/gents-desktop-client";
-import { readableReasoning } from "./tool-summary";
 
 const MIN_CPS = 45;
 const MIN_GAP_MS = 40;

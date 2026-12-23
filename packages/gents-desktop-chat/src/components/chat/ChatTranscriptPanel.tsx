@@ -1,3 +1,5 @@
+import { readableReasoning } from "../transcript/readableReasoning.js";
+import { isRoutineTarget } from "../transcript/TurnTargetItem.js";
 import {
   useLayoutEffect,
   useMemo,
@@ -6,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 
-import type { OptimisticPendingTurn } from "../../chat-shell.js";
+import { lastActivity, type OptimisticPendingTurn } from "../../chat-shell.js";
 import type {
   DesktopSessionSnapshot,
   RenderedTimelineItem,
@@ -159,13 +161,12 @@ export function ChatTranscriptPanel({
     session?.latestRequestId,
   ]);
 
-  const timelineItems = useMemo<CompactTimelineItem[]>(
-    () =>
-      compactTools
-        ? coalesceToolGroups(sourceTimelineItems)
-        : sourceTimelineItems,
-    [compactTools, sourceTimelineItems],
-  );
+  const timelineItems = useMemo<CompactTimelineItem[]>(() => {
+    const visible = sourceTimelineItems.filter(
+      (item) => !isRoutineTarget(item),
+    );
+    return compactTools ? coalesceToolGroups(visible) : visible;
+  }, [compactTools, sourceTimelineItems]);
 
   const latestUserIndex = useMemo(() => {
     for (let index = timelineItems.length - 1; index >= 0; index--) {
@@ -221,7 +222,7 @@ export function ChatTranscriptPanel({
       );
   }, [tipChange, autoFollowTranscript, transcriptPanel, transcriptChange]);
 
-  const lastItem = timelineItems[timelineItems.length - 1];
+  const lastItem = lastActivity(timelineItems);
   const localSendId =
     optimisticPendingTurn?.sessionId === selectedSessionId
       ? optimisticPendingTurn.requestId
@@ -434,8 +435,10 @@ export function ChatTranscriptPanel({
     !lastItem ||
     lastItem.kind === "userMessage" ||
     lastItem.kind === "pendingUserTurn" ||
+    (lastItem.kind === "toolGroup" &&
+      !lastItem.tools.some((t) => t.statusKind === "running")) ||
     (lastItem.kind === "liveAssistant" &&
-      !(lastItem.content?.length || lastItem.reasoning?.length));
+      !(lastItem.content?.trim() || readableReasoning(lastItem.reasoning)));
   const showThinking = turnActive && assistantSilent && !showResponseError;
 
   return (
@@ -478,7 +481,7 @@ export function ChatTranscriptPanel({
           {showGoal && shownGoal ? (
             <article className="message-card" data-testid="durable-goal-card">
               <div className="message-role">
-                durable goal · {shownGoal.status || "unknown"}
+                Goal · {shownGoal.status?.replaceAll("_", " ") || "unknown"}
               </div>
               <div className="message-content">
                 {shownGoal.objective || "No objective"}
@@ -488,7 +491,7 @@ export function ChatTranscriptPanel({
                 {shownGoal.tokenBudget != null
                   ? ` / ${shownGoal.tokenBudget}`
                   : ""}{" "}
-                charged tokens · {shownGoal.activeTimeSeconds}s active
+                charged tokens · {goalTime(shownGoal.activeTimeSeconds)} active
               </div>
             </article>
           ) : null}
@@ -673,4 +676,18 @@ export function ChatTranscriptPanel({
       ) : null}
     </section>
   );
+}
+
+function goalTime(value: string) {
+  const seconds = Number(value);
+  if (!Number.isSafeInteger(seconds) || seconds < 0) return "Unknown time";
+  if (seconds < 60) return seconds + "s";
+  const minutes = Math.floor(seconds / 60);
+  return [
+    minutes >= 60 && Math.floor(minutes / 60) + "h",
+    minutes % 60 && (minutes % 60) + "m",
+    seconds % 60 && (seconds % 60) + "s",
+  ]
+    .filter(Boolean)
+    .join(" ");
 }

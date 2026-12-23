@@ -347,6 +347,92 @@ describe("SessionScreen transcript render boundary", () => {
     );
   });
 
+  it("omits provider placeholders without editing the answer", () => {
+    const base = session("answer");
+    const props = { ...UNRELATED, inFlight: false, scroller: null, content: null };
+    renderIn(
+      testApp(),
+      <TranscriptPanel
+        {...props}
+        session={{
+          ...base,
+          timelineItems: [
+            assistantMessage({
+              itemKey: "a",
+              content: "Keep [redacted reasoning] verbatim",
+              reasoning: "[encrypted reasoning]",
+            }),
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText("Keep [redacted reasoning] verbatim")).toBeVisible();
+    expect(screen.queryByText(/Reasoning was not shared/)).toBeNull();
+    expect(screen.queryByText(/encrypted reasoning/)).toBeNull();
+  });
+  it("keeps a late serving record on the reply timestamp without adding a row", () => {
+    const base = session("stable markdown");
+    const reply = assistantMessage({
+      itemKey: "a",
+      requestId: "request-1",
+      sequence: 1,
+      content: "Reply",
+      timestamp: "2026-12-20T01:30:00Z",
+    });
+    const props = { ...UNRELATED, inFlight: false, scroller: null, content: null };
+    const view = renderIn(
+      testApp(),
+      <TranscriptPanel {...props} session={{ ...base, timelineItems: [reply] }} />,
+    );
+    const message = screen.getByText("Reply");
+    const n = view.container.querySelectorAll("[data-timeline-key]").length;
+    view.rerender(
+      <TranscriptPanel
+        {...props}
+        session={{
+          ...base,
+          timelineItems: [
+            reply,
+            {
+              kind: "turnTarget",
+              itemKey: "target",
+              requestId: "request-1",
+              backendId: "did:key:z6MkTest:backend",
+              modelName: "test-model",
+              sequence: 1,
+            },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText("Reply")).toBe(message);
+    expect(view.container.querySelectorAll("[data-timeline-key]")).toHaveLength(n);
+    expect(view.container.querySelector("time")).toHaveAttribute(
+      "aria-label",
+      expect.stringContaining("test-model"),
+    );
+    expect(screen.queryByTestId("turn-target")).toBeNull();
+    expect(view.container).not.toHaveTextContent("did:key:");
+  });
+
+  it("reports a recovered attempt without declaring the turn failed", () => {
+    const props = { ...UNRELATED, inFlight: true, scroller: null, content: null };
+    const base = session("retry");
+    renderIn(
+      testApp(),
+      <TranscriptPanel
+        {...props}
+        session={{
+          ...base,
+          turnState: "running",
+          latestRequestOutcome: { failureReason: "Overloaded", cancelCause: null },
+        }}
+      />,
+    );
+    expect(screen.getByText(/earlier attempt/)).toBeVisible();
+    expect(screen.queryByText("This turn couldn't finish")).toBeNull();
+  });
+
   it("shows the target that served a turn and its switch notice", () => {
     const base = session("stable markdown");
     const props = { ...UNRELATED, inFlight: false, scroller: null, content: null };

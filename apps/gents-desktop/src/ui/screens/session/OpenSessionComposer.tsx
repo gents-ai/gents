@@ -680,7 +680,11 @@ export function OpenSessionComposer({
             stopButton
           ) : reason ? null : (
             <SessionSubmissionStatus
-              activityStatus={activityStatus}
+              activityStatus={
+                turnRunning && inFlight && (atBottom || stopping)
+                  ? null
+                  : activityStatus
+              }
               refresh={loadingStatus?.quiet ? loadingStatus : null}
               hint={
                 status.kind === "disabled" &&
