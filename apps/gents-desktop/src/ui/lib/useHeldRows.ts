@@ -85,14 +85,13 @@ export function useHeldRows(
       };
       load(window).then(
         (view) => {
-          if (
-            !settles() ||
-            !view ||
-            view.sessionId !== sessionId ||
-            view.nodeDid !== nodeDid
-          )
+          if (!active()) return;
+          if (!view || view.sessionId !== sessionId || view.nodeDid !== nodeDid) {
+            settles();
             return;
+          }
           if (view.unreadable) {
+            settles();
             setFailure({ message: view.unreadable, denied: false });
             failedRead.current = () => read(window, kind, apply, landed);
             return;
@@ -100,7 +99,7 @@ export function useHeldRows(
           failures.current = 0;
 
           apply(() => {
-            if (!active()) return;
+            if (!settles()) return;
             history.setState(({ owner, rows }) => ({
               owner: key,
               rows: applyRowsRead(
