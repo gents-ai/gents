@@ -591,14 +591,18 @@ export function createChatActions({
         : null;
     };
     if (!current()) return;
+    const intent = selection.captureIntent(store);
+    let session: DesktopSessionSnapshot | null;
     try {
-      await refreshSession(sessionId);
+      session = await refreshSession(sessionId);
     } catch (error) {
-      if (current()) reportFailure(actionFailure("refresh the queue for Steer", error));
+      if (selection.acceptsIntent(store, intent) && current())
+        reportFailure(actionFailure("refresh the queue for Steer", error));
       return;
     }
-    const session = current();
-    if (!session) return;
+    // Do not borrow a queue observed after navigation or a withdrawal/regrant.
+    if (!session || !selection.acceptsIntent(store, intent) || session !== current())
+      return;
     const queue = session.pendingQueue ?? [];
     const index = queue.findIndex((entry) => entry.requestId === requestId);
     const entry = queue[index];

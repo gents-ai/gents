@@ -230,6 +230,92 @@ describe("selected reads across fleet publications", () => {
     expect(await app.actions.refreshSession(sessionId)).toBe(tip);
   });
 
+  it.each([false, true])(
+    "retires the held copy behind an uncached listed selection (return: %s)",
+    async (back) => {
+      const { app, refresh, full, fetchSessionSnapshot } = opening();
+      const other = { ...summary, sessionId: "other" };
+      const fleet = (requesterDid: string | null) =>
+        publish(app, [node({ sessions: [{ ...summary, requesterDid }, other] })]);
+      fleet(null);
+      fetchSessionSnapshot.mockResolvedValueOnce({
+        ...tip,
+        turnState: "running",
+        latestRequestId: "old-turn",
+      });
+      await app.actions.refreshSession(sessionId);
+      app.actions.selectSession(other.sessionId);
+      app.actions.selectionMoved();
+      const pending = deferred<DesktopSessionSnapshot>();
+      fetchSessionSnapshot.mockReturnValueOnce(pending.promise);
+      const read = app.actions.refreshSession(other.sessionId);
+      fleet("another");
+      if (back) {
+        app.actions.selectSession(sessionId);
+        app.actions.selectionMoved();
+        const fresh = refresh();
+        expect.soft(app.stores.session.getState().session).toBeNull();
+        full.resolve(tip);
+        await fresh;
+      }
+      const next = sessionSnapshot(other);
+      pending.resolve(next);
+      expect(await read).toBe(back ? null : next);
+      expect(app.stores.session.getState().session).toBe(back ? tip : next);
+    },
+  );
+
+  it.each(["regrant", "navigation", "same selection"])(
+    "binds a deferred Steer to the queue read and selection that started it: %s",
+    async (route) => {
+      const owner = { nodeDid, sessionId, requestId: "turn", requestDocId: "doc" };
+      const running = sessionSnapshot({
+        nodeDid,
+        sessionId,
+        turnState: "running",
+        latestRequestId: owner.requestId,
+        latestRequestDocId: owner.requestDocId,
+      });
+      const listed = {
+        ...running,
+        pendingQueue: [
+          {
+            requestId: "queued",
+            requestDocId: "queued-doc",
+            content: "message",
+            editable: true,
+            steerable: true,
+            editGroup: "group",
+          },
+        ],
+      };
+      const read = deferred<DesktopSessionSnapshot>();
+      const steerPendingMessage = vi.fn();
+      const fetchSessionSnapshot = vi.fn().mockResolvedValue(listed);
+      const app = testApp({
+        session: running,
+        deployments: [granted],
+        api: { fetchSessionSnapshot, steerPendingMessage },
+      });
+      fetchSessionSnapshot.mockReturnValueOnce(read.promise);
+      const steer = app.actions.steerSentMessage(owner, "queued");
+      expect(fetchSessionSnapshot).toHaveBeenCalledOnce();
+      if (route === "regrant") {
+        publish(app, [refused]);
+        publish(app, [granted]);
+        await app.actions.refreshSession(sessionId);
+      } else if (route === "navigation") {
+        app.actions.selectSession("other");
+        app.actions.selectSession(sessionId);
+      }
+      read.resolve(listed);
+      await steer;
+      expect(steerPendingMessage).toHaveBeenCalledTimes(
+        route === "same selection" ? 1 : 0,
+      );
+    },
+  );
+
   it("keeps another selection's reads when the old requester changes", async () => {
     const { app, refresh, full, fetchSessionSnapshot } = opening();
     await app.actions.refreshSession(sessionId);

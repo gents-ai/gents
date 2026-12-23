@@ -761,14 +761,20 @@ export function createSessionReads({
       if (!client) return;
       const lostActive = active && withdrawn(active, client);
       let retired = lostActive ? active : null;
+      let dropHeld = false;
       for (const [key, { scope }] of recent) {
         const lost = scope === active ? lostActive : withdrawn(scope, client);
         if (!lost) continue;
         recent.delete(key);
         if (selects(scope.sessionId, scope.nodeDid)) retired = scope;
+        // A listed selection can leave the previous tip behind it until the
+        // new read lands. Evict that tip without retiring the new read.
+        else if (heldFor(readSession(sessionStore), scope.sessionId, scope.nodeDid))
+          dropHeld = true;
       }
       observed = client;
       if (client.clientDid) clientDid = client.clientDid;
+      if (dropHeld) setSession(null);
       if (retired) withdraw(retired.sessionId, retired.nodeDid);
     },
     refreshSession,

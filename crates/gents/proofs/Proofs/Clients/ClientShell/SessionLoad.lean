@@ -555,9 +555,12 @@ inductive Step : State → State → Prop where
   /-- the client runs again; the observer reads the selection at once -/
   | restart (s : State) (h : s.running = false) :
       Step s { s with running := true, fresh := true }.owe
-  /-- Drop an inactive target's copy. Withdrawal of the active target also
-  settles the load as refused and advances its fence (`withdrawal_fences_reads`). -/
-  | forget (s : State) (t : Nat) : Step s { s with recent := forgetRecent t s.recent }
+  /-- A withdrawn target can still be held behind the new selection until its
+  read lands. Evict both copies without disturbing that new read. Withdrawal of
+  the active target also retires its generation (`withdrawal_fences_reads`). -/
+  | forget (s : State) (t : Nat) : Step s
+      { s with recent := forgetRecent t s.recent,
+               shown := if s.shown = some t then none else s.shown }
   /-- the latest read's request for the newest rows is answered -/
   | preview (s : State) (t : Nat) (ok : Bool) (h : s.previewing = some t) :
       Step s (landPreview s t ok)
@@ -819,7 +822,10 @@ theorem invariant_step {s t : State} (hs : Invariant s) (step : Step s t) : Inva
   | restart h =>
       refine ⟨hi, ?_, ?_, ?_, hb, hr, hp⟩ <;> intros <;> simp [State.owe]
   | forget t =>
-      exact ⟨hi, hl, ho, hm, Nat.le_trans (forgetRecent_length _ _) hb, hr, hp⟩
+      refine ⟨hi, hl, ho, hm, Nat.le_trans (forgetRecent_length _ _) hb, ?_, hp⟩
+      intro u hu
+      obtain ⟨hs, hp, hl, hn⟩ := hr u hu
+      exact ⟨hs, hp, hl, by simp [hn]⟩
   | preview t ok h =>
       rcases landPreview_eq s t ok with he | ⟨hg, he⟩ <;> rw [he]
       · exact ⟨hi, hl, ho, hm, hb, hr, hp⟩
