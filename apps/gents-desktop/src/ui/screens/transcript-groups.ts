@@ -1,4 +1,8 @@
-import { readableReasoning } from "@source-inc/gents-desktop-chat";
+import {
+  type ActivityOwner,
+  lastActivity,
+  readableReasoning,
+} from "@source-inc/gents-desktop-chat";
 import type {
   RequestOriginView,
   RenderedTimelineItem,
@@ -83,9 +87,14 @@ const isBackgroundResult = (item: RenderedTimelineItem): item is AutomatedInputI
 export const isWakePrompt = (origin: RequestOriginView | null | undefined) =>
   origin?.kind === "backgroundCompletion" && !origin.notification;
 
-export function groupTranscript(items: RenderedTimelineItem[]): TranscriptEntry[] {
+export function groupTranscript(
+  items: RenderedTimelineItem[],
+  owner?: ActivityOwner,
+): TranscriptEntry[] {
+  const current = lastActivity(items, owner);
   const out: TranscriptEntry[] = [];
   let open: Extract<TranscriptEntry, { kind: "group" }> | null = null;
+  let currentGroup: Extract<TranscriptEntry, { kind: "group" }> | null = null;
   let results: BackgroundResult[] | null = null;
   const calls = new Map<string, RenderedToolCallView>();
   for (const item of items) {
@@ -98,6 +107,7 @@ export function groupTranscript(items: RenderedTimelineItem[]): TranscriptEntry[
         open = { kind: "group", key: item.itemKey, members: [], settled: false };
         out.push(open);
       }
+      if (item === current) currentGroup = open;
       for (const tool of inCallOrder(item.tools))
         open.members.push({ kind: "tool", key: tool.itemKey, tool });
       continue;
@@ -136,7 +146,7 @@ export function groupTranscript(items: RenderedTimelineItem[]): TranscriptEntry[
       out.push({ kind: "item", key: item.itemKey, item });
       continue;
     }
-    if (open) open.settled = true;
+    if (open && open !== currentGroup) open.settled = true;
     open = null;
     out.push({ kind: "item", key: item.itemKey, item });
   }

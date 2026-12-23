@@ -22,7 +22,7 @@ import { activityStatus } from "../src/ui/screens/activity-status";
 import { NO_WORKERS } from "../src/ui/screens/workers";
 import { NO_PARENT } from "../src/ui/screens/parentWork";
 import { renderIn, testApp } from "./app-fixture";
-import { liveAssistant } from "./timeline-fixture";
+import { liveAssistant, pendingUserTurn } from "./timeline-fixture";
 
 const render = (ui: ReactElement) => renderIn(testApp(), ui);
 
@@ -266,6 +266,58 @@ describe("activity status", () => {
     tools,
   });
 
+  it("keeps a running command visible behind a pending follow-up for another request", () => {
+    const commandGroup = group([
+      { ...running, requestId: "request-1", presentation: command({}) },
+      { ...edit, itemKey: "second" },
+    ]);
+    const label = (requestId: string) =>
+      activityStatus(
+        [commandGroup, pendingUserTurn({ itemKey: "pending", requestId })],
+        false,
+        session({}),
+      )?.label;
+    expect(label("request-2")).toBe("Running command…");
+    expect(label("request-1")).toBe("Working…");
+    const timelineItems = [
+      commandGroup,
+      pendingUserTurn({ itemKey: "pending", requestId: "request-2", content: "Next" }),
+    ];
+    const view = render(panel(session({ timelineItems }), true));
+    expect(screen.getByRole("button", { name: /Running cargo test/ })).toBeVisible();
+    view.rerender(
+      panel(session({ timelineItems, latestRequestId: "request-2" }), true),
+    );
+    expect(screen.queryByRole("button", { name: /Running cargo test/ })).toBeNull();
+  });
+
+  it("shows activity only while a read-only eval trial is in flight", () => {
+    const trial = (inFlight: boolean, turnState?: string | null) => (
+      <TranscriptPanel
+        readOnly
+        inFlight={inFlight}
+        scroller={null}
+        session={{
+          sessionId: "eval:test",
+          nodeDid: "node",
+          timelineItems: [],
+          turnState,
+        }}
+        workers={NO_WORKERS}
+        parentWork={NO_PARENT}
+        workerActions={{} as never}
+      />
+    );
+    const view = render(trial(true));
+    expect(screen.getByTestId("activity-status")).toHaveTextContent("Working…");
+    view.rerender(trial(true, null));
+    expect(screen.getByTestId("activity-status")).toHaveTextContent("Working…");
+    view.rerender(trial(true, "completed"));
+    expect(screen.queryByTestId("activity-status")).toBeNull();
+    view.rerender(trial(false));
+    expect(screen.queryByTestId("activity-status")).toBeNull();
+  });
+
   it("opens live command output from the transcript while the command runs", async () => {
     const active = {
       ...tool(command({}), "running"),
@@ -291,6 +343,11 @@ describe("activity status", () => {
     });
     view.rerender(panel(next, true));
     expect(screen.getByText("first output")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Running cargo test/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Hide detail" }));
     expect(screen.getByRole("button", { name: /Running cargo test/ })).toHaveAttribute(
       "aria-expanded",
       "true",

@@ -184,10 +184,11 @@ function WorkerRunStep({
   const reached = workers.byToolCall(first);
   const name =
     reached?.summary?.title ?? (p.kind === "agent" ? p.name : null) ?? "a session";
-  const running = tools.some((t) => t.statusKind === "running");
-  const failed = tools.some(
-    (t) => t.statusKind === "error" || t.statusKind === "failed",
-  );
+  const statuses = new Set(tools.map(stepStatus));
+  const status =
+    (["running", "failed", "stopped", "pending"] as const).find((status) =>
+      statuses.has(status),
+    ) ?? "done";
   const agentDid = reached?.summary?.agentDid ?? null;
   return (
     <ToolStep
@@ -204,7 +205,7 @@ function WorkerRunStep({
         )
       }
       detail={workerStory(tools)}
-      status={running ? "running" : failed ? "failed" : "done"}
+      status={status}
     >
       <ToolSteps className="-mx-2">
         {tools.map((tool) => (
@@ -381,7 +382,10 @@ export function ActivityGroup({
           >
             <ToolSteps
               openId={openStep}
-              onOpenIdChange={(id) => state.setOpenStep(entry.key, id)}
+              onOpenIdChange={(id) => {
+                if (chosen === undefined) state.setFolded(entry.key, false);
+                state.setOpenStep(entry.key, id);
+              }}
             >
               {placeWorkers(entry.members).map((m) =>
                 m.kind === "tool" ? (

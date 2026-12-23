@@ -224,7 +224,7 @@ export const stepStatus = (tool: RenderedToolCallView): ToolStepStatus => {
   if (tool.denial || tool.cancelCause) return "stopped";
   const kind = tool.statusKind;
   if (kind === "running") return "running";
-  if (kind === "error") return "failed";
+  if (kind === "error" || kind === "failed") return "failed";
   if (tool.presentation.kind === "command" && tool.presentation.failed) return "failed";
   return kind === "success" ? "done" : "pending";
 };

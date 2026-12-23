@@ -803,7 +803,15 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   const latest = session?.latestRequestOutcome;
   const running = inFlight && rows.joined;
   const status =
-    running && session ? activityStatus(messages, stopping, session) : null;
+    running && session
+      ? activityStatus(
+          messages,
+          stopping,
+          readOnly && session.turnState == null
+            ? { ...session, turnState: "running" }
+            : session,
+        )
+      : null;
   const creditsRequired =
     status &&
     "kind" in status &&
@@ -961,7 +969,11 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       };
     return arrivedRef.current.keys;
   }, [turns, sessionKey, rows.joined]);
-  const entries = useMemo(() => groupTranscript(turns), [turns]);
+  const { latestRequestId, latestRequestDocId, turnState } = session ?? {};
+  const entries = useMemo(
+    () => groupTranscript(turns, { latestRequestId, latestRequestDocId, turnState }),
+    [turns, latestRequestId, latestRequestDocId, turnState],
+  );
   /* each drawn item's message number, by its item key: a group's key is
      the key of the item it opens with */
   const sequences = useMemo(
