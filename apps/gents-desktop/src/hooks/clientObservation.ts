@@ -67,7 +67,7 @@ export function startClientObservation(
       refreshSession,
       rereadSession,
       readSessionUpdate,
-
+      selectedSessionUnresolved,
       defersUpdates: () => hidden() && !trackedRequestId(),
       onError: reportListenerError,
     });
@@ -112,6 +112,7 @@ export function startClientObservation(
             trackedRequestId(),
             selectedSessionUnresolved(),
             sessionListChanged,
+            isMobileTauriShell(),
           );
           await controller.request(scope);
         },

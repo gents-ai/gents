@@ -4,7 +4,14 @@ import {
 } from "@source-inc/gents-desktop-client";
 
 export type DesktopUpdateRefreshScope =
-  "snapshot" | "sessionDelta" | "storeUpdate" | "session" | "sessionEvent" | "full";
+  | "snapshot"
+  | "sessionDelta"
+  | "storeUpdate"
+  | "session"
+  | "sessionEvent"
+  | "full"
+  | "checkHealth"
+  | "checkStore";
 
 /** What the drain loop can be asked for: an update's scope, or a waiting
     phase's re-read, which continues its streak unless another request for
@@ -20,9 +27,12 @@ export function desktopUpdateRefreshScope(
   selectedTrackedRequestId: string | null,
   selectedSessionUnresolved = false,
   sessionListChanged = true,
+  checkAtRead = false,
 ): DesktopUpdateRefreshScope {
-  if (reason === "health")
-    return selectedSessionId && selectedSessionUnresolved ? "full" : "snapshot";
+  if (reason === "health") {
+    if (!selectedSessionId || !selectedSessionUnresolved) return "snapshot";
+    return checkAtRead ? "checkHealth" : "full";
+  }
   /* while the open session's turn is followed, an update that changed a row
      the session list shows still reads the list: the followed turn need not
      end soon (ProjectionDrain `OthersCatchUp`). The turn's own reply pieces
@@ -31,8 +41,10 @@ export function desktopUpdateRefreshScope(
     if (reason !== "store") return "full";
     return sessionListChanged ? "storeUpdate" : "sessionDelta";
   }
-  if (reason === "store" && selectedSessionId && !selectedSessionUnresolved)
-    return "storeUpdate";
+  if (reason === "store" && selectedSessionId) {
+    if (!selectedSessionUnresolved) return "storeUpdate";
+    if (checkAtRead) return "checkStore";
+  }
   return "full";
 }
 
@@ -41,6 +53,7 @@ const SESSION_DELTA = 1 << 1;
 const SESSION = 1 << 2;
 const INDEX_AFTER_TERMINAL = 1 << 3;
 const REREAD = 1 << 4;
+const CHECK_SESSION = 1 << 5;
 
 export type ProjectionController = {
   request: (scope: ProjectionRequest) => Promise<void>;
@@ -57,6 +70,7 @@ type ProjectionControllerOptions = {
       it is owed a full read (0: now), or null when a read covers it */
   readSessionUpdate: () => Promise<number | null>;
 
+  selectedSessionUnresolved?: () => boolean;
   defersUpdates?: () => boolean;
   onError?: (error: unknown) => void;
 };
@@ -71,6 +85,10 @@ function requestedWork(scope: ProjectionRequest) {
       return SESSION_DELTA;
     case "storeUpdate":
       return SNAPSHOT | SESSION_DELTA;
+    case "checkHealth":
+      return SNAPSHOT | CHECK_SESSION;
+    case "checkStore":
+      return SNAPSHOT | CHECK_SESSION | SESSION_DELTA;
     case "selection":
     case "session":
       return SESSION;
@@ -87,6 +105,7 @@ export function createProjectionController({
   refreshSession,
   rereadSession,
   readSessionUpdate,
+  selectedSessionUnresolved = () => true,
   defersUpdates = () => false,
   onError = () => {},
 }: ProjectionControllerOptions): ProjectionController {
@@ -97,9 +116,9 @@ export function createProjectionController({
   let disposed = false;
   /* the one full read an update not yet read in full is owed; a full read
      that starts after the update pays it */
-  let owed: ReturnType<typeof setTimeout> | undefined;
+  let owed: { timer: ReturnType<typeof setTimeout>; index: boolean } | undefined;
   const settleOwed = () => {
-    clearTimeout(owed);
+    clearTimeout(owed?.timer);
     owed = undefined;
   };
 
@@ -175,9 +194,13 @@ export function createProjectionController({
     let snapshot: Promise<void> | null = null;
     try {
       while (!disposed && pending !== 0) {
+        /* A notice during a phone's first read may have seen no session
+           yet. Only promote it to a full read if that is still true. */
+        if (pending & CHECK_SESSION && selectedSessionUnresolved()) enqueue(SESSION);
         const work = pending;
         pending = 0;
         moved = false;
+        let needsIndex = (work & SNAPSHOT) !== 0;
         try {
           const sessionId = currentSessionId();
           if (work & (SESSION | REREAD)) {
@@ -186,31 +209,31 @@ export function createProjectionController({
               work & SESSION ? refreshSession(sessionId) : rereadSession(sessionId),
             );
             if (
-              work & INDEX_AFTER_TERMINAL &&
-              !(work & SNAPSHOT) &&
-              next?.turnState &&
-              isTerminalTurnState(next.turnState)
-            ) {
-              snapshot = refreshIndex();
-            }
-            if (!sessionId && !(work & SNAPSHOT)) {
-              snapshot = refreshIndex();
-            }
+              !sessionId ||
+              (work & INDEX_AFTER_TERMINAL &&
+                next?.turnState &&
+                isTerminalTurnState(next.turnState))
+            )
+              needsIndex = true;
           } else if (sessionId && work & SESSION_DELTA && !defersUpdates()) {
             const owedRead = work & SNAPSHOT ? "session" : "sessionEvent";
             const due = await waitForSelection(readSessionUpdate());
             if (due === 0) enqueue(requestedWork(owedRead));
             else if (due !== null && owed === undefined && !disposed) {
-              owed = setTimeout(() => {
-                owed = undefined;
-                if (!defersUpdates()) void controller.request(owedRead);
-              }, due);
+              owed = {
+                index: owedRead === "sessionEvent",
+                timer: setTimeout(() => {
+                  owed = undefined;
+                  if (!defersUpdates()) void controller.request(owedRead);
+                }, due),
+              };
             }
           }
         } catch (error) {
           onError(error);
         }
-        if (work & SNAPSHOT) {
+        /* A moved read cannot tell us whether the old turn ended. */
+        if (needsIndex || (moved && work & (SESSION_DELTA | INDEX_AFTER_TERMINAL))) {
           try {
             snapshot = refreshIndex();
           } catch (error) {
@@ -229,6 +252,8 @@ export function createProjectionController({
     request(scope) {
       if (disposed) return Promise.resolve();
       enqueue(requestedWork(scope));
+      if (scope === "selection" && (owed?.index || pending & INDEX_AFTER_TERMINAL))
+        enqueue(SNAPSHOT);
       if (!active) {
         /* a burst of updates (a reconnect's snapshots, a turn's events)
            lands as one read: requests in the next moment join this one */

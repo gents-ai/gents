@@ -74,6 +74,66 @@ describe("createProjectionController", () => {
     },
   );
 
+  it.each(["sessionDelta", "sessionEvent"] as const)(
+    "keeps the previous turn's list read on selection during %s",
+    async (scope) => {
+      vi.useFakeTimers();
+      let selected = "a";
+      const closed = deferred();
+      const refreshSnapshot = vi.fn(async () => {});
+      const projection = controller({
+        currentSessionId: () => selected,
+        refreshSnapshot,
+        readSessionUpdate: async () => {
+          await closed.promise;
+          return null;
+        },
+        refreshSession: async (id) => {
+          if (id === "a") await closed.promise;
+          return null;
+        },
+      });
+      try {
+        const done = projection.request(scope);
+        await vi.advanceTimersByTimeAsync(BURST_MS);
+        selected = "b";
+        void projection.request("selection");
+        await vi.advanceTimersByTimeAsync(0);
+        await done;
+        expect(refreshSnapshot).toHaveBeenCalledOnce();
+      } finally {
+        closed.resolve();
+        projection.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each(["queued", "deferred"])(
+    "pays the old turn's %s list read when selecting a new session",
+    async (phase) => {
+      vi.useFakeTimers();
+      const refreshSnapshot = vi.fn(async () => {});
+      let selected = "a";
+      const projection = controller({
+        currentSessionId: () => selected,
+        readSessionUpdate: async () => 700,
+        refreshSnapshot,
+      });
+      try {
+        void projection.request("sessionDelta");
+        if (phase === "deferred") await vi.advanceTimersByTimeAsync(BURST_MS);
+        selected = "b";
+        await projection.request("selection");
+        await vi.runOnlyPendingTimersAsync();
+        expect(refreshSnapshot).toHaveBeenCalledOnce();
+      } finally {
+        projection.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
   it("does not delay a phone selection behind a burst or a live update", async () => {
     vi.useFakeTimers();
     const live = deferred();
