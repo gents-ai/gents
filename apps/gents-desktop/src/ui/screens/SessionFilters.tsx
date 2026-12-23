@@ -304,7 +304,7 @@ export function SessionFilters({
   value,
   onChange,
 }: {
-  sessions: SessionSummary[];
+  sessions: readonly SessionSummary[];
   nodeDids: readonly string[];
   value: SessionFilter;
   onChange: (next: SessionFilter) => void;
