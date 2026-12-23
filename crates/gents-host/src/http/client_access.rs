@@ -17,7 +17,6 @@ pub(super) fn owner(state: &RuntimeHttpState) -> Option<ClientAccessOwner> {
     Some(ClientAccessOwner::new(
         runtime.observation_node().clone(),
         runtime.runtime_node().identity.clone(),
-        state.client_access_decisions.clone(),
     ))
 }
 

@@ -196,7 +196,7 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
     let candidate_endpoints = RuntimeEndpoints::new(candidate.clone());
     let candidate_endpoint = candidate_endpoints.endpoint(runtime.did(), &url)?;
     let candidate_access = ConfigAccess::Graphql(candidate_endpoint.clone());
-    let service = ClientAccessOwner::new(node.clone(), runtime.clone(), Default::default());
+    let service = ClientAccessOwner::new(node.clone(), runtime.clone());
     Ok(VeraRuntime {
         _directory: directory,
         runtime,

@@ -32,6 +32,8 @@ pub enum ClientAccessError {
     ExpiredUnretained,
     #[error("the client access request has an invalid retained record")]
     Record,
+    #[error("the client access operation stopped before it finished")]
+    Interrupted,
     #[error(fmt = gents_protocol::error_chain::held)]
     Access(#[from] ConfigClientError),
     #[error(transparent)]
@@ -106,24 +108,43 @@ fn retained(response: &serde_json::Value) -> Result<Option<RetainedRequest>, Cli
 }
 
 #[cfg(feature = "embedded-node")]
+#[derive(Clone)]
 pub struct ClientAccessOwner {
     node: Arc<defra_node::Node>,
     identity: Arc<dyn NodeIdentity>,
-    decisions: Arc<nuclei::sync::Mutex<()>>,
+}
+
+/// Run `operation` to its end even when its caller stops waiting: a request
+/// dropped halfway would release the client access gate while a relationship
+/// change it started still lands.
+#[cfg(feature = "embedded-node")]
+async fn to_completion<T, F>(operation: F) -> Result<T, ClientAccessError>
+where
+    T: Send + 'static,
+    F: std::future::Future<Output = Result<T, ClientAccessError>> + Send + 'static,
+{
+    use tracing::Instrument as _;
+    let (send, receive) = nuclei::sync::oneshot::channel();
+    nuclei::spawn(
+        async move {
+            let _ = send.send(operation.await);
+        }
+        .in_current_span(),
+    )
+    .detach();
+    receive.await.map_err(|_| ClientAccessError::Interrupted)?
 }
 
 #[cfg(feature = "embedded-node")]
 impl ClientAccessOwner {
-    pub fn new(
-        node: Arc<defra_node::Node>,
-        identity: Arc<dyn NodeIdentity>,
-        decisions: Arc<nuclei::sync::Mutex<()>>,
-    ) -> Self {
-        Self {
-            node,
-            identity,
-            decisions,
-        }
+    pub fn new(node: Arc<defra_node::Node>, identity: Arc<dyn NodeIdentity>) -> Self {
+        Self { node, identity }
+    }
+
+    async fn decisions(&self) -> nuclei::sync::OwnedMutexGuard<()> {
+        crate::identity::client_access_gate(&self.node)
+            .lock_owned()
+            .await
     }
 
     fn runtime(&self) -> Result<ConfigAccess, ClientAccessError> {
@@ -156,7 +177,7 @@ impl ClientAccessOwner {
         caller: ClientAuthorization,
         request: ClientAccessRequest,
     ) -> Result<ClientAccessReceipt, ClientAccessError> {
-        let _decision = self.decisions.lock().await;
+        let _decision = self.decisions().await;
         let runtime = self.runtime()?;
         let existing = retained(
             &runtime
@@ -240,7 +261,16 @@ impl ClientAccessOwner {
         caller: ClientAuthorization,
         decision: DecideClientAccess,
     ) -> Result<ClientAccessReceipt, ClientAccessError> {
-        let _decision = self.decisions.lock().await;
+        let owner = self.clone();
+        to_completion(async move { owner.decide_serialized(caller, decision).await }).await
+    }
+
+    async fn decide_serialized(
+        &self,
+        caller: ClientAuthorization,
+        decision: DecideClientAccess,
+    ) -> Result<ClientAccessReceipt, ClientAccessError> {
+        let _decision = self.decisions().await;
         if decision.node_did != self.identity.did() {
             return Err(ClientAccessError::Refused);
         }
@@ -355,12 +385,21 @@ impl ClientAccessOwner {
     /// One owed-settlement pass's withdrawals for `caller`: the runtime acts
     /// as the caller under the credential its request carried and signs
     /// nothing (Lean `Identity.EnrollmentGrant.settlementStep`), serialized
-    /// with this runtime's client-access decisions.
+    /// with this node's client-access decisions and deliberate administration
+    /// grants (`client_access_gate`).
     pub async fn settle_withdrawals(
         &self,
         caller: ClientAuthorization,
     ) -> Result<Vec<gents_protocol::owed_settlement::OwedStanding>, ClientAccessError> {
-        let _decision = self.decisions.lock().await;
+        let owner = self.clone();
+        to_completion(async move { owner.settle_serialized(caller).await }).await
+    }
+
+    async fn settle_serialized(
+        &self,
+        caller: ClientAuthorization,
+    ) -> Result<Vec<gents_protocol::owed_settlement::OwedStanding>, ClientAccessError> {
+        let _decision = self.decisions().await;
         let runtime = self.runtime()?;
         let node_doc_id = self.node_document(&runtime).await?;
         let issuer = ConfigAccess::local_as(self.node.clone(), caller.actor().clone())

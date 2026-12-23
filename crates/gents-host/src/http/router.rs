@@ -59,7 +59,6 @@ pub struct RuntimeHttpStateInner {
     pub activation_observation: watch::Receiver<RuntimeActivationObservation>,
     pub replicated_schema: Arc<OnceCell<gents_protocol::peer_schema::ReplicatedSchema>>,
     pub serve_lifecycle: ServeLifecycleHandle,
-    pub client_access_decisions: Arc<nuclei::sync::Mutex<()>>,
     pub document_acp: gents_store::local::document_acp::DocumentAcp,
     /// The home's node key, which signs its status before the runtime that
     /// holds it too has started.
@@ -235,7 +234,6 @@ pub fn runtime_contract_router(
             .join("runs")
     });
     let state = RuntimeHttpState::new(RuntimeHttpStateInner {
-        client_access_decisions: Arc::new(nuclei::sync::Mutex::new(())),
         p2p_graphql,
         advertised_graphql,
         graphql: GraphqlEndpoint::anonymous(graphql),

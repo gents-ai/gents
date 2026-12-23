@@ -684,7 +684,6 @@ impl Home {
         crate::identity::client_access::ClientAccessOwner::new(
             self.node.clone(),
             self.runtime.clone(),
-            Default::default(),
         )
     }
 
@@ -1066,6 +1065,67 @@ async fn a_revoked_members_administration_is_never_restored() -> anyhow::Result<
     home.shutdown().await
 }
 
+/// The runtime revokes while a pass that read the receipts is about to
+/// restore: the pass's add takes no removal over, so the removal the
+/// revocation owes stays owed and the next pass issues it
+/// (`tla/SettlementRevocation.tla`).
+#[nuclei::test]
+async fn a_restoration_in_flight_leaves_a_later_revocations_removal_owed() -> anyhow::Result<()> {
+    let home = home(Provider::Local).await?;
+    let (_member_key, member) = enrolled_client().await?;
+    home.approve_over_an_owed_removal(&member).await?;
+    let owner = home.owner().await?;
+    owner
+        .delete_actor_relationship("Node", &home.node_doc, NODE_ADMINISTRATOR_RELATION, &member)
+        .await?;
+    let read = settlement::owing(&home.runtime()?, member.as_str()).await?;
+    home.revoke(Revocation::Runtime, member.as_str(), &member)
+        .await?;
+    settlement::restore_as(&owner, &home.node_doc, &read).await?;
+    let receipts = home.receipts(&member).await?;
+    assert!(
+        administration_owed(member.as_str(), &receipts),
+        "{receipts:?}"
+    );
+    assert!(
+        receipts.iter().all(|receipt| !receipt.restore),
+        "{receipts:?}"
+    );
+    home.settle_as_owner().await?;
+    assert!(!home.administers(&member).await?);
+    home.shutdown().await
+}
+
+/// A manager's deliberate grant waits for the settlement pass or decision in
+/// flight on its node, then closes the owed removal, so no pass undoes it.
+#[nuclei::test]
+async fn a_deliberate_grant_waits_for_the_pass_in_flight() -> anyhow::Result<()> {
+    let home = home(Provider::Local).await?;
+    let (_member_key, member) = enrolled_client().await?;
+    home.approve(member.as_str(), &member).await?;
+    home.withdraw_denial_as_node(member.as_str(), &member)
+        .await?;
+    let owner = home.owner().await?;
+    let gate = crate::identity::client_access_gate(&home.node);
+    let pass = gate.lock().await;
+    let grant =
+        owner.add_actor_relationship("Node", &home.node_doc, NODE_ADMINISTRATOR_RELATION, &member);
+    let mut grant = std::pin::pin!(grant);
+    assert!(futures::poll!(&mut grant).is_pending());
+    drop(pass);
+    grant.await?;
+    home.settle_as_owner().await?;
+    assert!(home.administers(&member).await?);
+    let receipts = home.receipts(&member).await?;
+    assert!(
+        receipts
+            .iter()
+            .all(|receipt| !receipt.owed && !receipt.restore),
+        "{receipts:?}"
+    );
+    home.shutdown().await
+}
+
 /// A settlement pass whose removal lands after an approval took it over
 /// leaves the approved member without the relation; the next pass restores it.
 #[nuclei::test]
@@ -1075,12 +1135,7 @@ async fn a_removal_overtaking_an_approval_is_restored() -> anyhow::Result<()> {
     home.approve_over_an_owed_removal(&member).await?;
     home.owner()
         .await?
-        .delete_actor_relationship(
-            "Node",
-            &home.node_doc,
-            NODE_ADMINISTRATOR_RELATION,
-            &member,
-        )
+        .delete_actor_relationship("Node", &home.node_doc, NODE_ADMINISTRATOR_RELATION, &member)
         .await?;
     home.settle_as_owner().await?;
     assert!(home.administers(&member).await?);

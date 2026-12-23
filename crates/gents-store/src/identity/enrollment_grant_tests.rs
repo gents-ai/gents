@@ -40,6 +40,19 @@ fn observe(
     }
 }
 
+/// Apply the restorations the production plan of a revocation closes.
+fn close_restorations(
+    planned: Result<Option<EnrollmentGrantWithdrawal>, EnrollmentGrantError>,
+    receipts: &mut [EnrollmentGrantReceipt],
+) {
+    let closed = planned
+        .unwrap()
+        .map_or_else(Vec::new, |withdrawal| withdrawal.restoring_doc_ids);
+    for receipt in receipts {
+        receipt.restore &= !closed.contains(&receipt.doc_id);
+    }
+}
+
 fn owe(
     member: &str,
     retired: &[String],
@@ -87,7 +100,12 @@ fn restore(
         return;
     }
     let holds = held.contains(&(member.to_owned(), EnrollmentGrantTuple::NodeAdministrator));
-    if restoration_step(administration_owed(member, receipts), holds) == RestorationStep::Restore {
+    let accounted = receipts
+        .iter()
+        .any(|receipt| receipt.accounts(member, EnrollmentGrantTuple::NodeAdministrator));
+    if restoration_step(administration_owed(member, receipts), holds, accounted)
+        == RestorationStep::Restore
+    {
         held.push((member.to_owned(), EnrollmentGrantTuple::NodeAdministrator));
     }
     for receipt in receipts {
@@ -139,6 +157,15 @@ fn grant_and_revocation_planners_replay_lean_traces() {
         let mut receipts: Vec<EnrollmentGrantReceipt> = Vec::new();
         let mut steps = Vec::new();
         for step in &input.steps {
+            let revocation = match step.action.as_str() {
+                "revoke" | "owe_revoke" => {
+                    EnrollmentGrantWithdrawal::plan(&step.request, &receipts)
+                }
+                "revoke_member" | "owe_revoke_member" | "expire" => {
+                    EnrollmentGrantWithdrawal::plan_membership(&step.member, &receipts)
+                }
+                _ => Ok(None),
+            };
             match step.action.as_str() {
                 "grant" | "grant_interrupted" => {
                     let request = step.request.as_str();
@@ -269,7 +296,9 @@ fn grant_and_revocation_planners_replay_lean_traces() {
                     let admitted = match tuple {
                         EnrollmentGrantTuple::Permission(_) => permission_grant_admitted(owed),
                         EnrollmentGrantTuple::NodeAdministrator => {
-                            take_over(&member, &mut receipts);
+                            for receipt in &mut receipts {
+                                receipt.owed &= receipt.member_did != member;
+                            }
                             true
                         }
                     };
@@ -294,6 +323,7 @@ fn grant_and_revocation_planners_replay_lean_traces() {
                 "restore" => restore(&step.member, &mut held, &mut receipts),
                 other => panic!("{}: unknown action {other}", input.name),
             }
+            close_restorations(revocation, &mut receipts);
             steps.push(observe(&input.subjects, &held, &receipts));
         }
         family::TraceOutput {
@@ -397,7 +427,7 @@ fn settlement_steps_match_lean() {
         settlement_step(i.owed, i.taken_over)
     });
     gents_lean_vocab::families::identity_enrollment_grant_restoration_step::replay(|i| {
-        restoration_step(i.owed, i.held)
+        restoration_step(i.owed, i.held, i.accounted_for)
     });
     gents_lean_vocab::families::identity_enrollment_grant_after_removal::replay(|i| {
         after_removal(i.taken_over)
