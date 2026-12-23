@@ -172,13 +172,13 @@ pub(super) async fn run(
     let asked = read_mailbox(work.clone(), true).await;
     source.asked(asked);
     source.reread_work();
-    // The queue is this home's own files, so only this computer's node reads its answers.
-    if source.node.local {
+    // The queue is this home's own files, so only this computer's node reads its answers, and
+    // following it creates its folders, which must not bring back a home that is gone.
+    if source.node.local && source.home.is_dir() {
         source.approvals = Some(approvals::follow(&source.home));
     }
-    // Held for the run's life and marked seen as each change is passed on: a receiver taken
-    // again on every pass would be "changed" from the moment one question arrived, and spin
-    // the loop.
+    // Held for the run's life: only `changed` marks a change seen, so one that arrives while an
+    // intent is handled is told on the next pass.
     let mut approval_watch = source.approvals.as_ref().map(|approvals| approvals.watch());
     let mut lost = None;
     let next = loop {
@@ -200,9 +200,6 @@ pub(super) async fn run(
             },
         }
         source.follow_approvals();
-        if let Some(watch) = &mut approval_watch {
-            watch.borrow_and_update();
-        }
     };
     // The feeds end once nothing reads them, and a waiting sign-in once cancelled; the rest
     // end with their reads.
@@ -3502,7 +3499,9 @@ impl Source {
     /// waiting question is asked aloud, and one answered or expired is
     /// settled.
     fn follow_approvals(&mut self) {
-        let approvals = self.waiting_approvals();
+        let Some(approvals) = self.approvals.as_ref().map(Approvals::waiting) else {
+            return;
+        };
         let Some(speaking) = &mut self.speaking else {
             return;
         };

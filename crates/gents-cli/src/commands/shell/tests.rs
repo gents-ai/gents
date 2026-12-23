@@ -7036,17 +7036,18 @@ async fn waiting_edit(
     root: &std::path::Path,
     tool: &str,
 ) -> (String, nuclei::Task<anyhow::Result<bool>>) {
-    use gents_session::plugin_approval::workspace::{Binding, BindingAction, Scope, WorkspaceKey};
+    use gents_session::plugin_approval::workspace::{
+        save_mode, Binding, BindingAction, Mode, WorkspaceKey,
+    };
     use gents_session::plugin_approval::{ask, mark_listening, Request, WAIT};
     let input = concat!(
         r#"{"path":"notes.txt","edits":[{"old_text":"two","new_text":"2","replace_all":false}],"#,
         r#""raw_json":false,"dry_run":false,"match_mode":null,"expected_content_hash":null}"#
     );
+    let key = WorkspaceKey::canonical(OWNER, "did:key:zUser", &did("a"), root).unwrap();
+    let settings = save_mode(home, &key, 0, Mode::Ask, None).unwrap();
     let binding = Binding {
-        scope: Scope {
-            workspace: WorkspaceKey::canonical(OWNER, "did:key:zUser", &did("a"), root).unwrap(),
-            revision: 1,
-        },
+        scope: settings.scope(),
         action: BindingAction::FileMutation {
             tool: "edit".to_owned(),
             input_digest: gents_protocol::digest::sha256_hex(input),
