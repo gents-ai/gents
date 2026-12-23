@@ -1240,7 +1240,14 @@ inductive TenantSaveOutcome where
 
 /-- Multi-tenant `ToolsSave` admission pinned to `hostingNodeId`, enforcing
 BOTH `actorTenantActive` (initiating tenant active!) AND `tenantActive` on the
-target document's tenant, AND `tenantToolCeiling` with authenticated `TrustedCatalog`! -/
+target document's tenant, AND `tenantToolCeiling` with authenticated `TrustedCatalog`!
+
+Precedence: for a non-node-admin actor, `tenantToolCeiling` is checked before
+`baseOutcome` so a tenant actor requesting a capability hard-forbidden by the
+ceiling (such as `enable_pack_install` or `host.bash`) always receives
+`refusedExceedsTenantCeiling` instead of a misleading `refusedGrantNotHeld`
+asking the operator to grant it. Tenant-permitted operator grants (such as
+`policy`) pass the ceiling check and defer to `baseOutcome`. -/
 def decideTenantToolsSave (s : State) (cat : TrustedCatalog) (hostingNodeId : String)
     (actor : DID) (actingTenant : Option TenantId) (target : ToolsTarget)
     (tenantCatalogEnforced : Bool)
@@ -1259,15 +1266,14 @@ def decideTenantToolsSave (s : State) (cat : TrustedCatalog) (hostingNodeId : St
         else if !tenantActive s hostingNodeId t then
           .refusedTenantSuspended
         else
-          match baseOutcome with
-          | .saved =>
-              let merged := applyPatch stored patch
-              if !isPinnedHostingNodeAdmin s hostingNodeId t actor &&
-                  !tenantToolCeiling s cat t tenantCatalogEnforced merged then
-                .refusedExceedsTenantCeiling
-              else
-                .saved merged
-          | other => .refusedBase other
+          let merged := applyPatch stored patch
+          if !isPinnedHostingNodeAdmin s hostingNodeId t actor &&
+              !tenantToolCeiling s cat t tenantCatalogEnforced merged then
+            .refusedExceedsTenantCeiling
+          else
+            match baseOutcome with
+            | .saved => .saved merged
+            | other => .refusedBase other
 
 /-- State-grounded Tools-document binding check: reads `selectedTools` directly
 from `ps.toolsDocOf "tenant_configuration" toolsDocId` (never caller-supplied!)
@@ -1314,22 +1320,38 @@ theorem tenant_engineer_cannot_self_escalate
         · cases hSaved
         · split at hSaved
           · cases hSaved
-          · cases baseOutcome with
-            | saved =>
-              simp only [isPinnedHostingNodeAdmin, hNoNodeAdmin, Bool.and_false,
-                Bool.not_false, Bool.true_and] at hSaved
-              split at hSaved
-              · cases hSaved
-              · rename_i hNotFail
+          · simp only [isPinnedHostingNodeAdmin, hNoNodeAdmin, Bool.and_false,
+              Bool.not_false, Bool.true_and] at hSaved
+            split at hSaved
+            · cases hSaved
+            · rename_i hNotFail
+              cases baseOutcome with
+              | saved =>
                 have hEq : applyPatch stored patch = merged := by injection hSaved
                 rw [← hEq]
                 refine ⟨t, rfl, ?_⟩
                 cases hC : tenantToolCeiling s cat t tenantCatalogEnforced (applyPatch stored patch) with
                 | true => rfl
                 | false => simp [hC] at hNotFail
-            | refusedShared | refusedGrantNotHeld | refusedDropsSettings
-            | refusedPluginNotInstalled | refusedLosesOwnControl =>
-              cases hSaved
+              | refusedShared | refusedGrantNotHeld | refusedDropsSettings
+              | refusedPluginNotInstalled | refusedLosesOwnControl =>
+                cases hSaved
+
+theorem tenant_ceiling_precedes_base_refusal
+    (s : State) (cat : TrustedCatalog) (hostingNodeId : String) (actor : DID)
+    (actingTenant : Option TenantId) (target : ToolsTarget) (t : TenantId)
+    (tenantCatalogEnforced : Bool) (stored : ToolsProfile) (patch : ToolsPatch)
+    (baseOutcome : SelfConfig.ToolsSave.Outcome)
+    (hActorActive : actorTenantActive s hostingNodeId actor actingTenant = true)
+    (hAllowed : allowed 6 s actor "tenant_configuration" target.docId "update" = true)
+    (hParent : docParentTenant s "tenant_configuration" target.docId = some t)
+    (hNode : tenantNodeId s t = some hostingNodeId)
+    (hActive : tenantActive s hostingNodeId t = true)
+    (hNotAdmin : isPinnedHostingNodeAdmin s hostingNodeId t actor = false)
+    (hExceeds : tenantToolCeiling s cat t tenantCatalogEnforced (applyPatch stored patch) = false) :
+    decideTenantToolsSave s cat hostingNodeId actor actingTenant target
+      tenantCatalogEnforced stored patch baseOutcome = .refusedExceedsTenantCeiling := by
+  simp [decideTenantToolsSave, hActorActive, hAllowed, hParent, hNode, hActive, hNotAdmin, hExceeds]
 
 /-- End-to-end hardened witness covering ALL Codex & Opus tool-ceiling findings:
 1. Self-declared plugin/datastore claims are ignored: unapproved or empty-digest

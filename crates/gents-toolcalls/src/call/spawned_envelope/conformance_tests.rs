@@ -139,7 +139,7 @@ impl World {
                     )
                     .0,
                 ),
-                Path::Child => gents_loop::loop_stream::child_envelope(&parent),
+                Path::Child => gents_loop::loop_stream::child_envelope(&parent, offered),
                 Path::Background => Some(super::background_envelope(
                     &parent,
                     super::BackgroundAdmission {

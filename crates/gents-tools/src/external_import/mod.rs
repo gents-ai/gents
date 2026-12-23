@@ -3,6 +3,8 @@ pub mod chunking;
 mod env_apply;
 pub mod filter;
 pub mod hooks;
+#[cfg(test)]
+mod load_tests;
 mod session_apply;
 pub mod tool;
 pub mod types;
@@ -328,6 +330,31 @@ pub async fn apply_import_with_progress(
     expected_digest: Option<&str>,
     on_progress: Option<&(dyn Fn(&ImportProgress) + Send + Sync)>,
 ) -> Result<ImportApplyReport, ExternalImportError> {
+    apply_bounded(
+        access,
+        target,
+        roots,
+        options,
+        expected_digest,
+        on_progress,
+        SESSION_CONCURRENCY,
+    )
+    .await
+}
+
+// A single import can use one signing socket per active batch. Leave room
+// for other writers under Defra's 32-connection signing limit.
+const SESSION_CONCURRENCY: usize = 16;
+
+async fn apply_bounded(
+    access: &ConfigAccess,
+    target: &ImportTarget<'_>,
+    roots: &ImportRoots,
+    options: &ImportOptions,
+    expected_digest: Option<&str>,
+    on_progress: Option<&(dyn Fn(&ImportProgress) + Send + Sync)>,
+    session_concurrency: usize,
+) -> Result<ImportApplyReport, ExternalImportError> {
     let plan = build_plan(access, target.node_did, target.agent_did, roots, options).await?;
     if let Some(expected) = expected_digest {
         if expected.trim() != plan.preview.digest {
@@ -372,7 +399,6 @@ pub async fn apply_import_with_progress(
 
     if options.include_history {
         use futures::stream::{self, StreamExt as _};
-        const SESSION_CONCURRENCY: usize = 10;
         let mut active_sessions = Vec::new();
         for (session, cursor, action) in plan.sessions_planned {
             if action == SyncAction::SkipUnchanged {
@@ -425,7 +451,7 @@ pub async fn apply_import_with_progress(
                 (session.session_id.clone(), action, res)
             },
         ))
-        .buffer_unordered(SESSION_CONCURRENCY);
+        .buffer_unordered(session_concurrency);
 
         let mut done = 0usize;
         while let Some((session_id, action, outcome)) = results.next().await {

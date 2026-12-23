@@ -4,8 +4,23 @@ use std::path::{Path, PathBuf};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::args::ServiceNetworkArgs;
+use crate::args::{P2pTransportArg, ServiceNetworkArgs};
 use crate::native_service::{CommandRunner, NativeServiceManager};
+
+/// Resolve effective P2P transport in strict precedence order
+/// (`Proofs/Clients/P2pTransportConfig.lean`, `P2pTransportConfig.resolve`):
+/// CLI flag > `GENTS_P2P_TRANSPORT` env > `network.json` > recorded `runtime.json` > default (`pinc`).
+pub fn resolve_p2p_transport(
+    cli: Option<P2pTransportArg>,
+    env: Option<P2pTransportArg>,
+    network_settings: Option<P2pTransportArg>,
+    recorded_runtime: Option<P2pTransportArg>,
+) -> P2pTransportArg {
+    cli.or(env)
+        .or(network_settings)
+        .or(recorded_runtime)
+        .unwrap_or(P2pTransportArg::Pinc)
+}
 
 /// Listen settings `gents runtime server` applies for each flag it is not given. The
 /// native service definition stays `gents server --home <HOME> --system-log`, so the
@@ -20,6 +35,8 @@ pub struct NetworkSettings {
     /// Gents picked `http_port` because the port before it was taken; a person did not.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub http_port_picked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p2p_transport: Option<P2pTransportArg>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub p2p_bind_addr: Option<IpAddr>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -162,6 +179,7 @@ impl NetworkSettings {
             http_addr: args.http_addr.or(base.http_addr),
             http_port: args.http_port.or(base.http_port),
             http_port_picked: args.http_port.is_none() && base.http_port_picked,
+            p2p_transport: args.p2p_transport.or(base.p2p_transport),
             p2p_bind_addr: args.p2p_bind_addr.or(base.p2p_bind_addr),
             p2p_port: args.p2p_port.or(base.p2p_port),
             p2p_public_addrs: args
@@ -178,6 +196,7 @@ impl NetworkSettings {
             self.http_addr.unwrap_or(DEFAULT_HTTP_ADDR),
             self.http_port.unwrap_or(crate::state::DEFAULT_HTTP_PORT),
         );
+        let transport = self.p2p_transport.unwrap_or(P2pTransportArg::Pinc).as_str();
         let p2p_addr = self.p2p_bind_addr.unwrap_or(DEFAULT_HTTP_ADDR);
         let p2p = match self.p2p_port.filter(|port| *port != 0) {
             Some(port) => SocketAddr::new(p2p_addr, port).to_string(),
@@ -201,7 +220,7 @@ impl NetworkSettings {
             self.p2p_hubs.join(",")
         };
         format!(
-            "network: http={http} p2p={p2p} p2p_public_addrs={public_addrs} p2p_hubs={hubs} (configured; applies at the next start)"
+            "network: http={http} p2p_transport={transport} p2p={p2p} p2p_public_addrs={public_addrs} p2p_hubs={hubs} (configured; applies at the next start)"
         )
     }
 }
@@ -363,6 +382,7 @@ mod tests {
             http_addr: Some("100.64.0.7".parse().unwrap()),
             http_port: Some(9393),
             http_port_picked: false,
+            p2p_transport: None,
             p2p_bind_addr: Some("0.0.0.0".parse().unwrap()),
             p2p_port: Some(4455),
             p2p_public_addrs: vec!["203.0.113.7:4455".parse().unwrap()],
@@ -530,13 +550,21 @@ mod tests {
     fn summary_reports_effective_values() {
         assert_eq!(
             NetworkSettings::default().summary(),
-            "network: http=127.0.0.1:9191 p2p=127.0.0.1:random p2p_public_addrs=none p2p_hubs=none (configured; applies at the next start)"
+            "network: http=127.0.0.1:9191 p2p_transport=pinc p2p=127.0.0.1:random p2p_public_addrs=none p2p_hubs=none (configured; applies at the next start)"
         );
         assert_eq!(
             tailnet_settings().summary(),
             format!(
-                "network: http=100.64.0.7:9393 p2p=0.0.0.0:4455 p2p_public_addrs=203.0.113.7:4455 p2p_hubs={SAMPLE_HUB} (configured; applies at the next start)"
+                "network: http=100.64.0.7:9393 p2p_transport=pinc p2p=0.0.0.0:4455 p2p_public_addrs=203.0.113.7:4455 p2p_hubs={SAMPLE_HUB} (configured; applies at the next start)"
             )
+        );
+        assert_eq!(
+            NetworkSettings {
+                p2p_transport: Some(P2pTransportArg::None),
+                ..Default::default()
+            }
+            .summary(),
+            "network: http=127.0.0.1:9191 p2p_transport=none p2p=127.0.0.1:random p2p_public_addrs=none p2p_hubs=none (configured; applies at the next start)"
         );
     }
 
@@ -626,5 +654,73 @@ mod tests {
             .exists());
         assert!(!network_settings_path(&config.home).exists());
         assert!(runner.calls.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn p2p_transport_persists_in_network_json_and_keeps_service_definition_valid() {
+        for platform in [NativeServicePlatform::Macos, NativeServicePlatform::Linux] {
+            let (_root, config, definition) = install_on(platform, &["--p2p-transport", "none"]);
+            assert!(
+                !definition.contains("--p2p-transport"),
+                "service definition must stay fixed so native validation accepts it: {definition}"
+            );
+            let manager = NativeServiceManager::with_runner(
+                config.clone(),
+                platform,
+                StoppedSupervisor::default(),
+            );
+            assert!(
+                manager.status().is_ok(),
+                "installed definition must pass native service parsing on {platform:?}"
+            );
+            let persisted = NetworkSettings::read(&config.home).unwrap();
+            assert_eq!(persisted.p2p_transport, Some(P2pTransportArg::None));
+            assert_eq!(
+                fs::read_to_string(network_settings_path(&config.home)).unwrap(),
+                "{\n  \"p2p_transport\": \"none\"\n}\n"
+            );
+
+            let preserved = persisted.apply(&install_network(&["--http-port", "9494"]));
+            assert_eq!(preserved.p2p_transport, Some(P2pTransportArg::None));
+
+            let switched = preserved.apply(&install_network(&["--p2p-transport", "pinc"]));
+            assert_eq!(switched.p2p_transport, Some(P2pTransportArg::Pinc));
+
+            let reset = switched.apply(&install_network(&["--reset-network"]));
+            assert_eq!(reset.p2p_transport, None);
+            assert_eq!(reset, NetworkSettings::default());
+        }
+    }
+
+    #[test]
+    fn p2p_transport_resolution_conforms_to_lean_model() {
+        use gents_lean_vocab::families::p2p_transport_config_resolve;
+
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum TransportChoice {
+            Unset,
+            None,
+            Pinc,
+        }
+
+        impl From<TransportChoice> for Option<P2pTransportArg> {
+            fn from(choice: TransportChoice) -> Self {
+                match choice {
+                    TransportChoice::Unset => None,
+                    TransportChoice::None => Some(P2pTransportArg::None),
+                    TransportChoice::Pinc => Some(P2pTransportArg::Pinc),
+                }
+            }
+        }
+
+        p2p_transport_config_resolve::replay::<P2pTransportArg, TransportChoice>(|input| {
+            resolve_p2p_transport(
+                input.cli.into(),
+                input.env.into(),
+                input.network_settings.into(),
+                input.recorded_runtime.into(),
+            )
+        });
     }
 }

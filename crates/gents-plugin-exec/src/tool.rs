@@ -295,10 +295,11 @@ impl PluginTool {
                     deferred_writes = self.defer_writes(context, &mut call.outcome.output)?;
                     Ok((call.outcome.output, call.binding_note))
                 }
-                _ => Err(tool_error(format!(
-                    "plugin {} did not return a result: {}",
-                    call.coordinate, call.outcome.diagnostics
-                ))),
+                _ => Err(tool_error(
+                    call.outcome
+                        .failure_summary(&call.coordinate)
+                        .expect("non-success plugin outcome has a failure summary"),
+                )),
             });
         Invoked {
             result,
@@ -426,7 +427,10 @@ fn bound_schema(
     for field in fields {
         anyhow::ensure!(
             gents_store::graphql::validate_graphql_name(&field.name).is_ok()
-                && field.fill.is_some()
+                && field
+                    .fill
+                    .as_ref()
+                    .is_some_and(gents_documents::WriteToolFieldFill::is_runtime_fill)
                 && !field.required
                 && seen.insert(&field.name),
             "plugin input_fields must be distinct runtime-filled fields with required omitted"

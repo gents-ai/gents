@@ -354,7 +354,7 @@ fn classify_cause(
         }
         CompletionFailure::Capture(kind) => {
             crate::completion_retry::capture_failure_origin(*kind)
-                != crate::completion_retry::FailureOrigin::RetryableTransport
+                != crate::completion_retry::FailureOrigin::CaptureStoreTransient
         }
         CompletionFailure::Provider(_) => {
             !report.malformed_tool_call

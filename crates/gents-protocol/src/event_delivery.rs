@@ -7,6 +7,41 @@ pub enum EventConsumer {
     CallbackBinding { binding_id: String },
 }
 
+impl EventConsumer {
+    pub fn consumer_kind(&self) -> &'static str {
+        match self {
+            Self::Trigger { .. } => "trigger",
+            Self::CallbackBinding { .. } => "callback_binding",
+        }
+    }
+
+    pub fn consumer_id(&self) -> &str {
+        match self {
+            Self::Trigger { trigger_id } => trigger_id,
+            Self::CallbackBinding { binding_id } => binding_id,
+        }
+    }
+
+    pub fn tenant_id(&self) -> Option<&str> {
+        let (tenant_id, _) =
+            crate::trigger_delivery::split_scoped_automation_key(self.consumer_id());
+        (!tenant_id.is_empty()).then_some(tenant_id)
+    }
+
+    pub fn cursor_key(&self, owner_did: &str, source_collection: &str) -> String {
+        match self {
+            Self::Trigger { trigger_id } => crate::trigger_delivery::durable_fire_key(
+                "arrival-cursor",
+                &[owner_did, trigger_id, source_collection],
+            ),
+            Self::CallbackBinding { binding_id } => crate::trigger_delivery::durable_fire_key(
+                "callback-arrival-cursor",
+                &[owner_did, binding_id, source_collection],
+            ),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EventGroupState {

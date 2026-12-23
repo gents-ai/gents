@@ -93,10 +93,12 @@ pub(crate) fn topic(kind: &str, grants: SourceHelpGrants) -> Option<String> {
             } else {
                 "Installing needs self_config.enable_pack_install (not granted here)."
             };
+            let single_round_hint = gents_pack::source::SINGLE_ROUND_DATA_CALLS_HINT;
             format!(
                 "source plugin: a workspace of kind plugin builds to the plugin node/ID.\n\
 spec: {{language: js|ts|rust|..., entry?: PATH (default src/main.EXT), description?, input_schema?: JSON Schema, data?: {{collections: [application collections], ops: [query|insert|update|delete], stamped?: {{FIELD: caller_did|session_id|request_doc_id|tool_call_doc_id|job_row_doc_id|chain_root_doc_id}}}}}}\n\
-Files: the entry file; other files under src/ are its modules; tests/NAME.json is one case: {{\"input\": JSON, \"expect\": JSON}}, compared with the plugin's whole output. JS/TS plugins compile in process via oxc + QuickJS WASM (no javy) and accept module.exports, export default, or export function main.\n\
+Data wire contract (when spec.data is declared): query live rows by returning {{\"data_calls\":{{\"requests\":[{{\"id\":ID,\"query\":{{\"collection\":NAME,\"filter\":{{...}},\"order\"?:{{...}},\"limit\":N,\"offset\"?:N,\"fields\":[...]}}}}],\"state\"?:JSON}}}} (filter values accept \"$caller.did\"); the host re-invokes the plugin with {{\"data_results\":{{ID:{{\"result\":{{\"rows\":[...]}}}}|{{\"error\":STR}}}},\"state\"?:JSON}}. Mutate rows by returning {{\"writes\":[{{\"op\":\"insert\"|\"update\"|\"delete\",\"collection\":NAME,\"doc_id\"?:ID,\"fields\":{{...}},\"on_conflict\"?:\"ignore\"|\"fail\"}}]}} (omit data.stamped fields; the host fills them).\n\
+Files: the entry file; other files under src/ are its modules; tests/NAME.json is one case: {{\"input\": JSON, \"expect\": JSON}}, compared with the plugin's whole output. {single_round_hint}. JS/TS plugins compile in process via oxc + QuickJS WASM (no javy) and accept module.exports, export default, or export function main.\n\
 Verdicts: verified (installable); no_cases (add a case); compile_failed; checks_failed; cases_failed; restricted (options.case ran one case: never installable).\n\
 {authority_note} {install_note}\n\
 Recipe:\n\
@@ -138,7 +140,7 @@ source build ID with options.install installs a verified build at once; source i
         }
         "view" => {
             let schema_note = if grants.schema_tool {
-                "Install creates the lens and the view in one transaction and needs the get-collection and add-view (and add-lens) node permissions. Query the installed view with db {\"argv\":[\"query\",\"find\"],\"options\":{\"collection\":COLLECTION}}."
+                "Install creates the lens and the view in one transaction and needs the get-collection and add-view (and add-lens) node permissions. Query the installed view with db {\"argv\":[\"query\",\"find\"],\"options\":{\"collection\":COLLECTION,\"fields\":[\"FIELD\"]}}."
             } else {
                 "Installing a view needs built_ins.enable_schema_tool (not granted here) plus the get-collection and add-view (and add-lens) node permissions."
             };

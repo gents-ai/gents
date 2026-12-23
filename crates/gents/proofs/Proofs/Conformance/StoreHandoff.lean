@@ -2,25 +2,39 @@ import Proofs.Store.StoreHandoff
 import Proofs.Conformance.Family
 import Lean
 
+namespace StoreHandoff
+
+deriving instance Lean.ToJson for HolderKind, Decision, CliOfflineAction
+
+attribute [conformance_function] decideHeld cliOfflineAction
+
+end StoreHandoff
+
 namespace Conformance.StoreHandoff
 open Lean _root_.StoreHandoff
 
-deriving instance ToJson for Decision
-
-/-- `held` with `releasing` names the holder's declaration in its lock file;
-`free` carries `releasing := false`. -/
+/-- `held` with `holder_kind` and `releasing` names the holder's declaration in
+its lock file; `free` carries `holder_kind := .runtime` and `releasing := false`. -/
 structure ObservationWire where
   held : Bool
+  holder_kind : HolderKind
   releasing : Bool
   deriving ToJson
 
 def ObservationWire.toObservation (wire : ObservationWire) : Observation :=
-  if wire.held then .held wire.releasing else .free
+  if wire.held then .held wire.holder_kind wire.releasing else .free
 
 @[conformance_family]
 def decisions : Conformance.Family ObservationWire Decision where
-  inputs := [{ held := false, releasing := false }, { held := true, releasing := false },
-    { held := true, releasing := true }]
+  inputs := [
+    { held := false, holder_kind := .runtime, releasing := false },
+    { held := true, holder_kind := .runtime, releasing := false },
+    { held := true, holder_kind := .runtime, releasing := true },
+    { held := true, holder_kind := .cli, releasing := false },
+    { held := true, holder_kind := .cli, releasing := true },
+    { held := true, holder_kind := .unknown, releasing := false },
+    { held := true, holder_kind := .unknown, releasing := true }
+  ]
   model := fun i => decide i.toObservation
 
 /-- `directory_held` names whether the engine's own lock on the data directory

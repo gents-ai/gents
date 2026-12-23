@@ -20,26 +20,39 @@ inductive Origin where
   | spawnedByPluginChild
   deriving DecidableEq, Repr
 
-/-- Only an invocation the model started receives a tool dispatcher. A child
-receives none, and neither does the background invocation a child spawns:
-with a dispatcher it would compose under a fresh `maxEffects` budget and
-could spawn its like in turn, so delegation would be unbounded in depth. -/
+/-- A background invocation spawned by a model-originated call receives a
+dispatcher, while a background invocation spawned by a plugin child does not,
+so background spawns cannot chain indefinitely across independent tasks. -/
 def dispatcherFor : Origin → Bool
   | .accepted | .spawnedByAccepted => true
   | .pluginChild | .spawnedByPluginChild => false
 
-def childDispatcher : Bool := dispatcherFor .pluginChild
+/-- A synchronous child invocation at parent composition depth `depth` receives
+a tool dispatcher while the next depth stays strictly below
+`maxCompositionDepth`. Depth 0 is a model-originated call (e.g. `script`),
+depth 1 its child (e.g. `darwin`), depth 2 a grandchild (e.g. `decision`), up
+to `maxCompositionDepth - 1`; reaching `maxCompositionDepth` grants no
+dispatcher, bounding delegation depth strictly. -/
+def childDispatcherAt (depth : Nat) : Bool :=
+  depth + 1 < maxCompositionDepth
 
-theorem children_cannot_delegate (selectedGrant : Bool) :
-    available selectedGrant childDispatcher = false := by
-  simp [available, childDispatcher, dispatcherFor]
+def childDispatcherAtCap : Bool := childDispatcherAt (maxCompositionDepth - 1)
+
+theorem depth_limit_terminates_delegation (selectedGrant : Bool) (depth : Nat)
+    (h : maxCompositionDepth ≤ depth + 1) :
+    available selectedGrant (childDispatcherAt depth) = false := by
+  have hlt : ¬ (depth + 1 < maxCompositionDepth) := Nat.not_lt.mpr h
+  simp [available, childDispatcherAt, hlt]
+
+theorem child_at_cap_cannot_delegate (selectedGrant : Bool) :
+    available selectedGrant childDispatcherAtCap = false :=
+  depth_limit_terminates_delegation selectedGrant (maxCompositionDepth - 1) (by decide)
 
 theorem spawned_by_child_cannot_delegate (selectedGrant : Bool) :
     available selectedGrant (dispatcherFor .spawnedByPluginChild) = false := by
   simp [available, dispatcherFor]
 
-/-- Every composing invocation was started by the model, so composition depth
-is one whatever a script spawns. -/
+/-- Every background invocation that delegates was started by the model. -/
 theorem delegation_requires_model_origin (selectedGrant : Bool) (origin : Origin)
     (h : available selectedGrant (dispatcherFor origin) = true) :
     origin = .accepted ∨ origin = .spawnedByAccepted := by
@@ -298,5 +311,75 @@ theorem a_headless_call_never_asks (operatorAllows : Bool) :
       (uncoveredBind false operatorAllows).bound = false ∧
       (uncoveredBind false operatorAllows).allowHint = true := by
   cases operatorAllows <;> decide
+
+/-- Bounds on multimodal image parts hoisted on the host from composed child
+tool results and forwarded up through the parent plugin's output envelope. -/
+def maxForwardedParts : Nat := 8
+def maxForwardedTotalBytes : Nat := 4 * 1024 * 1024
+
+/-- Whether one more child image part of `partBytes` (covering both `data` and
+`mimeType`) may be buffered on the host for forwarding to the parent plugin's
+final output. -/
+def admitForwardedPart (currentCount currentBytes partBytes : Nat) : Bool :=
+  currentCount < maxForwardedParts && currentBytes + partBytes ≤ maxForwardedTotalBytes
+
+theorem admitted_part_keeps_count_and_bytes_bounded
+    (currentCount currentBytes partBytes : Nat)
+    (h : admitForwardedPart currentCount currentBytes partBytes = true) :
+    currentCount + 1 ≤ maxForwardedParts ∧
+      currentBytes + partBytes ≤ maxForwardedTotalBytes := by
+  simp only [admitForwardedPart, Bool.and_eq_true, decide_eq_true_eq] at h
+  omega
+
+/-- Top-level shape of a parent plugin's final JSON output when merging
+host-buffered child multimodal image parts.
+`envelopeWithParts`: object with a `parts` array and no non-envelope sibling
+fields (only `response`, `parts`, and optional host-consumed `writes`).
+`objectWithPartsAndSiblings`: object with a `parts` array plus additional fields
+that `ToolResultContent::from_tool_output` would otherwise ignore unless folded
+into `response`. -/
+inductive ParentOutputShape where
+  | envelopeWithParts
+  | objectWithPartsAndSiblings
+  | bareImage
+  | other
+  deriving DecidableEq, Repr
+
+/-- How the host attaches buffered child multimodal parts to the parent
+plugin's output without losing the parent's own fields, `parts`, or top-level
+host-consumed `writes`. -/
+inductive MergeForwardedPlan where
+  | passThrough
+  | appendParts
+  | foldSiblingsAndAppendParts
+  | promoteBareImage
+  | wrapResponse
+  deriving DecidableEq, Repr
+
+def mergeForwardedParts
+    (parentSuccess hasForwarded : Bool)
+    (shape : ParentOutputShape) : MergeForwardedPlan :=
+  if !parentSuccess || !hasForwarded then
+    .passThrough
+  else
+    match shape with
+    | .envelopeWithParts => .appendParts
+    | .objectWithPartsAndSiblings => .foldSiblingsAndAppendParts
+    | .bareImage => .promoteBareImage
+    | .other => .wrapResponse
+
+theorem failed_parent_never_attaches_forwarded_parts
+    (hasForwarded : Bool) (shape : ParentOutputShape) :
+    mergeForwardedParts false hasForwarded shape = .passThrough := by
+  cases hasForwarded <;> cases shape <;> rfl
+
+theorem empty_forwarded_parts_preserves_parent_output
+    (parentSuccess : Bool) (shape : ParentOutputShape) :
+    mergeForwardedParts parentSuccess false shape = .passThrough := by
+  cases parentSuccess <;> cases shape <;> rfl
+
+theorem success_with_forwarded_parts_always_merges (shape : ParentOutputShape) :
+    mergeForwardedParts true true shape ≠ .passThrough := by
+  cases shape <;> decide
 
 end ToolPolicy.PluginCalls

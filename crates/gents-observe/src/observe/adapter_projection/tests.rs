@@ -1438,6 +1438,46 @@ fn a_redacted_conversation_keeps_its_structure_and_none_of_a_tool_calls_argument
             ]
         })
     );
+
+    let anthropic_result = json!({
+        "role": "user",
+        "content": [{
+            "type": "tool_result",
+            "tool_use_id": "toolu_42",
+            "content": "secret output"
+        }]
+    });
+    assert_eq!(
+        redact_conversation(anthropic_result, ProjectionRedactionMode::Public),
+        json!({
+            "role": "user",
+            "content": [{
+                "type": "tool_result",
+                "tool_use_id": "toolu_42",
+                "content": "[redacted]"
+            }]
+        })
+    );
+
+    let responses_call = json!({
+        "type": "function_call",
+        "id": "fc_1",
+        "call_id": "call_1",
+        "name": "lookup",
+        "status": "completed",
+        "arguments": "{\"status\":\"completed\"}"
+    });
+    assert_eq!(
+        redact_conversation(responses_call, ProjectionRedactionMode::Public),
+        json!({
+            "type": "function_call",
+            "id": "fc_1",
+            "call_id": "call_1",
+            "name": "lookup",
+            "status": "completed",
+            "arguments": "[redacted]"
+        })
+    );
 }
 
 fn collect_json_files_into(path: &Path, files: &mut Vec<PathBuf>) -> Result<()> {

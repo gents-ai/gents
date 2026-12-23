@@ -60,10 +60,11 @@ pub enum ExternalSource {
     Codex,
     Agy,
     Grok,
+    Omp,
 }
 
 impl ExternalSource {
-    pub const ALL: [Self; 4] = [Self::Claude, Self::Codex, Self::Agy, Self::Grok];
+    pub const ALL: [Self; 5] = [Self::Claude, Self::Codex, Self::Agy, Self::Grok, Self::Omp];
 
     pub fn as_str(self) -> &'static str {
         match self {
@@ -71,6 +72,7 @@ impl ExternalSource {
             Self::Codex => "codex",
             Self::Agy => "agy",
             Self::Grok => "grok",
+            Self::Omp => "omp",
         }
     }
 
@@ -80,8 +82,9 @@ impl ExternalSource {
             "codex" => Ok(Self::Codex),
             "agy" | "antigravity" | "gemini" => Ok(Self::Agy),
             "grok" | "grok-cli" | "grok_cli" => Ok(Self::Grok),
+            "omp" | "oh-my-pi" | "oh_my_pi" => Ok(Self::Omp),
             other => Err(ExternalImportError::refused(format!(
-                "unknown external source '{other}'; expected one of: claude, codex, agy, grok"
+                "unknown external source '{other}'; expected one of: claude, codex, agy, grok, omp"
             ))),
         }
     }
@@ -95,6 +98,7 @@ pub struct ImportRoots {
     pub agy_dir: Option<PathBuf>,
     pub gemini_config_dir: Option<PathBuf>,
     pub grok_dir: Option<PathBuf>,
+    pub omp_dir: Option<PathBuf>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub extra_roots: BTreeMap<String, PathBuf>,
 }
@@ -110,6 +114,7 @@ impl ImportRoots {
             agy_dir: join(".gemini/antigravity-cli"),
             gemini_config_dir: join(".gemini/config"),
             grok_dir: join(".grok"),
+            omp_dir: join(".omp/agent"),
             extra_roots: BTreeMap::new(),
         }
     }
@@ -120,6 +125,7 @@ impl ImportRoots {
             ExternalSource::Codex => self.codex_dir.as_deref(),
             ExternalSource::Agy => self.agy_dir.as_deref(),
             ExternalSource::Grok => self.grok_dir.as_deref(),
+            ExternalSource::Omp => self.omp_dir.as_deref(),
         }
     }
 }

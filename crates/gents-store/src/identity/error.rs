@@ -176,6 +176,8 @@ pub enum IdentityError {
     SecureEnclaveUnavailable,
     #[error("macos-keychain identity backend is only available on macOS")]
     KeychainUnavailable,
+    #[error("macos-system-keychain identity backend is only available on macOS")]
+    SystemKeychainUnavailable,
     #[error("no public key registered for DID {did}")]
     NoPublicKey { did: String },
     #[error("parsing did:key public key from DID {did}")]
@@ -257,6 +259,17 @@ pub enum IdentityError {
     #[cfg(target_os = "macos")]
     #[error("loading default macOS keychain")]
     DefaultKeychain(#[source] security_framework::base::Error),
+    #[cfg(target_os = "macos")]
+    #[error("loading the macOS System keychain")]
+    SystemKeychain(#[source] security_framework::base::Error),
+    #[cfg(target_os = "macos")]
+    #[error("resolving the executable for the macOS System keychain access control list")]
+    SystemKeychainExecutable(#[source] std::io::Error),
+    #[cfg(target_os = "macos")]
+    #[error(
+        "the executable path for the macOS System keychain access control list contains a NUL byte"
+    )]
+    SystemKeychainExecutablePath,
     #[cfg(target_os = "macos")]
     #[error(transparent)]
     Keychain(#[from] security_framework::base::Error),

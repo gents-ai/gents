@@ -810,26 +810,63 @@ async fn run_agent_shutdown_is_prompt_while_request_waits_for_backend_capacity()
         .expect("agent shutdown should not wait for backend deadline")
         .expect("agent run should return ok");
 
-    wait_for_held_request_state(&fixture.home.user_access, &first_request_doc_id, "failed").await;
-    wait_for_held_request_state(&fixture.home.user_access, &queued_request_doc_id, "failed").await;
-    for request_doc_id in [&first_request_doc_id, &queued_request_doc_id] {
-        let response = fixture.home.user_access.execute(&format!(
-            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 2) {{ request_id lifecycle_state terminalized_at terminal_output }} }}"#,
-            gents_store::graphql::escape_graphql_string(request_doc_id),
-        )).await.unwrap();
+    wait_for_held_request_state(
+        &fixture.home.user_access,
+        &first_request_doc_id,
+        "waitingForBackend",
+    )
+    .await;
+    wait_for_held_request_state(
+        &fixture.home.user_access,
+        &queued_request_doc_id,
+        "waitingForBackend",
+    )
+    .await;
+    for (request_doc_id, agent_access) in [
+        (&first_request_doc_id, &first_access),
+        (&queued_request_doc_id, &second_access),
+    ] {
+        let request_query = gents_protocol::document_query::Query::select(
+            gents_protocol::document_query::Selection::doc_id()
+                .field(gents_protocol::document_query::fields::agent_request::REQUEST_ID)
+                .field(gents_protocol::document_query::fields::agent_request::LIFECYCLE_STATE)
+                .field(
+                    gents_protocol::document_query::fields::agent_request::EXECUTION_LEASE_EXPIRES_AT,
+                )
+                .field(gents_protocol::document_query::fields::agent_request::TERMINALIZED_AT),
+        )
+        .filter(gents_protocol::document_query::Filter::eq(
+            gents_protocol::document_query::fields::agent_request::DOC_ID,
+            request_doc_id.as_str(),
+        ))
+        .limit(2)
+        .render();
+        let response = fixture.home.user_access.read(&request_query).await.unwrap();
         let rows = response["data"]["AgentRequest"].as_array().unwrap();
-        assert_eq!(
-            rows.len(),
-            1,
-            "shutdown must resolve each exact owned request"
+        assert_eq!(rows.len(), 1, "shutdown must park each exact owned request");
+        assert_eq!(rows[0]["lifecycle_state"], "waitingForBackend");
+        assert!(
+            rows[0]["execution_lease_expires_at"].is_null(),
+            "shutdown park must clear execution_lease_expires_at: {}",
+            rows[0]
         );
-        assert_eq!(rows[0]["lifecycle_state"], "failed");
-        assert!(rows[0]["terminalized_at"].as_str().is_some());
-        let terminal: gents_protocol::row::AgentRequestRow =
-            serde_json::from_value(rows[0].clone()).unwrap();
+        assert!(rows[0]["terminalized_at"].is_null());
+
+        let wait_query = gents_protocol::document_query::Query::select(
+            gents_protocol::document_query::Selection::new().field(
+                gents_protocol::document_query::fields::agent_request_backend_wait::WAIT_KIND,
+            ),
+        )
+        .filter(gents_protocol::document_query::Filter::eq(
+            gents_protocol::document_query::fields::agent_request_backend_wait::REQUEST_DOC_ID,
+            request_doc_id.as_str(),
+        ))
+        .limit(1)
+        .render();
+        let wait_response = agent_access.read(&wait_query).await.unwrap();
         assert_eq!(
-            terminal.terminal_output,
-            Some(gents_protocol::output::TerminalOutput::NoMessage)
+            wait_response["data"]["AgentRequestBackendWait"][0]["wait_kind"],
+            "shutdown"
         );
     }
 }

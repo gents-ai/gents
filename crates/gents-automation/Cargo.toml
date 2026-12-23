@@ -71,3 +71,6 @@ gents-plugin-exec = { workspace = true, features = ["test-fixtures"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 gents-callback-fixture-create-workspace = { path = "../gents-callbacks/fixture_create_workspace" }
+
+[lints]
+workspace = true

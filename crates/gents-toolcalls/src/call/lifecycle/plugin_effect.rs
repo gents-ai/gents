@@ -17,7 +17,9 @@ use gents_store::config_client::{ConfigApplyTxn, IdempotentTransactionRetry};
 use gents_store::graphql::{created_doc_id, escape_graphql_string};
 
 use super::ToolCallLifecycle;
-use gents_protocol::plugin_tool_call_limits::{MAX_EFFECTS, MAX_PAYLOAD_BYTES};
+use gents_protocol::plugin_tool_call_limits::{
+    MAX_COMPOSITION_DEPTH, MAX_EFFECTS, MAX_PAYLOAD_BYTES,
+};
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::session::plugin_effect_rows::{
     arguments_from_rows, receipt_from_rows, receipt_source, PluginEffectBinding, PluginEffectCall,
@@ -76,7 +78,7 @@ impl ToolCallLifecycle {
         call_deadline: Option<chrono::DateTime<chrono::Utc>>,
     ) -> Result<Self> {
         anyhow::ensure!(
-            self.state == ToolCallState::Running && self.plugin_effect.is_none(),
+            self.state == ToolCallState::Running,
             "plugin effects require a running parent with delegation authority"
         );
         anyhow::ensure!(
@@ -355,6 +357,10 @@ impl ToolCallLifecycle {
                 continue;
             };
             child.inherit_signer(self)?;
+            // Settle any nested foreground descendants before settling `child`
+            // (TLA+ `NestedToolComposition.NoOrphanedDescendant`).
+            let descendants = Box::pin(child.settle_unfinished_plugin_effects(cause)).await?;
+            settled.extend(descendants);
             child.settle_interrupted_plugin_effect(cause).await?;
             settled.push(child.tool_call_id.clone());
         }
@@ -379,7 +385,7 @@ pub(super) async fn validate_parent(
     deadline: DateTime<Utc>,
     require_live: bool,
 ) -> Result<String> {
-    let accepted = ToolCallLifecycle::load_accepted_binding_in_txn(
+    let (accepted, ancestry) = ToolCallLifecycle::load_accepted_binding_with_ancestry_in_txn(
         txn,
         &binding.tool_call_doc_id,
         &binding.node_did,
@@ -433,8 +439,8 @@ pub(super) async fn validate_parent(
         "plugin effect deadline exceeds parent or has expired"
     );
     anyhow::ensure!(
-        parent["plugin_parent_tool_call_doc_id"].is_null()
-            && parent["plugin_effect_ordinal"].is_null()
+        !ancestry.spawned_by_plugin_child
+            && ancestry.plugin_effect_depth < MAX_COMPOSITION_DEPTH
             && parent["message_sequence"].as_u64() == Some(u64::from(sequence))
             && (!require_live || parent["lifecycle_state"].as_str() == Some("running"))
             && accepted.session_id == binding.session_id
@@ -475,7 +481,7 @@ pub(super) async fn validate_parent(
         .context("plugin request lookup omitted rows")?;
     anyhow::ensure!(rows.len() == 1, "plugin request is missing or ambiguous");
     let request = &rows[0];
-    if require_live && parent["await_mode"] != "background" {
+    if require_live && !ancestry.has_running_background_ancestor {
         let interrupted = gents_session::request::interrupt::request_interrupted_at_in_txn(
             txn,
             &binding.node_did,
@@ -727,6 +733,12 @@ mod tests {
                 .unwrap()
                 .name
                 .clone();
+            let depth = input.parent.depth.unwrap_or(0);
+            for _ in 0..depth {
+                let mut child = parent.admit_plugin_effect(1, "query", "{}").await.unwrap();
+                child.start_running().await.unwrap();
+                parent = child;
+            }
             let previous = match &input.prior {
                 None => None,
                 Some(prior) => Some(
@@ -744,12 +756,6 @@ mod tests {
                 }
                 if input.parent.session != Some(1) {
                     parent.session_id = "foreign-session".into();
-                }
-                if input.parent.provenance.as_deref() == Some("plugin_effect") {
-                    parent.plugin_effect = Some(PluginEffectBinding {
-                        parent_tool_call_doc_id: "ancestor".into(),
-                        ordinal: 1,
-                    });
                 }
                 if input.parent.await_mode.as_deref() == Some("background") {
                     parent.background().await.unwrap();
@@ -864,5 +870,123 @@ mod tests {
             let _ = std::fs::remove_dir_all(path);
             case.check(result.is_ok());
         }
+    }
+
+    #[nuclei::test]
+    async fn settling_unfinished_plugin_effects_recursively_settles_nested_descendants() {
+        let (fixture, owner) = published_admission_with_owner(PublishedAdmissionOptions {
+            name: "effect-recursive-settle".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let PublishedAdmission {
+            node,
+            path,
+            tool: parent,
+            ..
+        } = fixture;
+        let mut child = parent.admit_plugin_effect(1, "darwin", "{}").await.unwrap();
+        child.start_running().await.unwrap();
+        let grandchild = child
+            .admit_plugin_effect(1, "decision", "{}")
+            .await
+            .unwrap();
+        let child_id = child.plugin_effect_internal_id().to_owned();
+        let grandchild_id = grandchild.plugin_effect_internal_id().to_owned();
+        let settled = parent
+            .settle_unfinished_plugin_effects(gents_protocol::tool_call::CancelCause::Interrupted)
+            .await
+            .unwrap();
+        assert_eq!(settled, vec![grandchild_id, child_id]);
+        let reloaded_child = ToolCallLifecycle::load_by_doc_id_as(
+            node.clone(),
+            parent.actor.clone(),
+            child.doc_id().unwrap(),
+            &parent.node_did,
+            &parent.session_id,
+            parent.requester_did.as_deref(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        let reloaded_grandchild = ToolCallLifecycle::load_by_doc_id_as(
+            node.clone(),
+            parent.actor.clone(),
+            grandchild.doc_id().unwrap(),
+            &parent.node_did,
+            &parent.session_id,
+            parent.requester_did.as_deref(),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(reloaded_child.state(), ToolCallState::Cancelled);
+        assert_eq!(reloaded_grandchild.state(), ToolCallState::Cancelled);
+        drop(owner);
+        node.shutdown().await.unwrap();
+        let _ = std::fs::remove_dir_all(path);
+    }
+
+    #[nuclei::test]
+    async fn live_background_ancestor_authorizes_nested_foreground_effects_and_prune_protection() {
+        let (fixture, owner) = published_admission_with_owner(PublishedAdmissionOptions {
+            name: "effect-bg-nested".into(),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let PublishedAdmission {
+            node,
+            path,
+            tool: mut parent,
+            ..
+        } = fixture;
+        let request_doc_id = parent.request_doc_id().unwrap().to_owned();
+        parent.background().await.unwrap();
+        let mut child = parent.admit_plugin_effect(1, "darwin", "{}").await.unwrap();
+        child.start_running().await.unwrap();
+        // Expire the parent request lease so only the live background ancestor
+        // can authorize further nested admission and dispatch.
+        let expired = (Utc::now() - chrono::Duration::seconds(60))
+            .to_rfc3339_opts(SecondsFormat::Nanos, true);
+        parent
+            .access()
+            .unwrap()
+            .write(
+                "test.expire_request_lease",
+                &format!(
+                    r#"mutation {{ update_AgentRequest(docID: "{}", input: {{ execution_lease_expires_at: "{}" }}) {{ _docID }} }}"#,
+                    escape_graphql_string(&request_doc_id),
+                    escape_graphql_string(&expired),
+                ),
+            )
+            .await
+            .unwrap();
+        let mut grandchild = child
+            .admit_plugin_effect(1, "load_skill", "{}")
+            .await
+            .expect("live background ancestor must authorize nested foreground admission");
+        grandchild
+            .start_running()
+            .await
+            .expect("live background ancestor must authorize nested foreground dispatch");
+        let child_names = gents_session::session::load_plugin_child_tool_names(
+            &parent.access().unwrap(),
+            &parent.node_did,
+            &parent.session_id,
+            parent.requester_did.as_deref(),
+            &[parent.tool_call_id().to_owned()],
+        )
+        .await
+        .unwrap();
+        let names = child_names
+            .get(parent.tool_call_id())
+            .expect("root background call must attribute nested child tool names");
+        assert!(names.iter().any(|name| name == "darwin"), "{names:?}");
+        assert!(names.iter().any(|name| name == "load_skill"), "{names:?}");
+        drop(owner);
+        node.shutdown().await.unwrap();
+        let _ = std::fs::remove_dir_all(path);
     }
 }

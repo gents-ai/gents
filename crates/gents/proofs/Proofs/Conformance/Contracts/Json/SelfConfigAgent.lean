@@ -138,6 +138,20 @@ def selfConfigAgentDecision : Family AgentDecisionInput AgentDecisionOutput wher
         | .error e => some e
         | .ok _ => none }
 
+structure AgentEditKeyInput where
+  field : FieldKey
+  deriving ToJson
+
+/-- Every field in `SelfConfig.agentEditKeys` (all `writableFields .agent` plus
+`system_prompt`) is admitted by `config agent update`; protected and unknown
+fields are refused as unsupported edit fields. -/
+@[conformance_family]
+def selfConfigAgentEditKey : Family AgentEditKeyInput Bool where
+  inputs := (agentEditKeys ++
+    ["agent_did", "node_did", "creation_nonce", "updated_at", "tools_id", "unknown_field"]).map
+    fun field => { field }
+  model := fun i => agentEditKeys.contains i.field
+
 structure CandidateAgentWire where
   agentDid : String
   creationNonce : String

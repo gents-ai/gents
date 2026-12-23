@@ -18,7 +18,8 @@ use gents_protocol::serve_lifecycle::{
 use gents_store::config_client::GraphqlEndpoint;
 use nuclei::io::AsyncWriteExt as _;
 
-use crate::args::{P2pTransportArg, PrepareRuntimeArgs};
+use crate::args::PrepareRuntimeArgs;
+use gents_service::args::P2pTransportArg;
 use gents_service::home_state::load_initialized_home_identity;
 use gents_service::home_state::read_init_config;
 use gents_service::home_state::read_runtime_state;
@@ -46,18 +47,17 @@ fn refusal_reason(error: &anyhow::Error) -> RuntimePreparationRefusal {
 }
 
 fn recorded_transport(home: &Path, state: &StoredRuntimeState) -> Result<P2pTransportArg> {
-    match state.p2p_transport.as_str() {
-        "none" => Ok(P2pTransportArg::None),
-        "pinc" => Ok(P2pTransportArg::Pinc),
-        other => Err(anyhow::Error::from(refusal(
+    P2pTransportArg::parse_strict(&state.p2p_transport).map_err(|_| {
+        anyhow::Error::from(refusal(
             RuntimePreparationRefusal::Unsupported,
             format!(
-                "{} records p2p_transport {other:?}, which this release does not run (it runs \"pinc\" or \"none\"). Stop the runtime that recorded it, run `gents runtime reset --home {}`, then start again.",
+                "{} records p2p_transport {:?}, which this release does not run (it runs \"pinc\" or \"none\"). Stop the runtime that recorded it, run `gents runtime reset --home {}`, then start again.",
                 gents_service::home_state::runtime_state_path(home).display(),
+                state.p2p_transport,
                 home.display()
             ),
-        ))),
-    }
+        ))
+    })
 }
 
 pub struct PreparedStartup {
@@ -176,8 +176,19 @@ async fn prepare_inner(
     let mut outcome = RuntimePreparationOutcome::Started;
     let mut recorded_endpoint = None;
     let mut credentials_checked = false;
+    let network = nuclei::task::spawn_blocking({
+        let home = home.clone();
+        move || gents_service::network_settings::NetworkSettings::read(&home)
+    })
+    .await?;
+    let recorded = state
+        .as_ref()
+        .map(|state| recorded_transport(&home, state))
+        .transpose()?;
+    let desired_transport = args.resolve_p2p_transport(&network, recorded);
+    args.p2p_transport = Some(desired_transport);
+    let transport_matches = recorded.is_none_or(|running| running == desired_transport);
     if let Some(state) = &state {
-        args.p2p_transport = recorded_transport(&home, state)?;
         let endpoint = local_endpoint(&state.graphql)?;
         let observation = control(
             &client,
@@ -188,7 +199,11 @@ async fn prepare_inner(
         )
         .await?;
         if let Some(observation) = observation {
-            if observation.build == build && !observation.retiring && requested_root.is_none() {
+            if observation.build == build
+                && !observation.retiring
+                && requested_root.is_none()
+                && transport_matches
+            {
                 if observation.lifecycle != ServeLifecycle::Ready {
                     return Err(anyhow::Error::from(refusal(
                         RuntimePreparationRefusal::Starting,
@@ -219,14 +234,19 @@ async fn prepare_inner(
                 let authorization =
                     GraphqlEndpoint::as_principal(endpoint.to_string(), identity.did())
                         .with_client_signing_capability(identity.client_signing_capability()?)?;
-                if requested_root.is_some() {
+                if requested_root.is_some() || !transport_matches {
                     let status = crate::readiness::fetch_local_operator_status(&authorization, CONTROL_TIMEOUT)
                         .await
                         .map_err(|error| anyhow::Error::from(refusal(
                             RuntimePreparationRefusal::Unavailable,
                             format!("Could not confirm the running runtime's access settings: {error:#}"),
                         )))?;
-                    validate_running_authority(&status, &config)?;
+                    validate_running_authority_for_change(
+                        &status,
+                        &config,
+                        requested_root.is_some(),
+                        !transport_matches,
+                    )?;
                 }
                 if let Some(root) = &requested_root {
                     ensure_requested_root_published(&authorization, &config, root).await?;
@@ -250,11 +270,16 @@ async fn prepare_inner(
         .await
         .map(drop)
         .map_err(|error| {
-            if error.lock_held().is_some() {
-                anyhow::Error::from(refusal(
-                    RuntimePreparationRefusal::StoreBusy,
-                    "Another runtime still owns this store. Its retirement has not been confirmed.",
-                ))
+            if let Some(held) = error.lock_held() {
+                let detail = match held.holder_kind {
+                    gents_store::local::home::StoreHolderKind::Runtime => {
+                        "Another runtime still owns this store. Its retirement has not been confirmed."
+                            .to_owned()
+                    }
+                    gents_store::local::home::StoreHolderKind::Cli
+                    | gents_store::local::home::StoreHolderKind::Unknown => held.to_string(),
+                };
+                anyhow::Error::from(refusal(RuntimePreparationRefusal::StoreBusy, detail))
             } else {
                 error.into()
             }
@@ -394,7 +419,17 @@ async fn ensure_requested_root_published(
     })
 }
 
+#[cfg(test)]
 fn validate_running_authority(status: &serde_json::Value, config: &StoredInitConfig) -> Result<()> {
+    validate_running_authority_for_change(status, config, true, false)
+}
+
+fn validate_running_authority_for_change(
+    status: &serde_json::Value,
+    config: &StoredInitConfig,
+    changing_root: bool,
+    changing_transport: bool,
+) -> Result<()> {
     let expected_ceiling = crate::tool_ceiling::format_tool_ceiling(config.tool_ceiling);
     let matches = status.get("node_did").and_then(serde_json::Value::as_str)
         == Some(config.node_did.as_str())
@@ -410,9 +445,16 @@ fn validate_running_authority(status: &serde_json::Value, config: &StoredInitCon
             .and_then(serde_json::Value::as_array)
             .is_some_and(Vec::is_empty);
     if !matches {
+        let change = match (changing_root, changing_transport) {
+            (true, true) => "changing the workspace root or P2P transport",
+            (true, false) => "changing the workspace root",
+            (false, _) => "changing the P2P transport",
+        };
         return Err(anyhow::Error::from(refusal(
             RuntimePreparationRefusal::Unavailable,
-            "The running runtime's access settings differ from its saved configuration. Stop it through its owner and reconcile access before changing the workspace root.",
+            format!(
+                "The running runtime's access settings differ from its saved configuration. Stop it through its owner and reconcile access before {change}."
+            ),
         )));
     }
     Ok(())

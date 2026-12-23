@@ -135,7 +135,12 @@ pub async fn install_session(
         node: node.clone(),
         presented: presented.clone(),
     };
+    let proof = state
+        .node_identity
+        .as_ref()
+        .and_then(|identity| gents_store::identity::RuntimeAgentProof::new(identity.clone()));
     let user_access = match ConfigAccess::local_as(node, actor.clone())
+        .with_runtime_agent_proof(proof)
         .with_client_authorization(authorization)
     {
         Ok(access) => access,

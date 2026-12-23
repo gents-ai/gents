@@ -91,7 +91,13 @@ private def cases : List Input :=
      maxTurns := 10, noProgressStop := true },
    { calls := [{ tool := true, poison := false }, { tool := true, poison := false }, done],
      maxTurns := 10, noProgressStop := true, rebindAt := some 1 },
-   { calls := [{ tool := true }, done], maxTurns := 10, noProgressStop := true }]
+   { calls := [{ tool := true }, done], maxTurns := 10, noProgressStop := true }] ++
+  [{ calls := [failure "capture_store", done], transport := 0 },
+   { calls := List.replicate 8 (failure "capture_store") ++
+       [{ tool := true, poison := false }] ++
+       List.replicate 8 (failure "capture_store") ++ [done],
+     transport := 0, maxTurns := 4 },
+   { calls := List.replicate 9 (failure "capture_store"), transport := 0 }]
 
 @[conformance_family]
 def stream : Conformance.Family Input Observation := ⟨cases, run⟩

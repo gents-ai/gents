@@ -86,7 +86,7 @@ export interface UxShell {
     alone, so what a plugin may do is what this interface lists. */
 /** one data call's answer, as the bridge gives it */
 export interface UxDataCallResult {
-  kind: "query" | "create" | "upsert";
+  kind: "query" | "create" | "upsert" | "update";
   output: unknown;
 }
 

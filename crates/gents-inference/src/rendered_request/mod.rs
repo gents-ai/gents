@@ -584,6 +584,218 @@ mod tests {
             first.key(&i.first_digest) == second.key(&i.second_digest)
         });
     }
+
+    #[test]
+    fn capture_store_read_error_preserves_transient_store_classification() {
+        let timeout = gents_store::config_client::ConfigClientError::EmbeddedGraphqlErrors {
+            errors: vec![query::QueryResponseError::new(
+                "query execution timed out after 30 seconds; raise or turn off the node's query timeout: api.query_timeout",
+            )],
+        };
+        let wrapped =
+            CaptureReadError::Store(CaptureStoreReadError::new(anyhow::Error::new(timeout)));
+        assert_eq!(
+            gents_store::config_client::transient_store_class_in(&wrapped),
+            gents_store::config_client::StoreTransientClass::TransientUnknownOutcome
+        );
+        let erased = wrapped.into_anyhow();
+        assert_eq!(
+            gents_store::config_client::transient_store_class_in(erased.as_ref()),
+            gents_store::config_client::StoreTransientClass::TransientUnknownOutcome
+        );
+        assert!(gents_store::config_client::is_transient_store_failure_in(
+            erased.as_ref()
+        ));
+    }
+
+    #[test]
+    fn capture_reconcile_error_preserves_transient_lookup_classification() {
+        let timeout = || {
+            anyhow::Error::new(
+                gents_store::config_client::ConfigClientError::EmbeddedGraphqlErrors {
+                    errors: vec![query::QueryResponseError::new(
+                        "query execution timed out after 30 seconds; raise or turn off the node's query timeout: api.query_timeout",
+                    )],
+                },
+            )
+        };
+        let ambiguous_create =
+            anyhow::anyhow!("unique constraint violation").context("creating rendered request");
+        let combined = anyhow::Error::new(sink::CaptureReconcileError::new(
+            ambiguous_create,
+            timeout().context("reconciling rendered request"),
+        ));
+        assert!(gents_store::config_client::is_transient_store_failure_in(
+            combined.as_ref()
+        ));
+        let rendered = combined.to_string();
+        assert!(
+            rendered.contains("unique constraint violation")
+                && rendered.contains("creating rendered request")
+                && rendered.contains("query execution timed out after 30 seconds")
+                && rendered.contains("reconciling rendered request"),
+            "display must preserve full error chains on both causes: {rendered}"
+        );
+
+        let denied_create =
+            anyhow::Error::new(gents_store::config_client::ConfigClientError::Database(
+                gents_protocol::database_error::GraphqlFailure::new(
+                    "create",
+                    serde_json::json!([{"message": "not authorized to perform operation"}]),
+                ),
+            ));
+        let denied = anyhow::Error::new(sink::CaptureReconcileError::new(denied_create, timeout()));
+        assert!(!gents_store::config_client::is_transient_store_failure_in(
+            denied.as_ref()
+        ));
+    }
+
+    #[nuclei::test]
+    async fn capture_block_content_key_lookup_uses_in_scan_instead_of_session_prefix_scan() {
+        use gents_store::config_client::ConfigAccess;
+        use gents_store::graphql::escape_graphql_string;
+
+        let node = std::sync::Arc::new(
+            gents_store::test_support::node_builder()
+                .build()
+                .await
+                .unwrap(),
+        );
+        gents_store::schema::ensure_runtime_schemas(&node)
+            .await
+            .unwrap();
+
+        async fn seed_block(
+            node: &std::sync::Arc<defra_node::Node>,
+            session_doc_id: Option<&str>,
+            text: &str,
+        ) -> (String, String) {
+            let key = encoding::block_content_key(text.as_bytes());
+            let session_field = session_doc_id
+                .map(|id| format!(r#"session_doc_id: "{}","#, escape_graphql_string(id)))
+                .unwrap_or_default();
+            let mutation = format!(
+                r#"mutation {{ create_RenderedRequestBlock(input: {{
+                    {session_field}
+                    content_key: "{key}",
+                    payload: "{}",
+                    byte_len: {}
+                }}) {{ _docID }} }}"#,
+                escape_graphql_string(text),
+                text.len(),
+            );
+            let created =
+                ConfigAccess::write_local_response(node, "test.block_scan_seed", &mutation)
+                    .await
+                    .unwrap();
+            let data = created.data.unwrap();
+            let doc_id = data.as_object().unwrap().values().next().unwrap()[0]["_docID"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            (doc_id, key)
+        }
+
+        let session_a = "bae-session-a";
+        let session_b = "bae-session-b";
+        for index in 0..24 {
+            seed_block(&node, Some(session_a), &format!("unrelated-block-{index}")).await;
+        }
+        let (doc_a1, key_1) = seed_block(&node, Some(session_a), "shared-system-prompt").await;
+        let (doc_a2, key_2) = seed_block(&node, Some(session_a), "shared-tool-schema").await;
+        let (_doc_b1, _) = seed_block(&node, Some(session_b), "shared-system-prompt").await;
+        let (_doc_b2, _) = seed_block(&node, Some(session_b), "shared-tool-schema").await;
+        let (_unbound, _) = seed_block(&node, None, "shared-system-prompt").await;
+
+        fn sum_metric(value: &Value, key: &str) -> u64 {
+            match value {
+                Value::Object(map) => {
+                    let direct = map.get(key).and_then(Value::as_u64).unwrap_or(0);
+                    direct + map.values().map(|v| sum_metric(v, key)).sum::<u64>()
+                }
+                Value::Array(items) => items.iter().map(|v| sum_metric(v, key)).sum(),
+                _ => 0,
+            }
+        }
+
+        fn explain_document(rendered: &gents_protocol::document_query::Rendered) -> String {
+            let trimmed = rendered.document.trim_start();
+            if let Some(rest) = trimmed.strip_prefix("query") {
+                if let Some(brace) = rest.find('{') {
+                    return format!(
+                        "query {} @explain(type: execute) {}",
+                        rest[..brace].trim(),
+                        &rest[brace..]
+                    );
+                }
+            }
+            format!("query @explain(type: execute) {trimmed}")
+        }
+
+        let access = ConfigAccess::local(node.clone());
+        let scope = sink::BlockScope {
+            session_doc_id: session_a.to_owned(),
+            agent_did: String::new(),
+        };
+
+        // Multi-key lookup: exact composite (content_key, session_doc_id) InScan
+        // — neither the 24 unrelated session_a blocks, nor session_b's copies,
+        // nor the unbound row are fetched.
+        let multi = sink::stored_blocks_query(&scope, &[key_1.as_str(), key_2.as_str()]);
+        let rows = access.read(&multi).await.unwrap();
+        let found: std::collections::BTreeMap<String, String> = rows["data"]
+            ["RenderedRequestBlock"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                (
+                    row["content_key"].as_str().unwrap().to_owned(),
+                    row["_docID"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            found,
+            std::collections::BTreeMap::from([
+                (key_1.clone(), doc_a1.clone()),
+                (key_2.clone(), doc_a2)
+            ])
+        );
+        let explained = access
+            .execute_with_variables(&explain_document(&multi), &multi.variables)
+            .await
+            .unwrap();
+        let explain = &explained["data"]["explain"];
+        let doc_fetches = sum_metric(explain, "docFetches");
+        let index_fetches = sum_metric(explain, "indexFetches");
+        assert!(
+            doc_fetches == 2 && index_fetches == 2,
+            "multi-key lookup must fetch only the 2 matching composite entries (docFetches={doc_fetches}, indexFetches={index_fetches}): {explain:#}"
+        );
+
+        // Singleton lookup (Filter::any_of lowers to _eq): exact composite match.
+        let single = sink::stored_blocks_query(&scope, &[key_1.as_str()]);
+        let single_rows = access.read(&single).await.unwrap();
+        let single_arr = single_rows["data"]["RenderedRequestBlock"]
+            .as_array()
+            .unwrap();
+        assert_eq!(single_arr.len(), 1);
+        assert_eq!(single_arr[0]["_docID"].as_str(), Some(doc_a1.as_str()));
+        let single_explained = access
+            .execute_with_variables(&explain_document(&single), &single.variables)
+            .await
+            .unwrap();
+        let single_explain = &single_explained["data"]["explain"];
+        let single_docs = sum_metric(single_explain, "docFetches");
+        let single_idx = sum_metric(single_explain, "indexFetches");
+        assert!(
+            single_docs == 1 && single_idx == 1,
+            "singleton lookup must fetch only 1 composite entry (docFetches={single_docs}, indexFetches={single_idx}): {single_explain:#}"
+        );
+
+        node.shutdown().await.expect("node shutdown");
+    }
 }
 
 use anyhow::{Context, Result};
@@ -591,8 +803,14 @@ pub use encoding::CapturePayloadKind;
 use serde_json::Value;
 
 #[derive(Debug, thiserror::Error)]
-#[error("reading a rendered-request capture dependency from the store: {0:#}")]
-pub struct CaptureStoreReadError(pub anyhow::Error);
+#[error("reading a rendered-request capture dependency from the store")]
+pub struct CaptureStoreReadError(#[source] pub gents_protocol::error_chain::PassedThrough);
+
+impl CaptureStoreReadError {
+    pub fn new(error: anyhow::Error) -> Self {
+        Self(gents_protocol::error_chain::PassedThrough::new(error))
+    }
+}
 
 #[derive(Debug, thiserror::Error)]
 pub enum CaptureReadError {
@@ -776,7 +994,7 @@ async fn read_manifest_blocks(
     let response = reader
         .execute_capture_query(&query)
         .await
-        .map_err(CaptureStoreReadError)?;
+        .map_err(CaptureStoreReadError::new)?;
     let rows = response
         .get("data")
         .and_then(|data| data.get("RenderedRequestBlock"))
@@ -822,7 +1040,7 @@ async fn read_manifest_blocks(
         reader.execute_capture_query(&query).await
     })
     .await
-    .map_err(CaptureStoreReadError)?;
+    .map_err(CaptureStoreReadError::new)?;
     for ((entry, bytes), commit) in found.into_iter().zip(witnesses) {
         let commit = commit.with_context(|| {
             format!(
@@ -1021,3 +1239,6 @@ pub async fn decode_capture_json(
 
 #[cfg(test)]
 mod pushdown_tests;
+
+#[cfg(all(test, feature = "embedded-node", feature = "provider-clients"))]
+mod sink_tests;

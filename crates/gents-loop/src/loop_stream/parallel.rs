@@ -187,7 +187,9 @@ pub(super) async fn run_batch(
                     tools: tools.clone(),
                     hook: hook.clone(),
                     parent_internal_id: internal_id.clone(),
-                    fatal: crate::rt::sync::Mutex::new(None),
+                    depth: 0,
+                    fatal: Default::default(),
+                    ancestor_fatals: Vec::new(),
                     composed: Default::default(),
                 })
             });

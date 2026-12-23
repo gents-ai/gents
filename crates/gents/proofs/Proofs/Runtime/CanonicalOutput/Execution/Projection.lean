@@ -513,10 +513,33 @@ def invocationLease? (world : World) (generation : Generation) (tool : OwnedTool
   else RequestExecutionLease.step? world.lease
       (.authorizeProducerDecision .mutationWriteGate generation .dispatch)
 
+/-- Depth of `.pluginEffect` hops from the nearest non-effect ancestor, or
+`none` if the ancestry is broken, cyclic, or passes through a background
+invocation spawned by a plugin child (which loses composition authority,
+`ToolPolicy.PluginCalls.dispatcherFor`). -/
+def pluginEffectDepth : Nat → World → OwnedTool → Option Nat
+  | 0, _, _ => none
+  | fuel + 1, world, tool =>
+      match tool.provenance with
+      | .acceptedIntent => some 0
+      | .spawnedBackground parentDoc => do
+          let parent ← ownedToolByDocument? world parentDoc
+          let depth ← pluginEffectDepth fuel world parent
+          if depth == 0 then some 0 else none
+      | .pluginEffect parentDoc _ => do
+          let parent ← ownedToolByDocument? world parentDoc
+          let depth ← pluginEffectDepth fuel world parent
+          some (depth + 1)
+
+def pluginEffectParentAdmissible (world : World) (parent : OwnedTool) : Bool :=
+  match pluginEffectDepth (world.toolContexts.length + 1) world parent with
+  | some depth => depth < ToolPolicy.PluginCalls.maxCompositionDepth
+  | none => false
+
 def pluginEffectInvocationValid (world : World) (generation : Generation)
     (admission : PluginEffectAdmission) : Bool :=
   match ownedToolByDocument? world admission.parentToolDoc with
-  | some parent => (match parent.provenance with | .pluginEffect _ _ => false | _ => true) &&
+  | some parent => pluginEffectParentAdmissible world parent &&
       parent.context.state == .running &&
       acceptedHeaderBindsToolGeneration world parent generation &&
       (invocationLease? world generation parent).isSome
