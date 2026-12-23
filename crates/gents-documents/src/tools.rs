@@ -1316,7 +1316,10 @@ impl Tools {
                 let mut inputs = std::collections::BTreeSet::new();
                 for field in &plugin.input_fields {
                     if gents_store::graphql::validate_graphql_name(&field.name).is_err()
-                        || field.fill.is_none()
+                        || !field
+                            .fill
+                            .as_ref()
+                            .is_some_and(crate::WriteToolFieldFill::is_runtime_fill)
                         || field.required
                         || !inputs.insert(&field.name)
                     {
