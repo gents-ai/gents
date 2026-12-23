@@ -96,6 +96,8 @@ pub fn run() {
     }
 
     let builder = tauri::Builder::default();
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    let builder = builder.plugin(tauri_plugin_opener::init());
     #[cfg(desktop)]
     let builder = builder
         .plugin(single_instance())
@@ -202,7 +204,8 @@ pub fn run() {
         product_telemetry::product_telemetry_set_enabled,
         run_on_startup::desktop_run_on_startup,
         run_on_startup::desktop_set_run_on_startup,
-        desktop_show_main
+        desktop_show_main,
+        desktop_open_url
     ]);
     #[cfg(all(desktop, not(target_os = "macos")))]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -215,6 +218,7 @@ pub fn run() {
         run_on_startup::desktop_run_on_startup,
         run_on_startup::desktop_set_run_on_startup,
         desktop_show_main,
+        desktop_open_url,
         product_telemetry::product_telemetry_app_opened,
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled
@@ -222,6 +226,7 @@ pub fn run() {
     #[cfg(not(desktop))]
     let builder = builder.invoke_handler(tauri::generate_handler![
         desktop_show_main,
+        desktop_open_url,
         product_telemetry::product_telemetry_app_opened,
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled
@@ -653,6 +658,28 @@ where
 /// back to it do: the window alone cannot unhide an app the system hid whole
 /// (a quiet login launch, Hide Gents). A phone app's one view has nowhere
 /// to come forward from.
+#[tauri::command]
+async fn desktop_open_url<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    url: String,
+) -> Result<(), String> {
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        use tauri_plugin_opener::OpenerExt;
+        return app
+            .opener()
+            .open_url(url, None::<&str>)
+            .map_err(|error| error.to_string());
+    }
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        let _ = app;
+        gents_desktop_bridge::host_browser::open_url(&url)
+            .await
+            .map_err(|error| error.to_string())
+    }
+}
+
 #[tauri::command]
 fn desktop_show_main<R>(app: tauri::AppHandle<R>)
 where

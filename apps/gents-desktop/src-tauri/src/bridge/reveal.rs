@@ -1,6 +1,7 @@
 //! Revealing an existing local file or directory in the operating system's
 //! file manager without pulling in `tauri-plugin-opener`.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -20,8 +21,23 @@ fn validate_reveal_path(raw: &str) -> Result<PathBuf, String> {
 }
 
 #[cfg_attr(not(any(windows, test)), allow(dead_code))]
-fn strip_windows_verbatim_prefix(path: &str) -> &str {
-    path.strip_prefix(r"\\?\").unwrap_or(path)
+fn strip_windows_verbatim_prefix(path: &str) -> Cow<'_, str> {
+    if let Some(unc) = path.strip_prefix(r"\\?\UNC\") {
+        Cow::Owned(format!(r"\\{unc}"))
+    } else if let Some(stripped) = path.strip_prefix(r"\\?\") {
+        Cow::Borrowed(stripped)
+    } else {
+        Cow::Borrowed(path)
+    }
+}
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+fn windows_explorer_select_raw_arg(path: &str) -> Result<String, String> {
+    let cleaned = strip_windows_verbatim_prefix(path);
+    if cleaned.contains('"') {
+        return Err("path to reveal cannot contain quotes".into());
+    }
+    Ok(format!(r#"/select,"{cleaned}""#))
 }
 
 #[cfg(target_os = "macos")]
@@ -43,12 +59,14 @@ fn reveal_in_os_file_manager(path: &Path) -> Result<(), String> {
 
 #[cfg(target_os = "windows")]
 fn reveal_in_os_file_manager(path: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+
     let display = path.to_string_lossy();
-    let cleaned = strip_windows_verbatim_prefix(&display);
+    let raw_select = windows_explorer_select_raw_arg(&display)?;
     // `explorer.exe` delegates to an existing shell process and often exits
     // with status 1 even on success, so only verify that spawning succeeded.
     Command::new("explorer.exe")
-        .arg(format!("/select,{cleaned}"))
+        .raw_arg(raw_select)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -58,7 +76,29 @@ fn reveal_in_os_file_manager(path: &Path) -> Result<(), String> {
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
+fn strip_appimage_env(command: &mut Command) {
+    if std::env::var_os("APPIMAGE").is_some() || std::env::var_os("APPDIR").is_some() {
+        for key in [
+            "LD_LIBRARY_PATH",
+            "LD_PRELOAD",
+            "PYTHONHOME",
+            "PYTHONPATH",
+            "APPIMAGE",
+            "APPDIR",
+            "OWD",
+        ] {
+            command.env_remove(key);
+        }
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
 fn reveal_in_os_file_manager(path: &Path) -> Result<(), String> {
+    use std::time::{Duration, Instant};
+
+    const SETTLE: Duration = Duration::from_millis(1500);
+    const POLL_INTERVAL: Duration = Duration::from_millis(25);
+
     let folder = if path.is_dir() {
         path
     } else {
@@ -73,10 +113,33 @@ fn reveal_in_os_file_manager(path: &Path) -> Result<(), String> {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
-        match command.status() {
-            Ok(status) if status.success() => return Ok(()),
-            Ok(status) => {
-                last_error = Some(format!("{program} exited with status {status}"));
+        strip_appimage_env(&mut command);
+        match command.spawn() {
+            Ok(mut child) => {
+                let deadline = Instant::now() + SETTLE;
+                loop {
+                    match child.try_wait() {
+                        Ok(Some(status)) if status.success() => return Ok(()),
+                        Ok(Some(status)) => {
+                            last_error = Some(format!("{program} exited with status {status}"));
+                            break;
+                        }
+                        Ok(None) => {
+                            if Instant::now() >= deadline {
+                                return Ok(());
+                            }
+                            #[expect(
+                                clippy::disallowed_methods,
+                                reason = "runs inside spawn_blocking while polling a spawned Linux file manager launcher"
+                            )]
+                            std::thread::sleep(POLL_INTERVAL);
+                        }
+                        Err(error) => {
+                            last_error = Some(format!("could not wait for {program}: {error}"));
+                            break;
+                        }
+                    }
+                }
             }
             Err(error) => {
                 last_error = Some(format!("could not launch {program}: {error}"));
@@ -87,9 +150,13 @@ fn reveal_in_os_file_manager(path: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn desktop_reveal_in_folder(path: String) -> Result<(), String> {
-    let resolved = validate_reveal_path(&path)?;
-    reveal_in_os_file_manager(&resolved)
+pub async fn desktop_reveal_in_folder(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let resolved = validate_reveal_path(&path)?;
+        reveal_in_os_file_manager(&resolved)
+    })
+    .await
+    .map_err(|error| format!("reveal task failed: {error}"))?
 }
 
 #[cfg(test)]
@@ -116,14 +183,31 @@ mod tests {
     }
 
     #[test]
-    fn strips_windows_verbatim_prefix() {
+    fn strips_windows_verbatim_and_unc_prefixes() {
         assert_eq!(
             strip_windows_verbatim_prefix(r"\\?\C:\Users\me\file.txt"),
             r"C:\Users\me\file.txt"
         );
         assert_eq!(
+            strip_windows_verbatim_prefix(r"\\?\UNC\server\share\dir\file.txt"),
+            r"\\server\share\dir\file.txt"
+        );
+        assert_eq!(
             strip_windows_verbatim_prefix("/Users/me/file.txt"),
             "/Users/me/file.txt"
         );
+    }
+
+    #[test]
+    fn windows_explorer_select_raw_arg_quotes_spaces_commas_and_unc_paths() {
+        assert_eq!(
+            windows_explorer_select_raw_arg(r"\\?\C:\Users\First Last\a,b.txt").unwrap(),
+            r#"/select,"C:\Users\First Last\a,b.txt""#
+        );
+        assert_eq!(
+            windows_explorer_select_raw_arg(r"\\?\UNC\files\team share\report.pdf").unwrap(),
+            r#"/select,"\\files\team share\report.pdf""#
+        );
+        assert!(windows_explorer_select_raw_arg(r#"C:\bad"quote\file.txt"#).is_err());
     }
 }

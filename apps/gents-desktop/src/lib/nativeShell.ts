@@ -414,7 +414,7 @@ export function revealInFolder(path: string): Promise<void> {
 }
 
 export function openWithOpener(url: string): Promise<void> {
-  return invoke<void>("plugin:gents-desktop-bridge|desktop_open_external_url", { url });
+  return invoke<void>("desktop_open_url", { url });
 }
 
 let currentZoom = 1;
