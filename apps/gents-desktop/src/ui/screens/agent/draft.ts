@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { toastFailure } from "@/lib/failure";
 import { errorText } from "../../../lib/errorText";
@@ -56,20 +56,16 @@ export function useDraft<T extends object>(
 ) {
   const [draft, setDraft] = useState<T>(saved);
   const [baseline, setBaseline] = useState<T>(saved);
-  const baselineRef = useRef<T>(saved);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState(false);
   const savedKey = JSON.stringify(saved);
-  useEffect(() => {
-    const previousKey = JSON.stringify(baselineRef.current);
-    setDraft((currentDraft) =>
-      JSON.stringify(currentDraft) === previousKey ? saved : currentDraft,
-    );
-    baselineRef.current = saved;
+  const [followedKey, setFollowedKey] = useState(savedKey);
+  if (followedKey !== savedKey) {
+    setFollowedKey(savedKey);
+    if (JSON.stringify(draft) === JSON.stringify(baseline)) setDraft(saved);
     setBaseline(saved);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [savedKey]);
+  }
   const dirty =
     (options.isNew === true && !created) ||
     JSON.stringify(draft) !== JSON.stringify(baseline);
@@ -80,7 +76,6 @@ export function useDraft<T extends object>(
     setError(null);
     try {
       const result = await persist(draft, intent);
-      baselineRef.current = draft;
       setBaseline(draft);
       setCreated(true);
       const said = result as {
