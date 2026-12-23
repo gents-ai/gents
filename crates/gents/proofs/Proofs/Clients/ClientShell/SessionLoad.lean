@@ -1,3 +1,5 @@
+import Proofs.Clients.ClientShell.ObservationOrdering
+
 /-!
 Selected-session load presentation and its follow-up obligation.
 
@@ -553,8 +555,8 @@ inductive Step : State → State → Prop where
   /-- the client runs again; the observer reads the selection at once -/
   | restart (s : State) (h : s.running = false) :
       Step s { s with running := true, fresh := true }.owe
-  /-- the client's identity changes or a node is removed: the recent reads it
-  covered are dropped -/
+  /-- Drop an inactive target's copy. Withdrawal of the active target also
+  settles the load as refused and advances its fence (`withdrawal_fences_reads`). -/
   | forget (s : State) (t : Nat) : Step s { s with recent := forgetRecent t s.recent }
   /-- the latest read's request for the newest rows is answered -/
   | preview (s : State) (t : Nat) (ok : Bool) (h : s.previewing = some t) :
@@ -965,6 +967,17 @@ theorem moved_read_leaves_read_queued {s : State} (hs : Reachable s) (hrun : s.r
   have := (reachable_invariant hs).2.2.2.1 hrun t h hne
   simp [finish, hne, this]
 
+/-- A moved read may finish waiting before transport completion. Its dropped
+answer has no effect on the screen; the same queued pass can begin without
+another burst window. A late refusal still withdraws the old recent copy. -/
+theorem moved_pass_ready {s : State} (hs : Reachable s) (hrun : s.running = true)
+    (hb : s.busy = true) (t : Nat) (h : s.reading = some t) (hne : t ≠ s.selected) :
+    Step (finish s t .failed) (beginRead (finish s t .failed)) := by
+  apply Step.begin
+  · exact moved_read_leaves_read_queued hs hrun t .failed h hne
+  · simp [finish, hne]
+  · simpa [finish, hne] using reachable_drain_invariant hs hb
+
 theorem launch_fired (s : State) : (launch s).fired = false := by
   unfold launch; split <;> rfl
 
@@ -1128,6 +1141,27 @@ theorem refused_read_clears (s : State) (t : Nat) :
     · simpa [Outcome.withdraws] using not_mem_forgetRecent t s.recent
     · simpa using not_mem_forgetRecent t s.recent
   · intro h; subst h; simp [finish]
+
+/-- A published change of client or of the selected target's observed scope
+(node removed or refused, access withdrawn, or a different listed session key)
+retires that presentation just like a refused read. A missing session summary
+or a transport outage alone is not such a change. A listed null requester is
+part of the key. The fence covers the full read, preview, live patch, page and
+reload continuation. Even after a regrant and fresh reads (`later`), none can
+publish a result from the withdrawn generation. -/
+theorem withdrawal_fences_reads (s : ClientObservationOrdering.View State)
+    (later : ClientObservationOrdering.View State) (result : State) :
+    let t := s.value.selected
+    let retired := ClientObservationOrdering.select s (finish s.value t .refused)
+    t ∉ retired.value.recent ∧ retired.value.shown = none ∧ retired.value.rows = none ∧
+      retired.value.phase = .failed ∧
+      (retired.epoch ≤ later.epoch → ClientObservationOrdering.finish later s.epoch result = later) := by
+  refine ⟨(refused_read_clears s.value _).1, (refused_read_clears s.value _).2 rfl,
+    ?_, ?_, ?_⟩
+  · simp [ClientObservationOrdering.select, finish]
+  · simp [ClientObservationOrdering.select, finish]
+  · intro h
+    exact ClientObservationOrdering.older_epoch_cannot_commit later s.epoch result h
 
 /-- A read that lands after the selection moved leaves the screen and the load
 as they are: it never writes into the session shown now. -/

@@ -17,7 +17,7 @@ vi.mock("../src/ui/screens/Markdown", () => ({
 import { TranscriptPanel } from "../src/ui/screens/Transcript";
 import { ToolBody } from "../src/ui/screens/tool-views";
 import { renderIn, testApp } from "./app-fixture";
-import { assistantMessage } from "./timeline-fixture";
+import { assistantMessage, liveAssistant, sessionSnapshot } from "./timeline-fixture";
 import { NO_PARENT } from "../src/ui/screens/parentWork";
 import { NO_WORKERS } from "../src/ui/screens/workers";
 
@@ -73,6 +73,70 @@ function session(content: string): DesktopSessionSnapshot {
 }
 
 describe("SessionScreen transcript render boundary", () => {
+  it("pages past empty display windows when the bridge only has a synthetic cursor", async () => {
+    const selected = sessionSnapshot({
+      sessionId: "control-only",
+      nodeDid: "did:test:node",
+      timelineItems: [],
+      timelinePage: {
+        totalItems: -1,
+        pageItems: 0,
+        hasOlder: true,
+        hasNewer: false,
+        oldestItemKey: "tools-80",
+        newestItemKey: null,
+      },
+    });
+    const app = testApp({ session: selected });
+    const before = {
+      sessionId: selected.sessionId,
+      nodeDid: selected.nodeDid,
+      rows: [],
+      coveredFrom: 40,
+      coveredThrough: 79,
+      hasOlder: true,
+      hasNewer: true,
+      complete: true,
+      unreadable: null,
+      queryCount: 1,
+    };
+    const read = vi
+      .spyOn(app.actions, "loadSessionRows")
+      .mockResolvedValueOnce(before)
+      .mockResolvedValueOnce({
+        ...before,
+        coveredFrom: 0,
+        coveredThrough: 39,
+        hasOlder: false,
+        rows: [
+          assistantMessage({
+            sequence: 39,
+            itemKey: "last-visible",
+            content: "Earlier answer",
+          }),
+        ],
+      })
+      .mockResolvedValue(null);
+    const scroller = document.createElement("div");
+    Object.defineProperty(scroller, "clientHeight", { value: 640 });
+    await act(async () => {
+      renderIn(
+        app,
+        <TranscriptPanel
+          {...UNRELATED}
+          session={selected}
+          scroller={scroller}
+          inFlight={false}
+        />,
+      );
+    });
+    expect(read.mock.calls.map(([window]) => window)).toEqual([
+      { kind: "before", sequence: 80 },
+      { kind: "before", sequence: 40 },
+    ]);
+    expect(screen.getByText("Earlier answer")).toBeInTheDocument();
+  });
+
   it("explains unavailable tool output without showing unreconstructed payload", () => {
     const tool = {
       itemKey: "tool",
@@ -195,6 +259,92 @@ describe("SessionScreen transcript render boundary", () => {
 
     view.rerender(<TranscriptPanel {...props} session={session("changed markdown")} />);
     expect(markdownRender).toHaveBeenCalledTimes(2);
+  });
+
+  it("draws saved replies once while a live reply grows", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const saved = Array.from({ length: 20 }, (_, sequence) =>
+      assistantMessage({
+        sequence,
+        itemKey: `saved-${sequence}`,
+        content: `Saved reply ${sequence}`,
+        timestamp: "2026-11-27T12:00:00Z",
+      }),
+    );
+    const panel = (content: string) => (
+      <TranscriptPanel
+        {...UNRELATED}
+        inFlight
+        scroller={null}
+        session={sessionSnapshot({
+          turnState: "running",
+          latestRequestId: "stream",
+          timelineItems: [
+            ...saved,
+            liveAssistant({ itemKey: "live-assistant-stream", content }),
+          ],
+        })}
+      />
+    );
+    markdownRender.mockClear();
+    let text = "Streaming";
+    const view = renderIn(testApp(), panel(text));
+    for (let i = 1; i <= 50; i++) {
+      text += ` ${i}`;
+      view.rerender(panel(text));
+    }
+    expect(screen.getByTestId("live-assistant")).toHaveTextContent(text);
+    expect(screen.getAllByText(/^Saved reply /)).toHaveLength(saved.length);
+    const draws = markdownRender.mock.calls.filter(([body]) =>
+      body.startsWith("Saved reply "),
+    );
+    expect(draws).toHaveLength(saved.length);
+  });
+
+  it("withholds copy and time from a live stand-in until the saved reply is ready", () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    const live = liveAssistant({
+      itemKey: "live-assistant-gap",
+      content: "First part",
+    });
+    const loading = assistantMessage({
+      itemKey: "saved-gap",
+      requestId: "gap",
+      timestamp: "2026-11-27T12:00:00Z",
+      reconstruction: { state: "loading" },
+    });
+    const panel = (item: typeof live | typeof loading) => (
+      <TranscriptPanel
+        {...UNRELATED}
+        inFlight={item.kind === "liveAssistant"}
+        scroller={null}
+        session={sessionSnapshot({
+          latestRequestId: "gap",
+          turnState: item.kind === "liveAssistant" ? "running" : "completed",
+          timelineItems: [item],
+        })}
+      />
+    );
+    const view = renderIn(testApp(), panel(live));
+    expect(screen.getByTestId("live-assistant")).toHaveTextContent("First part");
+    view.rerender(panel(loading));
+    expect(screen.queryByTestId("live-assistant")).not.toBeInTheDocument();
+    expect(screen.getByText("First part")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Copy" })).not.toBeInTheDocument();
+    expect(view.container.querySelector("time")).toBeNull();
+    view.rerender(
+      panel({
+        ...loading,
+        content: "First part and end",
+        reconstruction: { state: "ready" },
+      }),
+    );
+    expect(screen.getByText("First part and end")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
+    expect(view.container.querySelector("time")).toHaveAttribute(
+      "datetime",
+      loading.timestamp,
+    );
   });
 
   it("shows the target that served a turn and its switch notice", () => {
