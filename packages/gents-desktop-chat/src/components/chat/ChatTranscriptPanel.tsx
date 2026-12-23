@@ -1,5 +1,4 @@
 import { readableReasoning } from "../transcript/readableReasoning.js";
-import { isRoutineTarget } from "../transcript/TurnTargetItem.js";
 import {
   useLayoutEffect,
   useMemo,
@@ -22,7 +21,7 @@ import { MessageList } from "../Transcript.js";
 import { timelineKey } from "../transcript/TimelineItem.js";
 import { isHiddenRuntimeInput } from "../transcript/runtimeInputs.js";
 import {
-  coalesceToolGroups,
+  displayTimeline,
   type CompactTimelineItem,
 } from "../transcript/CompactToolGroup.js";
 
@@ -161,12 +160,10 @@ export function ChatTranscriptPanel({
     session?.latestRequestId,
   ]);
 
-  const timelineItems = useMemo<CompactTimelineItem[]>(() => {
-    const visible = sourceTimelineItems.filter(
-      (item) => !isRoutineTarget(item),
-    );
-    return compactTools ? coalesceToolGroups(visible) : visible;
-  }, [compactTools, sourceTimelineItems]);
+  const timelineItems = useMemo<CompactTimelineItem[]>(
+    () => displayTimeline(sourceTimelineItems, compactTools),
+    [compactTools, sourceTimelineItems],
+  );
 
   const latestUserIndex = useMemo(() => {
     for (let index = timelineItems.length - 1; index >= 0; index--) {

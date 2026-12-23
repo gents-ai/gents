@@ -19,18 +19,30 @@ test("context details open on demand beside a terminal error", async ({ page }) 
   await expect(page.getByText("This turn couldn't finish")).toBeVisible();
 });
 
-test("a queued turn has one wait label and switches to writing when claimed", async ({
+test("a queued turn has one wait label and switches to generation when claimed", async ({
   page,
 }) => {
   await gotoHarness(page, "mobile-performance");
   await page.getByTestId("session-session-large").click();
   const status = page.getByTestId("activity-status");
-  await expect(status).toContainText("Writing");
+  await expect(status).toContainText("Generating response…");
   await page.evaluate(() => window.__GENTS_MOBILE_PERFORMANCE__!.userTurn("pending"));
   await expect(status).toContainText("Waiting for the node…");
   await expect(page.getByText("Waiting for the node…", { exact: true })).toHaveCount(1);
   await page.evaluate(() => window.__GENTS_MOBILE_PERFORMANCE__!.userTurn("saved"));
-  await expect(status).toContainText("Writing");
+  await expect(status).toContainText("Generating response…");
   await expect(status).not.toContainText("Thinking");
   await expect(page.getByText("Waiting for the node…", { exact: true })).toHaveCount(0);
+});
+
+test("the live line names a command only while it runs", async ({ page }) => {
+  await gotoHarness(page, "mobile-performance");
+  await page.getByTestId("session-session-large").click();
+  const status = page.getByTestId("activity-status");
+  await expect(status).toContainText("Generating response…");
+  await page.evaluate(() => window.__GENTS_MOBILE_PERFORMANCE__!.liveTool("running"));
+  await expect(status).toContainText("Running command…");
+  await expect(status).not.toContainText("cargo");
+  await page.evaluate(() => window.__GENTS_MOBILE_PERFORMANCE__!.liveTool("done"));
+  await expect(status).toContainText("Working…");
 });

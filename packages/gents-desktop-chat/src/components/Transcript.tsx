@@ -1,4 +1,3 @@
-import { isRoutineTarget } from "./transcript/TurnTargetItem.js";
 import type {
   DerivedCancelCauseView,
   RenderedTimelineItem,
@@ -10,9 +9,8 @@ import { Fragment, memo, useMemo } from "react";
 import { AssistantCancelCauseTurn } from "./transcript/MessageItems.js";
 import { useAssistantReveal } from "./transcript/useAssistantReveal.js";
 import { TimelineItem, timelineKey } from "./transcript/TimelineItem.js";
-import { isHiddenRuntimeInput } from "./transcript/runtimeInputs.js";
 import {
-  coalesceToolGroups,
+  displayTimeline,
   type CompactTimelineItem,
 } from "./transcript/CompactToolGroup.js";
 
@@ -37,12 +35,10 @@ export const MessageList = memo(function MessageList({
     item: Extract<RenderedTimelineItem, { kind: "userMessage" }>,
   ) => void;
 }) {
-  const displayItems = useMemo<CompactTimelineItem[]>(() => {
-    const visible = timelineItems.filter(
-      (item) => !isHiddenRuntimeInput(item) && !isRoutineTarget(item),
-    );
-    return compactTools ? coalesceToolGroups(visible) : visible;
-  }, [compactTools, timelineItems]);
+  const displayItems = useMemo<CompactTimelineItem[]>(
+    () => displayTimeline(timelineItems, compactTools),
+    [compactTools, timelineItems],
+  );
   const window = useListWindow(
     displayItems,
     scrollElement ?? null,

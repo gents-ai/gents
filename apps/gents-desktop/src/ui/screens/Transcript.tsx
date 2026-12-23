@@ -3,7 +3,6 @@ import {
   TurnTargetItem,
   isRoutineTarget,
   readableReasoning,
-  turnActivityStatus,
 } from "@source-inc/gents-desktop-chat";
 import { SentAttachments } from "./session/attachments";
 import {
@@ -742,6 +741,7 @@ export type TranscriptSource = Pick<
       | "agentDid"
       | "turnState"
       | "latestRequestId"
+      | "latestRequestDocId"
       | "retryEligibility"
     >
   >;
@@ -802,17 +802,13 @@ export const TranscriptPanel = memo(function TranscriptPanel({
 
   const latest = session?.latestRequestOutcome;
   const running = inFlight && rows.joined;
-  const observed =
-    running && !stopping
-      ? turnActivityStatus(session?.turnState, session?.inferenceActivity)
-      : null;
+  const status =
+    running && session ? activityStatus(messages, stopping, session) : null;
   const creditsRequired =
-    observed?.kind === "blocked" && session?.inferenceActivity === "credits_required";
-  const status = !running
-    ? null
-    : observed && observed.kind !== "working"
-      ? observed.label
-      : activityStatus(messages, stopping);
+    status &&
+    "kind" in status &&
+    status.kind === "blocked" &&
+    session?.inferenceActivity === "credits_required";
   const wasInterrupted = session?.turnState === "interrupted";
   const responseError =
     latest?.failureReason?.trim() ||
@@ -1438,7 +1434,10 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                             refusedModel={session?.inferenceRefusedModel ?? null}
                           />
                         ) : (
-                          <ActivityLine status={status} animated={observed?.animated} />
+                          <ActivityLine
+                            status={status?.label ?? null}
+                            animated={status?.animated}
+                          />
                         )}
                       </div>
                     </div>

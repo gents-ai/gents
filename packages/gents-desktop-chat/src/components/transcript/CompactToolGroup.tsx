@@ -5,6 +5,8 @@ import type {
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { isHiddenRuntimeInput } from "./runtimeInputs.js";
+import { isRoutineTarget } from "./TurnTargetItem.js";
 import { ToolGroup } from "./ToolGroup.js";
 import { isEmptyAssistantMessage } from "./MessageItems.js";
 import { ActivityIcon, completedActivityLabel } from "./activitySummary.js";
@@ -16,6 +18,16 @@ import {
   runningAction,
   type ActionEntry,
 } from "./actionPresentation.js";
+
+export function displayTimeline(
+  items: RenderedTimelineItem[],
+  compact: boolean,
+) {
+  const visible = items.filter(
+    (item) => !isHiddenRuntimeInput(item) && !isRoutineTarget(item),
+  );
+  return compact ? coalesceToolGroups(visible) : visible;
+}
 
 function physicalGroupOwner(
   item: Extract<RenderedTimelineItem, { kind: "toolGroup" }>,

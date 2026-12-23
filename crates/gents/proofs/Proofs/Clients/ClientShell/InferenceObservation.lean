@@ -10,7 +10,7 @@ structure Target where
   deriving DecidableEq, Repr
 
 inductive Activity where
-  | awaitingProvider | working | retrying | waiting | unavailable
+  | awaitingProvider | working | retrying | waiting | unavailable | creditsRequired
   deriving DecidableEq, Repr
 
 structure Observation where
@@ -126,5 +126,38 @@ theorem selection_fences_pending_read (state : State) (target : Option Target)
     (terminal : Bool) (incoming : Observation) :
     receive (select state target terminal) state.epoch incoming = select state target terminal := by
   simp [receive, select]
+
+inductive LiveSignal where
+  | quiet | output | tool
+  deriving DecidableEq, Repr
+
+inductive ActivityLine where
+  | hidden | stopping | observed | working | generating | calling | toolWait
+  deriving DecidableEq, Repr
+
+/-- Project only the selected turn. Without a specific runtime report the
+shell supplies its ordinary working label. A generic wait can be attributed
+to a foreground tool only while that request still has a running call. -/
+def activityLine (turn : ClientTurnState) (stopping : Bool) (activity : Activity)
+    (signal : LiveSignal) : ActivityLine :=
+  if turn.isTerminal then .hidden
+  else if stopping then .stopping
+  else if turn == .waitingForClaim then .observed
+  else match activity, signal with
+    | .working, .output => .generating
+    | .working, .tool => .calling
+    | .working, .quiet => .working
+    | .waiting, .tool => .toolWait
+    | _, _ => .observed
+
+theorem stop_preempts_activity (activity : Activity) (signal : LiveSignal) :
+    activityLine .running true activity signal = .stopping := by rfl
+
+theorem terminal_has_no_activity (turn : ClientTurnState) (stopping : Bool)
+    (activity : Activity) (signal : LiveSignal) (h : turn.isTerminal = true) :
+    activityLine turn stopping activity signal = .hidden := by simp [activityLine, h]
+
+theorem working_alone_is_not_generation :
+    activityLine .running false .working .quiet = .working := by rfl
 
 end ClientInferenceObservation

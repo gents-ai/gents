@@ -3724,6 +3724,7 @@ export function createDesktopUiHarness(
               tools: [
                 {
                   itemKey: "large-exec",
+                  requestId: session.latestRequestId,
                   toolName: "gents_exec",
                   statusKind: state === "running" ? "running" : "success",
                   reconstruction: HARNESS_READY_RECONSTRUCTION,
