@@ -1,3 +1,4 @@
+import { isTerminalTurnState } from "@source-inc/gents-desktop-client";
 import type {
   DesktopApiAdapter,
   DesktopClientUpdatedListenerFactory,
@@ -196,10 +197,29 @@ function endHeldTurn(stores: ShellStores) {
       const latest = state.session.latestRequestId;
       sent = { requestId: turn.requestId, latestWhenSent: latest };
     }
-    if (holdsRequest(state, { sessionId: turn.sessionId, ...sent }))
+    const queued = stores.chat
+      .getState()
+      .sentTurns.some(
+        (t) =>
+          t.requestId === turn.requestId && t.sessionId === turn.sessionId && t.queued,
+      );
+    if (holdsRequest(state, { sessionId: turn.sessionId, ...sent, queued }))
       chat.endPendingTurn(stores.chat, turn.requestId);
   };
-  stores.session.subscribe(end);
+  stores.session.subscribe(({ session }) => {
+    end();
+    if (!session?.nodeDid || !session.latestRequestId || !session.turnState) return;
+    const stops = stores.chat.getState().stoppingTurns;
+    if (!stops.length) return;
+    const kept = stops.filter(
+      (stop) =>
+        stop.nodeDid !== session.nodeDid ||
+        stop.sessionId !== session.sessionId ||
+        (stop.requestId === session.latestRequestId &&
+          !isTerminalTurnState(session.turnState)),
+    );
+    if (kept.length !== stops.length) stores.chat.setState({ stoppingTurns: kept });
+  });
   stores.chat.subscribe((state, prev) => {
     if (state.optimisticPendingTurn !== prev.optimisticPendingTurn) end();
   });

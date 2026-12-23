@@ -17,7 +17,7 @@ import { Slot } from "@/contrib/react/slot";
 import { SESSION_HEADER_ACTIONS_AREA } from "@/contrib/types";
 import {
   useHomeDid,
-  useInterruptVisible,
+  useTurnInFlight,
   useSelectedNode,
   useSelectedNodeDid,
   useSessionLoad,
@@ -33,7 +33,7 @@ import {
   useSelectedSession,
   useSelectedSessionFields,
 } from "../../hooks/useSelectedSession";
-import { interruptTarget, isStopping } from "../activity-status";
+import { interruptRoute } from "../../../hooks/turnControl";
 import { agentName } from "../behavior";
 import { NodeAgentStack } from "../NodeBehaviorStack";
 import { useParentWork } from "../parentWork";
@@ -63,12 +63,12 @@ import { OpenSessionComposer } from "./OpenSessionComposer";
 import { openAt } from "@/app/messagePlaces";
 
 export function OpenSession() {
-  const activeRequestId = useView((view) => view.shellProjection.activeRequestId);
+  const phase = useView((view) => view.shellProjection.workflow.kind);
   const {
     stores,
-    actions: { interruptRequest, renameSession, loadSessionContextDetails },
+    actions: { interruptRequest, stopTurn, renameSession, loadSessionContextDetails },
   } = useApp();
-  const inFlight = useInterruptVisible();
+  const inFlight = useTurnInFlight();
   const selectedNodeDid = useSelectedNodeDid();
   const deployment = useSelectedNode();
   const selectedSessionId = stores.selection.use.sessionId();
@@ -122,10 +122,6 @@ export function OpenSession() {
     [session?.nodeDid, session?.sessionId],
   );
   const homeDid = useHomeDid();
-  const [requestedStop, setRequestedStop] = useState<{
-    nodeDid: string;
-    requestId: string;
-  } | null>(null);
   const column = useRef<HTMLDivElement | null>(null);
   const [scroller, ownScroller] = useScroller();
   const columnRef = useCallback(
@@ -169,33 +165,16 @@ export function OpenSession() {
      rename's does */
   const find = useRenameFromMenu(openFind);
 
-  const stoppableRequestId = interruptTarget({
-    trackedRequestId: activeRequestId,
-    latestRequestId: session?.latestRequestId ?? null,
-    turnState: session?.turnState ?? null,
-  });
-  const stopping = isStopping({
-    inFlight,
-    requestId: stoppableRequestId,
-    latestRequestId: session?.latestRequestId ?? null,
-    interruptObserved:
-      session?.latestRequestOutcome?.cancelCause?.source === "requestInterrupt",
-    requestedStop:
-      requestedStop?.nodeDid === selectedNodeDid
-        ? (requestedStop?.requestId ?? null)
-        : null,
-  });
-  const stop = async () => {
-    const requestId = stoppableRequestId;
-    if (!selectedNodeDid || !requestId || !inFlight || stopping) return;
-    const target = { nodeDid: selectedNodeDid, requestId };
-    setRequestedStop(target);
-    try {
-      await interruptRequest(target);
-    } catch (e) {
-      setRequestedStop((current) => (current === target ? null : current));
-      toastFailure("stop", e);
-    }
+  const { owner: target, button: control } = interruptRoute(
+    phase,
+    selectedNodeDid,
+    session,
+    stores.chat.use.stoppingTurns(),
+  );
+  const stopping = control === "stopping";
+  const stop = () => {
+    if (target && control === "available")
+      void stopTurn(target).catch((e: unknown) => toastFailure("stop", e));
   };
 
   if (absence === "missing") return <SessionUnavailable />;
@@ -421,7 +400,7 @@ export function OpenSession() {
                   roomRef={composer}
                   atBottom={atBottom}
                   toBottom={toBottom}
-                  stopTarget={inFlight && selectedNodeDid ? stoppableRequestId : null}
+                  stopTarget={target?.requestId ?? null}
                   stop={stop}
                   stopping={stopping}
                   agentDid={session?.agentDid ?? null}

@@ -19,7 +19,10 @@ import { createSelectors, type WithSelectors } from "./createSelectors";
 import { loadGoalDrafts, type GoalDraft } from "./goalDrafts";
 import { loadChatDrafts, type ChatDraft } from "./chatDrafts";
 
+import type { TurnIdentity } from "./turnControl";
+
 export type ChatState = {
+  stoppingTurns: readonly TurnIdentity[];
   localWorkflow: ChatWorkflowState;
   sending: boolean;
   submissionError: {
@@ -63,6 +66,7 @@ export function createChatStore(initial: Partial<ChatState> = {}) {
   return createSelectors(
     createStore<ChatState>(() => ({
       localWorkflow: { kind: "ready" },
+      stoppingTurns: [],
       sending: false,
       submissionError: null,
       optimisticPendingTurn: null,

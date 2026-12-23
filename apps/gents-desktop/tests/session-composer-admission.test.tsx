@@ -1,10 +1,21 @@
-import draftTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptDraft.json";
-import submitTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptSubmit.json";
-import repeatTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptRepeat.json";
-import receiptTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptReceipt.json";
-import failureTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptLateFailure.json";
-import queueTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptQueue.json";
-import ackTrace from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptLateAck.json";
+import traceClaim from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptClaim.json";
+import traceDraft from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptDraft.json";
+import traceDuplicate from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptDuplicate.json";
+import traceForget from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptForget.json";
+import traceLateAck from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptLateAck.json";
+import traceLateFailure from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptLateFailure.json";
+import traceNavigation from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptNavigation.json";
+import traceObserved from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptObserved.json";
+import traceQueue from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptQueue.json";
+import traceReceipt from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptReceipt.json";
+import traceRepeat from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptRepeat.json";
+import traceSubmit from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptSubmit.json";
+import traceUnseen from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptUnseen.json";
+import traceWaiting from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptWaiting.json";
+import traceGreen1 from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterrupt.sample-1.json";
+import traceGreen2 from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterrupt.sample-2.json";
+import traceGreen3 from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterrupt.sample-3.json";
+import traceGreen4 from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterrupt.sample-4.json";
 import { acceptedChat, acceptedChatReply } from "./chat-delivery-fixture";
 import { deferred } from "./deferred";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
@@ -441,13 +452,24 @@ const userEntry = (
 
 describe("SessionScreen messages queued behind a running turn", () => {
   it.each([
-    draftTrace,
-    submitTrace,
-    repeatTrace,
-    receiptTrace,
-    failureTrace,
-    queueTrace,
-    ackTrace,
+    traceClaim,
+    traceDraft,
+    traceDuplicate,
+    traceForget,
+    traceLateAck,
+    traceLateFailure,
+    traceNavigation,
+    traceObserved,
+    traceQueue,
+    traceReceipt,
+    traceRepeat,
+    traceSubmit,
+    traceUnseen,
+    traceWaiting,
+    traceGreen1,
+    traceGreen2,
+    traceGreen3,
+    traceGreen4,
   ])("replays $config through the session composer", async (trace) => {
     expect(trace.spec).toBe("DesktopInterrupt");
     const replies = new Map<string, ReturnType<typeof deferred<void>>>();
@@ -461,124 +483,219 @@ describe("SessionScreen messages queued behind a running turn", () => {
       await accepted.promise;
       return acceptedChat(request);
     });
+    const message = "one follow-up";
+    type Snapshot = (typeof trace.steps)[number]["after"];
+    const id = (actor: string) =>
+      actor === "U" ? sendChatMessage.mock.calls[0]![0].requestId! : actor;
+    const owner = (s: Snapshot) => (s.away ? "X" : s.turn);
+    const snapshot = (s: Snapshot) => {
+      const turn = owner(s);
+      const requestId = sendChatMessage.mock.calls[0]?.[0].requestId;
+      const queued = s.input === "queued";
+      const published = s.input === "published";
+      const folded = s.input === "folded";
+      const claimed = s.input === "claimed";
+      const observed = (s.observed as string[]).includes(turn);
+      return heldSession({
+        sessionId: s.away ? "other" : "session",
+        turnState: s.away
+          ? "running"
+          : s.life === "waiting_for_claim"
+            ? "waitingForClaim"
+            : s.life,
+        latestRequestId: id(turn),
+        latestRequestOutcome: observed
+          ? {
+              failureReason: null,
+              cancelCause: {
+                cause: "userCancelled",
+                source: "requestInterrupt",
+                confidence: "direct",
+                at: null,
+                evidence: [],
+              },
+            }
+          : null,
+        queuedTurns: queued && turn === "A" ? [queuedTurn(requestId!, message)] : [],
+        pendingQueue:
+          queued || published
+            ? [
+                {
+                  requestId: requestId!,
+                  requestDocId: "doc-U",
+                  editable: true,
+                  steerable: true,
+                  content: message,
+                  editGroup: "group",
+                },
+              ]
+            : null,
+        foldedInputs: folded
+          ? [{ requestId: requestId!, foldedIntoRequestId: "A" }]
+          : [],
+        timelineItems:
+          folded || claimed
+            ? [userEntry("authored:doc-U:prompt", 1, message, requestId!)]
+            : published
+              ? [
+                  {
+                    ...queuedTurn(requestId!, message),
+                    kind: "pendingUserTurn",
+                    itemKey: "pending:doc-U",
+                  },
+                ]
+              : [],
+      });
+    };
     const { app } = screenApp({
-      session: heldSession({ turnState: "running", latestRequestId: "A" }),
+      session: snapshot(trace.steps[0]!.before),
       api: { interruptRequest },
       sendChatMessage,
     });
     renderScreen(app);
-    const field = screen.getByLabelText("Message");
-    const message = "one follow-up";
+    const field = () => screen.getByLabelText("Message");
     const button = (name: string) => screen.getByRole("button", { name });
     for (const { action, actor, before, after } of trace.steps) {
       switch (action) {
         case "Write":
-          typeInComposer(field, message);
+          typeInComposer(field(), message);
           break;
         case "Send":
           await act(async () => {
-            fireEvent.keyDown(field, { key: "Enter" });
+            fireEvent.keyDown(field(), {
+              key: "Enter",
+              metaKey: after.delivery === "steer",
+            });
           });
           await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+          expect(sendChatMessage.mock.calls[0]![0].delivery).toBe(after.delivery);
           break;
         case "Click":
         case "Escape": {
           const calls = interruptRequest.mock.calls.length;
           if (action === "Click") fireEvent.click(button("Stop"));
-          else fireEvent.keyDown(field, { key: "Escape", repeat: before.held });
-          if (action === "Escape" && before.held) {
+          else fireEvent.keyDown(field(), { key: "Escape", repeat: before.held });
+          if (action === "Escape" && before.held)
             expect(interruptRequest).toHaveBeenCalledTimes(calls);
-          } else {
+          else {
             expect(interruptRequest).toHaveBeenCalledTimes(calls + 1);
             expect(interruptRequest).toHaveBeenLastCalledWith({
               nodeDid: NODE,
-              requestId: before.turn,
+              requestId: id(owner(before)),
               cause: "userCancelled",
             });
           }
           break;
         }
         case "KeyUp":
-          fireEvent.keyUp(field, { key: "Escape" });
+          fireEvent.keyUp(field(), { key: "Escape" });
           break;
         case "Accept":
         case "Reject": {
-          const reply = replies.get(String(actor))!;
+          const request = id(String(actor));
+          const reply = replies.get(request)!;
+          replies.delete(request);
           await act(async () => {
             if (action === "Accept") reply.resolve();
             else reply.reject(new Error("interrupt refused"));
           });
           break;
         }
+        case "Navigate":
+        case "Start":
         case "Handoff":
+        case "ObserveStop":
         case "ObserveQueue":
-        case "Fold": {
-          const requestId = sendChatMessage.mock.calls[0]?.[0].requestId;
-          const queued = after.input === "queued";
-          const folded = after.input === "folded";
-          hold(
-            app,
-            heldSession({
-              turnState: after.turn === "idle" ? "interrupted" : "running",
-              latestRequestId: after.turn === "idle" ? "A" : after.turn,
-              queuedTurns:
-                queued && after.turn === "A" ? [queuedTurn(requestId!, message)] : [],
-              pendingQueue:
-                queued || folded
-                  ? [
-                      {
-                        requestId: requestId!,
-                        requestDocId: "doc-user",
-                        editable: true,
-                        steerable: true,
-                        content: message,
-                        editGroup: "group",
-                      },
-                    ]
-                  : [],
-              foldedInputs: folded
-                ? [{ requestId: requestId!, foldedIntoRequestId: after.turn }]
-                : [],
-              timelineItems: folded
-                ? [userEntry("folded", 1, message, requestId!)]
-                : [],
-            }),
-          );
+        case "Publish":
+        case "Claim":
+        case "Fold":
+          hold(app, snapshot(after));
           break;
-        }
         case "Acknowledge":
           await act(async () => accepted.resolve());
           break;
         default:
           throw new Error("Unmapped DesktopInterrupt step " + action);
       }
-      if (after.turn !== "idle") {
-        const owed = action === "Escape" && before.held ? before.owed : after.owed;
-        if ((owed as string[]).includes(after.turn))
-          expect(button("Stopping…")).toBeDisabled();
-        else expect(button("Stop")).toBeEnabled();
-      }
-      if (after.draft) expect(composerText(field)).toBe(message);
+      const current = owner(after);
+      // The fault traces corrupt requested. The model's independent obligation
+      // survives the reply. A held key must never create a new obligation.
+      const owed: readonly string[] = after.repeatedStop ? before.owed : after.owed;
+      const chat = app.stores.chat.getState();
+      expect(chat.stoppingTurns).toHaveLength(owed.length);
+      for (const turn of owed)
+        expect(chat.stoppingTurns).toContainEqual({
+          nodeDid: NODE,
+          sessionId: turn === "X" ? "other" : "session",
+          requestId: id(turn),
+        });
+      if (!after.away && after.life === "completed") {
+        expect(screen.queryByRole("button", { name: /^Stop(ping…)?$/ })).toBeNull();
+        const calls = interruptRequest.mock.calls.length;
+        fireEvent.keyDown(field(), { key: "Escape" });
+        expect(interruptRequest).toHaveBeenCalledTimes(calls);
+      } else if (
+        owed.includes(current) ||
+        (after.observed as string[]).includes(current)
+      ) {
+        expect(button("Stopping…")).toBeDisabled();
+      } else expect(button("Stop")).toBeEnabled();
+      if (after.draft) expect(composerText(field())).toBe(message);
       if (after.input === "queued" || (after.input === "sent" && after.ack)) {
         expect(screen.getAllByTestId("queued-input")).toHaveLength(1);
         expect(screen.getByTestId("queued-input")).toHaveTextContent(message);
+        expect(screen.getByTestId("transcript-panel")).not.toHaveTextContent(message);
       }
-      if (after.input === "folded") {
+      if (["published", "folded", "claimed"].includes(after.input)) {
+        expect(chat.optimisticPendingTurn).toBeNull();
         expect(screen.queryByTestId("queued-input")).toBeNull();
         expect(screen.getByTestId("transcript-panel")).toHaveTextContent(message);
       }
     }
-    if (trace.config === "MCDesktopInterruptSubmit") {
-      fireEvent.keyDown(field, { key: "Escape" });
-      expect(interruptRequest).toHaveBeenCalledWith({
+    await act(async () => accepted.resolve());
+  });
+
+  it.each(["running", "waitingForClaim"])(
+    "interrupts the %s owner during a follow-up submission",
+    async (turnState) => {
+      const held = deferred();
+      const interruptRequest = vi.fn().mockResolvedValue({});
+      const sendChatMessage = vi.fn(async (request: ChatSendRequest) => {
+        await held.promise;
+        return acceptedChat(request);
+      });
+      const { app } = screenApp({
+        session: heldSession({ turnState, latestRequestId: "A" }),
+        api: { interruptRequest },
+        sendChatMessage,
+      });
+      renderScreen(app);
+      const field = screen.getByLabelText("Message");
+      typeInComposer(field, "follow up");
+      await act(async () => {
+        fireEvent.keyDown(field, { key: "Enter" });
+      });
+      await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+      const button = screen.getByRole("button", { name: "Stop" });
+      act(() => {
+        field.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        button.click();
+      });
+      expect(interruptRequest).toHaveBeenCalledExactlyOnceWith({
         nodeDid: NODE,
         requestId: "A",
         cause: "userCancelled",
       });
-      expect(button("Stopping…")).toBeDisabled();
-    }
-    await act(async () => accepted.resolve());
-  });
+      await act(async () => held.resolve());
+      expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+    },
+  );
 
   it("leaves modified Escape and composition to the editor", () => {
     const interruptRequest = vi.fn();

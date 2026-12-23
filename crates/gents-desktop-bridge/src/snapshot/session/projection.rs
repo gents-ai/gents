@@ -418,11 +418,14 @@ pub(super) fn build_session_snapshot_from_store_for_node_with_transcript(
             .tool_calls
             .retain(|row| row.requester_did == session.requester_did);
     }
-    let latest_request_id = preferred_request_id
-        .filter(|request_id| {
+    let indexed = session_row
+        .and_then(|session| session.observation.as_ref())
+        .and_then(|observation| observation.latest_request.as_ref());
+    let selected_id = preferred_request_id
+        .filter(|id| {
             requests
                 .iter()
-                .any(|row| row.request_id == *request_id && !request_is_background_completion(row))
+                .any(|row| row.request_id == *id && !request_is_background_completion(row))
         })
         .map(str::to_owned)
         .or_else(|| {
@@ -430,37 +433,33 @@ pub(super) fn build_session_snapshot_from_store_for_node_with_transcript(
                 || store.latest_request_id_for_session(session_id),
                 |node_did| store.latest_request_id_for_session_for_node(session_id, node_did),
             )
-        })
-        .map(|request_id| {
-            requests
-                .iter()
-                .find(|row| row.request_id == request_id)
-                .map_or(request_id, |row| {
-                    gents_observe::client_projection::store::session_display_request(&requests, row)
-                        .request_id
-                        .clone()
-                })
         });
-    let latest_request = latest_request_id
-        .as_deref()
-        .and_then(|request_id| {
+    // Logical request IDs can have physical twins. Keep the exact displayed
+    // row for the outcome, turn state and queue after following ownership.
+    let latest_request = match selected_id.as_deref() {
+        Some(id) => {
+            let indexed = indexed.filter(|obs| obs.request_id == id);
             requests
                 .iter()
-                .find(|row| row.request_id == request_id)
                 .copied()
-        })
-        .or_else(|| {
-            latest_request_id
-                .is_none()
-                .then(|| {
-                    requests
-                        .iter()
-                        .rev()
-                        .find(|request| !request_is_background_completion(request))
-                        .copied()
+                .find(|row| {
+                    row.request_id == id
+                        && indexed.is_none_or(|obs| {
+                            row.doc_id.as_deref() == Some(obs.request_doc_id.as_str())
+                        })
                 })
-                .flatten()
-        });
+                .map(|row| {
+                    gents_observe::client_projection::store::session_display_request(&requests, row)
+                })
+        }
+        None => requests
+            .iter()
+            .rev()
+            .copied()
+            .find(|row| !request_is_background_completion(row)),
+    };
+    let latest_request_id =
+        selected_id.map(|id| latest_request.map_or(id, |row| row.request_id.clone()));
     let retry_eligibility = project_retry_eligibility(latest_request);
     let latest_request_outcome = latest_request.and_then(|request| {
         let failure_reason = normalize_optional(request.failure_reason.as_deref());
@@ -477,25 +476,32 @@ pub(super) fn build_session_snapshot_from_store_for_node_with_transcript(
             cancel_cause,
         })
     });
-    let request_turn_state = latest_request_id
-        .as_deref()
-        .and_then(|request_id| {
-            node_did.map_or_else(
-                || store.derive_turn_for_request(request_id),
-                |node| store.derive_turn_for_request_for_node(request_id, node),
+    let request_turn_state = latest_request
+        .filter(|_| latest_request_id.is_some())
+        .and_then(|row| {
+            gents_protocol::client_protocol::derive_persisted_attempt(
+                row.lifecycle_state?.as_str(),
+                row.superseded_by_request.is_some(),
             )
         })
         .or_else(|| {
-            if node_did.is_none() {
+            if let Some(id) = latest_request_id.as_deref() {
+                node_did.map_or_else(
+                    || store.derive_turn_for_request(id),
+                    |node| store.derive_turn_for_request_for_node(id, node),
+                )
+            } else if node_did.is_none() {
                 store.derive_turn(session_id)
             } else {
                 None
             }
         });
-    let observed_turn_state = session_row
-        .and_then(|session| session.observation.as_ref())
-        .and_then(|observation| observation.latest_request.as_ref())
-        .filter(|observation| latest_request_id.as_deref() == Some(observation.request_id.as_str()))
+    let observed_turn_state = indexed
+        .filter(|obs| {
+            latest_request_id.as_deref() == Some(obs.request_id.as_str())
+                && latest_request
+                    .is_none_or(|row| row.doc_id.as_deref() == Some(obs.request_doc_id.as_str()))
+        })
         .and_then(|observation| {
             gents_protocol::client_protocol::derive_persisted_attempt(
                 observation.lifecycle_state.as_str(),

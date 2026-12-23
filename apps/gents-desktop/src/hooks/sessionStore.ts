@@ -243,14 +243,19 @@ export function sessionHoldsRequest(state: SessionState, requestId: string): boo
 
 export function holdsRequest(
   state: SessionState,
-  sent: { sessionId: string; requestId: string; latestWhenSent: string | null },
+  sent: {
+    sessionId: string;
+    requestId: string;
+    latestWhenSent: string | null;
+    queued?: boolean;
+  },
 ): boolean {
   const session = state.session;
   if (session?.sessionId !== sent.sessionId) return false;
   const latest = session.latestRequestId;
   return (
     sessionHoldsRequest(state, sent.requestId) ||
-    (latest !== null && latest !== sent.latestWhenSent)
+    (!sent.queued && latest !== null && latest !== sent.latestWhenSent)
   );
 }
 

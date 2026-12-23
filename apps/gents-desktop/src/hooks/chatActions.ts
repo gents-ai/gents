@@ -27,6 +27,7 @@ import type { SessionForkResult } from "@source-inc/gents-desktop-client/generat
 
 import { sessionFolder, withFolder, writeChatFolders } from "./chatFolders";
 import { chat } from "./chatStore";
+import { interruptRoute, sameTurn, type TurnIdentity } from "./turnControl";
 import { nodeOrFirst, nodeOf } from "./fleetStore";
 import { actionFailure, shownFailure } from "./actionFailure";
 import { selection } from "./selectionStore";
@@ -700,6 +701,36 @@ export function createChatActions({
     }
   }
 
+  async function stopTurn(target: TurnIdentity) {
+    const { nodeDid, sessionId, requestId } = target;
+    const selected = store.getState();
+    const session = stores.session.getState().session;
+    const stops = stores.chat.getState().stoppingTurns;
+    const { owner, button } = interruptRoute(
+      project().shellProjection.workflow.kind,
+      selected.nodeDid,
+      session,
+      stops,
+    );
+    if (
+      selected.sessionId !== sessionId ||
+      !owner ||
+      !sameTurn(owner, target) ||
+      button !== "available"
+    )
+      return;
+    // Reserve before the RPC so a second event in the same render cannot dispatch again.
+    stores.chat.setState({ stoppingTurns: [...stops, target] });
+    try {
+      await interruptRequest({ nodeDid, requestId });
+    } catch (error) {
+      stores.chat.setState(({ stoppingTurns }) => ({
+        stoppingTurns: stoppingTurns.filter((s) => s !== target),
+      }));
+      throw error;
+    }
+  }
+
   function setChatFolder(folder: string | null) {
     const sessionId = store.getState().sessionId;
     writeChatFolders(stores.chat, (folders) => withFolder(folders, sessionId, folder));
@@ -768,6 +799,7 @@ export function createChatActions({
     },
     discardChatMessage: chatDelivery.discard,
     interruptRequest,
+    stopTurn,
     backgroundTool: (request: Parameters<DesktopApiAdapter["backgroundTool"]>[0]) =>
       api.backgroundTool(request),
     controlJob: (request: DesktopJobControlRequest) => api.jobControl(request),

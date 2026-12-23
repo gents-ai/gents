@@ -24,62 +24,232 @@ acceptsEscape_table ==
 acceptsEscape(handled, composing, modified, repeated) ==
   acceptsEscape_table[<<handled, composing, modified, repeated>>]
 
-\* Lean `ClientShell.InterruptControl.showPendingInput`.
-showPendingInput_table ==
-  ((((<<FALSE, FALSE, FALSE, FALSE>> :> FALSE
-      @@ <<FALSE, FALSE, FALSE, TRUE>> :> FALSE)
-     @@ (<<FALSE, FALSE, TRUE, FALSE>> :> FALSE
-         @@ <<FALSE, FALSE, TRUE, TRUE>> :> FALSE))
-    @@ ((<<FALSE, TRUE, FALSE, FALSE>> :> FALSE
-         @@ <<FALSE, TRUE, FALSE, TRUE>> :> FALSE)
-        @@ (<<FALSE, TRUE, TRUE, FALSE>> :> FALSE
-            @@ <<FALSE, TRUE, TRUE, TRUE>> :> FALSE)))
-   @@ (((<<TRUE, FALSE, FALSE, FALSE>> :> TRUE
-         @@ <<TRUE, FALSE, FALSE, TRUE>> :> FALSE)
-        @@ (<<TRUE, FALSE, TRUE, FALSE>> :> FALSE
-            @@ <<TRUE, FALSE, TRUE, TRUE>> :> FALSE))
-       @@ ((<<TRUE, TRUE, FALSE, FALSE>> :> FALSE
-            @@ <<TRUE, TRUE, FALSE, TRUE>> :> FALSE)
-           @@ (<<TRUE, TRUE, TRUE, FALSE>> :> FALSE
-               @@ <<TRUE, TRUE, TRUE, TRUE>> :> FALSE))))
+\* Lean `ClientShell.InterruptControl.control`.
+control_table ==
+  (((((((<<"idle", "waiting_for_claim", FALSE, FALSE>> :> "hidden"
+         @@ <<"idle", "waiting_for_claim", FALSE, TRUE>> :> "hidden")
+        @@ (<<"idle", "waiting_for_claim", TRUE, FALSE>> :> "hidden"
+            @@ <<"idle", "waiting_for_claim", TRUE, TRUE>> :> "hidden"))
+       @@ ((<<"idle", "running", FALSE, FALSE>> :> "hidden"
+            @@ <<"idle", "running", FALSE, TRUE>> :> "hidden")
+           @@ (<<"idle", "running", TRUE, FALSE>> :> "hidden"
+               @@ <<"idle", "running", TRUE, TRUE>> :> "hidden")))
+      @@ (((<<"idle", "completed", FALSE, FALSE>> :> "hidden"
+            @@ <<"idle", "completed", FALSE, TRUE>> :> "hidden")
+           @@ (<<"idle", "completed", TRUE, FALSE>> :> "hidden"
+               @@ <<"idle", "completed", TRUE, TRUE>> :> "hidden"))
+          @@ ((<<"idle", "failed", FALSE, FALSE>> :> "hidden"
+               @@ <<"idle", "failed", FALSE, TRUE>> :> "hidden")
+              @@ <<"idle", "failed", TRUE, FALSE>> :> "hidden")))
+     @@ ((((<<"idle", "failed", TRUE, TRUE>> :> "hidden"
+            @@ <<"idle", "superseded", FALSE, FALSE>> :> "hidden")
+           @@ (<<"idle", "superseded", FALSE, TRUE>> :> "hidden"
+               @@ <<"idle", "superseded", TRUE, FALSE>> :> "hidden"))
+          @@ ((<<"idle", "superseded", TRUE, TRUE>> :> "hidden"
+               @@ <<"idle", "interrupted", FALSE, FALSE>> :> "hidden")
+              @@ (<<"idle", "interrupted", FALSE, TRUE>> :> "hidden"
+                  @@ <<"idle", "interrupted", TRUE, FALSE>> :> "hidden")))
+         @@ (((<<"idle", "interrupted", TRUE, TRUE>> :> "hidden"
+               @@ <<"submitting", "waiting_for_claim", FALSE, FALSE>> :> "available")
+              @@ (<<"submitting", "waiting_for_claim", FALSE, TRUE>> :> "stopping"
+                  @@ <<"submitting", "waiting_for_claim", TRUE, FALSE>> :> "stopping"))
+             @@ ((<<"submitting", "waiting_for_claim", TRUE, TRUE>> :> "stopping"
+                  @@ <<"submitting", "running", FALSE, FALSE>> :> "available")
+                 @@ <<"submitting", "running", FALSE, TRUE>> :> "stopping"))))
+    @@ (((((<<"submitting", "running", TRUE, FALSE>> :> "stopping"
+            @@ <<"submitting", "running", TRUE, TRUE>> :> "stopping")
+           @@ (<<"submitting", "completed", FALSE, FALSE>> :> "hidden"
+               @@ <<"submitting", "completed", FALSE, TRUE>> :> "hidden"))
+          @@ ((<<"submitting", "completed", TRUE, FALSE>> :> "hidden"
+               @@ <<"submitting", "completed", TRUE, TRUE>> :> "hidden")
+              @@ (<<"submitting", "failed", FALSE, FALSE>> :> "hidden"
+                  @@ <<"submitting", "failed", FALSE, TRUE>> :> "hidden")))
+         @@ (((<<"submitting", "failed", TRUE, FALSE>> :> "hidden"
+               @@ <<"submitting", "failed", TRUE, TRUE>> :> "hidden")
+              @@ (<<"submitting", "superseded", FALSE, FALSE>> :> "hidden"
+                  @@ <<"submitting", "superseded", FALSE, TRUE>> :> "hidden"))
+             @@ ((<<"submitting", "superseded", TRUE, FALSE>> :> "hidden"
+                  @@ <<"submitting", "superseded", TRUE, TRUE>> :> "hidden")
+                 @@ <<"submitting", "interrupted", FALSE, FALSE>> :> "hidden")))
+        @@ ((((<<"submitting", "interrupted", FALSE, TRUE>> :> "hidden"
+               @@ <<"submitting", "interrupted", TRUE, FALSE>> :> "hidden")
+              @@ (<<"submitting", "interrupted", TRUE, TRUE>> :> "hidden"
+                  @@ <<"awaiting", "waiting_for_claim", FALSE, FALSE>> :> "available"))
+             @@ ((<<"awaiting", "waiting_for_claim", FALSE, TRUE>> :> "stopping"
+                  @@ <<"awaiting", "waiting_for_claim", TRUE, FALSE>> :> "stopping")
+                 @@ (<<"awaiting", "waiting_for_claim", TRUE, TRUE>> :> "stopping"
+                     @@ <<"awaiting", "running", FALSE, FALSE>> :> "available")))
+            @@ (((<<"awaiting", "running", FALSE, TRUE>> :> "stopping"
+                  @@ <<"awaiting", "running", TRUE, FALSE>> :> "stopping")
+                 @@ (<<"awaiting", "running", TRUE, TRUE>> :> "stopping"
+                     @@ <<"awaiting", "completed", FALSE, FALSE>> :> "hidden"))
+                @@ ((<<"awaiting", "completed", FALSE, TRUE>> :> "hidden"
+                     @@ <<"awaiting", "completed", TRUE, FALSE>> :> "hidden")
+                    @@ <<"awaiting", "completed", TRUE, TRUE>> :> "hidden")))))
+   @@ ((((((<<"awaiting", "failed", FALSE, FALSE>> :> "hidden"
+            @@ <<"awaiting", "failed", FALSE, TRUE>> :> "hidden")
+           @@ (<<"awaiting", "failed", TRUE, FALSE>> :> "hidden"
+               @@ <<"awaiting", "failed", TRUE, TRUE>> :> "hidden"))
+          @@ ((<<"awaiting", "superseded", FALSE, FALSE>> :> "hidden"
+               @@ <<"awaiting", "superseded", FALSE, TRUE>> :> "hidden")
+              @@ (<<"awaiting", "superseded", TRUE, FALSE>> :> "hidden"
+                  @@ <<"awaiting", "superseded", TRUE, TRUE>> :> "hidden")))
+         @@ (((<<"awaiting", "interrupted", FALSE, FALSE>> :> "hidden"
+               @@ <<"awaiting", "interrupted", FALSE, TRUE>> :> "hidden")
+              @@ (<<"awaiting", "interrupted", TRUE, FALSE>> :> "hidden"
+                  @@ <<"awaiting", "interrupted", TRUE, TRUE>> :> "hidden"))
+             @@ ((<<"active", "waiting_for_claim", FALSE, FALSE>> :> "available"
+                  @@ <<"active", "waiting_for_claim", FALSE, TRUE>> :> "stopping")
+                 @@ <<"active", "waiting_for_claim", TRUE, FALSE>> :> "stopping")))
+        @@ ((((<<"active", "waiting_for_claim", TRUE, TRUE>> :> "stopping"
+               @@ <<"active", "running", FALSE, FALSE>> :> "available")
+              @@ (<<"active", "running", FALSE, TRUE>> :> "stopping"
+                  @@ <<"active", "running", TRUE, FALSE>> :> "stopping"))
+             @@ ((<<"active", "running", TRUE, TRUE>> :> "stopping"
+                  @@ <<"active", "completed", FALSE, FALSE>> :> "hidden")
+                 @@ (<<"active", "completed", FALSE, TRUE>> :> "hidden"
+                     @@ <<"active", "completed", TRUE, FALSE>> :> "hidden")))
+            @@ (((<<"active", "completed", TRUE, TRUE>> :> "hidden"
+                  @@ <<"active", "failed", FALSE, FALSE>> :> "hidden")
+                 @@ (<<"active", "failed", FALSE, TRUE>> :> "hidden"
+                     @@ <<"active", "failed", TRUE, FALSE>> :> "hidden"))
+                @@ ((<<"active", "failed", TRUE, TRUE>> :> "hidden"
+                     @@ <<"active", "superseded", FALSE, FALSE>> :> "hidden")
+                    @@ <<"active", "superseded", FALSE, TRUE>> :> "hidden"))))
+       @@ (((((<<"active", "superseded", TRUE, FALSE>> :> "hidden"
+               @@ <<"active", "superseded", TRUE, TRUE>> :> "hidden")
+              @@ (<<"active", "interrupted", FALSE, FALSE>> :> "hidden"
+                  @@ <<"active", "interrupted", FALSE, TRUE>> :> "hidden"))
+             @@ ((<<"active", "interrupted", TRUE, FALSE>> :> "hidden"
+                  @@ <<"active", "interrupted", TRUE, TRUE>> :> "hidden")
+                 @@ (<<"blocked", "waiting_for_claim", FALSE, FALSE>> :> "hidden"
+                     @@ <<"blocked", "waiting_for_claim", FALSE, TRUE>> :> "hidden")))
+            @@ (((<<"blocked", "waiting_for_claim", TRUE, FALSE>> :> "hidden"
+                  @@ <<"blocked", "waiting_for_claim", TRUE, TRUE>> :> "hidden")
+                 @@ (<<"blocked", "running", FALSE, FALSE>> :> "hidden"
+                     @@ <<"blocked", "running", FALSE, TRUE>> :> "hidden"))
+                @@ ((<<"blocked", "running", TRUE, FALSE>> :> "hidden"
+                     @@ <<"blocked", "running", TRUE, TRUE>> :> "hidden")
+                    @@ <<"blocked", "completed", FALSE, FALSE>> :> "hidden")))
+           @@ ((((<<"blocked", "completed", FALSE, TRUE>> :> "hidden"
+                  @@ <<"blocked", "completed", TRUE, FALSE>> :> "hidden")
+                 @@ (<<"blocked", "completed", TRUE, TRUE>> :> "hidden"
+                     @@ <<"blocked", "failed", FALSE, FALSE>> :> "hidden"))
+                @@ ((<<"blocked", "failed", FALSE, TRUE>> :> "hidden"
+                     @@ <<"blocked", "failed", TRUE, FALSE>> :> "hidden")
+                    @@ (<<"blocked", "failed", TRUE, TRUE>> :> "hidden"
+                        @@ <<"blocked", "superseded", FALSE, FALSE>> :> "hidden")))
+               @@ (((<<"blocked", "superseded", FALSE, TRUE>> :> "hidden"
+                     @@ <<"blocked", "superseded", TRUE, FALSE>> :> "hidden")
+                    @@ (<<"blocked", "superseded", TRUE, TRUE>> :> "hidden"
+                        @@ <<"blocked", "interrupted", FALSE, FALSE>> :> "hidden"))
+                   @@ ((<<"blocked", "interrupted", FALSE, TRUE>> :> "hidden"
+                        @@ <<"blocked", "interrupted", TRUE, FALSE>> :> "hidden")
+                       @@ <<"blocked", "interrupted", TRUE, TRUE>> :> "hidden"))))))
 
-showPendingInput(editable, listed, folded, current) ==
-  showPendingInput_table[<<editable, listed, folded, current>>]
+control(phase, turn, requested, observed) ==
+  control_table[<<phase, turn, requested, observed>>]
 
-\* Lean `ClientShell.InterruptControl.showStop`.
-showStop_table ==
-  (((<<FALSE, FALSE, FALSE>> :> FALSE
-     @@ <<FALSE, FALSE, TRUE>> :> FALSE)
-    @@ (<<FALSE, TRUE, FALSE>> :> FALSE
-        @@ <<FALSE, TRUE, TRUE>> :> TRUE))
-   @@ ((<<TRUE, FALSE, FALSE>> :> TRUE
-        @@ <<TRUE, FALSE, TRUE>> :> TRUE)
-       @@ (<<TRUE, TRUE, FALSE>> :> TRUE
-           @@ <<TRUE, TRUE, TRUE>> :> TRUE)))
+\* Lean `ClientShell.InterruptControl.placement`.
+placement_table ==
+  (((((((<<FALSE, FALSE, FALSE, FALSE, FALSE, "none">> :> "absent"
+         @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, "direct">> :> "optimistic")
+        @@ <<FALSE, FALSE, FALSE, FALSE, FALSE, "queued">> :> "queue")
+       @@ ((<<FALSE, FALSE, FALSE, FALSE, TRUE, "none">> :> "queue"
+            @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, "direct">> :> "queue")
+           @@ <<FALSE, FALSE, FALSE, FALSE, TRUE, "queued">> :> "queue"))
+      @@ (((<<FALSE, FALSE, FALSE, TRUE, FALSE, "none">> :> "queue"
+            @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, "direct">> :> "queue")
+           @@ <<FALSE, FALSE, FALSE, TRUE, FALSE, "queued">> :> "queue")
+          @@ ((<<FALSE, FALSE, FALSE, TRUE, TRUE, "none">> :> "queue"
+               @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, "direct">> :> "queue")
+              @@ <<FALSE, FALSE, FALSE, TRUE, TRUE, "queued">> :> "queue")))
+     @@ ((((<<FALSE, FALSE, TRUE, FALSE, FALSE, "none">> :> "transcript"
+            @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, "direct">> :> "transcript")
+           @@ <<FALSE, FALSE, TRUE, FALSE, FALSE, "queued">> :> "transcript")
+          @@ ((<<FALSE, FALSE, TRUE, FALSE, TRUE, "none">> :> "transcript"
+               @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, "direct">> :> "transcript")
+              @@ <<FALSE, FALSE, TRUE, FALSE, TRUE, "queued">> :> "transcript"))
+         @@ (((<<FALSE, FALSE, TRUE, TRUE, FALSE, "none">> :> "transcript"
+               @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, "direct">> :> "transcript")
+              @@ <<FALSE, FALSE, TRUE, TRUE, FALSE, "queued">> :> "transcript")
+             @@ ((<<FALSE, FALSE, TRUE, TRUE, TRUE, "none">> :> "transcript"
+                  @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, "direct">> :> "transcript")
+                 @@ <<FALSE, FALSE, TRUE, TRUE, TRUE, "queued">> :> "transcript"))))
+    @@ (((((<<FALSE, TRUE, FALSE, FALSE, FALSE, "none">> :> "transcript"
+            @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, "direct">> :> "transcript")
+           @@ <<FALSE, TRUE, FALSE, FALSE, FALSE, "queued">> :> "transcript")
+          @@ ((<<FALSE, TRUE, FALSE, FALSE, TRUE, "none">> :> "transcript"
+               @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, "direct">> :> "transcript")
+              @@ <<FALSE, TRUE, FALSE, FALSE, TRUE, "queued">> :> "transcript"))
+         @@ (((<<FALSE, TRUE, FALSE, TRUE, FALSE, "none">> :> "transcript"
+               @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, "direct">> :> "transcript")
+              @@ <<FALSE, TRUE, FALSE, TRUE, FALSE, "queued">> :> "transcript")
+             @@ ((<<FALSE, TRUE, FALSE, TRUE, TRUE, "none">> :> "transcript"
+                  @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, "direct">> :> "transcript")
+                 @@ <<FALSE, TRUE, FALSE, TRUE, TRUE, "queued">> :> "transcript")))
+        @@ ((((<<FALSE, TRUE, TRUE, FALSE, FALSE, "none">> :> "transcript"
+               @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, "direct">> :> "transcript")
+              @@ <<FALSE, TRUE, TRUE, FALSE, FALSE, "queued">> :> "transcript")
+             @@ ((<<FALSE, TRUE, TRUE, FALSE, TRUE, "none">> :> "transcript"
+                  @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, "direct">> :> "transcript")
+                 @@ <<FALSE, TRUE, TRUE, FALSE, TRUE, "queued">> :> "transcript"))
+            @@ (((<<FALSE, TRUE, TRUE, TRUE, FALSE, "none">> :> "transcript"
+                  @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, "direct">> :> "transcript")
+                 @@ <<FALSE, TRUE, TRUE, TRUE, FALSE, "queued">> :> "transcript")
+                @@ ((<<FALSE, TRUE, TRUE, TRUE, TRUE, "none">> :> "transcript"
+                     @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, "direct">> :> "transcript")
+                    @@ <<FALSE, TRUE, TRUE, TRUE, TRUE, "queued">> :> "transcript")))))
+   @@ ((((((<<TRUE, FALSE, FALSE, FALSE, FALSE, "none">> :> "transcript"
+            @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, "direct">> :> "transcript")
+           @@ <<TRUE, FALSE, FALSE, FALSE, FALSE, "queued">> :> "transcript")
+          @@ ((<<TRUE, FALSE, FALSE, FALSE, TRUE, "none">> :> "transcript"
+               @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, "direct">> :> "transcript")
+              @@ <<TRUE, FALSE, FALSE, FALSE, TRUE, "queued">> :> "transcript"))
+         @@ (((<<TRUE, FALSE, FALSE, TRUE, FALSE, "none">> :> "transcript"
+               @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, "direct">> :> "transcript")
+              @@ <<TRUE, FALSE, FALSE, TRUE, FALSE, "queued">> :> "transcript")
+             @@ ((<<TRUE, FALSE, FALSE, TRUE, TRUE, "none">> :> "transcript"
+                  @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, "direct">> :> "transcript")
+                 @@ <<TRUE, FALSE, FALSE, TRUE, TRUE, "queued">> :> "transcript")))
+        @@ ((((<<TRUE, FALSE, TRUE, FALSE, FALSE, "none">> :> "transcript"
+               @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, "direct">> :> "transcript")
+              @@ <<TRUE, FALSE, TRUE, FALSE, FALSE, "queued">> :> "transcript")
+             @@ ((<<TRUE, FALSE, TRUE, FALSE, TRUE, "none">> :> "transcript"
+                  @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, "direct">> :> "transcript")
+                 @@ <<TRUE, FALSE, TRUE, FALSE, TRUE, "queued">> :> "transcript"))
+            @@ (((<<TRUE, FALSE, TRUE, TRUE, FALSE, "none">> :> "transcript"
+                  @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, "direct">> :> "transcript")
+                 @@ <<TRUE, FALSE, TRUE, TRUE, FALSE, "queued">> :> "transcript")
+                @@ ((<<TRUE, FALSE, TRUE, TRUE, TRUE, "none">> :> "transcript"
+                     @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, "direct">> :> "transcript")
+                    @@ <<TRUE, FALSE, TRUE, TRUE, TRUE, "queued">> :> "transcript"))))
+       @@ (((((<<TRUE, TRUE, FALSE, FALSE, FALSE, "none">> :> "transcript"
+               @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, "direct">> :> "transcript")
+              @@ <<TRUE, TRUE, FALSE, FALSE, FALSE, "queued">> :> "transcript")
+             @@ ((<<TRUE, TRUE, FALSE, FALSE, TRUE, "none">> :> "transcript"
+                  @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, "direct">> :> "transcript")
+                 @@ <<TRUE, TRUE, FALSE, FALSE, TRUE, "queued">> :> "transcript"))
+            @@ (((<<TRUE, TRUE, FALSE, TRUE, FALSE, "none">> :> "transcript"
+                  @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, "direct">> :> "transcript")
+                 @@ <<TRUE, TRUE, FALSE, TRUE, FALSE, "queued">> :> "transcript")
+                @@ ((<<TRUE, TRUE, FALSE, TRUE, TRUE, "none">> :> "transcript"
+                     @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, "direct">> :> "transcript")
+                    @@ <<TRUE, TRUE, FALSE, TRUE, TRUE, "queued">> :> "transcript")))
+           @@ ((((<<TRUE, TRUE, TRUE, FALSE, FALSE, "none">> :> "transcript"
+                  @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, "direct">> :> "transcript")
+                 @@ <<TRUE, TRUE, TRUE, FALSE, FALSE, "queued">> :> "transcript")
+                @@ ((<<TRUE, TRUE, TRUE, FALSE, TRUE, "none">> :> "transcript"
+                     @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, "direct">> :> "transcript")
+                    @@ <<TRUE, TRUE, TRUE, FALSE, TRUE, "queued">> :> "transcript"))
+               @@ (((<<TRUE, TRUE, TRUE, TRUE, FALSE, "none">> :> "transcript"
+                     @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, "direct">> :> "transcript")
+                    @@ <<TRUE, TRUE, TRUE, TRUE, FALSE, "queued">> :> "transcript")
+                   @@ ((<<TRUE, TRUE, TRUE, TRUE, TRUE, "none">> :> "transcript"
+                        @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, "direct">> :> "transcript")
+                       @@ <<TRUE, TRUE, TRUE, TRUE, TRUE, "queued">> :> "transcript"))))))
 
-showStop(active, submitting, running) ==
-  showStop_table[<<active, submitting, running>>]
-
-\* Lean `ClientShell.InterruptControl.stopPending`.
-stopPending_table ==
-  ((((<<FALSE, FALSE, FALSE, FALSE>> :> FALSE
-      @@ <<FALSE, FALSE, FALSE, TRUE>> :> FALSE)
-     @@ (<<FALSE, FALSE, TRUE, FALSE>> :> FALSE
-         @@ <<FALSE, FALSE, TRUE, TRUE>> :> FALSE))
-    @@ ((<<FALSE, TRUE, FALSE, FALSE>> :> FALSE
-         @@ <<FALSE, TRUE, FALSE, TRUE>> :> FALSE)
-        @@ (<<FALSE, TRUE, TRUE, FALSE>> :> FALSE
-            @@ <<FALSE, TRUE, TRUE, TRUE>> :> FALSE)))
-   @@ (((<<TRUE, FALSE, FALSE, FALSE>> :> FALSE
-         @@ <<TRUE, FALSE, FALSE, TRUE>> :> FALSE)
-        @@ (<<TRUE, FALSE, TRUE, FALSE>> :> FALSE
-            @@ <<TRUE, FALSE, TRUE, TRUE>> :> FALSE))
-       @@ ((<<TRUE, TRUE, FALSE, FALSE>> :> FALSE
-            @@ <<TRUE, TRUE, FALSE, TRUE>> :> TRUE)
-           @@ (<<TRUE, TRUE, TRUE, FALSE>> :> TRUE
-               @@ <<TRUE, TRUE, TRUE, TRUE>> :> TRUE))))
-
-stopPending(in_flight, has_target, requested_here, observed_here) ==
-  stopPending_table[<<in_flight, has_target, requested_here, observed_here>>]
+placement(published, folded, current, listed, editable, source) ==
+  placement_table[<<published, folded, current, listed, editable, source>>]
 
 ====

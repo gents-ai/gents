@@ -35,7 +35,7 @@ import { useApp, useView } from "../app/AppContext";
 import { copyText } from "../lib/clipboard";
 import { writtenText } from "../lib/skillLines";
 import { useDragReorder } from "../hooks/useDragReorder";
-import { useSelectedSessionFields } from "../hooks/useSelectedSession";
+import { useSelectedSessionFields, useSessionFacts } from "../hooks/useSelectedSession";
 import {
   moveEdit,
   moveRun,
@@ -97,19 +97,17 @@ export function SelectedPendingTray() {
       view.sentTurns.find((sent) => sent.requestId === local?.requestId)?.queued ??
       false,
   );
-  const listed = useMemo(
-    () => (pending ? pendingInputs(pending) : NO_TURNS),
-    [pending],
-  );
+  const published = useSessionFacts()?.userRequestIds;
   const queued = useMemo(
     () =>
-      local &&
-      localQueued &&
-      local.sessionId === pending?.sessionId &&
-      !listed.some((turn) => turn.requestId === local.requestId)
-        ? [...listed, local]
-        : listed,
-    [local, localQueued, pending?.sessionId, listed],
+      pending
+        ? pendingInputs(
+            pending,
+            published,
+            localQueued && local?.sessionId === pending.sessionId ? local : null,
+          )
+        : NO_TURNS,
+    [pending, published, localQueued, local],
   );
   if (!pending?.sessionId) return null;
   return (

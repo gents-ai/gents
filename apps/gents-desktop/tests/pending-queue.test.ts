@@ -37,6 +37,29 @@ const turn = (
 });
 
 describe("pendingInputs", () => {
+  it("orders overlapping reads by native arrival and retires the local copy by identity", () => {
+    const rows = pendingInputs(
+      {
+        latestRequestId: "B",
+        foldedInputs: [],
+        queuedTurns: [turn("first"), turn("second")],
+        pendingQueue: [
+          entry("before"),
+          entry("second"),
+          entry("between"),
+          entry("first"),
+        ],
+      },
+      new Set(),
+      turn("between"),
+    );
+    expect(rows.map((row) => row.requestId)).toEqual([
+      "before",
+      "second",
+      "between",
+      "first",
+    ]);
+  });
   it("fills gaps in queue order, keeping projected and folded inputs distinct", () => {
     const held = turn("held");
     const first = { ...entry("first"), selectedSkillIds: ["lint"] };

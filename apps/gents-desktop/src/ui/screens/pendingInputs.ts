@@ -3,18 +3,24 @@ import type {
   PendingTurnView,
 } from "@source-inc/gents-desktop-client";
 
-export function showPendingInput({
-  editable,
-  listed,
+export function placement({
+  published,
   folded,
   current,
+  listed,
+  editable,
+  source,
 }: {
-  editable: boolean;
-  listed: boolean;
+  published: boolean;
   folded: boolean;
   current: boolean;
+  listed: boolean;
+  editable: boolean;
+  source: "queued" | "direct" | "none";
 }) {
-  return editable && !listed && !folded && !current;
+  if (published || folded || current) return "transcript";
+  if (listed || editable || source === "queued") return "queue";
+  return source === "direct" ? "optimistic" : "absent";
 }
 
 type QueueSnapshot = Pick<
@@ -22,46 +28,61 @@ type QueueSnapshot = Pick<
   "queuedTurns" | "pendingQueue" | "latestRequestId" | "foldedInputs"
 >;
 
-// A handoff can leave an editable input in the node's queue without a link
-// to the new turn. Keep the projected order and splice in only missing inputs.
-export function pendingInputs(session: QueueSnapshot): PendingTurnView[] {
+// The bridge orders projected rows by receipt. The pending read can already
+// contain an edit's replacement before the session projection catches up.
+export function pendingInputs(
+  session: QueueSnapshot,
+  published: ReadonlySet<string> = new Set(),
+  local?: PendingTurnView | null,
+): PendingTurnView[] {
   const { queuedTurns, pendingQueue } = session;
-  if (!pendingQueue?.length) return queuedTurns;
-  const listed = new Set(queuedTurns.map((turn) => turn.requestId));
   const folded = new Set(session.foldedInputs?.map((input) => input.requestId));
-  const before = new Map<string, PendingTurnView[]>();
-  let missing: PendingTurnView[] = [];
-  for (const entry of pendingQueue) {
-    const { requestId, editable } = entry;
-    const present = listed.has(requestId);
-    if (present && missing.length) {
-      before.set(requestId, missing);
-      missing = [];
-    }
-    if (
-      showPendingInput({
-        editable,
-        listed: present,
-        folded: folded.has(requestId),
-        current: requestId === session.latestRequestId,
-      })
-    ) {
-      missing.push({
-        requestId,
-        content: entry.content,
-        selectedSkillIds: entry.selectedSkillIds ?? [],
-        attachments: entry.attachments,
-        capturedContext: entry.capturedContext,
-        origin: null,
-        lifecycleState: "pending",
-        foldedIntoRequestId: null,
-        createdAt: null,
-      });
+  const rows = new Map(queuedTurns.map((turn) => [turn.requestId, turn]));
+  const result: PendingTurnView[] = [];
+  const placed = new Set<string>();
+  const put = (turn: PendingTurnView, editable = false) => {
+    const requestId = turn.requestId;
+    if (placed.has(requestId)) return;
+    const where = placement({
+      published: published.has(requestId),
+      folded: folded.has(requestId),
+      current: session.latestRequestId === requestId,
+      listed: rows.has(requestId),
+      editable,
+      source: local?.requestId === requestId ? "queued" : "none",
+    });
+    if (where === "queue") result.push(turn);
+    placed.add(requestId);
+  };
+
+  // Keep slots for previously projected requests no longer in the live listing.
+  const live = new Set(pendingQueue?.map((entry) => entry.requestId));
+  let cursor = 0;
+  for (const entry of pendingQueue ?? []) {
+    const projected = rows.get(entry.requestId);
+    if (projected) {
+      while (cursor < queuedTurns.length && !live.has(queuedTurns[cursor]!.requestId))
+        put(queuedTurns[cursor++]!);
+      cursor++;
+      put(projected);
+    } else if (entry.editable) {
+      put(
+        {
+          requestId: entry.requestId,
+          content: entry.content,
+          selectedSkillIds: entry.selectedSkillIds ?? [],
+          attachments: entry.attachments,
+          capturedContext: entry.capturedContext,
+          origin: null,
+          lifecycleState: "pending",
+          foldedIntoRequestId: null,
+          createdAt: null,
+        },
+        true,
+      );
     }
   }
-  if (!before.size && !missing.length) return queuedTurns;
-  const result: PendingTurnView[] = [];
-  for (const turn of queuedTurns)
-    result.push(...(before.get(turn.requestId) ?? []), turn);
-  return result.concat(missing);
+  for (const turn of queuedTurns) put(turn);
+  if (local) put(local);
+  return result;
 }

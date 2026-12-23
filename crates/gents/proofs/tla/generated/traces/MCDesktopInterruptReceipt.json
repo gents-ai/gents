@@ -11,10 +11,14 @@
       "actor": null,
       "after": {
         "ack": false,
+        "away": false,
+        "delivery": "none",
         "draft": false,
         "held": false,
         "input": "absent",
+        "life": "waiting_for_claim",
         "localRow": false,
+        "observed": [],
         "owed": [
           "A"
         ],
@@ -22,19 +26,25 @@
         "replies": [
           "A"
         ],
-        "requested": "A",
+        "requested": [
+          "A"
+        ],
         "turn": "A"
       },
       "before": {
         "ack": false,
+        "away": false,
+        "delivery": "none",
         "draft": false,
         "held": false,
         "input": "absent",
+        "life": "waiting_for_claim",
         "localRow": false,
+        "observed": [],
         "owed": [],
         "repeatedStop": false,
         "replies": [],
-        "requested": "none",
+        "requested": [],
         "turn": "A"
       }
     },
@@ -43,24 +53,32 @@
       "actor": "A",
       "after": {
         "ack": false,
+        "away": false,
+        "delivery": "none",
         "draft": false,
         "held": false,
         "input": "absent",
+        "life": "waiting_for_claim",
         "localRow": false,
+        "observed": [],
         "owed": [
           "A"
         ],
         "repeatedStop": false,
         "replies": [],
-        "requested": "none",
+        "requested": [],
         "turn": "A"
       },
       "before": {
         "ack": false,
+        "away": false,
+        "delivery": "none",
         "draft": false,
         "held": false,
         "input": "absent",
+        "life": "waiting_for_claim",
         "localRow": false,
+        "observed": [],
         "owed": [
           "A"
         ],
@@ -68,7 +86,9 @@
         "replies": [
           "A"
         ],
-        "requested": "A",
+        "requested": [
+          "A"
+        ],
         "turn": "A"
       }
     }

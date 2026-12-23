@@ -27,7 +27,7 @@ import { ComposerReasonBox, composerReason } from "./ComposerReason";
 import { RichComposer } from "@gents/ui/conversation";
 import { cn } from "@gents/ui/lib/utils";
 import { useApp, useView } from "@/app/AppContext";
-import { useInterruptVisible, useSelectedNode } from "@/hooks/useClient";
+import { useTurnInFlight, useSelectedNode } from "@/hooks/useClient";
 import { focusDraft, useDraftField, writeAttachments } from "../../../hooks/draftStore";
 import { agentOf } from "@/lib/agents";
 import { placeholderFor } from "@/lib/send-status";
@@ -85,7 +85,7 @@ export function OpenSessionComposer({
   const sendStatus = useView((view) => view.shellProjection.nonEmptyContentSendStatus);
   const loadingStatus = useView((view) => view.loadingStatus);
   const sending = stores.chat.use.sending();
-  const inFlight = useInterruptVisible();
+  const inFlight = useTurnInFlight();
   const deployment = useSelectedNode();
   const {
     draft,
