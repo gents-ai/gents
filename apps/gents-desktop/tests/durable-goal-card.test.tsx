@@ -25,12 +25,12 @@ describe("durable goal transcript card", () => {
       context: sessionContext(),
       timelineItems: [],
       goal: observedGoal(
-        goalControl("active", {
+        goalControl("usage_limited", {
           goalId: "goal-1",
           objective: "Ship the durable controller",
           tokenBudget: "50000",
           tokensUsed: "1200",
-          activeTimeSeconds: "42",
+          activeTimeSeconds: "3725",
           continuationSequence: "2",
         }),
       ),
@@ -41,10 +41,10 @@ describe("durable goal transcript card", () => {
     );
 
     const card = screen.getByTestId("durable-goal-card");
-    expect(card).toHaveTextContent("durable goal · active");
+    expect(card).toHaveTextContent("Goal · usage limited");
     expect(card).toHaveTextContent("Ship the durable controller");
     expect(card).toHaveTextContent("1200 / 50000 charged tokens");
-    expect(card).toHaveTextContent("42s active");
+    expect(card).toHaveTextContent("1h 2m 5s active");
   });
 
   it("renders runtime fallbacks for a goal persisted without status, objective, or budget", () => {
@@ -88,7 +88,7 @@ describe("durable goal transcript card", () => {
     );
 
     const card = screen.getByTestId("durable-goal-card");
-    expect(card).toHaveTextContent("durable goal · unknown");
+    expect(card).toHaveTextContent("Goal · unknown");
     expect(card).toHaveTextContent("No objective");
     expect(card).toHaveTextContent("37 charged tokens");
     expect(card).toHaveTextContent("0s active");

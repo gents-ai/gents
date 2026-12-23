@@ -117,7 +117,7 @@ function Row({
   mark?: ReactNode;
   verb: string;
   name: string;
-  state: string;
+  state?: string;
   detail?: ReactNode;
   sessionId: string | null;
   menu?: ReactNode;
@@ -181,15 +181,6 @@ function Row({
       </div>
       <CollapsibleContent className="pt-2 pl-[28px]">{children}</CollapsibleContent>
     </Collapsible>
-  );
-}
-
-export function isWorkerStep(tool: RenderedToolCallView) {
-  const p = tool.presentation;
-  return (
-    (p.kind === "agent" &&
-      (p.action === "start" || p.action === "message" || p.action === "interrupt")) ||
-    (p.kind === "process" && tool.awaitMode === "background")
   );
 }
 
@@ -275,18 +266,23 @@ export function WorkerStep({
     const tone: Tone =
       tool.statusKind === "running"
         ? "running"
-        : tool.statusKind === "error"
+        : tool.statusKind === "error" || tool.statusKind === "failed"
           ? "failed"
           : "stopped";
     return (
       <Row
         tone={tone}
-        verb="Interrupted"
+        verb={
+          tone === "running"
+            ? "Stopping"
+            : tone === "failed"
+              ? "Couldn’t stop"
+              : "Interrupted"
+        }
         mark={mark}
-        name={summary?.title ?? p.name ?? p.sessionId ?? "a session"}
-        state={tool.statusKind === "success" ? "interrupted" : tool.statusKind}
-        detail={failureLine(p.output)}
-        sessionId={p.sessionId}
+        name={name}
+        detail={tone === "failed" ? failureLine(p.output) : null}
+        sessionId={sessionId}
       >
         <ToolBody tool={tool} />
       </Row>

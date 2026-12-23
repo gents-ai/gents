@@ -1,3 +1,4 @@
+import { readableReasoning } from "@source-inc/gents-desktop-chat";
 import { placement } from "./pendingInputs";
 import { turnKey, type SentTurn } from "../../hooks/sentTurns";
 import type {
@@ -5,7 +6,6 @@ import type {
   RenderedTimelineItem,
   RequestLifecycleState,
 } from "@source-inc/gents-desktop-client";
-import { readableReasoning } from "./tool-summary";
 
 const MIN_CPS = 45;
 const MIN_GAP_MS = 40;
@@ -356,6 +356,10 @@ export function keepKnownInputs(
 
 const LIVE_PREFIX = "live-assistant-";
 
+export function liveRequestId(key: string) {
+  return key.startsWith(LIVE_PREFIX) ? key.slice(LIVE_PREFIX.length) : null;
+}
+
 /** A reply's live text stays shown until its saved message can be drawn: when
     the next turn starts, the finished reply's live row goes, and its saved
     message may still be loading for a second or two (its last pieces in
@@ -375,10 +379,9 @@ export function keepLiveReplies(
   reasonings?: Map<string, string>,
 ): RenderedTimelineItem[] {
   for (const item of items) {
-    if (item.kind !== "liveAssistant" || !item.itemKey.startsWith(LIVE_PREFIX))
-      continue;
-    if (!item.content?.trim()) continue;
-    const request = item.itemKey.slice(LIVE_PREFIX.length);
+    if (item.kind !== "liveAssistant" || !item.content?.trim()) continue;
+    const request = liveRequestId(item.itemKey);
+    if (!request) continue;
     live.delete(request);
     live.set(request, item.content);
     /* a row with no readable reasoning keeps the last readable one seen for

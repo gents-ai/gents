@@ -5,6 +5,7 @@ import type {
   OperationalStatus,
   PendingTurnView,
   RequestLifecycleState,
+  RenderedTimelineItem,
 } from "@source-inc/gents-desktop-client";
 import {
   isTerminalTurnState,
@@ -246,6 +247,13 @@ export function inferenceActivityStatus(
   activity: string | null | undefined,
 ): ChatActivityStatus | null {
   switch (activity) {
+    case "compacting":
+      return {
+        kind: "working",
+        label: "Compacting context…",
+        detail: "The agent is shortening its context before continuing.",
+        animated: true,
+      };
     case "awaiting_provider":
       return {
         kind: "waiting",
@@ -294,6 +302,43 @@ export function inferenceActivityStatus(
   }
 }
 
+export function lastActivity(items: readonly RenderedTimelineItem[]) {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!;
+    if (
+      item.kind !== "turnTarget" &&
+      item.kind !== "requestContextReductionSummary" &&
+      item.kind !== "sessionCompaction"
+    )
+      return item;
+  }
+  return undefined;
+}
+
+export function turnActivityStatus(
+  turnState: string | null | undefined,
+  inferenceActivity: string | null | undefined,
+): ChatActivityStatus {
+  if (turnState !== "waitingForClaim") {
+    const inference = inferenceActivityStatus(inferenceActivity);
+    if (inference) return inference;
+  }
+  return turnState === "waitingForClaim"
+    ? {
+        kind: "waiting",
+        label: "Waiting for the node…",
+        detail:
+          "The node has not started this request yet. Messages you send now wait behind it.",
+        animated: true,
+      }
+    : {
+        kind: "working",
+        label: "Agent is working…",
+        detail: "Messages you send now wait until this turn finishes.",
+        animated: true,
+      };
+}
+
 function activityStatusFor(
   sendStatus: SendStatus,
   admissionStatus: OperationalStatus | null,
@@ -301,24 +346,7 @@ function activityStatusFor(
 ): ChatActivityStatus | null {
   if (sendStatus.kind === "ready") return null;
   if (sendStatus.kind === "queue") {
-    if (sendStatus.turnState !== "waitingForClaim") {
-      const inference = inferenceActivityStatus(inferenceActivity);
-      if (inference) return inference;
-    }
-    return sendStatus.turnState === "waitingForClaim"
-      ? {
-          kind: "waiting",
-          label: "Waiting for the node…",
-          detail:
-            "The node has not started this request yet. Messages you send now wait behind it.",
-          animated: true,
-        }
-      : {
-          kind: "working",
-          label: "Agent is working…",
-          detail: "Messages you send now wait until this turn finishes.",
-          animated: true,
-        };
+    return turnActivityStatus(sendStatus.turnState, inferenceActivity);
   }
 
   switch (sendStatus.reason) {

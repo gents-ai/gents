@@ -1106,7 +1106,7 @@ export function createDesktopUiHarness(
       sessionId: "session-notices-continued",
       title: "Summarize the release notes",
       previewText: "Summarize the release notes",
-      turnState: "processing",
+      turnState: "running",
       latestRequestId: "request-notices-continued",
       latestRequestOutcome: harnessRequestOutcome({ failureReason: overloaded }),
       timelineItems: [
@@ -3727,6 +3727,7 @@ export function createDesktopUiHarness(
               tools: [
                 {
                   itemKey: "large-exec",
+                  requestId: session.latestRequestId,
                   toolName: "gents_exec",
                   statusKind: state === "running" ? "running" : "success",
                   reconstruction: HARNESS_READY_RECONSTRUCTION,

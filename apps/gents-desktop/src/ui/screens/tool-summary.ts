@@ -159,7 +159,7 @@ export function toolSummary(t: RenderedToolCallView): {
             ? "agents"
             : p.action === "sessions"
               ? "sessions"
-              : (p.name ?? p.sessionId ?? "agent"),
+              : (p.name ?? (p.sessionId ? "session" : "agent")),
         secondary: compact(p.description),
       };
     case "process":
@@ -218,23 +218,6 @@ export function diffTally(diff: readonly ToolDiffLineView[]) {
   return [added ? `+${added}` : null, removed ? `\u2212${removed}` : null]
     .filter(Boolean)
     .join(" ");
-}
-
-const WITHHELD = /^\s*\[(encrypted|redacted) reasoning\]\s*$/;
-
-export function readableReasoning(reasoning: string | null | undefined): string | null {
-  if (!reasoning) return null;
-  const kept = reasoning
-    .split("\n")
-    .filter((line) => !WITHHELD.test(line))
-    .join("\n")
-    .trim();
-  return kept || null;
-}
-
-export function reasoningWithheld(reasoning: string | null | undefined): boolean {
-  if (!reasoning) return false;
-  return reasoning.split("\n").some((line) => WITHHELD.test(line));
 }
 
 export const stepStatus = (tool: RenderedToolCallView): ToolStepStatus => {

@@ -62,7 +62,7 @@ function session(overrides: Partial<DesktopSessionSnapshot>): DesktopSessionSnap
     previewText: null,
     status: "processing",
     goal: null,
-    turnState: "processing",
+    turnState: "running",
     latestRequestId: "request-1",
     retryEligibility: { eligible: false, denialReason: null },
     latestRequestOutcome: null,
@@ -266,24 +266,188 @@ describe("activity status", () => {
     tools,
   });
 
-  it("names what the run is doing between actions", () => {
-    expect(activityStatus([], false)).toBe("Thinking");
-    expect(activityStatus([group([running])], false)).toBeNull();
-    expect(activityStatus([group([edit])], false)).toBe("Reviewing results");
-    expect(
-      activityStatus(
-        [liveAssistant({ kind: "liveAssistant", itemKey: "live", content: "Here" })],
-        false,
+  it("opens live command output from the transcript while the command runs", async () => {
+    const active = {
+      ...tool(command({}), "running"),
+      partialOutputTail: "compiling package",
+    };
+    render(panel(session({ timelineItems: [group([active])] }), true));
+    expect(screen.queryByText("compiling package")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show detail" }));
+    expect(await screen.findByText("compiling package")).toBeVisible();
+  });
+
+  it("keeps an opened command visible when a parallel step joins, then clears live status on stop", async () => {
+    const active = {
+      ...tool(command({}), "running"),
+      partialOutputTail: "first output",
+    };
+    const first = session({ timelineItems: [group([active])] });
+    const view = render(panel(first, true));
+    fireEvent.click(screen.getByRole("button", { name: "Show detail" }));
+    expect(await screen.findByText("first output")).toBeVisible();
+    const next = session({
+      timelineItems: [group([active, { ...edit, itemKey: "second" }])],
+    });
+    view.rerender(panel(next, true));
+    expect(screen.getByText("first output")).toBeVisible();
+    expect(screen.getByRole("button", { name: /Running cargo test/ })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    view.rerender(panel({ ...next, turnState: "interrupted" }, false));
+    expect(screen.queryByRole("button", { name: /Running cargo test/ })).toBeNull();
+  });
+
+  it("copies the original command behind a shortened label", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    const original = "cd crates && FOO=1 cargo test";
+    const copy = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    try {
+      render(
+        panel(
+          session({ timelineItems: [group([tool(command({ command: original }))])] }),
+          false,
+        ),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(original));
+    } finally {
+      if (copy) Object.defineProperty(navigator, "clipboard", copy);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    }
+  });
+
+  it("shows generation when runtime work and a late serving record accompany a live reply", () => {
+    render(
+      panel(
+        session({
+          inferenceActivity: "working",
+          timelineItems: [
+            liveAssistant({ itemKey: "live", content: "A reply" }),
+            {
+              kind: "turnTarget",
+              itemKey: "backend",
+              requestId: "request-1",
+              backendId: "did:key:z6MkTest:backend",
+              modelName: "model",
+              sequence: 2,
+            },
+          ],
+        }),
+        true,
       ),
-    ).toBe("Writing");
-    expect(activityStatus([group([running])], true)).toBe("Stopping…");
+    );
+    expect(screen.getByTestId("activity-status")).toHaveTextContent(
+      "Generating response…",
+    );
+  });
+
+  it("reports one current activity across claim, provider waits, streaming and stop", () => {
+    const pending = session({
+      turnState: "waitingForClaim",
+      inferenceActivity: "credits_required",
+    });
+    const { rerender } = render(panel(pending, true));
+    const expectLine = (label: string) => {
+      expect(screen.getByTestId("activity-status")).toHaveTextContent(label);
+    };
+    expectLine("Waiting for the node…");
+    rerender(panel(session({ inferenceActivity: "awaiting_provider" }), true));
+    expectLine("Waiting for provider…");
+    rerender(panel(session({ inferenceActivity: "retrying" }), true));
+    expectLine("Retrying provider…");
+    rerender(panel(session({ inferenceActivity: "unavailable" }), true));
+    expectLine("Activity unavailable");
+    const streaming = session({
+      timelineItems: [liveAssistant({ itemKey: "live", content: "Hello" })],
+    });
+    rerender(panel(streaming, true));
+    expectLine("Generating response…");
+    rerender(panel({ ...streaming, inferenceActivity: "compacting" }, true));
+    expectLine("Compacting context…");
+    rerender(panel({ ...streaming, inferenceActivity: "compacting" }, true, true));
+    expectLine("Stopping…");
+    rerender(panel(streaming, true));
+    expectLine("Generating response…");
+    rerender(panel({ ...streaming, inferenceActivity: "retrying" }, true, true));
+    expectLine("Stopping…");
+    rerender(panel(session({ turnState: "interrupted" }), false));
+    expect(screen.queryByTestId("activity-status")).toBeNull();
+  });
+
+  it("shows only foreground tools owned by this request and never repeats the command", () => {
+    const current = { ...running, requestId: "request-1" };
+    const shell = {
+      ...current,
+      itemKey: "shell",
+      presentation: command({ command: "sensitive arguments" }),
+    };
+    const label = (tools: RenderedToolCallView[], inferenceActivity?: string) =>
+      activityStatus(
+        [group(tools)],
+        false,
+        session({ inferenceActivity, latestRequestDocId: "doc" }),
+      )?.label;
+    expect(label([current, edit])).toBe("Editing file…");
+    expect(label([shell])).toBe("Running command…");
+    expect(label([shell], "waiting")).toBe("Waiting for command…");
+    expect(label([shell], "awaiting_provider")).toBe("Waiting for provider…");
+    expect(label([shell, current])).toBe("Running 2 tools…");
+    expect(label([shell, current], "waiting")).toBe("Waiting for 2 tools…");
+    expect(label([edit])).toBe("Working…");
+    expect(label([{ ...current, awaitMode: "background" }])).toBe("Working…");
+    expect(label([{ ...current, requestId: "another" }])).toBe("Working…");
+    expect(
+      label([
+        {
+          ...current,
+          requestTurn: {
+            requestId: "request-1",
+            requestDocId: "earlier",
+            settled: false,
+          },
+        },
+      ]),
+    ).toBe("Working…");
+    expect(
+      label([
+        {
+          ...current,
+          requestTurn: { requestId: "request-1", requestDocId: "doc", settled: true },
+        },
+      ]),
+    ).toBe("Working…");
+    expect(activityStatus([group([shell])], true, session({}))?.label).toBe(
+      "Stopping…",
+    );
+  });
+
+  it("requires current live output to claim generation", () => {
+    const label = (request: string, reasoning: string) =>
+      activityStatus(
+        [liveAssistant({ itemKey: `live-assistant-${request}`, reasoning })],
+        false,
+        session({}),
+      )?.label;
+    expect(label("earlier", "Old reply")).toBe("Working…");
+    expect(label("request-1", "[encrypted reasoning]")).toBe("Working…");
+    expect(label("request-1", "Plan")).toBe("Generating…");
+    expect(
+      activityStatus([], false, session({ inferenceActivity: "waiting" }))?.label,
+    ).toBe("Waiting…");
+    expect(activityStatus([], false, session({ turnState: "completed" }))).toBeNull();
   });
 
   it("shows the status as a line of the run, not a pill", () => {
     render(panel(session({ timelineItems: [group([edit])] }), true));
     const status = screen.getByTestId("activity-status");
     expect(status).toHaveAttribute("role", "status");
-    expect(status).toHaveTextContent("Reviewing results");
+    expect(status).toHaveTextContent("Working…");
     expect(status.className).not.toContain("bg-lime");
   });
 });
@@ -467,7 +631,9 @@ describe("a step asked for from elsewhere", () => {
 describe("stop", () => {
   it("shows Stopping while the request is still running", () => {
     render(panel(session({}), true, true));
-    expect(screen.getByTestId("activity-status")).toHaveTextContent("Stopping…");
+    const line = screen.getByTestId("activity-status");
+    expect(line).toHaveTextContent("Stopping…");
+    expect(line).not.toHaveTextContent("Thinking");
   });
 
   it("reports a terminal stop in plain language with lifecycle details behind a disclosure", () => {
@@ -514,7 +680,9 @@ describe("stop", () => {
       const notice = screen.getByTestId("stopped-notice");
       expect(
         within(notice).getByText(
-          certificate === true ? "Stopped before running" : "Stopped",
+          certificate === true
+            ? "Stopped before running"
+            : "You stopped this response.",
         ),
       ).toBeVisible();
     },

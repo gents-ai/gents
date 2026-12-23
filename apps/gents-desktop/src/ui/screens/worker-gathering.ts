@@ -2,9 +2,18 @@ import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
 
 export type GatheredWorker = { key: string; tools: RenderedToolCallView[] };
 
+export function isWorkerStep(tool: RenderedToolCallView) {
+  const p = tool.presentation;
+  return (
+    (p.kind === "agent" &&
+      (p.action === "start" || p.action === "message" || p.action === "interrupt")) ||
+    (p.kind === "process" && tool.awaitMode === "background")
+  );
+}
+
 const workerKey = (tool: RenderedToolCallView) => {
   const p = tool.presentation;
-  if (p.kind !== "agent") return null;
+  if (p.kind !== "agent" || !isWorkerStep(tool)) return null;
   return p.sessionId ?? p.name ?? null;
 };
 
