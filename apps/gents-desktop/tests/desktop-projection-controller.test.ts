@@ -34,6 +34,118 @@ function controller(
 }
 
 describe("createProjectionController", () => {
+  it.each([
+    "full",
+    "snapshot",
+    "checkHealth",
+    "storeUpdate",
+    "checkStore",
+    "session",
+    "selection",
+    "reread",
+    "sessionDelta",
+    "sessionEvent",
+    "owed",
+  ] as const)(
+    "does not move the index ahead of %s joined by a foreground request",
+    async (scope) => {
+      vi.useFakeTimers();
+      const session = deferred<DesktopSessionSnapshot | null>();
+      const refreshSession = vi.fn(() => session.promise);
+      const refreshSnapshot = vi.fn(async () => {});
+      const projection = controller({
+        canOverlapForeground: () => true,
+        readSessionUpdate: async () => 700,
+        refreshSession,
+        refreshSnapshot,
+      });
+      try {
+        if (scope === "owed") await requested(projection, "sessionDelta");
+        const first = projection.request("mobileForeground");
+        if (scope !== "owed") void projection.request(scope);
+        void projection.request("mobileForeground");
+        await vi.advanceTimersByTimeAsync(BURST_MS);
+        expect(refreshSession).toHaveBeenCalledOnce();
+        expect(refreshSnapshot).not.toHaveBeenCalled();
+        session.resolve({ turnState: "completed" } as DesktopSessionSnapshot);
+        await first;
+        await vi.runOnlyPendingTimersAsync();
+        expect(refreshSession).toHaveBeenCalledOnce();
+        expect(refreshSnapshot).toHaveBeenCalledOnce();
+      } finally {
+        projection.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each(["session", "list"])(
+    "waits for the shared foreground burst after %s settles first",
+    async (first) => {
+      vi.useFakeTimers();
+      const session = deferred<null>();
+      const list = deferred();
+      const refreshSession = vi.fn(() => session.promise);
+      const refreshSnapshot = vi.fn(() => list.promise);
+      const projection = controller({
+        canOverlapForeground: () => true,
+        refreshSession,
+        refreshSnapshot,
+      });
+      try {
+        const settled = vi.fn();
+        const done = projection.request("mobileForeground").then(settled);
+        const joined = projection.request("mobileForeground").then(settled);
+        await vi.advanceTimersByTimeAsync(BURST_MS);
+        expect(refreshSession).toHaveBeenCalledBefore(refreshSnapshot);
+        if (first === "session") session.resolve(null);
+        else list.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(settled).not.toHaveBeenCalled();
+        if (first === "session") list.resolve();
+        else session.resolve(null);
+        await Promise.all([done, joined]);
+        expect(refreshSession).toHaveBeenCalledOnce();
+        expect(refreshSnapshot).toHaveBeenCalledOnce();
+      } finally {
+        projection.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("reads a trailing health notice even when both foreground replies arrive together", async () => {
+    vi.useFakeTimers();
+    const session = deferred<null>();
+    const list = deferred();
+    const later = deferred();
+    const refreshSnapshot = vi
+      .fn(() => later.promise)
+      .mockReturnValueOnce(list.promise);
+    const projection = controller({
+      canOverlapForeground: () => true,
+      refreshSession: () => session.promise,
+      refreshSnapshot,
+    });
+    try {
+      const done = projection.request("mobileForeground");
+      await vi.advanceTimersByTimeAsync(BURST_MS);
+      expect(refreshSnapshot).toHaveBeenCalledOnce();
+      const settled = vi.fn();
+      const trailing = projection.request("snapshot").then(settled);
+      session.resolve(null);
+      list.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refreshSnapshot).toHaveBeenCalledTimes(2);
+      expect(settled).not.toHaveBeenCalled();
+      later.resolve();
+      await Promise.all([done, trailing]);
+    } finally {
+      projection.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it.each([0, 1])(
     "bounds mobile supersession when read %i settles first",
     async (first) => {

@@ -16,7 +16,8 @@ export type DesktopUpdateRefreshScope =
 /** What the drain loop can be asked for: an update's scope, or a waiting
     phase's re-read, which continues its streak unless another request for
     the session joins it. */
-export type ProjectionRequest = DesktopUpdateRefreshScope | "reread" | "selection";
+export type ProjectionRequest =
+  DesktopUpdateRefreshScope | "reread" | "selection" | "mobileForeground";
 
 /** How long an idle controller waits for more requests to join a read. */
 export const BURST_MS = 120;
@@ -54,6 +55,7 @@ const SESSION = 1 << 2;
 const INDEX_AFTER_TERMINAL = 1 << 3;
 const REREAD = 1 << 4;
 const CHECK_SESSION = 1 << 5;
+const MOBILE_FOREGROUND = 1 << 6;
 
 export type ProjectionController = {
   request: (scope: ProjectionRequest) => Promise<void>;
@@ -70,6 +72,7 @@ type ProjectionControllerOptions = {
       it is owed a full read (0: now), or null when a read covers it */
   readSessionUpdate: () => Promise<number | null>;
 
+  canOverlapForeground?: () => boolean;
   selectedSessionUnresolved?: () => boolean;
   defersUpdates?: () => boolean;
   onError?: (error: unknown) => void;
@@ -96,6 +99,8 @@ function requestedWork(scope: ProjectionRequest) {
       return SESSION | INDEX_AFTER_TERMINAL;
     case "full":
       return SNAPSHOT | SESSION;
+    case "mobileForeground":
+      return MOBILE_FOREGROUND;
   }
 }
 
@@ -105,6 +110,7 @@ export function createProjectionController({
   refreshSession,
   rereadSession,
   readSessionUpdate,
+  canOverlapForeground = () => false,
   selectedSessionUnresolved = () => true,
   defersUpdates = () => false,
   onError = () => {},
@@ -137,8 +143,8 @@ export function createProjectionController({
   const refreshIndex = () => {
     snapshotPending = true;
     if (!snapshotActive) {
-      snapshotActive = Promise.resolve()
-        .then(async () => {
+      snapshotActive = Promise.resolve().then(async () => {
+        try {
           while (snapshotPending) {
             snapshotPending = false;
             try {
@@ -147,10 +153,12 @@ export function createProjectionController({
               onError(error);
             }
           }
-        })
-        .finally(() => {
+        } finally {
+          /* Release in the last check's turn: a trailing notice could
+             otherwise join a finished loop (ProjectionIndexHandoff). */
           snapshotActive = null;
-        });
+        }
+      });
     }
     return snapshotActive;
   };
@@ -197,6 +205,10 @@ export function createProjectionController({
         /* A notice during a phone's first read may have seen no session
            yet. Only promote it to a full read if that is still true. */
         if (pending & CHECK_SESSION && selectedSessionUnresolved()) enqueue(SESSION);
+        /* Keep focus/show distinct until take: even a plain session or
+           snapshot request joining this full pass requires the old order. */
+        const foregroundOnly = pending === MOBILE_FOREGROUND;
+        if (pending & MOBILE_FOREGROUND) enqueue(requestedWork("full"));
         const work = pending;
         pending = 0;
         moved = false;
@@ -204,10 +216,22 @@ export function createProjectionController({
         try {
           const sessionId = currentSessionId();
           if (work & (SESSION | REREAD)) {
+            const overlap =
+              foregroundOnly &&
+              !!sessionId &&
+              !owed &&
+              !detached &&
+              !snapshotActive &&
+              canOverlapForeground();
             settleOwed();
-            const next = await waitForSelection(
+            const read = waitForSelection(
               work & SESSION ? refreshSession(sessionId) : rereadSession(sessionId),
             );
+            if (overlap) {
+              snapshot = refreshIndex();
+              needsIndex = false;
+            }
+            const next = await read;
             if (
               !sessionId ||
               (work & INDEX_AFTER_TERMINAL &&

@@ -1169,6 +1169,22 @@ theorem withdrawal_fences_reads (s : ClientObservationOrdering.View State)
   · intro h
     exact ClientObservationOrdering.older_epoch_cannot_commit later s.epoch result h
 
+/-- A foreground pass on an already shown load only refreshes it; the list
+can start beside it without opening a preview. Withdrawal winning the race
+fences the refresh (`withdrawal_fences_reads`). If the refresh wins instead,
+withdrawal still removes the target from the screen and recent reads. -/
+theorem foreground_refresh (s : State) (h : s.refreshes = true) (o : Outcome) :
+    let pass := beginRead s
+    let answered := finish pass s.selected o
+    let retired := finish answered s.selected .refused
+    pass.shown = s.shown ∧ pass.load = s.load ∧ pass.previewing = none ∧
+      retired.shown = none ∧ s.selected ∉ retired.recent := by
+  have same : (finish (beginRead s) s.selected o).selected = s.selected := by
+    cases o <;> simp [beginRead, launch, h, finish]
+  exact ⟨by simp [beginRead, launch, h], by simp [beginRead, launch, h],
+    by simp [beginRead, launch, h], (refused_read_clears _ _).2 same.symm,
+    (refused_read_clears _ _).1⟩
+
 /-- A read that lands after the selection moved leaves the screen and the load
 as they are: it never writes into the session shown now. -/
 theorem moved_read_keeps_screen (s : State) (t : Nat) (o : Outcome) (h : t ≠ s.selected) :

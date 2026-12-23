@@ -68,6 +68,25 @@ export function startClientObservation(
       rereadSession,
       readSessionUpdate,
       selectedSessionUnresolved,
+      canOverlapForeground: () => {
+        const { nodeDid, sessionId } = selection.getState();
+        const { load, session } = stores.session.getState();
+        const { sending, storingSend } = stores.chat.getState();
+        return (
+          !!unlisten &&
+          document.visibilityState === "visible" &&
+          !sending &&
+          !storingSend &&
+          trackedRequestId() === null &&
+          !!nodeDid &&
+          load.phase === "loaded" &&
+          load.found === true &&
+          load.nodeDid === nodeDid &&
+          load.sessionId === sessionId &&
+          session?.nodeDid === nodeDid &&
+          session.sessionId === sessionId
+        );
+      },
       defersUpdates: () => hidden() && !trackedRequestId(),
       onError: reportListenerError,
     });
@@ -187,7 +206,7 @@ export function startClientObservation(
       }
       appEvent(wasHidden ? "shown-again" : "focused");
       wasHidden = false;
-      void controller.request("full");
+      void controller.request(isMobileTauriShell() ? "mobileForeground" : "full");
     };
     document.addEventListener("visibilitychange", refreshForegroundState);
     window.addEventListener("focus", refreshForegroundState);
