@@ -12,6 +12,8 @@ pub mod openai_responses;
 pub mod provider_http;
 pub mod xai_grok;
 
+#[cfg(all(test, feature = "provider-clients"))]
+mod google_interactions_live_tests;
 #[cfg(test)]
 mod provider_finish_tests;
 #[cfg(test)]

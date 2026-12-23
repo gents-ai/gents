@@ -20,7 +20,8 @@ use crate::admission::{AdmissionError, ProviderCallUsage};
 use crate::auth::credential::BearerSource;
 use crate::rendered_request::CaptureBlockReader;
 use gents_loop::provider::http::{
-    self as http_client, BoxedStream, HeaderMap, Request, Response, StreamingResponse, Transport,
+    self as http_client, BoxedStream, HeaderMap, HeaderValue, Request, Response, StreamingResponse,
+    Transport,
 };
 
 /// Returns scripted tokens in order, then repeats the last; `Err` entries fail the refresh.
@@ -529,5 +530,46 @@ impl StreamGuardLifecycle for SignalledPermitFinalizer {
             let _ = self.invoked.send(());
             StreamGuardLifecycle::finish_stream(self.permit).await
         })
+    }
+}
+
+/// Sends a Google AI Ultra client's requests to Google's public Interactions
+/// API with an API key: the plan's per-user-quota method becomes
+/// `/interactions` and the plan bearer becomes `x-goog-api-key`.
+#[cfg(feature = "provider-clients")]
+#[derive(Clone)]
+pub(crate) struct GoogleApiKeyTransport {
+    inner: crate::clients::provider_http::ProviderHttpClient,
+    key: HeaderValue,
+}
+
+#[cfg(feature = "provider-clients")]
+impl GoogleApiKeyTransport {
+    pub(crate) fn new(key: &str) -> Self {
+        let mut key = HeaderValue::from_str(key).expect("an API key is a header value");
+        key.set_sensitive(true);
+        Self {
+            inner: Default::default(),
+            key,
+        }
+    }
+}
+
+#[cfg(feature = "provider-clients")]
+impl Transport for GoogleApiKeyTransport {
+    fn send_streaming(
+        &self,
+        call: &ProviderCall,
+        mut request: Request<Bytes>,
+    ) -> impl Future<Output = http_client::Result<StreamingResponse>> + Send {
+        let public = request
+            .uri()
+            .to_string()
+            .replacen(":createPerUserQuota", "", 1);
+        *request.uri_mut() = public.parse().expect("the public Interactions URI");
+        let headers = request.headers_mut();
+        headers.remove("authorization");
+        headers.insert("x-goog-api-key", self.key.clone());
+        self.inner.send_streaming(call, request)
     }
 }
