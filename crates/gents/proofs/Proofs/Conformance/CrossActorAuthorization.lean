@@ -43,7 +43,8 @@ retained payload is the one the live row carries; `claimedDocument` is
 `liveAuthorPresent` is whether that row's admission decodes; `owner` is who
 created the request; `namedSessionMatches` and `agentRow` (`selected`,
 `other`, `disabled` or `absent`) are the targets the claim reads; the three
-permissions are the signer's; `before` and `race` are the writes committed
+permissions are the signer's, with `sessionReply` naming the session reply
+role; `before` and `race` are the writes committed
 before the claim and while its first attempt is open. -/
 structure ClaimInput where
   name : String
@@ -57,6 +58,7 @@ structure ClaimInput where
   namedSessionMatches : Bool
   agentRow : String
   sessionUpdate : Bool
+  sessionReply : Bool
   agentInvoke : Bool
   requesterNodePermission : Bool
   transientFailure : Bool
@@ -94,7 +96,8 @@ private def claimInput (c : Case) (scheduled steer : Bool) : ClaimInput :=
     owner := o.owner,
     namedSessionMatches := o.namedSession.all (fun named => named.document == c.intent.session),
     agentRow := agentRowName c,
-    sessionUpdate := o.sessionUpdate, agentInvoke := o.agentInvoke,
+    sessionUpdate := o.sessionUpdate, sessionReply := o.sessionReply,
+    agentInvoke := o.agentInvoke,
     requesterNodePermission := o.requesterNodePermission,
     transientFailure := o.transientFailure,
     before := c.before.map Write.wire, race := c.race.map Write.wire,

@@ -5,8 +5,8 @@ use std::process::Command;
 
 use anyhow::{bail, ensure, Context, Result};
 use gents_protocol::schemas::{
-    BuiltInPolicy, HomePolicyIds, IDENTITY_POLICY_BINDINGS, MAILBOX_ITEM_NAME,
-    MAILBOX_POLICY_RESOURCE,
+    BuiltInPolicy, HomePolicyIds, AGENT_OWNERSHIP_POLICY_TRANSPORT_V2, IDENTITY_POLICY_BINDINGS,
+    MAILBOX_ITEM_NAME, MAILBOX_POLICY_RESOURCE,
 };
 
 fn graphql_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {

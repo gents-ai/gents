@@ -31,6 +31,7 @@ pub mod prometheus;
 pub mod router;
 pub mod runtime_control;
 pub mod self_view;
+pub mod session_access;
 pub mod sessions;
 pub mod shutdown_streams;
 pub mod version;

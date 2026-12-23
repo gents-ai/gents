@@ -1,4 +1,4 @@
-use super::{MailboxItem, MailboxStatus};
+use super::{MailboxAnswerScope, MailboxItem, MailboxStatus};
 use anyhow::{ensure, Context, Result};
 use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
 use gents_protocol::row::AgentRequest;
@@ -48,16 +48,14 @@ pub(crate) async fn claim_reply_in_txn(
         .into_iter()
         .next()
         .context("mailbox reply request disappeared")?;
-    let authenticated =
-        gents_store::identity::request_receipt::verify_request_receipt_signature(&record).is_ok();
+    let signer_did = record.admission_signer_did.clone().unwrap_or_default();
+    let authenticated = record.admission_signer_did.is_some()
+        && gents_store::identity::request_receipt::verify_request_receipt_signature(&record)
+            .is_ok();
     let replay = item.parsed_status() == Some(MailboxStatus::Acted)
         && item.resolved_doc_id.as_deref() == Some(request.doc_id.as_str());
-    let recipient_authorized = if authenticated && !replay {
-        let signer = record
-            .admission_signer_did
-            .as_deref()
-            .context("mailbox reply has no admission signer")?;
-        let subject = identity::Did::new(signer)?;
+    let mailbox_authorized = if authenticated && !replay {
+        let subject = identity::Did::new(&signer_did)?;
         txn.actor_holds_document_permission(
             &subject,
             gents_protocol::row::MAILBOX_COLLECTION,
@@ -71,6 +69,23 @@ pub(crate) async fn claim_reply_in_txn(
     } else {
         false
     };
+    let reply_authorized = if !mailbox_authorized {
+        false
+    } else if item.parsed_answer_scope() == MailboxAnswerScope::SessionRepliers
+        && signer_did != item.requester_did
+    {
+        let session_id = item.session_id.as_deref().unwrap_or_default();
+        !session_id.is_empty()
+            && super::session_replier_is_active_in_txn(
+                txn,
+                &item.target_node_did,
+                session_id,
+                &signer_did,
+            )
+            .await?
+    } else {
+        true
+    };
     let signed_request = AgentRequest::try_from(record)?;
     let now_time = chrono::Utc::now();
     let deadline_valid = match item.deadline_at.as_deref() {
@@ -83,7 +98,8 @@ pub(crate) async fn claim_reply_in_txn(
         item,
         &signed_request,
         authenticated,
-        recipient_authorized,
+        &signer_did,
+        reply_authorized,
         deadline_valid,
     )
     .map_err(
@@ -112,7 +128,8 @@ pub(crate) async fn claim_reply_in_txn(
                 .set(fields::STATUS, post.status.as_str())
                 .set(fields::RESOLVED_DOC_ID, &post.resolved_doc_id)
                 .set(fields::RESOLVED_AT, now)
-                .set(fields::UPDATED_AT, now),
+                .set(fields::UPDATED_AT, now)
+                .set_optional(fields::RESPONDED_BY, post.responded_by.as_deref()),
         )
         .render()
     };
@@ -128,6 +145,7 @@ pub(crate) async fn claim_reply_in_txn(
 pub(super) struct ReplyClaimPost {
     pub(super) status: MailboxStatus,
     pub(super) resolved_doc_id: String,
+    pub(super) responded_by: Option<String>,
     pub(super) consumes: bool,
 }
 
@@ -135,7 +153,8 @@ pub(super) fn validate_reply_claim(
     item: &MailboxItem,
     request: &AgentRequest,
     authenticated: bool,
-    recipient_authorized: bool,
+    signer_did: &str,
+    reply_authorized: bool,
     deadline_valid: bool,
 ) -> Result<ReplyClaimPost> {
     ensure!(
@@ -143,12 +162,26 @@ pub(super) fn validate_reply_claim(
         "mailbox item does not accept a request reply"
     );
     ensure!(authenticated, "mailbox reply is not authenticated");
+    ensure!(!signer_did.is_empty(), "mailbox reply has no signer");
     ensure!(
-        recipient_authorized
-            || (item.parsed_status() == Some(MailboxStatus::Acted)
-                && item.resolved_doc_id.as_deref() == Some(request.doc_id.as_str())),
-        "mailbox reply recipient permission denied"
+        !item.requester_did.is_empty(),
+        "mailbox reply item requester is missing"
     );
+    let replay = item.parsed_status() == Some(MailboxStatus::Acted)
+        && item.resolved_doc_id.as_deref() == Some(request.doc_id.as_str());
+    let scope = item.parsed_answer_scope();
+    let requester_matches = !item.requester_did.is_empty() && item.requester_did == signer_did;
+    let allowed = reply_authorized
+        && match scope {
+            MailboxAnswerScope::RequesterOnly => requester_matches,
+            MailboxAnswerScope::SessionRepliers => true,
+        };
+    if !replay && !allowed {
+        if scope == MailboxAnswerScope::RequesterOnly && !requester_matches {
+            anyhow::bail!("mailbox reply is limited to the original requester");
+        }
+        anyhow::bail!("mailbox reply signer is not permitted to answer this item");
+    }
     ensure!(
         request.execution_origin.as_deref() == Some("interactive"),
         "mailbox reply must be interactive"
@@ -202,6 +235,7 @@ pub(super) fn validate_reply_claim(
         return Ok(ReplyClaimPost {
             status: MailboxStatus::Acted,
             resolved_doc_id: item.resolved_doc_id.clone().unwrap_or_default(),
+            responded_by: item.responded_by.clone(),
             consumes: false,
         });
     }
@@ -237,6 +271,7 @@ pub(super) fn validate_reply_claim(
     Ok(ReplyClaimPost {
         status: MailboxStatus::Acted,
         resolved_doc_id: request.doc_id.clone(),
+        responded_by: Some(signer_did.to_owned()),
         consumes: true,
     })
 }

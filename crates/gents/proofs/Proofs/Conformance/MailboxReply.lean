@@ -6,7 +6,7 @@ import Proofs.Conformance.Functions.Automation
 namespace Conformance.MailboxReplyContracts
 open Mailbox Conformance.Contracts
 
-private def baselineItem (status : Status) (receipt : String) : Item :=
+private def baselineItem (status : Status) (receipt : String) (scope : AnswerScope := .requester_only) : Item :=
   { identity :=
       { itemKey := "notice"
         requesterDid := "owner"
@@ -15,7 +15,8 @@ private def baselineItem (status : Status) (receipt : String) : Item :=
         sourceId := "source"
         kind := .gate }
     status := status
-    resolvedDocId := receipt }
+    resolvedDocId := receipt
+    answerScope := scope }
 
 private def baselineEnvelope : ReplyEnvelope :=
   { docId := "mailbox-doc", handling := .startRequest, targetNodeDid := "node", agentDid := "repair",
@@ -23,32 +24,39 @@ private def baselineEnvelope : ReplyEnvelope :=
 
 private def baselineReply : ReplyEvidence :=
   { requestDocId := "request-doc", sourceDocId := "mailbox-doc", requesterDid := "owner",
-    nodeDid := "node", agentDid := "repair", sessionId := "session",
-    authenticated := true, recipientAuthorized := true, interactive := true }
+    signerDid := "owner", nodeDid := "node", agentDid := "repair", sessionId := "session",
+    authenticated := true, replyAuthorized := true, interactive := true }
 
-private def variants : List (String × ReplyEnvelope × ReplyEvidence) :=
-  [ ("matching", baselineEnvelope, baselineReply)
-  , ("routed-agent", { baselineEnvelope with targetNodeDid := "repair-agent" },
+private def variants : List (String × AnswerScope × ReplyEnvelope × ReplyEvidence) :=
+  [ ("matching", .requester_only, baselineEnvelope, baselineReply)
+  , ("routed-agent", .requester_only, { baselineEnvelope with targetNodeDid := "repair-agent" },
       { baselineReply with nodeDid := "repair-agent" })
-  , ("ack", { baselineEnvelope with handling := .ack }, baselineReply)
-  , ("write-document", { baselineEnvelope with handling := .writeDocument }, baselineReply)
-  , ("expired-deadline", { baselineEnvelope with deadlineValid := false }, baselineReply)
-  , ("empty-mailbox", { baselineEnvelope with docId := "" }, baselineReply)
-  , ("empty-target", { baselineEnvelope with agentDid := "" }, baselineReply)
-  , ("unbound-session", { baselineEnvelope with sessionId := none }, baselineReply)
-  , ("new-client-session", { baselineEnvelope with sessionId := none }, { baselineReply with requesterDid := "other" })
-  , ("unauthenticated", baselineEnvelope, { baselineReply with authenticated := false })
-  , ("recipient-denied", baselineEnvelope, { baselineReply with recipientAuthorized := false })
-  , ("automated", baselineEnvelope, { baselineReply with interactive := false })
-  , ("empty-request", baselineEnvelope, { baselineReply with requestDocId := "" })
-  , ("empty-requester", baselineEnvelope, { baselineReply with requesterDid := "" })
-  , ("foreign-requester", baselineEnvelope, { baselineReply with requesterDid := "other" })
-  , ("foreign-agent", baselineEnvelope, { baselineReply with nodeDid := "other" })
-  , ("empty-agent", baselineEnvelope, { baselineReply with nodeDid := "" })
-  , ("wrong-agent", baselineEnvelope, { baselineReply with agentDid := "other" })
-  , ("wrong-session", baselineEnvelope, { baselineReply with sessionId := "other" })
-  , ("wrong-source", baselineEnvelope, { baselineReply with sourceDocId := "other" })
-  , ("stale-question", { baselineEnvelope with questionCurrent := false }, baselineReply)
+  , ("ack", .requester_only, { baselineEnvelope with handling := .ack }, baselineReply)
+  , ("write-document", .requester_only, { baselineEnvelope with handling := .writeDocument }, baselineReply)
+  , ("expired-deadline", .requester_only, { baselineEnvelope with deadlineValid := false }, baselineReply)
+  , ("empty-mailbox", .requester_only, { baselineEnvelope with docId := "" }, baselineReply)
+  , ("empty-target", .requester_only, { baselineEnvelope with agentDid := "" }, baselineReply)
+  , ("unbound-session", .requester_only, { baselineEnvelope with sessionId := none }, baselineReply)
+  , ("new-client-session", .requester_only, { baselineEnvelope with sessionId := none }, { baselineReply with requesterDid := "other" })
+  , ("unauthenticated", .requester_only, baselineEnvelope, { baselineReply with authenticated := false })
+  , ("requester-only-other-signer", .requester_only, baselineEnvelope,
+      { baselineReply with signerDid := "other" })
+  , ("reply-denied", .requester_only, baselineEnvelope, { baselineReply with replyAuthorized := false })
+  , ("session-replier", .session_repliers, baselineEnvelope,
+      { baselineReply with signerDid := "replier" })
+  , ("session-replier-denied", .session_repliers, baselineEnvelope,
+      { baselineReply with signerDid := "replier", replyAuthorized := false })
+  , ("automated", .requester_only, baselineEnvelope, { baselineReply with interactive := false })
+  , ("empty-request", .requester_only, baselineEnvelope, { baselineReply with requestDocId := "" })
+  , ("empty-requester", .requester_only, baselineEnvelope, { baselineReply with requesterDid := "" })
+  , ("empty-signer", .requester_only, baselineEnvelope, { baselineReply with signerDid := "" })
+  , ("foreign-requester", .requester_only, baselineEnvelope, { baselineReply with requesterDid := "other" })
+  , ("foreign-agent", .requester_only, baselineEnvelope, { baselineReply with nodeDid := "other" })
+  , ("empty-agent", .requester_only, baselineEnvelope, { baselineReply with nodeDid := "" })
+  , ("wrong-agent", .requester_only, baselineEnvelope, { baselineReply with agentDid := "other" })
+  , ("wrong-session", .requester_only, baselineEnvelope, { baselineReply with sessionId := "other" })
+  , ("wrong-source", .requester_only, baselineEnvelope, { baselineReply with sourceDocId := "other" })
+  , ("stale-question", .requester_only, { baselineEnvelope with questionCurrent := false }, baselineReply)
   ]
 
 private def boolJson (value : Bool) : String := if value then "true" else "false"
@@ -67,11 +75,13 @@ structure ClaimInput where
   requestDocId : String
   sourceDocId : String
   requesterDid : String
+  signerDid : String
+  answerScope : AnswerScope
   nodeDid : String
   agentDid : String
   sessionId : String
   authenticated : Bool
-  recipientAuthorized : Bool
+  replyAuthorized : Bool
   interactive : Bool
   deriving Lean.ToJson
 
@@ -79,6 +89,7 @@ structure ClaimOutput where
   accepted : Bool
   postStatus : Option Status
   postResolvedDocId : Option String
+  postRespondedBy : Option String
   deriving Lean.ToJson
 
 private def claimInput (item : Item) (name : String) (envelope : ReplyEnvelope)
@@ -89,27 +100,30 @@ private def claimInput (item : Item) (name : String) (envelope : ReplyEnvelope)
     boundSessionId := envelope.sessionId, deadlineValid := envelope.deadlineValid
     questionCurrent := envelope.questionCurrent, requestDocId := reply.requestDocId
     sourceDocId := reply.sourceDocId, requesterDid := reply.requesterDid, nodeDid := reply.nodeDid
+    signerDid := reply.signerDid, answerScope := item.answerScope,
     agentDid := reply.agentDid, sessionId := reply.sessionId, authenticated := reply.authenticated
-    recipientAuthorized := reply.recipientAuthorized, interactive := reply.interactive }
+    replyAuthorized := reply.replyAuthorized, interactive := reply.interactive }
 
 private def claimOf (i : ClaimInput) : ClaimOutput :=
-  let post := claimReply? (baselineItem i.status i.resolvedDocId)
+  let post := claimReply? (baselineItem i.status i.resolvedDocId i.answerScope)
     { docId := i.mailboxDocId, handling := i.handling, targetNodeDid := i.targetNodeDid
       agentDid := i.targetAgentDid, sessionId := i.boundSessionId
       deadlineValid := i.deadlineValid, questionCurrent := i.questionCurrent }
     { requestDocId := i.requestDocId, sourceDocId := i.sourceDocId
-      requesterDid := i.requesterDid, nodeDid := i.nodeDid, agentDid := i.agentDid
+      requesterDid := i.requesterDid, signerDid := i.signerDid,
+      nodeDid := i.nodeDid, agentDid := i.agentDid
       sessionId := i.sessionId, authenticated := i.authenticated
-      recipientAuthorized := i.recipientAuthorized, interactive := i.interactive }
+      replyAuthorized := i.replyAuthorized, interactive := i.interactive }
   { accepted := post.isSome
     postStatus := post.map Item.status
-    postResolvedDocId := post.map Item.resolvedDocId }
+    postResolvedDocId := post.map Item.resolvedDocId
+    postRespondedBy := post.bind Item.respondedBy }
 
 private def claimInputs : List ClaimInput :=
   [Status.open, .acted, .dismissed, .expired].flatMap fun status =>
     ["", "request-doc", "other-request"].flatMap fun receipt =>
-      variants.map fun (name, envelope, reply) =>
-        claimInput (baselineItem status receipt) name envelope reply
+      variants.map fun (name, scope, envelope, reply) =>
+        claimInput (baselineItem status receipt scope) name envelope reply
 
 example : claimInputs.any (fun i => i.variant == "expired-deadline" && i.status == .acted &&
     i.resolvedDocId == "request-doc" && (claimOf i).accepted) = true := by native_decide

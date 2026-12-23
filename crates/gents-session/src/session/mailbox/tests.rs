@@ -215,6 +215,7 @@ pub(super) fn args(action: MailboxAction, source_id: &str) -> FileMailboxItemArg
             .then(|| "MailboxFixture".into()),
         parent_item_id: None,
         deadline_at: None,
+        answer_scope: MailboxAnswerScope::RequesterOnly,
     }
 }
 

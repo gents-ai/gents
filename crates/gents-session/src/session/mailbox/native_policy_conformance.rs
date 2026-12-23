@@ -134,6 +134,7 @@ async fn native_mailbox_recipient_and_creator_follow_modeled_policy() -> anyhow:
         expected_collection: None,
         parent_item_id: None,
         deadline_at: None,
+        answer_scope: MailboxAnswerScope::RequesterOnly,
     };
     let denied_access = ConfigAccess::local_managed_agent(
         node.clone(),
@@ -472,6 +473,7 @@ async fn mailbox_sweep_uses_held_targets() -> anyhow::Result<()> {
                 expected_collection: None,
                 parent_item_id: None,
                 deadline_at: Some("2000-01-01T00:00:00Z".into()),
+                answer_scope: MailboxAnswerScope::RequesterOnly,
             };
             ids.push(
                 stamp_notification(

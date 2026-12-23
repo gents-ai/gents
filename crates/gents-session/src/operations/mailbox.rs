@@ -146,6 +146,7 @@ pub async fn dismiss_with_source(
                             "updated_at": now,
                             "resolved_at": now,
                             "resolved_doc_id": null,
+                            "responded_by": null,
                         }}),
                         gents_protocol::schemas::MAILBOX_ITEM,
                     )

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use crate::session::mailbox::{
-    stamp_create_with_access, FileMailboxItemArgs, MailboxSourceKind, MailboxStampContext,
-    MailboxStatus, MAILBOX_CLOSE_COLLECTIONS,
+    stamp_create_with_access, FileMailboxItemArgs, MailboxAnswerScope, MailboxSourceKind,
+    MailboxStampContext, MailboxStatus, MAILBOX_CLOSE_COLLECTIONS,
 };
 use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
 
@@ -111,6 +111,7 @@ async fn rust_mailbox_dismiss_owner_resolves_an_open_item_once() {
             expected_collection: None,
             parent_item_id: None,
             deadline_at: None,
+            answer_scope: MailboxAnswerScope::RequesterOnly,
         },
         MAILBOX_CLOSE_COLLECTIONS,
     )

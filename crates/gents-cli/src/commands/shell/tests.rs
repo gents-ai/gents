@@ -4901,6 +4901,7 @@ async fn filed(
         expected_collection: None,
         parent_item_id: None,
         deadline_at: None,
+        answer_scope: gents_session::session::mailbox::MailboxAnswerScope::RequesterOnly,
     };
     let access = engineer(node);
     // The runtime projects an Agent's baseline from its live document; no runtime runs here.

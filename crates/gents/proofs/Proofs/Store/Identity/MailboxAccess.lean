@@ -10,9 +10,10 @@ the recipient; provenance must come from the existing authenticated request
 or session owner. This candidate does not itself bind a collection. -/
 def candidatePolicy : List Household.ResourceDefinition :=
   [{ name := "mailbox_items",
-     relations := [⟨"recipient", ["actor"], []⟩],
-     permissions := [Household.permission "read" ["recipient"] [],
-       Household.permission "update" ["recipient"] [], Household.permission "delete" [] []] }]
+     relations := [⟨"recipient", ["actor"], []⟩, ⟨"responder", ["actor"], []⟩,
+       ⟨"responder_manager", ["actor"], ["responder"]⟩],
+     permissions := [Household.permission "read" ["recipient", "responder", "responder_manager"] [],
+       Household.permission "update" ["recipient", "responder"] [], Household.permission "delete" [] []] }]
 
 def fixture : Household.State :=
   { objects := [⟨"mailbox_items", "item", "agent"⟩],
@@ -35,6 +36,25 @@ theorem creator_only_can_delete :
 
 def revoked : Household.State :=
   Household.apply fixture (.revoke ⟨"mailbox_items", "item", "recipient", .actor "user"⟩)
+
+def responderFixture : Household.State :=
+  { objects := [⟨"mailbox_items", "item", "agent"⟩],
+    relations := [⟨"mailbox_items", "item", "recipient", .actor "user"⟩,
+      ⟨"mailbox_items", "item", "responder", .actor "replier"⟩], enrolled := [] }
+
+theorem session_replier_can_read_and_update :
+    permitted responderFixture "replier" "read" = true ∧
+      permitted responderFixture "replier" "update" = true ∧
+      permitted responderFixture "other" "update" = false := by native_decide
+
+def managerFixture : Household.State :=
+  { objects := [⟨"mailbox_items", "item", "agent"⟩],
+    relations := [⟨"mailbox_items", "item", "recipient", .actor "user"⟩,
+      ⟨"mailbox_items", "item", "responder_manager", .actor "owner"⟩], enrolled := [] }
+
+theorem responder_manager_reads_without_answering :
+    permitted managerFixture "owner" "read" = true ∧
+      permitted managerFixture "owner" "update" = false := by native_decide
 
 theorem revocation_removes_recipient_access :
     permitted revoked "user" "read" = false ∧ permitted revoked "user" "update" = false := by native_decide

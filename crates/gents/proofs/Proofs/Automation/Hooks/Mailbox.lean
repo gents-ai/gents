@@ -56,15 +56,16 @@ def itemRef (doc : String) : Ref String := ⟨collection, doc⟩
 def envelopeAt (envelope : ReplyEnvelope) (deadline : Option Nat) (now : Nat) : ReplyEnvelope :=
   { envelope with deadlineValid := deadline.all fun limit => decide (now < limit) }
 
-def evidence (claimed : Claimed) (doc : String) (recipient : Bool) : ReplyEvidence :=
+def evidence (claimed : Claimed) (item : Item) (doc : String) (recipient : Bool) : ReplyEvidence :=
   { requestDocId := claimed.requestDocId
     sourceDocId := doc
-    requesterDid := claimed.requesterDid
+    requesterDid := item.identity.requesterDid
+    signerDid := claimed.signer
     nodeDid := claimed.nodeDid
     agentDid := claimed.agentDid
     sessionId := claimed.sessionId
     authenticated := claimed.authenticated
-    recipientAuthorized := recipient
+    replyAuthorized := recipient
     interactive := claimed.interactive }
 
 def replay (claimed : Claimed) (item : Item) : Bool :=
@@ -99,7 +100,7 @@ def decide (claimed : Claimed) (rows : List (List (Row String Fact))) :
         | none => .refuse "mailbox reply recipient permission is unavailable"
         | some recipient =>
             match claimReply? item (envelopeAt envelope deadline claimed.now)
-                (evidence claimed doc recipient) with
+                (evidence claimed item doc recipient) with
             | none => .refuse "mailbox reply rejected"
             | some post =>
                 if item.status = .acted then .proceed () []
@@ -149,7 +150,7 @@ theorem decision_is_claimReply (claimed : Claimed) (doc : String) (ref : Ref Str
     (observed : recipient? claimed item access = some recipient) :
     decide claimed [[⟨ref, revision, .item item envelope deadline⟩], access] =
       match claimReply? item (envelopeAt envelope deadline claimed.now)
-          (evidence claimed doc recipient) with
+          (evidence claimed item doc recipient) with
       | none => .refuse "mailbox reply rejected"
       | some post =>
           if item.status = .acted then .proceed () []
@@ -165,10 +166,11 @@ theorem open_reply_stages_the_owners_item (claimed : Claimed) (doc : String) (re
     (handling : envelope.handling = .startRequest)
     (observed : recipient? claimed item access = some recipient) (isOpen : item.status = .open)
     (admitted : claimReply? item (envelopeAt envelope deadline claimed.now)
-      (evidence claimed doc recipient) = some post) :
+      (evidence claimed item doc recipient) = some post) :
     decide claimed [[⟨ref, revision, .item item envelope deadline⟩], access] =
         .proceed () [.write (.update ref revision (.item post envelope deadline))] ∧
-      post = { item with status := .acted, resolvedDocId := claimed.requestDocId } := by
+      post = { item with status := .acted, resolvedDocId := claimed.requestDocId,
+               respondedBy := some claimed.signer } := by
   have matched := reply_claim_requires_admission item post _ _ admitted
   have recorded := open_reply_claim_records_receipt item _ _ isOpen matched
   rw [admitted] at recorded
@@ -196,7 +198,7 @@ theorem rejected_reply_rolls_back_the_claim (observe : String → Ref String →
       ((host (Core := Core) observe allowed).select next state.docs
         (.access claimed.signer doc)) = some recipient)
     (rejected : claimReply? item (envelopeAt envelope deadline claimed.now)
-      (evidence claimed doc recipient) = none) :
+      (evidence claimed item doc recipient) = none) :
     claimStep (host observe allowed) [] [plugin] actor (fun _ => ()) (fun _ _ => claimed) core
         state = .error (.refused "mailbox" "mailbox reply rejected") ∧
       settle state (claimStep (host observe allowed) [] [plugin] actor (fun _ => ())
@@ -235,7 +237,7 @@ theorem admitted_reply_commits_with_the_claim (observe : String → Ref String �
         (.access claimed.signer doc)) = some recipient)
     (isOpen : item.status = .open)
     (admitted : claimReply? item (envelopeAt envelope deadline claimed.now)
-      (evidence claimed doc recipient) = some post)
+      (evidence claimed item doc recipient) = some post)
     (permitted : allowed actor .update row.ref = true) :
     claimStep (host observe allowed) [] [plugin] actor (fun _ => ()) (fun _ _ => claimed) core
         state =
@@ -245,7 +247,8 @@ theorem admitted_reply_commits_with_the_claim (observe : String → Ref String �
                  { candidate with
                    revision := row.revision + 1
                    value := .item { item with status := .acted,
-                                              resolvedDocId := claimed.requestDocId }
+                                              resolvedDocId := claimed.requestDocId,
+                                              respondedBy := some claimed.signer }
                      envelope deadline }
                else candidate }, .claimed) := by
   obtain ⟨ref, revision, value⟩ := row

@@ -3,6 +3,7 @@ type MailboxItem @policy(id: "$mailbox", resource: "mailbox_items") {
     requester_did: String @index @immutable
     node_did: String @index @immutable
     status: String @index
+    answer_scope: String @index @immutable
 
     kind: String @index @immutable
     action: String @index @immutable
@@ -27,4 +28,5 @@ type MailboxItem @policy(id: "$mailbox", resource: "mailbox_items") {
     updated_at: DateTime
     resolved_at: DateTime
     resolved_doc_id: String
+    responded_by: String
 }

@@ -17,7 +17,7 @@ end ProcessState
 deriving instance Lean.ToJson for ProcessState
 
 namespace Mailbox
-deriving instance Lean.ToJson for Status, Handling
+deriving instance Lean.ToJson for Status, Handling, AnswerScope
 end Mailbox
 
 namespace Mailbox.Operations

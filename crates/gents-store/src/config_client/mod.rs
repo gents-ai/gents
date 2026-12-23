@@ -51,12 +51,14 @@ pub use device_group::DeviceGroupReadError;
 pub mod account_recovery;
 pub mod runtime_access;
 pub mod runtime_endpoints;
+pub mod runtime_route;
 pub use client_pack_evidence::{
     prepare_pack_evidence, prepare_pack_evidence_from_history, prepare_pack_evidence_in_txn,
     prepare_pack_relationship, prepare_pack_schema_approval, verify_pack_schema_approval,
     PackApprovalScope, PackEvidence, PackEvidenceError, PackMutation, PackRelationship,
     PackRelationshipEvidence, PackRelationshipTarget, PackSchemaEvidence,
 };
+pub use runtime_route::{post_runtime_json, RuntimeRouteError};
 mod pack_difference;
 pub use client_request_input::{client_request_input, ClientRequestInputError};
 pub use client_signed_agent::prepare_request_evidence;

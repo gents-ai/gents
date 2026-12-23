@@ -92,6 +92,7 @@ async fn mailbox_recipient_access_and_unrelated_exact_peer_pull() {
         expected_collection: None,
         parent_item_id: None,
         deadline_at: None,
+        answer_scope: gents_session::session::mailbox::MailboxAnswerScope::RequesterOnly,
     };
     let item = gents_session::session::mailbox::stamp_create_with_access(
         &source,

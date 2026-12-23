@@ -479,11 +479,18 @@ resources:
         types: [agents]
       - name: reader
         types: [actor]
+      - name: replier
+        types: [actor]
       - name: working_agent
         types: [actor]
+      - name: reader_manager
+        types: [nodes->owner, nodes->administrator, agents->administrator]
+        manages: [reader, replier]
     permissions:
       - name: read
-        expr: reader + working_agent + parent->session_read
+        expr: reader + replier + working_agent + parent->session_read
+      - name: reply
+        expr: replier
       - name: update
         expr: working_agent + parent->session_admin
       - name: delete

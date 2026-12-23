@@ -280,6 +280,8 @@ pub struct MailboxItemRow {
     pub requester_did: String,
     pub node_did: String,
     pub status: String,
+    #[serde(default)]
+    pub answer_scope: Option<String>,
     pub kind: String,
     pub action: String,
     pub title: String,
@@ -310,6 +312,8 @@ pub struct MailboxItemRow {
     pub resolved_at: Option<String>,
     #[serde(default)]
     pub resolved_doc_id: Option<String>,
+    #[serde(default)]
+    pub responded_by: Option<String>,
 }
 
 // AgentMessage has no row type: `output::TranscriptMessage` is the single

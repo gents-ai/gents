@@ -18,8 +18,8 @@ use gents_protocol::operations::mailbox::{
 use gents_store::config_client::ConfigAccess;
 
 use super::{
-    nonempty, recipient, stamp_notification_with_source, FileMailboxItemArgs, MailboxSourceKind,
-    MailboxStampContext, MAILBOX_CLOSE_COLLECTIONS, NO_RECIPIENT,
+    nonempty, recipient, stamp_notification_with_source, FileMailboxItemArgs, MailboxAnswerScope,
+    MailboxSourceKind, MailboxStampContext, MAILBOX_CLOSE_COLLECTIONS, NO_RECIPIENT,
 };
 use crate::operations::mailbox as ops;
 
@@ -85,6 +85,8 @@ struct FileOptions {
     summary: Option<String>,
     #[serde(default)]
     payload: Option<String>,
+    #[serde(default)]
+    answer_scope: Option<MailboxAnswerScope>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -94,6 +96,8 @@ struct AskOptions {
     question: MailboxQuestion,
     #[serde(default)]
     summary: Option<String>,
+    #[serde(default)]
+    answer_scope: Option<MailboxAnswerScope>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -165,10 +169,10 @@ impl MailboxTool {
                 "Manage mailbox items under ACP. Call {{\"argv\":[VERB,...],\"options\"?:{{...}}}}. Verbs: file (or create), ask, list, get <id>, update <id>, dismiss <id>, delete <id>. Configured policy: {policy}. Runtime stamps ownership and provenance; never supply IDs or routing. Call [\"help\",VERB] for exact options and schemas."
             ),
             Some("file" | "create") => format!(
-                "{{\"argv\":[\"file\"],\"options\":{{\"title\":\"...\",\"summary\"?:\"\",\"payload\"?:\"\"}}}}. File a notification using the configured policy ({policy}). Runtime stamps requester, node, agent, session and provenance. Receipt reports outcome (created, reused, or updated) and the stored item. To ask the user a structured question, use [\"ask\"] instead (see [\"help\",\"ask\"])."
+                "{{\"argv\":[\"file\"],\"options\":{{\"title\":\"...\",\"summary\"?:\"\",\"payload\"?:\"\",\"answer_scope\"?:\"requester_only\"|\"session_repliers\"}}}}. File a notification using the configured policy ({policy}). Runtime stamps requester, node, agent, session and provenance. Receipt reports outcome (created, reused, or updated) and the stored item. To ask the user a structured question, use [\"ask\"] instead (see [\"help\",\"ask\"])."
             ),
             Some("ask") => format!(
-                "{{\"argv\":[\"ask\"],\"options\":{{\"title\":\"...\",\"summary\"?:\"\",\"question\":{{\"version\":1|2|{MAILBOX_QUESTION_VERSION},\"prompt\":\"...\",\"options\":[{{\"id\":\"...\",\"label\":\"...\",\"description\"?:\"\",\"prompt\"?:\"\"}}],\"multi_select\"?:bool,\"recommended_order\"?:[ids],\"optional\"?:bool,\"allow_free_text\"?:bool}}}}}}. Files an ask/start_request item; an answer or explicit optional Skip arrives later in this session through its original signed reply. Filing never waits: keep working or end your turn to wait. Question versions: 1 = ordinary choices (2–{MAILBOX_QUESTION_MAX_OPTIONS} options), 2 = optional Skip or free-text-only (empty options with allow_free_text=true), {MAILBOX_QUESTION_VERSION} = editable option.prompt (requires single-select + allow_free_text; answering is a preference, not direct worker dispatch) or recommended_order (every option id once, best first; requires multi_select; suggestions never select or submit). Omit payload when passing question."
+                "{{\"argv\":[\"ask\"],\"options\":{{\"title\":\"...\",\"summary\"?:\"\",\"answer_scope\"?:\"requester_only\"|\"session_repliers\",\"question\":{{\"version\":1|2|{MAILBOX_QUESTION_VERSION},\"prompt\":\"...\",\"options\":[{{\"id\":\"...\",\"label\":\"...\",\"description\"?:\"\",\"prompt\"?:\"\"}}],\"multi_select\"?:bool,\"recommended_order\"?:[ids],\"optional\"?:bool,\"allow_free_text\"?:bool}}}}}}. Files an ask/start_request item; an answer or explicit optional Skip arrives later in this session through its original signed reply. Filing never waits: keep working or end your turn to wait. Question versions: 1 = ordinary choices (2–{MAILBOX_QUESTION_MAX_OPTIONS} options), 2 = optional Skip or free-text-only (empty options with allow_free_text=true), {MAILBOX_QUESTION_VERSION} = editable option.prompt (requires single-select + allow_free_text; answering is a preference, not direct worker dispatch) or recommended_order (every option id once, best first; requires multi_select; suggestions never select or submit). Omit payload when passing question."
             ),
             Some("list") => r#"{"argv":["list"],"options":{"scope"?:"waiting"|"all","kind"?:"ask"|"gate"|"finished"|"failed"|"flag","session_id"?:"...","limit"?:20}}. List mailbox items readable through DefraDB ACP, newest first. scope defaults to "waiting" (open items only); "all" includes closed items. limit is 1–100 (default 20)."#.to_owned(),
             Some("get") => r#"{"argv":["get",ITEM_ID]} (or options.item_id). Inspect one mailbox item readable through DefraDB ACP."#.to_owned(),
@@ -304,44 +308,52 @@ impl MailboxTool {
             session_id: Some(request.session_id.clone()),
         };
         self.policy.validate()?;
-        let (identity, event_id, kind, action, expected_collection, title, summary, payload) =
-            match command {
-                ParsedCommand::Ask(ask) => {
-                    let filing = QuestionFiling::from_ask(&ask, &request_id).map_err(|error| {
-                        MailboxToolError::guided(
-                            format!("{error:#}"),
-                            json!({"argv":["help","ask"]}),
-                        )
-                    })?;
-                    (
-                        &NotificationIdentity::Event,
-                        filing.event_id,
-                        MailboxKind::Ask,
-                        MailboxAction::StartRequest,
-                        None,
-                        ask.title,
-                        ask.summary,
-                        Some(filing.payload),
-                    )
-                }
-                ParsedCommand::File(file) => {
-                    let event_id = match self.policy.identity {
-                        NotificationIdentity::Event => notice_event_id(&request_id, &file)?,
-                        NotificationIdentity::Condition { .. } => request_id.clone(),
-                    };
-                    (
-                        &self.policy.identity,
-                        event_id,
-                        self.policy.kind,
-                        self.policy.action,
-                        self.policy.expected_collection.clone(),
-                        file.title,
-                        file.summary,
-                        file.payload,
-                    )
-                }
-                other => return self.run_non_filing(other).await,
-            };
+        let (
+            identity,
+            event_id,
+            kind,
+            action,
+            expected_collection,
+            title,
+            summary,
+            payload,
+            answer_scope,
+        ) = match command {
+            ParsedCommand::Ask(ask) => {
+                let filing = QuestionFiling::from_ask(&ask, &request_id).map_err(|error| {
+                    MailboxToolError::guided(format!("{error:#}"), json!({"argv":["help","ask"]}))
+                })?;
+                (
+                    &NotificationIdentity::Event,
+                    filing.event_id,
+                    MailboxKind::Ask,
+                    MailboxAction::StartRequest,
+                    None,
+                    ask.title,
+                    ask.summary,
+                    Some(filing.payload),
+                    ask.answer_scope.unwrap_or_default(),
+                )
+            }
+            ParsedCommand::File(file) => {
+                let event_id = match self.policy.identity {
+                    NotificationIdentity::Event => notice_event_id(&request_id, &file)?,
+                    NotificationIdentity::Condition { .. } => request_id.clone(),
+                };
+                (
+                    &self.policy.identity,
+                    event_id,
+                    self.policy.kind,
+                    self.policy.action,
+                    self.policy.expected_collection.clone(),
+                    file.title,
+                    file.summary,
+                    file.payload,
+                    file.answer_scope.unwrap_or_default(),
+                )
+            }
+            other => return self.run_non_filing(other).await,
+        };
         let source_id = identity.source_id(
             &context.node_did,
             &context.requester_did,
@@ -366,6 +378,7 @@ impl MailboxTool {
                 expected_collection,
                 parent_item_id: None,
                 deadline_at: None,
+                answer_scope,
             },
             identity,
             MAILBOX_CLOSE_COLLECTIONS,

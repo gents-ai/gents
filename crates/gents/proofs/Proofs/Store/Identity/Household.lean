@@ -62,7 +62,9 @@ permission grants request creation; a configuration reader cannot invoke. A
 delivered request is sender-owned and may link to its target Agent after its
 creation; that grant is not atomic with document creation. Once its session
 exists, the session relationship also permits explicitly granted session readers
-to observe it. Inherited document permissions do not grant relation management:
+to observe it. A session `replier` may answer its mailbox items and submit
+requests into that session without Agent-wide invoke; session owners and Agent
+administrators manage `reader` and `replier`. Inherited document permissions do not grant relation management:
 the document owner or a directly granted manager must perform those grants. Native
 collection bindings contain the policy ID. Adding resources changes that ID; existing
 bindings cannot be silently rewritten and require an explicit supported upgrade.
@@ -360,8 +362,11 @@ def policy : List ResourceDefinition :=
         permission "memory_write" ["executor", "administrator"] [("parent", "delete"), ("tenant_parent", "delete")]] }
   , { name := "sessions"
       relations := [⟨"parent", ["agents"], []⟩, ⟨"reader", ["actor"], []⟩,
-        ⟨"working_agent", ["actor"], []⟩]
-      permissions := [permission "read" ["reader", "working_agent"] [("parent", "session_read")],
+        ⟨"replier", ["actor"], []⟩, ⟨"working_agent", ["actor"], []⟩,
+        ⟨"reader_manager", ["nodes->owner", "nodes->administrator", "agents->administrator"],
+          ["reader", "replier"]⟩]
+      permissions := [permission "read" ["reader", "replier", "working_agent"] [("parent", "session_read")],
+        permission "reply" ["replier"] [],
         permission "update" ["working_agent"] [("parent", "session_admin")],
         permission "delete" [] [("parent", "session_admin")]] }
   , { name := "delivered_requests"
