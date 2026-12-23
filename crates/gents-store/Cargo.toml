@@ -55,7 +55,6 @@ hyper = { workspace = true, optional = true }
 net.workspace = true
 nuclei.workspace = true
 url.workspace = true
-eventsource-stream = "0.2.3"
 lens.workspace = true
 identity.workspace = true
 libc = "0.2"
@@ -86,7 +85,9 @@ tempfile = "3"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSURL", "NSError", "NSObject"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+core-foundation = "0.10"
 security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
+security-framework-sys = "2.16"
 
 [dev-dependencies]
 async-stream = "0.3"
@@ -98,3 +99,6 @@ gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 regex = "1"
 tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

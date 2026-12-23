@@ -252,6 +252,7 @@ fn profile(base: &str) -> VoiceProfile {
             model: "tts".into(),
             voice: None,
             sample_rate: 24_000,
+            options: Default::default(),
         },
         turn: VoiceTurn::default(),
         dictionary_ids: vec!["test".into()],

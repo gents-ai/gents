@@ -219,7 +219,7 @@ async fn a_forged_stale_misdirected_or_unconcerned_letter_is_refused() {
     assert_eq!(asked.takeovers.load(Ordering::SeqCst), 0);
 }
 
-async fn serving(directory: &std::path::Path, desk: Arc<MemoryDesk>) -> Arc<Node> {
+async fn serving(directory: &std::path::Path, desk: Arc<dyn super::Desk>) -> Arc<Node> {
     Arc::new(
         Node::builder()
             .data_path(directory)
@@ -415,3 +415,5 @@ async fn corrupt_nonce_file_fails_closed() -> anyhow::Result<()> {
     assert_eq!(asked.approvals.load(Ordering::SeqCst), 0);
     Ok(())
 }
+
+mod catch_up;

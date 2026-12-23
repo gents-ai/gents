@@ -52,12 +52,18 @@ const HOME_CHOICE_CHECKS: &[&str] = &[
 
 const HOME_STORE_CLAIMS: &[&str] = &[
     "lock_store",
+    "lock_store_as",
     "lock_store_at",
     "lock_home_store",
+    "lock_home_store_as",
     "try_store",
     "acquire_store",
+    "acquire_store_as",
+    "acquire_cli_store_or_route",
     "lock_init_store",
     "reserve_runtime_startup",
+    "is_runtime_startup_reserved",
+    "wait_for_runtime_startup",
     "open_home_store_key",
     "open_home_store_key_with_custody",
     "ProtectedBackendStore::open",

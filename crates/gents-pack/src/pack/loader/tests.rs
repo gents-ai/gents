@@ -445,6 +445,12 @@ fn voice_profile_pack_schema_and_loader_accept_null_defaults() {
         "authored pack schema must allow null for VoiceProfile.dictionary_ids: {}",
         voice_profile["dictionary_ids"]
     );
+    let voice_speech = &schema["$defs"]["VoiceSpeech"]["properties"];
+    assert!(
+        allows_null(&voice_speech["options"]),
+        "authored pack schema must allow null for VoiceSpeech.options: {}",
+        voice_speech["options"]
+    );
     assert!(
         allows_null(&voice_dictionary["fillers"]),
         "authored pack schema must allow null for VoiceDictionary.fillers: {}",
@@ -467,7 +473,8 @@ fn voice_profile_pack_schema_and_loader_accept_null_defaults() {
             "speech": {
                 "url": "https://voice.example.com/v1/audio/speech",
                 "model": "tts-1",
-                "sample_rate": 24000
+                "sample_rate": 24000,
+                "options": null
             },
             "turn": null,
             "dictionary_ids": null

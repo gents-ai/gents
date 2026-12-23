@@ -38,8 +38,9 @@ use cli::*;
 use config_bundle::*;
 use config_import::*;
 pub(crate) use gents_client_ops::access::{
-    absolutize, current_keychain_wait, embedded_runtime_options, host_executable,
-    overwritable_home, resolve_config_access, server_start_failure_hint, shell_word,
+    absolutize, close_offline_access, current_keychain_wait, embedded_runtime_options,
+    host_executable, overwritable_home, resolve_config_access, resolve_config_access_for,
+    server_start_failure_hint, shell_word,
 };
 pub(crate) use gents_client_ops::args::{
     resolve_backend_config_with_preset, BackendResolutionMode,
@@ -94,6 +95,7 @@ Examples:
   gents init --defra-query-collection AgentRequest
   gents init --identity-only
   gents init --identity-only --identity-backend macos-keychain --keychain-label LABEL
+  gents init --identity-only --identity-backend macos-system-keychain --keychain-label LABEL
   gents init --identity-only --identity-backend macos-secure-enclave --secure-enclave-label LABEL
 
 Next:
@@ -109,10 +111,12 @@ Examples:
   gents runtime provision --root infra/agents/mini-1/mini-1-engineer
   gents runtime provision --root infra/agents/dev/dev-agent --bootstrap-file-identity
   gents runtime provision --root infra/agents/mini-1/mini-1-engineer --bootstrap-macos-keychain --keychain-label LABEL
+  gents runtime provision --root infra/agents/mini-1/mini-1-engineer --bootstrap-macos-system-keychain --keychain-label LABEL
   gents runtime provision --root infra/agents/mini-1/mini-1-engineer --bootstrap-macos-secure-enclave --secure-enclave-label LABEL
 
 Production low-level flow:
   gents init --identity-only --identity-backend macos-keychain --keychain-label LABEL
+  gents init --identity-only --identity-backend macos-system-keychain --keychain-label LABEL
   gents init --identity-only --identity-backend macos-secure-enclave --secure-enclave-label LABEL
   gents config apply --root <root> --home <home> --bind-node-did home
   gents config diff --root <root> --home <home> --bind-node-did home
@@ -124,13 +128,13 @@ Examples:
   gents runtime reset
   gents runtime reset --home /path/to/home";
 const SERVER_AFTER_HELP: &str = "\
-`server` reads the initialized home directory, starts the embedded DefraDB runtime, serves GraphQL locally, and starts PINC P2P for desktop pairing.
+`server` reads the initialized home directory, starts the embedded DefraDB runtime, serves GraphQL locally, and starts PINC P2P unless `--p2p-transport none`, `GENTS_P2P_TRANSPORT=none`, or `<HOME>/network.json` disables it.
 
 Common flow:
   gents
 
 Identity note:
-  Standalone server startup supports file keys, macOS keychain software-key homes initialized with identity_backend=macos-keychain, and macOS Secure Enclave homes initialized with identity_backend=macos-secure-enclave.
+  Standalone server startup supports file keys, macOS login- and System-keychain software-key homes initialized with identity_backend=macos-keychain or macos-system-keychain, and macOS Secure Enclave homes initialized with identity_backend=macos-secure-enclave.
   Homes with a real node DID and no key_path must include a supported identity_backend and label in init.json.";
 const P2P_AFTER_HELP: &str = "\
 Examples:
@@ -1047,6 +1051,95 @@ mod tests {
         assert!(
             gents_store::local::home::store_lock_held(error.as_ref()).is_some(),
             "{error:#}"
+        );
+    }
+
+    #[nuclei::test]
+    async fn offline_cli_access_marks_cli_holder_so_a_starting_runtime_waits_instead_of_refusing() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = initialized_home_with_store(temp.path()).await;
+        let data = default_data_dir(&home);
+
+        let (access, _) =
+            resolve_config_access_for(Some(&home), None, Some("gents utils debug request show"))
+                .await
+                .unwrap();
+
+        let probe_err = gents_store::local::home::lock_store(&home, &data)
+            .expect_err("an opened offline CLI access still excludes concurrent direct locks");
+        let held = probe_err
+            .lock_held()
+            .expect("contention must classify as StoreLockHeld");
+        assert_eq!(
+            held.holder_kind,
+            gents_store::local::home::StoreHolderKind::Cli
+        );
+        assert_eq!(
+            held.holder_command.as_deref(),
+            Some("gents utils debug request show")
+        );
+        let rendered = held.to_string();
+        assert!(rendered.contains("Gents CLI command"), "{rendered}");
+        assert!(
+            rendered.contains("gents utils debug request show"),
+            "{rendered}"
+        );
+        assert!(!rendered.contains("another Gents runtime"), "{rendered}");
+
+        let runtime_opener = nuclei::spawn({
+            let home = home.clone();
+            let data = data.clone();
+            async move {
+                gents_store::local::home::acquire_store(
+                    &home,
+                    &data,
+                    gents_store::test_support::UNREACHED_DEADLINE,
+                )
+                .await
+            }
+        });
+
+        close_offline_access(access).await;
+
+        let runtime_lock = runtime_opener
+            .join()
+            .await
+            .unwrap()
+            .expect("a starting runtime waits for an offline CLI holder instead of failing");
+        let after = gents_store::local::home::lock_store(&home, &data).unwrap_err();
+        assert_eq!(
+            after.lock_held().unwrap().holder_kind,
+            gents_store::local::home::StoreHolderKind::Runtime
+        );
+        drop(runtime_lock);
+    }
+
+    #[nuclei::test]
+    async fn plugin_store_guarded_offline_access_fails_fast_when_runtime_startup_is_reserved() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = initialized_home_with_store(temp.path()).await;
+        let _reservation = gents_store::local::home::reserve_runtime_startup(&home)
+            .await
+            .unwrap();
+        let plugin_guard = gents_pack::plugin::store::try_lock_store(&home).unwrap();
+
+        let error = match gents_client_ops::access::resolve_config_access_under_plugin_store(
+            &home,
+            &plugin_guard,
+        )
+        .await
+        {
+            Ok(_) => {
+                panic!("plugin-guarded offline access must fail fast while startup is reserved")
+            }
+            Err(error) => error,
+        };
+        assert!(
+            matches!(
+                error.downcast_ref::<gents_store::local::home::HomeError>(),
+                Some(gents_store::local::home::HomeError::RuntimeStarting { .. })
+            ),
+            "expected HomeError::RuntimeStarting, got: {error:#}"
         );
     }
 

@@ -167,10 +167,7 @@ fn wait_for_server_exit(
     serve: &mut ServeProcess,
     timeout: Duration,
 ) -> Result<std::process::ExitStatus> {
-    use wait_timeout::ChildExt as _;
-    if let Some(status) = serve
-        .child
-        .wait_timeout(timeout)
+    if let Some(status) = gents_store::native_spawn::wait_timeout(&mut serve.child, timeout)
         .context("waiting for server exit")?
     {
         return Ok(status);
@@ -616,17 +613,68 @@ async fn served_home_admits_only_its_principal_over_http() -> Result<()> {
         )
         .with_context(|| format!("{phase}: CLI P2P administration over HTTP"))?;
         assert_eq!(replicators["status"], "ok", "{phase}: {replicators}");
+
+        let query = r#"{ CompactionEntry(filter: { node_did: { _eq: "did:test:nac" } }) { _docID compaction_key } }"#;
+        let response = net::http::Client::new(gents_store::test_support::test_edge())
+            .post(&graphql)
+            .json(&json!({ "query": query }))
+            .send()
+            .await
+            .context("anonymous raw GraphQL read")?;
+        let status = response.status();
+        let raw_body = response
+            .text()
+            .await
+            .context("reading anonymous GraphQL response")?;
+        if status == net::http::StatusCode::UNAUTHORIZED
+            || status == net::http::StatusCode::FORBIDDEN
+        {
+            if let Ok(body) = serde_json::from_str::<Value>(&raw_body) {
+                assert!(
+                    body.pointer("/data/CompactionEntry").is_none(),
+                    "{phase}: anonymous 401/403 GraphQL response must not leak rows: {body}"
+                );
+            }
+        } else {
+            let body: Value =
+                serde_json::from_str(&raw_body).context("decoding anonymous GraphQL")?;
+            assert_eq!(status, net::http::StatusCode::OK, "{phase}: {body}");
+            assert!(
+                body.pointer("/data/CompactionEntry").is_none(),
+                "{phase}: anonymous GraphQL read must not return a silent data object: {body}"
+            );
+            assert!(
+                body["errors"]
+                    .as_array()
+                    .is_some_and(|errors| errors.iter().any(|error| {
+                        error["message"].as_str().is_some_and(
+                            gents_protocol::database_error::is_node_access_refusal_message,
+                        )
+                    })),
+                "{phase}: anonymous GraphQL read must name the refusal: {body}"
+            );
+        }
         let anonymous = gents_store::config_client::ConfigAccess::graphql(graphql.clone())
-            .execute(r#"{ CompactionEntry(filter: { node_did: { _eq: "did:test:nac" } }) { compaction_key } }"#)
+            .execute(query)
             .await
             .expect_err("anonymous HTTP read must be refused");
         assert!(anonymous.is_permission_denied(), "{phase}: {anonymous:#}");
-        let owner_rows = gents_store::config_client::ConfigAccess::Graphql(
+        let owner_access = gents_store::config_client::ConfigAccess::Graphql(
             support::graphql::served_endpoint(&graphql),
-        )
-        .execute(r#"{ CompactionEntry(filter: { node_did: { _eq: "did:test:nac" } }) { compaction_key } }"#)
-        .await
-        .with_context(|| format!("{phase}: principal HTTP read"))?;
+        );
+        let owner_rows = owner_access
+            .execute(query)
+            .await
+            .with_context(|| format!("{phase}: principal HTTP read"))?;
+        let doc_id = owner_rows
+            .pointer("/data/CompactionEntry")
+            .and_then(Value::as_array)
+            .and_then(|rows| {
+                rows.iter()
+                    .find(|row| row["compaction_key"] == format!("nac-{phase}"))
+                    .and_then(|row| row["_docID"].as_str())
+            })
+            .with_context(|| format!("{phase}: principal row has no document id: {owner_rows}"))?;
         assert!(
             owner_rows["data"]["CompactionEntry"]
                 .as_array()
@@ -635,10 +683,104 @@ async fn served_home_admits_only_its_principal_over_http() -> Result<()> {
                     .any(|row| row["compaction_key"] == format!("nac-{phase}"))),
             "{phase}: principal could not read its row: {owner_rows}"
         );
-        let operator_authorization = support::graphql::node_principal_endpoint(&graphql)
+
+        let owner_authorization = support::graphql::served_endpoint(&graphql)
             .runtime_authorization()
             .await?
-            .context("served principal authorization")?;
+            .context("served owner authorization")?;
+        let node_relationship_url = format!("http://127.0.0.1:{port}/api/v0/acp/node/relationship");
+        let wildcard_relationships = [
+            json!({
+                "Relation": "get-collection",
+                "TargetActor": identity::Did::wildcard().as_str(),
+            }),
+            json!({
+                "Relation": "read-document",
+                "TargetActor": identity::Did::wildcard().as_str(),
+            }),
+        ];
+        for relationship in &wildcard_relationships {
+            let response = net::http::Client::new(gents_store::test_support::test_edge())
+                .post(&node_relationship_url)
+                .header(net::http::header::AUTHORIZATION, &owner_authorization)
+                .json(relationship)
+                .send()
+                .await
+                .with_context(|| format!("{phase}: granting wildcard node read"))?;
+            assert!(
+                response.status().is_success(),
+                "{phase}: wildcard node read grant returned {}: {}",
+                response.status(),
+                response.text().await.unwrap_or_default()
+            );
+        }
+        let filtered = gents_store::config_client::ConfigAccess::graphql(graphql.clone())
+            .execute(query)
+            .await
+            .with_context(|| format!("{phase}: wildcard collection read"))?;
+        assert_eq!(
+            filtered.pointer("/data/CompactionEntry"),
+            Some(&json!([])),
+            "{phase}: collection access without a document grant must return the field: {filtered}"
+        );
+        owner_access
+            .add_actor_relationship(
+                "CompactionEntry",
+                doc_id,
+                "reader",
+                &identity::Did::wildcard(),
+            )
+            .await
+            .with_context(|| format!("{phase}: granting wildcard document read"))?;
+        let public_rows = gents_store::config_client::ConfigAccess::graphql(graphql.clone())
+            .execute(query)
+            .await
+            .with_context(|| format!("{phase}: wildcard document read"))?;
+        assert!(
+            public_rows["data"]["CompactionEntry"]
+                .as_array()
+                .is_some_and(|rows| rows
+                    .iter()
+                    .any(|row| row["compaction_key"] == format!("nac-{phase}"))),
+            "{phase}: wildcard document reader could not read its row: {public_rows}"
+        );
+        owner_access
+            .delete_actor_relationship(
+                "CompactionEntry",
+                doc_id,
+                "reader",
+                &identity::Did::wildcard(),
+            )
+            .await
+            .with_context(|| format!("{phase}: revoking wildcard document read"))?;
+        let after_doc_revoke = gents_store::config_client::ConfigAccess::graphql(graphql.clone())
+            .execute(query)
+            .await
+            .with_context(|| format!("{phase}: wildcard read after document revoke"))?;
+        assert_eq!(
+            after_doc_revoke.pointer("/data/CompactionEntry"),
+            Some(&json!([])),
+            "{phase}: revoking wildcard document reader must hide row before node revoke: {after_doc_revoke}"
+        );
+        for relationship in &wildcard_relationships {
+            let response = net::http::Client::new(gents_store::test_support::test_edge())
+                .delete(&node_relationship_url)
+                .header(net::http::header::AUTHORIZATION, &owner_authorization)
+                .json(relationship)
+                .send()
+                .await
+                .with_context(|| format!("{phase}: revoking wildcard node read"))?;
+            assert!(
+                response.status().is_success(),
+                "{phase}: wildcard node read revoke returned {}: {}",
+                response.status(),
+                response.text().await.unwrap_or_default()
+            );
+        }
+        let node_authorization = support::graphql::node_principal_endpoint(&graphql)
+            .runtime_authorization()
+            .await?
+            .context("served node authorization")?;
         for surface in ["self", "sessions"] {
             let anonymous = net::http::Client::new(gents_store::test_support::test_edge())
                 .get(format!("http://127.0.0.1:{port}/{surface}"))
@@ -651,7 +793,7 @@ async fn served_home_admits_only_its_principal_over_http() -> Result<()> {
             );
             let response = net::http::Client::new(gents_store::test_support::test_edge())
                 .get(format!("http://127.0.0.1:{port}/{surface}"))
-                .header(net::http::header::AUTHORIZATION, &operator_authorization)
+                .header(net::http::header::AUTHORIZATION, &node_authorization)
                 .send()
                 .await?;
             assert!(
@@ -2014,6 +2156,63 @@ async fn server_listens_where_the_homes_network_settings_say() -> Result<()> {
             .any(|address| address.contains(&format!("127.0.0.1:{p2p_port}"))),
         "P2P must listen on the persisted port {p2p_port}: {listen:?}"
     );
+    Ok(())
+}
+
+#[nuclei::test(threads = 2)]
+async fn server_disables_p2p_when_persisted_network_settings_choose_none() -> Result<()> {
+    let tempdir = tempfile::tempdir().context("creating tempdir")?;
+    let home_dir = tempdir.path().join("home");
+    fs::create_dir_all(&home_dir)?;
+
+    let model_name = format!("mock-network-none-model-{}", Uuid::new_v4().simple());
+    let mock_endpoint =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
+            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
+            .start()?;
+    let port = allocate_port()?;
+    let agent_name = format!("cli-network-none-{}", Uuid::new_v4().simple());
+    let _init = run_init_json(
+        &home_dir,
+        &[
+            "--node-name",
+            &agent_name,
+            "--model-name",
+            &model_name,
+            "--inference-url",
+            mock_endpoint.endpoint(),
+        ],
+    )?;
+    fs::write(
+        home_dir.join(".gents").join("network.json"),
+        serde_json::to_vec(&json!({
+            "p2p_transport": "none",
+        }))?,
+    )?;
+
+    let (mut serve, readiness) = spawn_server_with_ready_json(&home_dir, port, &[], &[])?;
+    wait_for_port(port, &mut serve)?;
+
+    assert_eq!(
+        readiness.get("p2p_transport").and_then(Value::as_str),
+        Some("none")
+    );
+    assert!(readiness.get("p2p_peer_id").is_some_and(Value::is_null));
+
+    let status = run_cli_json(&home_dir, &["status"])?;
+    assert_eq!(
+        status.get("p2p_transport").and_then(Value::as_str),
+        Some("none")
+    );
+    assert_eq!(
+        status.get("p2p_enabled").and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        status.get("p2p_broadcast_state").and_then(Value::as_str),
+        Some("disabled")
+    );
+    assert!(status.get("p2p_error").is_some_and(Value::is_null));
     Ok(())
 }
 

@@ -562,6 +562,7 @@ mod tests {
             model: "tts".into(),
             voice: None,
             sample_rate: 24_000,
+            options: Default::default(),
         }
     }
 

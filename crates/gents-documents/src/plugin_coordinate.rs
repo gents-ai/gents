@@ -1,11 +1,9 @@
 use anyhow::{Context, Result};
+use gents_protocol::plugin::is_valid_plugin_component;
 
 pub fn checked_component(kind: &str, value: &str) -> Result<()> {
     anyhow::ensure!(
-        !value.is_empty()
-            && value
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'),
+        is_valid_plugin_component(value),
         "invalid plugin {kind} {value:?}: use letters, digits, underscore or hyphen"
     );
     Ok(())

@@ -154,8 +154,16 @@ impl ConfigCommandTool {
                 &self.categories,
                 target,
                 self.holds_catalog_grant(),
+                self.tenant_bounded,
             ) {
                 match target {
+                    CleanupTarget::Document(SelfConfigTarget::AgentTarget)
+                        if self.tenant_bounded =>
+                    {
+                        anyhow::bail!(
+                            "agent-target cleanup is forbidden by the tenant tool ceiling"
+                        );
+                    }
                     CleanupTarget::Document(
                         SelfConfigTarget::Agent | SelfConfigTarget::AgentContext,
                     ) => {
@@ -730,7 +738,11 @@ pub(super) fn cleanup_target_granted_with_catalog(
     categories: &BTreeSet<String>,
     target: CleanupTarget,
     has_catalog: bool,
+    tenant_bounded: bool,
 ) -> bool {
+    if tenant_bounded && target == CleanupTarget::Document(SelfConfigTarget::AgentTarget) {
+        return false;
+    }
     match target {
         CleanupTarget::Document(SelfConfigTarget::Agent | SelfConfigTarget::AgentContext) => {
             has_catalog

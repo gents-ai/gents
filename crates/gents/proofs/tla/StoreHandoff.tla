@@ -1,7 +1,7 @@
 ---- MODULE StoreHandoff ----
-\* lean: none
+\* lean: StoreHandoff.decideHeld
 \* crates: gents-store, gents-client-host, gents-desktop-core, gents-desktop-bridge, gents-cli, gents-service, gents-host, gents
-\* models: StoreHandoff.decide, StoreHandoff.mayRelease, ClientInstallation.step
+\* models: StoreHandoff.mayRelease, ClientInstallation.step
 (***************************************************************************)
 (* Handing one local store from the process that holds it to the next one *)
 (* that opens it: a client installation that retires and the attachment   *)
@@ -74,7 +74,7 @@
 (* = FALSE`), and `ClientCore::shutdown` awaited that release while its    *)
 (* caller still held the core (`HolderOutlivesAck`).                       *)
 (***************************************************************************)
-EXTENDS Naturals
+EXTENDS Naturals, LeanDecision_StoreHandoff
 
 CONSTANTS
   H,                        \* the outgoing holder
@@ -257,10 +257,10 @@ TryLock(a) ==
             /\ UNCHANGED <<lock, content>>
   /\ UNCHANGED <<holderVars, afterAck, refusal>>
 
-\* Lean `StoreHandoff.decide` on the lock file's declaration.
+\* Lean `StoreHandoff.decideHeld` on the runtime lock file's declaration.
 Read(a) ==
   /\ ac[a] = "observed"
-  /\ IF WaitOnReleasing /\ content.releasing
+  /\ IF WaitOnReleasing /\ decideHeld("runtime", content.releasing) = "wait"
        THEN /\ ac' = [ac EXCEPT ![a] = "waiting"] /\ UNCHANGED refusal
        ELSE /\ ac' = [ac EXCEPT ![a] = "refused"]
             /\ refusal' = [refusal EXCEPT ![a] =

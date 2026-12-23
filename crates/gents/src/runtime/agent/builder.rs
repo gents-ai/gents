@@ -265,9 +265,10 @@ impl GentsBuilder {
             McpPool::for_node(&plugin_node).with_node_identity(identity.clone())
         });
 
+        let usage_cache = Arc::default();
         Ok(Gents {
             backend_admission,
-            usage_cache: Arc::default(),
+            usage_cache: Arc::clone(&usage_cache),
             node,
             runtime_node: principal,
             agents,
@@ -297,6 +298,8 @@ impl GentsBuilder {
             runtime_snapshot_observer: None,
             startup_build_failure_observer: None,
             startup_readiness: Default::default(),
+            prior_run_observation: None,
+            startup_recovery: Arc::default(),
             #[cfg(test)]
             router_dispatch_probe: None,
             #[cfg(test)]
@@ -311,13 +314,16 @@ impl GentsBuilder {
                 let actor_calls = gents_store::node_extension::attached::<
                     gents_pack::actor::PackActorCallRouter,
                 >(&plugin_node);
-                Arc::new(crate::runtime::agent::plugin_executor(
-                    self.plugin_home,
-                    gents_pack::plugin::model_binding::AccessModels(
-                        gents_store::config_client::ConfigAccess::local(plugin_node),
-                    ),
-                    actor_calls,
-                ))
+                Arc::new(
+                    crate::runtime::agent::plugin_executor(
+                        self.plugin_home,
+                        gents_pack::plugin::model_binding::AccessModels(
+                            gents_store::config_client::ConfigAccess::local(plugin_node),
+                        ),
+                        actor_calls,
+                    )
+                    .with_model_usage(usage_cache),
+                )
             },
             native_executables: Default::default(),
         })

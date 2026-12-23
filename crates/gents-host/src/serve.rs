@@ -1,4 +1,4 @@
-use gents_service::args::ToolCeilingArg;
+use gents_service::args::{P2pTransportArg, ToolCeilingArg};
 use gents_service::state::StoredInitConfig;
 use gents_service::state::StoredRuntimeState;
 use std::collections::BTreeSet;
@@ -600,9 +600,10 @@ async fn serve_foreground(
     )
     .await?
     .with_shared_home(gents_shared_home::lifecycle());
-    args.fill_unset_network(&gents_service::network_settings::NetworkSettings::read(
-        &home_dir,
-    )?);
+    let network_settings = gents_service::network_settings::NetworkSettings::read(&home_dir)?;
+    let p2p_transport = args.resolve_p2p_transport(&network_settings, None);
+    args.p2p_transport = Some(p2p_transport);
+    args.fill_unset_network(&network_settings);
     let http_ip = args
         .http_addr
         .unwrap_or(gents_service::network_settings::DEFAULT_HTTP_ADDR);
@@ -657,7 +658,7 @@ async fn serve_foreground(
     {
         let reach_data_dir = data_dir.clone();
         let own_node = identity.did().to_owned();
-        let reach = stated_reach(&args);
+        let reach = stated_reach(&args, p2p_transport);
         nuclei::task::spawn_blocking(move || {
             gents_shared_home::state_reach(&reach_data_dir, &own_node, reach)
         })
@@ -734,7 +735,7 @@ async fn serve_foreground(
         None => None,
     };
     let listed_hubs = shared_home_hubs(&data_dir, identity.did(), device_hub.as_ref()).await?;
-    let p2p_config = resolve_server_p2p_config(&home_dir, &args, &listed_hubs)?;
+    let p2p_config = resolve_server_p2p_config(&home_dir, &args, p2p_transport, &listed_hubs)?;
     if let Some(config) = p2p_config.as_ref() {
         log_p2p_admission_config(config);
     }
@@ -777,6 +778,7 @@ async fn serve_foreground(
     .with_client_signing_capability(identity.client_signing_capability()?)?;
     let runtime_routers = runtime_contract_router(
         RouterIdentity {
+            advertised_graphql: advertised_graphql_url.clone(),
             graphql: graphql_url.clone(),
             p2p_graphql: runtime_graphql.clone(),
             node_name: node_name.clone(),
@@ -832,7 +834,7 @@ async fn serve_foreground(
     if let Some(node_identity_did) = server_identity.node_identity_did.as_deref() {
         anyhow::ensure!(
             gents_store::identity::can_mint_defradb_bearer(node_identity_did),
-            "identity {node_identity_did} has no exportable private key, so it cannot own the served node's access control; re-initialize the home with a file or macos-keychain identity to serve it"
+            "identity {node_identity_did} has no exportable private key, so it cannot own the served node's access control; re-initialize the home with a file or macOS keychain identity to serve it"
         );
     }
     let runtime = ServeRuntime::new(executor.clone()).with_eval_supervisor(eval_supervisor);
@@ -964,13 +966,16 @@ async fn serve_foreground(
         };
         #[cfg(not(feature = "vera"))]
         let started_as_backup = false;
+        let mut prior_run_observation = None;
         if !started_as_backup {
             let claimed =
                 gents::runtime::startup_readiness::claim_startup_readiness(&node, identity.did())
                     .await
                     .context("claiming the readiness this home's previous process left behind");
             match claimed {
-                Ok(()) => {}
+                Ok(observation) => {
+                    prior_run_observation = Some(observation);
+                }
                 #[cfg(feature = "vera")]
                 Err(_) if demoted_during_startup(backup_desk.as_deref()).await => {
                     started_as_backup = true;
@@ -1029,7 +1034,8 @@ async fn serve_foreground(
                 graphql_url: &graphql_url,
                 node_name: &node_name,
                 node_did: identity.did(),
-                p2p_transport: args.p2p_transport,
+                p2p_transport,
+                p2p_hub_count: gents_p2p::p2p::broadcast_gating::configured_hub_count(&node),
                 p2p_admission: p2p_admission.clone(),
                 p2p_admission_state: p2p_admission_state.clone(),
                 effective_tool_ceiling,
@@ -1041,7 +1047,9 @@ async fn serve_foreground(
                 shutdown_rx: runtime.shutdown_tx.subscribe(),
                 reported: false,
             };
-            if !hold_until_agent(&mut standby, started_as_backup).await? {
+            if !hold_until_agent(&mut standby, started_as_backup, &mut prior_run_observation)
+                .await?
+            {
                 return Ok(());
             }
         }
@@ -1096,6 +1104,7 @@ async fn serve_foreground(
                     configuration_tx,
                     activation_tx,
                 })),
+                prior_run_observation,
                 ..Default::default()
             },
         )
@@ -1166,9 +1175,12 @@ async fn serve_foreground(
                 }
             }
 
-            let p2p_status =
-                load_local_server_p2p_status(node.as_ref(), args.p2p_transport, p2p_admission)
-                    .await?;
+            let p2p_status = load_local_server_p2p_status(
+                node.as_ref(),
+                p2p_transport,
+                p2p_admission,
+            )
+            .await?;
             let enrollment_network = match enrollment_network {
                 Some(network) => Some(network),
                 None => enrollment_network_once_active(&node, identity.as_ref(), &node_name).await?,
@@ -1342,6 +1354,7 @@ async fn serve_foreground(
                         })
                         .unwrap_or_default(),
                     p2p_admission: p2p_admission_state,
+                    p2p_hub_count: gents_p2p::p2p::broadcast_gating::configured_hub_count(&node),
                 },
             )?;
             if let Some((expected, updated)) = startup.as_ref().and_then(|startup| startup.pending_config.as_ref()) {
@@ -1407,7 +1420,7 @@ async fn serve_foreground(
                     client.report(&output)?;
                 }
             }
-            if args.p2p_transport == P2pTransportArg::Pinc {
+            if p2p_transport == P2pTransportArg::Pinc {
                 if let Some(admission) = output.get("p2p_admission") {
                     tracing::info!(
                         "P2P admission: pending_dags={} push_tasks={} dag_fetches={} rate_burst={} rate/s={}",
@@ -1801,6 +1814,7 @@ struct BackupStandby<'a> {
     node_name: &'a str,
     node_did: &'a str,
     p2p_transport: P2pTransportArg,
+    p2p_hub_count: usize,
     p2p_admission: Option<Value>,
     p2p_admission_state: Option<P2pAdmissionState>,
     effective_tool_ceiling: ToolCeilingArg,
@@ -1877,18 +1891,23 @@ async fn demoted_during_startup(desk: Option<&gents_shared_home::HomeDesk>) -> b
 /// device that starts active in a term another device already superseded is
 /// demoted once its node asks the other devices, and waits as a backup.
 #[cfg(feature = "vera")]
-async fn hold_until_agent(standby: &mut BackupStandby<'_>, mut backup: bool) -> Result<bool> {
+async fn hold_until_agent(
+    standby: &mut BackupStandby<'_>,
+    mut backup: bool,
+    prior_run_observation: &mut Option<gents_protocol::startup_recovery::PriorRunObservation>,
+) -> Result<bool> {
     loop {
         if backup {
             if !serve_backup_until_active(standby).await? {
                 return Ok(false);
             }
-            gents::runtime::startup_readiness::claim_startup_readiness(
+            let observation = gents::runtime::startup_readiness::claim_startup_readiness(
                 standby.node,
                 standby.node_did,
             )
             .await
             .context("claiming readiness after shared home promotion")?;
+            *prior_run_observation = Some(observation);
         }
         if gents_documents::load_node(standby.node, standby.node_did)
             .await
@@ -1955,6 +1974,7 @@ async fn report_standby(standby: &mut BackupStandby<'_>, readiness_status: &str)
                 })
                 .unwrap_or_default(),
             p2p_admission: standby.p2p_admission_state.clone(),
+            p2p_hub_count: standby.p2p_hub_count,
         },
     )?;
     if let Some((expected, updated)) = standby
@@ -2045,11 +2065,14 @@ async fn serve_backup_until_active(standby: &mut BackupStandby<'_>) -> Result<bo
 /// How the account's other devices reach this device's shared home: its
 /// node listens on the interface the peer transport binds, when that is not
 /// loopback, and is dialed at the address `--reach-me-at` states instead.
-fn stated_reach(args: &ServeArgs) -> gents_shared_home::StatedReach {
+fn stated_reach(
+    args: &ServeArgs,
+    p2p_transport: P2pTransportArg,
+) -> gents_shared_home::StatedReach {
     gents_shared_home::StatedReach {
-        interface: args.p2p_bind_addr.filter(|interface| {
-            args.p2p_transport != P2pTransportArg::None && !interface.is_loopback()
-        }),
+        interface: args
+            .p2p_bind_addr
+            .filter(|interface| p2p_transport != P2pTransportArg::None && !interface.is_loopback()),
         address: args.reach_me_at,
     }
 }
@@ -2082,9 +2105,10 @@ async fn shared_home_hubs(
 fn resolve_server_p2p_config(
     home_dir: &Path,
     args: &ServeArgs,
+    p2p_transport: P2pTransportArg,
     listed_hubs: &[String],
 ) -> Result<Option<defra_node::PincConfig>> {
-    if args.p2p_transport == P2pTransportArg::None {
+    if p2p_transport == P2pTransportArg::None {
         return Ok(None);
     }
 
@@ -2373,17 +2397,26 @@ mod server_key_tests {
     fn a_device_states_where_its_other_devices_reach_it() {
         use gents_shared_home::StatedReach;
 
-        assert_eq!(stated_reach(&parse_server(&[])), StatedReach::default());
         assert_eq!(
-            stated_reach(&parse_server(&["--p2p-bind-addr", "127.0.0.1"])),
+            stated_reach(&parse_server(&[]), P2pTransportArg::Pinc),
             StatedReach::default()
         );
-        let stated = stated_reach(&parse_server(&[
-            "--p2p-bind-addr",
-            "192.0.2.4",
-            "--reach-me-at",
-            "203.0.113.9:7400",
-        ]));
+        assert_eq!(
+            stated_reach(
+                &parse_server(&["--p2p-bind-addr", "127.0.0.1"]),
+                P2pTransportArg::Pinc
+            ),
+            StatedReach::default()
+        );
+        let stated = stated_reach(
+            &parse_server(&[
+                "--p2p-bind-addr",
+                "192.0.2.4",
+                "--reach-me-at",
+                "203.0.113.9:7400",
+            ]),
+            P2pTransportArg::Pinc,
+        );
         assert_eq!(
             stated,
             StatedReach {
@@ -2392,12 +2425,10 @@ mod server_key_tests {
             }
         );
         assert_eq!(
-            stated_reach(&parse_server(&[
-                "--p2p-transport",
-                "none",
-                "--p2p-bind-addr",
-                "192.0.2.4"
-            ]))
+            stated_reach(
+                &parse_server(&["--p2p-bind-addr", "192.0.2.4"]),
+                P2pTransportArg::None,
+            )
             .interface,
             None
         );
@@ -2454,15 +2485,44 @@ mod server_key_tests {
 
     #[test]
     fn p2p_transport_is_read_from_the_environment_when_the_flag_is_absent() {
+        let empty = gents_service::network_settings::NetworkSettings::default();
+        let persisted_none = gents_service::network_settings::NetworkSettings {
+            p2p_transport: Some(P2pTransportArg::None),
+            ..Default::default()
+        };
+        {
+            let _unset = gents_store::test_support::EnvVarGuard::unset("GENTS_P2P_TRANSPORT");
+            let unset = parse_server(&[]);
+            assert_eq!(unset.p2p_transport, None);
+            assert_eq!(
+                unset.resolve_p2p_transport(&empty, None),
+                P2pTransportArg::Pinc
+            );
+            assert_eq!(
+                unset.resolve_p2p_transport(&persisted_none, None),
+                P2pTransportArg::None
+            );
+            let cli_override = parse_server(&["--p2p-transport", "pinc"]);
+            assert_eq!(
+                cli_override.resolve_p2p_transport(&persisted_none, None),
+                P2pTransportArg::Pinc
+            );
+        }
         {
             let _none = gents_store::test_support::EnvVarGuard::set("GENTS_P2P_TRANSPORT", "none");
-            assert_eq!(parse_server(&[]).p2p_transport, P2pTransportArg::None);
+            assert_eq!(
+                parse_server(&[]).resolve_p2p_transport(&empty, None),
+                P2pTransportArg::None
+            );
         }
-        assert_eq!(parse_server(&[]).p2p_transport, P2pTransportArg::Pinc);
         {
             let _pinc = gents_store::test_support::EnvVarGuard::set("GENTS_P2P_TRANSPORT", "pinc");
             assert_eq!(
-                parse_server(&["--p2p-transport", "none"]).p2p_transport,
+                parse_server(&[]).resolve_p2p_transport(&persisted_none, None),
+                P2pTransportArg::Pinc
+            );
+            assert_eq!(
+                parse_server(&["--p2p-transport", "none"]).resolve_p2p_transport(&empty, None),
                 P2pTransportArg::None
             );
         }

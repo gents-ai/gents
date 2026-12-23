@@ -752,7 +752,7 @@ impl ConfigCommandTool {
         ordered! {
             "answer": format!("Created document policy {:?} with ID {id}.", policy.name),
             "attach": directives,
-            "how_to_proceed": "Put one attach line on a new collection's type with the schema tool's collection create; an existing collection keeps its binding. Each document then belongs to the agent that creates it, and others reach it only through policy grant --subject AGENT_DID --collection COLLECTION --doc DOC_ID --relation RELATION.",
+            "how_to_proceed": "Put one attach line on a new collection's type with db [\"schema\",\"collection\",\"create\"]; an existing collection keeps its binding. Each document then belongs to the agent that creates it, and others reach it only through policy grant --subject AGENT_DID --collection COLLECTION --doc DOC_ID --relation RELATION.",
             "metadata": json!({
                 "policy_id": id,
                 "acting_agent_did": actor.as_str(),
@@ -1123,29 +1123,57 @@ impl ConfigCommandTool {
             }
         };
         if let Err(error) = changed {
-            let own = match access.explain_node_subject(&actor).await {
-                Ok(provenance) => {
-                    let mut names = provenance
-                        .iter()
-                        .map(|entry| entry.permission.as_str().to_owned())
-                        .collect::<Vec<_>>();
-                    names.sort();
-                    names.dedup();
-                    if names.is_empty() {
-                        "no node permissions".to_owned()
-                    } else {
-                        names.join(", ")
-                    }
+            return Err(match target {
+                PolicyTarget::Node(_) => {
+                    let own = match access.explain_node_subject(&actor).await {
+                        Ok(provenance) => {
+                            let mut names = provenance
+                                .iter()
+                                .map(|entry| entry.permission.as_str().to_owned())
+                                .collect::<Vec<_>>();
+                            names.sort();
+                            names.dedup();
+                            if names.is_empty() {
+                                "no node permissions".to_owned()
+                            } else {
+                                names.join(", ")
+                            }
+                        }
+                        Err(_) => "not readable".to_owned(),
+                    };
+                    guidance(
+                        format!(
+                            "policy {verb} refused for {}: {error}. Delegation accepts only permissions this Agent holds, never admin-class permissions or a wildcard subject. You hold: {own}.",
+                            target_words(target)
+                        ),
+                        json!({"argv": ["policy", "get"]}),
+                    )
                 }
-                Err(_) => "not readable".to_owned(),
-            };
-            return Err(guidance(
-                format!(
-                    "policy {verb} refused for {}: {error}. Delegation accepts only permissions this Agent holds, never admin-class permissions or a wildcard subject. You hold: {own}.",
-                    target_words(target)
-                ),
-                json!({"argv": ["policy", "get"]}),
-            ));
+                PolicyTarget::Relation {
+                    collection,
+                    doc_id,
+                    relation,
+                } => {
+                    let check_permission =
+                        gents_protocol::schemas::identity_policy_resource(collection)
+                            .and_then(|resource| {
+                                policy_names::permissions_given_by(resource, relation)
+                                    .ok()
+                                    .and_then(|perms| perms.into_iter().next())
+                            })
+                            .unwrap_or_else(|| "read".to_owned());
+                    guidance(
+                        format!(
+                            "policy {verb} refused for {}: {error}. Changing a document relation requires owning the document or holding a relation whose `manages` list includes `{relation}` (alongside the native `add-dac-relation`/`delete-dac-relation` operation). Ask the document's owner or a manager of `{relation}` to apply it, or check your own access on this document.",
+                            target_words(target)
+                        ),
+                        json!({"argv": [
+                            "policy", "check", "--collection", collection, "--doc", doc_id,
+                            "--permission", check_permission,
+                        ]}),
+                    )
+                }
+            });
         }
         tracing::info!(
             target: "gents::tools::builtin::self_config::policy",
@@ -1327,7 +1355,13 @@ mod tests {
     fn contracts_policy_resource_exposure_matches_lean() {
         gents_lean_vocab::families::contracts_policy_resource_exposure::replay(|i| {
             let categories = i.categories.iter().cloned().collect::<BTreeSet<_>>();
-            model_resources(&categories, false).contains(&"policy")
+            grants::model_resources_with_catalog(
+                &categories,
+                false,
+                categories.contains("node"),
+                false,
+            )
+            .contains(&"policy")
         });
     }
 
@@ -1689,6 +1723,68 @@ mod tests {
             derived["recovery"]["next_call"],
             check_perm("explain", "read")
         );
+
+        let node_refusal = call(
+            analyst_tool.as_ref(),
+            json!({"argv": [
+                "policy", "grant", "--subject", home.agent_did(), "--permission", "delete-document",
+            ]}),
+        )
+        .await
+        .expect_err("agent without delete-document cannot delegate it");
+        let node_msg = node_refusal["error"].as_str().unwrap();
+        assert!(
+            node_msg.contains("Delegation accepts only permissions this Agent holds")
+                && node_msg.contains("You hold:"),
+            "node permission refusal must explain node delegation: {node_refusal}"
+        );
+        assert_eq!(
+            node_refusal["recovery"]["next_call"],
+            json!({"argv": ["policy", "get"]})
+        );
+
+        for verb in ["grant", "revoke"] {
+            let rel_refusal = call(
+                analyst_tool.as_ref(),
+                json!({"argv": [
+                    "policy", verb, "--subject", home.agent_did(),
+                    "--collection", "ShopOrder", "--doc", order.as_str(), "--relation", "reader",
+                ]}),
+            )
+            .await
+            .expect_err(&format!(
+                "non-owner analyst cannot {verb} document relation"
+            ));
+            let rel_msg = rel_refusal["error"].as_str().unwrap();
+            assert!(
+                rel_msg.contains("owning the document or holding a relation whose `manages` list includes `reader`")
+                    && rel_msg.contains("add-dac-relation")
+                    && rel_msg.contains("delete-dac-relation"),
+                "document relation {verb} refusal must explain ownership, manages, and native DAC ops: {rel_refusal}"
+            );
+            assert!(
+                !rel_msg.contains("Delegation accepts only permissions")
+                    && !rel_msg.contains("You hold:")
+                    && !rel_msg.contains("no node permissions")
+                    && !rel_msg.contains("not by node permissions"),
+                "document relation {verb} refusal must not emit misleading node-permission text: {rel_refusal}"
+            );
+            let next_call = rel_refusal["recovery"]["next_call"].clone();
+            assert_eq!(
+                next_call,
+                json!({"argv": [
+                    "policy", "check", "--collection", "ShopOrder", "--doc", order.as_str(),
+                    "--permission", "read",
+                ]})
+            );
+            let checked = call(analyst_tool.as_ref(), next_call)
+                .await
+                .expect("returned recovery next_call must succeed for non-owner analyst");
+            assert!(
+                checked["answer"].as_str().unwrap().starts_with("no:"),
+                "{checked}"
+            );
+        }
     }
 
     #[test]

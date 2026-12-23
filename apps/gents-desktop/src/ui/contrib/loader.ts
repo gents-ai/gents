@@ -19,7 +19,7 @@
 import { activateUxPlugin, unloadUxPlugin, type ActivateOptions } from "./activate";
 import type { GentsUxPlugin, UxContext } from "./plugin";
 import { dropUxPlugin, publishUxPlugin, uxPluginRecords } from "./plugins-store";
-import { SandboxHost } from "./sandbox-host";
+import { SandboxHost, type SandboxHostOptions } from "./sandbox-host";
 import { ALLOWED_SPECIFIERS } from "@/sdk/runtime";
 import { unsupportedImports } from "@/sandbox/module";
 
@@ -46,12 +46,12 @@ export interface LoadOptions extends Omit<ActivateOptions, "door"> {
   /** the id the listing declared; a module claiming another is refused,
       since decisions and the inventory row were keyed on this one */
   expectId?: string;
+  previewConsole?: SandboxHostOptions["previewConsole"];
 }
 
 /* the frame host of every loaded plugin, by plugin id */
 const hosts = new Map<string, SandboxHost>();
 
-/** test seam: the frame host behind a loaded plugin */
 export function sandboxHostOf(id: string): SandboxHost | undefined {
   return hosts.get(id);
 }
@@ -104,6 +104,7 @@ export async function loadRuntimeUxPlugin(
       capabilities: options.capabilities,
       declared: options.declared,
       scope: options.scope,
+      previewConsole: options.previewConsole,
     });
     const meta = await host.load();
     /* a runtime copy of a plugin that ships bundled must not register a

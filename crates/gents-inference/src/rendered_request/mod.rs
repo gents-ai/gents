@@ -1239,3 +1239,6 @@ pub async fn decode_capture_json(
 
 #[cfg(test)]
 mod pushdown_tests;
+
+#[cfg(all(test, feature = "embedded-node", feature = "provider-clients"))]
+mod sink_tests;

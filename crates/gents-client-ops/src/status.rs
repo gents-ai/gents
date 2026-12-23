@@ -111,6 +111,9 @@ fn status_summary(output: &Value, home_flag: &str) -> Vec<String> {
         },
         format!("backends   {backends}"),
     ];
+    if let Some(p2p_line) = p2p_summary_line(output) {
+        lines.push(p2p_line);
+    }
     if readiness == "unknown" {
         let reason = output["node_readiness"]["reason"]
             .as_str()
@@ -128,6 +131,19 @@ fn status_summary(output: &Value, home_flag: &str) -> Vec<String> {
                 }),
         );
     }
+    if let Some(recovery) = output
+        .get(gents_protocol::startup_recovery::STARTUP_RECOVERY_STATUS_FIELD)
+        .filter(|value| !value.is_null())
+    {
+        if let Ok(report) = serde_json::from_value::<
+            gents_protocol::startup_recovery::StartupRecoveryReport,
+        >(recovery.clone())
+        {
+            if report.should_notify() {
+                lines.push(format!("recovery   {}", report.summary));
+            }
+        }
+    }
     if readiness != "ready" {
         lines.push(format!("Next: gents runtime diagnose{home_flag}"));
     }
@@ -135,6 +151,59 @@ fn status_summary(output: &Value, home_flag: &str) -> Vec<String> {
         "Every field: gents status{home_flag} --output json"
     ));
     lines
+}
+
+fn p2p_summary_line(output: &Value) -> Option<String> {
+    let error = output["p2p_error"]
+        .as_str()
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
+    let transport = output["p2p_transport"].as_str();
+    let broadcast_state = output["p2p_broadcast_state"].as_str();
+    if error.is_none() && transport.is_none() && broadcast_state.is_none() {
+        return None;
+    }
+    if let Some(error) = error {
+        return Some(match transport {
+            Some(transport) => format!("p2p        {transport} (unavailable: {error})"),
+            None => format!("p2p        unavailable ({error})"),
+        });
+    }
+    let transport = transport.unwrap_or("unknown");
+    match broadcast_state {
+        Some("disabled") => Some(format!("p2p        disabled (transport: {transport})")),
+        Some("idle_no_peers") => Some(format!(
+            "p2p        {transport} (no peers; periodic heartbeats idle, ready to accept peers)"
+        )),
+        Some("starting") => Some(format!(
+            "p2p        {transport} (starting; periodic heartbeats pending)"
+        )),
+        Some("standby") => Some(format!(
+            "p2p        {transport} (standby; periodic heartbeats start on promotion)"
+        )),
+        Some("awaits_transport_grants") => Some(format!(
+            "p2p        {transport} (awaiting transport grants; periodic heartbeats idle)"
+        )),
+        Some("observation_unavailable") => Some(format!(
+            "p2p        {transport} (audience observation unavailable)"
+        )),
+        Some("active") => {
+            let fmt_count = |value: &Value| {
+                value
+                    .as_u64()
+                    .map_or_else(|| "?".to_owned(), |count| count.to_string())
+            };
+            let connected = output["p2p_connected_peers"].as_array().map_or(0, Vec::len);
+            let enrolled = fmt_count(&output["p2p_enrolled_peer_count"]);
+            let replicators = fmt_count(&output["p2p_replicator_count"]);
+            let hubs = fmt_count(&output["p2p_hub_count"]);
+            Some(format!(
+                "p2p        {transport} (active: {connected} connected, {enrolled} enrolled, {replicators} replicators, {hubs} hubs)"
+            ))
+        }
+        _ if transport == "none" => Some("p2p        disabled (transport: none)".to_owned()),
+        _ => Some(format!("p2p        {transport}")),
+    }
 }
 
 pub async fn load_runtime_status_output(
@@ -199,8 +268,44 @@ pub async fn load_runtime_status_output(
         .unwrap_or(Value::Null);
     let home_dir = resolve_home_dir(home);
     let runtime_state = read_runtime_state(&home_dir)?;
-    let p2p_status =
-        gents_host::p2p_status::load_live_http_p2p_status(Some(&home_dir), graphql).await;
+    let startup_recovery = match runtime_status
+        .as_ref()
+        .and_then(|status| {
+            status
+                .get(gents_protocol::startup_recovery::STARTUP_RECOVERY_STATUS_FIELD)
+                .cloned()
+        })
+        .filter(|value| !value.is_null())
+        .filter(|value| {
+            value
+                .get("node_did")
+                .and_then(Value::as_str)
+                .is_none_or(|did| did == node_did)
+        }) {
+        Some(value) => value,
+        None => {
+            let fallback_home = home_dir.clone();
+            let expected_node_did = node_did.to_owned();
+            nuclei::task::spawn_blocking(move || {
+                gents_protocol::startup_recovery::read_startup_recovery_report(&fallback_home)
+                    .ok()
+                    .flatten()
+                    .filter(|report| report.node_did == expected_node_did)
+                    .and_then(|report| serde_json::to_value(report).ok())
+            })
+            .await
+            .unwrap_or(Value::Null)
+        }
+    };
+    let p2p_status = match runtime_status
+        .as_ref()
+        .and_then(|status| status.get("p2p"))
+        .filter(|p2p| p2p.is_object() && p2p.get("enabled").is_some())
+        .cloned()
+    {
+        Some(p2p) => p2p,
+        None => gents_host::p2p_status::load_live_http_p2p_status(Some(&home_dir), graphql).await,
+    };
     let background_completion =
         match gents_session::background_diagnostics::load_background_completion_diagnostics(
             &ConfigAccess::Graphql(graphql.clone()),
@@ -224,6 +329,7 @@ pub async fn load_runtime_status_output(
         "backend_probes": backend_probes,
         "p2p": p2p_status,
         "background_completion": background_completion,
+        "startup_recovery": startup_recovery,
         "node_readiness": node_readiness,
         "readiness_status": readiness_status,
         "runnable_agent_count": runnable_agent_count,
@@ -464,5 +570,144 @@ mod tests {
                 "Every field: gents status --home /h --output json",
             ]
         );
+    }
+
+    #[test]
+    fn status_summary_shows_recovery_line_only_when_noteworthy() {
+        let mut output = json!({
+            "home": "/h",
+            "graphql": "http://127.0.0.1:9191/api/v0/graphql",
+            "node_did": "did:key:node",
+            "runtime_state": {"node_name": "default"},
+            "readiness_status": "ready",
+            "runnable_agent_count": 1,
+            "unavailable_agent_count": 0,
+            "unavailable_agents": {},
+            "backend_probes": {"claude": {"state": "healthy"}},
+            "startup_recovery": {
+                "node_did": "did:key:node",
+                "recorded_at": "2026-12-20T00:00:00Z",
+                "previous_exit": "clean_shutdown",
+                "previous_run_unclean": false,
+                "recovered_any": false,
+                "recovery_failed": false,
+                "notice_emitted": false,
+                "counts": {
+                    "tool_calls_recovered": 0,
+                    "requests_recovered": 0,
+                    "background_wakes_redriven": 0,
+                    "responses_recovered": 0,
+                    "inference_calls_recovered": 0,
+                    "task_hooks_recovered": 0,
+                },
+                "summary": "Clean startup after graceful shutdown; no stuck work found.",
+            },
+        });
+        let clean_lines = status_summary(&output, "");
+        assert!(
+            !clean_lines.iter().any(|line| line.starts_with("recovery")),
+            "clean no-op startup should not clutter status summary: {clean_lines:?}"
+        );
+
+        output["startup_recovery"] = json!({
+            "node_did": "did:key:node",
+            "recorded_at": "2026-12-20T00:00:00Z",
+            "previous_exit": "unclean",
+            "previous_run_unclean": true,
+            "recovered_any": false,
+            "recovery_failed": false,
+            "notice_emitted": true,
+            "counts": {
+                "tool_calls_recovered": 0,
+                "requests_recovered": 0,
+                "background_wakes_redriven": 0,
+                "responses_recovered": 0,
+                "inference_calls_recovered": 0,
+                "task_hooks_recovered": 0,
+            },
+            "summary": "Previous runtime exited uncleanly (last process state: ready). No stuck work found.",
+        });
+        let unclean_lines = status_summary(&output, "");
+        assert!(
+            unclean_lines.iter().any(|line| {
+                line == "recovery   Previous runtime exited uncleanly (last process state: ready). No stuck work found."
+            }),
+            "unclean startup should surface recovery line: {unclean_lines:?}"
+        );
+    }
+
+    #[test]
+    fn summary_reports_p2p_disabled_idle_no_peers_and_active_states() {
+        let base = |extra: Value| {
+            let mut output = json!({
+                "home": "/h",
+                "graphql": "http://127.0.0.1:9191/api/v0/graphql",
+                "node_did": "did:key:node",
+                "runtime_state": {"node_name": "default"},
+                "readiness_status": "ready",
+                "runnable_agent_count": 1,
+                "unavailable_agent_count": 0,
+                "backend_probes": {"claude": {"state": "healthy"}},
+            });
+            for (k, v) in extra.as_object().unwrap() {
+                output[k] = v.clone();
+            }
+            status_summary(&output, "")
+        };
+
+        assert!(base(json!({
+            "p2p_transport": "none",
+            "p2p_broadcast_state": "disabled",
+        }))
+        .iter()
+        .any(|line| line == "p2p        disabled (transport: none)"));
+
+        assert!(base(json!({
+            "p2p_transport": "pinc",
+            "p2p_broadcast_state": "idle_no_peers",
+        }))
+        .iter()
+        .any(|line| {
+            line == "p2p        pinc (no peers; periodic heartbeats idle, ready to accept peers)"
+        }));
+
+        assert!(base(json!({
+            "p2p_transport": "pinc",
+            "p2p_broadcast_state": "active",
+            "p2p_connected_peers": ["peer-1"],
+            "p2p_enrolled_peer_count": 1,
+            "p2p_replicator_count": 2,
+            "p2p_hub_count": 0,
+        }))
+        .iter()
+        .any(|line| {
+            line == "p2p        pinc (active: 1 connected, 1 enrolled, 2 replicators, 0 hubs)"
+        }));
+
+        assert!(base(json!({
+            "p2p_transport": "pinc",
+            "p2p_broadcast_state": "standby",
+        }))
+        .iter()
+        .any(|line| {
+            line == "p2p        pinc (standby; periodic heartbeats start on promotion)"
+        }));
+
+        assert!(base(json!({
+            "p2p_transport": "pinc",
+            "p2p_broadcast_state": "awaits_transport_grants",
+        }))
+        .iter()
+        .any(|line| {
+            line == "p2p        pinc (awaiting transport grants; periodic heartbeats idle)"
+        }));
+
+        assert!(base(json!({
+            "p2p_transport": "pinc",
+            "p2p_broadcast_state": "idle_no_peers",
+            "p2p_error": "connection refused",
+        }))
+        .iter()
+        .any(|line| line == "p2p        pinc (unavailable: connection refused)"));
     }
 }

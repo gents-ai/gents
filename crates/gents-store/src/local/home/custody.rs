@@ -1,7 +1,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use super::{read_init_config, HOME_NODE_KEY_FILE_NAME};
+use super::{
+    read_init_config, HOME_NODE_KEY_FILE_NAME, KEYCHAIN_IDENTITY_BACKEND,
+    SYSTEM_KEYCHAIN_IDENTITY_BACKEND,
+};
 use crate::identity::{IdentityError, KeyIdentity};
 
 /// The custody an initialized home records, as its `init.json` names it.
@@ -37,10 +40,11 @@ pub enum HomeNodeIdentityError {
         #[source]
         source: Box<IdentityError>,
     },
-    #[error("initialized home {} uses macos-keychain but has no keychain_label", .home.display())]
-    KeychainLabelMissing { home: PathBuf },
-    #[error("loading macOS keychain identity {label}")]
+    #[error("initialized home {} uses {backend} but has no keychain_label", .home.display())]
+    KeychainLabelMissing { home: PathBuf, backend: String },
+    #[error("loading {backend} identity {label}")]
     LoadKeychain {
+        backend: String,
         label: String,
         #[source]
         source: Box<IdentityError>,
@@ -143,20 +147,29 @@ pub fn load_recorded_home_identity(
                 .map(str::trim)
                 .filter(|value| !value.is_empty())
             {
-                Some("macos-keychain") => {
+                Some(backend)
+                    if backend == KEYCHAIN_IDENTITY_BACKEND
+                        || backend == SYSTEM_KEYCHAIN_IDENTITY_BACKEND =>
+                {
                     let label = keychain_label
                         .map(str::trim)
                         .filter(|value| !value.is_empty())
                         .ok_or_else(|| HomeNodeIdentityError::KeychainLabelMissing {
                             home: home.to_path_buf(),
+                            backend: backend.to_owned(),
                         })?;
+                    let loaded = match backend {
+                        SYSTEM_KEYCHAIN_IDENTITY_BACKEND => {
+                            crate::identity::load_macos_system_keychain_identity(label, None)
+                        }
+                        _ => crate::identity::load_macos_keychain_identity(label, None),
+                    };
                     Arc::new(
-                        crate::identity::load_macos_keychain_identity(label, None).map_err(
-                            |source| HomeNodeIdentityError::LoadKeychain {
-                                label: label.to_owned(),
-                                source: Box::new(source),
-                            },
-                        )?,
+                        loaded.map_err(|source| HomeNodeIdentityError::LoadKeychain {
+                            backend: backend.to_owned(),
+                            label: label.to_owned(),
+                            source: Box::new(source),
+                        })?,
                     )
                 }
                 Some("macos-secure-enclave") => {

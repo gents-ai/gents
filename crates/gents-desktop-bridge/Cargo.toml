@@ -12,7 +12,6 @@ build = "build.rs"
 typegen = [
     "tauri-host",
     "dep:syn",
-    "dep:heck",
     "dep:tempfile",
     "dep:ts-rs",
     "gents-protocol/typescript",
@@ -35,7 +34,6 @@ required-features = ["tauri-host"]
 [dependencies]
 nuclei.workspace = true
 syn = { version = "2", features = ["full"], optional = true }
-heck = { version = "0.5", optional = true }
 tempfile = { version = "3", optional = true }
 thiserror.workspace = true
 gents-observe = { path = "../gents-observe", default-features = false }
@@ -132,3 +130,6 @@ path = "tests/client_runtime/integration.rs"
 name = "gents-desktop-typegen"
 path = "src/bin/typegen.rs"
 required-features = ["typegen"]
+
+[lints]
+workspace = true

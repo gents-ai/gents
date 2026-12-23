@@ -23,7 +23,7 @@ pub(super) struct Page {
 impl ConfigCommandTool {
     pub(super) fn help(&self, resource: Option<&str>, command: Vec<&str>) -> Result<String> {
         let enabled = self.enabled_resources();
-        let renders = super::ux_preview::renders(self.ux_preview_assets.as_deref());
+        let renders = self.renders();
         let Some(requested) = resource else {
             return Ok(self.help_index(&enabled, renders));
         };
@@ -155,6 +155,7 @@ impl ConfigCommandTool {
                     preview_granted: self.preview,
                     pack_install: held.pack_install,
                     file_mode,
+                    tenant_bounded: self.tenant_bounded,
                 },
             )?;
             return Ok(if self.preview {
@@ -219,6 +220,7 @@ impl ConfigCommandTool {
                     preview_granted: self.preview,
                     pack_install: held.pack_install,
                     file_mode,
+                    tenant_bounded: self.tenant_bounded,
                 },
             )?;
             return Ok(if self.preview {
@@ -345,7 +347,7 @@ impl ConfigCommandTool {
         };
         match verb {
             "preview" => {
-                anyhow::ensure!(renders, "ux preview requires a build with a page renderer");
+                anyhow::ensure!(renders, crate::ux_preview::NO_RENDERER_MESSAGE);
                 Ok("ux preview PLUGIN  render page/ID, a listed id or a page file in the real sandbox with this node's data (compiles .tsx/.ts/.jsx/.mts via oxc); ux preview --help\nPage: [\"help\",\"ux\"]".to_owned())
             }
             "lint" => {
@@ -419,6 +421,7 @@ impl ConfigCommandTool {
                         &self.categories,
                         target,
                         self.holds_catalog_grant(),
+                        self.tenant_bounded,
                     )
                 })
             })
@@ -642,6 +645,7 @@ struct CrudHelpContext {
     preview_granted: bool,
     pack_install: bool,
     file_mode: gents_documents::FileToolMode,
+    tenant_bounded: bool,
 }
 
 pub(super) fn help_resource(word: &str) -> &str {
@@ -845,17 +849,17 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             next: "report what was found; import a skill only when asked.",
         },
         "datastore" => Page {
-            what: "surface of collection tools; select it in Tools to grant them (tools grant). target_id: SURFACE_ID.",
+            what: "collection tool surface; select in Tools to grant (tools grant). target_id: SURFACE_ID.",
             commands: &[
                 "datastore get",
                 "datastore [preview] create|edit  set: surface fields, or options.mailbox",
             ],
             notes: concat!(
-                "Named surface entries are create, upsert or query. For general query or create/update/delete: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}.\nCreate fields: {name} arguments; omitted or empty means none. Query fields: columns; filter_fields: exact-match {name} args.\nfill: correlation uses the request/trigger correlation ID; fill: {source_field: F} copies trigger field F. Omit fill for caller-supplied values. Only create/upsert source_field fills may be required.\nCaller value: {\"name\":\"correlation\"}. Runtime ID: {\"name\":\"request_correlation\",\"fill\":\"correlation\"}.\nInstall schemas first; selection checks names only. Grant requested ops only.\n",
+                "Named surface entries are create, upsert, update or query. Raw ops: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}.\nCreate fields: {name}; omitted or empty means none. Upsert updates signer-owned docs; update modifies one doc by _docID or key_fields under ACP. Query: fields (columns), filter_fields (exact-match).\nfill: correlation uses the request/trigger correlation ID; {source_field: F} copies trigger field F; {literal: V} fixes scalar V. Omit fill for caller-supplied values. Only create/upsert/update source_field fills may be required.\nCaller value: {\"name\":\"correlation\"}. Runtime ID: {\"name\":\"request_correlation\",\"fill\":\"correlation\"}. Literal: {\"name\":\"status\",\"fill\":{\"literal\":\"published\"}}.\nInstall schemas first; grant requested ops only.\n",
                 mailbox_identity_choice!(),
                 " A monitor uses condition identity: {\"argv\":[\"datastore\",\"create\"],\"target_id\":\"monitor-mailbox\",\"options\":{\"mailbox\":{\"identity\":{\"mode\":\"condition\",\"key\":\"host-health\"},\"kind\":\"flag\",\"action\":\"ack\"}}}"
             ),
-            next: "new tool is active on your next top-level tool call (exit script first, keep replying; another agent gets it next request).",
+            next: "active on your next top-level tool call (exit script first; other agents on next request).",
         },
         "agent-target" => Page {
             what: "a named route to an agent for `agent new` (tools grant). TARGET_ID goes in target_id or argv.",
@@ -940,16 +944,16 @@ pub(super) fn page(resource: &str) -> Option<Page> {
             next: "policy get to see what you hold; policy check --permission NAME to test one permission.",
         },
         "page" => Page {
-            what: "a desktop page held on this node as a document: one ES module, optional stylesheet and datastore tool grants (tools grant). TypeScript/JSX compiles in process via oxc in source (kind: \"page\"), ux lint/preview, and pack build; page create/update stores compiled ESM directly.",
+            what: "a desktop page held on this node: one ES module, optional CSS and datastore grants. Use compiled ESM for page create/update. Source pages, ux lint/preview and pack build compile TypeScript/JSX with oxc.",
             commands: &[
-                "ux lint FILE  the static lint on one page file inside the tool root, compiling a .tsx, .ts, .jsx or .mts entry first; page/ID lints a page document",
-                "page lint ID  the static lint on a stored page's module and stylesheet",
-                "ux preview PLUGIN  render page/ID, a listed id or a page file in the real sandbox with this node's data, on a build with a page renderer; ux preview --help",
-                "ux list  options: limit, cursor; every page on this node with its door, areas and data grants",
-                "ux module ID  the module the desktop receives for a listed id, source capped at 64 KiB",
+                "ux lint FILE  lint a page file in the tool root (.tsx, .ts, .jsx, .mts or JS)",
+                "page lint ID  check a stored module and CSS",
+                "ux preview PLUGIN  render page/ID, a listed id or a file in the sandbox; ux preview --help",
+                "ux list  pages, areas and data grants; options: limit, cursor",
+                "ux module ID  source sent to Desktop (up to 64 KiB)",
             ],
             notes: "Each set replaces the whole field. set.enabled false unloads the page and withdraws its data access. A page document registers nav and plugin.pages only.",
-            next: "page lint ID, then ux preview page/ID if this build renders (lint says); fix what the reports name before saying the page works.",
+            next: "page lint ID, then ux preview page/ID. Fix reported issues before claiming success.",
         },
         "source" => Page {
             what: super::source::help::WHAT,
@@ -970,7 +974,7 @@ pub(super) fn page(resource: &str) -> Option<Page> {
                 "pack list  options: limit, cursor; shows installed and locally stored versions",
                 "pack get PACKAGE  a name, sha256:<hex>, a built .pack path, or a pack directory as ./DIR",
                 "pack preview install|update PACKAGE [--inference-slot NAME=PROFILE_ID ...] [--var NAME=VALUE ...]",
-                "pack install|update PACKAGE  the same pairs, options.digest from the preview, options.edited (overwrite|keep) for live-edited documents",
+                "pack install|update PACKAGE  the same pairs, options.digest from the preview, options.edited (overwrite|keep) for live-edited documents, options[\"move-pin-tools\"] (repeatable Tools IDs whose plugin pins migrate atomically)",
                 "pack [preview] remove PACKAGE [--with-collections]  options.edited",
                 "pack [preview] wire PACKAGE [--remove]  options.agent; selects its plugins",
                 "pack scaffold NAME  from scratch (prefer pack export for live docs); options: namespace (default gents), template, language, page (true)",
@@ -1013,7 +1017,7 @@ pub fn recipes(resource: &str) -> Vec<(&'static str, Vec<Step>)> {
                 (json!({"argv":["page","lint"],"target_id":"notes"}), None),
                 (
                     json!({"argv":["ux","preview","page/notes"]}),
-                    Some("where this build renders: read the visible text, console errors and each data call's rows"),
+                    Some("check visible text, console errors and data calls"),
                 ),
             ],
         )],
@@ -1086,28 +1090,26 @@ pub fn recipes(resource: &str) -> Vec<(&'static str, Vec<Step>)> {
             ],
         )],
         "datastore" => vec![(
-            "publish, select, and exercise handoff tools",
+            "handoff tools",
             vec![
                 (
                     json!({"tool":"db","args":{"argv":["schema","collection","preview","create"],"options":{"sdl":"type Handoff { handoff_id: String @index(unique: true) body: String }"}}}),
-                    Some(
-                        "Apply the schema tool’s returned next_call",
-                    ),
+                    Some("apply returned next_call"),
                 ),
                 (
                     json!({"argv":["datastore","create"],"target_id":"handoff-tools","set":{"entries":[
-                        {"tool_name":"create_handoff","collection":"Handoff","description":"Create one handoff","fields":[{"name":"handoff_id","required":true},{"name":"body","required":true}]},
-                        {"kind":"query","tool_name":"find_handoff","collection":"Handoff","description":"Find a handoff by its exact handoff_id","fields":["handoff_id","body"],"filter_fields":[{"name":"handoff_id","required":true}]}
+                        {"tool_name":"create_handoff","collection":"Handoff","description":"Create handoff","fields":[{"name":"handoff_id","required":true},{"name":"body","required":true}]},
+                        {"kind":"query","tool_name":"find_handoff","collection":"Handoff","description":"Find handoff","fields":["handoff_id","body"],"filter_fields":[{"name":"handoff_id","required":true}]}
                     ]}}),
                     None,
                 ),
                 (
                     json!({"argv":["tools","update"],"options":{"agent":"<AGENT_DID>"},"set":{"datastore":{"datastore_tool_surface_ids":["handoff-tools"]}}}),
-                    Some("copy <AGENT_DID> from agent list; keep any existing datastore fields from tools get"),
+                    Some("keep existing datastore fields from tools get"),
                 ),
                 (
                     json!({"argv":["agent","get","<AGENT_DID>"]}),
-                    Some("call create_handoff from a fresh session of worker to prove the chain"),
+                    Some("exercise create_handoff in a fresh session"),
                 ),
             ],
         )],
@@ -1307,6 +1309,16 @@ fn crud_page(
     for (title, steps) in recipes(resource).into_iter().take(1) {
         writeln!(out, "Recipe: {title}")?;
         for (call, next) in steps {
+            if context.tenant_bounded
+                && (call["argv"]
+                    .as_array()
+                    .and_then(|argv| argv.first())
+                    .and_then(Value::as_str)
+                    == Some("agent-target")
+                    || call.pointer("/set/agents").is_some())
+            {
+                continue;
+            }
             if resource == "page"
                 && !context.renders
                 && call["argv"].as_array().is_some_and(|argv| {
@@ -1323,7 +1335,7 @@ fn crud_page(
         }
     }
     let next = if resource == "page" && !context.renders {
-        "page lint ID (this build has no page renderer, so stop after page lint); fix what the report names before saying the page works."
+        "page lint ID (no page renderer attached). To render, select this local node in Gents Desktop."
     } else {
         page.next
     };
@@ -1388,7 +1400,7 @@ fn verb_rule(resource: &str) -> &'static str {
         "trigger" => "Create the source and the Task first; the Task decides who handles the event.",
         "event-source" | "schedule" => "A source alone starts no work: add a Task and a Trigger linking them.",
         "agent" => "set.system_prompt replaces the selected Context's prompt; set.enabled false disables the agent. The default agent stays enabled and an agent cannot disable itself.",
-        "datastore" => "Named surface entries are create, upsert or query (key_fields: strings). Raw access: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}. Surface tools activate on your next top-level tool call (exit script).",
+        "datastore" => "Named surface entries are create, upsert, update or query (key_fields: strings). Raw access: {\"argv\":[\"tools\",\"update\",\"--help\",\"datastore\"]}. Surface tools activate on your next top-level tool call (exit script).",
         _ => "",
     }
 }

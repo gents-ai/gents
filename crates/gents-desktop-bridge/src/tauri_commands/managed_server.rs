@@ -16,10 +16,10 @@ use crate::config::ManagedServerPolicy;
 use crate::contract::MANAGED_SERVER_UPDATED_EVENT;
 use crate::state::{current_core, DesktopAppState};
 use crate::types::{
-    AgentWorkspaceRootSelectRequest, HomeResetDisposition, ManagedServerRepairResult,
-    ManagedServerResetRequest, ManagedServerResetResult, ManagedServerRestartRequest,
-    ManagedServerRootValidation, ManagedServerRootValidationRequest, ManagedServerStartRequest,
-    ManagedServerStatus,
+    AgentWorkspaceRootSelectRequest, HomeResetDisposition, ManagedServerReachRequest,
+    ManagedServerRepairResult, ManagedServerResetRequest, ManagedServerResetResult,
+    ManagedServerRestartRequest, ManagedServerRootValidation, ManagedServerRootValidationRequest,
+    ManagedServerStartRequest, ManagedServerStatus, NodeReachView, OfferedAddressView,
 };
 use authority::{
     runtime_tool_ceiling, validate_ready_runtime, validate_tool_root, EffectiveManagedAuthority,
@@ -103,6 +103,7 @@ where
     R: Runtime,
 {
     let status = managed_server_status_for(&app, &state).await?;
+    start::maybe_recycle_pack_services_on_launch(&state, &status).await;
     let _ = app.emit(MANAGED_SERVER_UPDATED_EVENT, status.clone());
     Ok(status)
 }
@@ -331,6 +332,141 @@ where
     restart_managed_server(&app, request, &state, || async { Ok(()) }).await
 }
 
+/// A restart of the local node with the name and authority it was set up with.
+async fn stored_restart(
+    state: &DesktopAppState,
+    unset: &str,
+) -> Result<ManagedServerRestartRequest, BridgeError> {
+    load_bound_preference(state)
+        .await?
+        .and_then(|stored| {
+            Some(ManagedServerRestartRequest {
+                node_name: stored.node_name,
+                tool_ceiling: stored.tool_ceiling?,
+                tool_root: stored.tool_root,
+            })
+        })
+        .ok_or_else(|| BridgeError::new(BridgeErrorCode::Unsupported, unset))
+}
+
+/// Where the local node listens for other devices and the addresses of this
+/// computer it may listen on.
+#[tauri::command]
+pub async fn desktop_managed_server_reach(
+    state: State<'_, DesktopAppState>,
+) -> Result<NodeReachView, BridgeError> {
+    ensure_allowed(&state)?;
+    let home = local_node_home(&state)?;
+    let (status_url, mut view) = tokio::task::spawn_blocking(move || {
+        let config = gents_service::server_host::ServerConfig::for_home(home.clone())
+            .map_err(|error| BridgeError::untyped(format!("{error:#}")))?;
+        let listen_address =
+            gents_service::node_reach::listen_address(&home).map_err(reach_error)?;
+        let offered = gents_service::node_reach::offered_addresses().map_err(reach_error)?;
+        Ok::<_, BridgeError>((
+            config.status_url(),
+            NodeReachView {
+                listen_address: listen_address.map(|address| address.to_string()),
+                port: config.http_port,
+                offered: offered
+                    .into_iter()
+                    .map(|offered| OfferedAddressView {
+                        address: offered.address.to_string(),
+                        interface: offered.interface,
+                    })
+                    .collect(),
+                advertised_address: None,
+            },
+        ))
+    })
+    .await
+    .map_err(|error| {
+        BridgeError::untyped(format!("listing this computer's addresses: {error}"))
+    })??;
+    view.advertised_address =
+        gents_store::runtime_status::fetch_runtime_connection_payload(&status_url)
+            .await
+            .ok()
+            .and_then(|payload| {
+                payload
+                    .get("advertised_graphql")?
+                    .as_str()?
+                    .strip_suffix("/api/v0/graphql")
+                    .map(str::to_owned)
+            });
+    Ok(view)
+}
+
+/// Lets devices on one of this computer's networks reach the local node, or
+/// returns it to this computer only, restarting it to listen there.
+#[tauri::command]
+pub async fn desktop_managed_server_set_reach<R>(
+    app: AppHandle<R>,
+    request: ManagedServerReachRequest,
+    state: State<'_, DesktopAppState>,
+) -> Result<ManagedServerStatus, BridgeError>
+where
+    R: Runtime,
+{
+    ensure_allowed(&state)?;
+    let address = request
+        .address
+        .map(|address| {
+            address.trim().parse::<std::net::IpAddr>().map_err(|_| {
+                BridgeError::new(
+                    BridgeErrorCode::InvalidArgument,
+                    format!("{address} is not a network address"),
+                )
+            })
+        })
+        .transpose()?;
+    let home = local_node_home(&state)?;
+    if let Some(address) = address {
+        tokio::task::spawn_blocking(move || {
+            gents_service::node_reach::ensure_offered_here(address).map_err(reach_error)
+        })
+        .await
+        .map_err(|error| BridgeError::untyped(format!("checking the listen address: {error}")))??;
+    }
+    let restart = stored_restart(
+        &state,
+        "other devices reach the local Node this desktop runs; set it up first",
+    )
+    .await?;
+    restart_managed_server(&app, restart, &state, || async move {
+        tokio::task::spawn_blocking(move || {
+            gents_service::node_reach::set_listen_address(&home, address)
+                .map(|_| ())
+                .map_err(reach_error)
+        })
+        .await
+        .map_err(|error| BridgeError::untyped(format!("recording the listen address: {error}")))?
+    })
+    .await
+}
+
+fn local_node_home(state: &DesktopAppState) -> Result<std::path::PathBuf, BridgeError> {
+    state.policy.node_home.clone().ok_or_else(|| {
+        BridgeError::new(
+            BridgeErrorCode::Unsupported,
+            "this desktop runs no local node for other devices to reach",
+        )
+    })
+}
+
+fn reach_error(error: gents_service::node_reach::ReachError) -> BridgeError {
+    let code = match error {
+        gents_service::node_reach::ReachError::NotOffered { .. } => {
+            BridgeErrorCode::InvalidArgument
+        }
+        _ => BridgeErrorCode::Backend,
+    };
+    BridgeError::new(
+        code,
+        gents_protocol::error_chain::ErrorChain(&error).to_string(),
+    )
+}
+
 /// Turns on the Engineer's core packs named in `request`, installing from
 /// the release one the home lacks. A core pack is enabled through the home's
 /// own store, as `init --engineer` installs it, and a running node holds that
@@ -348,21 +484,11 @@ where
 {
     ensure_allowed(&state)?;
     let home = super::packs::home(&state)?;
-    let stored = load_bound_preference(&state).await?;
-    let restart = stored
-        .and_then(|stored| {
-            Some(ManagedServerRestartRequest {
-                node_name: stored.node_name,
-                tool_ceiling: stored.tool_ceiling?,
-                tool_root: stored.tool_root,
-            })
-        })
-        .ok_or_else(|| {
-            BridgeError::new(
-                BridgeErrorCode::Unsupported,
-                "starter packs install into the local Node this desktop runs; start it first",
-            )
-        })?;
+    let restart = stored_restart(
+        &state,
+        "starter packs install into the local Node this desktop runs; start it first",
+    )
+    .await?;
     let enabling: Vec<_> = request
         .packs
         .into_iter()

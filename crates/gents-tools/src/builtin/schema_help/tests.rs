@@ -74,6 +74,24 @@ fn branchable_help_records_the_operator_create_limit() {
 }
 
 #[test]
+fn schema_help_explains_content_addressed_doc_id_and_field_removal() {
+    let collections = help::page(&["collections".to_owned()]).unwrap();
+    assert!(
+        collections.contains("content-addressed")
+            && collections.contains("DOCUMENT_ALREADY_EXISTS")
+            && collections.contains("DOCUMENT_DELETED"),
+        "{collections}"
+    );
+
+    let evolution = help::page(&["evolution".to_owned()]).unwrap();
+    assert!(
+        evolution.contains("cannot shift surviving field positions")
+            && evolution.contains("leave obsolete fields unused"),
+        "{evolution}"
+    );
+}
+
+#[test]
 fn concept_discovery_resolves_inventory_topics_without_failed_calls() {
     for (requested, canonical) in [
         ("collections fields", "fields"),

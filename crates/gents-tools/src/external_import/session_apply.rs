@@ -56,6 +56,7 @@ pub(crate) struct SessionApplyContext<'a> {
     pub requester_did: Option<&'a str>,
     pub include_tool_outputs: bool,
     pub archive_imported: bool,
+    pub share_with_archive_workers: bool,
 }
 
 pub(crate) struct SessionApplyOutcome {
@@ -178,6 +179,7 @@ pub(crate) async fn apply_one_session(
     let requester_owned = ctx.requester_did.map(str::to_owned);
     let include_tool_outputs = ctx.include_tool_outputs;
     let archive_imported = ctx.archive_imported;
+    let share_with_archive_workers = ctx.share_with_archive_workers;
 
     if matches!(
         action,
@@ -238,6 +240,7 @@ pub(crate) async fn apply_one_session(
                             requester.as_deref(),
                             &creator_did,
                             &session_doc_id,
+                            link_archive(created, archive_imported, share_with_archive_workers),
                         )
                         .await?;
                         update_session_metadata_in_txn(
@@ -380,6 +383,7 @@ pub(crate) async fn apply_one_session(
                                 requester.as_deref(),
                                 &creator_did,
                                 &doc_id,
+                                link_archive(created, archive_imported, share_with_archive_workers),
                             )
                             .await?;
                         }
@@ -852,6 +856,10 @@ async fn load_session_doc_id_in_txn(
         .with_context(|| format!("AgentSession {session_id} missing after ensure"))
 }
 
+fn link_archive(created: bool, archive_imported: bool, share_with_archive_workers: bool) -> bool {
+    created && archive_imported && share_with_archive_workers
+}
+
 async fn link_session_acp_in_txn(
     txn: &ConfigApplyTxn<'_>,
     agent_did: &str,
@@ -859,8 +867,20 @@ async fn link_session_acp_in_txn(
     requester_did: Option<&str>,
     creator_did: &str,
     session_doc_id: &str,
+    archive: bool,
 ) -> Result<()> {
     let agent_did_parsed = identity::Did::new(agent_did)?;
+    if archive {
+        txn.add_entity_set_relationship(
+            "AgentSession",
+            session_doc_id,
+            "archive",
+            "agents",
+            agent_doc_id,
+            "archive_worker",
+        )
+        .await?;
+    }
     stage_created_session_relationships_in_txn(
         txn,
         session_doc_id,
@@ -1568,6 +1588,18 @@ mod tests {
     use super::*;
     use gents_protocol::output::reconstruction::{reconstruct_message, ObservedSegment};
     use gents_protocol::output::MessageRole;
+
+    #[test]
+    fn imported_archive_scope_matches_lean() {
+        use gents_lean_vocab::families::tools_external_import_link_archive as fam;
+        fam::replay(|input: &fam::Input| {
+            link_archive(
+                input.created,
+                input.archive_imported,
+                input.share_with_archive_workers,
+            )
+        });
+    }
 
     #[test]
     fn external_import_reference_scope_matches_lean_model() {

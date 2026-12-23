@@ -1,7 +1,9 @@
 use gents_protocol::tool_names::DB_TOOL_NAME;
 use serde_json::{json, Value};
 
-use super::query::{collect_filter_field_keys, is_restricted_field, DefraQueryParams};
+use super::query::{
+    collect_filter_field_keys, is_restricted_field, CollectionScope, DefraQueryParams,
+};
 use super::relation::{Observed, Shape};
 use gents_store::config_client::schema_introspection::{CollectionSchema, SchemaField};
 
@@ -13,17 +15,18 @@ pub(crate) fn visible_fields<'a>(
 }
 
 pub fn unknown_collection_message(collection: &str) -> String {
-    unknown_collection_message_for(collection, true, true)
+    unknown_collection_message_for(collection, true, true, None)
 }
 
 pub(crate) fn unknown_collection_message_for(
     collection: &str,
     has_schema: bool,
     holds_tools: bool,
+    scope: Option<&CollectionScope>,
 ) -> String {
     format!(
         "collection {collection:?} does not exist; {}",
-        super::command::collection_guidance(has_schema, holds_tools)
+        super::command::collection_guidance(has_schema, holds_tools, scope)
     )
 }
 
@@ -100,7 +103,7 @@ pub fn diagnose_failed_query(
         .collect();
     format!(
         "{clauses} on collection {collection:?}; queryable fields: [{fields}]. \
-         Tip: call query with argv: [\"fields\"] and collection to list its fields",
+         Tip: call db with {{\"argv\":[\"query\",\"fields\"],\"options\":{{\"collection\":{collection:?}}}}} to list its fields",
         clauses = clauses.join("; "),
         collection = params.collection,
         fields = visible.join(", "),

@@ -28,6 +28,165 @@ async function loadProbe(page: Page) {
 const frameOf = (page: Page): FrameLocator =>
   page.frameLocator('iframe[data-ux-frame="harness/probe"]');
 
+const previewTarget = {
+  source: `
+    import { jsx } from "react/jsx-runtime";
+    export default {
+      id: "preview_probe",
+      async register(ctx) {
+        if ("__TAURI_INTERNALS__" in window) throw new Error("native bridge reached the plugin frame");
+        // A hidden webview may never draw an animation frame.
+        window.requestAnimationFrame = () => 0;
+        const { output } = await ctx.data.call("probe", "list", { limit: 1 }).catch(error => {
+          console.error("Preview data:", error.message);
+          throw error;
+        });
+        const theme = document.documentElement.dataset.theme ?? "light";
+        ctx.register({
+          id: "page",
+          area: "plugin.pages",
+          render: () => jsx("p", { children: output.results[0].title + " " + theme }),
+        });
+      },
+    };
+  `,
+  css: null,
+  file: "preview-probe.js",
+  nodeDid: "did:key:preview-probe",
+  pluginId: "preview_probe",
+  listing: "page/preview_probe",
+  declared: { areas: ["plugin.pages"], directives: [] },
+};
+const previewCall = {
+  ux: previewTarget.listing,
+  nodeDid: previewTarget.nodeDid,
+  surface: "probe",
+  tool: "list",
+  args: { limit: 1 },
+};
+const previewReply = {
+  value: {
+    kind: "query",
+    output: { results: [{ title: "Preview frame marker" }] },
+  },
+};
+const previewStatus = { loaded: true, page: "preview_probe:page", settled: true };
+const previewAudit = (theme: string) => ({
+  settled: true,
+  text: [{ text: `Preview frame marker ${theme}`, offscreen: false }],
+});
+
+test("the browser preview reports text rendered from its scoped data door", async ({
+  page,
+}) => {
+  await page.route("**/__preview/target", (route) =>
+    route.fulfill({ json: { value: previewTarget } }),
+  );
+  const data: unknown[] = [];
+  await page.route("**/__preview/data/call", (route) => {
+    data.push(route.request().postDataJSON());
+    return route.fulfill({ json: previewReply });
+  });
+  await page.goto("/ux-preview.html?theme=dark");
+  const status = await page.evaluate(() => window.__UX_PREVIEW__.settled());
+  expect(status).toMatchObject(previewStatus);
+  expect(data).toEqual([previewCall]);
+  await expect(page.locator("iframe[data-ux-frame]")).toHaveAttribute(
+    "sandbox",
+    "allow-scripts",
+  );
+  const audit = await page.evaluate(() => window.__UX_PREVIEW__.audit());
+  expect(audit).toMatchObject(previewAudit("dark"));
+});
+
+declare global {
+  interface Window {
+    previewFinished: Promise<unknown[]>;
+  }
+}
+
+async function nativePreview(page: Page, theme: string, reply: unknown) {
+  // Hold the preview entry point until the shell mock is installed in the
+  // top document only. No initialization script runs in plugin frames.
+  await page.route("**/src/ui/preview/main.tsx*", async (route) => {
+    await page.evaluate(
+      ({ target, reply }) => {
+        window.requestAnimationFrame = () => 0;
+        const calls: unknown[] = [];
+        window.previewFinished = new Promise((resolve) => {
+          Object.assign(window, {
+            __TAURI_INTERNALS__: {
+              invoke: async (command: string, args: { verb: string }) => {
+                calls.push({ command, ...args });
+                if (args.verb === "finished") resolve(calls);
+                if (args.verb === "target") return { value: target };
+                return reply;
+              },
+            },
+          });
+        });
+      },
+      { target: previewTarget, reply },
+    );
+    await route.continue();
+  });
+  await page.goto(`/ux-preview.html?theme=${theme}`);
+  return page.evaluate(() => window.previewFinished);
+}
+
+const nativeCalls = [
+  { command: "preview", verb: "target", body: {} },
+  { command: "preview", verb: "data/call", body: previewCall },
+];
+for (const theme of ["light", "dark"]) {
+  test(`the native preview returns the ${theme} frame audit through its only door`, async ({
+    page,
+  }) => {
+    expect(await nativePreview(page, theme, previewReply)).toMatchObject([
+      ...nativeCalls,
+      {
+        command: "preview",
+        verb: "finished",
+        body: {
+          status: previewStatus,
+          audit: previewAudit(theme),
+          auditError: null,
+          console: [],
+        },
+      },
+    ]);
+  });
+}
+
+test("a refused preview data call reports the frame error without an audit", async ({
+  page,
+  browserLogs,
+}) => {
+  const error = "probe read refused";
+  expect(await nativePreview(page, "light", { error })).toMatchObject([
+    ...nativeCalls,
+    {
+      command: "preview",
+      verb: "finished",
+      body: {
+        status: { loaded: false, error },
+        audit: null,
+        auditError: null,
+        console: expect.arrayContaining([
+          { level: "error", text: `Preview data: ${error}` },
+        ]),
+      },
+    },
+  ]);
+  for (const line of browserLogs.slice()) {
+    if (
+      line.startsWith("[console:error] Preview data:") ||
+      line.startsWith("[console:error] [ux-plugins] preview_probe failed to register")
+    )
+      browserLogs.splice(browserLogs.indexOf(line), 1);
+  }
+});
+
 test.describe("the plugin frame", () => {
   test.beforeEach(async ({ page }) => {
     await gotoSandboxHarness(page);

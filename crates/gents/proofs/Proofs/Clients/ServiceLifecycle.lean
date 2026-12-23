@@ -81,6 +81,43 @@ theorem unrelated_error_survives_store_removal (staleExit starting : Bool) :
     discardStoreDiagnostic staleExit starting false = false := by
   simp [discardStoreDiagnostic]
 
+/-- What the service definition under the asking `HOME` serves: nothing, the home the status
+read asks about, or another home. -/
+inductive StatusDefinition where
+  | absent | here | another
+  deriving DecidableEq, Repr
+
+/-- What a status read reports as the asked home's service. -/
+structure StatusReport where
+  /-- A definition for the asked home is installed. -/
+  installed : Bool
+  /-- The supervisor's job under the label is reported as the asked home's job. -/
+  readsJob : Bool
+  deriving DecidableEq, Repr
+
+/-- A status read is answered for every definition, since `admission .status` is always admitted:
+refusing it would leave a client unable to say why the asked home has no node. A definition
+serving another home reports the asked home's service as absent and never reads the label's job
+as the asked home's, since that job runs another home's node. With no definition, only a
+supervisor that keeps a job loaded without one (`jobOutlivesDefinition`) holds a job to read.
+
+External premise: launchd keeps a bootstrapped job loaded after its plist is removed; systemd has
+no unit once its unit file is gone and the manager reloaded. -/
+def statusReport (definition : StatusDefinition) (jobOutlivesDefinition : Bool) : StatusReport :=
+  match definition with
+  | .absent => ⟨false, jobOutlivesDefinition⟩
+  | .here => ⟨true, true⟩
+  | .another => ⟨false, false⟩
+
+theorem another_homes_job_is_never_reported_as_the_asked_homes (outlives : Bool) :
+    statusReport .another outlives = ⟨false, false⟩ := rfl
+
+theorem only_the_asked_homes_definition_is_reported_installed
+    (definition : StatusDefinition) (outlives : Bool)
+    (h : (statusReport definition outlives).installed = true) : definition = .here := by
+  revert h
+  cases definition <;> cases outlives <;> decide
+
 inductive StartDisposition where
   | launch | observe
   deriving DecidableEq, Repr

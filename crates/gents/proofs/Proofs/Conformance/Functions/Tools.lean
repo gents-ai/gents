@@ -5,6 +5,7 @@ import Proofs.Tools.Lsp.Sandbox
 import Proofs.Tools.MCPHealth.Coupling
 import Proofs.Tools.ToolPolicy.OperatorPaths
 import Proofs.Tools.ToolPolicy.PluginCalls
+import Proofs.Tools.ToolPolicy.PluginServiceLifecycle
 import Proofs.Tools.ToolPolicy.CallEnvelope
 import Proofs.Tools.ToolPolicy.WorkspacePermissions
 import Proofs.Tools.ToolPolicy.AdvertisedSurface
@@ -121,3 +122,45 @@ attribute [conformance_function]
 end SourceInstall
 
 attribute [conformance_function] Proofs.MCPHealth.McpCatalog.reusable Proofs.MCPHealth.McpCatalog.publish
+
+namespace ToolPolicy.PluginServiceLifecycle
+
+deriving instance Lean.ToJson for
+  RuntimePhase, CachedEntry, PrepareAction, InstalledState, ReconcileAction,
+  PublishAction, StateDirDisposition, ControlRecycleAction
+
+attribute [conformance_function]
+  prepareDecision
+  reconcileDecision
+  publishDecision
+  stateDirDisposition
+  controlRecycleDecision
+
+end ToolPolicy.PluginServiceLifecycle
+
+namespace ToolPolicy.PluginCalls
+
+deriving instance Lean.ToJson for ParentOutputShape, MergeForwardedPlan
+
+attribute [conformance_function] mergeForwardedParts
+
+structure AdmitForwardedPartInput where
+  currentCount : Nat
+  currentBytes : Nat
+  partBytes : Nat
+  deriving Lean.ToJson
+
+@[conformance_family]
+def admitForwardedPartCases : Conformance.Family AdmitForwardedPartInput Bool where
+  inputs := [
+    { currentCount := 0, currentBytes := 0, partBytes := 1024 },
+    { currentCount := 7, currentBytes := 0, partBytes := 1024 },
+    { currentCount := 8, currentBytes := 0, partBytes := 1024 },
+    { currentCount := 0, currentBytes := 0, partBytes := maxForwardedTotalBytes },
+    { currentCount := 0, currentBytes := 0, partBytes := maxForwardedTotalBytes + 1 },
+    { currentCount := 2, currentBytes := maxForwardedTotalBytes - 10, partBytes := 10 },
+    { currentCount := 2, currentBytes := maxForwardedTotalBytes - 10, partBytes := 11 },
+  ]
+  model := fun i => admitForwardedPart i.currentCount i.currentBytes i.partBytes
+
+end ToolPolicy.PluginCalls

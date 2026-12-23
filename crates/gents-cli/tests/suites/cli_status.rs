@@ -132,6 +132,27 @@ async fn status_includes_p2p_runtime_info() -> Result<()> {
         output.get("p2p_enabled").and_then(Value::as_bool),
         Some(true)
     );
+    assert_eq!(
+        output.get("p2p_broadcast_state").and_then(Value::as_str),
+        Some("idle_no_peers")
+    );
+    assert_eq!(
+        output
+            .pointer("/p2p/p2p_broadcast_state")
+            .and_then(Value::as_str),
+        Some("idle_no_peers")
+    );
+    assert_eq!(
+        output
+            .get("p2p_enrolled_peer_count")
+            .and_then(Value::as_u64),
+        Some(0)
+    );
+    assert_eq!(output.get("p2p_hub_count").and_then(Value::as_u64), Some(0));
+    assert!(output
+        .get("p2p_broadcast_note")
+        .and_then(Value::as_str)
+        .is_some_and(|note| note.contains("periodic peer heartbeats are idle")));
     assert!(output
         .get("p2p_peer_id")
         .and_then(Value::as_str)

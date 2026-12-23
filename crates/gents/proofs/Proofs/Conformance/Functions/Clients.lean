@@ -73,10 +73,11 @@ end SessionRequestReload
 
 namespace ServiceLifecycle
 
-deriving instance Lean.ToJson for Action, CallerObservation, Decision, StartDisposition
+deriving instance Lean.ToJson for Action, CallerObservation, Decision, StartDisposition,
+  StatusDefinition, StatusReport
 
 attribute [conformance_function] Action.disrupts Action.contendsWithUpdate Action.requiresCompatibleHome Action.checkLaunch unloadRefused
-  CallerObservation.callerRunsOnTarget admission startDisposition discardStoreDiagnostic
+  CallerObservation.callerRunsOnTarget admission startDisposition discardStoreDiagnostic statusReport
 
 end ServiceLifecycle
 

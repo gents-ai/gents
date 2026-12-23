@@ -2862,3 +2862,805 @@ async fn task_authoring_refuses_command_and_gates_hooks_on_host_bash_write() {
         "expected target host.bash write refusal, got: {target_hook_err}"
     );
 }
+
+#[nuclei::test]
+async fn event_source_create_and_update_validate_graphql_filter_syntax() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-event-source-filter").await;
+    agent_home
+        .node_access()
+        .add_collection("type Ticket { status: String priority: String }")
+        .await
+        .expect("install Ticket collection");
+    let mut cfg = config(&["automation"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(gents_session::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build runtime self-config tool");
+    let tool = tools[0].as_ref();
+    let env = gents_loop::tool::ToolCallEnvelope::default();
+
+    let help_out = tool
+        .call(json!({"argv": ["help", "event-source"]}).to_string(), &env)
+        .await
+        .expect("help event-source topic must resolve");
+    assert!(help_out.contains("Filter:"), "{help_out}");
+
+    let invalid_cases = [
+        (
+            json!({"status": {"_eq": "open"}}),
+            "filter must be a string holding a GraphQL object literal",
+            Some(r#"{status: {_eq: \"open\"}}"#),
+        ),
+        (
+            json!(r#"{"status": {"_eq": "open"}}"#),
+            "unquoted GraphQL names",
+            Some(r#"{status: {_eq: "open"}}"#),
+        ),
+        (json!(r#"{status: {_eq: "open"}"#), "unclosed", None),
+        (
+            json!(r#"status == "open""#),
+            "GraphQL object literal",
+            Some(r#"{status: {_eq: "open"}}"#),
+        ),
+    ];
+
+    for (bad_filter, expected_hint, expected_example) in &invalid_cases {
+        let raw = tool
+            .call(
+                json!({
+                    "argv": ["event-source", "create"],
+                    "target_id": "open-tickets",
+                    "set": {"source_collection": "Ticket", "filter": bad_filter}
+                })
+                .to_string(),
+                &env,
+            )
+            .await
+            .expect_err(&format!("invalid filter {bad_filter} must fail on create"))
+            .to_string();
+        let parsed: Value =
+            serde_json::from_str(raw.strip_prefix("tool call error: ").unwrap_or(&raw))
+                .expect("structured error JSON");
+        let msg = parsed["error"].as_str().unwrap();
+        assert!(
+            msg.contains(expected_hint),
+            "create {bad_filter}: expected {expected_hint:?}, got {msg}"
+        );
+        if let Some(example) = expected_example {
+            assert!(
+                msg.contains(example),
+                "create {bad_filter}: expected example {example:?}, got {msg}"
+            );
+        }
+    }
+
+    tool.call(
+        json!({
+            "argv": ["event-source", "create"],
+            "target_id": "open-tickets",
+            "set": {
+                "source_collection": "Ticket",
+                "filter": r#"{status: {_eq: "open"}}"#
+            }
+        })
+        .to_string(),
+        &env,
+    )
+    .await
+    .expect("valid GraphQL filter must succeed on event-source create");
+
+    for (bad_filter, expected_hint, _) in &invalid_cases[..2] {
+        let err = tool
+            .call(
+                json!({
+                    "argv": ["event-source", "update"],
+                    "target_id": "open-tickets",
+                    "set": {"filter": bad_filter}
+                })
+                .to_string(),
+                &env,
+            )
+            .await
+            .expect_err(&format!("invalid filter {bad_filter} must fail on update"))
+            .to_string();
+        assert!(
+            err.contains(expected_hint),
+            "update {bad_filter}: expected {expected_hint:?}, got {err}"
+        );
+    }
+
+    for valid_filter in [
+        r#"{_and: [{status: {_eq: "open"}}, {priority: {_neq: "low"}}]}"#,
+        r#"{status: "open"}"#,
+        r#"{status: null}"#,
+    ] {
+        tool.call(
+            json!({
+                "argv": ["event-source", "update"],
+                "target_id": "open-tickets",
+                "set": {"filter": valid_filter}
+            })
+            .to_string(),
+            &env,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("valid filter {valid_filter:?} must succeed on update: {e}"));
+    }
+}
+
+#[nuclei::test]
+async fn engineer_updates_user_installed_event_source_collection_and_trigger() {
+    use gents_documents::{
+        apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan,
+    };
+    use gents_store::collection::Collection;
+
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-user-eventsource-migration")
+            .await;
+    let node_did = agent_home.node_identity.did().to_owned();
+    let engineer_did = agent_home.agent_did().to_owned();
+    agent_home
+        .home
+        .user_access
+        .transact_write("test.grant_node_administration", |txn| {
+            let (node_did, engineer_did) = (&node_did, &engineer_did);
+            Box::pin(async move {
+                gents_documents::grant_node_administration(txn, node_did, engineer_did).await
+            })
+        })
+        .await
+        .expect("grant node administration to Engineer");
+    let worker = agent_home
+        .create_agent("Worker", &gents_inference::resolved::ProviderProfilePolicy)
+        .await;
+    agent_home
+        .home
+        .node_access()
+        .add_collection("type LegacyEvents { title: String }")
+        .await
+        .expect("add LegacyEvents collection");
+    agent_home
+        .home
+        .node_access()
+        .add_collection("type MigratedEvents { title: String }")
+        .await
+        .expect("add MigratedEvents collection");
+
+    let doc = |collection, value: Value| DesiredStateApplyDocument {
+        collection,
+        add: value.clone(),
+        update: value,
+    };
+    let install_plan = DesiredStateApplyPlan::new(vec![
+        doc(
+            Collection::Task,
+            json!({
+                "node_did": node_did,
+                "task_id": "user-task",
+                "agent_did": worker.agent_did,
+                "prompt_template": "handle {{ doc.title }}",
+            }),
+        ),
+        doc(
+            Collection::EventSource,
+            json!({
+                "node_did": node_did,
+                "event_source_id": "user-source",
+                "source_collection": "LegacyEvents",
+                "event_kind": "created",
+            }),
+        ),
+        doc(
+            Collection::Trigger,
+            json!({
+                "node_did": node_did,
+                "trigger_id": "user-trigger",
+                "task_id": "user-task",
+                "source": {
+                    "kind": "event",
+                    "event_source_id": "user-source",
+                },
+            }),
+        ),
+    ])
+    .expect("build user install plan");
+    agent_home
+        .home
+        .user_access
+        .transact_write("test.user_install_event_source", |txn| {
+            let plan = &install_plan;
+            Box::pin(async move {
+                apply_desired_state_plan(
+                    txn,
+                    plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .expect("user installs EventSource + Trigger");
+
+    let worker_access = agent_home.home.agent_access(&worker);
+    let initial_cursors = worker_access
+        .execute("{ EventSourceCursor { _docID source_collection } }")
+        .await
+        .expect("worker reads seeded cursor");
+    assert_eq!(
+        initial_cursors["data"]["EventSourceCursor"]
+            .as_array()
+            .expect("cursors")
+            .len(),
+        1,
+        "worker must read the runtime-seeded LegacyEvents cursor: {initial_cursors}"
+    );
+    assert_eq!(
+        initial_cursors["data"]["EventSourceCursor"][0]["source_collection"],
+        json!("LegacyEvents")
+    );
+
+    let mut cfg = config(&["automation", "node"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(gents_session::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build Engineer self-config tool");
+
+    let migrated = tools[0]
+        .call(
+            json!({
+                "argv": ["event-source", "update"],
+                "target_id": "user-source",
+                "set": {"source_collection": "MigratedEvents"}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("Engineer must update User-installed EventSource.source_collection without EventSourceCursor unmanaged error");
+    assert!(
+        migrated.contains("MigratedEvents"),
+        "expected MigratedEvents in response: {migrated}"
+    );
+
+    let after_migrate = worker_access
+        .execute("{ EventSourceCursor { _docID source_collection } }")
+        .await
+        .expect("worker reads migrated cursors");
+    let visible_collections: Vec<&str> = after_migrate["data"]["EventSourceCursor"]
+        .as_array()
+        .expect("cursors")
+        .iter()
+        .filter_map(|row| row["source_collection"].as_str())
+        .collect();
+    assert_eq!(
+        visible_collections,
+        vec!["MigratedEvents"],
+        "LegacyEvents cursor writer must be revoked and MigratedEvents seeded: {after_migrate}"
+    );
+
+    tools[0]
+        .call(
+            json!({
+                "argv": ["trigger", "update"],
+                "target_id": "user-trigger",
+                "set": {"enabled": false}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("Engineer must update User-installed Trigger");
+
+    tools[0]
+        .call(
+            json!({
+                "argv": ["event-source", "update"],
+                "target_id": "user-source",
+                "set": {"source_collection": "LegacyEvents"}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("Engineer must migrate EventSource back to existing runtime-owned cursor");
+
+    let after_return = worker_access
+        .execute("{ EventSourceCursor { _docID source_collection } }")
+        .await
+        .expect("worker reads returned cursor");
+    let returned_collections: Vec<&str> = after_return["data"]["EventSourceCursor"]
+        .as_array()
+        .expect("cursors")
+        .iter()
+        .filter_map(|row| row["source_collection"].as_str())
+        .collect();
+    assert_eq!(
+        returned_collections,
+        vec!["LegacyEvents"],
+        "LegacyEvents cursor writer must be re-granted: {after_return}"
+    );
+}
+
+async fn runtime_self_config_home(
+    name: &str,
+    categories: &[&str],
+    tenant_bounded: bool,
+    preview: bool,
+) -> (
+    gents_session::test_support::AgentHome,
+    Vec<Box<dyn gents_loop::tool::ToolDyn>>,
+) {
+    let agent_home = gents_session::test_support::AgentHome::start(name).await;
+    agent_home
+        .user_access
+        .transact_write("test.grant_selected_self_config", |txn| {
+            let owner = agent_home.node_did();
+            let agent = agent_home.agent_did();
+            Box::pin(async move {
+                gents_documents::grant_selected_self_configuration(txn, owner, agent).await
+            })
+        })
+        .await
+        .expect("grant selected self-configuration");
+    let mut cfg = config(categories);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    cfg.tenant_bounded = tenant_bounded;
+    cfg.preview = preview;
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(gents_session::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build self-config tool");
+    (agent_home, tools)
+}
+
+#[nuclei::test]
+async fn config_agent_update_edit_keys_conform_to_lean() {
+    let (agent_home, tools) = runtime_self_config_home(
+        "self-config-agent-edit-keys",
+        &["agent", "tools"],
+        false,
+        true,
+    )
+    .await;
+
+    let inspected: Value = serde_json::from_str(
+        &tools[0]
+            .call(
+                json!({"argv": ["agent", "get"]}).to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("agent get"),
+    )
+    .expect("parse agent get");
+    let profile_id = inspected["effective_config"]["agent"]["inference_profile_id"]
+        .as_str()
+        .expect("agent inference_profile_id")
+        .to_owned();
+    let context_id = inspected["effective_config"]["agent"]["context_id"]
+        .as_str()
+        .expect("agent context_id")
+        .to_owned();
+
+    let updated_prompt = "Conformance updated prompt";
+    for case in gents_lean_vocab::families::contracts_self_config_agent_edit_key::cases() {
+        let field = case.input.field.clone();
+        let value = match field.as_str() {
+            "display_name" => json!("Conformance Agent"),
+            "description" => json!("Conformance description"),
+            "system_prompt" => json!(updated_prompt),
+            "inference_profile_id" => json!(profile_id),
+            "context_id" => json!(context_id),
+            "enabled" => json!(true),
+            "tags" => json!(["conformance"]),
+            _ => json!("forged"),
+        };
+        let mut set = serde_json::Map::new();
+        set.insert(field.clone(), value);
+        let result = tools[0]
+            .call(
+                json!({
+                    "argv": ["agent", "update"],
+                    "target_id": agent_home.agent_did(),
+                    "set": set,
+                })
+                .to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await;
+        if let Err(ref error) = result {
+            assert!(
+                error.to_string().contains("unsupported agent edit field"),
+                "field {field:?} refused with unexpected error: {error}"
+            );
+        }
+        case.check(result.is_ok());
+    }
+
+    let after_set: Value = serde_json::from_str(
+        &tools[0]
+            .call(
+                json!({"argv": ["agent", "get"]}).to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("agent get after system_prompt update"),
+    )
+    .expect("parse agent get");
+    assert_eq!(
+        after_set["effective_config"]["context"]["system_prompt"].as_str(),
+        Some(updated_prompt),
+        "unshared AgentContext.system_prompt must update: {after_set}"
+    );
+
+    tools[0]
+        .call(
+            json!({
+                "argv": ["agent", "update"],
+                "target_id": agent_home.agent_did(),
+                "clear": ["system_prompt", "display_name"]
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("clearing system_prompt and display_name must succeed");
+    let after_clear: Value = serde_json::from_str(
+        &tools[0]
+            .call(
+                json!({"argv": ["agent", "get"]}).to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("agent get after clear"),
+    )
+    .expect("parse agent get after clear");
+    assert!(
+        after_clear["effective_config"]["context"]["system_prompt"].is_null(),
+        "clearing system_prompt must clear AgentContext.system_prompt: {after_clear}"
+    );
+    assert!(
+        after_clear["effective_config"]["agent"]["display_name"].is_null(),
+        "clearing display_name must clear Agent.display_name: {after_clear}"
+    );
+}
+
+#[nuclei::test]
+async fn config_agent_update_combined_context_and_system_prompt_checks_resulting_sharing() {
+    let (agent_home, tools) = runtime_self_config_home(
+        "self-config-agent-context-sharing",
+        &["node", "agent", "tools"],
+        false,
+        true,
+    )
+    .await;
+    let owner = agent_home.node_did().to_owned();
+    let agent_did = agent_home.agent_did().to_owned();
+    let sibling = agent_home
+        .create_agent("Sibling", &gents_documents::test_support::AdmitAllProfiles)
+        .await;
+    let sibling_context_id = format!("{}:context", sibling.agent_did);
+    let unused_context_id = "unused-destination-context";
+
+    agent_home
+        .user_access
+        .transact_write("test.create_unused_context_and_grant_catalog", |txn| {
+            let owner = owner.clone();
+            let agent_did = agent_did.clone();
+            Box::pin(async move {
+                let unused_ctx = json!({
+                    "context_id": unused_context_id,
+                    "node_did": owner,
+                    "display_name": "Unused",
+                    "system_prompt": "Original unused prompt",
+                });
+                let plan = gents_documents::DesiredStateApplyPlan::new(vec![
+                    gents_documents::DesiredStateApplyDocument {
+                        collection: gents_store::collection::Collection::AgentContext,
+                        add: unused_ctx.clone(),
+                        update: unused_ctx,
+                    },
+                ])?;
+                gents_documents::apply_desired_state_plan(
+                    txn,
+                    &plan,
+                    &gents_documents::test_support::AdmitAllProfiles,
+                )
+                .await?;
+                gents_documents::grant_node_administration(txn, &owner, &agent_did).await
+            })
+        })
+        .await
+        .expect("setup contexts and grants");
+
+    // 1. Switching to another agent's exclusive context + editing system_prompt MUST refuse
+    //    in both preview and commit, leaving the sibling's prompt untouched.
+    let preview_other_err = tools[0]
+        .call(
+            json!({
+                "argv": ["agent", "preview", "update"],
+                "target_id": agent_did,
+                "set": {
+                    "context_id": sibling_context_id,
+                    "system_prompt": "Hijacked sibling prompt"
+                }
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("preview switching to another agent's exclusive context + prompt must refuse")
+        .to_string();
+    assert!(
+        preview_other_err.contains("unshared context")
+            && preview_other_err.contains("\"mutation_entered\":false"),
+        "expected unshared context refusal in preview: {preview_other_err}"
+    );
+    let commit_other_err = tools[0]
+        .call(
+            json!({
+                "argv": ["agent", "update"],
+                "target_id": agent_did,
+                "set": {
+                    "context_id": sibling_context_id,
+                    "system_prompt": "Hijacked sibling prompt"
+                }
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("must refuse overwriting another agent's exclusive context prompt")
+        .to_string();
+    assert!(
+        commit_other_err.contains("unshared context"),
+        "expected unshared context refusal: {commit_other_err}"
+    );
+
+    // 2. Switching to an unused destination context + editing system_prompt MUST succeed
+    //    in both preview and commit (resulting sharer is only this agent).
+    let preview_unused: Value = serde_json::from_str(
+        &tools[0]
+            .call(
+                json!({
+                    "argv": ["agent", "preview", "update"],
+                    "target_id": agent_did,
+                    "set": {
+                        "context_id": unused_context_id,
+                        "system_prompt": "Prompt on newly claimed context"
+                    }
+                })
+                .to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("preview switching to unused context"),
+    )
+    .expect("parse preview unused");
+    assert_eq!(preview_unused["admitted"], json!(true), "{preview_unused}");
+
+    tools[0]
+        .call(
+            json!({
+                "argv": ["agent", "update"],
+                "target_id": agent_did,
+                "set": {
+                    "context_id": unused_context_id,
+                    "system_prompt": "Prompt on newly claimed context"
+                }
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("commit switching to unused context with system_prompt");
+    let after_unused: Value = serde_json::from_str(
+        &tools[0]
+            .call(
+                json!({"argv": ["agent", "get"]}).to_string(),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await
+            .expect("agent get after unused switch"),
+    )
+    .expect("parse agent get");
+    assert_eq!(
+        after_unused["effective_config"]["agent"]["context_id"].as_str(),
+        Some(unused_context_id)
+    );
+    assert_eq!(
+        after_unused["effective_config"]["context"]["system_prompt"].as_str(),
+        Some("Prompt on newly claimed context")
+    );
+
+    // 3. After binding to sibling's context (making it shared), editing system_prompt MUST refuse
+    //    in both preview and commit.
+    tools[0]
+        .call(
+            json!({
+                "argv": ["agent", "update"],
+                "target_id": agent_did,
+                "set": {"context_id": sibling_context_id}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("binding to sibling context without prompt edit succeeds");
+
+    let preview_shared_err = tools[0]
+        .call(
+            json!({
+                "argv": ["agent", "preview", "update"],
+                "target_id": agent_did,
+                "set": {"system_prompt": "Cannot mutate shared prompt"}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("preview on already-shared context must refuse")
+        .to_string();
+    assert!(
+        preview_shared_err.contains("unshared context")
+            && preview_shared_err.contains("\"mutation_entered\":false"),
+        "expected unshared context refusal in preview: {preview_shared_err}"
+    );
+    let commit_shared_err = tools[0]
+        .call(
+            json!({
+                "argv": ["agent", "update"],
+                "target_id": agent_did,
+                "set": {"system_prompt": "Cannot mutate shared prompt"}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("editing system_prompt on already-shared context must refuse")
+        .to_string();
+    assert!(
+        commit_shared_err.contains("unshared context"),
+        "expected unshared context refusal: {commit_shared_err}"
+    );
+}
+
+#[nuclei::test]
+async fn tenant_bounded_surface_enforces_ceiling_and_hides_forbidden_resources() {
+    let (_agent_home, tools) = runtime_self_config_home(
+        "self-config-tenant-ceiling-msg",
+        &["agent", "tools"],
+        true,
+        true,
+    )
+    .await;
+
+    let err = tools[0]
+        .call(
+            json!({
+                "argv": ["tools", "update"],
+                "set": {"agents": {"enabled": true, "target_ids": ["worker"]}}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("tenant-bounded agent must not enable agents delegation")
+        .to_string();
+    assert!(
+        err.contains("agents delegation is forbidden by tenant tool ceiling"),
+        "expected dedicated ExceedsTenantCeiling wording, got: {err}"
+    );
+    assert!(
+        !err.contains("ask the operator to grant it"),
+        "tenant ceiling refusal must not tell tenant agent to ask operator to grant it: {err}"
+    );
+
+    let agent_target_err = tools[0]
+        .call(
+            json!({"argv": ["agent-target", "list"]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("tenant-bounded agent must not call agent-target directly")
+        .to_string();
+    assert!(
+        agent_target_err.contains("forbidden by the tenant tool ceiling"),
+        "expected tenant ceiling refusal for agent-target, got: {agent_target_err}"
+    );
+
+    let discovery_err = tools[0]
+        .call(
+            json!({"argv": ["discovery", "scan", "--source", "s1", "claude", "project", "/tmp"]})
+                .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("tenant-bounded agent must not call discovery")
+        .to_string();
+    assert!(
+        discovery_err.contains("forbidden by the tenant tool ceiling"),
+        "expected tenant ceiling refusal for discovery, got: {discovery_err}"
+    );
+
+    let cleanup_err = tools[0]
+        .call(
+            json!({
+                "argv": ["cleanup", "preview"],
+                "options": {"target": ["agent-target=t1"]}
+            })
+            .to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect_err("tenant-bounded agent must not cleanup agent-target")
+        .to_string();
+    assert!(
+        cleanup_err.contains("forbidden by the tenant tool ceiling"),
+        "expected tenant ceiling refusal for cleanup agent-target, got: {cleanup_err}"
+    );
+
+    let help_cleanup = tools[0]
+        .call(
+            json!({"argv": ["help", "cleanup"]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("help cleanup");
+    assert!(
+        !help_cleanup.contains("agent-target"),
+        "tenant-bounded cleanup help must omit agent-target: {help_cleanup}"
+    );
+
+    let mut catalog_cfg = config(&["agent", "tools"]);
+    catalog_cfg.agent_did = _agent_home.agent_did().to_owned();
+    catalog_cfg.tenant_bounded = true;
+    catalog_cfg.tenant_catalog_acp = true;
+    let catalog_tools = build_runtime_self_config_tools(
+        Arc::default(),
+        _agent_home.node.clone(),
+        _agent_home.agent_identity.clone(),
+        _agent_home.node_identity.clone(),
+        &catalog_cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(gents_session::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build tenant-bounded catalog self-config tool");
+    let help_agent = catalog_tools[0]
+        .call(
+            json!({"argv": ["help", "agent"]}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .expect("help agent");
+    assert!(
+        !help_agent.contains("agent-target") && !help_agent.contains("\"agents\""),
+        "tenant-bounded agent help recipe must omit agent-target and set.agents: {help_agent}"
+    );
+}

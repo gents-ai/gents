@@ -275,12 +275,6 @@ pub struct PluginPinConflict {
     pub agent: String,
     pub tools: String,
     pub pin: String,
-    /// The selecting Tools' `integrations` with every replaced plugin's pin
-    /// moved to its replacement: the value that lets the replacement through.
-    pub integrations: serde_json::Value,
-    /// The selecting Tools' `integrations` as they are now: what puts the
-    /// pins back when the replacement does not install.
-    pub previous_integrations: serde_json::Value,
 }
 
 /// Every selection pinned to a digest other than the one `replacements`
@@ -294,8 +288,7 @@ pub async fn plugin_pin_conflicts(
         return Ok(Vec::new());
     }
     let mut conflicts = Vec::new();
-    for (agent, tools, reference, integrations) in selected_plugin_references(access, owner).await?
-    {
+    for (agent, tools, reference, _) in selected_plugin_references(access, owner).await? {
         let (Some(replacement), Some(pin)) =
             (replacements.get(&reference.plugin), &reference.digest)
         else {
@@ -304,23 +297,12 @@ pub async fn plugin_pin_conflicts(
         if pin == replacement {
             continue;
         }
-        let previous_integrations = serde_json::to_value(&integrations)?;
-        let mut moved = integrations;
-        for entry in moved.plugins.iter_mut().flatten() {
-            if let Some(replacement) = replacements.get(&entry.plugin) {
-                if entry.digest.is_some() {
-                    entry.digest = Some(replacement.clone());
-                }
-            }
-        }
         conflicts.push(PluginPinConflict {
             plugin: reference.plugin,
             replacement: replacement.clone(),
             agent,
             tools,
             pin: pin.clone(),
-            integrations: serde_json::to_value(&moved)?,
-            previous_integrations,
         });
     }
     Ok(conflicts)

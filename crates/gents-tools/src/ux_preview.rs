@@ -2,15 +2,13 @@
 //! dark, through the desktop's frame pipeline and the real node data path,
 //! with a report a model can use without vision.
 //!
-//! The browser only ever talks to this module: every request the preview
-//! page makes (the prebuilt page, the plugin's module, each `ctx.data` call)
-//! is intercepted in the DevTools session and fulfilled here, so this module
-//! listens on no socket and a page's data goes through
-//! [`super::ux_data`] exactly as the desktop's does. A preview
-//! writes nothing: a page's create tools and `ctx.plugin` are refused at the
-//! door and reported.
+//! Both the installed desktop renderer and the development browser send
+//! `ctx.data` to this read-only door with the calling agent's access.
 
+#[cfg(test)]
+mod authority_tests;
 mod browser;
+mod desktop;
 pub mod report;
 
 use std::path::{Component, Path, PathBuf};
@@ -32,7 +30,6 @@ use gents_pack::plugin::ux;
 use gents_session::defra_tools::ux_data::{self, UxDataCall};
 use gents_store::config_client::ConfigAccess;
 
-const AUDIT_JS: &str = include_str!("ux_preview/audit.js");
 const PAGE_ORIGIN: &str = "https://ux-preview.gents.invalid";
 const PAGE_ENTRY: &str = "ux-preview.html";
 const DOOR_PREFIX: &str = "/__preview/";
@@ -80,9 +77,7 @@ pub struct PreviewRequest {
     pub node_did: String,
     pub out: PathBuf,
     pub viewport: Viewport,
-    /// The built preview page, named where the process starts; `None` looks
-    /// for it beside this build (`renderer_available`).
-    pub assets: Option<PathBuf>,
+    pub renderer: Renderer,
 }
 
 /// A page ready to preview: a `Page` document on the node, or a draft page
@@ -168,24 +163,30 @@ pub fn draft_target(entry: &Located) -> Result<PreviewTarget> {
     })
 }
 
-pub(crate) const NO_RENDERER_MESSAGE: &str = "this build has no page renderer, so ux preview renders nothing here and no config call adds one. The available check is page lint ID for a page document, or ux lint PATH for a pack page; the page itself is seen in the desktop app";
+pub(crate) const NO_RENDERER_MESSAGE: &str = "no page renderer attached. Select this local node in Gents Desktop or use page lint ID for a page document, ux lint PATH for a draft";
 
-/// Whether this build can render a page: an installed build carries no
-/// preview page, so `ux preview` has nothing to load there unless the process
-/// was started with one (`assets`).
-pub fn renderer_available(assets: Option<&Path>) -> bool {
-    assets_dir(assets).is_ok()
+pub struct Renderer(Engine);
+
+enum Engine {
+    Desktop(PathBuf),
+    Browser(PathBuf),
 }
 
-fn assets_dir(assets: Option<&Path>) -> Result<PathBuf> {
-    if let Some(dir) = assets {
-        return Ok(dir.to_owned());
+impl Renderer {
+    pub fn resolve(home: Option<&Path>, assets: Option<&Path>) -> Result<Self> {
+        if let Some(dir) = assets {
+            return Ok(Self(Engine::Browser(dir.to_owned())));
+        }
+        if let Some(desktop) = home.and_then(desktop::renderer) {
+            return Ok(Self(Engine::Desktop(desktop)));
+        }
+        std::env::current_exe()?
+            .ancestors()
+            .map(|dir| dir.join(ASSETS_DEV_DIR))
+            .find(|dir| dir.join(PAGE_ENTRY).is_file())
+            .map(|dir| Self(Engine::Browser(dir)))
+            .context(NO_RENDERER_MESSAGE)
     }
-    let exe = std::env::current_exe().context("locating this binary")?;
-    exe.ancestors()
-        .map(|dir| dir.join(ASSETS_DEV_DIR))
-        .find(|dir| dir.join(PAGE_ENTRY).is_file())
-        .context(NO_RENDERER_MESSAGE)
 }
 
 /// Everything the page asks of the runtime, for one preview.
@@ -193,7 +194,7 @@ struct Door {
     access: ConfigAccess,
     node_did: String,
     target: PreviewTarget,
-    assets: PathBuf,
+    assets: Option<PathBuf>,
     surfaces: OnceCell<Value>,
     calls: Mutex<Vec<DoorCall>>,
     calls_omitted: Mutex<u64>,
@@ -366,7 +367,10 @@ impl Door {
         {
             return (404, "text/plain", Vec::new());
         }
-        match nuclei::fs::read(self.assets.join(relative)).await {
+        let Some(assets) = &self.assets else {
+            return (404, "text/plain", Vec::new());
+        };
+        match nuclei::fs::read(assets.join(relative)).await {
             Ok(body) => {
                 let content_type = match relative.extension().and_then(|ext| ext.to_str()) {
                     Some("html") => "text/html",
@@ -403,7 +407,6 @@ fn is_allowed_preview_tool(surfaces: &Value, surface_name: &str, tool_name: &str
 struct Capture {
     console: Vec<ConsoleEntry>,
     console_omitted: u64,
-    frame_session: Option<String>,
 }
 
 /// A frame's scripts load from per-load blob URLs; without the random id a
@@ -539,9 +542,6 @@ fn pump(
                 "Target.attachedToTarget" => {
                     let session = params["sessionId"].as_str().unwrap_or_default().to_owned();
                     let frame = params["targetInfo"]["type"] == "iframe";
-                    if frame {
-                        lock(&capture).frame_session = Some(session.clone());
-                    }
                     let cdp = cdp.clone();
                     nuclei::spawn(async move {
                         if frame {
@@ -635,21 +635,16 @@ async fn render_theme(
     }
     let status: PageStatus = serde_json::from_value(evaluate(cdp, root, WAIT_SETTLED_JS).await?)
         .context("reading the page state")?;
-    let frame = lock(capture).frame_session.clone();
-    let (audit, audit_error) = match frame {
-        Some(frame) if status.loaded && status.page.is_some() => {
-            match evaluate(cdp, &frame, AUDIT_JS).await.and_then(|value| {
-                serde_json::from_value::<Audit>(value).context("reading the audit")
-            }) {
-                Ok(audit) => (Some(audit), None),
-                Err(error) => (None, Some(format!("{error:#}"))),
-            }
+    let (audit, audit_error) = if status.loaded && status.page.is_some() {
+        match evaluate(cdp, root, "window.__UX_PREVIEW__.audit()")
+            .await
+            .and_then(|value| serde_json::from_value::<Audit>(value).context("reading the audit"))
+        {
+            Ok(audit) => (Some(audit), None),
+            Err(error) => (None, Some(format!("{error:#}"))),
         }
-        None if status.loaded && status.page.is_some() => (
-            None,
-            Some("the browser did not attach the sandbox frame".to_owned()),
-        ),
-        _ => (None, None),
+    } else {
+        (None, None)
     };
     let shot = cdp
         .send(
@@ -666,23 +661,38 @@ async fn render_theme(
         .await
         .with_context(|| format!("writing {}", path.display()))?;
     let captured = std::mem::take(&mut *lock(capture));
-    let data_calls =
-        std::mem::take(&mut *door.calls.lock().unwrap_or_else(PoisonError::into_inner));
-    let data_calls_omitted = *door
-        .calls_omitted
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    Ok(ThemeReport {
-        theme: theme.to_owned(),
-        png: path,
-        status,
-        audit,
-        audit_error,
-        console: captured.console,
-        console_omitted: captured.console_omitted,
-        data_calls,
-        data_calls_omitted,
-    })
+    Ok(door.theme_report(theme, Some(path), status, audit, audit_error, captured))
+}
+
+impl Door {
+    fn theme_report(
+        &self,
+        theme: &str,
+        png: Option<PathBuf>,
+        status: PageStatus,
+        audit: Option<Audit>,
+        audit_error: Option<String>,
+        captured: Capture,
+    ) -> ThemeReport {
+        ThemeReport {
+            theme: theme.to_owned(),
+            png,
+            status,
+            audit,
+            audit_error,
+            console: captured.console,
+            console_omitted: captured.console_omitted,
+            data_calls: std::mem::take(
+                &mut *self.calls.lock().unwrap_or_else(PoisonError::into_inner),
+            ),
+            data_calls_omitted: std::mem::take(
+                &mut *self
+                    .calls_omitted
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner),
+            ),
+        }
+    }
 }
 
 async fn drive(
@@ -748,8 +758,10 @@ async fn drive(
 }
 
 async fn run_inner(request: PreviewRequest, target: PreviewTarget) -> Result<UxPreviewReport> {
-    let assets = assets_dir(request.assets.as_deref())?;
-    let browser_path = browser::find()?;
+    let assets = match &request.renderer.0 {
+        Engine::Browser(dir) => Some(dir.clone()),
+        Engine::Desktop(_) => None,
+    };
     nuclei::fs::create_dir_all(&request.out)
         .await
         .with_context(|| format!("creating {}", request.out.display()))?;
@@ -766,9 +778,19 @@ async fn run_inner(request: PreviewRequest, target: PreviewTarget) -> Result<UxP
         calls_omitted: Mutex::new(0),
         bound: Mutex::new(None),
     });
-    let mut browser = Browser::launch(&browser_path).await?;
-    let themes = drive(&mut browser, &request, door.clone()).await;
-    browser.close().await;
+    let (renderer, themes) = if let Engine::Desktop(path) = &request.renderer.0 {
+        let mut themes = Vec::with_capacity(THEMES.len());
+        for theme in THEMES {
+            themes.push(desktop::render(path, request.viewport, theme, &door).await?);
+        }
+        (path.clone(), themes)
+    } else {
+        let path = browser::find()?;
+        let mut browser = Browser::launch(&path).await?;
+        let result = drive(&mut browser, &request, door.clone()).await;
+        browser.close().await;
+        (path, result?)
+    };
     let listing = listing.or_else(|| {
         door.bound
             .lock()
@@ -781,10 +803,10 @@ async fn run_inner(request: PreviewRequest, target: PreviewTarget) -> Result<UxP
         file,
         node_did: request.node_did.clone(),
         viewport: request.viewport,
-        browser: browser_path.display().to_string(),
+        browser: renderer.display().to_string(),
         report: request.out.join("report.json"),
         out: request.out.clone(),
-        themes: themes?,
+        themes,
     };
     nuclei::fs::write(&report.report, serde_json::to_vec_pretty(&report)?)
         .await
@@ -792,8 +814,7 @@ async fn run_inner(request: PreviewRequest, target: PreviewTarget) -> Result<UxP
     Ok(report)
 }
 
-/// Renders `target` at light and dark and writes one PNG per theme and
-/// `report.json` into `request.out`.
+/// Renders `target` at light and dark and writes `report.json` into `request.out`.
 pub async fn run(request: PreviewRequest, target: PreviewTarget) -> Result<UxPreviewReport> {
     nuclei::time::timeout(RUN_DEADLINE, run_inner(request, target))
         .await

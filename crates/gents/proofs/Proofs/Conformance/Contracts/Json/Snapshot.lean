@@ -33,9 +33,11 @@ import Proofs.Conformance.StoreMigration
 import Proofs.Conformance.CustomCrdts
 import Proofs.Conformance.ImmutableCompaction
 import Proofs.Conformance.MemoryExperience
+import Proofs.Conformance.SessionRecall
 import Proofs.Conformance.ExternalImport
 import Proofs.Conformance.DatasetExport
 import Proofs.Conformance.NodePort
+import Proofs.Conformance.NodeReach
 import Proofs.Conformance.ClientShellPackReview
 import Proofs.Conformance.ClientNotifyPermission
 import Proofs.Conformance.ClientNotifyLength
@@ -66,6 +68,9 @@ import Proofs.Conformance.MultiTenant.TenantToolsCeiling
 import Proofs.Conformance.MultiTenant.TenantProbe
 import Proofs.Conformance.VoiceDictionary
 import Proofs.Conformance.VoiceProfile
+import Proofs.Conformance.Recovery.CrashAwareness
+import Proofs.Conformance.P2pTransportConfig
+import Proofs.Conformance.P2pBroadcastGating
 
 namespace Conformance.Contracts
 

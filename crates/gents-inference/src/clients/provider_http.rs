@@ -49,16 +49,22 @@ const POOL_IDLE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(4)
 impl ProviderHttpClient {
     /// Credentials are scoped to their configured provider destination.
     #[cfg(feature = "provider-clients")]
-    pub(crate) fn credential_client() -> Result<HttpClient, net::Error> {
-        Self::credential_client_with_idle_timeout(POOL_IDLE_TIMEOUT)
+    pub(crate) fn credential_client_builder() -> net::Result<net::http::ClientBuilder> {
+        Ok(gents_protocol::graphql::http_client_builder()?
+            .no_redirect()
+            .pool_idle_timeout(Some(POOL_IDLE_TIMEOUT)))
     }
 
     #[cfg(feature = "provider-clients")]
-    pub(crate) fn credential_client_with_idle_timeout(
+    pub(crate) fn credential_client() -> net::Result<HttpClient> {
+        Self::credential_client_builder()?.build()
+    }
+
+    #[cfg(all(test, feature = "provider-clients"))]
+    fn credential_client_with_idle_timeout(
         idle_timeout: std::time::Duration,
-    ) -> Result<HttpClient, net::Error> {
-        gents_protocol::graphql::http_client_builder()?
-            .no_redirect()
+    ) -> net::Result<HttpClient> {
+        Self::credential_client_builder()?
             .pool_idle_timeout(Some(idle_timeout))
             .build()
     }
@@ -199,6 +205,9 @@ impl Transport for ProviderHttpClient {
         }
     }
 }
+
+#[cfg(all(test, feature = "provider-clients"))]
+mod profile_timeout_tests;
 
 #[cfg(test)]
 #[path = "provider_http/tests.rs"]

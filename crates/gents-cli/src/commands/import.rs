@@ -46,6 +46,9 @@ fn build_roots(common: &ImportCommonArgs) -> ImportRoots {
     if let Some(dir) = &common.grok_dir {
         roots.grok_dir = Some(dir.clone());
     }
+    if let Some(dir) = &common.omp_dir {
+        roots.omp_dir = Some(dir.clone());
+    }
     roots
 }
 
@@ -77,6 +80,7 @@ fn build_options(common: &ImportCommonArgs, sync_mode: bool) -> Result<ImportOpt
         include_missing_roots: common.include_missing_roots,
         include_tool_outputs: common.include_tool_outputs,
         archive_imported: !common.unarchived,
+        share_with_archive_workers: common.share_with_archive_workers,
         force: common.force,
         project_filter: common.project.clone(),
         since: common.since.clone(),

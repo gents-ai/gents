@@ -174,6 +174,7 @@ pub struct DocumentRuntimeOptions {
     pub startup_build_failure_observer:
         Option<Arc<dyn crate::runtime::startup_readiness::StartupBuildFailureObserver>>,
     pub startup_readiness: crate::runtime::startup_readiness::StartupReadinessOptions,
+    pub prior_run_observation: Option<gents_protocol::startup_recovery::PriorRunObservation>,
     pub plugin_home: Option<PathBuf>,
     pub native_executables: gents_tools::native::NativeExecutables,
     pub oauth_broker: Option<gents_inference::auth::credential::OAuthBrokerClient>,
@@ -251,6 +252,9 @@ pub struct Gents {
     startup_build_failure_observer:
         Option<Arc<dyn crate::runtime::startup_readiness::StartupBuildFailureObserver>>,
     startup_readiness: crate::runtime::startup_readiness::StartupReadinessOptions,
+    prior_run_observation: Option<gents_protocol::startup_recovery::PriorRunObservation>,
+    startup_recovery:
+        Arc<std::sync::RwLock<Option<gents_protocol::startup_recovery::StartupRecoveryReport>>>,
     #[cfg(test)]
     router_dispatch_probe: Option<nuclei::sync::mpsc::UnboundedSender<String>>,
     #[cfg(test)]
@@ -320,11 +324,11 @@ impl Gents {
         );
         let actor_calls =
             gents_store::node_extension::attached::<gents_pack::actor::PackActorCallRouter>(&node);
-        let plugins = Arc::new(plugin_executor(
-            options.plugin_home,
-            plugin_models,
-            actor_calls,
-        ));
+        let usage_cache = Arc::default();
+        let plugins = Arc::new(
+            plugin_executor(options.plugin_home, plugin_models, actor_calls)
+                .with_model_usage(Arc::clone(&usage_cache)),
+        );
         gents_inference::auth::credential::attach_node_oauth_broker(&node, options.oauth_broker);
         let document_runtime_context = DocumentResolveContext {
             identity: identity.clone(),
@@ -381,7 +385,7 @@ impl Gents {
 
         Ok(Self {
             backend_admission,
-            usage_cache: Arc::default(),
+            usage_cache,
             node,
             runtime_node,
             agents,
@@ -412,6 +416,8 @@ impl Gents {
             runtime_snapshot_observer: options.runtime_snapshot_observer,
             startup_build_failure_observer: options.startup_build_failure_observer,
             startup_readiness: options.startup_readiness,
+            prior_run_observation: options.prior_run_observation,
+            startup_recovery: Arc::default(),
             #[cfg(test)]
             router_dispatch_probe: options.router_dispatch_probe,
             #[cfg(test)]
@@ -460,6 +466,31 @@ impl Gents {
 
     pub fn storage_fault(&self) -> crate::runtime::storage_fault::StorageFaultObservation {
         self.storage_fault.clone()
+    }
+
+    /// Latest structured startup recovery report recorded by this runtime.
+    pub fn last_startup_recovery(
+        &self,
+    ) -> Option<gents_protocol::startup_recovery::StartupRecoveryReport> {
+        self.startup_recovery
+            .read()
+            .ok()
+            .and_then(|guard| guard.clone())
+    }
+
+    pub(crate) fn record_startup_recovery(
+        &self,
+        report: gents_protocol::startup_recovery::StartupRecoveryReport,
+    ) {
+        if let Ok(mut guard) = self.startup_recovery.write() {
+            *guard = Some(report);
+        }
+    }
+
+    pub(crate) fn prior_run_observation(
+        &self,
+    ) -> Option<gents_protocol::startup_recovery::PriorRunObservation> {
+        self.prior_run_observation
     }
 
     pub fn agents(&self) -> &[AgentWithTools] {
@@ -564,6 +595,12 @@ impl Gents {
 
     pub(crate) fn plugins(&self) -> &Arc<gents_plugin_exec::executor::PluginExecutor> {
         &self.plugins
+    }
+
+    /// Deterministically retire matching pack-owned native services so the next
+    /// tool call launches a fresh process.
+    pub async fn recycle_pack_services(&self, plugin: Option<&str>) -> usize {
+        self.plugins.recycle_services(plugin).await
     }
 
     /// The writer of this runtime's plugin store, pinned to the home it

@@ -514,7 +514,7 @@ impl WriteTool {
                 return Err(anyhow!("application write actor mismatch").into());
             }
         }
-        if preview {
+        let result = if preview {
             self.access
                 .transact_readonly("application_write", |txn| {
                     Box::pin(self.in_transaction(txn, args, plan.clone()))
@@ -526,7 +526,23 @@ impl WriteTool {
                     Box::pin(self.in_transaction(txn, args, plan.clone()))
                 })
                 .await
-        }
+        };
+        result.map_err(|error| {
+            let deleted_id =
+                gents_store::config_client::TransactionFailure::config_client_error(&error)
+                    .and_then(gents_store::config_client::ConfigClientError::deleted_document_id)
+                    .map(str::to_owned);
+            match deleted_id {
+                Some(doc_id) => recovery(
+                    gents_session::defra_tools::defra_write::tombstone_recreate_guidance(
+                        collection, &doc_id,
+                    ),
+                    DB_TOOL_NAME,
+                    json!({"argv": ["help", "mutate", operation]}),
+                ),
+                None => error,
+            }
+        })
     }
 
     async fn in_transaction(

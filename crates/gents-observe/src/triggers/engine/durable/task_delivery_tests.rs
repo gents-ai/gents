@@ -7,6 +7,116 @@ use gents_session::request::lifecycle::materialize::{
 use gents_session::request::lifecycle::{build_signed_request, ExecutionOrigin, TriggerLineage};
 use gents_store::graphql::escape_graphql_string;
 
+struct DeliveryScenario<'a> {
+    node: &'a std::sync::Arc<EmbeddedNode>,
+    owner: &'a str,
+    agent: &'a dyn gents_store::identity::NodeIdentity,
+    trigger_id: &'a str,
+    document: String,
+    target_session: Option<&'a str>,
+    create_session: bool,
+    replace_prior: bool,
+    max_fires_per_hour: u32,
+}
+
+impl<'a> DeliveryScenario<'a> {
+    fn new(
+        node: &'a std::sync::Arc<EmbeddedNode>,
+        owner: &'a str,
+        agent: &'a dyn gents_store::identity::NodeIdentity,
+        trigger_id: &'a str,
+        document: impl Into<String>,
+    ) -> Self {
+        Self {
+            node,
+            owner,
+            agent,
+            trigger_id,
+            document: document.into(),
+            target_session: None,
+            create_session: false,
+            replace_prior: false,
+            max_fires_per_hour: gents_documents::DEFAULT_MAX_FIRES_PER_HOUR,
+        }
+    }
+
+    async fn admit(
+        self,
+    ) -> Result<
+        std::result::Result<
+            TaskDeliveryAdmission,
+            crate::triggers::engine::MaterializeBudgetExhausted,
+        >,
+    > {
+        let identity = gents_protocol::trigger_delivery::FireIdentity {
+            owner_did: self.owner.to_owned(),
+            trigger_id: self.trigger_id.to_owned(),
+            source_collection: "Schedule".to_owned(),
+            source_doc_id: self.document,
+        };
+        let session_id = self
+            .target_session
+            .map(str::to_owned)
+            .unwrap_or_else(|| identity.session_id());
+        let fire = gents_protocol::trigger_delivery::TriggerFire {
+            fire_key: identity.fire_key(),
+            request_id: identity.request_id(),
+            session_id: session_id.clone(),
+            identity,
+            task_id: "play".to_owned(),
+            goal_id: None,
+            goal_objective: None,
+            goal_token_budget: None,
+            goal_max_infrastructure_retries: None,
+            goal_assignment_applied: false,
+            emit_outcome: false,
+            queued_serial: false,
+            source_handoff_id: None,
+            reply_session_id: None,
+            shard_id: None,
+            attempt: None,
+            created_at: "2030-06-01T00:00:00Z".to_owned(),
+        };
+        let prepared = crate::triggers::engine::durable::PreparedFire {
+            receipt: fire.clone(),
+            target_existing: self.target_session.is_some(),
+            create_session: self.create_session,
+            replace_prior: self.replace_prior,
+            event_source_generation: None,
+            max_fires_per_hour: self.max_fires_per_hour,
+        };
+        let spec = pending_agent_request_spec(
+            gents_session::request::lifecycle::materialize::PendingAgentRequest {
+                node_did: self.owner,
+                agent_did: self.agent.did(),
+                content: "play",
+                execution_origin: ExecutionOrigin::Scheduled,
+                trigger_lineage: TriggerLineage {
+                    trigger_id: Some(self.trigger_id.to_owned()),
+                    trigger_kind: Some("schedule".to_owned()),
+                    ..Default::default()
+                },
+                conversation_title: None,
+                workspace_lineage: None,
+                requester_did: None,
+                trigger_doc_id: Some("player-red-document"),
+            },
+            &fire.request_id,
+            &session_id,
+            Some(&fire.fire_key),
+        )?;
+        let create = build_request(spec)?;
+        admit_trigger_delivery(
+            self.node,
+            ::identity::Did::new(self.agent.did()).unwrap(),
+            &prepared,
+            &create,
+            Some(self.agent),
+        )
+        .await
+    }
+}
+
 async fn keyed_delivery(
     node: &std::sync::Arc<EmbeddedNode>,
     owner: &str,
@@ -15,68 +125,10 @@ async fn keyed_delivery(
     session: &str,
     create_session: bool,
 ) -> Result<TaskDeliveryAdmission> {
-    let identity = gents_protocol::trigger_delivery::FireIdentity {
-        owner_did: owner.to_owned(),
-        trigger_id: "player-red".to_owned(),
-        source_collection: "Schedule".to_owned(),
-        source_doc_id: document.to_owned(),
-    };
-    let fire = gents_protocol::trigger_delivery::TriggerFire {
-        fire_key: identity.fire_key(),
-        request_id: identity.request_id(),
-        session_id: session.to_owned(),
-        identity,
-        task_id: "play".to_owned(),
-        goal_id: None,
-        goal_objective: None,
-        goal_token_budget: None,
-        goal_max_infrastructure_retries: None,
-        goal_assignment_applied: false,
-        emit_outcome: false,
-        queued_serial: false,
-        source_handoff_id: None,
-        reply_session_id: None,
-        shard_id: None,
-        attempt: None,
-        created_at: "2030-06-01T00:00:00Z".to_owned(),
-    };
-    let prepared = crate::triggers::engine::durable::PreparedFire {
-        receipt: fire.clone(),
-        target_existing: true,
-        create_session,
-        replace_prior: false,
-        event_source_generation: None,
-        max_fires_per_hour: gents_documents::DEFAULT_MAX_FIRES_PER_HOUR,
-    };
-    let spec = pending_agent_request_spec(
-        gents_session::request::lifecycle::materialize::PendingAgentRequest {
-            node_did: owner,
-            agent_did: agent.did(),
-            content: "play",
-            execution_origin: gents_session::request::lifecycle::ExecutionOrigin::Scheduled,
-            trigger_lineage: gents_session::request::lifecycle::TriggerLineage {
-                trigger_id: Some("player-red".to_owned()),
-                trigger_kind: Some("schedule".to_owned()),
-                ..Default::default()
-            },
-            conversation_title: None,
-            workspace_lineage: None,
-            requester_did: None,
-            trigger_doc_id: Some("player-red-document"),
-        },
-        &fire.request_id,
-        session,
-        Some(&fire.fire_key),
-    )?;
-    let create = build_request(spec)?;
-    write_trigger_delivery_with_identity(
-        node,
-        ::identity::Did::new(agent.did()).unwrap(),
-        &prepared,
-        &create,
-        Some(agent),
-    )
-    .await
+    let mut scenario = DeliveryScenario::new(node, owner, agent, "player-red", document);
+    scenario.target_session = Some(session);
+    scenario.create_session = create_session;
+    Ok(scenario.admit().await??)
 }
 
 /// The claim owner runs for each request as its own committed transaction;
@@ -787,4 +839,141 @@ async fn reserved_trigger_cause_is_refused() {
         .unwrap();
     assert_eq!(after["data"]["TriggerFire"].as_array().unwrap().len(), 0);
     assert_eq!(after["data"]["AgentRequest"].as_array().unwrap().len(), 0);
+}
+
+#[nuclei::test]
+async fn concurrent_burst_for_one_trigger_admits_without_transaction_conflicts() {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, Filter, Query, Selection,
+    };
+
+    let signed_home = gents_documents::test_support::SignedHome::start(
+        "trigger-burst-contention",
+        crate::lifecycle_hooks::composition(),
+    )
+    .await;
+    let binding = gents_inference::test_support::default_agent(&signed_home).await;
+    let (db, _user, _user_access) = signed_home.into_parts();
+    let agent =
+        gents_store::identity::resolve_agent_identity(db.node_identity.as_ref(), &binding).unwrap();
+    let owner = db.node_identity.did().to_owned();
+    let node = &db.node;
+
+    let results = futures::future::join_all((0..12).map(|i| {
+        DeliveryScenario::new(
+            node,
+            &owner,
+            agent.as_ref(),
+            "burst-parallel",
+            format!("doc-{i}"),
+        )
+        .admit()
+    }))
+    .await;
+    for (i, result) in results.iter().enumerate() {
+        let admitted = result
+            .as_ref()
+            .unwrap_or_else(|err| panic!("burst fire {i} failed: {err:#}"))
+            .as_ref()
+            .unwrap_or_else(|stop| panic!("burst fire {i} unexpectedly hit budget: {stop:?}"));
+        assert!(!admitted.duplicate);
+    }
+
+    let budget_results = futures::future::join_all((0..12).map(|i| {
+        let mut scenario = DeliveryScenario::new(
+            node,
+            &owner,
+            agent.as_ref(),
+            "burst-budget",
+            format!("doc-{i}"),
+        );
+        scenario.max_fires_per_hour = 5;
+        scenario.admit()
+    }))
+    .await;
+    let mut admitted_count = 0usize;
+    let mut budget_stopped = 0usize;
+    for (i, result) in budget_results.into_iter().enumerate() {
+        match result.unwrap_or_else(|err| panic!("budget burst fire {i} failed: {err:#}")) {
+            Ok(_) => admitted_count += 1,
+            Err(_) => budget_stopped += 1,
+        }
+    }
+    assert_eq!(admitted_count, 5, "budget burst must admit exactly 5 fires");
+    assert_eq!(
+        budget_stopped, 7,
+        "remaining 7 fires must stop cleanly on budget, not conflict"
+    );
+
+    let shared_key = "burst:shared-session";
+    let shared_results = futures::future::join_all((0..10).map(|i| {
+        let mut scenario = DeliveryScenario::new(
+            node,
+            &owner,
+            agent.as_ref(),
+            "burst-shared-session",
+            format!("doc-{i}"),
+        );
+        scenario.target_session = Some(shared_key);
+        scenario.create_session = true;
+        scenario.admit()
+    }))
+    .await;
+    for (i, result) in shared_results.into_iter().enumerate() {
+        let admitted = result
+            .unwrap_or_else(|err| panic!("shared-session burst fire {i} failed: {err:#}"))
+            .expect("shared-session burst within budget");
+        assert_eq!(admitted.request.session_id, shared_key);
+    }
+
+    let replace_results = futures::future::join_all((0..10).map(|i| {
+        let mut scenario = DeliveryScenario::new(
+            node,
+            &owner,
+            agent.as_ref(),
+            "burst-replace-prior",
+            format!("doc-{i}"),
+        );
+        scenario.replace_prior = true;
+        scenario.admit()
+    }))
+    .await;
+    for (i, result) in replace_results.into_iter().enumerate() {
+        result
+            .unwrap_or_else(|err| panic!("replace_prior burst fire {i} failed: {err:#}"))
+            .expect("replace_prior burst within budget");
+    }
+    let agent_access = gents_store::config_client::ConfigAccess::local_managed_agent(
+        node.clone(),
+        agent.did().parse().unwrap(),
+        agent.as_ref(),
+    )
+    .unwrap();
+    let query = Query::select(Selection::new().field(fields::LIFECYCLE_STATE))
+        .filter(Filter::eq(
+            fields::CAUSED_BY_TRIGGER_ID,
+            "burst-replace-prior",
+        ))
+        .render();
+    let rows = agent_access.read(&query).await.unwrap();
+    let states: Vec<&str> = rows["data"]["AgentRequest"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|row| row["lifecycle_state"].as_str())
+        .collect();
+    assert_eq!(states.len(), 10);
+    assert_eq!(
+        states.iter().filter(|&&state| state == "pending").count(),
+        1,
+        "replace_prior burst must leave exactly one pending request: {states:?}"
+    );
+    assert_eq!(
+        states
+            .iter()
+            .filter(|&&state| state == "superseded")
+            .count(),
+        9,
+        "replace_prior burst must supersede the other 9 requests: {states:?}"
+    );
 }

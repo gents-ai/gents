@@ -56,7 +56,8 @@ tempfile = "3"
 libc = "0.2"
 
 [dev-dependencies]
-defra-node = { workspace = true, features = ["http"] }
+# The schema migration tests run a real lens even when this crate is tested alone.
+defra-node = { workspace = true, features = ["http", "wasmtime-runtime"] }
 gents-claude = { workspace = true, features = ["transport"] }
 gents-documents = { path = ".", features = ["test-fixtures", "typescript", "schema-gen"] }
 gents-workspace-hack = { workspace = true }
@@ -64,3 +65,6 @@ gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-lean-vocab.workspace = true
 lens.workspace = true
 tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

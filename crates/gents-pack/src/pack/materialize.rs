@@ -16,17 +16,41 @@ use anyhow::{Context, Result};
 /// The caller holds `FileLock::shared(cache_lock(root.parent()))` so prune and
 /// remove cannot delete `root` mid-write.
 pub fn materialize(pack: &crate::pack::archive::PackArchive, root: &std::path::Path) -> Result<()> {
+    materialize_with_home(pack, root, None)
+}
+
+fn materialize_with_home(
+    pack: &crate::pack::archive::PackArchive,
+    root: &std::path::Path,
+    hardlink_home: Option<&std::path::Path>,
+) -> Result<()> {
     use std::io::Write;
     for path in std::iter::once("manifest.json")
         .chain(pack.manifest().metadata.assets.iter().map(String::as_str))
     {
         let destination = root.join(path);
-        confined_create_dir_all(root, destination.parent().context("asset parent")?)?;
+        let parent = destination.parent().context("asset parent")?;
+        confined_create_dir_all(root, parent)?;
         let bytes = pack.asset(path)?;
+        if let Some(source) = hardlink_home.and_then(|home| {
+            pack.unpacked_asset_path(path)
+                .filter(|src| src.starts_with(home))
+        }) {
+            match try_hardlink_asset(&source, &destination, bytes)? {
+                HardlinkOutcome::Linked => {
+                    sync_dir(parent)?;
+                    continue;
+                }
+                HardlinkOutcome::AlreadyExists => {
+                    verify_existing_destination(&destination, bytes)?;
+                    continue;
+                }
+                HardlinkOutcome::Fallback => {}
+            }
+        }
         // Stage beside the destination and publish without replacing it. Readers
         // never see a partial body, and an interrupted staging write cannot
         // poison the digest-addressed destination or overwrite operator edits.
-        let parent = destination.parent().context("asset parent")?;
         let mut staged = tempfile::Builder::new()
             .prefix(".staging-")
             .tempfile_in(parent)?;
@@ -34,27 +58,78 @@ pub fn materialize(pack: &crate::pack::archive::PackArchive, root: &std::path::P
         set_distribution_permissions(staged.as_file())?;
         staged.as_file().sync_all()?;
         match staged.persist_noclobber(&destination) {
-            Ok(_) => {
-                #[cfg(unix)]
-                std::fs::File::open(destination.parent().unwrap())?.sync_all()?;
-            }
+            Ok(_) => sync_dir(parent)?,
             Err(error) if error.error.kind() == std::io::ErrorKind::AlreadyExists => {
-                // The destination may have been swapped for a symlink after
-                // validation; re-read it through a no-follow open so a
-                // modified or replaced cache cannot be blessed here.
-                let file = no_follow_open(&destination)?;
-                let mut mapped = Vec::new();
-                std::io::Read::read_to_end(&mut &file, &mut mapped)?;
-                anyhow::ensure!(
-                    mapped == bytes,
-                    "installed asset was modified: {}",
-                    destination.display()
-                );
-                set_distribution_permissions(&file)?;
+                verify_existing_destination(&destination, bytes)?;
             }
             Err(error) => return Err(error.error.into()),
         }
     }
+    Ok(())
+}
+
+enum HardlinkOutcome {
+    Linked,
+    AlreadyExists,
+    Fallback,
+}
+
+fn try_hardlink_asset(
+    source: &std::path::Path,
+    destination: &std::path::Path,
+    expected: &[u8],
+) -> Result<HardlinkOutcome> {
+    let Some(file) = open_matching_regular_file(source, expected) else {
+        return Ok(HardlinkOutcome::Fallback);
+    };
+    set_distribution_permissions(&file)?;
+    match std::fs::hard_link(source, destination) {
+        Ok(()) => Ok(HardlinkOutcome::Linked),
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            Ok(HardlinkOutcome::AlreadyExists)
+        }
+        Err(_) => Ok(HardlinkOutcome::Fallback),
+    }
+}
+
+pub(crate) fn path_matches_bytes(path: &std::path::Path, expected: &[u8]) -> bool {
+    open_matching_regular_file(path, expected).is_some()
+}
+
+fn open_matching_regular_file(path: &std::path::Path, expected: &[u8]) -> Option<std::fs::File> {
+    let file = no_follow_open(path).ok()?;
+    if !file
+        .metadata()
+        .is_ok_and(|meta| meta.len() == expected.len() as u64)
+    {
+        return None;
+    }
+    let mut existing = Vec::with_capacity(expected.len());
+    std::io::Read::read_to_end(&mut &file, &mut existing).ok()?;
+    (existing == expected).then_some(file)
+}
+
+fn verify_existing_destination(destination: &std::path::Path, expected: &[u8]) -> Result<()> {
+    // The destination may have been swapped for a symlink after validation;
+    // re-read it through a no-follow open so a modified or replaced cache
+    // cannot be blessed here.
+    let file = no_follow_open(destination)?;
+    let mut mapped = Vec::new();
+    std::io::Read::read_to_end(&mut &file, &mut mapped)?;
+    anyhow::ensure!(
+        mapped == expected,
+        "installed asset was modified: {}",
+        destination.display()
+    );
+    set_distribution_permissions(&file)?;
+    Ok(())
+}
+
+fn sync_dir(dir: &std::path::Path) -> Result<()> {
+    #[cfg(unix)]
+    std::fs::File::open(dir)?.sync_all()?;
+    #[cfg(not(unix))]
+    let _ = dir;
     Ok(())
 }
 
@@ -125,7 +200,7 @@ fn ensure_root_dir(root: &std::path::Path) -> Result<()> {
 }
 
 /// Opens `path` without following a final symlink (O_NOFOLLOW on unix).
-fn no_follow_open(path: &std::path::Path) -> Result<std::fs::File> {
+pub(crate) fn no_follow_open(path: &std::path::Path) -> Result<std::fs::File> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -199,7 +274,7 @@ pub fn cached(
             .truncate(false)
             .open(parent.join(".cache.lock"))?,
     )?;
-    materialize(pack, &root)?;
+    materialize_with_home(pack, &root, Some(home))?;
     let marker = root.join(".gents-pack-cache-v1");
     let staged = tempfile::NamedTempFile::new_in(&root)?;
     set_distribution_permissions(staged.as_file())?;
@@ -450,6 +525,63 @@ mod tests {
         assert!(
             unowned.exists(),
             "directories without our marker are not ours"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cached_materialization_hardlinks_unpacked_assets_while_direct_materialize_copies() {
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+        let (_guard, fixture_dir) =
+            crate::test_support::fixture_pack_copy("assets_fixture", &serde_json::json!({}));
+        let (bytes, _) = crate::pack::archive::pack_dir(&fixture_dir).unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::pack::store::PackStore::new(home.path());
+        let stored = store.import(bytes.as_slice(), None).unwrap();
+        let archive = store.open(&stored.header.digest).unwrap();
+
+        let (cached_root, lease) = cached(home.path(), &archive).unwrap();
+        let external_root = tempfile::tempdir().unwrap();
+        materialize(&archive, external_root.path()).unwrap();
+
+        for path in std::iter::once("manifest.json").chain(
+            archive
+                .manifest()
+                .metadata
+                .assets
+                .iter()
+                .map(String::as_str),
+        ) {
+            let unpacked_path = archive.unpacked_asset_path(path).expect("unpacked path");
+            let unpacked_meta = std::fs::metadata(&unpacked_path).unwrap();
+            let cached_meta = std::fs::metadata(cached_root.join(path)).unwrap();
+            let external_meta = std::fs::metadata(external_root.path().join(path)).unwrap();
+
+            assert_eq!(
+                (cached_meta.dev(), cached_meta.ino()),
+                (unpacked_meta.dev(), unpacked_meta.ino()),
+                "cached asset {path} should share inode with packs/unpacked"
+            );
+            assert_eq!(cached_meta.permissions().mode() & 0o777, 0o644, "{path}");
+            assert_ne!(
+                (external_meta.dev(), external_meta.ino()),
+                (unpacked_meta.dev(), unpacked_meta.ino()),
+                "direct materialize({path}) into an external root must not alias packs/unpacked"
+            );
+        }
+
+        drop(lease);
+        assert!(matches!(
+            release_cache_root(&cached_root, || Ok(())).unwrap(),
+            CacheRelease::Removed
+        ));
+        let manifest_unpacked = archive
+            .unpacked_asset_path("manifest.json")
+            .expect("unpacked manifest");
+        assert_eq!(
+            std::fs::read(&manifest_unpacked).unwrap(),
+            archive.asset("manifest.json").unwrap()
         );
     }
 

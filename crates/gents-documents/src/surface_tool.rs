@@ -1,4 +1,5 @@
-//! Surface entries are either a create tool ([`WriteToolDecl`]) or a
+//! Surface entries are a create/upsert tool ([`WriteToolDecl`]), an
+//! ACP-governed bounded update tool ([`UpdateToolDecl`]), or a
 //! single-collection query tool ([`QueryToolDecl`]). Stored under an `entries`
 //! object envelope so DefraDB keeps the JSON scalar type.
 
@@ -10,14 +11,16 @@ use serde::{Deserialize, Serialize};
 use super::datastore_tool_surface::DatastoreToolSurfaceDocument;
 use super::serde_helpers;
 use super::tools::Tools;
+use super::update_tool::{validate_update_tool_declarations, UpdateToolDecl};
 use super::write_tool::{
-    reject_protected_collection_name, reject_tool_name_surface_collisions,
+    is_scalar_literal, reject_protected_collection_name, reject_tool_name_surface_collisions,
     validate_write_tool_declarations, WriteToolDecl, WriteToolField, WriteToolFieldFill,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct MergedSurfaceTools {
     pub write_tools: Vec<WriteToolDecl>,
+    pub update_tools: Vec<UpdateToolDecl>,
     pub query_tools: Vec<QueryToolDecl>,
     pub surface_of_tool: std::collections::BTreeMap<String, String>,
 }
@@ -127,6 +130,7 @@ pub fn merge_datastore_tool_surfaces<'a>(
     }
 
     let mut write_tools = Vec::new();
+    let mut update_tools = Vec::new();
     let mut query_tools = Vec::new();
     let mut surface_of_tool = std::collections::BTreeMap::new();
     let mut seen = RapidHashSet::new();
@@ -174,6 +178,7 @@ pub fn merge_datastore_tool_surfaces<'a>(
             surface_of_tool.insert(entry.tool_name().to_string(), surface_id.to_owned());
             match entry {
                 SurfaceToolDecl::Create(decl) => write_tools.push(decl.clone()),
+                SurfaceToolDecl::Update(decl) => update_tools.push(decl.clone()),
                 SurfaceToolDecl::Query(decl) => query_tools.push(decl.clone()),
             }
         }
@@ -181,6 +186,7 @@ pub fn merge_datastore_tool_surfaces<'a>(
 
     Ok(MergedSurfaceTools {
         write_tools,
+        update_tools,
         query_tools,
         surface_of_tool,
     })
@@ -247,6 +253,7 @@ pub(super) fn confirm_cached_datastore_tool(
         .is_some_and(|id| id == surface_id);
     let matching_declaration = match expected {
         SurfaceToolDecl::Create(decl) => merged.write_tools.contains(decl),
+        SurfaceToolDecl::Update(decl) => merged.update_tools.contains(decl),
         SurfaceToolDecl::Query(decl) => merged.query_tools.contains(decl),
     };
     anyhow::ensure!(
@@ -338,6 +345,7 @@ impl QueryToolDecl {
 pub enum SurfaceToolDecl {
     #[cfg_attr(feature = "typescript", ts(untagged))]
     Create(WriteToolDecl),
+    Update(UpdateToolDecl),
     Query(QueryToolDecl),
 }
 
@@ -345,6 +353,7 @@ impl SurfaceToolDecl {
     pub fn tool_name(&self) -> &str {
         match self {
             Self::Create(decl) => decl.tool_name.as_str(),
+            Self::Update(decl) => decl.tool_name.as_str(),
             Self::Query(decl) => decl.tool_name.as_str(),
         }
     }
@@ -352,7 +361,16 @@ impl SurfaceToolDecl {
     pub fn collection(&self) -> &str {
         match self {
             Self::Create(decl) => decl.collection.as_str(),
+            Self::Update(decl) => decl.collection.as_str(),
             Self::Query(decl) => decl.collection.as_str(),
+        }
+    }
+
+    pub fn output_obligation(&self) -> Option<&crate::WriteToolOutputObligation> {
+        match self {
+            Self::Create(decl) => decl.output_obligation.as_ref(),
+            Self::Update(decl) => decl.output_obligation.as_ref(),
+            Self::Query(_) => None,
         }
     }
 
@@ -372,17 +390,42 @@ impl SurfaceToolDecl {
                 }
                 Ok(())
             }
+            Self::Update(decl) => {
+                decl.validate()?;
+                if !decl.output_obligation_is_well_formed() {
+                    anyhow::bail!(
+                        "entry {:?} output_obligation.minimum_writes must be greater than zero and output_obligation.expected_count_field, when present, must name a required model-provided field",
+                        decl.tool_name,
+                    );
+                }
+                Ok(())
+            }
             Self::Query(decl) => {
                 validate_query_tool_declarations(std::slice::from_ref(decl), &[], &[])
             }
+        }
+    }
+
+    pub fn has_runtime_fill(&self) -> bool {
+        let is_runtime = |field: &WriteToolField| {
+            field
+                .fill
+                .as_ref()
+                .is_some_and(WriteToolFieldFill::is_runtime_fill)
+        };
+        match self {
+            Self::Create(decl) => decl.fields.iter().any(is_runtime),
+            Self::Update(decl) => decl.fields.iter().any(is_runtime),
+            Self::Query(decl) => decl.filter_fields.iter().any(is_runtime),
         }
     }
 }
 
 /// The authored shape the `Deserialize` impl below accepts. It trims `kind`
 /// with `str::trim`: a create entry's `kind` is absent, null, blank, `create`
-/// or `write`, and a query entry's is `query` or `read`. The canonical values
-/// stay an enum, and the padded spellings are one extra pattern member.
+/// or `write`, an upsert entry's is `upsert`, an update entry's is `update`,
+/// and a query entry's is `query`. The canonical values stay an enum, and the
+/// padded spellings are one extra pattern member.
 #[cfg(feature = "schema-gen")]
 impl schemars::JsonSchema for SurfaceToolDecl {
     fn schema_name() -> std::borrow::Cow<'static, str> {
@@ -391,6 +434,7 @@ impl schemars::JsonSchema for SurfaceToolDecl {
 
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         let create = generator.subschema_for::<WriteToolDecl>();
+        let update = generator.subschema_for::<UpdateToolDecl>();
         let query = generator.subschema_for::<QueryToolDecl>();
         let space = trimmed_class();
         let padded_create = super::noted(
@@ -404,6 +448,13 @@ impl schemars::JsonSchema for SurfaceToolDecl {
             serde_json::json!({
                 "type": "string",
                 "pattern": format!("^{space}*upsert{space}*$")
+            }),
+            "Surrounding whitespace is trimmed.",
+        );
+        let padded_update = super::noted(
+            serde_json::json!({
+                "type": "string",
+                "pattern": format!("^{space}*update{space}*$")
             }),
             "Surrounding whitespace is trimmed.",
         );
@@ -436,6 +487,14 @@ impl schemars::JsonSchema for SurfaceToolDecl {
                         "key_fields": { "type": "array" }
                     },
                     "required": ["kind", "key_fields"]
+                },
+                {
+                    "allOf": [update],
+                    "properties": { "kind": { "anyOf": [
+                        { "enum": ["update"] },
+                        padded_update
+                    ] } },
+                    "required": ["kind"]
                 },
                 {
                     "allOf": [query],
@@ -494,6 +553,19 @@ impl Serialize for SurfaceToolDecl {
                 .serialize(serializer)
             }
             Self::Create(decl) => decl.serialize(serializer),
+            Self::Update(decl) => {
+                #[derive(Serialize)]
+                struct Update<'a> {
+                    kind: &'static str,
+                    #[serde(flatten)]
+                    decl: &'a UpdateToolDecl,
+                }
+                Update {
+                    kind: "update",
+                    decl,
+                }
+                .serialize(serializer)
+            }
             Self::Query(decl) => {
                 use serde::ser::SerializeMap;
                 let mut map = serializer.serialize_map(Some(6))?;
@@ -526,23 +598,14 @@ impl<'de> Deserialize<'de> for SurfaceToolDecl {
             "query" => Ok(Self::Query(
                 serde_path_to_error::deserialize(value).map_err(serde::de::Error::custom)?,
             )),
+            "update" => {
+                let decl: UpdateToolDecl = serde_path_to_error::deserialize(value)
+                    .map_err(format_surface_entry_error)?;
+                Ok(Self::Update(decl))
+            }
             kind @ ("create" | "write" | "upsert") => {
-                let decl: WriteToolDecl = serde_path_to_error::deserialize(value).map_err(|error| {
-                    let path = error.path().to_string();
-                    let detail = error.into_inner().to_string();
-                    let rendered = if path.is_empty() || path == "." {
-                        detail
-                    } else {
-                        format!("{path}: {detail}")
-                    };
-                    if path.contains("key_fields") {
-                        serde::de::Error::custom(format!(
-                            "{rendered}; key_fields must be an array of field name strings like [\"id\"], not objects"
-                        ))
-                    } else {
-                        serde::de::Error::custom(rendered)
-                    }
-                })?;
+                let decl: WriteToolDecl = serde_path_to_error::deserialize(value)
+                    .map_err(format_surface_entry_error)?;
                 match (kind, decl.key_fields.is_some()) {
                     ("upsert", false) => Err(serde::de::Error::custom(
                         "an upsert entry needs key_fields: the fields that find its document",
@@ -554,9 +617,29 @@ impl<'de> Deserialize<'de> for SurfaceToolDecl {
                 }
             }
             other => Err(serde::de::Error::custom(format!(
-                "surface entry kind must be \"create\", \"upsert\" or \"query\", got {other:?}"
+                "surface entry kind must be \"create\", \"upsert\", \"update\" or \"query\", got {other:?}"
             ))),
         }
+    }
+}
+
+fn format_surface_entry_error<E>(error: serde_path_to_error::Error<serde_json::Error>) -> E
+where
+    E: serde::de::Error,
+{
+    let path = error.path().to_string();
+    let detail = error.into_inner().to_string();
+    let rendered = if path.is_empty() || path == "." {
+        detail
+    } else {
+        format!("{path}: {detail}")
+    };
+    if path.contains("key_fields") {
+        E::custom(format!(
+            "{rendered}; key_fields must be an array of field name strings like [\"id\"], not objects"
+        ))
+    } else {
+        E::custom(rendered)
     }
 }
 
@@ -724,8 +807,13 @@ pub(crate) fn validate_query_tool_declarations(
                 ));
             }
             if field.fill.is_some() && field.required {
+                let reason = if matches!(field.fill, Some(WriteToolFieldFill::Literal(_))) {
+                    "fixed by the surface"
+                } else {
+                    "runtime-filled"
+                };
                 return Err(anyhow::anyhow!(
-                    "query_tools[{i}] (tool {:?}) filter_fields[{j}] {:?} is runtime-filled and cannot be required",
+                    "query_tools[{i}] (tool {:?}) filter_fields[{j}] {:?} is {reason} and cannot be required",
                     decl.tool_name,
                     field.name
                 ));
@@ -738,6 +826,13 @@ pub(crate) fn validate_query_tool_declarations(
                         source_field
                     )
                 })?;
+            }
+            if let Some(WriteToolFieldFill::Literal(value)) = &field.fill {
+                anyhow::ensure!(
+                    is_scalar_literal(value),
+                    "query_tools[{i}] (tool {:?}) filter_fields[{j}] literal fill must be a scalar string, number, or boolean",
+                    decl.tool_name
+                );
             }
         }
         if !seen_tool_names.insert(decl.tool_name.trim()) {
@@ -752,6 +847,7 @@ pub(crate) fn validate_query_tool_declarations(
 
 pub fn validate_surface_tool_names(
     write_tools: &[WriteToolDecl],
+    update_tools: &[UpdateToolDecl],
     query_tools: &[QueryToolDecl],
     cli_tool_names: &[String],
     additional_tool_names: &[String],
@@ -759,6 +855,8 @@ pub fn validate_surface_tool_names(
     validate_write_tool_declarations(write_tools, cli_tool_names, additional_tool_names)?;
     let mut extra = additional_tool_names.to_vec();
     extra.extend(write_tools.iter().map(|decl| decl.tool_name.clone()));
+    validate_update_tool_declarations(update_tools, cli_tool_names, &extra)?;
+    extra.extend(update_tools.iter().map(|decl| decl.tool_name.clone()));
     validate_query_tool_declarations(query_tools, cli_tool_names, &extra)?;
     Ok(())
 }

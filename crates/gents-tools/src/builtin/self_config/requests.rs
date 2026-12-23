@@ -322,6 +322,21 @@ where
                 }
                 .into())
             }
+            Err(error @ ToolsOperationError::ExceedsTenantCeiling { .. }) => {
+                let next_call = match stored
+                    .get("tools_id")
+                    .and_then(Value::as_str)
+                    .filter(|_| qualify_tools_get)
+                {
+                    Some(tools_id) => json!({"argv": ["tools", "get"], "target_id": tools_id}),
+                    None => command::guidance::next_call(error.recovery()),
+                };
+                Err(command::CommandGuidance {
+                    message: error.to_string(),
+                    next_call,
+                }
+                .into())
+            }
             Err(other) => Err(other.into()),
         }
     });
@@ -506,7 +521,13 @@ pub(super) fn automation_request(
                     gents_documents::reject_protected_collection_name(collection)?;
                     anyhow::ensure!(
                         gents_documents::collection_is_installed(txn, collection).await?,
-                        "event source source_collection {collection:?} is not an installed collection; install its schema first with the schema tool (argv:[\"help\",\"collection\"])"
+                        "event source source_collection {collection:?} is not an installed collection; install its schema first with db (argv:[\"help\",\"schema\",\"collection\"])"
+                    );
+                }
+                if let Some(filter) = merged.get("filter").filter(|value| !value.is_null()) {
+                    anyhow::ensure!(
+                        filter.is_string(),
+                        "filter must be a string holding a GraphQL object literal with unquoted keys, e.g. \"{{status: {{_eq: \\\"open\\\"}}}}\", not a JSON object; see [\"help\",\"event-source\"]"
                     );
                 }
             }

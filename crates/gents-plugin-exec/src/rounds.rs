@@ -276,11 +276,15 @@ where
         }
         let asked = match asked(&calls, &outcome.output) {
             Ok(None) => {
-                return Ok(PluginOutcome {
+                let mut final_outcome = PluginOutcome {
                     fuel_used: fuel,
                     wall_ms: elapsed_ms(started, now()),
                     ..outcome
-                });
+                };
+                if let Some(session) = calls.tools.as_mut() {
+                    session.attach_forwarded_parts(&mut final_outcome);
+                }
+                return Ok(final_outcome);
             }
             Ok(Some(asked)) => asked,
             Err(why) => return Ok(refused(started, now(), fuel, PluginVerdict::BadOutput, why)),

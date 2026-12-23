@@ -430,6 +430,11 @@ resources:
         types: [actor]
       - name: workspace_selected_by
         types: [configuration->reader, agents->executor]
+      - name: archive_worker
+        types: [actor]
+      - name: archive_manager
+        types: [actor]
+        manages: [archive_worker]
       - name: session_writer
         types: [actor]
       - name: administrator
@@ -473,10 +478,14 @@ resources:
         types: [actor]
       - name: working_agent
         types: [actor]
+      - name: archive
+        types: [agents->archive_worker]
     permissions:
       - name: read
-        expr: reader + working_agent + parent->session_read
+        expr: reader + working_agent + archive + parent->session_read
       - name: update
+        expr: working_agent + archive + parent->session_admin
+      - name: interrupt
         expr: working_agent + parent->session_admin
       - name: delete
         expr: parent->session_admin
@@ -633,7 +642,7 @@ resources:
       - name: read
         expr: parent->read
       - name: update
-        expr: parent->update
+        expr: parent->interrupt
       - name: delete
         expr: parent->delete
   - name: command_task_runs
