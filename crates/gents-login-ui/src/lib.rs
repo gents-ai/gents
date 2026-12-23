@@ -345,6 +345,10 @@ mod tests {
 
         let wake_server = server.clone();
         let blocked = thread::spawn(move || wake_server.recv());
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "synchronous unit test pauses briefly so the worker thread enters accept() before unblock()"
+        )]
         thread::sleep(Duration::from_millis(30));
         server.unblock();
         let wake_err = blocked
