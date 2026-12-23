@@ -326,7 +326,8 @@ mod conformance {
     #[test]
     fn compaction_events_only_prompt_a_fresh_read() {
         let root = gents_protocol::schemas::INFERENCE_CALL_NAME;
-        let query = super::super::change_subscription(root, None);
+        let query = super::super::remote::compaction_subscription();
+        assert!(!super::super::change_subscription(root, Some("node")).contains("call_kind"));
         assert!(query.contains(r#"call_kind: { _eq: "compaction" }"#));
         for deleted in [false, true] {
             let event = serde_json::json!({"data":{"InferenceCall":[{"_docID":"call","_deleted":deleted}]}});

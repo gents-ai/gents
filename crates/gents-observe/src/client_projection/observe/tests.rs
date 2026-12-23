@@ -2779,7 +2779,7 @@ async fn compaction_stream_excludes_normal_inference_and_wakes_on_both_edges() {
     let fixture = ObservedRuntime::start().await;
     let mut stream = fixture
         .access
-        .subscribe(&change_subscription(INFERENCE_CALL_NAME, None))
+        .subscribe(&super::remote::compaction_subscription())
         .await
         .unwrap();
     let create = async |kind: &str| {

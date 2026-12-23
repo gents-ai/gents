@@ -538,21 +538,21 @@ pub fn change_subscription(collection: &str, node_did: Option<&str>) -> String {
         gents_protocol::schemas::GOAL_NAME => " session_id",
         _ => "",
     };
-    let mut filters = Vec::new();
-    if let Some(node) = node_did {
+    let filter = node_did.map_or(String::new(), |node| {
         let node = gents_store::graphql::escape_graphql_string(node);
-        filters.push(format!("node_did: {{ _eq: \"{node}\" }}"));
-    }
-    if collection == gents_protocol::schemas::INFERENCE_CALL_NAME {
-        filters.push(r#"call_kind: { _eq: "compaction" }"#.to_owned());
-    }
-    let filter = if filters.is_empty() {
-        String::new()
-    } else {
-        format!(", filter: {{ {} }}", filters.join(", "))
-    };
+        format!(", filter: {{ node_did: {{ _eq: \"{node}\" }} }}")
+    });
     format!(
         "subscription {{ {collection}(showDeleted: true{filter}) {{ _docID _deleted{scope} }} }}"
+    )
+}
+
+/// Desktop needs a transcript refresh only for compaction. The shell follows
+/// every inference call to update its context gauge.
+pub(super) fn compaction_subscription() -> String {
+    let collection = gents_protocol::schemas::INFERENCE_CALL_NAME;
+    format!(
+        r#"subscription {{ {collection}(showDeleted: true, filter: {{ call_kind: {{ _eq: "compaction" }} }}) {{ _docID _deleted }} }}"#
     )
 }
 
@@ -572,12 +572,12 @@ async fn arm(
     let roots = OBSERVED_COLLECTIONS
         .iter()
         .copied()
-        .chain([
-            "AgentToolControl",
-            "AgentToolControlClaim",
-            gents_protocol::schemas::INFERENCE_CALL_NAME,
-        ])
+        .chain(["AgentToolControl", "AgentToolControlClaim"])
         .map(|collection| (collection, change_subscription(collection, None)))
+        .chain([(
+            gents_protocol::schemas::INFERENCE_CALL_NAME,
+            compaction_subscription(),
+        )])
         .collect::<Vec<_>>();
     /* every root is opened at once: one round trip for the set instead of one
     per root, and a slow handshake does not hold the rest back. All are
