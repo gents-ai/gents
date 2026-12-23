@@ -13,7 +13,7 @@ import {
   type SessionGoalRead,
   type SessionRowsView,
 } from "@source-inc/gents-desktop-client";
-import type { SessionLoadState } from "../lib/loadingStatus";
+import { selectionMatches, type SessionLoadState } from "../lib/loadingStatus";
 import type { HeldRows } from "../ui/lib/transcriptRows";
 import { equal, listedSession, nodeOf, sessionKeyOf } from "./fleetStore";
 import type { ShellStores } from "./shellProjection";
@@ -58,23 +58,30 @@ export function historyScope(
   const node = nodeOf(fleet, nodeDid);
   const summary = listedSession(fleet, nodeDid, sessionId);
   if (
-    !clientDid ||
     stopping ||
     !session ||
     preview ||
-    selected.nodeDid !== nodeDid ||
-    selected.sessionId !== sessionId ||
+    !selectionMatches(selected.sessionId, selected.nodeDid, session) ||
     session.nodeDid !== nodeDid ||
     session.sessionId !== sessionId ||
     load.found === false ||
-    !node?.operatorAccess ||
-    node.runtimeConnection === "refused" ||
-    !summary ||
-    summary.unreadableReason ||
-    summary.nodeDid !== nodeDid
+    node?.runtimeConnection === "refused" ||
+    summary?.unreadableReason ||
+    (summary && summary.nodeDid !== nodeDid)
   )
     return null;
-  return JSON.stringify([clientDid, sessionKeyOf(summary)]);
+  const listed = summary && sessionKeyOf(summary);
+  const access = node?.operatorAccess;
+  return {
+    selectedNode: selected.nodeDid,
+    clientDid,
+    access,
+    listed,
+    shared:
+      selected.nodeDid === nodeDid && clientDid && access && listed
+        ? JSON.stringify([clientDid, listed])
+        : null,
+  };
 }
 
 /* History belongs to one continuous selection, not a screen or a recent read.
@@ -95,21 +102,41 @@ export function createSessionHistory(owner: string | null = null) {
     stores: HistoryStores,
     nodeDid: string | null,
     sessionId: string | null,
-    scope: string,
+    scope: string | null,
   ) => {
-    const current = () => historyScope(stores, nodeDid, sessionId) === scope;
-    if (!current()) return false;
+    const current = () => historyScope(stores, nodeDid, sessionId);
+    const initial = current();
+    const shared = history === stores.session.history;
+    if (!initial || (shared && (!scope || initial.shared !== scope))) return false;
     if (release) return true;
+    /* A private read may precede the first listing. Bind the requester at
+       publication, not the next render: removal and regrant can precede it. */
+    let observed = initial;
     const check = () => {
-      if (!current()) clear();
+      const next = current();
+      if (
+        !next ||
+        observed.selectedNode !== next.selectedNode ||
+        (observed.clientDid && observed.clientDid !== next.clientDid) ||
+        (observed.access !== undefined && observed.access !== next.access) ||
+        (observed.listed && observed.listed !== next.listed)
+      )
+        clear();
+      else observed = next;
     };
     const stop = [stores.client, stores.fleet, stores.session, stores.selection].map(
       (store) => store.subscribe(check),
     );
+    if (!shared)
+      stop.push(
+        stores.session.history.subscribe((next, before) => {
+          if (next.epoch !== before.epoch) clear();
+        }),
+      );
     release = () => stop.forEach((unsubscribe) => unsubscribe());
     return true;
   };
-  return Object.assign(history, { clear, follow });
+  return Object.assign(history, { clear, follow, following: () => !!release });
 }
 
 const NO_ITEMS: readonly RenderedTimelineItem[] = [];

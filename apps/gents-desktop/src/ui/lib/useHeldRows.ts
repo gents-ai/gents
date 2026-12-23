@@ -28,10 +28,20 @@ export function useHeldRows(
   stores?: ShellStores,
   oldestItemKey?: string | null,
 ) {
-  const scope = stores && historyScope(stores, nodeDid, sessionId);
-  const key = scope ?? ownerKey(nodeDid, sessionId);
-  const shared = scope ? stores?.session.history : null;
-  const history = useMemo(() => shared ?? createSessionHistory(key), [key, shared]);
+  const localKey = ownerKey(nodeDid, sessionId);
+  const { local, shared } = useMemo(
+    () => ({ local: createSessionHistory(localKey), shared: stores?.session.history }),
+    [localKey, stores],
+  );
+  useLayoutEffect(() => local.clear, [local]);
+  /* A first listing cannot vouch for pages already requested in this view.
+     Keep their owner private until withdrawal or unmount. */
+  const scope =
+    stores && !local.following()
+      ? (historyScope(stores, nodeDid, sessionId)?.shared ?? null)
+      : null;
+  const key = scope ?? localKey;
+  const history = shared && scope ? shared : local;
   const { epoch, rows, owner } = useStore(history);
   const current = owner === key ? rows : null;
   const drawn = useMemo(
@@ -50,6 +60,7 @@ export function useHeldRows(
   );
   const failedRead = useRef<(() => void) | null>(null);
   const busy = useRef(false);
+  const lastWasJump = useRef(false);
   const failures = useRef(0);
   const retry = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -58,6 +69,7 @@ export function useHeldRows(
     if (retry.current) clearTimeout(retry.current);
     latest.current += 1;
     busy.current = false;
+    lastWasJump.current = false;
     failures.current = 0;
     failedRead.current = null;
     setLoading(null);
@@ -75,9 +87,10 @@ export function useHeldRows(
       landed?: () => void,
     ) => {
       if (busy.current || history.getState().epoch !== epoch) return;
-      if (stores && scope && !history.follow(stores, nodeDid, sessionId, scope)) return;
+      if (stores && !history.follow(stores, nodeDid, sessionId, scope)) return;
       if (retry.current) clearTimeout(retry.current);
       busy.current = true;
+      lastWasJump.current = kind === "jump";
       const mine = ++latest.current;
       setLoading(kind);
       setFailure(null);
@@ -164,6 +177,9 @@ export function useHeldRows(
     },
     [read],
   );
+  const cancelJump = useCallback(() => {
+    if (lastWasJump.current && (busy.current || failedRead.current)) cancel();
+  }, [cancel]);
   const reset = useCallback(() => {
     if (history.getState().epoch === epoch) history.clear();
   }, [history, epoch]);
@@ -173,5 +189,15 @@ export function useHeldRows(
     failedRead.current?.();
   }, []);
 
-  return { ...drawn, loading, failure, retryRead, loadOlder, loadNewer, jump, reset };
+  return {
+    ...drawn,
+    loading,
+    failure,
+    retryRead,
+    loadOlder,
+    loadNewer,
+    jump,
+    cancelJump,
+    reset,
+  };
 }

@@ -1221,6 +1221,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       : undefined;
     const target = byItem ?? byMessage ?? nearest;
     if (target) {
+      if (!read) rows.cancelJump();
       jumpedFor.current = null;
       list.goTo({ key: entryKey(target), offset: PLACE_OFFSET });
       messagePlaces.landed(asked.id, target === byItem);

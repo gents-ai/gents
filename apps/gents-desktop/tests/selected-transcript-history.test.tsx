@@ -6,6 +6,7 @@ import {
 } from "@source-inc/gents-desktop-client";
 import { writeSession } from "../src/hooks/sessionStore";
 import { useHeldRows } from "../src/ui/lib/useHeldRows";
+import { messagePlaces, openAt } from "../src/ui/app/messagePlaces";
 import { resetSessionViews, sessionViews } from "../src/ui/app/sessionViews";
 import { useSelectedSession } from "../src/ui/hooks/useSelectedSession";
 import { TranscriptPanel } from "../src/ui/screens/Transcript";
@@ -79,6 +80,8 @@ function Transcript({
 
 afterEach(() => {
   cleanup();
+  const pending = messagePlaces.request();
+  if (pending) messagePlaces.landed(pending.id, false);
   resetSessionViews();
 });
 
@@ -110,11 +113,12 @@ it("reopens the still selected chat with all 56 rows and no second read of the s
   expect(fetchSessionRows).toHaveBeenCalledTimes(1);
 });
 
-function chat() {
+function chat(initial: ReturnType<typeof node> | null = deployment) {
   const fetchSessionRows = vi.fn().mockResolvedValue(page);
   const app = testApp({
     api: { fetchSessionRows },
-    deployments: [deployment],
+    deployments: initial ? [initial] : [],
+    selection: { nodeDid: initial?.nodeDid ?? null },
     session: tip,
   });
   const mount = () =>
@@ -131,6 +135,84 @@ function chat() {
     });
   return { app, mount, fetchSessionRows };
 }
+
+it.each(["saved", "explicit"])(
+  "lands the %s place once when the selection is first listed during the jump",
+  async (source) => {
+    const { app, mount, fetchSessionRows } = chat(node());
+    const around = deferred<SessionRowsView>();
+    fetchSessionRows.mockReturnValueOnce(around.promise);
+    if (source === "saved")
+      sessionViews.setPlace(sessionId, { key: "row-61", sequence: 61, offset: 40 });
+    const view = renderRouted(app, { name: "session", sessionId, nodeDid }, () => (
+      <Transcript />
+    ));
+    if (source === "explicit")
+      act(() => openAt({ sessionId, nodeDid, itemKey: "row-61", sequence: 61 }));
+    expect(fetchSessionRows).toHaveBeenCalledWith(
+      expect.objectContaining({ window: { kind: "around", sequence: 61 } }),
+    );
+    act(() => {
+      publish(app, [deployment]);
+      writeSession(app.stores.session, { ...tip });
+    });
+    await act(async () => around.resolve(page));
+    expect(view.container.querySelector("[data-transcript-list]")).toHaveAttribute(
+      "data-rows",
+      "56",
+    );
+    expect(messagePlaces.request()).toBeNull();
+    expect(fetchSessionRows).toHaveBeenCalledTimes(1);
+    view.unmount();
+    expect(mount().result.current.items).toEqual(tip.timelineItems);
+  },
+);
+
+it("keeps an accepted unlisted page on screen but never shares it", async () => {
+  const { app, mount, fetchSessionRows } = chat(node());
+  const first = mount();
+  await act(async () => first.result.current.loadOlder());
+  expect(first.result.current.items).toHaveLength(56);
+  act(() => publish(app, [deployment]));
+  first.rerender();
+  expect(first.result.current.items).toHaveLength(56);
+  expect(first.result.current.olderBefore).toBe(40);
+  expect(mount().result.current.items).toEqual(tip.timelineItems);
+  expect(fetchSessionRows).toHaveBeenCalledTimes(1);
+});
+
+it("can still page a selected snapshot privately before the fleet names a node", async () => {
+  const { mount } = chat(null);
+  const first = mount();
+  await act(async () => first.result.current.loadOlder());
+  expect(first.result.current.items).toHaveLength(56);
+  expect(mount().result.current.items).toEqual(tip.timelineItems);
+});
+
+it("lets an explicit place already on screen supersede a pending jump without a replacement read", async () => {
+  const { app, fetchSessionRows } = chat();
+  const around = deferred<SessionRowsView>();
+  fetchSessionRows.mockReturnValueOnce(around.promise);
+  sessionViews.setPlace(sessionId, { key: "row-10", sequence: 10, offset: 40 });
+  const view = renderRouted(app, { name: "session", sessionId, nodeDid }, () => (
+    <Transcript />
+  ));
+  act(() => openAt({ sessionId, nodeDid, itemKey: "row-92", sequence: 92 }));
+  expect(messagePlaces.request()).toBeNull();
+  await act(async () =>
+    around.resolve({
+      ...page,
+      rows: messages(0, 40),
+      coveredFrom: 0,
+      coveredThrough: 39,
+    }),
+  );
+  expect(view.container.querySelector("[data-transcript-list]")).toHaveAttribute(
+    "data-rows",
+    "16",
+  );
+  expect(fetchSessionRows).toHaveBeenCalledTimes(1);
+});
 
 it("does not share the selected history with previews, read-only transcripts or a second app", async () => {
   const { app, mount } = chat();
@@ -223,6 +305,13 @@ const withdrawals: [string, (app: App) => void][] = [
   ],
 ];
 
+function restore(app: App) {
+  app.stores.client.setState({ stopping: false });
+  publish(app, [deployment]);
+  app.stores.selection.setState({ sessionId, nodeDid });
+  writeSession(app.stores.session, tip);
+}
+
 it.each(withdrawals)(
   "cannot resurrect history after %s while the transcript is unmounted",
   async (_, withdraw) => {
@@ -232,11 +321,30 @@ it.each(withdrawals)(
     expect(first.result.current.items).toHaveLength(56);
     first.unmount();
     withdraw(app);
-    app.stores.client.setState({ stopping: false });
-    publish(app, [deployment]);
-    app.stores.selection.setState({ sessionId, nodeDid });
-    writeSession(app.stores.session, tip);
+    restore(app);
     expect(mount().result.current.items).toEqual(tip.timelineItems);
+  },
+);
+
+it.each(withdrawals)(
+  "drops private pages and pending jumps after first listing then %s before the next draw",
+  async (_, withdraw) => {
+    const { app, mount, fetchSessionRows } = chat(node());
+    const first = mount();
+    await act(async () => first.result.current.loadOlder());
+    const late = deferred<SessionRowsView>();
+    const landed = vi.fn();
+    fetchSessionRows.mockReturnValueOnce(late.promise);
+    act(() => first.result.current.jump(61, landed));
+    act(() => {
+      publish(app, [deployment]);
+      withdraw(app);
+      restore(app);
+    });
+    expect(first.result.current.items).toEqual(tip.timelineItems);
+    await act(async () => late.resolve(page));
+    expect(landed).not.toHaveBeenCalled();
+    expect(first.result.current.items).toEqual(tip.timelineItems);
   },
 );
 
