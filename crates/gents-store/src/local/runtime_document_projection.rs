@@ -215,7 +215,9 @@ fn household_genesis_access(collection: &str, resource: &str) -> Option<db::Gene
                 | "EnrollmentRenewalIntent"
                 | "EnrollmentRenewalOffer"
         ))
-    .then_some(db::GenesisReadAccess::AddressedBy("initial_reader_did"))
+    .then_some(db::GenesisReadAccess::AddressedBy(
+        "initial_reader_did".to_string(),
+    ))
 }
 
 #[async_trait::async_trait]
