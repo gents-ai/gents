@@ -5,6 +5,7 @@ import { DraftActions, NumberRow, RefRow, TagsRow, TextRow } from "./editors";
 import { useDraft } from "./draft";
 import { Fact, focusField, Group, PathFact, Row, Unfold } from "./rows";
 import { LocalServer } from "./LocalServer";
+import { OtherDevices } from "./OtherDevices";
 import { AgentCard } from "./AgentCard";
 import { CONNECTION_GROUP, ConnectionGroup } from "./ConnectionGroup";
 import { saveDefault } from "./BehaviorsPanel";
@@ -222,7 +223,12 @@ export function AgentPanel({
           </Fact>
         </Row>
       </Group>
-      {isLocalNode(deployment, bootstrap?.initNodeDid) && <LocalServer />}
+      {isLocalNode(deployment, bootstrap?.initNodeDid) && (
+        <>
+          <LocalServer />
+          <OtherDevices />
+        </>
+      )}
     </div>
   );
 }

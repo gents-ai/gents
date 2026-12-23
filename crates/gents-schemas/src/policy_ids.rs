@@ -67,7 +67,7 @@ impl HomePolicyIds {
     /// counter 0, so every such home holds the same IDs.
     pub fn node_store() -> &'static Self {
         const NODE_STORE: HomePolicyIds = HomePolicyIds {
-            household: "571e37c3ea62e872e5d5a109cfaa98faaf041dd034aa20e4cd060db855bbaf57",
+            household: "a73a4f6a6a88858c469ef4f8c85ab78288bf9751a5544b6c4d697085ca51263c",
             mailbox: "3280e28893c64e447bd5aaaaa93985ba5694380b7ed482c007dd9e448a4a8f30",
             client_journal: "0db680be49781d06d5793ca0eecc8fad2b1a5d05467c535325ddeb148f679b9c",
             tool_file_change: "2e14bb0746cf90a5e955db6b9bb5d9098f6aa0776849c8bcb68db4dd1e67ea82",

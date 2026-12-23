@@ -855,3 +855,12 @@ pub struct RuntimeAccessDecisionRequest {
     pub request_id: String,
     pub decision: gents_protocol::client_access::ClientAccessDecision,
 }
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ManagedServerReachRequest {
+    /// One of this computer's offered addresses, or `None` for this computer only.
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
+    pub address: Option<String>,
+}

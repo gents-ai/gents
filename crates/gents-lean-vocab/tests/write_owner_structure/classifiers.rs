@@ -47,6 +47,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-pack/src/pack/registry.rs", &["RegistryError::in_chain"]),
     ("crates/gents-pack/src/plugin.rs", &["GuestTrap::in_chain", "GuestTrap::raised_by"]),
     ("crates/gents-pack/src/plugin/http_calls.rs", &["InternalAddress::in_chain"]),
+    ("crates/gents-pack/src/plugin/model_binding.rs", &["ModelRouteError::is_runtime_only"]),
     ("crates/gents-pack/src/plugin/store.rs", &["PublishedPluginReadError::error_chain_is_busy"]),
     ("crates/gents-plugin-exec/src/executor.rs", &["PluginResolutionError::public_refusal_message_in"]),
     ("crates/gents-protocol/src/database_error.rs", &["is_storage_full"]),
