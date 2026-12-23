@@ -1106,10 +1106,11 @@ async fn a_deliberate_grant_waits_for_the_pass_in_flight() -> anyhow::Result<()>
     home.withdraw_denial_as_node(member.as_str(), &member)
         .await?;
     let owner = home.owner().await?;
+    let node_doc = home.node_doc.clone();
     let gate = crate::identity::client_access_gate(&home.node);
     let pass = gate.lock().await;
     let grant =
-        owner.add_actor_relationship("Node", &home.node_doc, NODE_ADMINISTRATOR_RELATION, &member);
+        owner.add_actor_relationship("Node", &node_doc, NODE_ADMINISTRATOR_RELATION, &member);
     let mut grant = std::pin::pin!(grant);
     assert!(futures::poll!(&mut grant).is_pending());
     drop(pass);
