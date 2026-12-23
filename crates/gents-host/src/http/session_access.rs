@@ -6,7 +6,9 @@ use axum::{
 };
 use defra_http::ExtractIdentity;
 use gents_protocol::operations::session::{SessionAccessInput, SessionOperationError};
-use gents_store::config_client::{client_authentication::ClientAuthorization, ConfigAccess};
+use gents_store::config_client::{
+    client_authentication::ClientAuthorization, user_write::PresentedDelegation, ConfigAccess,
+};
 
 use super::{access::failure, router::RuntimeHttpState};
 
@@ -78,7 +80,9 @@ fn operation_access(
             "Connect this client before managing session access.",
         )
     })?;
+    let presented = PresentedDelegation::of_request(&node, &identity.context(), actor.as_str());
     ConfigAccess::local_as(node, actor)
+        .with_presented_delegation(presented)
         .with_client_authorization(authorization)
         .map_err(|_| {
             failure(

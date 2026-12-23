@@ -6,6 +6,27 @@ use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 use gents_store::test_support::grant_operator_user;
 
+async fn delegated_local_access(
+    home: &gents_documents::test_support::SignedHome,
+    identity: &dyn NodeIdentity,
+) -> ConfigAccess {
+    let endpoint = match home.store.client_access(identity) {
+        ConfigAccess::Graphql(endpoint) => endpoint,
+        _ => unreachable!("TestStore serves a GraphQL client endpoint"),
+    };
+    let authorization = endpoint
+        .client_authorization()
+        .await
+        .unwrap()
+        .expect("a held client identity mints authorization");
+    ConfigAccess::local_as(
+        home.store.node.clone(),
+        identity::Did::new(identity.did()).unwrap(),
+    )
+    .with_client_authorization(authorization)
+    .unwrap()
+}
+
 async fn session_visible(access: &ConfigAccess, session_doc: &str) -> bool {
     let query = format!(
         r#"{{ AgentSession(filter: {{_docID: {{_eq: "{}"}}}}) {{ _docID }} }}"#,
@@ -71,10 +92,7 @@ async fn session_access_grants_lists_revokes_and_revives_native_roles() {
         &grantee,
     )
     .await;
-    let owner_local = ConfigAccess::local_as(
-        home.store.node.clone(),
-        identity::Did::new(home.user.did()).unwrap(),
-    );
+    let owner_local = delegated_local_access(&home, &home.user).await;
     let grantee_access = home.store.client_access(&grantee);
     let list_input = SessionAccessListInput {
         session: Some(reference.clone()),

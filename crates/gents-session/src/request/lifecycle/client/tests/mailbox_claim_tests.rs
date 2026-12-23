@@ -12,6 +12,27 @@ use gents_documents::mailbox_write_decl::{
 use gents_loop::tool::{bind_request_tools, ToolDyn};
 use gents_store::config_client::NodePermission;
 
+async fn delegated_local_access(
+    home: &gents_documents::test_support::SignedHome,
+    identity: &KeyIdentity,
+) -> ConfigAccess {
+    let endpoint = match home.store.client_access(identity) {
+        ConfigAccess::Graphql(endpoint) => endpoint,
+        _ => unreachable!("TestStore serves a GraphQL client endpoint"),
+    };
+    let authorization = endpoint
+        .client_authorization()
+        .await
+        .unwrap()
+        .expect("a held client identity mints authorization");
+    ConfigAccess::local_as(
+        home.store.node.clone(),
+        identity::Did::new(identity.did()).unwrap(),
+    )
+    .with_client_authorization(authorization)
+    .unwrap()
+}
+
 async fn submit_mailbox_reply(
     signed_home: &gents_documents::test_support::SignedHome,
     binding: &gents_protocol::agent_identity::AgentIdentityBinding,
@@ -469,8 +490,7 @@ async fn session_repliers_can_answer_and_non_repliers_are_refused() -> anyhow::R
     let runtime = signed_home.store.node_identity.clone();
     let owner = &signed_home.user;
     let owner_access = &signed_home.user_access;
-    let owner_local =
-        ConfigAccess::local_as(node.clone(), identity::Did::new(owner.did()).unwrap());
+    let owner_local = delegated_local_access(&signed_home, owner).await;
     let agent = gents_store::identity::resolve_agent_identity(runtime.as_ref(), &binding)?;
     let agent_access = signed_home.agent_access(&binding);
     let replier = KeyIdentity::load_or_create(directory.path().join("replier.key"), None)?;

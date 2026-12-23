@@ -335,27 +335,28 @@ pub async fn grant_local(
     let reference = input.session.clone();
     let subject_did = subject_did.to_owned();
     let role = input.role;
-    let (node, actor) = local_actor(access)?;
-    ConfigAccess::transact_local_write(&node, Some(actor), "session.access.grant", |txn| {
-        let reference = &reference;
-        let subject_did = &subject_did;
-        let session_doc_id = &session_doc_id;
-        let publisher_node = publisher_node.as_deref();
-        Box::pin(async move {
-            grant_in_txn(
-                txn,
-                session_doc_id,
-                reference,
-                subject_did,
-                role,
-                publisher_node,
-            )
-            .await
-            .map_err(ApplyError::Other)
+    local_actor(access)?;
+    access
+        .transact_embedded_client("session.access.grant", |txn| {
+            let reference = &reference;
+            let subject_did = &subject_did;
+            let session_doc_id = &session_doc_id;
+            let publisher_node = publisher_node.as_deref();
+            Box::pin(async move {
+                grant_in_txn(
+                    txn,
+                    session_doc_id,
+                    reference,
+                    subject_did,
+                    role,
+                    publisher_node,
+                )
+                .await
+                .map_err(ApplyError::Other)
+            })
         })
-    })
-    .await
-    .map_err(SessionOperationError::from)
+        .await
+        .map_err(SessionOperationError::from)
 }
 
 pub async fn revoke(
@@ -389,65 +390,71 @@ pub async fn revoke_local(
     let reference = input.session.clone();
     let subject_did = subject_did.to_owned();
     let role = input.role;
-    let (node, actor) = local_actor(access)?;
-    ConfigAccess::transact_local_write(&node, Some(actor), "session.access.revoke", |txn| {
-        let reference = &reference;
-        let subject = &subject;
-        let subject_did = &subject_did;
-        let session_doc_id = &session_doc_id;
-        Box::pin(async move {
-            let session = load_session_in_txn(txn, session_doc_id, reference).await?;
-            let actor = txn
-                .actor_did()
-                .context("session access revocation requires an authenticated actor")?
-                .to_owned();
-            txn.delete_actor_relationship("AgentSession", &session.doc_id, role.as_str(), subject)
+    local_actor(access)?;
+    access
+        .transact_embedded_client("session.access.revoke", |txn| {
+            let reference = &reference;
+            let subject = &subject;
+            let subject_did = &subject_did;
+            let session_doc_id = &session_doc_id;
+            Box::pin(async move {
+                let session = load_session_in_txn(txn, session_doc_id, reference).await?;
+                let actor = txn
+                    .actor_did()
+                    .context("session access revocation requires an authenticated actor")?
+                    .to_owned();
+                txn.delete_actor_relationship(
+                    "AgentSession",
+                    &session.doc_id,
+                    role.as_str(),
+                    subject,
+                )
                 .await?;
-            if role == SessionAccessRole::Replier {
-                set_session_mailbox_responders_in_txn(txn, &session, subject, false).await?;
-            }
-            let now = Utc::now().to_rfc3339();
-            for row in grants_in_txn(txn, &session.doc_id, Some(subject_did), Some(role)).await? {
-                if row.revoked_at.is_none() {
-                    set_grant_revoked_in_txn(txn, &row.doc_id, Some(&actor), Some(&now)).await?;
+                if role == SessionAccessRole::Replier {
+                    set_session_mailbox_responders_in_txn(txn, &session, subject, false).await?;
                 }
-            }
-            let active = grants_in_txn(txn, &session.doc_id, Some(subject_did), None).await?;
-            let kept_reply = active.iter().any(|row| {
-                row.revoked_at.is_none() && row.role == SessionAccessRole::Replier.as_str()
-            });
-            let kept_read = kept_reply
-                || active.iter().any(|row| {
-                    row.revoked_at.is_none() && row.role == SessionAccessRole::Reader.as_str()
+                let now = Utc::now().to_rfc3339();
+                for row in
+                    grants_in_txn(txn, &session.doc_id, Some(subject_did), Some(role)).await?
+                {
+                    if row.revoked_at.is_none() {
+                        set_grant_revoked_in_txn(txn, &row.doc_id, Some(&actor), Some(&now))
+                            .await?;
+                    }
+                }
+                let active = grants_in_txn(txn, &session.doc_id, Some(subject_did), None).await?;
+                let kept_reply = active.iter().any(|row| {
+                    row.revoked_at.is_none() && row.role == SessionAccessRole::Replier.as_str()
                 });
-            Ok::<_, ApplyError>(SessionAccessRevokeReceipt {
-                session_doc_id: session.doc_id,
-                node_did: session.node_did,
-                session_id: session.session_id,
-                subject_did: subject_did.to_owned(),
-                role,
-                kept_read,
-                kept_reply,
+                let kept_read = kept_reply
+                    || active.iter().any(|row| {
+                        row.revoked_at.is_none() && row.role == SessionAccessRole::Reader.as_str()
+                    });
+                Ok::<_, ApplyError>(SessionAccessRevokeReceipt {
+                    session_doc_id: session.doc_id,
+                    node_did: session.node_did,
+                    session_id: session.session_id,
+                    subject_did: subject_did.to_owned(),
+                    role,
+                    kept_read,
+                    kept_reply,
+                })
             })
         })
-    })
-    .await
-    .map_err(SessionOperationError::from)
+        .await
+        .map_err(SessionOperationError::from)
 }
 
 #[cfg(feature = "embedded-node")]
-fn local_actor(
-    access: &ConfigAccess,
-) -> Result<(std::sync::Arc<defra_node::Node>, identity::Did), SessionOperationError> {
-    let node = access
+fn local_actor(access: &ConfigAccess) -> Result<identity::Did, SessionOperationError> {
+    access
         .local_node()
-        .cloned()
         .ok_or(SessionOperationError::IdentityRequired)?;
     let actor = access
         .actor_did()
         .context("session access requires an authenticated actor")
         .map_err(passthrough)?;
-    Ok((node, identity::Did::new(&actor).map_err(passthrough)?))
+    identity::Did::new(&actor).map_err(passthrough)
 }
 
 async fn set_session_mailbox_responders_in_txn(
