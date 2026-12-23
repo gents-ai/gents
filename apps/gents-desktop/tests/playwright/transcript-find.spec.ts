@@ -241,3 +241,90 @@ test("stepping through steps' titles and their open input moves the mark every t
     seen.add(await mark());
   }
 });
+
+test("stepping back into a step that draws fewer matches than its data visits each one", async ({
+  page,
+}, testInfo) => {
+  test.skip(
+    !["webkit-desktop", "chromium-desktop"].includes(testInfo.project.name),
+    "one layout per engine",
+  );
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await gotoHarness(page, "mobile-performance");
+  await page.locator('[data-testid="session-session-large"]').click();
+  const panel = page.getByTestId("transcript-panel");
+  await panel.getByText("stream-start", { exact: false }).last().waitFor();
+  /* the first step's output is JSON on one line, drawn with an entry per
+     line: the data holds three matches, two in a string and one across two
+     entries of a list, and the page draws only the two. The message below
+     the group holds one more. */
+  await page.evaluate(() => {
+    const harness = window.__GENTS_MOBILE_PERFORMANCE__!;
+    harness.toolBatch(
+      6,
+      0,
+      0,
+      '{"seen": "7001, 7002 and 7001, 7002", "ids": [7001, 7002]}',
+    );
+    harness.streamText(" ids 7001, 7002");
+  });
+  const group = panel.getByRole("button", { name: /6 commands/ });
+
+  await page.keyboard.press("ControlOrMeta+f");
+  const field = page.getByRole("textbox", { name: "Find in session" });
+  const count = page.getByTestId("find-bar").getByRole("status");
+  await field.fill("7001, 7002");
+  /* the current mark's place: the part of its row it is drawn in, and its
+     offset there */
+  const mark = () =>
+    page.evaluate(() => {
+      const range = [...(CSS.highlights.get("find-current") ?? [])][0] as
+        Range | undefined;
+      const part = range?.startContainer.parentElement?.closest("[data-find-part]");
+      return range
+        ? `${part?.getAttribute("data-find-part") ?? ""}:${range.startOffset}`
+        : null;
+    });
+  /* the mark once the count reads `text`, read in one poll since the step
+     opening moves both */
+  const markAt = async (text: string) => {
+    await expect(count).toHaveText(text);
+    let at: string | null = null;
+    await expect
+      .poll(async () => {
+        at = await mark();
+        return at !== null && (await count.textContent()) === text;
+      })
+      .toBe(true);
+    return at!;
+  };
+
+  /* forward: the open step counts as drawn, two matches and the one below */
+  const first = await markAt("1 of 3");
+  await expect(group).toHaveAttribute("aria-expanded", "true");
+  await field.press("Enter");
+  const second = await markAt("2 of 3");
+  expect(second).not.toBe(first);
+  /* on the message below the step folds again, and the data's count returns */
+  await field.press("Enter");
+  await expect(count).toHaveText("4 of 4");
+  await expect(group).toHaveAttribute("aria-expanded", "false");
+
+  /* back: into the step at its last drawn match, not past it to the top */
+  await field.press("Shift+Enter");
+  expect(await markAt("2 of 3")).toBe(second);
+
+  /* the held match is now the pick: folding the step leaves it there rather
+     than moving on to the data's third, which would open the step again */
+  const hide = panel.getByRole("button", { name: "Hide detail" });
+  await hide.click();
+  await expect(hide).toHaveCount(0);
+  await expect(count).toHaveText("2 of 4");
+  await page.waitForTimeout(400);
+  await expect(count).toHaveText("2 of 4");
+  await expect(hide).toHaveCount(0);
+
+  /* and back once more is the step's first match */
+  await field.press("Shift+Enter");
+  expect(await markAt("1 of 3")).toBe(first);
+});

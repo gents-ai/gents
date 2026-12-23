@@ -9,7 +9,7 @@ import {
   openFind,
   type FindMatch,
 } from "@/screens/session/find";
-import { FindBar, redrawn } from "@/screens/session/FindBar";
+import { FindBar, pickedAt, redrawn } from "@/screens/session/FindBar";
 import { IS_MAC } from "@/screens/shortcutKeys";
 import { useGroupState } from "@/screens/ActivityGroup";
 import { groupTranscript, type TranscriptEntry } from "@/screens/transcript-groups";
@@ -426,5 +426,20 @@ describe("counting a drawn part as the page draws it", () => {
   it("keeps the data's matches for a part the page draws none of", () => {
     const out = redrawn(data, { rowKey: "r1", counts: { "": 1, "step:s1": 0 } });
     expect(out.filter((x) => x.group?.step === "s1")).toHaveLength(3);
+  });
+
+  it("holds a pick past what its part draws at the part's last drawn match", () => {
+    const out = redrawn(data, { rowKey: "r1", counts: { "": 1, "step:s1": 2 } });
+    /* stepping back from r2 picked the data's last match in s1, its third */
+    const at = pickedAt(out, { rowKey: "r1", part: "step:s1", nth: 2 });
+    expect(at).toBe(2);
+    expect(out[at]).toMatchObject({ group: { step: "s1" }, nth: 1 });
+  });
+
+  it("finds a pick the page still draws where it is, and none for a part that is gone", () => {
+    expect(pickedAt(data, { rowKey: "r1", part: "step:s1", nth: 1 })).toBe(2);
+    expect(pickedAt(data, { rowKey: "r1", part: "step:s9", nth: 0 })).toBe(-1);
+    /* the earlier matches of a part cut off by the limit: not its last */
+    expect(pickedAt(data.slice(3), { rowKey: "r1", part: "step:s1", nth: 0 })).toBe(-1);
   });
 });
