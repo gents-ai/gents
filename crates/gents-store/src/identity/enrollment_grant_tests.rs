@@ -40,6 +40,22 @@ fn observe(
     }
 }
 
+/// The trace's members as the DIDs a withdrawal plan addresses.
+fn as_did(member: &str) -> String {
+    format!("did:key:{member}")
+}
+
+fn addressed(receipts: &[EnrollmentGrantReceipt]) -> Vec<EnrollmentGrantReceipt> {
+    receipts
+        .iter()
+        .cloned()
+        .map(|receipt| EnrollmentGrantReceipt {
+            member_did: as_did(&receipt.member_did),
+            ..receipt
+        })
+        .collect()
+}
+
 /// Apply the restorations the production plan of a revocation closes.
 fn close_restorations(
     planned: Result<Option<EnrollmentGrantWithdrawal>, EnrollmentGrantError>,
@@ -159,10 +175,13 @@ fn grant_and_revocation_planners_replay_lean_traces() {
         for step in &input.steps {
             let revocation = match step.action.as_str() {
                 "revoke" | "owe_revoke" => {
-                    EnrollmentGrantWithdrawal::plan(&step.request, &receipts)
+                    EnrollmentGrantWithdrawal::plan(&step.request, &addressed(&receipts))
                 }
                 "revoke_member" | "owe_revoke_member" | "expire" => {
-                    EnrollmentGrantWithdrawal::plan_membership(&step.member, &receipts)
+                    EnrollmentGrantWithdrawal::plan_membership(
+                        &as_did(&step.member),
+                        &addressed(&receipts),
+                    )
                 }
                 _ => Ok(None),
             };
