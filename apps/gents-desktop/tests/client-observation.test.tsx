@@ -14,6 +14,7 @@ import {
 import * as shellPlatform from "../src/lib/shellPlatform";
 import { listedSession } from "../src/hooks/fleetStore";
 import { node, testApp } from "./app-fixture";
+import { deferred } from "./deferred";
 import { liveAssistant, sessionSnapshot } from "./timeline-fixture";
 
 const NODE_DID = "did:key:here";
@@ -336,6 +337,45 @@ describe("following the client while it runs", () => {
     } finally {
       stop?.();
       Reflect.deleteProperty(navigator, "connection");
+      vi.useRealTimers();
+    }
+  });
+
+  it("opens the new mobile selection while the previous chat is still reading", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const mobile = vi.spyOn(shellPlatform, "isMobileTauriShell").mockReturnValue(true);
+    const old = deferred();
+    const api = bridgeApi();
+    api.fetchSessionSnapshot.mockImplementation(async (sessionId: string) => {
+      if (sessionId === "s-1") await old.promise;
+      return sessionSnapshot({ sessionId, nodeDid: NODE_DID });
+    });
+    const app = testApp({
+      api,
+      snapshot: running,
+      selection: { nodeDid: NODE_DID, sessionId: "s-1" },
+    });
+    const stop = startClientObservation(app, async () => () => {});
+    try {
+      await vi.advanceTimersByTimeAsync(BURST);
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledOnce();
+      app.actions.selectSession("s-2");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.fetchSessionRows).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sessionId: "s-2", limit: 8 }),
+      );
+      expect(app.stores.session.getState().session?.sessionId).toBe("s-2");
+      old.resolve();
+      await vi.advanceTimersByTimeAsync(BURST);
+      expect(app.stores.session.getState().session?.sessionId).toBe("s-2");
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(2);
+      app.actions.selectSession("s-1");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(app.stores.session.getState().session?.sessionId).toBe("s-1");
+    } finally {
+      old.resolve();
+      stop();
+      mobile.mockRestore();
       vi.useRealTimers();
     }
   });

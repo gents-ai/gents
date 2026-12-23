@@ -34,6 +34,87 @@ function controller(
 }
 
 describe("createProjectionController", () => {
+  it.each([0, 1])(
+    "bounds mobile supersession when read %i settles first",
+    async (first) => {
+      vi.useFakeTimers();
+      const reads = [deferred(), deferred()];
+      let current = "a";
+      const seen: (string | null)[] = [];
+      const projection = controller({
+        currentSessionId: () => current,
+        refreshSession: async (id) => {
+          seen.push(id);
+          await reads[seen.length - 1]?.promise;
+          return null;
+        },
+      });
+      try {
+        const done = projection.request("session");
+        await vi.advanceTimersByTimeAsync(BURST_MS);
+        current = "b";
+        void projection.request("selection");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(seen).toEqual(["a", "b"]);
+        current = "c";
+        void projection.request("selection");
+        await vi.advanceTimersByTimeAsync(BURST_MS);
+        expect(seen).toEqual(["a", "b"]);
+        current = "d";
+        void projection.request("selection");
+        reads[first]!.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(seen).toEqual(["a", "b", "d"]);
+        reads[1 - first]!.resolve();
+        await done;
+      } finally {
+        projection.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("does not delay a phone selection behind a burst or a live update", async () => {
+    vi.useFakeTimers();
+    const live = deferred();
+    const readSessionUpdate = vi.fn(async () => {
+      await live.promise;
+      return 0;
+    });
+    const refreshSession = vi.fn(async (_session: string | null) => null);
+    const refreshSnapshot = vi.fn(async () => {});
+    let selected = "a";
+    const projection = controller({
+      currentSessionId: () => selected,
+      refreshSession,
+      readSessionUpdate,
+      refreshSnapshot,
+    });
+    try {
+      const first = projection.request("snapshot");
+      void projection.request("selection");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refreshSession).toHaveBeenCalledWith("a");
+      await first;
+      const update = projection.request("storeUpdate");
+      await vi.advanceTimersByTimeAsync(BURST_MS);
+      expect(readSessionUpdate).toHaveBeenCalledOnce();
+      selected = "b";
+      void projection.request("selection");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refreshSession).toHaveBeenLastCalledWith("b");
+      expect(refreshSnapshot).toHaveBeenCalledTimes(2);
+      live.resolve();
+      await update;
+      await vi.advanceTimersByTimeAsync(BURST_MS);
+      expect(refreshSession).toHaveBeenCalledTimes(2);
+    } finally {
+      live.resolve();
+      projection.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("settles a coalesced update burst once its shared snapshot refresh has finished", async () => {
     const session = deferred();
     const fleet = deferred();

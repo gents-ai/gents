@@ -9,7 +9,7 @@ export type DesktopUpdateRefreshScope =
 /** What the drain loop can be asked for: an update's scope, or a waiting
     phase's re-read, which continues its streak unless another request for
     the session joins it. */
-export type ProjectionRequest = DesktopUpdateRefreshScope | "reread";
+export type ProjectionRequest = DesktopUpdateRefreshScope | "reread" | "selection";
 
 /** How long an idle controller waits for more requests to join a read. */
 export const BURST_MS = 120;
@@ -71,6 +71,7 @@ function requestedWork(scope: ProjectionRequest) {
       return SESSION_DELTA;
     case "storeUpdate":
       return SNAPSHOT | SESSION_DELTA;
+    case "selection":
     case "session":
       return SESSION;
     case "sessionEvent":
@@ -135,54 +136,90 @@ export function createProjectionController({
     return snapshotActive;
   };
 
+  /* Native reads cannot be cancelled. A moved read can stop holding up
+     the drain (ClientSessionLoad.moved_pass_ready); its answer still runs
+     through the session owner's selection and refusal checks. Allow only
+     one such outstanding read, even during rapid navigation. */
+  let endBurst: (() => void) | undefined;
+  let leaveRead: (() => void) | undefined;
+  let detached = false;
+  let moved = false;
+  function releaseMovedRead() {
+    if (moved && !detached) leaveRead?.();
+  }
+  async function waitForSelection<T>(read: Promise<T>): Promise<T | null> {
+    const left = new Promise<null>((resolve) => {
+      leaveRead = () => {
+        leaveRead = undefined;
+        detached = true;
+        const finished = () => {
+          detached = false;
+          releaseMovedRead();
+        };
+        void read.then(finished, finished);
+        resolve(null);
+      };
+      releaseMovedRead();
+    });
+    try {
+      return await Promise.race([read, left]);
+    } finally {
+      leaveRead = undefined;
+    }
+  }
+
   const drain = async () => {
     /* a snapshot refresh is shared while it runs and the next starts only
        after it ends, so the latest is the only one still to wait for; a loop
        kept busy by requests must not hold one per pass */
     let snapshot: Promise<void> | null = null;
-    while (!disposed && pending !== 0) {
-      const work = pending;
-      pending = 0;
-      try {
-        const sessionId = currentSessionId();
-        if (work & (SESSION | REREAD)) {
-          settleOwed();
-          const next =
-            work & SESSION
-              ? await refreshSession(sessionId)
-              : await rereadSession(sessionId);
-          if (
-            work & INDEX_AFTER_TERMINAL &&
-            !(work & SNAPSHOT) &&
-            next?.turnState &&
-            isTerminalTurnState(next.turnState)
-          ) {
-            snapshot = refreshIndex();
-          }
-          if (!sessionId && !(work & SNAPSHOT)) {
-            snapshot = refreshIndex();
-          }
-        } else if (sessionId && work & SESSION_DELTA && !defersUpdates()) {
-          const owedRead = work & SNAPSHOT ? "session" : "sessionEvent";
-          const due = await readSessionUpdate();
-          if (due === 0) enqueue(requestedWork(owedRead));
-          else if (due !== null && owed === undefined && !disposed) {
-            owed = setTimeout(() => {
-              owed = undefined;
-              if (!defersUpdates()) void controller.request(owedRead);
-            }, due);
-          }
-        }
-      } catch (error) {
-        onError(error);
-      }
-      if (work & SNAPSHOT) {
+    try {
+      while (!disposed && pending !== 0) {
+        const work = pending;
+        pending = 0;
+        moved = false;
         try {
-          snapshot = refreshIndex();
+          const sessionId = currentSessionId();
+          if (work & (SESSION | REREAD)) {
+            settleOwed();
+            const next = await waitForSelection(
+              work & SESSION ? refreshSession(sessionId) : rereadSession(sessionId),
+            );
+            if (
+              work & INDEX_AFTER_TERMINAL &&
+              !(work & SNAPSHOT) &&
+              next?.turnState &&
+              isTerminalTurnState(next.turnState)
+            ) {
+              snapshot = refreshIndex();
+            }
+            if (!sessionId && !(work & SNAPSHOT)) {
+              snapshot = refreshIndex();
+            }
+          } else if (sessionId && work & SESSION_DELTA && !defersUpdates()) {
+            const owedRead = work & SNAPSHOT ? "session" : "sessionEvent";
+            const due = await waitForSelection(readSessionUpdate());
+            if (due === 0) enqueue(requestedWork(owedRead));
+            else if (due !== null && owed === undefined && !disposed) {
+              owed = setTimeout(() => {
+                owed = undefined;
+                if (!defersUpdates()) void controller.request(owedRead);
+              }, due);
+            }
+          }
         } catch (error) {
           onError(error);
         }
+        if (work & SNAPSHOT) {
+          try {
+            snapshot = refreshIndex();
+          } catch (error) {
+            onError(error);
+          }
+        }
       }
+    } finally {
+      active = null;
     }
     /* wrapped: an async function returning a promise would wait for it */
     return { snapshot };
@@ -195,20 +232,30 @@ export function createProjectionController({
       if (!active) {
         /* a burst of updates (a reconnect's snapshots, a turn's events)
            lands as one read: requests in the next moment join this one */
-        active = new Promise<void>((resolve) => setTimeout(resolve, BURST_MS))
+        active = new Promise<void>((resolve) => {
+          const timer = setTimeout(() => endBurst?.(), BURST_MS);
+          endBurst = () => {
+            clearTimeout(timer);
+            endBurst = undefined;
+            resolve();
+          };
+        })
           .then(drain)
-          .finally(() => {
-            active = null;
-          })
           .then(async ({ snapshot }) => {
             await snapshot;
           });
+      }
+      if (scope === "selection") {
+        endBurst?.();
+        moved = true;
+        releaseMovedRead();
       }
       return active;
     },
     dispose() {
       disposed = true;
       pending = 0;
+      endBurst?.();
       settleOwed();
     },
   };

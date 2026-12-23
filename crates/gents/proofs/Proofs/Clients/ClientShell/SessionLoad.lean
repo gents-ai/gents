@@ -965,6 +965,17 @@ theorem moved_read_leaves_read_queued {s : State} (hs : Reachable s) (hrun : s.r
   have := (reachable_invariant hs).2.2.2.1 hrun t h hne
   simp [finish, hne, this]
 
+/-- A moved read may finish waiting before transport completion. Its dropped
+answer has no effect on the screen; the same queued pass can begin without
+another burst window. A late refusal still withdraws the old recent copy. -/
+theorem moved_pass_ready {s : State} (hs : Reachable s) (hrun : s.running = true)
+    (hb : s.busy = true) (t : Nat) (h : s.reading = some t) (hne : t ≠ s.selected) :
+    Step (finish s t .failed) (beginRead (finish s t .failed)) := by
+  apply Step.begin
+  · exact moved_read_leaves_read_queued hs hrun t .failed h hne
+  · simp [finish, hne]
+  · simpa [finish, hne] using reachable_drain_invariant hs hb
+
 theorem launch_fired (s : State) : (launch s).fired = false := by
   unfold launch; split <;> rfl
 
