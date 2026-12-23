@@ -1100,15 +1100,16 @@ pub(super) async fn execute_delete(
 pub async fn prepare_request_evidence(
     signer: &dyn crate::identity::NodeIdentity,
     input: Value,
-    ids: &'static gents_protocol::schemas::HomePolicyIds,
+    binding: impl Into<super::RequestSigningSchema>,
 ) -> Result<Value> {
     let capability = signer.client_signing_capability()?;
     if capability.did() != signer.did() {
         return Err(ConfigClientError::ClientSignerMismatch);
     }
     let signing = (*capability.config).clone();
+    let binding = binding.into();
     nuclei::task::spawn_blocking(move || {
-        let schema = signing_schema(gents_protocol::schemas::AGENT_REQUEST, "AgentRequest", ids)?;
+        let schema = binding.schema()?;
         let graph = db::block::builder::ClientCreateSignatures::from_input(
             &storage::Crdts::default(),
             &schema,
@@ -1126,10 +1127,11 @@ pub async fn prepare_request_evidence(
 pub async fn verify_request_evidence(
     input: Value,
     evidence: Value,
-    ids: &'static gents_protocol::schemas::HomePolicyIds,
+    binding: impl Into<super::RequestSigningSchema>,
 ) -> Result<db::block::builder::VerifiedClientCreate> {
+    let binding = binding.into();
     nuclei::task::spawn_blocking(move || {
-        let schema = signing_schema(gents_protocol::schemas::AGENT_REQUEST, "AgentRequest", ids)?;
+        let schema = binding.schema()?;
         let evidence = serde_json::from_value(evidence)?;
         db::block::builder::VerifiedClientCreate::verify(
             &storage::Crdts::default(),

@@ -278,4 +278,33 @@ def authoredEvolutionCases : List AuthoredEvolutionInput :=
   , { validAuthoredEvolutionInput with heldSigner := false }
   , { validAuthoredEvolutionInput with http := false } ]
 
+/-- An endpoint can select a compiled runtime lineage. Its fields never
+supply signing authority. Each pin represents equality with one of the
+client's two locally compiled identities for this particular collection. -/
+inductive ReleasePin where
+  | fresh | migrated | unknown
+  deriving DecidableEq, Repr
+
+structure ReleaseObservation where
+  singleton : Bool
+  active : Bool
+  matchesName : Bool
+  version : ReleasePin
+  root : ReleasePin
+  deriving Repr
+
+def selectRelease (i : ReleaseObservation) : ReleasePin :=
+  if i.singleton && i.active && i.matchesName && decide (i.version = i.root) then
+    i.version
+  else .unknown
+
+theorem selected_release_agrees (i : ReleaseObservation)
+    (accepted : selectRelease i ≠ .unknown) :
+    i.singleton ∧ i.active ∧ i.matchesName ∧ i.version = i.root := by
+  unfold selectRelease at accepted
+  split at accepted
+  · rename_i h
+    simpa [Bool.and_eq_true, and_assoc] using h
+  · contradiction
+
 end Identity.ClientAgentCreation
