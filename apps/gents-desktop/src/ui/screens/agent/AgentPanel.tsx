@@ -177,12 +177,6 @@ export function AgentPanel({
       )}
       <ConnectionGroup deployment={deployment} />
       <Group title="Identity">
-        <Row
-          label="Node DID"
-          description="The node's cryptographic identity. Permissions and audit are keyed by it."
-        >
-          <Fact mono>{agent.nodeDid}</Fact>
-        </Row>
         {reach.local && (
           <>
             <Row label="Install name">

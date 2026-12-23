@@ -105,6 +105,17 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
     },
     OrdinaryIndex {
         collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
+        name: "AgentToolCall_node_session_requester_sequence_key",
+        fields: &[
+            asc("node_did"),
+            asc("session_id"),
+            asc("requester_did"),
+            asc("message_sequence"),
+            asc("tool_call_key"),
+        ],
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
         name: "AgentToolCall_request_node_started_key",
         fields: &[
             asc("request_doc_id"),

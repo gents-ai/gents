@@ -58,7 +58,7 @@ export const noRows = (sessionId: string | null): HeldRows => ({
   rows: [],
   from: null,
   through: null,
-  reachesNewest: true,
+  reachesNewest: false,
   hasOlder: true,
   complete: true,
 });

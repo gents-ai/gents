@@ -73,6 +73,7 @@ export function OpenSession() {
   const deployment = useSelectedNode();
   const selectedSessionId = stores.selection.use.sessionId();
   const sessionLoad = useSessionLoad();
+  const loadingAction = useView((view) => view.loadingStatus?.action);
   const session = useSelectedSessionFields(selectScreenFacts);
   /* rows drawn while the first read runs carry no turn state, so nothing
      that acts on the session is offered beside them */
@@ -184,8 +185,15 @@ export function OpenSession() {
     !drawn &&
     sessionLoad.phase !== "failed" &&
     sessionLoad.found !== false
-  )
+  ) {
+    if (sessionLoad.phase === "pending" && loadingAction)
+      return (
+        <div className="grid h-full place-items-center px-page-gutter">
+          <LoadingStatus />
+        </div>
+      );
     return <SessionLoading />;
+  }
 
   return (
     <div
