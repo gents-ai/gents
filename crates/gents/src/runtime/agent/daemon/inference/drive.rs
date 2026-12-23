@@ -323,7 +323,7 @@ where
 /// Interrupt the producer while the consumer is committing a received item.
 /// The pinned write and the (at most one) item polled alongside a flush
 /// outlive the select. Losing that branch must not discard either one.
-async fn during_write<S: Stream + Unpin, T>(
+async fn during_write<S, T>(
     stream: &mut Option<S>,
     token: &CancellationToken,
     interrupt: &mut nuclei::sync::watch::Receiver<
@@ -331,7 +331,10 @@ async fn during_write<S: Stream + Unpin, T>(
     >,
     work: impl std::future::Future<Output = T>,
     poll_next: bool,
-) -> (T, Option<Option<S::Item>>) {
+) -> (T, Option<Option<S::Item>>)
+where
+    S: Stream + Unpin,
+{
     let mut work = std::pin::pin!(work);
     let mut item = None;
     let result = {
@@ -397,7 +400,7 @@ fn retain_interrupt_result(
     drain: Option<anyhow::Error>,
 ) -> Result<()> {
     match write.or(drain) {
-        Some(error) => Err(error.context(super::super::request::InterruptWriteFailure)),
+        Some(error) => Err(super::super::request::InterruptWriteFailure(error).into()),
         None => Ok(()),
     }
 }
@@ -563,7 +566,13 @@ mod cancellation_tests {
         assert_eq!(last["before"]["cancelled"], true);
         let failure =
             retain_interrupt_result(Some(anyhow::anyhow!("store failure")), None).unwrap_err();
-        assert!(failure.is::<super::super::super::request::InterruptWriteFailure>());
+        use super::super::super::request::InterruptWriteFailure;
+        assert!(InterruptWriteFailure::occurs_in(&failure));
+        let failure = failure.context("finishing interrupted inference");
+        assert!(InterruptWriteFailure::occurs_in(&failure));
+        assert!(!InterruptWriteFailure::occurs_in(&anyhow::anyhow!(
+            "other failure"
+        )));
         assert_eq!(failure.root_cause().to_string(), "store failure");
     }
     use futures::StreamExt;

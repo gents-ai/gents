@@ -11,7 +11,13 @@ pub(super) mod prepare;
 /// Preserve the typed source for the normal ownership and store recovery path.
 #[derive(Debug, thiserror::Error)]
 #[error("could not confirm received output during interrupt")]
-pub(super) struct InterruptWriteFailure;
+pub(super) struct InterruptWriteFailure(#[source] pub(super) anyhow::Error);
+
+impl InterruptWriteFailure {
+    pub(super) fn occurs_in(error: &anyhow::Error) -> bool {
+        gents_protocol::error_chain::find_source::<Self>(error.as_ref()).is_some()
+    }
+}
 
 /// Waits until an actual `InterruptIntent` is observed on `interrupt_rx`.
 /// Channel closure with `None` (e.g. when the interrupt observer exits on
@@ -393,7 +399,7 @@ impl AgentDaemon {
             // extent: do not claim the received bytes were saved.
             if result.as_ref().err().is_some_and(|error| {
                 super::ShutdownDrainFailure::occurs_in(error)
-                    || error.is::<InterruptWriteFailure>()
+                    || InterruptWriteFailure::occurs_in(error)
                     || gents_session::request::lifecycle::ExecutionOwnershipLost::occurs_in(error)
             }) {
                 return result;

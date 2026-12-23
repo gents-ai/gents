@@ -1002,5 +1002,9 @@ async fn a_delayed_steer_cannot_retarget_a_successor() {
     let rejected = fixture.receipt(&id).await;
     rejected.validate_for(&command).unwrap();
     assert_eq!(rejected.outcome, SessionInputEditOutcome::Rejected);
+    assert_eq!(
+        rejected.reason,
+        "The running turn changed. The message remains queued."
+    );
     assert_eq!(fixture.requests().await, before);
 }

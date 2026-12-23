@@ -481,7 +481,7 @@ pub(super) fn build_session_snapshot_from_store_for_node_with_transcript(
         .and_then(|row| {
             gents_protocol::client_protocol::derive_persisted_attempt(
                 row.lifecycle_state?.as_str(),
-                row.superseded_by_request.is_some(),
+                normalize_optional(row.superseded_by_request.as_deref()).is_some(),
             )
         })
         .or_else(|| {
@@ -1279,6 +1279,7 @@ mod tests {
                 node_did: Some("did:test:amy".into()),
                 session_id: Some("session-1".into()),
                 content: Some("head text".into()),
+                superseded_by_request: Some("  ".into()),
                 lifecycle_state: Some(RequestLifecycleState::Processing),
                 purpose: Some(gents_protocol::request_admission::RequestPurpose::Normal),
                 ..Default::default()
@@ -1342,6 +1343,7 @@ mod tests {
                 Some("head"),
             )
             .expect("fresh request projection establishes the session");
+            assert_eq!(snapshot.turn_state.as_deref(), Some("running"));
             let inputs = snapshot
                 .timeline_items
                 .iter()
