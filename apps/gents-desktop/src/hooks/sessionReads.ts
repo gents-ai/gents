@@ -15,6 +15,7 @@ import {
 import { shareUnchanged } from "./fleetStore";
 import { acceptsAsyncResult } from "./observationOrdering";
 import { createContextDetailsCache } from "./sessionContextDetails";
+import { isMobileTauriShell } from "../lib/shellPlatform";
 import { timingConfig } from "./timing";
 import {
   mergeSessionTipSnapshot,
@@ -37,6 +38,8 @@ import {
 } from "./sessionStore";
 
 export const SESSION_TIMELINE_PAGE_SIZE = 40;
+const MOBILE_PREVIEW_SIZE = 8;
+const MOBILE_TIP_SIZE = 16;
 export const RECENT_READS = 8;
 /* the bridge's largest rows page */
 const TRANSCRIPT_READ_SIZE = 80;
@@ -224,7 +227,7 @@ export function createSessionReads({
         sessionId,
         nodeDid,
         window: { kind: "tip" },
-        limit: SESSION_TIMELINE_PAGE_SIZE,
+        limit: isMobileTauriShell() ? MOBILE_PREVIEW_SIZE : SESSION_TIMELINE_PAGE_SIZE,
       });
     } catch {
       return;
@@ -295,7 +298,7 @@ export function createSessionReads({
         nextSessionId,
         nodeDid,
         trackedRequestId(),
-        { limit: SESSION_TIMELINE_PAGE_SIZE },
+        { limit: isMobileTauriShell() ? MOBILE_TIP_SIZE : SESSION_TIMELINE_PAGE_SIZE },
       );
       /* a newer read owns the load, or the moved selection has its own read
          queued (Lean `ClientSessionLoad.moved_read_leaves_read_queued`) */

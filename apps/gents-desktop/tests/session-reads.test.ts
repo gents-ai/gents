@@ -1,3 +1,4 @@
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
@@ -12,6 +13,7 @@ import { setTimingForTests } from "../src/hooks/timing";
 import { createSessionReads } from "../src/hooks/sessionReads";
 import { createSelectionStore } from "../src/hooks/selectionStore";
 import { createSessionStore, readSession } from "../src/hooks/sessionStore";
+import { useHeldRows } from "../src/ui/lib/useHeldRows";
 import { deferred } from "./deferred";
 
 type Deferred<T> = ReturnType<typeof deferred<T>>;
@@ -654,6 +656,104 @@ describe("the drawn rows of a cold read", () => {
       });
     return { reads, store, snapshots, rows, fetchSessionRows, status };
   }
+
+  it("opens a smaller mobile tip without shrinking older history pages", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    vi.stubGlobal("navigator", { userAgent: "iPhone" });
+    try {
+      const keys = (start: number, count: number) =>
+        Array.from({ length: count }, (_, i) => `k${start + i}`);
+      const tip = (start: number) =>
+        session(keys(start, 16), {
+          totalItems: start + 15,
+          pageItems: 16,
+          hasOlder: true,
+          hasNewer: false,
+          oldestItemKey: `k${start}`,
+          newestItemKey: `k${start + 15}`,
+        });
+      const older = (start: number): SessionRowsView => ({
+        ...rowsRead("session-1"),
+        rows: session(keys(start, 40), page).timelineItems,
+        coveredFrom: start,
+        coveredThrough: start + 39,
+        hasOlder: start > 1,
+        hasNewer: true,
+      });
+      const fetchSessionSnapshot = vi
+        .fn()
+        .mockResolvedValueOnce(tip(81))
+        .mockResolvedValueOnce(tip(82))
+        .mockResolvedValueOnce(tip(111));
+      const fetchSessionRows = vi
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(older(41))
+        .mockResolvedValueOnce(older(1))
+        .mockResolvedValueOnce(older(81));
+      const reads = readsFor({
+        fetchSessionSnapshot,
+        fetchSessionRows,
+      } as unknown as DesktopApiAdapter);
+      reads.followSessionReads(() => {});
+      await reads.refreshSession("session-1");
+      expect(fetchSessionRows).toHaveBeenCalledWith(
+        expect.objectContaining({ window: { kind: "tip" }, limit: 8 }),
+      );
+      expect(fetchSessionSnapshot).toHaveBeenCalledWith(
+        "session-1",
+        "did:key:test",
+        "request-1",
+        { limit: 16 },
+      );
+      const { result, rerender, unmount } = renderHook(() => {
+        const held = readSession(reads.sessionStore)!;
+        return useHeldRows(
+          held.nodeDid ?? null,
+          held.sessionId,
+          held.timelineItems,
+          held.timelinePage!.hasOlder,
+          reads.loadSessionRows,
+        );
+      });
+      await act(async () => result.current.loadOlder());
+      expect(fetchSessionRows).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          window: { kind: "before", sequence: 81 },
+          limit: 40,
+        }),
+      );
+      await reads.refreshSession("session-1");
+      rerender();
+      const drawn = () => result.current.items.map((row) => row.itemKey);
+      expect(drawn()).toEqual(keys(41, 57));
+      expect(result.current.olderBefore).toBe(41);
+      await act(async () => result.current.loadOlder());
+      expect(fetchSessionRows).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          window: { kind: "before", sequence: 41 },
+          limit: 40,
+        }),
+      );
+      expect(drawn()).toEqual(keys(1, 97));
+      expect(result.current.olderBefore).toBeNull();
+
+      // A burst during suspension can advance beyond the entire tip.
+      await reads.refreshSession("session-1");
+      rerender();
+      expect(result.current.joined).toBe(false);
+      expect(result.current.newerAfter).toBe(80);
+      await act(async () => result.current.loadNewer());
+      expect(fetchSessionRows).toHaveBeenLastCalledWith(
+        expect.objectContaining({ window: { kind: "after", sequence: 80 } }),
+      );
+      expect(result.current.joined).toBe(true);
+      expect(drawn()).toEqual(keys(1, 126));
+      unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("draws the newest rows before the read and offers nothing beside them", async () => {
     const { reads, snapshots, rows, fetchSessionRows, status } = coldOpen();
