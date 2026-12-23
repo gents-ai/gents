@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
-import { interruptVisible } from "../screens/activity-status";
+import { interruptControl } from "../../hooks/turnControl";
 
 import {
   projectRuntimeConnectionStatus,
@@ -249,8 +249,10 @@ export function useSessionLoad() {
   return useStore(useApp().stores.session, (state) => state.load);
 }
 
-export function useInterruptVisible() {
-  return useView((view) => {
-    return interruptVisible(view.shellProjection.workflow.kind);
-  });
+export function useTurnInFlight() {
+  return useView(
+    ({ shellProjection: { workflow, turnState } }) =>
+      workflow.kind === "awaitingObservation" ||
+      interruptControl(workflow.kind, turnState, false, false) !== "hidden",
+  );
 }

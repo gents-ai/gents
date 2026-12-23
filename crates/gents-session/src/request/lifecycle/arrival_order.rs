@@ -20,13 +20,34 @@ pub(crate) async fn request_arrival_positions(
     txn: &ConfigApplyTxn<'_>,
     doc_ids: &[String],
 ) -> Result<Vec<(String, u64)>> {
+    arrival_positions(txn, doc_ids, false).await
+}
+
+/// A snapshot of the queue may be newer than the projected request rows.
+/// Exclude only inputs retired by their author, never a claim in progress.
+pub(super) async fn visible_arrivals(
+    txn: &ConfigApplyTxn<'_>,
+    doc_ids: &[String],
+) -> Result<Vec<String>> {
+    Ok(arrival_positions(txn, doc_ids, true)
+        .await?
+        .into_iter()
+        .map(|(id, _)| id)
+        .collect())
+}
+
+async fn arrival_positions(
+    txn: &ConfigApplyTxn<'_>,
+    doc_ids: &[String],
+    visible_only: bool,
+) -> Result<Vec<(String, u64)>> {
     if doc_ids.is_empty() {
         return Ok(Vec::new());
     }
     const DOC_ID_BATCH_SIZE: usize = 512;
     let mut slots = Vec::new();
     for batch in doc_ids.chunks(DOC_ID_BATCH_SIZE) {
-        slots.extend(super::queue::effective_slots(txn, batch).await?);
+        slots.extend(super::queue::effective_slots(txn, batch, visible_only).await?);
     }
     if slots.is_empty() {
         return Ok(Vec::new());

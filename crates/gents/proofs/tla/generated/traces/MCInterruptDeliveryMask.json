@@ -1,0 +1,82 @@
+{
+  "config": "MCInterruptDeliveryMask",
+  "constants": {
+    "Fault": "Mask"
+  },
+  "expect": "violates WriteFailureVisible",
+  "spec": "InterruptDelivery",
+  "steps": [
+    {
+      "action": "Commit",
+      "actor": null,
+      "after": {
+        "cancelled": false,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "initial",
+        "writing": true
+      },
+      "before": {
+        "cancelled": false,
+        "committed": false,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "initial",
+        "writing": true
+      }
+    },
+    {
+      "action": "Read",
+      "actor": null,
+      "after": {
+        "cancelled": true,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "signal",
+        "writing": true
+      },
+      "before": {
+        "cancelled": false,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "initial",
+        "writing": true
+      }
+    },
+    {
+      "action": "FailWrite",
+      "actor": null,
+      "after": {
+        "cancelled": true,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "masked",
+        "writing": false
+      },
+      "before": {
+        "cancelled": true,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "signal",
+        "writing": true
+      }
+    }
+  ]
+}

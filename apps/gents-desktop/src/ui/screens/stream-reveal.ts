@@ -1,3 +1,4 @@
+import { placement } from "./pendingInputs";
 import { turnKey, type SentTurn } from "../../hooks/sentTurns";
 import type {
   AttachmentReference,
@@ -270,9 +271,15 @@ export function withSentTurns(
   const copies: RenderedTimelineItem[] = [...kept];
   if (
     local &&
-    !queued &&
     local.sessionId === sessionId &&
-    !items.some((i) => requestOf(i) === local.requestId)
+    placement({
+      published: items.some((i) => requestOf(i) === local.requestId),
+      current: false,
+      folded: false,
+      listed: false,
+      editable: false,
+      source: queued ? "queued" : "direct",
+    }) === "optimistic"
   )
     copies.push({
       kind: "pendingUserTurn",

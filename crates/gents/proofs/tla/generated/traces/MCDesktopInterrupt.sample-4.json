@@ -1,0 +1,413 @@
+{
+  "config": "MCDesktopInterrupt",
+  "constants": {
+    "Fault": "None"
+  },
+  "expect": "holds",
+  "simulation": {
+    "depth": 10,
+    "sample": 0,
+    "seed": 12
+  },
+  "spec": "DesktopInterrupt",
+  "steps": [
+    {
+      "action": "Escape",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [],
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [],
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Reject",
+      "actor": "A",
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [],
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [],
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      }
+    },
+    {
+      "action": "KeyUp",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [],
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [],
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [],
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [],
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Click",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [],
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [],
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Write",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": true,
+        "held": false,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Accept",
+      "actor": "A",
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": true,
+        "held": false,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": true,
+        "held": false,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      }
+    },
+    {
+      "action": "ObserveStop",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": true,
+        "held": false,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [
+          "A"
+        ],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": true,
+        "held": false,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Start",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": true,
+        "held": false,
+        "input": "absent",
+        "life": "running",
+        "localRow": false,
+        "observed": [
+          "A"
+        ],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": true,
+        "held": false,
+        "input": "absent",
+        "life": "waiting_for_claim",
+        "localRow": false,
+        "observed": [
+          "A"
+        ],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Send",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "steer",
+        "draft": false,
+        "held": false,
+        "input": "sent",
+        "life": "running",
+        "localRow": false,
+        "observed": [
+          "A"
+        ],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": true,
+        "held": false,
+        "input": "absent",
+        "life": "running",
+        "localRow": false,
+        "observed": [
+          "A"
+        ],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      }
+    }
+  ]
+}

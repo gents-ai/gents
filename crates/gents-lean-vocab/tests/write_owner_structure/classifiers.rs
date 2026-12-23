@@ -100,6 +100,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-session/src/surface_root/root_admission.rs", &["tool_root_refusal"]),
     ("crates/gents/src/eval/documents.rs", &["already_completed", "already_invalidated", "feedback_off_train"]),
     ("crates/gents/src/runtime/agent/daemon.rs", &["ShutdownDrainFailure::occurs_in"]),
+    ("crates/gents/src/runtime/agent/daemon/request.rs", &["InterruptWriteFailure::occurs_in"]),
 ];
 
 /// The one generic chain walker; every other generic downcast hides the type
