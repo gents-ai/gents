@@ -222,3 +222,25 @@ async fn a_quiet_feed_cannot_strand_a_failed_marker_lookup() {
     assert_eq!(reads, 3);
     assert_eq!(start.elapsed(), OBSERVER_RETRY_INTERVAL * 3);
 }
+
+#[nuclei::test(start_paused = true)]
+async fn a_transient_read_failure_keeps_the_marker_subscription() {
+    let (tx, rx) = watch::channel(None);
+    let (_shutdown_tx, mut shutdown) = watch::channel(false);
+    let mut reads = [marker(false), None, marker(true)].into_iter();
+    let start = nuclei::time::Instant::now();
+    observe_request_interrupt(
+        Some(0),
+        Some(TestInterruptFeed::Flood {
+            delivered: Arc::new(AtomicUsize::new(0)),
+            limit: 1000,
+            doc_id: REQUEST,
+        }),
+        || std::future::ready(reads.next().unwrap()),
+        &tx,
+        &mut shutdown,
+    )
+    .await;
+    assert!(rx.borrow().is_some());
+    assert!(start.elapsed().is_zero());
+}

@@ -153,7 +153,11 @@ export function OpenSessionComposer({
           selectedSessionId: sessionId,
           selectedNodeDid: nodeDid,
         })?.timelineItems ?? [],
-        turn && turn.sessionId === sessionId ? turn : null,
+        turn &&
+          (!turn.nodeDid || turn.nodeDid === nodeDid) &&
+          turn.sessionId === sessionId
+          ? turn
+          : null,
       );
     },
     kinds: chipKinds,
@@ -405,7 +409,7 @@ export function OpenSessionComposer({
       )}
       {!covered && <LoadingStatus />}
       <ComposerEditContext.Provider value={editContext}>
-        <SelectedPendingTray />
+        <SelectedPendingTray stopping={stopping} />
       </ComposerEditContext.Provider>
       <GoalDeliveryFeedback />
       <ChatDeliveryFeedback />
@@ -599,7 +603,31 @@ export function OpenSessionComposer({
             }
             submitIcon={editing && !editing.reached ? <Check /> : undefined}
             sending={editing ? edit.saving : sending || (inFlight && !turnRunning)}
-            trailing={!shownAsking && stopButton}
+            trailing={
+              !shownAsking &&
+              !editing && (
+                <>
+                  {turnRunning &&
+                    !goalMode.mode &&
+                    followUp === "queue" &&
+                    (draft.trim() !== "" || attachments.hasAttachments) && (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        title="Send into the running turn (⌘/Ctrl + Enter)"
+                        disabled={sending || stopping || activeAttachments.pending}
+                        onClick={() =>
+                          void send(draft, undefined, "steer", slash.prepare(draft))
+                        }
+                      >
+                        Steer
+                      </Button>
+                    )}
+                  {stopButton}
+                </>
+              )
+            }
             placeholder={
               editing
                 ? "Edit the message"

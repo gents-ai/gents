@@ -5,6 +5,9 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import {
   selectedNodeReadinessDecision,
+  steerRun,
+  steerEdit,
+  isTerminalTurnState,
   type ChatSendResult,
   type PendingMessageSteerRequest,
   type PendingQueueEditRequest,
@@ -27,11 +30,16 @@ import type { SessionForkResult } from "@source-inc/gents-desktop-client/generat
 
 import { sessionFolder, withFolder, writeChatFolders } from "./chatFolders";
 import { chat } from "./chatStore";
-import { interruptRoute, sameTurn, type TurnIdentity } from "./turnControl";
+import {
+  steerAction,
+  interruptRoute,
+  sameTurn,
+  type TurnIdentity,
+} from "./turnControl";
 import { nodeOrFirst, nodeOf } from "./fleetStore";
 import { actionFailure, shownFailure } from "./actionFailure";
 import { selection } from "./selectionStore";
-import { heldFor, readSession } from "./sessionStore";
+import { heldFor, readSession, writeSession } from "./sessionStore";
 import type { ShellProjection, ShellStores } from "./shellProjection";
 import { ChatViewUpdateError, createChatDelivery } from "./chatDelivery";
 import { chatDraftRequest, type ChatDraft } from "./chatDrafts";
@@ -160,6 +168,7 @@ export function createChatActions({
         chat.showPendingTurn(
           stores.chat,
           {
+            nodeDid: draft.nodeDid,
             sessionId: result.sessionId,
             requestId: result.requestId,
             content: request.action.objective,
@@ -185,6 +194,7 @@ export function createChatActions({
     draft: ChatDraft,
     intent: number,
     acceptsView: () => boolean,
+    submittedBehind?: TurnIdentity,
   ) {
     const showing = () =>
       acceptsView() &&
@@ -211,6 +221,13 @@ export function createChatActions({
       chat.showPendingTurn(
         stores.chat,
         {
+          nodeDid: draft.nodeDid,
+          ...(draft.queued && request.delivery !== "steer" && submittedBehind
+            ? {
+                queuedBehind: submittedBehind.requestId,
+                queuedBehindDoc: submittedBehind.requestDocId,
+              }
+            : {}),
           sessionId: result.sessionId,
           requestId: result.requestId,
           /* as gents will store it: the opening /skill lines the composer
@@ -247,6 +264,15 @@ export function createChatActions({
     const node = nodeOrFirst(stores.fleet.getState(), store.getState().nodeDid);
     if (!node || (!content.trim() && !attachments.length)) return null;
     const { sessionId: selectedSessionId, mailboxRoute } = store.getState();
+    const held = heldFor(readSession(stores.session), selectedSessionId, node.nodeDid);
+    const submittedBehind = held?.latestRequestId
+      ? {
+          nodeDid: node.nodeDid,
+          sessionId: held.sessionId,
+          requestId: held.latestRequestId,
+          requestDocId: held.latestRequestDocId ?? undefined,
+        }
+      : undefined;
     const callerDid = stores.client.getState().snapshot?.client?.clientDid;
     const cwd = folderFor(node.nodeDid, selectedSessionId);
     const intent = selection.captureIntent(store);
@@ -300,12 +326,14 @@ export function createChatActions({
         },
         selectedSessionId,
         status.kind === "queue",
-        (result, draft) => applyChatResult(result, draft, intent, acceptsView),
+        (result, draft) =>
+          applyChatResult(result, draft, intent, acceptsView, submittedBehind),
         undefined,
         (draft) => {
           savedRequestId = draft.requestId;
           if (drawnInTranscript(draft, draft.nodeDid, draft.sessionId))
             chat.noteSentTurn(stores.chat, {
+              nodeDid: draft.nodeDid,
               sessionId: draft.sessionId,
               requestId: draft.requestId,
               queued: false,
@@ -542,6 +570,63 @@ export function createChatActions({
     }
   }
 
+  // A receipt identifies a logical input. Resolve the physical queue fence
+  // before sending, without implicitly including any unseen earlier messages.
+  async function steerSentMessage(owner: TurnIdentity, requestId: string) {
+    const { nodeDid, sessionId } = owner;
+    const current = () => {
+      const selected = store.getState();
+      const session = readSession(stores.session);
+      return selected.nodeDid === nodeDid &&
+        selected.sessionId === sessionId &&
+        session?.nodeDid === nodeDid &&
+        session.sessionId === sessionId &&
+        session.latestRequestId === owner.requestId &&
+        !!session.turnState &&
+        !isTerminalTurnState(session.turnState) &&
+        session.latestRequestOutcome?.cancelCause?.source !== "requestInterrupt" &&
+        (!owner.requestDocId || owner.requestDocId === session.latestRequestDocId) &&
+        !stores.chat.getState().stoppingTurns.some((s) => sameTurn(s, owner))
+        ? session
+        : null;
+    };
+    if (!current()) return;
+    try {
+      await refreshSession(sessionId);
+    } catch (error) {
+      if (current()) reportFailure(actionFailure("refresh the queue for Steer", error));
+      return;
+    }
+    const session = current();
+    if (!session) return;
+    const queue = session.pendingQueue ?? [];
+    const index = queue.findIndex((entry) => entry.requestId === requestId);
+    const entry = queue[index];
+    if (!entry) {
+      if (session.queuedTurns.some((turn) => turn.requestId === requestId))
+        reportFailure(
+          "The queue hasn’t confirmed this message yet. It’s still queued.",
+        );
+      return;
+    }
+    if (
+      queue.some((candidate, i) => i !== index && candidate.requestId === requestId) ||
+      steerAction(true, true, true, entry.editable && !!steerRun(queue, index)) !==
+        "deliver"
+    ) {
+      reportFailure(
+        "The queue changed before Steer could run. Check the pending messages.",
+      );
+      return;
+    }
+    await steerPendingMessage({
+      ...steerEdit(queue, entry),
+      nodeDid,
+      sessionId,
+      expectedTurnDocId: session.latestRequestDocId ?? undefined,
+    });
+  }
+
   async function steerPendingMessage(request: PendingMessageSteerRequest) {
     const before = heldFor(
       readSession(stores.session),
@@ -694,7 +779,16 @@ export function createChatActions({
     request: Omit<DesktopInterruptRequestRequest, "cause">,
   ) {
     try {
-      await api.interruptRequest({ ...request, cause: "userCancelled" });
+      const receipt = await api.interruptRequest({
+        ...request,
+        cause: "userCancelled",
+      });
+      if (
+        receipt?.accepted === false ||
+        (receipt?.requestId && receipt.requestId !== request.requestId)
+      )
+        throw new Error("The runtime did not acknowledge the selected request.");
+      return receipt;
     } catch (err) {
       reportFailure(actionFailure("stop", err));
       throw shownFailure(err);
@@ -722,7 +816,41 @@ export function createChatActions({
     // Reserve before the RPC so a second event in the same render cannot dispatch again.
     stores.chat.setState({ stoppingTurns: [...stops, target] });
     try {
-      await interruptRequest({ nodeDid, requestId });
+      const receipt = await interruptRequest({
+        nodeDid,
+        requestId,
+        ...(target.requestDocId ? { requestDocId: target.requestDocId } : {}),
+      });
+      if (
+        receipt?.accepted &&
+        receipt.interruptedAt &&
+        stores.chat.getState().stoppingTurns.includes(target)
+      ) {
+        writeSession(stores.session, (held) => {
+          if (
+            !held ||
+            held.nodeDid !== nodeDid ||
+            held.sessionId !== sessionId ||
+            held.latestRequestId !== requestId ||
+            isTerminalTurnState(held.turnState) ||
+            (target.requestDocId && target.requestDocId !== held.latestRequestDocId)
+          )
+            return held;
+          return {
+            ...held,
+            latestRequestOutcome: {
+              failureReason: null,
+              cancelCause: {
+                source: "requestInterrupt",
+                cause: "userCancelled",
+                confidence: "direct",
+                at: receipt.interruptedAt,
+                evidence: [],
+              },
+            },
+          };
+        });
+      }
     } catch (error) {
       stores.chat.setState(({ stoppingTurns }) => ({
         stoppingTurns: stoppingTurns.filter((s) => s !== target),
@@ -742,6 +870,7 @@ export function createChatActions({
     tookSentTurn: (key: string) => chat.tookSentTurn(stores.chat, key),
     editPendingQueue,
     steerPendingMessage,
+    steerSentMessage,
     retryMessage,
     renameSession,
     setGoal,

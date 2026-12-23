@@ -9,9 +9,11 @@ import type {
 } from "@source-inc/gents-desktop-client";
 import {
   BridgeInvokeError,
+  isTerminalTurnState,
   applySessionLiveDelta,
   sessionLiveDeltaRequest,
 } from "@source-inc/gents-desktop-client";
+import { refreshSoon, staleTip } from "./turnControl";
 import { shareUnchanged } from "./fleetStore";
 import { acceptsAsyncResult } from "./observationOrdering";
 import { createContextDetailsCache } from "./sessionContextDetails";
@@ -72,11 +74,37 @@ const keepStoreRevision = (
     ? { ...merged, projectionRevision: held.projectionRevision }
     : merged;
 
-const supersedes = (held: DesktopSessionSnapshot, next: DesktopSessionSnapshot) =>
-  held.sessionId === next.sessionId &&
-  held.projectionRevision != null &&
-  next.projectionRevision != null &&
-  held.projectionRevision.storeVersion > next.projectionRevision.storeVersion;
+// Provenance changes with tools and completion. Compare store versions
+// inside a loaded selection, never across a new client or an explicit reload.
+function orderedTip(held: DesktopSessionSnapshot, next: DesktopSessionSnapshot) {
+  const a = held.projectionRevision;
+  const b = next.projectionRevision;
+  if (!a || !b) return next;
+  const comparable =
+    held.sessionId === next.sessionId &&
+    !!held.nodeDid &&
+    held.nodeDid === next.nodeDid;
+  const older = a.storeVersion > b.storeVersion;
+  const terminal =
+    !!held.latestRequestId &&
+    held.latestRequestId === next.latestRequestId &&
+    held.latestRequestDocId === next.latestRequestDocId &&
+    !isTerminalTurnState(held.turnState) &&
+    isTerminalTurnState(next.turnState);
+  if (staleTip(comparable, older, terminal)) return held;
+  if (!comparable || !older) return next;
+  // A delayed terminal fact can settle the same owner. It cannot replace a
+  // newer transcript, tool list or queue with the older snapshot's rows.
+  return {
+    ...held,
+    turnState: next.turnState,
+    latestRequestOutcome: next.latestRequestOutcome,
+    retryEligibility: next.retryEligibility,
+    inferenceActivity: null,
+    liveCursor: null,
+    timelineItems: held.timelineItems.filter((item) => item.kind !== "liveAssistant"),
+  };
+}
 
 type RecentRead = {
   nodeDid: string;
@@ -108,6 +136,7 @@ export function createSessionReads({
   let refreshSeq = 0;
   let liveSeq = 0;
   let runEpoch = 0;
+  let compareRevisions = false;
   let readAt = 0;
   let readCost = 0;
   let changedAt = 0;
@@ -328,19 +357,28 @@ export function createSessionReads({
       if (!next) {
         setSession(null);
         forget(nodeDid, nextSessionId);
-      } else if (held && held !== heldAtStart && supersedes(held, next)) {
-        outcome = held;
-        remember(nodeDid, nextSessionId);
       } else {
-        const merged = mergeSessionTipSnapshot(held, next);
+        const tip =
+          held && ((compareRevisions && refreshes) || held !== heldAtStart)
+            ? orderedTip(held, next)
+            : next;
+        const merged = tip === next ? mergeSessionTipSnapshot(held, next) : tip;
 
-        const kept = held
+        // Skip a render on unrelated store churn. A changed tip must
+        // carry its own revision so a delayed refresh cannot erase a tool.
+        const shared = held
           ? shareUnchanged(held, keepStoreRevision(held, merged))
           : merged;
-        writeSessionRead(sessionStore, kept, sessionGoalReadOf(next));
+        const kept =
+          held && shared !== held
+            ? { ...shared, projectionRevision: merged.projectionRevision }
+            : shared;
+        if (tip === next) writeSessionRead(sessionStore, kept, sessionGoalReadOf(next));
+        else setSession(kept);
         remember(nodeDid, nextSessionId);
         outcome = kept;
       }
+      compareRevisions = !!next;
       noteRead(nextSessionId, outcome, started);
       setSessionLoad({
         phase: "loaded",
@@ -350,7 +388,7 @@ export function createSessionReads({
         error: null,
         reread: false,
       });
-      return next;
+      return readSession(sessionStore);
     } catch (error) {
       const code = error instanceof BridgeInvokeError ? error.code : null;
       if (code === "permissionDenied") forget(nodeDid, nextSessionId);
@@ -401,6 +439,7 @@ export function createSessionReads({
       setError(null);
       await api.reloadSession(nextSessionId, nodeDid);
       if (!stillCurrent()) return null;
+      compareRevisions = false;
       return await refreshSession(nextSessionId, nodeDid);
     } catch (error) {
       if (!stillCurrent()) return null;
@@ -450,7 +489,16 @@ export function createSessionReads({
       if (!next) return 0;
       setSession(next);
       remember(capturedNodeDid, next.sessionId);
-      return gap === null ? null : Math.max(0, gap - (performance.now() - readAt));
+      if (gap === null) return null;
+      // Tools are absent from text deltas. Bound the delay on structural
+      // changes while leaving the normal token stream coalesced.
+      const soon = refreshSoon(
+        latest.turnState !== next.turnState,
+        delta.revision.storeVersion > (latest.projectionRevision?.storeVersion ?? 0),
+        delta.outcome === "delta",
+      );
+      const due = soon ? Math.min(gap, Math.max(readCost, 250)) : gap;
+      return Math.max(0, due - (performance.now() - readAt));
     } catch {
       if (!stillCurrent()) return null;
       return 0;
@@ -553,6 +601,7 @@ export function createSessionReads({
     invalidateSessionReads() {
       cancelWaitingReread();
       runEpoch += 1;
+      compareRevisions = false;
       refreshSeq += 1;
       liveSeq += 1;
       const load = sessionStore.getState().load;
@@ -594,7 +643,10 @@ export function createSessionReads({
     forgetWithdrawnReads(client: DesktopClientSnapshot["client"]) {
       if (!client) return;
       const clientDid = client.clientDid ?? null;
-      if (clientDid && recentClientDid && clientDid !== recentClientDid) recent.clear();
+      if (clientDid && recentClientDid && clientDid !== recentClientDid) {
+        recent.clear();
+        compareRevisions = false;
+      }
       if (clientDid) recentClientDid = clientDid;
       const listed = new Set(client.deployments.map((node) => node.nodeDid));
       const refused = new Set(

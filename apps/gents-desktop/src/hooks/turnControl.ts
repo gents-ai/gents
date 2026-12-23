@@ -8,13 +8,15 @@ export type TurnIdentity = {
   nodeDid: string;
   sessionId: string;
   requestId: string;
+  requestDocId?: string;
 };
 
 export function sameTurn(a: TurnIdentity, b: TurnIdentity) {
   return (
     a.nodeDid === b.nodeDid &&
     a.sessionId === b.sessionId &&
-    a.requestId === b.requestId
+    a.requestId === b.requestId &&
+    (!a.requestDocId || !b.requestDocId || a.requestDocId === b.requestDocId)
   );
 }
 
@@ -34,7 +36,12 @@ export function interruptRoute(
   nodeDid: string | null,
   session: Pick<
     DesktopSessionSnapshot,
-    "nodeDid" | "sessionId" | "latestRequestId" | "turnState" | "latestRequestOutcome"
+    | "nodeDid"
+    | "sessionId"
+    | "latestRequestId"
+    | "latestRequestDocId"
+    | "turnState"
+    | "latestRequestOutcome"
   > | null,
   stops: readonly TurnIdentity[],
 ) {
@@ -48,6 +55,7 @@ export function interruptRoute(
     nodeDid,
     sessionId: session.sessionId,
     requestId: session.latestRequestId,
+    ...(session.latestRequestDocId ? { requestDocId: session.latestRequestDocId } : {}),
   };
   const button = interruptControl(
     phase,
@@ -62,25 +70,26 @@ type Snapshot = DesktopSessionSnapshot;
 
 export function preserveFeedback(
   sameOwner: boolean,
-  interrupted: boolean,
+  settled: boolean,
   observed: boolean,
   incomingTerminal: boolean,
   incomingObserved: boolean,
 ) {
-  return (
-    sameOwner && !incomingTerminal && (interrupted || (observed && !incomingObserved))
-  );
+  return sameOwner && !incomingTerminal && (settled || (observed && !incomingObserved));
 }
 
 export function reconcileInterrupt(held: Snapshot | null, next: Snapshot): Snapshot {
   if (!held || !held.nodeDid || !held.latestRequestId) return next;
-  const interrupted = held.turnState === "interrupted";
+  const settled = isTerminalTurnState(held.turnState);
   if (
     !preserveFeedback(
       held.nodeDid === next.nodeDid &&
         held.sessionId === next.sessionId &&
-        held.latestRequestId === next.latestRequestId,
-      interrupted,
+        held.latestRequestId === next.latestRequestId &&
+        (!held.latestRequestDocId ||
+          !next.latestRequestDocId ||
+          held.latestRequestDocId === next.latestRequestDocId),
+      settled,
       held.latestRequestOutcome?.cancelCause?.source === "requestInterrupt",
       isTerminalTurnState(next.turnState),
       next.latestRequestOutcome?.cancelCause?.source === "requestInterrupt",
@@ -88,15 +97,45 @@ export function reconcileInterrupt(held: Snapshot | null, next: Snapshot): Snaps
   )
     return next;
 
-  // Accept new queue and transcript evidence even when the turn regresses.
-  if (!interrupted) return { ...next, latestRequestOutcome: held.latestRequestOutcome };
+  // Keep the settled transcript and accept independently read queue changes.
+  if (!settled) return { ...next, latestRequestOutcome: held.latestRequestOutcome };
+  if (
+    next.projectionRevision &&
+    held.projectionRevision &&
+    next.projectionRevision.storeVersion < held.projectionRevision.storeVersion
+  )
+    return held;
   return {
-    ...next,
-    turnState: held.turnState,
-    latestRequestOutcome: held.latestRequestOutcome,
-    retryEligibility: held.retryEligibility,
-    inferenceActivity: null,
-    liveCursor: null,
-    timelineItems: next.timelineItems.filter((item) => item.kind !== "liveAssistant"),
+    ...held,
+    projectionRevision: next.projectionRevision ?? held.projectionRevision,
+    queuedTurns: next.queuedTurns,
+    pendingQueue: next.pendingQueue,
   };
+}
+
+export function staleTip(
+  comparable: boolean,
+  older: boolean,
+  terminalAdvance: boolean,
+) {
+  return comparable && older && !terminalAdvance;
+}
+
+export function refreshSoon(
+  turnChanged: boolean,
+  advanced: boolean,
+  textChanged: boolean,
+) {
+  return turnChanged || (advanced && !textChanged);
+}
+
+export function steerAction(
+  running: boolean,
+  localQueue: boolean,
+  listed: boolean,
+  compatible: boolean,
+) {
+  if (!running) return "hidden";
+  if (listed) return compatible ? "deliver" : "hidden";
+  return localQueue ? "resolve" : "hidden";
 }

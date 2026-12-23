@@ -287,7 +287,57 @@ preserveFeedback_table ==
                @@ (<<TRUE, TRUE, TRUE, TRUE, FALSE>> :> FALSE
                    @@ <<TRUE, TRUE, TRUE, TRUE, TRUE>> :> FALSE)))))
 
-preserveFeedback(same_owner, interrupted, observed, incoming_terminal, incoming_observed) ==
-  preserveFeedback_table[<<same_owner, interrupted, observed, incoming_terminal, incoming_observed>>]
+preserveFeedback(same_owner, settled, observed, incoming_terminal, incoming_observed) ==
+  preserveFeedback_table[<<same_owner, settled, observed, incoming_terminal, incoming_observed>>]
+
+\* Lean `ClientShell.InterruptControl.refreshSoon`.
+refreshSoon_table ==
+  (((<<FALSE, FALSE, FALSE>> :> FALSE
+     @@ <<FALSE, FALSE, TRUE>> :> FALSE)
+    @@ (<<FALSE, TRUE, FALSE>> :> TRUE
+        @@ <<FALSE, TRUE, TRUE>> :> FALSE))
+   @@ ((<<TRUE, FALSE, FALSE>> :> TRUE
+        @@ <<TRUE, FALSE, TRUE>> :> TRUE)
+       @@ (<<TRUE, TRUE, FALSE>> :> TRUE
+           @@ <<TRUE, TRUE, TRUE>> :> TRUE)))
+
+refreshSoon(turn_changed, advanced, text_changed) ==
+  refreshSoon_table[<<turn_changed, advanced, text_changed>>]
+
+\* Lean `ClientShell.InterruptControl.staleTip`.
+staleTip_table ==
+  (((<<FALSE, FALSE, FALSE>> :> FALSE
+     @@ <<FALSE, FALSE, TRUE>> :> FALSE)
+    @@ (<<FALSE, TRUE, FALSE>> :> FALSE
+        @@ <<FALSE, TRUE, TRUE>> :> FALSE))
+   @@ ((<<TRUE, FALSE, FALSE>> :> FALSE
+        @@ <<TRUE, FALSE, TRUE>> :> FALSE)
+       @@ (<<TRUE, TRUE, FALSE>> :> TRUE
+           @@ <<TRUE, TRUE, TRUE>> :> FALSE)))
+
+staleTip(comparable, older, terminal_advance) ==
+  staleTip_table[<<comparable, older, terminal_advance>>]
+
+\* Lean `ClientShell.InterruptControl.steerAction`.
+steerAction_table ==
+  ((((<<FALSE, FALSE, FALSE, FALSE>> :> "hidden"
+      @@ <<FALSE, FALSE, FALSE, TRUE>> :> "hidden")
+     @@ (<<FALSE, FALSE, TRUE, FALSE>> :> "hidden"
+         @@ <<FALSE, FALSE, TRUE, TRUE>> :> "hidden"))
+    @@ ((<<FALSE, TRUE, FALSE, FALSE>> :> "hidden"
+         @@ <<FALSE, TRUE, FALSE, TRUE>> :> "hidden")
+        @@ (<<FALSE, TRUE, TRUE, FALSE>> :> "hidden"
+            @@ <<FALSE, TRUE, TRUE, TRUE>> :> "hidden")))
+   @@ (((<<TRUE, FALSE, FALSE, FALSE>> :> "hidden"
+         @@ <<TRUE, FALSE, FALSE, TRUE>> :> "hidden")
+        @@ (<<TRUE, FALSE, TRUE, FALSE>> :> "hidden"
+            @@ <<TRUE, FALSE, TRUE, TRUE>> :> "deliver"))
+       @@ ((<<TRUE, TRUE, FALSE, FALSE>> :> "resolve"
+            @@ <<TRUE, TRUE, FALSE, TRUE>> :> "resolve")
+           @@ (<<TRUE, TRUE, TRUE, FALSE>> :> "hidden"
+               @@ <<TRUE, TRUE, TRUE, TRUE>> :> "deliver"))))
+
+steerAction(running, local_queue, listed, compatible) ==
+  steerAction_table[<<running, local_queue, listed, compatible>>]
 
 ====

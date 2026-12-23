@@ -2,7 +2,9 @@ import Proofs.Session.SessionQueue.InterruptGeneration
 import Proofs.Conformance.Family
 
 deriving instance Lean.ToJson for SessionQueue.InterruptGeneration.ObserverStep
+deriving instance Lean.ToJson for SessionQueue.InterruptGeneration.DrainOutcome
 attribute [conformance_function] SessionQueue.InterruptGeneration.observerStep
+  SessionQueue.InterruptGeneration.drainOutcome
 
 namespace Conformance.InterruptGenerationClaim
 

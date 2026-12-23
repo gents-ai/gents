@@ -1,5 +1,5 @@
 ---- MODULE InterruptDelivery ----
-\* lean: SessionQueue.InterruptGeneration.observerStep, ClientShell.InterruptControl.preserveFeedback
+\* lean: SessionQueue.InterruptGeneration.observerStep, SessionQueue.InterruptGeneration.drainOutcome, ClientShell.InterruptControl.preserveFeedback
 \* crates: gents-session, gents
 \* models: SessionQueue.InterruptGeneration.runningInterrupted
 \* paths: apps/gents-desktop/src/hooks/turnControl.ts, apps/gents-desktop/src/hooks/sessionStore.ts
@@ -20,11 +20,11 @@ Commit ==
     /\ ~committed /\ committed' = TRUE
     /\ UNCHANGED <<feed, failed, step, writing, cancelled, seen, display>>
 FailRead ==
-    /\ ~failed /\ step # "signal" /\ failed' = TRUE
+    /\ ~failed /\ step \notin {"signal", "write_failure", "masked"} /\ failed' = TRUE
     /\ step' = IF Fault = "Quiet" THEN "lost" ELSE observerStep(FALSE, FALSE, feed)
     /\ UNCHANGED <<committed, feed, writing, cancelled, seen, display>>
 Read ==
-    /\ step \notin {"lost", "signal"}
+    /\ step \notin {"lost", "signal", "write_failure", "masked"}
     /\ step' = observerStep(TRUE, committed, feed)
     /\ cancelled' = (step' = "signal" /\ (~writing \/ Fault # "Stall"))
     /\ UNCHANGED <<committed, feed, failed, writing, seen, display>>
@@ -35,7 +35,7 @@ Notice ==
     /\ committed /\ seen = "running" /\ seen' = "stopping" /\ display' = seen'
     /\ UNCHANGED <<committed, feed, failed, step, writing, cancelled>>
 Settle ==
-    /\ cancelled /\ ~writing /\ seen # "interrupted"
+    /\ cancelled /\ step = "signal" /\ ~writing /\ seen # "interrupted"
     /\ seen' = "interrupted" /\ display' = seen'
     /\ UNCHANGED <<committed, feed, failed, step, writing, cancelled>>
 Refresh ==
@@ -45,7 +45,13 @@ Refresh ==
                   \/ ~preserveFeedback(TRUE, seen = "interrupted", seen = "stopping", FALSE, FALSE)
                   THEN "running" ELSE display
     /\ UNCHANGED <<committed, feed, failed, step, writing, cancelled, seen>>
-Next == Commit \/ FailRead \/ Read \/ FinishWrite \/ Notice \/ Settle \/ Refresh
+FailWrite ==
+    /\ writing /\ cancelled /\ step = "signal"
+    /\ writing' = FALSE
+    /\ step' = IF Fault = "Mask" THEN "masked" ELSE drainOutcome(TRUE, FALSE)
+    /\ UNCHANGED <<committed, feed, failed, cancelled, seen, display>>
+WriteFailureVisible == step # "masked"
+Next == FailWrite \/ Commit \/ FailRead \/ Read \/ FinishWrite \/ Notice \/ Settle \/ Refresh
 Spec == Init /\ [][Next]_vars
 RetryArmed == step # "lost"
 SignalBeforeDrain == step = "signal" => cancelled

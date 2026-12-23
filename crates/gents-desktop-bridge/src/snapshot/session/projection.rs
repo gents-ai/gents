@@ -485,6 +485,14 @@ pub(super) fn build_session_snapshot_from_store_for_node_with_transcript(
             )
         })
         .or_else(|| {
+            // A request from a different physical row cannot supply a
+            // missing indexed owner's state. Use the observation below.
+            if indexed
+                .is_some_and(|obs| Some(obs.request_id.as_str()) == latest_request_id.as_deref())
+                && latest_request.is_none()
+            {
+                return None;
+            }
             if let Some(id) = latest_request_id.as_deref() {
                 node_did.map_or_else(
                     || store.derive_turn_for_request(id),
@@ -744,6 +752,13 @@ pub(super) fn build_session_snapshot_from_store_for_node_with_transcript(
         turn_state: turn_state_label,
         inference_activity: None,
         inference_refused_model: None,
+        latest_request_doc_id: latest_request
+            .and_then(|row| row.doc_id.clone())
+            .or_else(|| {
+                indexed
+                    .filter(|obs| Some(obs.request_id.as_str()) == latest_request_id.as_deref())
+                    .map(|obs| obs.request_doc_id.clone())
+            }),
         latest_request_id,
         retry_eligibility,
         latest_request_outcome,

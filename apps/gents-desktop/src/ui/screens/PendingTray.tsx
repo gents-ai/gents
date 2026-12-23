@@ -49,6 +49,7 @@ import {
   type QueueSteer,
 } from "@source-inc/gents-desktop-client";
 import { Hint } from "./Hint";
+import { steerAction } from "../../hooks/turnControl";
 import { pendingInputs } from "./pendingInputs";
 import { SentText } from "./SkillChips";
 import { useComposerEdit } from "./session/composerEdit";
@@ -63,6 +64,8 @@ export function useSessionQueue() {
           nodeDid: session.nodeDid,
           queuedTurns: session.queuedTurns ?? NO_TURNS,
           latestRequestId: session.latestRequestId,
+          latestRequestDocId: session.latestRequestDocId,
+          turnState: session.turnState,
           foldedInputs: session.foldedInputs,
           pendingQueue: session.pendingQueue,
         }
@@ -79,7 +82,12 @@ export function useSessionQueue() {
   const onSteer =
     sessionId && nodeDid
       ? async (steer: QueueSteer) => {
-          await actions.steerPendingMessage({ ...steer, nodeDid, sessionId });
+          await actions.steerPendingMessage({
+            ...steer,
+            nodeDid,
+            sessionId,
+            expectedTurnDocId: pending.latestRequestDocId ?? undefined,
+          });
         }
       : undefined;
   return { pending, queue: pending?.pendingQueue ?? null, onEdit, onSteer };
@@ -88,8 +96,10 @@ export function useSessionQueue() {
 /** The selected session's tray, reading its own queue, with a message just
     sent behind a running turn shown from the moment it is sent, until the
     queue lists it. */
-export function SelectedPendingTray() {
+export function SelectedPendingTray({ stopping = false }: { stopping?: boolean } = {}) {
   const { pending, queue, onEdit, onSteer } = useSessionQueue();
+  const { actions } = useApp();
+  const sent = useView((v) => v.sentTurns);
   const edit = useComposerEdit();
   const local = useView((view) => view.pendingTurn);
   const localQueued = useView(
@@ -110,13 +120,46 @@ export function SelectedPendingTray() {
     [pending, published, localQueued, local],
   );
   if (!pending?.sessionId) return null;
+  const { nodeDid, sessionId, latestRequestId, latestRequestDocId } = pending;
+  const first = queued[0]?.requestId;
+  const running =
+    !stopping &&
+    (pending.turnState === "running" || pending.turnState === "waitingForClaim");
+  const resolving =
+    nodeDid &&
+    latestRequestId &&
+    first &&
+    running &&
+    sent.some(
+      (s) =>
+        s.nodeDid === nodeDid &&
+        s.sessionId === sessionId &&
+        s.requestId === first &&
+        s.queuedBehind === latestRequestId &&
+        (!s.queuedBehindDoc || s.queuedBehindDoc === latestRequestDocId),
+    )
+      ? {
+          requestId: first,
+          run: () =>
+            actions.steerSentMessage(
+              {
+                nodeDid,
+                sessionId,
+                requestId: latestRequestId,
+                requestDocId: latestRequestDocId ?? undefined,
+              },
+              first,
+            ),
+        }
+      : null;
   return (
     <PendingTray
-      key={pending.sessionId}
+      key={JSON.stringify([nodeDid, sessionId])}
+      resolving={resolving}
       queued={queued}
       queue={queue}
       onEdit={onEdit}
-      onSteer={onSteer}
+      onSteer={running ? onSteer : undefined}
       editingDocId={edit?.editingDocId ?? null}
       onBeginEdit={edit?.begin}
     />
@@ -125,6 +168,7 @@ export function SelectedPendingTray() {
 
 export function PendingTray({
   queued,
+  resolving,
   queue = null,
   onEdit,
   onSteer,
@@ -132,6 +176,7 @@ export function PendingTray({
   onBeginEdit,
 }: {
   queued: readonly PendingTurnView[];
+  resolving?: { requestId: string; run: () => Promise<void> } | null;
   queue?: readonly PendingQueueEntryView[] | null;
   onEdit?: (edit: QueueEdit) => Promise<void>;
   onSteer?: (steer: QueueSteer) => Promise<void>;
@@ -140,6 +185,7 @@ export function PendingTray({
 }) {
   const rows = useMemo(() => pendingRows(queued, queue), [queued, queue]);
   const [busy, setBusy] = useState(false);
+  const [steering, setSteering] = useState<string | null>(null);
   const edited = useRef(new Set<string>()).current;
   const [expanded, setExpanded] = useState<string | null>(null);
   const pressedAt = useRef<{ x: number; y: number } | null>(null);
@@ -164,7 +210,7 @@ export function PendingTray({
       event.stopPropagation();
       setExpanded(null);
     };
-  const locked = busy || editingDocId !== null;
+  const locked = busy || steering !== null || editingDocId !== null;
   const apply = async (edit: QueueEdit | null): Promise<boolean> => {
     if (!edit || !onEdit || !queue || locked) return false;
     for (const docId of edit.selectedRequestDocIds) {
@@ -184,15 +230,15 @@ export function PendingTray({
   };
   /* the messages steered leave the queue for the running turn, so they show
      as picked up rather than as an edit */
-  const steer = async (entry: PendingQueueEntryView) => {
-    if (!onSteer || !queue || locked) return;
-    setBusy(true);
+  const steer = async (id: string, run: () => Promise<void>) => {
+    if (locked) return;
+    setSteering(id);
     try {
-      await onSteer(steerEdit(queue, entry));
+      await run();
     } catch {
       // The action owner reports the failure; the runtime retains the queue.
     } finally {
-      setBusy(false);
+      setSteering(null);
     }
   };
   const editable = Boolean(onEdit && queue);
@@ -267,6 +313,20 @@ export function PendingTray({
       ))}
       {rows.map((row, position) => {
         const entry = row.kind === "message" && editable ? row.entry : null;
+        const prefix =
+          entry && queue && row.kind === "message" ? steerRun(queue, row.index) : null;
+        const choice = steerAction(
+          !!onSteer,
+          resolving?.requestId === row.turn.requestId,
+          !!queue?.some((item) => item.requestId === row.turn.requestId),
+          !!prefix,
+        );
+        const run =
+          choice === "resolve"
+            ? resolving?.run
+            : choice === "deliver" && entry && onSteer && queue
+              ? () => onSteer(steerEdit(queue, entry))
+              : null;
         const draggable = Boolean(
           entry && (canMove(position, position - 1) || canMove(position, position + 1)),
         );
@@ -326,13 +386,27 @@ export function PendingTray({
                 editing={beingEdited}
                 expanded={expanded === row.turn.requestId}
                 onToggle={() => toggle(row.turn.requestId)}
+                steerButton={
+                  run &&
+                  !editingDocId && (
+                    <Hint label={steerLabel(prefix?.length ?? 1)}>
+                      <Button
+                        size="xs"
+                        variant="quiet"
+                        className="px-2"
+                        disabled={locked}
+                        onClick={() => void steer(row.turn.requestId, run)}
+                      >
+                        {steering === row.turn.requestId ? "Steering…" : "Steer"}
+                      </Button>
+                    </Hint>
+                  )
+                }
                 actions={
                   entry && {
                     locked,
                     onEdit: onBeginEdit ? () => onBeginEdit(entry) : null,
                     onRemove: () => void apply(removeEdit(queue!, entry)),
-                    steer: onSteer ? steerRun(queue!, row.index) : null,
-                    onSteer: () => void steer(entry),
                     up: canMove(position, position - 1)
                       ? () => void move(position, position - 1)
                       : null,
@@ -464,6 +538,7 @@ const SLOW_DIM = "disabled:delay-300";
 function MessageRow({
   row,
   behindQueued,
+  steerButton,
   own,
   draggable,
   editing,
@@ -474,6 +549,7 @@ function MessageRow({
   row: Extract<PendingRow, { kind: "message" }>;
   /** the runtime delivers in order, so a steer waits behind a queued message */
   behindQueued: boolean;
+  steerButton: React.ReactNode;
   own: boolean;
   draggable: boolean;
   editing: boolean;
@@ -484,9 +560,7 @@ function MessageRow({
     locked: boolean;
     onEdit: (() => void) | null;
     onRemove: () => void;
-    /** the messages a steer sends, this one last; null when it can't */
-    steer: readonly PendingQueueEntryView[] | null;
-    onSteer: () => void;
+
     up: (() => void) | null;
     down: (() => void) | null;
     separated: boolean;
@@ -530,11 +604,13 @@ function MessageRow({
           editing && "text-muted-foreground",
         )}
         title={
-          row.entry?.steerable
-            ? "Sends after the running turn finishes"
-            : behindQueued
-              ? "Waits for the queued message before it"
-              : "Steers in at the next step"
+          !row.entry
+            ? "Waiting for queue confirmation"
+            : row.entry.steerable
+              ? "Sends after the running turn finishes"
+              : behindQueued
+                ? "Waits for the queued message before it"
+                : "Steers in at the next step"
         }
       >
         <QueuedText row={row} />
@@ -570,24 +646,12 @@ function MessageRow({
           </Button>
         </span>
       )}
+      {steerButton}
       {editing ? (
         <span className="shrink-0 text-xs text-muted-foreground">Editing…</span>
       ) : (
         actions && (
           <span className="flex shrink-0 items-center">
-            {actions.steer && (
-              <Hint label={steerLabel(actions.steer.length)}>
-                <Button
-                  size="xs"
-                  variant="quiet"
-                  className={cn("px-2", SLOW_DIM)}
-                  disabled={actions.locked}
-                  onClick={actions.onSteer}
-                >
-                  Steer
-                </Button>
-              </Hint>
-            )}
             {actions.onEdit && (
               <Button
                 size="icon-xs"
@@ -655,10 +719,7 @@ function MessageRow({
   );
 }
 
-const steerLabel = (sent: number) =>
-  "Send into the running turn at the next safe point" +
-  (sent > 2
-    ? `, with the ${sent - 1} messages before it`
-    : sent === 2
-      ? ", with the message before it"
-      : "");
+const steerLabel = (count: number) =>
+  count === 1
+    ? "Send into the running turn at the next safe point"
+    : "Send this message into the running turn first. Earlier messages stay queued.";

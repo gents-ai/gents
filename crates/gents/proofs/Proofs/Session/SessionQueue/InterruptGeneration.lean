@@ -61,6 +61,19 @@ theorem signal_iff_passed (readable passed subscribed : Bool) :
     observerStep readable passed subscribed = .signal ↔ readable ∧ passed := by
   cases readable <;> cases passed <;> cases subscribed <;> decide
 
+/-- An interrupt does not erase a write or ownership failure. Report
+the first lost write even when the final drain also failed. -/
+inductive DrainOutcome where
+  | writeFailure | drainFailure | interrupted
+  deriving DecidableEq, Repr
+
+def drainOutcome (writeFailed drainFailed : Bool) : DrainOutcome :=
+  if writeFailed then .writeFailure else if drainFailed then .drainFailure else .interrupted
+
+theorem interrupted_only_after_retention (writeFailed drainFailed : Bool) :
+    drainOutcome writeFailed drainFailed = .interrupted ↔ ¬writeFailed ∧ ¬drainFailed := by
+  cases writeFailed <;> cases drainFailed <;> decide
+
 /-- How a request a reader observes has settled. -/
 inductive Settlement where
   | unsettled

@@ -699,11 +699,24 @@ const GroupRow = memo(function GroupRow({
 /* the app's copy of the message just sent, drawn while no row stands for
    it: the bridge's pending row can leave a commit before its saved
    message lands */
-function useSentCopy(items: RenderedTimelineItem[]): LocalTurn | null {
+function useSentCopy(
+  items: RenderedTimelineItem[],
+  nodeDid: string | null,
+): LocalTurn | null {
   const sent = useView((view) => view.pendingTurn);
   const [last, setLast] = useState<LocalTurn | null>(null);
   if (sent && sent !== last) setLast(sent);
-  const copy = useMemo(() => lingerSentTurn(items, sent, last), [items, sent, last]);
+  const copy = useMemo(
+    () =>
+      lingerSentTurn(
+        items,
+        sent,
+        last && "nodeDid" in last && last.nodeDid && last.nodeDid !== nodeDid
+          ? null
+          : last,
+      ),
+    [items, sent, last, nodeDid],
+  );
   const lingering = sent === null && copy !== null;
   useEffect(() => {
     if (!lingering) return;
@@ -900,7 +913,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
     }, 3_000);
     return () => clearTimeout(timer);
   }, [holding]);
-  const localTurn = useSentCopy(held.items);
+  const localTurn = useSentCopy(held.items, session?.nodeDid ?? null);
   const localQueued = useView(
     (view) =>
       view.sentTurns.find((sent) => sent.requestId === localTurn?.requestId)?.queued ??

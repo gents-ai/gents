@@ -453,6 +453,7 @@ type ScreenFacts = Pick<
   | "title"
   | "context"
   | "latestRequestId"
+  | "latestRequestDocId"
   | "turnState"
   | "latestRequestOutcome"
 >;
@@ -466,6 +467,7 @@ function selectScreenFacts(session: DesktopSessionSnapshot | null): ScreenFacts 
     title: session.title,
     context: session.context,
     latestRequestId: session.latestRequestId,
+    latestRequestDocId: session.latestRequestDocId,
     turnState: session.turnState,
     latestRequestOutcome: session.latestRequestOutcome,
   };

@@ -3,6 +3,9 @@ import {
   interruptControl,
   interruptRoute,
   preserveFeedback,
+  steerAction,
+  staleTip,
+  refreshSoon,
 } from "../../src/hooks/turnControl";
 import { acceptsEscape } from "../../src/ui/screens/activity-status";
 import { placement } from "../../src/ui/screens/pendingInputs";
@@ -111,7 +114,7 @@ it("retains confirmed interrupt feedback through a stale refresh", async () => {
   const cases = await loadLeanFamilyCases<{
     input: {
       same_owner: boolean;
-      interrupted: boolean;
+      settled: boolean;
       observed: boolean;
       incoming_terminal: boolean;
       incoming_observed: boolean;
@@ -123,11 +126,42 @@ it("retains confirmed interrupt feedback through a stale refresh", async () => {
     expect(
       preserveFeedback(
         input.same_owner,
-        input.interrupted,
+        input.settled,
         input.observed,
         input.incoming_terminal,
         input.incoming_observed,
       ),
       JSON.stringify(input),
     ).toBe(expected);
+}, 600_000);
+
+it("checks prompt structural reads and the queue fence", async () => {
+  const actions = await loadLeanFamilyCases<{
+    input: {
+      running: boolean;
+      local_queue: boolean;
+      listed: boolean;
+      compatible: boolean;
+    };
+    expected: string;
+  }>("families::client_shell_interrupt_control_steer_action::cases()");
+  expect(actions).toHaveLength(16);
+  for (const { input: i, expected } of actions)
+    expect(steerAction(i.running, i.local_queue, i.listed, i.compatible)).toBe(
+      expected,
+    );
+  const tips = await loadLeanFamilyCases<{
+    input: { comparable: boolean; older: boolean; terminal_advance: boolean };
+    expected: boolean;
+  }>("families::client_shell_interrupt_control_stale_tip::cases()");
+  expect(tips).toHaveLength(8);
+  for (const { input: i, expected } of tips)
+    expect(staleTip(i.comparable, i.older, i.terminal_advance)).toBe(expected);
+  const reads = await loadLeanFamilyCases<{
+    input: { turn_changed: boolean; advanced: boolean; text_changed: boolean };
+    expected: boolean;
+  }>("families::client_shell_interrupt_control_refresh_soon::cases()");
+  expect(reads).toHaveLength(8);
+  for (const { input: i, expected } of reads)
+    expect(refreshSoon(i.turn_changed, i.advanced, i.text_changed)).toBe(expected);
 }, 600_000);

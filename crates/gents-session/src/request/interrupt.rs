@@ -781,12 +781,16 @@ async fn observe_request_interrupt<F, R, Fut>(
     Fut: std::future::Future<Output = Option<InterruptMarker>>,
 {
     let mut retry = OBSERVER_RETRY_INTERVAL;
+    let mut watched_doc_id = None;
     while interrupt_tx.borrow().is_none() {
         let marker = nuclei::select! {
             biased;
             _ = shutdown.changed() => return,
             value = read() => value,
         };
+        if let Some(current) = &marker {
+            watched_doc_id = Some(current.doc_id.clone());
+        }
         let passed = marker
             .as_ref()
             .is_some_and(|m| interrupt_marker::running_interrupted(recorded, m.generation));
@@ -829,8 +833,8 @@ async fn observe_request_interrupt<F, R, Fut>(
                         None => std::future::pending().await,
                     }
                 } => match batch {
-                    Some(batch) if batch.resync_required || marker.as_ref().is_some_and(|m|
-                        batch.changes.iter().any(|change| change.doc_id == m.doc_id)) => break,
+                    Some(batch) if batch.resync_required || watched_doc_id.as_ref().is_some_and(|id|
+                        batch.changes.iter().any(|change| change.doc_id == *id)) => break,
                     Some(_) => continue,
                     None => {
                         changes = None;

@@ -89,14 +89,45 @@ theorem held_escape_never_stops_successor (handled composing modified : Bool) :
 
 /-- Refreshes of the same request can trail the interrupt. A terminal
 observation settles it. A distinct owner starts with its own feedback. -/
-def preserveFeedback (sameOwner interrupted observed incomingTerminal incomingObserved : Bool) : Bool :=
-  sameOwner && !incomingTerminal && (interrupted || (observed && !incomingObserved))
+def preserveFeedback (sameOwner settled observed incomingTerminal incomingObserved : Bool) : Bool :=
+  sameOwner && !incomingTerminal && (settled || (observed && !incomingObserved))
 
-theorem interrupted_never_reopens (seen incoming : Bool) :
+theorem terminal_never_reopens (seen incoming : Bool) :
     preserveFeedback true true seen false incoming = true := rfl
 
 theorem successor_starts_fresh (ended seen terminal incoming : Bool) :
     preserveFeedback false ended seen terminal incoming = false := rfl
+
+inductive SteerAction where
+  | hidden | resolve | deliver
+  deriving DecidableEq, Repr
+
+/-- A local send receipt can ask for a fresh queue read. Only a matching
+physical entry with an admissible prefix can authorize delivery. -/
+def steerAction (running localQueue listed compatible : Bool) : SteerAction :=
+  if !running then .hidden
+  else if listed then (if compatible then .deliver else .hidden)
+  else if localQueue then .resolve else .hidden
+
+theorem steer_requires_live_prefix (running sent listed compatible : Bool)
+    (h : steerAction running sent listed compatible = .deliver) :
+    running && listed && compatible := by
+  cases running <;> cases sent <;> cases listed <;> cases compatible <;>
+    simp_all [steerAction]
+
+/-- Compare only revisions in the same projection. A terminal observation
+is stronger than an interim live read for the same request. -/
+def staleTip (comparable older terminalAdvance : Bool) : Bool :=
+  comparable && older && !terminalAdvance
+
+/-- A text-only read cannot carry a new tool. An advancing store without
+a text patch, or a change of turn, calls for an earlier reconciliation. -/
+def refreshSoon (turnChanged advanced textChanged : Bool) : Bool :=
+  turnChanged || (advanced && !textChanged)
+
+theorem tools_get_a_read : refreshSoon false true false = true := rfl
+theorem streaming_stays_coalesced (advanced : Bool) :
+    refreshSoon false advanced true = false := by cases advanced <;> rfl
 
 inductive Placement where
   | transcript | queue | optimistic | absent

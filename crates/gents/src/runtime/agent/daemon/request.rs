@@ -8,26 +8,10 @@ use gents_observe::observe::runtime_trace::RequestTraceAttrs;
 
 pub(super) mod prepare;
 
-/// Keep polling the interrupt while a stream item is being persisted.
-/// Cancellation propagates to the provider and tools, but the owner still
-/// finishes its in-flight write and drains the received turn.
-async fn run_until_drained<T>(
-    mut interrupt: nuclei::sync::watch::Receiver<
-        Option<gents_session::request::interrupt::InterruptIntent>,
-    >,
-    token: &nuclei::sync::CancellationToken,
-    work: impl std::future::Future<Output = T>,
-) -> T {
-    let mut work = std::pin::pin!(work);
-    nuclei::select! {
-        biased;
-        () = wait_for_interrupt(&mut interrupt) => {
-            token.cancel();
-            work.await
-        }
-        result = &mut work => result,
-    }
-}
+/// Preserve the typed source for the normal ownership and store recovery path.
+#[derive(Debug, thiserror::Error)]
+#[error("could not confirm received output during interrupt")]
+pub(super) struct InterruptWriteFailure;
 
 /// Waits until an actual `InterruptIntent` is observed on `interrupt_rx`.
 /// Channel closure with `None` (e.g. when the interrupt observer exits on
@@ -378,8 +362,7 @@ impl AgentDaemon {
 
             let inference_agent_did = lifecycle.agent_did().to_string();
             let inference_backend_id = lifecycle.backend_id().to_string();
-            let inference_interrupt = interrupt_rx.clone();
-            let work = self
+            let result = self
                 .run_inference(
                     lifecycle,
                     stream_writer,
@@ -403,16 +386,16 @@ impl AgentDaemon {
                     request_hop = trace_attrs.request_hop,
                     selected_skill_count = trace_attrs.selected_skill_count,
                     workspace_cwd_set = trace_attrs.workspace_cwd_set,
-                ));
-            let result = run_until_drained(inference_interrupt, &request_token, work).await;
+                ))
+                .await;
 
             // A failed or timed-out graceful drain has an uncertain durable
             // extent: do not claim the received bytes were saved.
-            if result
-                .as_ref()
-                .err()
-                .is_some_and(super::ShutdownDrainFailure::occurs_in)
-            {
+            if result.as_ref().err().is_some_and(|error| {
+                super::ShutdownDrainFailure::occurs_in(error)
+                    || error.is::<InterruptWriteFailure>()
+                    || gents_session::request::lifecycle::ExecutionOwnershipLost::occurs_in(error)
+            }) {
                 return result;
             }
 
@@ -499,62 +482,4 @@ async fn resolve_inference_outcome(
     }
 
     result
-}
-
-#[cfg(test)]
-mod cancellation_tests {
-    use super::run_until_drained;
-    use gents_session::request::interrupt::InterruptIntent;
-    use nuclei::sync::{oneshot, watch, CancellationToken};
-
-    #[nuclei::test(start_paused = true)]
-    async fn provider_cancels_while_the_owner_still_has_a_write_to_drain() {
-        let trace: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../../proofs/tla/generated/traces/MCInterruptDeliveryStall.json"
-        ))
-        .unwrap();
-        let steps = trace["steps"].as_array().unwrap();
-        assert_eq!(
-            steps
-                .iter()
-                .map(|step| step["action"].as_str().unwrap())
-                .collect::<Vec<_>>(),
-            ["Commit", "Read"]
-        );
-        assert_eq!(steps[1]["before"]["writing"], true);
-        let (tx, rx) = watch::channel(None);
-        let token = CancellationToken::new();
-        let child = token.child_token();
-        let (writing, started) = oneshot::channel();
-        let (finish, pending) = oneshot::channel();
-        let start = nuclei::time::Instant::now();
-        let owner = nuclei::spawn(async move {
-            run_until_drained(rx, &token, async {
-                writing.send(()).unwrap();
-                pending.await.unwrap()
-            })
-            .await
-        });
-        started.await.unwrap();
-        assert!(!child.is_cancelled());
-        tx.send(Some(InterruptIntent {
-            at: chrono::Utc::now(),
-        }))
-        .unwrap();
-        nuclei::time::timeout(std::time::Duration::from_secs(1), child.cancelled())
-            .await
-            .unwrap();
-        assert!(start.elapsed().is_zero());
-        finish.send(42).unwrap();
-        assert_eq!(owner.await, 42);
-    }
-
-    #[nuclei::test]
-    async fn closing_the_observer_does_not_cancel_the_owner() {
-        let (tx, rx) = watch::channel(None);
-        drop(tx);
-        let token = CancellationToken::new();
-        run_until_drained(rx, &token, async {}).await;
-        assert!(!token.is_cancelled());
-    }
 }

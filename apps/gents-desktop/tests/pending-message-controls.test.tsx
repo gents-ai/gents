@@ -209,6 +209,12 @@ describe("pending message controls", () => {
     );
   });
 
+  it("does not bind controls to a different physical twin", () => {
+    setup([entry("a"), { ...entry("a"), requestDocId: "other", content: "other" }]);
+    for (const name of ["Edit", "Remove", "Steer"])
+      expect(screen.queryByRole("button", { name })).toBeNull();
+  });
+
   it("offers no steer without a running session to steer into", () => {
     setup([entry("a")]);
     expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();

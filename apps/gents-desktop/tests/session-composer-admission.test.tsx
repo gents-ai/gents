@@ -1,3 +1,6 @@
+import traceUnfenced from "../../../crates/gents/proofs/tla/generated/traces/MCConversationVisibilityUnfenced.json";
+import traceHandoff from "../../../crates/gents/proofs/tla/generated/traces/MCConversationVisibilityHandoff.json";
+import { chat } from "../src/hooks/chatStore";
 import traceBlink from "../../../crates/gents/proofs/tla/generated/traces/MCInterruptDeliveryBlink.json";
 import traceReopen from "../../../crates/gents/proofs/tla/generated/traces/MCInterruptDeliveryReopen.json";
 import traceClaim from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptClaim.json";
@@ -657,6 +660,166 @@ describe("SessionScreen messages queued behind a running turn", () => {
     await act(async () => accepted.resolve());
   });
 
+  it("sends a direct steer from the composer without needing a keyboard shortcut", async () => {
+    const { app, sendChatMessage } = screenApp({
+      session: heldSession({ turnState: "running" }),
+    });
+    renderScreen(app);
+    typeInComposer(screen.getByLabelText("Message"), "use the other file");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+    });
+    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+    expect(sendChatMessage.mock.calls[0]![0]).toMatchObject({
+      delivery: "steer",
+      content: "use the other file",
+    });
+  });
+
+  it.each([traceUnfenced, traceHandoff])(
+    "resolves the physical queue before steering in $config",
+    async (trace) => {
+      const running = heldSession({
+        turnState: "running",
+        latestRequestId: "A",
+        latestRequestDocId: "doc-A",
+      });
+      const follow = queuedTurn("user", "one follow-up");
+      const delivered = deferred();
+      const steerPendingMessage = vi.fn(
+        async (request: { expectedTurnDocId?: string }) => {
+          await delivered.promise;
+          if (request.expectedTurnDocId !== current.latestRequestDocId)
+            throw new Error("Turn changed");
+          return { requestIds: [], requestDocIds: [] };
+        },
+      );
+      const read = deferred<DesktopSessionSnapshot>();
+      const fetchSessionSnapshot = vi.fn(() => read.promise);
+      const { app } = screenApp({
+        session: running,
+        api: { steerPendingMessage, fetchSessionSnapshot },
+      });
+      renderScreen(app);
+      const listed = {
+        ...running,
+        queuedTurns: [follow],
+        pendingQueue: [
+          {
+            requestId: "user",
+            requestDocId: "doc",
+            editable: true,
+            steerable: true,
+            editGroup: "group",
+            content: follow.content,
+          },
+        ],
+      };
+      let current = running;
+      for (const step of trace.steps) {
+        switch (step.action) {
+          case "Send":
+            act(() =>
+              chat.showPendingTurn(
+                app.stores.chat,
+                {
+                  ...follow,
+                  nodeDid: NODE,
+                  sessionId: running.sessionId,
+                  queuedBehind: "A",
+                },
+                true,
+              ),
+            );
+            expect(screen.getByRole("button", { name: "Steer" })).toBeEnabled();
+            break;
+          case "Click":
+            fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+            expect(screen.getByRole("button", { name: "Steering…" })).toBeDisabled();
+            if (!step.before.listed) expect(steerPendingMessage).not.toHaveBeenCalled();
+            break;
+          case "QueueRead":
+            hold(app, listed);
+            break;
+          case "Handoff":
+            current = { ...listed, latestRequestId: "B", latestRequestDocId: "doc-B" };
+            hold(app, current);
+            break;
+          case "Deliver":
+            expect(steerPendingMessage).toHaveBeenCalledWith(
+              expect.objectContaining({ expectedTurnDocId: "doc-A" }),
+            );
+            await act(async () => {
+              delivered.resolve();
+              read.resolve(current);
+            });
+            expect(steerPendingMessage.mock.results[0]?.value).toBeDefined();
+            await expect(steerPendingMessage.mock.results[0]!.value).rejects.toThrow(
+              "Turn changed",
+            );
+            break;
+          default:
+            throw new Error(step.action);
+        }
+      }
+      await act(async () => {
+        read.resolve(listed);
+        delivered.resolve();
+      });
+      if (current === running) {
+        expect(steerPendingMessage).toHaveBeenCalledTimes(1);
+        expect(steerPendingMessage).toHaveBeenCalledWith({
+          sessionId: "session",
+          nodeDid: NODE,
+          requestDocId: "doc",
+          expectedTurnDocId: "doc-A",
+          expectedRequestDocIds: ["doc"],
+        });
+      } else expect(steerPendingMessage).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("isolates queued receipts and terminal output by node and physical owner", () => {
+    const session = heldSession({ turnState: "running", latestRequestDocId: "one" });
+    const { app } = screenApp({ session });
+    renderScreen(app);
+    act(() =>
+      chat.showPendingTurn(
+        app.stores.chat,
+        { ...queuedTurn("q", "local only"), nodeDid: NODE, sessionId: "session" },
+        true,
+      ),
+    );
+    expect(screen.getByTestId("queued-input")).toHaveTextContent("local only");
+    act(() => app.stores.selection.setState({ nodeDid: "another" }));
+    hold(app, { ...session, nodeDid: "another", latestRequestId: "q" });
+    expect(screen.queryByText("local only")).toBeNull();
+    expect(app.stores.chat.getState().optimisticPendingTurn?.requestId).toBe("q");
+    act(() => app.stores.selection.setState({ nodeDid: NODE }));
+    hold(app, {
+      ...session,
+      turnState: "completed",
+      timelineItems: [
+        {
+          kind: "assistantMessage",
+          itemKey: "partial",
+          requestId: "request",
+          sequence: 1,
+          content: "saved output",
+          reasoning: null,
+          timestamp: null,
+          reconstruction: { state: "ready" },
+        },
+      ],
+    });
+    hold(app, session);
+    expect(app.stores.session.getState().session?.timelineItems[0]?.itemKey).toBe(
+      "partial",
+    );
+    hold(app, { ...session, latestRequestDocId: "two" });
+    expect(app.stores.session.getState().session?.turnState).toBe("running");
+  });
+
   it.each([traceBlink, traceReopen])(
     "keeps interrupt feedback stable through $config",
     (trace) => {
@@ -749,6 +912,94 @@ describe("SessionScreen messages queued behind a running turn", () => {
       expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
     },
   );
+
+  it("withdraws the queue promotion as soon as Stop starts", async () => {
+    const session = heldSession({
+      turnState: "running",
+      latestRequestId: "A",
+      queuedTurns: [queuedTurn("q", "do this later")],
+      pendingQueue: [
+        {
+          requestId: "q",
+          requestDocId: "q-doc",
+          editable: true,
+          steerable: true,
+          editGroup: "same",
+          content: "do this later",
+        },
+      ],
+    });
+    const { app } = screenApp({
+      session,
+      api: { interruptRequest: vi.fn().mockResolvedValue({ accepted: true }) },
+    });
+    renderScreen(app);
+    expect(screen.getByRole("button", { name: "Steer" })).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    });
+    expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();
+    expect(screen.getByTestId("queued-input")).toHaveTextContent("do this later");
+  });
+
+  it("does not steer a late send receipt into the next owner", async () => {
+    const accepted = deferred();
+    const sendChatMessage = vi.fn(async (request: ChatSendRequest) => {
+      await accepted.promise;
+      return acceptedChat(request);
+    });
+    const first = heldSession({
+      turnState: "running",
+      latestRequestId: "A",
+      latestRequestDocId: "doc-A",
+    });
+    const { app } = screenApp({ session: first, sendChatMessage });
+    renderScreen(app);
+    const field = screen.getByLabelText("Message");
+    typeInComposer(field, "for A");
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+    hold(app, { ...first, latestRequestId: "B", latestRequestDocId: "doc-B" });
+    await act(async () => accepted.resolve());
+    expect(screen.getByTestId("queued-input")).toHaveTextContent("for A");
+    expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();
+    expect(app.stores.chat.getState().sentTurns.at(-1)).toMatchObject({
+      queuedBehind: "A",
+      queuedBehindDoc: "doc-A",
+    });
+  });
+
+  it("stops the physical request shown by the bridge", async () => {
+    const interruptRequest = vi
+      .fn()
+      .mockResolvedValue({
+        requestId: "A",
+        accepted: true,
+        interruptedAt: "2026-12-20T00:00:00Z",
+      });
+    const session = heldSession({
+      turnState: "running",
+      latestRequestId: "A",
+      latestRequestDocId: "doc-A",
+    });
+    const { app } = screenApp({ session, api: { interruptRequest } });
+    renderScreen(app);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    });
+    expect(interruptRequest).toHaveBeenCalledExactlyOnceWith({
+      nodeDid: NODE,
+      requestId: "A",
+      requestDocId: "doc-A",
+      cause: "userCancelled",
+    });
+    expect(
+      app.stores.session.getState().session?.latestRequestOutcome?.cancelCause?.source,
+    ).toBe("requestInterrupt");
+    hold(app, { ...session, latestRequestDocId: "doc-B" });
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+  });
 
   it("leaves modified Escape and composition to the editor", () => {
     const interruptRequest = vi.fn();

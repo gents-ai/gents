@@ -390,6 +390,15 @@ test.describe("kit shell", () => {
     await expect(queued).toHaveCount(2);
     await expect(queued.nth(0)).toContainText("first queued thought");
     await expect(queued.nth(1)).toContainText("second queued thought");
+    await expect(queued.getByRole("button", { name: "Steer" })).toHaveCount(2);
+    await queued.nth(1).getByRole("button", { name: "Steer" }).click();
+    await expect(queued.nth(0)).toContainText("second queued thought");
+    await expect(queued.nth(1)).toContainText("first queued thought");
+    await expect(queued.nth(0).getByTestId("queued-text")).toHaveAttribute(
+      "title",
+      "Steers in at the next step",
+    );
+    await expect(queued.getByRole("button", { name: "Steer" })).toHaveCount(0);
     await expect(
       page.getByTestId("transcript-panel").getByTestId("queued-input"),
     ).toHaveCount(0);

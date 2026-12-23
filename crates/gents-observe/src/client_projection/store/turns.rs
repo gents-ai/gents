@@ -100,10 +100,9 @@ pub fn session_display_request<'a>(
     };
     let active = |row: &&AgentRequestRow| {
         in_scope(row)
-            && matches!(
-                row.lifecycle_state,
-                Some(RequestLifecycleState::Claimed | RequestLifecycleState::Processing)
-            )
+            && row
+                .lifecycle_state
+                .is_some_and(RequestLifecycleState::is_unsettled_execution)
     };
     if !turn
         .lifecycle_state
@@ -240,10 +239,10 @@ pub fn queued_behind_turn<'a>(
             }
             let owner = session_turn_request(requests, row);
             owner.doc_id == turn.doc_id
-                || (matches!(
-                    turn.lifecycle_state,
-                    Some(RequestLifecycleState::Claimed | RequestLifecycleState::Processing)
-                ) && queued_after(row).is_some()
+                || (turn
+                    .lifecycle_state
+                    .is_some_and(RequestLifecycleState::is_unsettled_execution)
+                    && queued_after(row).is_some()
                     && row.purpose
                         == Some(gents_protocol::request_admission::RequestPurpose::Normal)
                     && unclaimed(owner))

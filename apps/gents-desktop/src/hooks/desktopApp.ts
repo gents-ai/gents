@@ -192,6 +192,7 @@ function endHeldTurn(stores: ShellStores) {
     const turn = stores.chat.getState().optimisticPendingTurn;
     if (!turn) return;
     const state = stores.session.getState();
+    if (turn.nodeDid && turn.nodeDid !== state.session?.nodeDid) return;
     if (sent?.requestId !== turn.requestId) {
       if (state.session?.sessionId !== turn.sessionId) return;
       const latest = state.session.latestRequestId;
@@ -201,21 +202,28 @@ function endHeldTurn(stores: ShellStores) {
       .getState()
       .sentTurns.some(
         (t) =>
-          t.requestId === turn.requestId && t.sessionId === turn.sessionId && t.queued,
+          t.nodeDid === turn.nodeDid &&
+          t.requestId === turn.requestId &&
+          t.sessionId === turn.sessionId &&
+          t.queued,
       );
     if (holdsRequest(state, { sessionId: turn.sessionId, ...sent, queued }))
       chat.endPendingTurn(stores.chat, turn.requestId);
   };
   stores.session.subscribe(({ session }) => {
     end();
-    if (!session?.nodeDid || !session.latestRequestId || !session.turnState) return;
+    const node = session?.nodeDid ?? stores.selection.getState().nodeDid;
+    if (!node || !session?.latestRequestId || !session.turnState) return;
     const stops = stores.chat.getState().stoppingTurns;
     if (!stops.length) return;
     const kept = stops.filter(
       (stop) =>
-        stop.nodeDid !== session.nodeDid ||
+        stop.nodeDid !== node ||
         stop.sessionId !== session.sessionId ||
         (stop.requestId === session.latestRequestId &&
+          (!stop.requestDocId ||
+            !session.latestRequestDocId ||
+            stop.requestDocId === session.latestRequestDocId) &&
           !isTerminalTurnState(session.turnState)),
     );
     if (kept.length !== stops.length) stores.chat.setState({ stoppingTurns: kept });
