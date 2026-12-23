@@ -9,10 +9,7 @@ import { Fragment, memo, useMemo } from "react";
 import { AssistantCancelCauseTurn } from "./transcript/MessageItems.js";
 import { useAssistantReveal } from "./transcript/useAssistantReveal.js";
 import { TimelineItem, timelineKey } from "./transcript/TimelineItem.js";
-import {
-  displayTimeline,
-  type CompactTimelineItem,
-} from "./transcript/CompactToolGroup.js";
+import { displayTimeline } from "./transcript/CompactToolGroup.js";
 
 export const MessageList = memo(function MessageList({
   timelineItems,
@@ -35,7 +32,7 @@ export const MessageList = memo(function MessageList({
     item: Extract<RenderedTimelineItem, { kind: "userMessage" }>,
   ) => void;
 }) {
-  const displayItems = useMemo<CompactTimelineItem[]>(
+  const { items: displayItems } = useMemo(
     () => displayTimeline(timelineItems, compactTools),
     [compactTools, timelineItems],
   );

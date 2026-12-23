@@ -310,6 +310,22 @@ test("keeps a reader in place for a replicated send and follows a local send", (
   });
   fireEvent.scroll(panel);
 
+  const lateTarget = snapshot([
+    ...session.timelineItems,
+    {
+      kind: "turnTarget",
+      itemKey: "target",
+      requestId: "r",
+      sequence: 1,
+      backendId: "backend",
+      modelName: "m",
+    },
+  ]);
+  rerender(<ChatTranscriptPanel selectedSessionId="s" session={lateTarget} />);
+  expect(screen.getByRole("button", { name: "Scroll to bottom" }).title).toBe(
+    "Scroll to bottom",
+  );
+
   const replicated: DesktopSessionSnapshot = {
     ...session,
     timelineItems: [

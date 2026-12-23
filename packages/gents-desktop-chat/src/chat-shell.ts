@@ -6,6 +6,7 @@ import type {
   PendingTurnView,
   RequestLifecycleState,
   RenderedTimelineItem,
+  RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
 import {
   isTerminalTurnState,
@@ -302,17 +303,74 @@ export function inferenceActivityStatus(
   }
 }
 
-export function lastActivity(items: readonly RenderedTimelineItem[]) {
+const LIVE_PREFIX = "live-assistant-";
+
+export function liveRequestId(key: string) {
+  return key.startsWith(LIVE_PREFIX) ? key.slice(LIVE_PREFIX.length) : null;
+}
+
+export const liveAssistantKey = (requestId: string) => LIVE_PREFIX + requestId;
+
+export type ActivityOwner = Partial<
+  Pick<
+    DesktopSessionSnapshot,
+    "latestRequestId" | "latestRequestDocId" | "turnState"
+  >
+>;
+
+export function currentTool(
+  tool: RenderedToolCallView,
+  session: ActivityOwner,
+) {
+  const { latestRequestId: request, latestRequestDocId: doc } = session;
+  return Boolean(
+    request &&
+    tool.statusKind === "running" &&
+    !tool.cancelCause &&
+    !tool.denial &&
+    tool.awaitMode !== "background" &&
+    !tool.requestTurn?.settled &&
+    (tool.requestTurn?.requestId ?? tool.requestId) === request &&
+    (!doc || !tool.requestTurn || tool.requestTurn.requestDocId === doc),
+  );
+}
+
+export function lastActivity(
+  items: readonly RenderedTimelineItem[],
+  owner?: ActivityOwner | null,
+) {
+  let pending: RenderedTimelineItem | undefined;
   for (let i = items.length - 1; i >= 0; i--) {
     const item = items[i]!;
     if (
-      item.kind !== "turnTarget" &&
-      item.kind !== "requestContextReductionSummary" &&
-      item.kind !== "sessionCompaction"
+      item.kind === "turnTarget" ||
+      item.kind === "requestContextReductionSummary" ||
+      item.kind === "sessionCompaction"
+    )
+      continue;
+    if (
+      item.kind === "pendingUserTurn" &&
+      owner?.turnState === "running" &&
+      owner.latestRequestId &&
+      item.requestId !== owner.latestRequestId
+    ) {
+      pending ??= item;
+      continue;
+    }
+    if (!pending || !owner) return item;
+    if (
+      item.kind === "toolGroup" &&
+      item.tools.some((tool) => currentTool(tool, owner))
     )
       return item;
+    if (
+      item.kind === "liveAssistant" &&
+      liveRequestId(item.itemKey) === owner.latestRequestId
+    )
+      return item;
+    return pending;
   }
-  return undefined;
+  return pending;
 }
 
 export function turnActivityStatus(

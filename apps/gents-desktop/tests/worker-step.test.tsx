@@ -27,7 +27,7 @@ const render = (ui: ReactElement) => renderIn(testApp(), ui);
 
 const call = (
   statusKind = "running",
-  action: "start" | "message" = "start",
+  action: "start" | "message" | "interrupt" = "start",
 ): RenderedToolCallView =>
   ({
     itemKey: "tool-1",
@@ -209,6 +209,32 @@ describe("an agent row", () => {
     const actions = renderStep(call("running", "message"), reached(request));
     screen.getByRole("button", { name: "Stop Reviewer" }).click();
     expect(actions.interrupt).toHaveBeenCalledWith(request);
+  });
+
+  it.each([
+    ["running", "Stopping"],
+    ["error", "Couldn’t stop"],
+    ["unknown", "Stop status unknown for"],
+  ])("reports an interrupt with status %s without claiming success", (status, verb) => {
+    renderStep(call(status, "interrupt"), null);
+    expect(screen.getByText(verb)).toBeInTheDocument();
+  });
+
+  it("does not claim a cancelled interrupt stopped its target", () => {
+    renderStep(
+      {
+        ...call("success", "interrupt"),
+        cancelCause: {
+          cause: "userCancelled",
+          source: "requestInterrupt",
+          confidence: "direct",
+          at: null,
+          evidence: [],
+        },
+      },
+      null,
+    );
+    expect(screen.getByText("Couldn’t stop")).toBeInTheDocument();
   });
 
   it("renders an agent interrupt call as Interrupted, with no Stop", () => {

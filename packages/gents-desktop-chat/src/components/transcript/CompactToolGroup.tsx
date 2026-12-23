@@ -23,10 +23,13 @@ export function displayTimeline(
   items: RenderedTimelineItem[],
   compact: boolean,
 ) {
-  const visible = items.filter(
+  const visible: CompactTimelineItem[] = items.filter(
     (item) => !isHiddenRuntimeInput(item) && !isRoutineTarget(item),
   );
-  return compact ? coalesceToolGroups(visible) : visible;
+  return {
+    items: compact ? coalesceToolGroups(visible) : visible,
+    tip: visible.at(-1),
+  };
 }
 
 function physicalGroupOwner(

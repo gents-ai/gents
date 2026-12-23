@@ -72,6 +72,19 @@ describe("gathering a worker", () => {
     expect(gathered([read("a.rs"), worker("start", "Solo", "s9")])).toEqual([]);
   });
 
+  it.each([
+    ["running", "stopping"],
+    ["error", "couldn’t stop"],
+    ["success", "interrupted"],
+  ])("reports an interrupt with status %s in the grouped story", (statusKind, verb) => {
+    expect(
+      workerStory([
+        worker("start", "Reviewer"),
+        { ...worker("interrupt", "Reviewer"), statusKind },
+      ]),
+    ).toBe(`started · ${verb}`);
+  });
+
   it("tells the worker's story in the order it happened", () => {
     const story = workerStory([
       worker("start", "Implementer", "s1"),

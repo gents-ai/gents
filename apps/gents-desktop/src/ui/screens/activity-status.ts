@@ -1,5 +1,7 @@
 import {
+  currentTool,
   lastActivity,
+  liveRequestId,
   readableReasoning,
   turnActivityStatus,
 } from "@source-inc/gents-desktop-chat";
@@ -8,7 +10,6 @@ import type {
   RenderedTimelineItem,
   RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
-import { liveRequestId } from "./stream-reveal";
 
 export function acceptsEscape(
   handled: boolean,
@@ -73,25 +74,11 @@ export function activityStatus(
   stopping: boolean,
   session: Session,
 ) {
-  const {
-    latestRequestId: request,
-    latestRequestDocId: doc,
-    turnState,
-    inferenceActivity,
-  } = session;
-  const last = lastActivity(items);
+  const { latestRequestId: request, turnState, inferenceActivity } = session;
+  const last = lastActivity(items, session);
   const tools =
-    last?.kind === "toolGroup" && request
-      ? last.tools.filter(
-          (t) =>
-            t.statusKind === "running" &&
-            !t.cancelCause &&
-            !t.denial &&
-            t.awaitMode !== "background" &&
-            !t.requestTurn?.settled &&
-            (t.requestTurn?.requestId ?? t.requestId) === request &&
-            (!doc || !t.requestTurn || t.requestTurn.requestDocId === doc),
-        )
+    last?.kind === "toolGroup"
+      ? last.tools.filter((tool) => currentTool(tool, session))
       : [];
   const live =
     last?.kind === "liveAssistant" &&

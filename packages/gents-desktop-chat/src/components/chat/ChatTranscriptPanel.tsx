@@ -20,10 +20,7 @@ import {
 import { MessageList } from "../Transcript.js";
 import { timelineKey } from "../transcript/TimelineItem.js";
 import { isHiddenRuntimeInput } from "../transcript/runtimeInputs.js";
-import {
-  displayTimeline,
-  type CompactTimelineItem,
-} from "../transcript/CompactToolGroup.js";
+import { displayTimeline } from "../transcript/CompactToolGroup.js";
 
 export type ChatTranscriptPanelProps = {
   selectedSessionId: string | null;
@@ -160,7 +157,7 @@ export function ChatTranscriptPanel({
     session?.latestRequestId,
   ]);
 
-  const timelineItems = useMemo<CompactTimelineItem[]>(
+  const { items: timelineItems, tip: tipChange } = useMemo(
     () => displayTimeline(sourceTimelineItems, compactTools),
     [compactTools, sourceTimelineItems],
   );
@@ -204,7 +201,6 @@ export function ChatTranscriptPanel({
     hasLocalOlderItems ||
     Boolean(session?.timelinePage?.hasOlder && onLoadOlder);
   const transcriptChange = timelineItems;
-  const tipChange = sourceTimelineItems.at(-1);
   const observedTip = useRef(tipChange);
   useLayoutEffect(() => {
     if (autoFollowTranscript) setNewContentBelow(false);
@@ -219,7 +215,7 @@ export function ChatTranscriptPanel({
       );
   }, [tipChange, autoFollowTranscript, transcriptPanel, transcriptChange]);
 
-  const lastItem = lastActivity(timelineItems);
+  const lastItem = lastActivity(timelineItems, session);
   const localSendId =
     optimisticPendingTurn?.sessionId === selectedSessionId
       ? optimisticPendingTurn.requestId

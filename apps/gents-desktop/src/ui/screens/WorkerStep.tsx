@@ -14,6 +14,7 @@ import { href } from "@/lib/router";
 import { useSelectedNode } from "@/hooks/useClient";
 import { ToolBody } from "./tool-views";
 import { duration } from "./tool-summary";
+import { interruptOutcome } from "./worker-gathering";
 import { useMinute, when } from "./time";
 import { requestPhase, type Reached, type Workers } from "./workers";
 import { RequestStop } from "./WorkerActions";
@@ -263,22 +264,11 @@ export function WorkerStep({
     />
   ) : undefined;
   if (p.action === "interrupt") {
-    const tone: Tone =
-      tool.statusKind === "running"
-        ? "running"
-        : tool.statusKind === "error" || tool.statusKind === "failed"
-          ? "failed"
-          : "stopped";
+    const { tone, verb } = interruptOutcome(tool);
     return (
       <Row
         tone={tone}
-        verb={
-          tone === "running"
-            ? "Stopping"
-            : tone === "failed"
-              ? "Couldn’t stop"
-              : "Interrupted"
-        }
+        verb={verb}
         mark={mark}
         name={name}
         detail={tone === "failed" ? failureLine(p.output) : null}

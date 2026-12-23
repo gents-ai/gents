@@ -1,4 +1,8 @@
-import { readableReasoning } from "@source-inc/gents-desktop-chat";
+import {
+  liveRequestId,
+  liveAssistantKey,
+  readableReasoning,
+} from "@source-inc/gents-desktop-chat";
 import { placement } from "./pendingInputs";
 import { turnKey, type SentTurn } from "../../hooks/sentTurns";
 import type {
@@ -338,12 +342,6 @@ export function keepKnownInputs(
   return changed ? out : items;
 }
 
-const LIVE_PREFIX = "live-assistant-";
-
-export function liveRequestId(key: string) {
-  return key.startsWith(LIVE_PREFIX) ? key.slice(LIVE_PREFIX.length) : null;
-}
-
 /** A reply's live text stays shown until its saved message can be drawn: when
     the next turn starts, the finished reply's live row goes, and its saved
     message may still be loading for a second or two (its last pieces in
@@ -408,7 +406,7 @@ export function keepLiveReplies(
     standIns?.add(item.itemKey);
     /* while a live row with readable reasoning is drawn it shows the Thinking
        line itself; a copy here would draw it twice */
-    const carried = liveShowingReasoning.has(LIVE_PREFIX + item.requestId)
+    const carried = liveShowingReasoning.has(liveAssistantKey(item.requestId))
       ? undefined
       : reasonings?.get(item.requestId);
     return {

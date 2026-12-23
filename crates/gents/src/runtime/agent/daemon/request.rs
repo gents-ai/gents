@@ -404,6 +404,7 @@ impl AgentDaemon {
                     workspace_cwd_set = trace_attrs.workspace_cwd_set,
                 ))
                 .await;
+            drop(observation);
 
             // A failed or timed-out graceful drain has an uncertain durable
             // extent: do not claim the received bytes were saved.
