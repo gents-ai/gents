@@ -804,6 +804,10 @@ async fn load_session_transcript_window_with_access(
     let mut reads = window::WindowReads::new(node_did, session_id);
     if window == TranscriptWindow::Tip && tool_call_query_limit < max_tool_limit {
         reads.probe_tip(access, &message_view, limit).await?;
+        // A compact tip already bounds tools by sequence, or has no deferred
+        // header. A second, smaller cap only repeats the same paired snapshot
+        // for dense turns, including the session's entire inference history.
+        tool_call_query_limit = max_tool_limit;
     }
     let (
         mut messages,

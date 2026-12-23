@@ -516,8 +516,12 @@ async fn transcript_pages_bound_tool_groups_without_reintroducing_response_rows(
     assert!(!response.has_errors(), "{:?}", response.errors);
     let full = read(TranscriptWindow::Tip).await.unwrap();
     assert_eq!(
-        full.query_count, 4,
-        "probe, two paired reads and request attribution"
+        full.query_count, 3,
+        "probe, one range-bounded pair and request attribution"
+    );
+    assert_eq!(
+        full.queried_rows, 98,
+        "one probe, nine headers and 88 tools"
     );
     assert_eq!(full.store.tool_calls.len(), 88);
     assert_eq!(full.covered.from, Some(314));
