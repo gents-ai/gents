@@ -135,6 +135,7 @@ where
             tauri_commands::db_explorer::desktop_open_db_explorer,
             tauri_commands::peers::desktop_runtime_remove,
             tauri_commands::peers::desktop_runtime_rename,
+            tauri_commands::peers::desktop_runtime_invite_create,
             tauri_commands::peers::desktop_runtime_access_request,
             tauri_commands::peers::desktop_runtime_access_list,
             tauri_commands::peers::desktop_runtime_access_decide,

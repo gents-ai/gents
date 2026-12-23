@@ -22,6 +22,25 @@ const request: ClientAccessRequestView = {
   clientDid: "did:key:client",
   state: "pending",
 };
+
+function inviteLink(
+  issued = "2030-01-01T00:00:00.000Z",
+  expires = "2030-01-01T01:00:00.000Z",
+) {
+  return `gents://invite?${new URLSearchParams({
+    v: "1",
+    id: "invite-1",
+    node: request.nodeDid,
+    admin: "did:key:admin",
+    graphql: "https://my-node.example:8787/api/v0/graphql",
+    label: "Workshop Node",
+    scope: "node",
+    issued,
+    expires,
+    sig: "c2lnbmF0dXJl",
+  })}`;
+}
+
 function snapshot(
   requests: ClientAccessRequestView[] | null,
   ready = false,
@@ -62,6 +81,58 @@ describe("remote onboarding", () => {
     expect(
       await screen.findByRole("heading", { name: "Waiting for access" }),
     ).toBeVisible();
+  });
+
+  it("reviews an invitation before sending an access request", async () => {
+    const app = testApp({ snapshot: snapshot([]), supportsManagedServer: false });
+    const enroll = vi
+      .spyOn(app.actions, "requestRuntimeAccess")
+      .mockResolvedValue(request);
+    const link = inviteLink();
+    renderIn(app, <SetupScreen onDone={vi.fn()} />);
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Server address" }), {
+      target: { value: link },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Request access" }));
+
+    expect(enroll).not.toHaveBeenCalled();
+    expect(screen.getByText("Workshop Node invited this device.")).toBeVisible();
+    expect(
+      screen.getByText("Full node access after the administrator approves this device"),
+    ).toBeVisible();
+    expect(
+      screen.getByText("https://my-node.example:8787/api/v0/graphql"),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "Accepting sends an access request. It does not grant access by itself.",
+      ),
+    ).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Accept invitation" }));
+
+    expect(enroll).toHaveBeenCalledWith(link);
+    expect(
+      await screen.findByRole("heading", { name: "Waiting for access" }),
+    ).toBeVisible();
+  });
+
+  it("refuses an expired invitation before requesting access", async () => {
+    const app = testApp({ snapshot: snapshot([]), supportsManagedServer: false });
+    const enroll = vi.spyOn(app.actions, "requestRuntimeAccess");
+    renderIn(app, <SetupScreen onDone={vi.fn()} />);
+
+    fireEvent.change(screen.getByRole("textbox", { name: "Server address" }), {
+      target: {
+        value: inviteLink("2020-01-01T00:00:00.000Z", "2020-01-01T01:00:00.000Z"),
+      },
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Request access" }));
+
+    expect(screen.getByText("This invitation has expired.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Accept invitation" })).toBeDisabled();
+    expect(enroll).not.toHaveBeenCalled();
   });
 
   it("waits for approval and the requested secure route, then completes directly on that node", async () => {

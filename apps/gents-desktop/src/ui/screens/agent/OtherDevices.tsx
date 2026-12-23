@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
+import { UserPlus } from "lucide-react";
 import type { NodeReachView } from "@source-inc/gents-desktop-client";
+import { Button } from "@gents/ui/components/button";
 import {
   Select,
   SelectContent,
@@ -12,9 +14,10 @@ import { Spinner } from "@gents/ui/components/spinner";
 import { Switch } from "@gents/ui/components/switch";
 import { useApp } from "@/app/AppContext";
 import { errorText } from "../../../lib/errorText";
+import { parseRuntimeInvite } from "../../../lib/runtimeInvite";
 import { CopyButton } from "../sharing/parts";
 import { NodeQrCode } from "./NodeQrCode";
-import { Fact, Group, Row } from "./rows";
+import { Fact, Group, Row, StackedRow } from "./rows";
 
 function nodeAddress(address: string, port: number) {
   return `http://${address.includes(":") ? `[${address}]` : address}:${port}`;
@@ -22,7 +25,7 @@ function nodeAddress(address: string, port: number) {
 
 /** Lets phones and other computers on this computer's network reach the
     local node by its address. */
-export function OtherDevices() {
+export function OtherDevices({ nodeDid }: { nodeDid: string }) {
   const { stores, actions } = useApp();
   const status = stores.localServer.use.status();
   const operating = stores.localServer.use.operation() !== null;
@@ -30,6 +33,9 @@ export function OtherDevices() {
   const [error, setError] = useState<string | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
+  const [invite, setInvite] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [creatingInvite, setCreatingInvite] = useState(false);
   const busy = acting || operating;
   const offered = actions.localServerOffers.reach;
 
@@ -54,10 +60,13 @@ export function OtherDevices() {
   const phoneAddress =
     advertised ??
     (listening !== null && reach && !gone ? nodeAddress(listening, reach.port) : null);
+  const invitePreview = invite ? parseRuntimeInvite(invite) : null;
 
   const apply = async (address: string | null) => {
     setActing(true);
     setError(null);
+    setInvite(null);
+    setInviteError(null);
     try {
       const next = await actions.setLocalServerReach(address);
       if (!next.pairingReady) await actions.awaitLocalServerPairing();
@@ -73,6 +82,18 @@ export function OtherDevices() {
       setError(errorText(cause));
     } finally {
       setActing(false);
+    }
+  };
+
+  const createInvite = async () => {
+    setCreatingInvite(true);
+    setInviteError(null);
+    try {
+      setInvite(await actions.createRuntimeInvite(nodeDid));
+    } catch (cause) {
+      setInviteError(errorText(cause));
+    } finally {
+      setCreatingInvite(false);
     }
   };
 
@@ -138,18 +159,64 @@ export function OtherDevices() {
         </Row>
       )}
       {phoneAddress !== null && (
-        <Row
-          label="Connect a phone"
-          description="In Gents on the phone, choose Remote connect and scan this code, or enter the address. Then approve the phone under Sharing."
-        >
-          <span className="flex flex-col items-center gap-2">
-            <NodeQrCode address={phoneAddress} />
-            <span className="flex items-center gap-1">
-              <Fact mono>{phoneAddress}</Fact>
-              <CopyButton text={phoneAddress} label="Copy node address" />
+        <>
+          <Row
+            label="Connect a phone"
+            description="In Gents on the phone, choose Remote connect and scan this code, or enter the address. Then approve the phone under Sharing."
+          >
+            <span className="flex flex-col items-center gap-2">
+              <NodeQrCode address={phoneAddress} />
+              <span className="flex items-center gap-1">
+                <Fact mono>{phoneAddress}</Fact>
+                <CopyButton text={phoneAddress} label="Copy node address" />
+              </span>
             </span>
-          </span>
-        </Row>
+          </Row>
+          <StackedRow
+            label="Invite a device"
+            description="Create a signed link the recipient can review before requesting access. You still approve the device under Sharing."
+            error={inviteError}
+          >
+            {invite ? (
+              <div className="grid min-w-0 gap-2">
+                <span className="flex min-w-0 items-center gap-1">
+                  <Fact mono title={invite}>
+                    {invite}
+                  </Fact>
+                  <CopyButton text={invite} label="Copy invitation link" />
+                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  {invitePreview && (
+                    <span className="text-xs text-muted-foreground">
+                      Expires {new Date(invitePreview.expiresAt).toLocaleString()}
+                    </span>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={busy || creatingInvite}
+                    onClick={() => void createInvite()}
+                  >
+                    {creatingInvite ? <Spinner /> : <UserPlus />}
+                    {creatingInvite ? "Creating…" : "New invitation"}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-fit"
+                disabled={busy || creatingInvite}
+                onClick={() => void createInvite()}
+              >
+                {creatingInvite ? <Spinner /> : <UserPlus />}
+                {creatingInvite ? "Creating…" : "Create invitation"}
+              </Button>
+            )}
+          </StackedRow>
+        </>
       )}
     </Group>
   );

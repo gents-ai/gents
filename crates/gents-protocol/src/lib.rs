@@ -59,6 +59,7 @@ pub mod request_input;
 pub mod request_lifecycle;
 pub mod row;
 pub mod runtime_connection;
+pub mod runtime_invite;
 pub mod schemas;
 pub mod serve_lifecycle;
 pub mod served_target;
