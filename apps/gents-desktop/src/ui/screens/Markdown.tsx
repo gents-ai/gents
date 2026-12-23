@@ -1,4 +1,4 @@
-import { isValidElement, memo, useRef, type ReactNode } from "react";
+import { isValidElement, memo, useMemo, useRef, type ReactNode } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, Copy } from "lucide-react";
@@ -129,7 +129,12 @@ function DirectiveRender({
   );
 }
 
-type MdNode = { type: string; value?: string; children?: MdNode[] };
+type MdNode = {
+  type: string;
+  value?: string;
+  children?: MdNode[];
+  position?: { start: { offset?: number } };
+};
 
 function softBreaks(node: MdNode) {
   if (!node.children) return;
@@ -158,12 +163,41 @@ const PLUGINS_WITH_BREAKS = [remarkGfm, remarkSoftBreaks];
 const COMPONENTS = { pre: CodeBlock, table: Table };
 const COMPONENTS_WITH_DIRECTIVES = { ...COMPONENTS, p: Paragraph };
 
+/* Only restart at a root paragraph that remark already found after a blank
+   line, keeping its first unindented letter: the blocks before it are closed.
+   Reference and footnote definitions can affect earlier blocks. A leading BOM
+   changes remark's source offsets. In either case parse the whole reply. */
+function streamInput() {
+  let saved: { throughLetter: string; blocks: MdNode[] } | undefined;
+  return (text: string) => {
+    if (text.includes("]:") || text.startsWith("\uFEFF")) return null;
+    const prefix = saved && text.startsWith(saved.throughLetter) ? saved : undefined;
+    const offset = prefix ? prefix.throughLetter.length - 1 : 0;
+    const join = () => (root: MdNode) => {
+      if (!root.children) return;
+      const last = root.children[root.children.length - 1];
+      if (prefix) root.children = [...prefix.blocks, ...root.children];
+      const start = last?.position?.start.offset;
+      if (last?.type !== "paragraph" || !start) return;
+      const at = offset + start;
+      if (text.slice(at - 2, at) === "\n\n" && /[a-zA-Z]/.test(text[at]!))
+        saved = {
+          throughLetter: text.slice(0, at + 1),
+          blocks: root.children.slice(0, -1),
+        };
+    };
+    return { children: text.slice(offset), remarkPlugins: [remarkGfm, join] };
+  };
+}
+
 export const Markdown = memo(function Markdown({
   children,
   breaks = false,
   directives = false,
+  partialReply,
 }: {
   children: string;
+  partialReply?: string;
   breaks?: boolean;
   /** render `::name{…}` paragraphs through the plugins that claim them.
       Only for the model's own replies in this session: a mailbox body or a
@@ -171,13 +205,18 @@ export const Markdown = memo(function Markdown({
       must not be reachable from text a third party put there. */
   directives?: boolean;
 }) {
+  const partial = useMemo(
+    () => (partialReply === undefined || breaks ? null : streamInput()),
+    [partialReply, breaks],
+  );
+  const input = partial?.(children);
   return (
     <ReactMarkdown
-      remarkPlugins={breaks ? PLUGINS_WITH_BREAKS : PLUGINS}
+      remarkPlugins={input?.remarkPlugins ?? (breaks ? PLUGINS_WITH_BREAKS : PLUGINS)}
       components={directives ? COMPONENTS_WITH_DIRECTIVES : COMPONENTS}
       urlTransform={urlTransform}
     >
-      {children}
+      {input?.children ?? children}
     </ReactMarkdown>
   );
 });

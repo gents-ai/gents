@@ -1,16 +1,23 @@
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import type { Options } from "react-markdown";
 
-const markdownParse = vi.hoisted(() => vi.fn());
+const markdownParse = vi.hoisted(() => vi.fn<(text: string) => void>());
 
-vi.mock("react-markdown", () => ({
-  default: ({ children }: { children: string }) => {
-    markdownParse(children);
-    return <div>{children}</div>;
-  },
-}));
+vi.mock("react-markdown", async (load) => {
+  const original = await load<typeof import("react-markdown")>();
+  const Renderer = original.default;
+  return {
+    ...original,
+    default: (props: Options) => {
+      markdownParse(props.children ?? "");
+      return <Renderer {...props} />;
+    },
+  };
+});
 
 import { Markdown } from "../src/ui/screens/Markdown";
+import { StreamText } from "../src/ui/screens/StreamText";
 
 describe("Markdown render boundary", () => {
   it("does not parse unchanged content again", () => {
@@ -23,5 +30,65 @@ describe("Markdown render boundary", () => {
 
     view.rerender(<Markdown>changed markdown</Markdown>);
     expect(markdownParse).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not parse a long reply from the start for every revealed word", () => {
+    vi.useFakeTimers({
+      toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"],
+    });
+    try {
+      const prefix = "Look at **this** [plan](gents:session/1).\n\n".repeat(48);
+      const reply = prefix + "And now the next words arrive. ".repeat(6) + "Done.";
+      const revealed = vi.fn();
+      const view = render(<StreamText text={prefix} onRevealed={revealed} />);
+      const drain = (length: number) => {
+        for (let i = 0; i < 200 && revealed.mock.lastCall?.[0] !== length; i++)
+          act(() => vi.advanceTimersToNextFrame());
+        expect(revealed).toHaveBeenLastCalledWith(length);
+      };
+      drain(prefix.length);
+      markdownParse.mockClear();
+      view.rerender(<StreamText text={reply} onRevealed={revealed} />);
+      expect(revealed).toHaveBeenLastCalledWith(null);
+      expect(markdownParse).not.toHaveBeenCalled();
+      drain(reply.length);
+      const parsed = markdownParse.mock.calls.reduce((n, [s]) => n + s.length, 0);
+      expect(parsed).toBeLessThan(reply.length * 6);
+      const full = render(<Markdown>{reply}</Markdown>);
+      expect(view.container.innerHTML).toBe(full.container.innerHTML);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("matches a whole parse as block structure, references and earlier text change", () => {
+    const partial = render(<Markdown partialReply="reply">{""}</Markdown>);
+    const full = render(<Markdown>{""}</Markdown>);
+    const check = (text: string) => {
+      partial.rerender(
+        <Markdown directives partialReply="reply">
+          {text}
+        </Markdown>,
+      );
+      full.rerender(<Markdown directives>{text}</Markdown>);
+      expect(partial.container.innerHTML).toBe(full.container.innerHTML);
+    };
+    let text = "";
+    for (const chunk of [
+      "See [plan] and [^note].\n\nAnother",
+      " **step** 👩🏽‍💻\n\n- [x] A\n\n  Still in the list",
+      "\n\nHere is code:\n\n```ts\n\nNot prose",
+      "\n\n::widget\n```\n\nHeading",
+      "\n---\n\nA | B\n--- | ---\n1 | 2\n\nNext",
+      " [link](gents:session/2) and [bad](javascript:bad)",
+      "\n\n[plan]: gents:session/1\n\n[^note]: Footnote",
+      "\n\nMore [plan]",
+    ]) {
+      text += chunk;
+      check(text);
+    }
+    check("Changed\n\nNext");
+    check("Replaced\n\nNext words");
+    check("Replaced\n\n    Now indented");
   });
 });
