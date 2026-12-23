@@ -7,8 +7,8 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::{
     CONFIG_AFTER_HELP, DIAGNOSE_AFTER_HELP, INIT_AFTER_HELP, P2P_AFTER_HELP, PROVISION_AFTER_HELP,
-    RESET_AFTER_HELP, ROOT_HELP_TEMPLATE, SERVER_AFTER_HELP, SESSION_AFTER_HELP, STATUS_AFTER_HELP,
-    TASK_AFTER_HELP,
+    RESET_AFTER_HELP, ROOT_HELP_TEMPLATE, RUNTIME_MCP_AFTER_HELP, SERVER_AFTER_HELP,
+    SESSION_AFTER_HELP, STATUS_AFTER_HELP, TASK_AFTER_HELP,
 };
 
 mod accounts;
@@ -311,6 +311,14 @@ pub(crate) enum RuntimeCommand {
     P2p {
         #[command(subcommand)]
         command: P2pCommand,
+    },
+    #[command(
+        about = "Let a remote assistant such as Claude work with this runtime's sessions over MCP",
+        after_help = RUNTIME_MCP_AFTER_HELP
+    )]
+    Mcp {
+        #[command(subcommand)]
+        command: RuntimeMcpCommand,
     },
     #[command(about = "Manage local desktop state")]
     Desktop {

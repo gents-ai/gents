@@ -1,4 +1,5 @@
 import Proofs.Clients.AuthoredOutbox
+import Proofs.Clients.McpAdapter
 import Proofs.Clients.PrintSignal
 import Proofs.Clients.RuntimeAccess
 import Proofs.Clients.ClientShell.ChatReadiness
@@ -104,3 +105,41 @@ deriving instance Lean.ToJson for Phase, SignalAction, SendOutcome, PostSendActi
 attribute [conformance_function] signalAction postSendAction targetAction
 
 end PrintSignal
+
+namespace McpAdapter
+
+deriving instance Lean.ToJson for Token, Admission, WaitStep, Close, Log, Resume, Turn, Event
+
+attribute [conformance_function] admit waitStep closing change
+
+structure CursorCase where
+  sameLog : Bool
+  cursor : Nat
+  log : Log
+  deriving Lean.ToJson
+
+/-- Cursors below, at, inside and past the retained events of an empty, a full
+and a trimmed log, each from this log and from another. -/
+@[conformance_family]
+def cursors : Conformance.Family CursorCase Resume where
+  inputs :=
+    [false, true].flatMap fun sameLog =>
+      [({ oldest := 0, next := 0 } : Log), { oldest := 0, next := 3 }, { oldest := 4, next := 7 }].flatMap
+        fun log => (List.range 9).map fun cursor => { sameLog, cursor, log }
+  model := fun i => resume i.sameLog i.cursor i.log
+
+structure AppendCase where
+  capacity : Nat
+  events : Nat
+  deriving Lean.ToJson
+
+/-- The retained range after appending to an empty log, below, at and past its
+capacity. -/
+@[conformance_family]
+def appends : Conformance.Family AppendCase Log where
+  inputs :=
+    [1, 2, 4].flatMap fun capacity => (List.range 7).map fun events => { capacity, events }
+  model := fun i =>
+    (List.range i.events).foldl (fun log _ => log.append i.capacity) { oldest := 0, next := 0 }
+
+end McpAdapter
