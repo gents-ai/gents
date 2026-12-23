@@ -1,3 +1,4 @@
+use gents_documents::patch::SelfConfigTarget;
 use gents_protocol::operations::NextCall;
 
 /// The CLI command line for the call an operation names. `target` is the
@@ -12,15 +13,13 @@ pub fn command(next: NextCall, target: Option<&str>) -> String {
         | NextCall::ResourceHelp {
             resource: "context",
         } => "gents config agent --help".to_owned(),
-        NextCall::VerbHelp {
-            resource: "event-source",
-            ..
+        NextCall::VerbHelp { resource, .. } | NextCall::ResourceHelp { resource }
+            if queried(resource).is_some() =>
+        {
+            "gents utils data query --help".to_owned()
         }
-        | NextCall::ResourceHelp {
-            resource: "event-source",
-        } => "gents utils data query --help".to_owned(),
         NextCall::VerbHelp {
-            resource: "mcp-service" | "trigger" | "schedule",
+            resource: "mcp-service" | "task" | "trigger" | "schedule",
             verb: "delete",
         } => format!(
             "{} --help",
@@ -106,7 +105,32 @@ fn preview(resource: &str, verb: &str, target: Option<&str>) -> Option<String> {
     }
 }
 
-fn query_collection(collection: &str, id_field: &str, target: Option<&str>) -> String {
+/// A configuration document no command group shows, read through a query.
+fn queried(resource: &str) -> Option<SelfConfigTarget> {
+    SelfConfigTarget::from_resource(resource).filter(|target| match target {
+        SelfConfigTarget::AgentContext
+        | SelfConfigTarget::Compaction
+        | SelfConfigTarget::AgentTarget
+        | SelfConfigTarget::InferenceSampling
+        | SelfConfigTarget::InferenceExecution
+        | SelfConfigTarget::InferenceRetryPolicy
+        | SelfConfigTarget::EventSource
+        | SelfConfigTarget::DatastoreToolSurface
+        | SelfConfigTarget::Page => true,
+        SelfConfigTarget::Agent
+        | SelfConfigTarget::Tools
+        | SelfConfigTarget::InferenceProfile
+        | SelfConfigTarget::InferenceBackend
+        | SelfConfigTarget::ToolServiceRegistry
+        | SelfConfigTarget::Task
+        | SelfConfigTarget::Schedule
+        | SelfConfigTarget::Trigger
+        | SelfConfigTarget::Skill => false,
+    })
+}
+
+fn query_collection(document: SelfConfigTarget, target: Option<&str>) -> String {
+    let (collection, id_field) = (document.collection_name(), document.unique_field());
     match target {
         Some(id) => {
             let filter = serde_json::json!({ id_field: { "_eq": id } }).to_string();
@@ -120,12 +144,13 @@ fn query_collection(collection: &str, id_field: &str, target: Option<&str>) -> S
 }
 
 fn inspect(resource: &str, target: Option<&str>) -> String {
+    if let Some(document) = queried(resource) {
+        return query_collection(document, target);
+    }
     let placeholder = match resource {
         "node" => return "gents status".to_owned(),
         "p2p" => return "gents runtime p2p status".to_owned(),
         "pack" => return "gents config pack --help".to_owned(),
-        "context" => return query_collection("AgentContext", "context_id", target),
-        "event-source" => return query_collection("EventSource", "event_source_id", target),
         "collection" => {
             return format!(
                 "gents utils data query fields --collection {}",
@@ -159,10 +184,11 @@ fn inspect(resource: &str, target: Option<&str>) -> String {
 }
 
 fn list(resource: &str) -> String {
+    if let Some(document) = queried(resource) {
+        return query_collection(document, None);
+    }
     match resource {
         "request" | "session" => "gents sessions list".to_owned(),
-        "context" => query_collection("AgentContext", "context_id", None),
-        "event-source" => query_collection("EventSource", "event_source_id", None),
         "skill" => {
             "gents config skill list --graphql <GRAPHQL_URL> --node-did <NODE_DID>".to_owned()
         }

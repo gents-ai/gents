@@ -65,29 +65,3 @@ pub async fn upsert_agent_with_publication_on(
         })
         .await
 }
-
-pub async fn delete_agent_on(access: &ConfigAccess, node_did: &str, id: &str) -> Result<usize> {
-    super::delete_scoped_document(
-        access,
-        "desktop.agent.delete",
-        Collection::Agent,
-        node_did,
-        id,
-    )
-    .await
-}
-
-pub async fn delete_agent_context_on(
-    access: &ConfigAccess,
-    node_did: &str,
-    id: &str,
-) -> Result<usize> {
-    super::delete_scoped_document(
-        access,
-        "desktop.context.delete",
-        Collection::AgentContext,
-        node_did,
-        id,
-    )
-    .await
-}

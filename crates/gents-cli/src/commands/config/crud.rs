@@ -1,12 +1,10 @@
 use anyhow::{Context, Result};
-use gents_documents::operations::delete;
-use gents_protocol::operations::document::{DocumentDeleteError, OperationActor};
-use gents_protocol::operations::inference::InferenceDocument;
-use gents_protocol::operations::NextCall;
+use gents_documents::patch::SelfConfigTarget;
+use gents_protocol::operations::document::{DocumentDeleteError, DocumentDeleteReceipt};
+use gents_session::operations::document;
 use gents_store::collection::Collection;
 use serde_json::{json, Value};
 
-use super::inference_failure::InferenceFailure;
 use crate::cli::output_format::OutputFormat;
 use crate::cli::{ConfigListArgs, ConfigShowArgs};
 use crate::config_writes::ConfigAccess;
@@ -17,6 +15,13 @@ use crate::{print_json, resolve_config_access};
 pub(crate) struct ConfigDocumentSpec {
     pub(super) noun: &'static str,
     pub(crate) collection: Collection,
+}
+
+impl ConfigDocumentSpec {
+    fn target(self) -> Result<SelfConfigTarget> {
+        SelfConfigTarget::from_collection_name(self.collection.graphql_type())
+            .with_context(|| format!("{} is not a configuration document", self.noun))
+    }
 }
 
 pub(super) const BACKEND_SPEC: ConfigDocumentSpec = ConfigDocumentSpec {
@@ -68,19 +73,6 @@ pub(crate) const CONTEXT_SPEC: ConfigDocumentSpec = ConfigDocumentSpec {
     noun: "context",
     collection: Collection::AgentContext,
 };
-
-const DOCUMENT_SPECS: [ConfigDocumentSpec; 10] = [
-    BACKEND_SPEC,
-    AGENT_SPEC,
-    TOOLS_SPEC,
-    PROFILE_SPEC,
-    TRIGGER_SPEC,
-    SCHEDULE_SPEC,
-    MCP_SPEC,
-    SKILL_SPEC,
-    EVENT_SOURCE_SPEC,
-    CONTEXT_SPEC,
-];
 
 pub(super) async fn config_list(spec: ConfigDocumentSpec, args: ConfigListArgs) -> Result<()> {
     let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref())
@@ -160,17 +152,7 @@ pub(super) async fn config_rm(spec: ConfigDocumentSpec, args: ConfigShowArgs) ->
         Some(&access),
     )
     .await?;
-    let receipt = delete::delete(
-        &access,
-        "cli.config.delete",
-        &node_did,
-        &[(spec.collection, id.clone())],
-        OperationActor::User,
-        None,
-        &gents_inference::resolved::ProviderProfilePolicy,
-    )
-    .await
-    .map_err(|error| delete_failure(spec, error))?;
+    let receipt = delete_document(&access, &node_did, spec.target()?, &id).await?;
     match output {
         OutputFormat::Json => print_json(&json!({
             "collection": spec.collection.graphql_type(),
@@ -181,96 +163,32 @@ pub(super) async fn config_rm(spec: ConfigDocumentSpec, args: ConfigShowArgs) ->
     }
 }
 
-pub(super) async fn inference_rm(document: InferenceDocument, args: ConfigShowArgs) -> Result<()> {
-    let noun = document.resource();
-    let id = resolve_dual_id(noun, "--id", args.id.as_deref(), args.id_flag.as_deref())?;
-    let output = args
-        .output
-        .ensure_supported(&format!("config {noun} rm"), &[OutputFormat::Json])?;
-    let (access, node_did) =
-        super::profile::target(args.home.as_deref(), args.graphql.as_deref()).await?;
-    let receipt = gents_inference::operations::remove(&access, &node_did, document, &id)
+/// Deletes one document through the shared handler; a refusal shows the command
+/// that corrects it.
+pub(super) async fn delete_document(
+    access: &ConfigAccess,
+    node_did: &str,
+    target: SelfConfigTarget,
+    id: &str,
+) -> Result<DocumentDeleteReceipt> {
+    document::delete(access, node_did, target, id)
         .await
-        .map_err(|error| InferenceFailure::new(error, document, "rm"))?;
-    anyhow::ensure!(
-        receipt.removed,
-        "not found: {} {node_did}/{id}",
-        receipt.collection
-    );
-    match output {
-        OutputFormat::Json => print_json(&json!({
-            "collection": receipt.collection,
-            "id": id,
-            "deleted": 1,
-        })),
-        _ => unreachable!("ensure_supported restricts config rm output formats"),
-    }
+        .map_err(|error| delete_failure(target, error))
 }
 
-fn next_call_resource(collection: Collection) -> Option<&'static str> {
-    match collection {
-        Collection::InferenceBackend => Some("backend"),
-        Collection::Agent => Some("agent"),
-        Collection::Tools => Some("tools"),
-        Collection::InferenceProfile => Some("profile"),
-        Collection::Trigger => Some("trigger"),
-        Collection::Schedule => Some("schedule"),
-        Collection::ToolServiceRegistry => Some("mcp-service"),
-        Collection::Skill => Some("skill"),
-        Collection::EventSource => Some("event-source"),
-        Collection::AgentContext => Some("context"),
-        Collection::Task => Some("task"),
-        _ => None,
-    }
-}
-
-fn delete_failure(spec: ConfigDocumentSpec, error: DocumentDeleteError) -> anyhow::Error {
-    let spec_resource = next_call_resource(spec.collection).unwrap_or(spec.noun);
-    let next = match &error {
-        DocumentDeleteError::Passthrough(_) => None,
-        DocumentDeleteError::StillReferenced { collection, id, .. } => {
-            let referrer_resource = DOCUMENT_SPECS
-                .iter()
-                .find(|referrer| referrer.collection.graphql_type() == *collection)
-                .and_then(|referrer| next_call_resource(referrer.collection))
-                .or(match *collection {
-                    "Task" => Some("task"),
-                    "WorkspaceRoot" => Some("workspace-root"),
-                    _ => None,
-                });
-            Some(match referrer_resource {
-                Some(resource) => {
-                    crate::next_call::command(NextCall::Inspect { resource }, Some(id))
-                }
-                None => {
-                    format!("gents utils data query find --collection {collection} --field _docID")
-                }
-            })
+fn delete_failure(target: SelfConfigTarget, error: DocumentDeleteError) -> anyhow::Error {
+    let next = match (&error, document::recovery(&error, target)) {
+        (DocumentDeleteError::Passthrough(_), _) => return error.into(),
+        (_, Some(recovery)) => crate::next_call::command(recovery.next_call, recovery.document),
+        (DocumentDeleteError::StillReferenced { collection, .. }, None) => {
+            format!("gents utils data query find --collection {collection} --field _docID")
         }
-        DocumentDeleteError::TargetMissing { .. } => Some(crate::next_call::command(
-            NextCall::List {
-                resource: spec_resource,
-            },
-            None,
-        )),
-        _ => Some(crate::next_call::command(
-            NextCall::VerbHelp {
-                resource: spec_resource,
-                verb: "delete",
-            },
-            None,
-        )),
+        (_, None) => return error.into(),
     };
-    match next {
-        Some(next) => anyhow::anyhow!(
-            "{}\nNext: {next}",
-            gents_protocol::error_chain::ErrorChain(&error)
-        ),
-        None => match error {
-            DocumentDeleteError::Passthrough(error) => anyhow::anyhow!(error),
-            error => error.into(),
-        },
-    }
+    anyhow::anyhow!(
+        "{}\nNext: {next}",
+        gents_protocol::error_chain::ErrorChain(&error)
+    )
 }
 
 fn resolve_config_id(spec: ConfigDocumentSpec, args: &ConfigShowArgs) -> Result<String> {
@@ -710,8 +628,9 @@ mod tests {
     }
 
     #[test]
-    fn delete_failure_renders_parseable_commands_for_every_document_spec() {
+    fn delete_failure_renders_parseable_commands_for_every_document() {
         use clap::{error::ErrorKind, Parser as _};
+        use gents_documents::patch::ALL_SELF_CONFIG_TARGETS;
 
         let assert_next_parses = |error: anyhow::Error, context: &str| {
             let rendered = error.to_string();
@@ -728,39 +647,39 @@ mod tests {
             }
         };
 
-        for spec in DOCUMENT_SPECS {
-            let referrer = spec.collection.graphql_type();
+        for target in ALL_SELF_CONFIG_TARGETS {
+            let collection = target.collection_name();
             assert_next_parses(
                 delete_failure(
-                    TOOLS_SPEC,
+                    SelfConfigTarget::Tools,
                     DocumentDeleteError::StillReferenced {
-                        collection: referrer,
+                        collection,
                         id: "ref-1".to_owned(),
                         field: "tools_id".to_owned(),
                         target: "Tools",
                         target_id: "tools-1".to_owned(),
                     },
                 ),
-                &format!("StillReferenced({referrer})"),
+                &format!("StillReferenced({collection})"),
             );
             assert_next_parses(
                 delete_failure(
-                    spec,
+                    target,
                     DocumentDeleteError::TargetMissing {
-                        collection: referrer,
+                        collection,
                         id: "missing-1".to_owned(),
                     },
                 ),
-                &format!("TargetMissing({referrer})"),
+                &format!("TargetMissing({collection})"),
             );
             assert_next_parses(
-                delete_failure(spec, DocumentDeleteError::NoTargets),
-                &format!("NoTargets({referrer})"),
+                delete_failure(target, DocumentDeleteError::NoTargets),
+                &format!("NoTargets({collection})"),
             );
         }
         assert_next_parses(
             delete_failure(
-                TOOLS_SPEC,
+                SelfConfigTarget::Tools,
                 DocumentDeleteError::StillReferenced {
                     collection: "UnknownCollection",
                     id: "ref-1".to_owned(),

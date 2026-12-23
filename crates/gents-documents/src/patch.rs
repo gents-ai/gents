@@ -87,6 +87,35 @@ impl SelfConfigTarget {
             .into_iter()
             .find(|target| target.collection_name() == name)
     }
+    /// The name every front end's next call and the config tool address this
+    /// document by.
+    pub fn resource(self) -> &'static str {
+        match self {
+            Self::Agent => "agent",
+            Self::AgentContext => "context",
+            Self::Compaction => "compaction",
+            Self::Tools => "tools",
+            Self::AgentTarget => "agent-target",
+            Self::InferenceProfile => "profile",
+            Self::InferenceSampling => "sampling",
+            Self::InferenceExecution => "execution",
+            Self::InferenceRetryPolicy => "retry-policy",
+            Self::InferenceBackend => "backend",
+            Self::ToolServiceRegistry => "mcp-service",
+            Self::Task => "task",
+            Self::Schedule => "schedule",
+            Self::Trigger => "trigger",
+            Self::EventSource => "event-source",
+            Self::DatastoreToolSurface => "datastore",
+            Self::Skill => "skill",
+            Self::Page => "page",
+        }
+    }
+    pub fn from_resource(resource: &str) -> Option<Self> {
+        ALL_SELF_CONFIG_TARGETS
+            .into_iter()
+            .find(|target| target.resource() == resource)
+    }
     pub fn category(self) -> &'static str {
         match self {
             Self::Agent | Self::AgentContext => "agent",

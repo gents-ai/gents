@@ -5,7 +5,9 @@ use gents_protocol::error_chain::PassedThrough;
 use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::mailbox_question::{MailboxQuestionError, MailboxQuestionReplyError};
 use gents_protocol::operations::agent::{AgentCreateOperation, AgentOperationError};
-use gents_protocol::operations::document::{DocumentDeleteError, DocumentOperationError};
+use gents_protocol::operations::document::{
+    DeleteAddress, DocumentDeleteError, DocumentOperationError,
+};
 use gents_protocol::operations::goal::GoalOperationError;
 use gents_protocol::operations::inference::{
     AccountOperation, InferenceDocument, InferenceOperationError,
@@ -104,14 +106,6 @@ macro_rules! lean_doc_delegate_error {
             DocumentAmbiguousOwner => $prod::Document(LeanDocumentError::AmbiguousOwner.into_prod()),
             DocumentInvalid => $prod::Document(LeanDocumentError::Invalid.into_prod()),
             DocumentPassthrough => $prod::Document(LeanDocumentError::Passthrough.into_prod()),
-            DeleteNoTargets => $prod::Delete(LeanDocumentDeleteError::NoTargets.into_prod()),
-            DeleteDuplicateTarget => $prod::Delete(LeanDocumentDeleteError::DuplicateTarget.into_prod()),
-            DeleteTargetMissing => $prod::Delete(LeanDocumentDeleteError::TargetMissing.into_prod()),
-            DeleteDigestRequired => $prod::Delete(LeanDocumentDeleteError::DigestRequired.into_prod()),
-            DeleteDigestStale => $prod::Delete(LeanDocumentDeleteError::DigestStale.into_prod()),
-            DeleteStillReferenced => $prod::Delete(LeanDocumentDeleteError::StillReferenced.into_prod()),
-            DeleteNotRemoved => $prod::Delete(LeanDocumentDeleteError::NotRemoved.into_prod()),
-            DeletePassthrough => $prod::Delete(LeanDocumentDeleteError::Passthrough.into_prod()),
         });
     };
 }
@@ -285,6 +279,11 @@ fn document_operation_recovery_matches_lean() {
         let next = input.error.into_prod().recovery(input.resource.into_prod());
         to_family_next_call!(operation_recovery_document_recovery, next)
     });
+
+    families::operation_recovery_delete_recovery_address::replay::<
+        DeleteAddress,
+        LeanDocumentDeleteError,
+    >(|input| input.document_delete_error.into_prod().recovery_address());
 
     families::operation_recovery_document_delete_recovery::replay::<
         LeanDocumentDeleteError,

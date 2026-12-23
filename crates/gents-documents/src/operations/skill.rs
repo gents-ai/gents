@@ -6,7 +6,7 @@ use gents_fs_runner::beneath::{Intent, Located};
 
 use gents_protocol::document_query::{fields::skill as fields, Filter, Query, Selection};
 use gents_protocol::operations::document::{
-    DocumentDeleteReceipt, DocumentOperationError, DocumentReceipt, OperationActor, WriteMode,
+    DocumentOperationError, DocumentReceipt, OperationActor, WriteMode,
 };
 #[cfg(feature = "skill-import")]
 use gents_protocol::operations::skill::SkillImportOutcome;
@@ -313,27 +313,4 @@ pub async fn resolve_owner(
     skill_id: &str,
 ) -> Result<String, SkillOperationError> {
     Ok(super::owner::resolve_skill_owner(access, owner, skill_id).await?)
-}
-
-/// Deletes one Skill of `owner` through the one document delete.
-pub async fn delete(
-    access: &ConfigAccess,
-    actor: OperationActor,
-    owner: &str,
-    skill_id: &str,
-    digest: Option<&str>,
-    policy: &dyn AdvertisedProfilePolicy,
-) -> Result<DocumentDeleteReceipt, SkillFailure> {
-    let targets = [(SelfConfigTarget::Skill.collection(), skill_id.to_owned())];
-    super::delete::delete(
-        access,
-        "operations.skill.delete",
-        owner,
-        &targets,
-        actor,
-        digest,
-        policy,
-    )
-    .await
-    .map_err(|error| OperationFailure::Operation(SkillOperationError::Delete(error)))
 }

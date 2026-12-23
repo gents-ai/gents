@@ -212,6 +212,17 @@ pub enum DocumentDeletePreview {
     },
 }
 
+/// Lean `OperationRecovery.DeleteAddress`: which document a refused delete's
+/// next call addresses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeleteAddress {
+    /// The document the delete named.
+    Target,
+    /// The retained document whose reference blocks the delete.
+    Referrer,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum DocumentDeleteError {
     #[error("delete requires at least one target")]
@@ -264,9 +275,35 @@ impl DocumentDeleteError {
         }
     }
 
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::NoTargets => "no_targets",
+            Self::DuplicateTarget { .. } => "duplicate_target",
+            Self::TargetMissing { .. } => "target_missing",
+            Self::DigestRequired => "digest_required",
+            Self::DigestStale { .. } => "digest_stale",
+            Self::StillReferenced { .. } => "still_referenced",
+            Self::NotRemoved { .. } => "not_removed",
+            Self::Passthrough(_) => "failed",
+        }
+    }
+
+    /// Lean `OperationRecovery.deleteRecoveryAddress`.
+    pub fn recovery_address(&self) -> DeleteAddress {
+        match self {
+            Self::StillReferenced { .. } => DeleteAddress::Referrer,
+            Self::NoTargets
+            | Self::DuplicateTarget { .. }
+            | Self::TargetMissing { .. }
+            | Self::DigestRequired
+            | Self::DigestStale { .. }
+            | Self::NotRemoved { .. }
+            | Self::Passthrough(_) => DeleteAddress::Target,
+        }
+    }
+
     /// The call that lets the caller correct this failure. `resource` is the
-    /// caller's own name for what the call addresses: the referring document's
-    /// resource for `StillReferenced`, the target's otherwise.
+    /// resource of the document `recovery_address` names.
     pub fn recovery(&self, resource: &'static str) -> NextCall {
         match self {
             Self::TargetMissing { .. } => NextCall::List { resource },

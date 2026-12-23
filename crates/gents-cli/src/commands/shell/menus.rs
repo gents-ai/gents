@@ -6,11 +6,12 @@ use gents_documents::plugin_allowed as allowed;
 use gents_documents::InferenceProfile;
 use gents_observe::client_inference::{load_inference_setup_state, AgentView, InferenceSetupState};
 use gents_observe::client_operations::{
-    delete_event_source_on, delete_schedule_on, delete_skill_on, delete_tool_service_registry_on,
-    delete_trigger_on, patch_config_components_on, set_default_agent_on, upsert_event_source_on,
-    upsert_schedule_on, upsert_skill_on, upsert_trigger_on,
+    patch_config_components_on, set_default_agent_on, upsert_event_source_on, upsert_schedule_on,
+    upsert_skill_on, upsert_trigger_on,
 };
 use gents_pack::plugin::store::{list_records, InstalledPlugin};
+use gents_protocol::error_chain::ErrorChain;
+use gents_protocol::operations::document::DocumentDeleteError;
 use gents_protocol::operations::pack::BindAccess;
 use gents_shell::sample::{MenuId, Tone};
 use gents_shell::source::{Doc, MenuAct, MenuRow, PackAct};
@@ -180,18 +181,20 @@ pub(super) async fn act(
             .await
             .map_err(|error| format!("Couldn’t duplicate {id}: {error:#}")),
         MenuAct::Delete { doc, id, label } => {
-            let deleted = match doc {
-                Doc::Skill => delete_skill_on(&access, node_did, id).await,
-                Doc::Trigger => delete_trigger_on(&access, node_did, id).await,
-                Doc::Schedule => delete_schedule_on(&access, node_did, id).await,
-                Doc::EventSource => delete_event_source_on(&access, node_did, id).await,
-                Doc::RemoteTool => delete_tool_service_registry_on(&access, node_did, id).await,
+            let target = match doc {
+                Doc::Skill => SelfConfigTarget::Skill,
+                Doc::Trigger => SelfConfigTarget::Trigger,
+                Doc::Schedule => SelfConfigTarget::Schedule,
+                Doc::EventSource => SelfConfigTarget::EventSource,
+                Doc::RemoteTool => SelfConfigTarget::ToolServiceRegistry,
                 Doc::Task => return Err(NOT_WIRED.to_string()),
             };
-            match deleted {
-                Ok(0) => Err(format!("Couldn’t delete {label}: it no longer exists")),
+            match gents_session::operations::document::delete(&access, node_did, target, id).await {
                 Ok(_) => Ok(format!("Deleted {label}")),
-                Err(error) => Err(format!("Couldn’t delete {label}: {error:#}")),
+                Err(DocumentDeleteError::TargetMissing { .. }) => {
+                    Err(format!("Couldn’t delete {label}: it no longer exists"))
+                }
+                Err(error) => Err(format!("Couldn’t delete {label}: {}", ErrorChain(&error))),
             }
         }
         MenuAct::SetFolderAccess { path, access } => grant(home, path, access)

@@ -14,7 +14,10 @@ all recovery tables in one Lean owner guarantees:
 - missing-target and authorization refusals direct callers to `list` or
   `inspect` rather than bare help text;
 - delegating operation errors (`mcp-service`, `skill`, `tools`) preserve their
-  own resource across `DocumentOperationError` and `DocumentDeleteError`;
+  own resource across `DocumentOperationError`;
+- a refused delete is one error for every resource, and a delete that a retained
+  document still references addresses that referrer, never the target
+  (`document_delete_recovery_addresses_what_blocks_it`);
 - `AgentOperationError::recovery` and `edit_recovery` agree on every non-help
   recovery target (`CatalogNotHeld`, `AgentNotHeld`, `SelfDisable`,
   `DefaultAgentDisabled`, `AgentMissing`, and missing `AgentContext`);
@@ -235,8 +238,8 @@ def agentEditRecovery (error : AgentError) : NextCall :=
 
 /-! ## Generic document operations (`operations/document.rs`) -/
 
-/-- The document resources handled through `DocumentOperationError` and
-`DocumentDeleteError`. -/
+/-- The document resources whose operations delegate to `DocumentOperationError`,
+and the resources a refused delete addresses. -/
 inductive DocumentResource where
   | context
   | mcpService
@@ -277,6 +280,22 @@ inductive DocumentDeleteError where
   | passthrough
   deriving DecidableEq, Repr
 
+/-- Which document a refused delete's next call addresses. -/
+inductive DeleteAddress where
+  /-- The document the delete named. -/
+  | target
+  /-- The retained document whose reference blocks the delete. -/
+  | referrer
+  deriving DecidableEq, Repr
+
+/-- Inspecting the target of a still-referenced delete shows nothing the caller
+can change; the reference lives on the referrer. -/
+def deleteRecoveryAddress : DocumentDeleteError → DeleteAddress
+  | .stillReferenced => .referrer
+  | .noTargets | .duplicateTarget | .targetMissing | .digestRequired
+  | .digestStale | .notRemoved | .passthrough => .target
+
+/-- `resource` is the resource of the document `deleteRecoveryAddress` names. -/
 def documentDeleteRecovery (error : DocumentDeleteError) (resource : DocumentResource) : NextCall :=
   let res := resource.wireName
   match error with
@@ -457,14 +476,6 @@ inductive McpServiceError where
   | documentAmbiguousOwner
   | documentInvalid
   | documentPassthrough
-  | deleteNoTargets
-  | deleteDuplicateTarget
-  | deleteTargetMissing
-  | deleteDigestRequired
-  | deleteDigestStale
-  | deleteStillReferenced
-  | deleteNotRemoved
-  | deletePassthrough
   deriving DecidableEq, Repr
 
 def mcpServiceRecovery (error : McpServiceError) : NextCall :=
@@ -476,14 +487,6 @@ def mcpServiceRecovery (error : McpServiceError) : NextCall :=
   | .documentAmbiguousOwner => documentRecovery .ambiguousOwner .mcpService
   | .documentInvalid => documentRecovery .invalid .mcpService
   | .documentPassthrough => documentRecovery .passthrough .mcpService
-  | .deleteNoTargets => documentDeleteRecovery .noTargets .mcpService
-  | .deleteDuplicateTarget => documentDeleteRecovery .duplicateTarget .mcpService
-  | .deleteTargetMissing => documentDeleteRecovery .targetMissing .mcpService
-  | .deleteDigestRequired => documentDeleteRecovery .digestRequired .mcpService
-  | .deleteDigestStale => documentDeleteRecovery .digestStale .mcpService
-  | .deleteStillReferenced => documentDeleteRecovery .stillReferenced .mcpService
-  | .deleteNotRemoved => documentDeleteRecovery .notRemoved .mcpService
-  | .deletePassthrough => documentDeleteRecovery .passthrough .mcpService
 
 /-! ## P2P peer-registry operations (`operations/p2p.rs`) -/
 
@@ -746,14 +749,6 @@ inductive SkillError where
   | documentAmbiguousOwner
   | documentInvalid
   | documentPassthrough
-  | deleteNoTargets
-  | deleteDuplicateTarget
-  | deleteTargetMissing
-  | deleteDigestRequired
-  | deleteDigestStale
-  | deleteStillReferenced
-  | deleteNotRemoved
-  | deletePassthrough
   deriving DecidableEq, Repr
 
 def skillRecovery (error : SkillError) : NextCall :=
@@ -766,14 +761,6 @@ def skillRecovery (error : SkillError) : NextCall :=
   | .documentAmbiguousOwner => documentRecovery .ambiguousOwner .skill
   | .documentInvalid => documentRecovery .invalid .skill
   | .documentPassthrough => documentRecovery .passthrough .skill
-  | .deleteNoTargets => documentDeleteRecovery .noTargets .skill
-  | .deleteDuplicateTarget => documentDeleteRecovery .duplicateTarget .skill
-  | .deleteTargetMissing => documentDeleteRecovery .targetMissing .skill
-  | .deleteDigestRequired => documentDeleteRecovery .digestRequired .skill
-  | .deleteDigestStale => documentDeleteRecovery .digestStale .skill
-  | .deleteStillReferenced => documentDeleteRecovery .stillReferenced .skill
-  | .deleteNotRemoved => documentDeleteRecovery .notRemoved .skill
-  | .deletePassthrough => documentDeleteRecovery .passthrough .skill
 
 /-! ## Task operations (`operations/task.rs`) -/
 
@@ -824,14 +811,6 @@ inductive ToolsError where
   | documentAmbiguousOwner
   | documentInvalid
   | documentPassthrough
-  | deleteNoTargets
-  | deleteDuplicateTarget
-  | deleteTargetMissing
-  | deleteDigestRequired
-  | deleteDigestStale
-  | deleteStillReferenced
-  | deleteNotRemoved
-  | deletePassthrough
   deriving DecidableEq, Repr
 
 def toolsRecovery (error : ToolsError) : NextCall :=
@@ -846,14 +825,6 @@ def toolsRecovery (error : ToolsError) : NextCall :=
   | .documentAmbiguousOwner => documentRecovery .ambiguousOwner .tools
   | .documentInvalid => documentRecovery .invalid .tools
   | .documentPassthrough => documentRecovery .passthrough .tools
-  | .deleteNoTargets => documentDeleteRecovery .noTargets .tools
-  | .deleteDuplicateTarget => documentDeleteRecovery .duplicateTarget .tools
-  | .deleteTargetMissing => documentDeleteRecovery .targetMissing .tools
-  | .deleteDigestRequired => documentDeleteRecovery .digestRequired .tools
-  | .deleteDigestStale => documentDeleteRecovery .digestStale .tools
-  | .deleteStillReferenced => documentDeleteRecovery .stillReferenced .tools
-  | .deleteNotRemoved => documentDeleteRecovery .notRemoved .tools
-  | .deletePassthrough => documentDeleteRecovery .passthrough .tools
 
 /-! ## Workspace-root operations (`operations/workspace_root.rs`) -/
 
@@ -914,6 +885,18 @@ theorem document_recovery_well_formed_and_preserves_resource
     (e : DocumentError) (r : DocumentResource) :
     (documentRecovery e r).wellFormed = true ∧ (documentRecovery e r).resource = r.wireName := by
   cases e <;> cases r <;> decide
+
+/-- A refused delete between two resources addresses the referrer exactly when a
+retained reference blocks it, with the call that shows that reference. -/
+theorem document_delete_recovery_addresses_what_blocks_it
+    (e : DocumentDeleteError) (target referrer : DocumentResource) :
+    let addressed := match deleteRecoveryAddress e with
+      | .target => target
+      | .referrer => referrer
+    (documentDeleteRecovery e addressed).resource = addressed.wireName ∧
+      (deleteRecoveryAddress e = .referrer ↔
+        (documentDeleteRecovery e addressed).kind = .inspect) := by
+  cases e <;> cases target <;> cases referrer <;> decide
 
 /-- Every `documentDeleteRecovery` output is well-formed and addresses the caller's resource. -/
 theorem document_delete_recovery_well_formed_and_preserves_resource
