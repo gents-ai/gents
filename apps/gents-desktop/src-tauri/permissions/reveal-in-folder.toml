@@ -1,4 +1,4 @@
 [[permission]]
 identifier = "reveal-in-folder"
 description = "Allow a view to reveal an existing local file or directory in the operating system's file manager."
-commands.allow = ["desktop_reveal_in_folder"]
+commands.allow = ["desktop_reveal_in_folder", "desktop_open_url"]
