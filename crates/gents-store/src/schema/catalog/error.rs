@@ -106,9 +106,8 @@ impl SchemaError {
             Self::RuntimeLocalityMismatch { .. }
             | Self::MissingRequiredUniqueIndex { .. }
             | Self::RetiredCollection { .. }
-            | Self::IncompatibleIdentityPolicy { .. } => {
-                Some(IncompatibleStoreKind::OtherVersionSchema)
-            }
+            | Self::IncompatibleIdentityPolicy { .. }
+            | Self::IncompatibleFileImagePolicy => Some(IncompatibleStoreKind::OtherVersionSchema),
             _ => None,
         }
     }

@@ -1,11 +1,15 @@
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryNavProvider } from "@gents/shell";
 import type {
   RenderedToolCallView,
   SessionRowsView,
 } from "@source-inc/gents-desktop-client";
-import { sessionGoalReadOf } from "@source-inc/gents-desktop-client";
+import { BridgeInvokeError, sessionGoalReadOf } from "@source-inc/gents-desktop-client";
+
+import { startClientObservation } from "../src/hooks/clientObservation";
+import { BURST_MS } from "../src/hooks/projectionController";
+import { waitingRereadDelay } from "../src/hooks/sessionReads";
 
 import {
   writeSessionLoad,
@@ -90,9 +94,10 @@ const loading = {
   reread: true,
 } as const;
 
-function show() {
+function show(api: object = {}) {
   const app = testApp({
     api: {
+      ...api,
       sessionProvenance: vi.fn().mockResolvedValue(null),
       fetchOperationsSnapshot: vi.fn().mockResolvedValue(null),
     },
@@ -132,6 +137,66 @@ describe("a cold session open", () => {
     /* the rows may end mid-turn and begin mid-session, so no reply is drawn
        as a turn's end */
     expect(screen.queryByTestId("turn-changes")).toBeNull();
+  });
+
+  it("restarts automatic reads on Try again and restores the composer on success", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const fetchDesktopSnapshot = vi.fn();
+    const fetchSessionSnapshot = vi.fn().mockRejectedValue(
+      new BridgeInvokeError({
+        code: "projectionPending",
+        message: "Waiting for session update",
+        retryable: true,
+        endpoint: null,
+      }),
+    );
+    const app = show({
+      fetchDesktopSnapshot,
+      fetchSessionSnapshot,
+      setSelectedNode: vi.fn().mockResolvedValue(null),
+    });
+    fetchDesktopSnapshot.mockResolvedValue(app.stores.client.getState().snapshot);
+    const stop = startClientObservation(app, async () => () => {});
+    const advance = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    try {
+      await advance(BURST_MS);
+      expect(screen.getByTestId("session-loading")).toBeInTheDocument();
+      let retries = 0;
+      for (
+        let delay = waitingRereadDelay(0);
+        delay !== null;
+        delay = waitingRereadDelay(++retries)
+      ) {
+        await advance(delay + BURST_MS);
+      }
+      expect(fetchSessionSnapshot).toHaveBeenCalledTimes(1 + retries);
+      expect(screen.queryByTestId("session-loading")).toBeNull();
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+      });
+      expect(fetchSessionSnapshot).toHaveBeenCalledTimes(2 + retries);
+      expect(screen.getByTestId("session-loading")).toBeInTheDocument();
+      expect(screen.queryByRole("textbox", { name: "Message" })).toBeNull();
+      fetchSessionSnapshot.mockResolvedValueOnce(
+        sessionSnapshot({
+          sessionId: SESSION,
+          nodeDid: NODE,
+          turnState: "completed",
+          context: sessionContext(),
+          timelineItems: rows,
+        }),
+      );
+      await advance(waitingRereadDelay(0)! + BURST_MS);
+      expect(fetchSessionSnapshot).toHaveBeenCalledTimes(3 + retries);
+      expect(screen.getByText("On the plan.")).toBeInTheDocument();
+      expect(screen.getByRole("textbox", { name: "Message" })).toBeInTheDocument();
+    } finally {
+      stop();
+      vi.useRealTimers();
+    }
   });
 
   it("gives way to the session once its read lands", () => {

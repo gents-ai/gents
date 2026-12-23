@@ -14,6 +14,7 @@ import {
   type SessionRowsView,
 } from "@source-inc/gents-desktop-client";
 import type { SessionLoadState } from "../lib/loadingStatus";
+import { reconcileInterrupt } from "./turnControl";
 import { equal } from "./fleetStore";
 
 export type SessionFacts = {
@@ -95,7 +96,8 @@ export function writeSession(
   next: SetStateAction<DesktopSessionSnapshot | null>,
 ) {
   store.setState((state) => {
-    const session = typeof next === "function" ? next(state.session) : next;
+    const incoming = typeof next === "function" ? next(state.session) : next;
+    const session = incoming && reconcileInterrupt(state.session, incoming);
     if (session === state.session) return state;
     /* dropping the session (deselected, or a refused read) drops its Goal */
     const goal = session ? state.goal : null;
@@ -105,31 +107,33 @@ export function writeSession(
 
 export function writeSessionRead(
   store: SessionStore,
-  session: DesktopSessionSnapshot,
+  incoming: DesktopSessionSnapshot,
   read: SessionGoalRead,
 ) {
-  store.setState((state) =>
-    session === state.session
+  store.setState((state) => {
+    const session = reconcileInterrupt(state.session, incoming);
+    return session === state.session
       ? state
       : {
           ...state,
           session,
           facts: factsOf(state, session),
           goal: foldSessionGoalRead(state.goal, read),
-        },
-  );
+        };
+  });
 }
 
 export function writeSessionRecent(
   store: SessionStore,
-  session: DesktopSessionSnapshot,
+  incoming: DesktopSessionSnapshot,
   goal: HeldSessionGoal | null,
 ) {
-  store.setState((state) =>
-    session === state.session
+  store.setState((state) => {
+    const session = reconcileInterrupt(state.session, incoming);
+    return session === state.session
       ? state
-      : { ...state, session, facts: factsOf(state, session), goal },
-  );
+      : { ...state, session, facts: factsOf(state, session), goal };
+  });
 }
 
 export function keepSelectedSession(
@@ -243,14 +247,19 @@ export function sessionHoldsRequest(state: SessionState, requestId: string): boo
 
 export function holdsRequest(
   state: SessionState,
-  sent: { sessionId: string; requestId: string; latestWhenSent: string | null },
+  sent: {
+    sessionId: string;
+    requestId: string;
+    latestWhenSent: string | null;
+    queued?: boolean;
+  },
 ): boolean {
   const session = state.session;
   if (session?.sessionId !== sent.sessionId) return false;
   const latest = session.latestRequestId;
   return (
     sessionHoldsRequest(state, sent.requestId) ||
-    (latest !== null && latest !== sent.latestWhenSent)
+    (!sent.queued && latest !== null && latest !== sent.latestWhenSent)
   );
 }
 

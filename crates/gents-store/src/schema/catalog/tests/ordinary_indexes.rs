@@ -672,6 +672,12 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
                 "message_sequence": i / 2,
             })
         })
+        .chain((0..40).map(|i| {
+            serde_json::json!({
+                "tool_call_key": format!("local-{i:03}"), "session_id": "s",
+                "node_did": "n-transcript", "requester_did": null, "message_sequence": i / 2,
+            })
+        }))
         .chain([
             serde_json::json!({"tool_call_key":"foreign-node", "session_id":"s", "node_did":"other", "requester_did":"r", "message_sequence":100}),
             serde_json::json!({"tool_call_key":"foreign-requester", "session_id":"s", "node_did":"n-transcript", "requester_did":"other", "message_sequence":100}),
@@ -727,6 +733,77 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
                 .version_id
         );
     }
+
+    // An upgrade appends the sequence index *after* the equally selective
+    // background-job index, even when a fresh catalog lists it first.
+    const SCOPED: &str = "AgentToolCall_node_session_requester_sequence_key";
+    let tool_indexes = ORDINARY_INDEXES
+        .iter()
+        .filter(|index| index.collection == AGENT_TOOL_CALL_NAME)
+        .copied()
+        .collect::<Vec<_>>();
+    let existing = tool_indexes
+        .iter()
+        .filter(|index| index.name != SCOPED)
+        .copied()
+        .collect::<Vec<_>>();
+    for indexes in [&existing, &tool_indexes] {
+        ensure(
+            node.as_ref(),
+            &Catalog {
+                baseline: transcript_catalog.baseline,
+                ordinary_indexes: indexes,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let upgraded = node.execute(transcript_query).await;
+    assert!(!upgraded.has_errors(), "{:?}", upgraded.errors);
+    assert_eq!(original_transcript.data, upgraded.data);
+    // The current pin has no order tie-breaker for an unbounded tip. Each
+    // range (including the compact tip's deferred sequence) distinguishes
+    // the timeline index from the job index even on an upgraded store.
+    for (query, keys) in [
+        (
+            r#"query { AgentToolCall(filter:{session_id:{_eq:"s"},node_did:{_eq:"n-transcript"},requester_did:{_eq:"r"},message_sequence:{_gt:34}},order:[{message_sequence:DESC},{tool_call_key:DESC}],limit:10){_docID message_sequence tool_call_key} }"#,
+            (70..80)
+                .rev()
+                .map(|i| format!("tool-{i:03}"))
+                .collect::<Vec<_>>(),
+        ),
+        (
+            r#"query { AgentToolCall(filter:{session_id:{_eq:"s"},node_did:{_eq:"n-transcript"},requester_did:{_eq:"r"},message_sequence:{_lt:35}},order:[{message_sequence:DESC},{tool_call_key:DESC}],limit:10){_docID message_sequence tool_call_key} }"#,
+            (60..70).rev().map(|i| format!("tool-{i:03}")).collect(),
+        ),
+        (
+            r#"query { AgentToolCall(filter:{session_id:{_eq:"s"},node_did:{_eq:"n-transcript"},requester_did:{_eq:"r"},message_sequence:{_gt:5}},order:[{message_sequence:ASC},{tool_call_key:ASC}],limit:10){_docID message_sequence tool_call_key} }"#,
+            (12..22).map(|i| format!("tool-{i:03}")).collect(),
+        ),
+        (
+            r#"query { AgentToolCall(filter:{session_id:{_eq:"s"},node_did:{_eq:"n-transcript"},requester_did:{_eq:null},message_sequence:{_gt:14}},order:[{message_sequence:DESC},{tool_call_key:DESC}],limit:10){_docID message_sequence tool_call_key} }"#,
+            (30..40).rev().map(|i| format!("local-{i:03}")).collect(),
+        ),
+    ] {
+        let result = node.execute(query).await;
+        assert!(!result.has_errors(), "{:?}", result.errors);
+        let data = result.data.unwrap();
+        let actual = data["AgentToolCall"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["tool_call_key"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(actual, keys);
+        assert_indexed_query_without_order_node(node.as_ref(), query, SCOPED, 12).await;
+    }
+    assert_eq!(
+        before_tool.version_id,
+        node.get_collection(AGENT_TOOL_CALL_NAME)
+            .unwrap()
+            .unwrap()
+            .version_id
+    );
 
     node.add_collection(&ids.render(AGENT_MESSAGE))
         .await

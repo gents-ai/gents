@@ -13,6 +13,9 @@ import {
 } from "@source-inc/gents-desktop-client";
 
 export type OptimisticPendingTurn = PendingTurnView & {
+  nodeDid?: string;
+  queuedBehind?: string;
+  queuedBehindDoc?: string;
   sessionId: string;
   /** Last observed row when this input was submitted; null denotes an empty timeline. */
   afterItemKey?: string | null;

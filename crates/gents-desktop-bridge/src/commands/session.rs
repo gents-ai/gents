@@ -23,6 +23,8 @@ pub async fn session_snapshot(
         operator_access,
         requester_scope,
     } = transcript_read_scope(core, &session_id, node_did.as_deref().unwrap_or_default()).await?;
+    let scope_ms = transcript_started.elapsed().as_millis() as u64;
+    let page_started = std::time::Instant::now();
     let page_read = gents_observe::client_projection::query::load_session_transcript_page_on(
         &operator_access,
         &session_id,
@@ -40,6 +42,7 @@ pub async fn session_snapshot(
         }
         error
     })?;
+    let page_ms = page_started.elapsed().as_millis() as u64;
     let page_request_doc_ids = transcript_page
         .store
         .transcript_messages
@@ -174,8 +177,10 @@ pub async fn session_snapshot(
         fresh_requests.as_deref(),
         true,
     );
+    let tip_started = std::time::Instant::now();
     let (context, ownership, goal, live) =
         nuclei::join!(context_read, ownership_read, goal_read, live_read);
+    let tip_group_ms = tip_started.elapsed().as_millis() as u64;
     let goal = snapshot_goal(&session_id, goal)?;
     let context_store = match context {
         Ok(store) => store,
@@ -261,7 +266,12 @@ pub async fn session_snapshot(
         tracing::info!(
             target: "gents_desktop::chat",
             session_id,
+            scope_ms,
+            page_ms,
+            page_queries = transcript_page.query_count,
+            page_rows = transcript_page.queried_rows,
             request_refresh_ms,
+            tip_group_ms,
             transcript_page_tip_ms,
             projection_ms,
             elapsed_ms = elapsed.as_millis() as u64,
@@ -413,15 +423,9 @@ async fn transcript_read_scope(
         .find(|row| row.session_id == session_id && row.node_did == node_did)
     {
         Some(session) => session.requester_did.clone(),
-        None => operator_access
-            .transact_readonly("session.transcript_scope", |txn| {
-                Box::pin(async move {
-                    gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
-                        txn, node_did, session_id,
-                    )
-                    .await
-                })
-            })
+        None => gents_store::config_client::agent_session::load_agent_session_owner(
+            &operator_access, node_did, session_id,
+        )
             .await
             .map_err(BridgeError::classify_transport_error)?
             .ok_or_else(|| {
@@ -502,6 +506,7 @@ pub async fn session_rows(
     limit: Option<usize>,
 ) -> Result<SessionRowsView, BridgeError> {
     use gents_observe::client_projection::query::TranscriptWindow;
+    let started = std::time::Instant::now();
     let node_did = resolve_session_node(core.as_ref(), &session_id, node_did)?;
     let empty = |unreadable: Option<String>| SessionRowsView {
         session_id: session_id.clone(),
@@ -646,6 +651,21 @@ pub async fn session_rows(
         .await
         .map_err(error)?;
     }
+    if cfg!(any(target_os = "ios", target_os = "android")) {
+        tracing::info!(
+            target: "gents_desktop::chat",
+            window = match window {
+                SessionRowsWindow::Tip => "tip",
+                SessionRowsWindow::Before { .. } => "before",
+                SessionRowsWindow::After { .. } => "after",
+                SessionRowsWindow::Around { .. } => "around",
+            },
+            page_queries = view.query_count,
+            display_rows = view.rows.len(),
+            elapsed_ms = started.elapsed().as_millis() as u64,
+            "loaded mobile session rows"
+        );
+    }
     Ok(view)
 }
 
@@ -690,6 +710,49 @@ fn snapshot_goal(
             Ok(None)
         }
     }
+}
+
+#[cfg(test)]
+#[nuclei::test]
+async fn cold_transcript_scope_distinguishes_null_requester_from_absent_session() {
+    let desktop = crate::tests::support::served_desktop().await;
+    desktop.core.stop_observer_for_test().await;
+    let node = desktop.node_did();
+    let requester = desktop.core.node_identity().did().to_owned();
+    let access = desktop.runtime.user_graphql_access();
+    for (session, owner) in [("personal", Some(requester.as_str())), ("unowned", None)] {
+        let input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+            "session_id": session,
+            "node_did": node,
+            "agent_did": desktop.agent.agent_did,
+            "requester_did": owner,
+            "created_at": "2026-10-30T10:00:00Z",
+        }))
+        .unwrap();
+        access
+            .write(
+                "test.cold_transcript_scope",
+                &format!("mutation {{ create_AgentSession(input: {input}) {{ _docID }} }}"),
+            )
+            .await
+            .unwrap();
+        let (read, counts) = gents_store::config_client::count_statements(transcript_read_scope(
+            &desktop.core,
+            session,
+            node,
+        ))
+        .await;
+        assert_eq!(read.unwrap().requester_scope.as_deref(), owner);
+        assert_eq!(counts.total(), 1);
+        assert!(counts
+            .statements()
+            .all(|(transaction, _)| transaction.is_none()));
+    }
+    let missing = transcript_read_scope(&desktop.core, "absent", node).await;
+    assert!(
+        matches!(missing, Err(error) if error.code == BridgeErrorCode::ProjectionPending && error.retryable)
+    );
+    desktop.shutdown().await;
 }
 
 #[cfg(test)]
