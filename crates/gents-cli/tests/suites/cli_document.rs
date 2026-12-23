@@ -334,3 +334,114 @@ async fn document_create_cannot_write_to_a_home_it_does_not_own() -> Result<()> 
     assert_eq!(rows["returned_count"], 0, "{rows}");
     Ok(())
 }
+
+#[nuclei::test(threads = 2)]
+async fn document_create_resolves_policy_placeholders_via_remote_graphql_node_did() -> Result<()> {
+    let tempdir = tempfile::tempdir().context("creating tempdir")?;
+    let home_dir = tempdir.path().join("home");
+    let other_home = tempdir.path().join("other-home");
+    fs::create_dir_all(&home_dir)?;
+    fs::create_dir_all(&other_home)?;
+
+    let agent_name = format!("cli-document-policy-{}", Uuid::new_v4().simple());
+    let init = run_init_json(
+        &home_dir,
+        &[
+            "--node-name",
+            &agent_name,
+            "--inference-url",
+            "http://127.0.0.1:9/v1",
+            "--model-name",
+            "m",
+        ],
+    )?;
+    let node_did = node_did_from_init(&init)?;
+    let _other_init = run_init_json(
+        &other_home,
+        &[
+            "--node-name",
+            &format!("other-{}", Uuid::new_v4().simple()),
+            "--inference-url",
+            "http://127.0.0.1:9/v1",
+            "--model-name",
+            "m",
+        ],
+    )?;
+
+    let (_serve, port, _) =
+        spawn_server_with_ready_json_recovering(&home_dir, allocate_port()?, &[], &[])?;
+    let graphql = graphql_url(port);
+    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+
+    let policy_path = tempdir.path().join("note_policy.json");
+    fs::write(
+        &policy_path,
+        serde_json::json!({
+            "name": "CliDocumentPolicy",
+            "description": "Policy for CLI document create test",
+            "resources": [
+                {
+                    "name": "note",
+                    "permissions": [
+                        { "name": "read", "expr": "owner" },
+                        { "name": "update", "expr": "owner" },
+                        { "name": "delete", "expr": "owner" }
+                    ],
+                    "relations": [
+                        { "name": "owner", "types": ["actor"] }
+                    ]
+                }
+            ]
+        })
+        .to_string(),
+    )?;
+    let sdl_path = tempdir.path().join("cli_policy_note.graphql");
+    fs::write(
+        &sdl_path,
+        "type CliPolicyNote @policy(id: \"$CliDocumentPolicy\", resource: \"note\") {\n    note_id: String\n}\n",
+    )?;
+    let sdl = sdl_path.to_str().context("utf-8 SDL path")?;
+    let policy = policy_path.to_str().context("utf-8 policy path")?;
+
+    run_cli_json(
+        &home_dir,
+        &[
+            "utils",
+            "data",
+            "schema",
+            "apply",
+            "--graphql",
+            &graphql,
+            "--policy",
+            policy,
+            sdl,
+        ],
+    )?;
+
+    let note_id = format!("policy-note-{}", Uuid::new_v4().simple());
+    // Run from `other_home` (which has its own distinct local node DID) while
+    // targeting `home_dir`'s server via `--graphql`, verifying that `--graphql`
+    // resolves the remote runtime's node DID instead of the local home DID.
+    let created = run_cli_json(
+        &other_home,
+        &[
+            "utils",
+            "data",
+            "document",
+            "create",
+            "CliPolicyNote",
+            "--schema",
+            sdl,
+            "--policy",
+            policy,
+            "--graphql",
+            &graphql,
+            "--json",
+            &serde_json::json!({ "note_id": note_id }).to_string(),
+        ],
+    )?;
+    assert_eq!(created["collection"], "CliPolicyNote");
+    assert!(created["doc_id"].as_str().is_some_and(|id| !id.is_empty()));
+
+    Ok(())
+}

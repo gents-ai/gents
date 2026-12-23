@@ -246,7 +246,7 @@ pub(crate) struct DocumentCreateArgs {
     #[arg(
         long = "policy",
         value_name = "PATH",
-        help = "Locally authored application policy JSON used to resolve $@policy placeholders in --schema (repeatable)"
+        help = "Locally authored application policy JSON used to resolve @policy(id: \"$PolicyName\") placeholders in --schema (repeatable)"
     )]
     pub(crate) policies: Vec<PathBuf>,
     #[arg(

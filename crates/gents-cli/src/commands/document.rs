@@ -82,6 +82,34 @@ fn contains_empty_array(value: &Value) -> bool {
     }
 }
 
+async fn resolve_policy_owner_did(
+    access: &gents_store::config_client::ConfigAccess,
+    home: Option<&std::path::Path>,
+    graphql: Option<&str>,
+) -> Result<Option<String>> {
+    match access {
+        gents_store::config_client::ConfigAccess::Graphql(endpoint) => {
+            if graphql.is_none() {
+                if let Ok(did) = gents_service::home_state::resolve_node_did(home, None) {
+                    return Ok(Some(did));
+                }
+            }
+            let status = crate::commands::status::fetch_runtime_status(endpoint)
+                .await
+                .context(
+                    "the GraphQL endpoint has no gents runtime status to resolve its node DID for --policy",
+                )?;
+            let node_did = status
+                .get("node_did")
+                .and_then(Value::as_str)
+                .filter(|did| !did.trim().is_empty())
+                .context("runtime status has no node_did")?;
+            Ok(Some(node_did.to_owned()))
+        }
+        gents_store::config_client::ConfigAccess::Local(_) => Ok(None),
+    }
+}
+
 async fn create(args: DocumentCreateArgs) -> Result<()> {
     let fields = parse_fields(&args.collection, &args.json)?;
     let mut authored_schema = nuclei::fs::read_to_string(&args.schema)
@@ -96,10 +124,9 @@ async fn create(args: DocumentCreateArgs) -> Result<()> {
                 .with_context(|| format!("reading authored policy {}", path.display()))?;
             policy_files.push((path.display().to_string(), raw));
         }
-        let owner = match gents_service::home_state::resolve_node_did(args.home.as_deref(), None) {
-            Ok(did) => Some(did),
-            Err(_) => access.transport_publisher_node().await?,
-        };
+        let owner =
+            resolve_policy_owner_did(&access, args.home.as_deref(), args.graphql.as_deref())
+                .await?;
         let label = args.schema.display().to_string();
         let declared_policies =
             gents_pack::pack::collection_policy::DeclaredPackPolicies::parse_for_access(
