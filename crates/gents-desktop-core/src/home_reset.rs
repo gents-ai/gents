@@ -1692,7 +1692,11 @@ mod tests {
             assert!(!gone.exists(), "{} survived the reset", gone.display());
         }
         for kept in [home.join("init.json"), home.join("keys/local.key"), service] {
-            assert!(kept.exists(), "{} was not the app's to retire", kept.display());
+            assert!(
+                kept.exists(),
+                "{} was not the app's to retire",
+                kept.display()
+            );
         }
     }
 
