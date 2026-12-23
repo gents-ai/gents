@@ -1,9 +1,40 @@
 use anyhow::Result;
+use gents_loop::claude_messages_body::{ReplayTag, ResolvedReplayEvidence};
 use gents_protocol::output::OutputSource;
 
 use super::access::ReadAccess;
 use super::replay_candidates::load_canonical_assistant_candidates_using;
-use super::{replay_violation, CanonicalReplayScope};
+use super::{replay_violation, CanonicalProviderCoordinate, CanonicalReplayScope};
+
+/// Per resolution only. Each requested coordinate keeps every matching
+/// physical row in candidate order, including ambiguous matches.
+pub(super) type Selection<'a> =
+    rapidhash::RapidHashMap<(&'a str, CanonicalProviderCoordinate), Vec<usize>>;
+
+fn key(tag: &ReplayTag) -> Result<(&str, CanonicalProviderCoordinate)> {
+    let OutputSource::ProviderTurn {
+        scope,
+        turn_index,
+        attempt,
+    } = tag.source
+    else {
+        return Err(replay_violation(
+            "canonical replay tag is not a provider source",
+        ));
+    };
+    Ok((
+        &tag.request_doc_id,
+        CanonicalProviderCoordinate {
+            scope,
+            turn_index,
+            attempt,
+        },
+    ))
+}
+
+pub(super) fn selection(tags: &[ReplayTag]) -> Result<Selection<'_>> {
+    tags.iter().map(|tag| Ok((key(tag)?, Vec::new()))).collect()
+}
 
 /// Resolve all requested tags from one physically bounded canonical candidate
 /// view. Preserve input order and every physical match (including zero or
@@ -13,13 +44,8 @@ pub async fn resolve_canonical_replay_tags_on(
     access: &gents_store::config_client::ConfigAccess,
     scope: CanonicalReplayScope<'_>,
     boundary: &gents_protocol::transcript::SourceBoundary,
-    tags: &[gents_loop::claude_messages_body::ReplayTag],
-) -> Result<
-    Vec<(
-        gents_loop::claude_messages_body::ReplayTag,
-        Vec<gents_loop::claude_messages_body::ResolvedReplayEvidence>,
-    )>,
-> {
+    tags: &[ReplayTag],
+) -> Result<Vec<(ReplayTag, Vec<ResolvedReplayEvidence>)>> {
     resolve_canonical_replay_tags_using(ReadAccess::Config(access), access, scope, boundary, tags)
         .await
 }
@@ -29,13 +55,8 @@ pub(crate) async fn resolve_canonical_replay_tags(
     access: &gents_store::config_client::ConfigAccess,
     scope: CanonicalReplayScope<'_>,
     boundary: &gents_protocol::transcript::SourceBoundary,
-    tags: &[gents_loop::claude_messages_body::ReplayTag],
-) -> Result<
-    Vec<(
-        gents_loop::claude_messages_body::ReplayTag,
-        Vec<gents_loop::claude_messages_body::ResolvedReplayEvidence>,
-    )>,
-> {
+    tags: &[ReplayTag],
+) -> Result<Vec<(ReplayTag, Vec<ResolvedReplayEvidence>)>> {
     resolve_canonical_replay_tags_on(access, scope, boundary, tags).await
 }
 
@@ -44,43 +65,31 @@ async fn resolve_canonical_replay_tags_using(
     requests: &impl super::replay_request::ReplayRequestReader,
     scope: CanonicalReplayScope<'_>,
     boundary: &gents_protocol::transcript::SourceBoundary,
-    tags: &[gents_loop::claude_messages_body::ReplayTag],
-) -> Result<
-    Vec<(
-        gents_loop::claude_messages_body::ReplayTag,
-        Vec<gents_loop::claude_messages_body::ResolvedReplayEvidence>,
-    )>,
-> {
-    use gents_loop::claude_messages_body::ResolvedReplayEvidence;
-
-    for tag in tags {
-        replay_ensure!(
-            matches!(&tag.source, OutputSource::ProviderTurn { .. }),
-            "canonical replay tag is not a provider source"
-        );
+    tags: &[ReplayTag],
+) -> Result<Vec<(ReplayTag, Vec<ResolvedReplayEvidence>)>> {
+    let mut selected = selection(tags)?;
+    let candidates = load_canonical_assistant_candidates_using(
+        access,
+        requests,
+        scope,
+        boundary,
+        Some(&selected),
+    )
+    .await?;
+    for (index, candidate) in candidates.iter().enumerate() {
+        if candidate.capture.is_some() {
+            let key = (candidate.request_doc_id.as_str(), candidate.coordinate);
+            selected
+                .get_mut(&key)
+                .expect("candidate selected by coordinate")
+                .push(index);
+        }
     }
-    let candidates =
-        load_canonical_assistant_candidates_using(access, requests, scope, boundary, Some(tags))
-            .await?;
     tags.iter()
         .map(|tag| {
-            let OutputSource::ProviderTurn {
-                scope: tag_scope,
-                turn_index,
-                attempt,
-            } = &tag.source
-            else {
-                unreachable!("all tag sources validated above")
-            };
-            let evidence = candidates
+            let evidence = selected[&key(tag)?]
                 .iter()
-                .filter(|candidate| {
-                    candidate.request_doc_id == tag.request_doc_id
-                        && candidate.coordinate.scope == *tag_scope
-                        && candidate.coordinate.turn_index == *turn_index
-                        && candidate.coordinate.attempt == *attempt
-                })
-                .filter(|candidate| candidate.capture.is_some())
+                .map(|&index| &candidates[index])
                 .map(|candidate| {
                     let gents_protocol::message::Message::Assistant { content, .. } =
                         &candidate.message
@@ -135,8 +144,8 @@ pub(crate) async fn resolve_canonical_replay_tag(
     access: &gents_store::config_client::ConfigAccess,
     scope: CanonicalReplayScope<'_>,
     boundary: &gents_protocol::transcript::SourceBoundary,
-    tag: &gents_loop::claude_messages_body::ReplayTag,
-) -> Result<Vec<gents_loop::claude_messages_body::ResolvedReplayEvidence>> {
+    tag: &ReplayTag,
+) -> Result<Vec<ResolvedReplayEvidence>> {
     Ok(
         resolve_canonical_replay_tags(access, scope, boundary, std::slice::from_ref(tag))
             .await?
