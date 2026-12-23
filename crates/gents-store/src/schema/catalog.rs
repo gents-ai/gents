@@ -6,13 +6,13 @@ use defra_core::RequestContext;
 use defra_node::Node as EmbeddedNode;
 
 mod compatibility;
-pub(crate) mod rc8;
 mod error;
 mod indexes;
 #[cfg(feature = "embedded-node")]
 mod install;
 #[cfg(feature = "embedded-node")]
 mod node_policies;
+pub(crate) mod rc8;
 mod shared_transport;
 #[cfg(feature = "http-server")]
 pub(crate) use shared_transport::ensure_admission_schema;

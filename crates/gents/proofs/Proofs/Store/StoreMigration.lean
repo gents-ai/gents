@@ -2,22 +2,9 @@ import Lean
 import Proofs.Store.BackendPreflight
 
 /-!
-The 1.0 store migration contract: lineage identification, release change
-classification, signer authority, staged crash-safe execution, and policy ID
-transitions across post-1.0 releases.
-
-Decision on `gents-migration`: retired (deleted from the workspace). The legacy
-crate drove in-place DefraDB schema patches that could not carry access-policy
-ID changes or document ownership transitions across releases and risked partial
-in-place corruption on crash. Baseline schema registration, ordinary index
-reconciliation, and read-only compatibility checks live in
-`gents_store::schema::catalog` and `gents_store::local::store_compat`; post-1.0
-migrations follow the staged, verified, copy-and-promote contract modelled here
-and owned by `gents_store::local::store_migration`.
-
-Pre-1.0 stores are never converted: `migratableFrom` is `false` for 1.0, so any
-older, unmarked, or unknown pre-1.0 store is refused read-only before taking
-the store lock and left byte-untouched.
+RC8 is the released home baseline. Each RC cut registers its supported
+source formats. Only an explicit migration may ask for a staged upgrade.
+Ordinary startup passes false and leaves incompatible stores untouched.
 -/
 
 namespace StoreMigration
@@ -43,13 +30,13 @@ inductive OpenDisposition where
   | refuseCorrupt
   deriving BEq, DecidableEq, Repr, Lean.ToJson
 
-/-- Decide whether a store may open, requires a registered post-1.0 migration,
+/-- Decide whether a store may open, requires a registered migration,
 or must be refused without writing a byte.
 
 `lineage` comes from `.gents-private-backend-v<N>` directory names
 (`BackendPreflight.lineage`). `manifest` comes from `.gents-store-manifest.json`.
 `migratableFrom` is `true` only when this release ships an explicit migration
-path from the observed older lineage (`false` for 1.0). `beforeLock` is `true`
+path from the observed older lineage. `beforeLock` is `true`
 when read before taking `data.lock`: an unmarked directory with an absent or
 matching manifest may still be mid-initialization under another process's lock,
 because initialization writes `.gents-store-manifest.json` before the commit-point
@@ -72,7 +59,7 @@ def openDisposition (lineage : BackendPreflight.Lineage) (manifest : ManifestSta
       if beforeLock && migratableFrom then .migrate else .refuseOlder
 
 /-- Kinds of schema, access-policy, ownership, or identity changes a release
-may introduce relative to the 1.0 store baseline. -/
+may introduce relative to the released store baseline. -/
 inductive ChangeKind where
   | newCollection
   | newOrdinaryIndex
@@ -83,7 +70,7 @@ inductive ChangeKind where
   | identityDerivationChange
   deriving BEq, DecidableEq, Repr, Lean.ToJson
 
-/-- How a release carries a change kind from a 1.0 or later store. -/
+/-- How a release carries a change kind from a released store. -/
 inductive ChangeHandling where
   /-- Applied directly on boot by `schema::catalog::ensure` without a staged
   migration or lineage bump. -/
@@ -225,9 +212,15 @@ def policyTransition (policyIdChanged resourceChanged samePolicyIdRulesChanged :
       rebuildStagedStore := false
       signer := .none }
 
-theorem pre_1_0_never_migrates (l : BackendPreflight.Lineage) (m : ManifestState)
+theorem unregistered_never_migrates (l : BackendPreflight.Lineage) (m : ManifestState)
     (b : Bool) : openDisposition l m false b ≠ .migrate := by
   cases l <;> cases m <;> cases b <;> decide
+
+theorem migration_under_lock_iff (l : BackendPreflight.Lineage) (m : ManifestState)
+    (registered : Bool) :
+    openDisposition l m registered false = .migrate ↔
+    l = .older ∧ m = .olderContract ∧ registered = true := by
+  cases l <;> cases m <;> cases registered <;> decide
 
 theorem newer_lineage_always_refused_as_newer (m : ManifestState) (mig b : Bool) :
     openDisposition .newer m mig b = .refuseNewer := by
