@@ -56,12 +56,15 @@ impl std::fmt::Display for OpenError {
 impl std::error::Error for OpenError {}
 
 pub async fn open_url(url: &str) -> Result<(), OpenError> {
-    // macOS and Windows use their launch service in-process, so no package
-    // environment reaches a child.
+    // macOS and Windows delegate to the system launch service on a blocking
+    // thread so synchronous launcher execution never stalls an async worker.
     if cfg!(any(target_os = "macos", windows)) {
-        return gents_protocol::host::open_browser(url).map_err(|error| OpenError {
-            attempted: vec![format!("the system launch service ({error})")],
-        });
+        let target = url.to_owned();
+        return nuclei::task::spawn_blocking(move || gents_protocol::host::open_browser(&target))
+            .await
+            .map_err(|error| OpenError {
+                attempted: vec![format!("the system launch service ({error})")],
+            });
     }
     let mut candidates = browser_env_openers();
     candidates.extend(

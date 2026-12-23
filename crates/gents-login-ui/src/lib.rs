@@ -210,8 +210,15 @@ fn read_request_target(stream: &mut TcpStream) -> Option<String> {
             Err(_) => return None,
         }
     }
-    let head = std::str::from_utf8(&buf).ok()?;
-    let request_line = head.lines().next()?;
+    let line_end = buf
+        .iter()
+        .position(|&byte| byte == b'\n')
+        .unwrap_or(buf.len());
+    let mut line_bytes = &buf[..line_end];
+    if let Some(stripped) = line_bytes.strip_suffix(b"\r") {
+        line_bytes = stripped;
+    }
+    let request_line = std::str::from_utf8(line_bytes).ok()?;
     let mut parts = request_line.split_whitespace();
     let _method = parts.next()?;
     let target = parts.next()?;
@@ -336,7 +343,45 @@ mod tests {
         let target = handle.join().expect("worker");
         assert_eq!(target, "/callback?code=abc&state=xyz");
 
+        let wake_server = server.clone();
+        let blocked = thread::spawn(move || wake_server.recv());
+        thread::sleep(Duration::from_millis(30));
         server.unblock();
-        assert!(server.recv().is_err());
+        let wake_err = blocked
+            .join()
+            .expect("blocked worker joined")
+            .err()
+            .expect("unblock must interrupt blocked accept");
+        assert_eq!(wake_err.kind(), io::ErrorKind::Interrupted);
+    }
+
+    #[test]
+    fn loopback_server_parses_request_line_despite_large_non_utf8_headers() {
+        let server = Arc::new(LoopbackServer::bind("127.0.0.1:0").expect("bind"));
+        let port = server.port();
+        let worker_server = server.clone();
+        let handle = thread::spawn(move || {
+            let request = worker_server.recv().expect("callback request");
+            let url = request.url().to_string();
+            request
+                .respond(response(CallbackPage::SignedIn))
+                .expect("respond");
+            url
+        });
+
+        let mut client = TcpStream::connect(("127.0.0.1", port)).expect("connect");
+        let mut payload =
+            b"GET /callback?code=ok&state=123 HTTP/1.1\r\nHost: localhost\r\nCookie: ".to_vec();
+        payload.extend(std::iter::repeat_n(b'a', MAX_REQUEST_HEAD_BYTES));
+        payload.extend_from_slice(&[0xff, 0xfe, b'\r', b'\n', b'\r', b'\n']);
+        client.write_all(&payload).expect("write request");
+        let _ = client.shutdown(std::net::Shutdown::Write);
+
+        let mut raw = String::new();
+        client.read_to_string(&mut raw).expect("read response");
+        assert!(raw.starts_with("HTTP/1.1 200 OK\r\n"), "{raw}");
+
+        let target = handle.join().expect("worker");
+        assert_eq!(target, "/callback?code=ok&state=123");
     }
 }
