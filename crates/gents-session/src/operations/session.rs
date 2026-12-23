@@ -126,6 +126,8 @@ fn selector(reference: &SessionRef) -> SessionListInput {
         requester_did: reference.requester_did.clone(),
         session_id: Some(reference.session_id.clone()),
         include_archived: true,
+        since: None,
+        limit: None,
     }
 }
 

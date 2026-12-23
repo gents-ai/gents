@@ -69,6 +69,7 @@ pub use tool_modes::{BashMode, FileToolMode};
 mod trigger;
 #[cfg(feature = "embedded-node")]
 mod unattended_admission;
+mod update_tool;
 pub mod ux_page;
 pub mod views;
 mod voice_dictionary;
@@ -194,6 +195,7 @@ pub use tools::{
     IntegrationTools, LspTools, MemoryRecall, PluginToolRef, RemoteServiceTools, RemoteToolStyle,
     RemoteTools, SelfConfigTools, Tools,
 };
+pub use update_tool::{UpdateToolDecl, DOC_ID_ARG};
 pub use write_tool::{
     is_reserved_builtin_tool_name, runtime_filled_refusal, OutputObligationDecision, WriteToolDecl,
     WriteToolField, WriteToolFieldFill, WriteToolOutputObligation, WriteToolOutputObligationScope,
@@ -207,8 +209,9 @@ pub use agent_tool_config::AgentToolConfig;
 pub use datastore_tool_surface::{list_datastore_tool_surfaces, DatastoreToolSurfaceDocument};
 pub use page::{
     is_snake_case_name, is_valid_ux_data_tool_name, list_pages, page_capability_allowed,
-    page_eval_mutation_allowed, suggest_snake_case_name, validate_page_capabilities,
-    validate_ux_data, PageDocument, UxDataSurface, MAX_PAGE_SOURCE_BYTES,
+    page_eval_mutation_allowed, resolve_page_data_tool, suggest_snake_case_name,
+    validate_page_capabilities, validate_page_data_against_surfaces, validate_page_data_with,
+    validate_ux_data, PageDataProblem, PageDocument, UxDataSurface, MAX_PAGE_SOURCE_BYTES,
     MAX_UX_DATA_SURFACE_ID_LEN, PAGE_AREAS, PAGE_CAPABILITIES, PAGE_CAPABILITY_EVAL,
 };
 pub use skill::{SkillDocument, SKILL_FIELDS};
@@ -228,8 +231,8 @@ pub use command_task_run::{fail_manual_command_run, record_manual_command_run};
 pub use event_trigger::count_trigger_cursor_batch_queries;
 #[cfg(feature = "embedded-node")]
 pub use event_trigger::{
-    load_trigger_next_run_at_batch, record_trigger_command_run, stop_trigger_for_budget,
-    update_trigger_runtime_fields,
+    load_trigger_next_run_at_batch, lock_trigger_delivery, record_trigger_command_run,
+    stop_trigger_for_budget, update_trigger_runtime_fields,
 };
 pub use event_trigger::{EventGroup, EventGroupCount, EventSource};
 pub use event_trigger::{TriggerRuntimeUpdate, TRIGGER_CURSOR_BATCH_SIZE};

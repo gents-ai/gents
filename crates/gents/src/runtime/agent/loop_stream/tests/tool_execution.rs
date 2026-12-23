@@ -55,7 +55,7 @@ async fn dispatch_receipt_loss_gates_real_hook_loop_invocation() {
                 );
                 collected
             } else {
-                let (collected, fired) = gents_store::config_client::ConfigApplyTxn::with_post_commit_receipt_loss_for_operation(
+                let (collected, fired) = gents_store::config_client::ConfigApplyTxn::with_persistent_post_commit_receipt_loss_for_operation(
                         Some("tool_call.start_running_canonical"), collect,
                     ).await;
                 assert!(fired, "{}: dispatch commit must be reached", input.name);
@@ -82,6 +82,64 @@ async fn dispatch_receipt_loss_gates_real_hook_loop_invocation() {
             }));
             node.shutdown().await.expect("node shutdown");
         }
+    }
+}
+
+#[nuclei::test]
+async fn single_lost_dispatch_receipt_recovers_and_invokes_tool_once() {
+    for policy in [FailurePolicy::FailOpen, FailurePolicy::FailClosed] {
+        let (db, hook, writer, mut lifecycle) = owned_test_hook_with_policy(policy).await;
+        let node = db.node.clone();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let model = scripted(vec![
+            vec![
+                RawStreamingChoice::ToolCall(RawStreamingToolCall::new(
+                    "dispatch-call".into(),
+                    "echo".into(),
+                    serde_json::json!({}),
+                )),
+                RawStreamingChoice::FinalResponse(Default::default()),
+            ],
+            vec![
+                RawStreamingChoice::Message("done".into()),
+                RawStreamingChoice::FinalResponse(Default::default()),
+            ],
+        ]);
+        let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(CountingTool {
+            name: "echo".into(),
+            output: "observed".into(),
+            calls: calls.clone(),
+        })];
+        let stream = run_loop_stream(
+            model,
+            Some(hook.clone()),
+            TaggedMessage::unassociated(Message::user("run echo")),
+            Vec::new(),
+            Arc::new(tools),
+            owned_config_for(4, &lifecycle),
+        );
+        let collect = collect_owned_scripted_stream(
+            stream,
+            &hook,
+            &writer,
+            &mut lifecycle,
+            gents_loop::provider_input::ProviderInputProfile::OpenAiChatCompletions,
+        );
+        let (collected, fired) = gents_store::config_client::ConfigApplyTxn::with_post_commit_receipt_loss_for_operation(
+            Some("tool_call.start_running_canonical"),
+            collect,
+        )
+        .await;
+        assert!(fired, "dispatch receipt loss must fire on attempt 1");
+        assert!(
+            collected.error.is_none(),
+            "single ambiguous dispatch commit must recover on retry: {:?}",
+            collected.error
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "tool must run exactly once");
+        assert_eq!(collected.tool_results, ["observed"]);
+        assert_eq!(collected.final_text.as_deref(), Some("done"));
+        node.shutdown().await.expect("node shutdown");
     }
 }
 

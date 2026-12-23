@@ -67,6 +67,7 @@ pub mod session_command_row;
 pub mod session_input_edit;
 pub mod session_review;
 pub mod session_token_usage;
+pub mod startup_recovery;
 pub mod timeline;
 pub mod tool_call;
 pub mod tool_names;

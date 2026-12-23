@@ -62,6 +62,8 @@ pub struct SessionListInput {
     pub requester_did: Option<String>,
     pub session_id: Option<String>,
     pub include_archived: bool,
+    pub since: Option<String>,
+    pub limit: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

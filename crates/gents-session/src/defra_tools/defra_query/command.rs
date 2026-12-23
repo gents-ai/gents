@@ -6,7 +6,9 @@ use super::relation::{self, ResolveError, SelectionRefusal};
 use super::schema::discovery_payload;
 use super::{build_query, db_query_args, CollectionScope, DefraQueryParams};
 use gents_protocol::tool_names::DB_TOOL_NAME;
-use gents_store::config_client::schema_introspection::validate_identifier;
+use gents_store::config_client::schema_introspection::{
+    parse_installed_collections, validate_identifier, INSTALLED_COLLECTIONS_QUERY,
+};
 use gents_store::config_client::{ConfigClientError, ConfigRead, RerunNote, TransactionFailure};
 
 #[derive(Debug, thiserror::Error)]
@@ -66,15 +68,45 @@ impl From<ResolveError> for QueryCommandError {
     }
 }
 
-pub(super) fn collection_guidance(has_schema: bool, holds_tools: bool) -> String {
-    let mut parts = vec!["collection names a GraphQL type, not a datastore surface or tool"];
+pub(super) fn collection_guidance(
+    has_schema: bool,
+    holds_tools: bool,
+    scope: Option<&CollectionScope>,
+) -> String {
+    let mut parts =
+        vec!["collection names a GraphQL type, not a datastore surface or tool".to_owned()];
     if has_schema {
-        parts.push("discover names with schema collection list");
+        parts.push("discover names with db schema collection list".to_owned());
+    } else if let Some(scope) = scope {
+        parts.push(scope.discovery_hint());
     }
     if holds_tools {
-        parts.push("inspect a surface with config datastore get SURFACE_ID");
+        parts.push("inspect a surface with config datastore get SURFACE_ID".to_owned());
     }
     parts.join("; ")
+}
+
+async fn discover_visible_collections(
+    access: &dyn ConfigRead,
+    scope: &CollectionScope,
+) -> Result<(Vec<String>, Vec<String>)> {
+    if matches!(scope, CollectionScope::None) {
+        return Ok((Vec::new(), Vec::new()));
+    }
+    let response = access.execute_read(INSTALLED_COLLECTIONS_QUERY).await?;
+    let mut app = Vec::new();
+    let mut runtime = Vec::new();
+    for name in parse_installed_collections(response.get("data")) {
+        if !scope.allows(&name) {
+            continue;
+        }
+        if gents_store::schema::catalog::is_runtime_collection(&name) {
+            runtime.push(name);
+        } else {
+            app.push(name);
+        }
+    }
+    Ok((app, runtime))
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -135,7 +167,7 @@ pub fn query_help(command: Option<&str>, has_schema: bool, holds_tools: bool) ->
             }
             Ok(text)
         }
-        Some("fields") => Ok("{argv:[\"query\",\"fields\"],options:{collection:\"Shipment\"}}. Returns available field names and types.".to_owned()),
+        Some("fields") => Ok("{argv:[\"query\",\"fields\"],options:{collection:\"Shipment\"}}. Returns available field names and types. Omit options.collection to list the collections visible in this agent's query scope.".to_owned()),
         Some("find") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"reference\",\"status\",\"carrier.name\"],filter:{status:{_eq:\"queued\"}},order:[{priority:\"ASC\"}],offset:0,limit:20}}. Explicit field names are required (no \"*\"; discover with argv:[\"query\",\"fields\"]); relation.field reads a related document's field, one relationship deep. A list relationship shows up to 20 per row; truncated_relations names rows with more. Grants and ACP apply to related documents. Default limit 50, maximum 1000; offset ≤100000. Orders use ASC/DESC; _docID is appended as a tie-breaker. Pagination observes the current datastore, not a retained snapshot. Filters use native DefraDB operators: _eq,_neq,_gt,_geq,_lt,_leq,_in,_nin,_like,_nlike,_ilike,_nilike; compose with _and,_or,_not; cross a relationship as {carrier:{name:{_eq:\"Ada\"}}}. A repeated key keeps only the last, so join conditions on one field with _and. Use search for BM25 keywords or vector similarity. Truncated strings: [\"help\",\"query\",\"field_page\"]. Provenance: [\"help\",\"query\",\"signer\"].".to_owned()),
         Some("field_page") => Ok("{argv:[\"query\",\"find\"],options:{collection:\"Shipment\",fields:[\"notes\"],field_page:{doc_id:\"DOC_ID\",field:\"notes\",offset_bytes:0}}} reads a truncated string; field_recovery names the call. Later pages require expected_hash from value_hash; offsets are UTF-8 byte boundaries. Changed values require restarting at zero. Empty values and offset at end return a complete empty page. Field must remain in fields; existing filters and authorization apply. Not combinable with offset, order or signer.".to_owned()),
         Some("signer") => Ok("Set options.signer:true on find to add _signer:{created,latest,writers,unsigned}, the document's provenance from its verified version signatures: the DIDs behind its first and newest versions (null when unsigned or ambiguous), every DID that signed any version (an edit in between shows here even when created and latest agree), and unsigned:true when some version cannot be attributed (unsigned, or missing from the readable history). Not combinable with field_page.".to_owned()),
@@ -503,18 +535,80 @@ pub(super) async fn execute_typed_command(
     }
     let command = argv[0];
     if !COMMANDS.contains(&command) {
-        return Err(
-            anyhow!("unknown query command; call query with {{\"argv\":[\"help\"]}}").into(),
-        );
+        return Err(SelectionRefusal {
+            message: format!(
+                "unknown query command {command:?}; valid commands are {}. Call db with {{\"argv\":[\"help\",\"query\"]}}",
+                COMMANDS.join(", ")
+            ),
+            next_call: json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
+        }
+        .into());
     }
-    let guidance = collection_guidance(capabilities.has_schema, capabilities.holds_tools);
+    if command == "fields" && args.collection.is_none() {
+        if let Some(key) = args.options.keys().next() {
+            return Err(unknown_option_error(args, "fields", key, &[]));
+        }
+        let (app, runtime) = discover_visible_collections(access, scope).await?;
+        let collections = if !app.is_empty() {
+            app.clone()
+        } else {
+            runtime.clone()
+        };
+        let first = app.first().or_else(|| runtime.first());
+        let next_call = match first {
+            Some(name) => json!({
+                "tool": DB_TOOL_NAME,
+                "args": {"argv": ["query", "fields"], "options": {"collection": name}}
+            }),
+            None if capabilities.has_schema => json!({
+                "tool": DB_TOOL_NAME,
+                "args": {"argv": ["schema", "collection", "list"]}
+            }),
+            None => json!({
+                "tool": DB_TOOL_NAME,
+                "args": {"argv": ["help", "query"]}
+            }),
+        };
+        let note = if collections.is_empty() {
+            "No installed collections are currently visible in this agent's query scope."
+        } else if !app.is_empty() && !runtime.is_empty() {
+            "Showing installed application collections; internal runtime collections are summarized by count. Pass options.collection with next_call to inspect a collection's fields."
+        } else {
+            "Pass options.collection with next_call to inspect a collection's fields."
+        };
+        let mut payload = json!({
+            "collections": collections,
+            "application_collections": app,
+            "runtime_collections_count": runtime.len(),
+            "discovery": true,
+            "count": collections.len(),
+            "note": note,
+            "next_call": next_call,
+        });
+        if !app.is_empty() && !runtime.is_empty() {
+            payload["runtime_collections_sample"] =
+                json!(runtime.iter().take(5).cloned().collect::<Vec<_>>());
+        }
+        return Ok(payload);
+    }
+    let guidance = collection_guidance(
+        capabilities.has_schema,
+        capabilities.holds_tools,
+        Some(scope),
+    );
     let collection = args
         .collection
         .as_deref()
         .ok_or_else(|| CollectionDiscoveryError(format!("collection is required; {guidance}")))?;
     validate_identifier(collection)
         .map_err(|error| CollectionDiscoveryError(format!("{error}; {guidance}")))?;
-    scope.ensure_allowed(collection)?;
+    scope.ensure_allowed(collection).map_err(|error| {
+        if capabilities.holds_tools && !capabilities.tenant_bounded {
+            anyhow!("{error}; update Tools.datastore.defra_query_collections to widen query scope")
+        } else {
+            error
+        }
+    })?;
     let allowed: &[&str] = match command {
         "fields" => &[],
         "count" => &["filter"],
@@ -552,6 +646,7 @@ pub(super) async fn execute_typed_command(
                 collection,
                 capabilities.has_schema,
                 capabilities.holds_tools,
+                Some(scope),
             ))
         })?;
     if command == "fields" {
@@ -707,7 +802,7 @@ pub(super) async fn execute_typed_command(
             .unwrap_or("simple");
         if !matches!(mode, "simple" | "execute") {
             return Err(anyhow!(
-                "mode must be simple or execute; call query with argv:[help,explain]"
+                "mode must be simple or execute; call db with {{\"argv\":[\"help\",\"query\",\"explain\"]}}"
             )
             .into());
         }
@@ -733,7 +828,7 @@ pub(super) async fn execute_typed_command(
         let plan = response["data"]["explain"].clone();
         if !plan.is_object() {
             return Err(anyhow!(
-                "DefraDB returned no explain plan; call query with argv:[help,explain]"
+                "DefraDB returned no explain plan; call db with {{\"argv\":[\"help\",\"query\",\"explain\"]}}"
             )
             .into());
         }
@@ -966,6 +1061,8 @@ pub fn render_result(value: Value) -> Result<String> {
                 "results",
                 "field_page",
                 "total_count",
+                "collections",
+                "application_collections",
                 "fields",
                 "truncated_fields",
                 "truncated_relations",

@@ -34,7 +34,7 @@ mod notification;
 #[cfg(feature = "embedded-node")]
 mod recipient;
 #[cfg(feature = "embedded-node")]
-pub use recipient::resolve_tenant_mailbox_recipient;
+pub use recipient::{resolve_node_owner, resolve_tenant_mailbox_recipient};
 #[cfg(feature = "embedded-node")]
 mod reply;
 #[cfg(feature = "embedded-node")]

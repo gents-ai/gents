@@ -5,7 +5,6 @@ use super::{
 use anyhow::{anyhow, Result};
 use defra_node::Node as EmbeddedNode;
 use gents_documents::Agent as AgentDocument;
-use gents_protocol::node_readiness::AgentReadinessUnavailableReason;
 use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
 use std::sync::Arc;
 
@@ -115,6 +114,7 @@ pub(super) fn agent_context_documents(
             let merged = super::super::merge_surface_tools(tools, tenant_id, view)?;
             selected.query_tools = merged.query_tools;
             selected.write_tools = merged.write_tools;
+            selected.update_tools = merged.update_tools;
             selected.surface_of_tool = merged.surface_of_tool;
             let agents = AgentToolConfig::from_document_with_targets(
                 tools,
@@ -240,7 +240,11 @@ pub(super) async fn resolve_behavior_surfaces(
     own_node_did: &str,
     agents: Vec<AgentWithTools>,
     unavailable_agents: &mut RapidHashMap<String, UnavailableAgent>,
-) -> Vec<(AgentWithTools, ToolSurface)> {
+) -> Result<Vec<(AgentWithTools, ToolSurface)>> {
+    use crate::runtime::agent::runtime::tool_surface_failure::{
+        classify_surface_failure, unavailable_from_surface_failure, SurfaceFailureAction,
+    };
+
     let candidate_agent_dids = agents
         .iter()
         .map(|agent_config| agent_config.agent.agent_did.clone())
@@ -258,27 +262,31 @@ pub(super) async fn resolve_behavior_surfaces(
             .await
         {
             Ok(tool_surface) => behavior_surfaces.push((agent_config, tool_surface)),
-            Err(error) => {
-                unavailable_agents.insert(
-                    agent_config.agent.agent_did.clone(),
-                    UnavailableAgent::new(
-                        AgentReadinessUnavailableReason::ToolSurfaceUnavailable,
-                        format!(
-                            "{}",
-                            gents_protocol::error_chain::ErrorChain(error.as_ref())
+            Err(error) => match classify_surface_failure(error.as_ref()) {
+                SurfaceFailureAction::RetryWaiting => {
+                    return Err(error.context(format!(
+                        "resolving tool surface for agent_config {}",
+                        agent_config.agent.agent_did
+                    )));
+                }
+                action @ (SurfaceFailureAction::DemoteTransientPublication
+                | SurfaceFailureAction::RefusePermanent) => {
+                    unavailable_agents.insert(
+                        agent_config.agent.agent_did.clone(),
+                        unavailable_from_surface_failure(
+                            action == SurfaceFailureAction::DemoteTransientPublication,
+                            format!(
+                                "{}",
+                                gents_protocol::error_chain::ErrorChain(error.as_ref())
+                            ),
                         ),
-                    )
-                    .with_publication_busy(
-                        gents_pack::plugin::store::PublishedPluginReadError::error_chain_is_busy(
-                            error.as_ref(),
-                        ),
-                    ),
-                );
-            }
+                    );
+                }
+            },
         }
     }
 
-    behavior_surfaces
+    Ok(behavior_surfaces)
 }
 
 pub(super) fn retain_active_agent_targets(

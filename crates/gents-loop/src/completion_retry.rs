@@ -46,6 +46,9 @@ pub enum FailureClass {
     /// The provider refused this account's quota while another account of the
     /// pool can serve the request (Lean: `FailureClass.accountLimited`).
     AccountLimited,
+    /// Pre-send rendered-request capture failed on a transient store error
+    /// (Lean: `FailureClass.captureStoreTransient`).
+    CaptureStoreTransient,
     Permanent,
 }
 
@@ -54,6 +57,7 @@ pub enum FailureClass {
 pub enum FailureOrigin {
     LocalRequestBuild,
     RetryableTransport,
+    CaptureStoreTransient,
     ProviderStreamMalformed,
     ProviderReasoningRejected,
     ProviderAccountLimited,
@@ -68,7 +72,7 @@ pub fn capture_failure_origin(
         CaptureFailureKind::DecodeBody
         | CaptureFailureKind::BuildFact
         | CaptureFailureKind::PersistIntegrity => FailureOrigin::LocalRequestBuild,
-        CaptureFailureKind::PersistTransientStore => FailureOrigin::RetryableTransport,
+        CaptureFailureKind::PersistTransientStore => FailureOrigin::CaptureStoreTransient,
     }
 }
 
@@ -92,6 +96,15 @@ pub fn exhausted_verdict(class: FailureClass, is_capture: bool) -> ExhaustedVerd
             _ => ExhaustedVerdict::TerminalFailure,
         }
     }
+}
+
+/// Lean `CompletionRetry.captureRefusalParks`: a capture refusal that failed on
+/// the store parks the request on the store instead of failing the turn.
+pub fn capture_refusal_parks(kind: crate::rendered_request::scope::CaptureFailureKind) -> bool {
+    matches!(
+        kind,
+        crate::rendered_request::scope::CaptureFailureKind::PersistTransientStore
+    )
 }
 
 /// Lean `CompletionRetry.EmptyCompletionKind`.
@@ -131,7 +144,17 @@ impl EmptyCompletionKind {
 }
 
 pub fn failure_class(failure: &ClassifiedFailure) -> FailureClass {
-    let ClassifiedFailure { error, report, .. } = failure;
+    let ClassifiedFailure {
+        error,
+        report,
+        capture,
+        ..
+    } = failure;
+    if capture
+        .is_some_and(|kind| capture_failure_origin(kind) == FailureOrigin::CaptureStoreTransient)
+    {
+        return FailureClass::CaptureStoreTransient;
+    }
     if report.malformed_tool_call || report.fail_closed_tool_use {
         return FailureClass::ParseBadRequest;
     }
@@ -155,9 +178,25 @@ pub fn failure_class(failure: &ClassifiedFailure) -> FailureClass {
     }
 }
 
+/// Lean `CompletionRetry.defaultStoreTransientBackoff`.
+pub const DEFAULT_STORE_TRANSIENT_BACKOFF: &[Duration] = &[
+    Duration::from_secs(2),
+    Duration::from_secs(5),
+    Duration::from_secs(10),
+    Duration::from_secs(20),
+    Duration::from_secs(30),
+    Duration::from_secs(30),
+    Duration::from_secs(30),
+    Duration::from_secs(30),
+];
+
+/// Lean `CompletionRetry.defaultStoreTransientBackoffCeilingSecs`.
+pub const DEFAULT_STORE_TRANSIENT_BACKOFF_CEILING: Duration = Duration::from_secs(30);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompletionRetryPolicy {
     pub transport_backoff: Vec<Duration>,
+    pub store_transient_backoff: Vec<Duration>,
     pub max_resample: u32,
     pub max_empty_resample: u32,
     pub allow_repair: bool,
@@ -197,6 +236,7 @@ impl CompletionRetryPolicy {
 
         Self {
             transport_backoff,
+            store_transient_backoff: default.store_transient_backoff,
             max_resample: fields
                 .retry_max_resample
                 .and_then(nonnegative_u32)
@@ -225,6 +265,7 @@ impl CompletionRetryPolicy {
                 Duration::from_secs(30),
                 Duration::from_secs(120),
             ],
+            store_transient_backoff: DEFAULT_STORE_TRANSIENT_BACKOFF.to_vec(),
             max_resample: 1,
             max_empty_resample: 1,
             allow_repair: true,
@@ -236,6 +277,7 @@ impl CompletionRetryPolicy {
     pub fn interactive_default() -> Self {
         Self {
             transport_backoff: vec![Duration::from_secs(2), Duration::from_secs(5)],
+            store_transient_backoff: DEFAULT_STORE_TRANSIENT_BACKOFF.to_vec(),
             max_resample: 0,
             max_empty_resample: 1,
             allow_repair: true,
@@ -247,6 +289,7 @@ impl CompletionRetryPolicy {
     pub fn no_retry() -> Self {
         Self {
             transport_backoff: Vec::new(),
+            store_transient_backoff: Vec::new(),
             max_resample: 0,
             max_empty_resample: 0,
             allow_repair: false,
@@ -262,6 +305,7 @@ impl CompletionRetryPolicy {
                 Duration::from_secs(1),
                 Duration::from_secs(2),
             ],
+            store_transient_backoff: DEFAULT_STORE_TRANSIENT_BACKOFF.to_vec(),
             max_resample: 0,
             max_empty_resample: 3,
             allow_repair: false,
@@ -314,6 +358,8 @@ pub enum RetryKind {
     Resample,
     /// An immediate reissue on the pool's next account.
     Account,
+    /// Pre-send capture hit a transient store timeout or contention error.
+    StoreTransient,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -345,6 +391,8 @@ pub enum MidStreamDirective {
 pub struct CompletionRetryState {
     policy: CompletionRetryPolicy,
     transport_used: u32,
+    store_transient_used: u32,
+    store_transient_total: u32,
     resample_used: u32,
     empty_used: u32,
     empty_total: u32,
@@ -361,6 +409,8 @@ impl CompletionRetryState {
         Self {
             policy,
             transport_used: 0,
+            store_transient_used: 0,
+            store_transient_total: 0,
             resample_used: 0,
             empty_used: 0,
             empty_total: 0,
@@ -375,6 +425,7 @@ impl CompletionRetryState {
 
     pub fn retry_count(&self) -> u32 {
         self.transport_used
+            + self.store_transient_total
             + self.resample_used
             + self.empty_total
             + self.empty_without_finish_total
@@ -395,6 +446,7 @@ impl CompletionRetryState {
         self.compaction_used = false;
         self.empty_used = 0;
         self.empty_without_finish_used = 0;
+        self.store_transient_used = 0;
     }
 
     /// The failure as this policy reads it: a provider rate-limit wait beyond
@@ -463,6 +515,34 @@ impl CompletionRetryState {
                         PreStreamDirective::RetryAfter {
                             delay,
                             kind: RetryKind::Transport,
+                        }
+                    }
+                }
+            }
+            FailureClass::CaptureStoreTransient => {
+                match ladder_delay(
+                    &self.policy.store_transient_backoff,
+                    self.store_transient_used,
+                ) {
+                    None => PreStreamDirective::Fail {
+                        reason: format!(
+                            "capture store-transient retry budget exhausted after {} attempt(s)",
+                            self.store_transient_used
+                        ),
+                    },
+                    Some(base_delay) => {
+                        let cap = base_delay.max(DEFAULT_STORE_TRANSIENT_BACKOFF_CEILING);
+                        let delay = jitter(base_delay, &mut rand::rng()).min(cap);
+                        if exceeds_deadline(now, delay, deadline) {
+                            return PreStreamDirective::Fail {
+                                reason: deadline_reason(delay, deadline),
+                            };
+                        }
+                        self.store_transient_used += 1;
+                        self.store_transient_total = self.store_transient_total.saturating_add(1);
+                        PreStreamDirective::RetryAfter {
+                            delay,
+                            kind: RetryKind::StoreTransient,
                         }
                     }
                 }
@@ -630,6 +710,7 @@ impl CompletionRetryState {
             | FailureClass::ReasoningRejected
             | FailureClass::ContextOverflow
             | FailureClass::AccountLimited
+            | FailureClass::CaptureStoreTransient
             | FailureClass::Permanent => {
                 unreachable!("EmptyCompletionKind::failure_class only produces empty classes")
             }

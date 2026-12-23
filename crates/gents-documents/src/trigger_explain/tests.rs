@@ -1,0 +1,495 @@
+use super::*;
+use crate::test_support::{AdmitAllProfiles, SignedHome};
+use crate::{apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan};
+use gents_store::node_extension::Extensions;
+
+fn step<'a>(explanation: &'a TriggerExplanation, name: &str) -> &'a Value {
+    explanation.metadata["steps"]
+        .as_array()
+        .expect("steps array")
+        .iter()
+        .find(|step| step["name"].as_str() == Some(name))
+        .unwrap_or_else(|| panic!("missing step {name} in {}", explanation.metadata))
+}
+
+async fn apply(
+    access: &gents_store::config_client::ConfigAccess,
+    docs: Vec<(Collection, Value)>,
+) -> Result<()> {
+    let plan = DesiredStateApplyPlan::new(
+        docs.into_iter()
+            .map(|(collection, value)| DesiredStateApplyDocument {
+                collection,
+                add: value.clone(),
+                update: value,
+            })
+            .collect(),
+    )?;
+    access
+        .transact_write("test.trigger_explain.apply", |txn| {
+            let plan = &plan;
+            Box::pin(async move {
+                apply_desired_state_plan(txn, plan, &AdmitAllProfiles).await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+}
+
+#[nuclei::test]
+async fn explain_surfaces_last_error_and_notes_no_rewind_without_contradiction() -> Result<()> {
+    let home = SignedHome::start("trigger-explain-arrivals", Extensions::none()).await;
+    let node_did = home.node_did().to_owned();
+    let agent = home.create_agent("Worker", &AdmitAllProfiles).await;
+    home.node_access()
+        .add_collection("type WorkItem { status: String }")
+        .await?;
+    apply(
+        &home.user_access,
+        vec![
+            (
+                Collection::Task,
+                json!({
+                    "node_did": node_did,
+                    "task_id": "work-task",
+                    "agent_did": agent.agent_did,
+                    "prompt_template": "handle {{ doc.status }}",
+                }),
+            ),
+            (
+                Collection::EventSource,
+                json!({
+                    "node_did": node_did,
+                    "event_source_id": "work-src",
+                    "source_collection": "WorkItem",
+                    "event_kind": "created",
+                    "filter": "{status: {_eq: \"ready\"}}",
+                }),
+            ),
+            (
+                Collection::Trigger,
+                json!({
+                    "node_did": node_did,
+                    "trigger_id": "work-trig",
+                    "task_id": "work-task",
+                    "source": {
+                        "kind": "event",
+                        "event_source_id": "work-src",
+                    },
+                }),
+            ),
+        ],
+    )
+    .await?;
+
+    let created = home
+        .node_access()
+        .write(
+            "test.trigger_explain.create_doc",
+            "mutation { create_WorkItem(input: { status: \"draft\" }) { _docID } }",
+        )
+        .await?;
+    let doc_id = gents_store::graphql::created_doc_id(&created, "WorkItem")?;
+
+    let agent_access = home.agent_access(&agent);
+    agent_access
+        .transact_write("test.trigger_explain.advance_cursor_1", |txn| {
+            let owner = node_did.as_str();
+            Box::pin(async move {
+                crate::event_consumer::advance(
+                    txn,
+                    owner,
+                    &EventConsumer::Trigger {
+                        trigger_id: "work-trig".into(),
+                    },
+                    "WorkItem",
+                    "1",
+                )
+                .await
+            })
+        })
+        .await?;
+
+    home.node_access()
+        .write(
+            "test.trigger_explain.update_doc",
+            &format!(
+                "mutation {{ update_WorkItem(docID: \"{}\", input: {{ status: \"ready\" }}) {{ _docID }} }}",
+                escape_graphql_string(&doc_id)
+            ),
+        )
+        .await?;
+
+    let trigger_rows = home
+        .node_access()
+        .execute("{ Trigger(filter: {trigger_id: {_eq: \"work-trig\"}}) { _docID } }")
+        .await?;
+    let trigger_doc = trigger_rows["data"]["Trigger"][0]["_docID"]
+        .as_str()
+        .context("trigger doc id")?
+        .to_owned();
+    let set_observation = |status: &'static str, error: &'static str, last_doc: Option<&str>| {
+        let node_access = home.node_access();
+        let trigger_doc = trigger_doc.clone();
+        let last_doc = last_doc.map(str::to_owned);
+        async move {
+            let doc_field = match last_doc {
+                Some(doc) => format!(
+                    ", last_fired_source_doc_id: \"{}\"",
+                    escape_graphql_string(&doc)
+                ),
+                None => ", last_fired_source_doc_id: null".to_owned(),
+            };
+            node_access
+                .write(
+                    "test.trigger_explain.set_observation",
+                    &format!(
+                        "mutation {{ update_Trigger(docID: \"{}\", input: {{ last_status: \"{}\", last_error: \"{}\"{doc_field} }}) {{ _docID }} }}",
+                        escape_graphql_string(&trigger_doc),
+                        escape_graphql_string(status),
+                        escape_graphql_string(error),
+                    ),
+                )
+                .await
+                .map(|_| ())
+        }
+    };
+
+    set_observation("failed", "target session missing", Some("bae-other-doc")).await?;
+    let edited_explanation = home
+        .user_access
+        .transact_readonly("test.trigger_explain.edited_past_cursor", |txn| {
+            let owner = node_did.as_str();
+            let doc_id = doc_id.as_str();
+            Box::pin(
+                async move { explain_trigger_in_txn(txn, owner, "work-trig", Some(doc_id)).await },
+            )
+        })
+        .await?;
+    assert_eq!(
+        step(&edited_explanation, "filter")["status"],
+        json!("passed")
+    );
+    assert_eq!(
+        step(&edited_explanation, "cursor")["status"],
+        json!("passed")
+    );
+    assert_eq!(step(&edited_explanation, "fire")["status"], json!("failed"));
+    assert_eq!(edited_explanation.metadata["cursor"]["arrival"], json!("1"));
+    assert!(edited_explanation.metadata["cursor"]
+        .get("earliest_arrival")
+        .is_none());
+    assert!(edited_explanation.metadata["cursor"]
+        .get("latest_arrival")
+        .is_none());
+    assert_eq!(edited_explanation.metadata["last_status"], json!("failed"));
+    assert_eq!(
+        edited_explanation.metadata["last_error"],
+        json!("target session missing")
+    );
+    assert_eq!(
+        edited_explanation.metadata["last_fired_source_doc_id"],
+        json!("bae-other-doc")
+    );
+    assert!(
+        edited_explanation
+            .how_to_proceed
+            .contains("does not rewind the arrival cursor"),
+        "expected no-rewind note in how_to_proceed, got: {}",
+        edited_explanation.how_to_proceed
+    );
+    assert!(
+        !edited_explanation
+            .how_to_proceed
+            .contains("retried when configuration or the document changes"),
+        "must not contradict no-rewind note: {}",
+        edited_explanation.how_to_proceed
+    );
+    let fire_detail = step(&edited_explanation, "fire")["detail"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        fire_detail.starts_with("no receipt for this document (separate trigger last_error on bae-other-doc: target session missing)"),
+        "expected non-leading separate error attribution, got: {fire_detail}"
+    );
+
+    set_observation("failed", "session missing on this doc", Some(&doc_id)).await?;
+    let same_doc_explanation = home
+        .user_access
+        .transact_readonly("test.trigger_explain.same_doc_past_cursor", |txn| {
+            let owner = node_did.as_str();
+            let doc_id = doc_id.as_str();
+            Box::pin(
+                async move { explain_trigger_in_txn(txn, owner, "work-trig", Some(doc_id)).await },
+            )
+        })
+        .await?;
+    assert!(
+        same_doc_explanation
+            .how_to_proceed
+            .contains("does not rewind the arrival cursor")
+            && !same_doc_explanation
+                .how_to_proceed
+                .contains("retried when configuration or the document changes"),
+        "expected non-contradictory no-rewind advice: {}",
+        same_doc_explanation.how_to_proceed
+    );
+
+    set_observation("failed", "unscoped failure", None).await?;
+    let unrecorded_doc_explanation = home
+        .user_access
+        .transact_readonly("test.trigger_explain.unrecorded_doc", |txn| {
+            let owner = node_did.as_str();
+            let doc_id = doc_id.as_str();
+            Box::pin(
+                async move { explain_trigger_in_txn(txn, owner, "work-trig", Some(doc_id)).await },
+            )
+        })
+        .await?;
+    assert!(
+        step(&unrecorded_doc_explanation, "fire")["detail"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("on an unrecorded document"),
+        "expected unrecorded document attribution: {}",
+        step(&unrecorded_doc_explanation, "fire")
+    );
+
+    set_observation("fired", "stale error from earlier", Some("bae-other-doc")).await?;
+    let stale_error_explanation = home
+        .user_access
+        .transact_readonly("test.trigger_explain.stale_error", |txn| {
+            let owner = node_did.as_str();
+            let doc_id = doc_id.as_str();
+            Box::pin(
+                async move { explain_trigger_in_txn(txn, owner, "work-trig", Some(doc_id)).await },
+            )
+        })
+        .await?;
+    assert_eq!(
+        stale_error_explanation.metadata["last_error"],
+        json!("stale error from earlier")
+    );
+    assert_eq!(
+        step(&stale_error_explanation, "fire")["detail"],
+        json!("no receipt for this document")
+    );
+
+    let created_second = home
+        .node_access()
+        .write(
+            "test.trigger_explain.create_second_doc",
+            "mutation { create_WorkItem(input: { status: \"ready\" }) { _docID } }",
+        )
+        .await?;
+    let doc2_id = gents_store::graphql::created_doc_id(&created_second, "WorkItem")?;
+    let ahead_explanation = home
+        .user_access
+        .transact_readonly("test.trigger_explain.ahead_of_cursor", |txn| {
+            let owner = node_did.as_str();
+            let doc2_id = doc2_id.as_str();
+            Box::pin(
+                async move { explain_trigger_in_txn(txn, owner, "work-trig", Some(doc2_id)).await },
+            )
+        })
+        .await?;
+    assert_eq!(
+        step(&ahead_explanation, "filter")["status"],
+        json!("passed")
+    );
+    assert_eq!(
+        step(&ahead_explanation, "cursor")["status"],
+        json!("failed"),
+        "explanation metadata: {}",
+        ahead_explanation.metadata
+    );
+    assert!(
+        ahead_explanation.answer.starts_with("cursor:"),
+        "expected cursor failure before fire, got: {}",
+        ahead_explanation.answer
+    );
+    assert_eq!(ahead_explanation.metadata["cursor"]["arrival"], json!("2"));
+    assert_eq!(
+        ahead_explanation.metadata["cursor"]["journal_head"],
+        json!("2")
+    );
+
+    agent_access
+        .transact_write("test.trigger_explain.advance_cursor_2", |txn| {
+            let owner = node_did.as_str();
+            Box::pin(async move {
+                crate::event_consumer::advance(
+                    txn,
+                    owner,
+                    &EventConsumer::Trigger {
+                        trigger_id: "work-trig".into(),
+                    },
+                    "WorkItem",
+                    "2",
+                )
+                .await
+            })
+        })
+        .await?;
+    let past_explanation = home
+        .user_access
+        .transact_readonly("test.trigger_explain.at_arrival", |txn| {
+            let owner = node_did.as_str();
+            let doc2_id = doc2_id.as_str();
+            Box::pin(
+                async move { explain_trigger_in_txn(txn, owner, "work-trig", Some(doc2_id)).await },
+            )
+        })
+        .await?;
+    assert_eq!(step(&past_explanation, "filter")["status"], json!("passed"));
+    assert_eq!(step(&past_explanation, "cursor")["status"], json!("passed"));
+    assert_eq!(step(&past_explanation, "fire")["status"], json!("failed"));
+    assert!(
+        past_explanation
+            .how_to_proceed
+            .contains("does not rewind the arrival cursor"),
+        "expected no-rewind note in how_to_proceed, got: {}",
+        past_explanation.how_to_proceed
+    );
+
+    home.store.node.shutdown().await?;
+    Ok(())
+}
+
+#[nuclei::test]
+async fn explain_records_broken_filter_as_structured_failure() -> Result<()> {
+    let home = SignedHome::start("trigger-explain-broken-filter", Extensions::none()).await;
+    let node_did = home.node_did().to_owned();
+    let agent = home.create_agent("Worker", &AdmitAllProfiles).await;
+    home.node_access()
+        .add_collection("type Ticket { title: String }")
+        .await?;
+    apply(
+        &home.user_access,
+        vec![
+            (
+                Collection::Task,
+                json!({
+                    "node_did": node_did,
+                    "task_id": "ticket-task",
+                    "agent_did": agent.agent_did,
+                    "prompt_template": "handle {{ doc.title }}",
+                }),
+            ),
+            (
+                Collection::EventSource,
+                json!({
+                    "node_did": node_did,
+                    "event_source_id": "bad-field-src",
+                    "source_collection": "Ticket",
+                    "event_kind": "created",
+                    "filter": "{title: {_eq: \"open\"}}",
+                }),
+            ),
+            (
+                Collection::Trigger,
+                json!({
+                    "node_did": node_did,
+                    "trigger_id": "bad-field-trig",
+                    "task_id": "ticket-task",
+                    "source": {
+                        "kind": "event",
+                        "event_source_id": "bad-field-src",
+                    },
+                }),
+            ),
+        ],
+    )
+    .await?;
+    let src_rows = home
+        .user_access
+        .execute("{ EventSource(filter: {event_source_id: {_eq: \"bad-field-src\"}}) { _docID } }")
+        .await?;
+    let src_doc = src_rows["data"]["EventSource"][0]["_docID"]
+        .as_str()
+        .context("source doc id")?
+        .to_owned();
+    let update_filter = |filter: &'static str| {
+        let user_access = home.user_access.clone();
+        let src_doc = src_doc.clone();
+        async move {
+            let escaped = escape_graphql_string(&src_doc);
+            let mutation = format!(
+                r#"mutation($input: EventSourceMutationInputArg!) {{ update_EventSource(filter: {{_docID: {{_eq: "{escaped}"}}}}, input: $input) {{ _docID }} }}"#
+            );
+            user_access
+                .transact_write("test.trigger_explain.update_filter", |txn| {
+                    let mutation = &mutation;
+                    Box::pin(async move {
+                        txn.execute_client_signed_update(
+                            mutation,
+                            &json!({ "input": { "filter": filter } }),
+                            gents_protocol::schemas::EVENT_SOURCE,
+                        )
+                        .await
+                        .map(|_| ())
+                    })
+                })
+                .await
+        }
+    };
+    update_filter("{unknown_column: {_eq: \"open\"}}").await?;
+    let created = home
+        .node_access()
+        .write(
+            "test.trigger_explain.create_ticket",
+            "mutation { create_Ticket(input: { title: \"hello\" }) { _docID } }",
+        )
+        .await?;
+    let doc_id = gents_store::graphql::created_doc_id(&created, "Ticket")?;
+
+    let explanation = home
+        .user_access
+        .transact_readonly("test.trigger_explain.broken_field_filter", |txn| {
+            let owner = node_did.as_str();
+            let doc_id = doc_id.as_str();
+            Box::pin(async move {
+                explain_trigger_in_txn(txn, owner, "bad-field-trig", Some(doc_id)).await
+            })
+        })
+        .await?;
+    assert_eq!(
+        step(&explanation, "source_document")["status"],
+        json!("passed")
+    );
+    assert_eq!(step(&explanation, "filter")["status"], json!("failed"));
+    assert!(
+        explanation.answer.starts_with("filter:"),
+        "expected structured filter failure, got: {}",
+        explanation.answer
+    );
+    assert!(
+        explanation.how_to_proceed.contains("event-source update"),
+        "expected repair advice in how_to_proceed, got: {}",
+        explanation.how_to_proceed
+    );
+
+    update_filter("{broken syntax").await?;
+    let syntax_explanation = home
+        .user_access
+        .transact_readonly("test.trigger_explain.broken_syntax_filter", |txn| {
+            let owner = node_did.as_str();
+            let doc_id = doc_id.as_str();
+            Box::pin(async move {
+                explain_trigger_in_txn(txn, owner, "bad-field-trig", Some(doc_id)).await
+            })
+        })
+        .await?;
+    assert_eq!(
+        step(&syntax_explanation, "filter")["status"],
+        json!("failed")
+    );
+    assert!(
+        syntax_explanation.answer.starts_with("filter:"),
+        "expected structured syntax filter failure, got: {}",
+        syntax_explanation.answer
+    );
+
+    home.store.node.shutdown().await?;
+    Ok(())
+}

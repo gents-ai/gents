@@ -32,7 +32,7 @@ pub struct ResourceRelationship<'a> {
 }
 use super::{graphql, graphql_api_base, retry, ConfigApplyTxn, ConfigClientError, Result};
 #[cfg(feature = "embedded-node")]
-use crate::config_client::write_telemetry::{record_slow_native_phase, ConflictSource};
+use crate::config_client::write_telemetry::{record_slow_native_statement, ConflictSource};
 
 impl ConfigApplyTxn<'_> {
     #[cfg(feature = "embedded-node")]
@@ -277,7 +277,7 @@ impl ConfigApplyTxn<'_> {
     /// Create a batch of documents using the authenticated client's key and an
     /// application-owned bundled SDL, returning their created `_docID`s in
     /// input order. Runs a single GraphQL array mutation when embedded and
-    /// signs/pipelines client-signed creates when over HTTP.
+    /// uses one signing connection per batch over HTTP.
     pub async fn execute_client_signed_create_batch(
         &self,
         batch_mutation: &str,
@@ -1682,7 +1682,12 @@ impl ConfigApplyTxn<'_> {
                         self.operation,
                     )
                     .await;
-                    record_slow_native_phase(self.operation, "execute", started.elapsed());
+                    record_slow_native_statement(
+                        self.operation,
+                        "execute",
+                        document,
+                        started.elapsed(),
+                    );
                     let response = result?;
                     if response.is_transaction_conflict() {
                         return Err(retry::transaction_conflict(ConflictSource::StructuredCode));
@@ -2037,7 +2042,7 @@ impl ConfigApplyTxn<'_> {
             self.operation,
         )
         .await;
-        record_slow_native_phase(self.operation, "execute", started.elapsed());
+        record_slow_native_statement(self.operation, "execute", document, started.elapsed());
         let response = result?;
         if response.is_transaction_conflict() {
             return Err(retry::transaction_conflict(ConflictSource::StructuredCode));

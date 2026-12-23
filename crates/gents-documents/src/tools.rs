@@ -929,13 +929,15 @@ impl Tools {
         before_surface_tools: &[String],
         after_surface_tools: &[String],
     ) {
-        use gents_loop::tool_policy::presentation::{default_hidden, listed_after_wiring};
+        use gents_loop::tool_policy::presentation::{
+            default_hidden, default_hidden_plugin, listed_after_wiring,
+        };
         let script_before = before.selects_script_with_tool_calls();
         let script_after = self.selects_script_with_tool_calls();
         let mut names = self.hidden_tool_names.clone();
         for plugin in self.selected_plugins() {
             let name = plugin.tool_name();
-            if default_hidden(name) && !names.iter().any(|listed| listed == name) {
+            if default_hidden_plugin(name) && !names.iter().any(|listed| listed == name) {
                 names.push(name.to_owned());
             }
         }
@@ -953,8 +955,14 @@ impl Tools {
             }
         }
         names.retain(|name| {
+            let is_default_hidden =
+                if self.selects_plugin_tool(name) || before.selects_plugin_tool(name) {
+                    default_hidden_plugin(name)
+                } else {
+                    default_hidden(name)
+                };
             listed_after_wiring(
-                default_hidden(name),
+                is_default_hidden,
                 self.hidden_tool_names.contains(name),
                 before.selects_hideable_tool(name, before_surface_tools),
                 script_before,
@@ -1308,7 +1316,10 @@ impl Tools {
                 let mut inputs = std::collections::BTreeSet::new();
                 for field in &plugin.input_fields {
                     if gents_store::graphql::validate_graphql_name(&field.name).is_err()
-                        || field.fill.is_none()
+                        || !field
+                            .fill
+                            .as_ref()
+                            .is_some_and(crate::WriteToolFieldFill::is_runtime_fill)
                         || field.required
                         || !inputs.insert(&field.name)
                     {

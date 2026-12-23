@@ -12,7 +12,7 @@ use crate::cli::args::{
 use crate::cli::output_format::OutputFormat;
 use crate::operation_failure::OperationFailure;
 use crate::request_helpers::resolve_dual_id;
-use crate::{print_json, resolve_config_access};
+use crate::{close_offline_access, print_json, resolve_config_access_for};
 use gents_service::home_state::resolve_node_did;
 
 pub(crate) async fn dispatch(command: SessionCommand) -> Result<()> {
@@ -105,10 +105,13 @@ async fn session_list(args: SessionListArgs) -> Result<()> {
         .list
         .output
         .ensure_supported("sessions list", &[OutputFormat::Table, OutputFormat::Json])?;
-    let (access, _) =
-        resolve_config_access(args.list.home.as_deref(), args.list.graphql.as_deref())
-            .await
-            .context("resolving access for session list")?;
+    let (access, _) = resolve_config_access_for(
+        args.list.home.as_deref(),
+        args.list.graphql.as_deref(),
+        Some("gents sessions list"),
+    )
+    .await
+    .context("resolving access for session list")?;
     let node_did = super::config::binding::resolve_target_node_did(
         None,
         args.list
@@ -124,11 +127,14 @@ async fn session_list(args: SessionListArgs) -> Result<()> {
     let input = SessionListInput {
         node_did: Some(node_did),
         include_archived: args.include_archived,
+        since: args.since,
+        limit: (args.limit > 0).then_some(args.limit),
         ..Default::default()
     };
     let entries = gents_session::operations::session::list(&access, &input)
         .await
         .map_err(OperationFailure::from)?;
+    close_offline_access(access).await;
 
     match output {
         OutputFormat::Json => print_json(&json!({
@@ -155,9 +161,13 @@ async fn session_show(args: ConfigShowArgs) -> Result<()> {
         .output
         .ensure_supported("sessions show", &[OutputFormat::Json])?;
     let node_did = resolve_node_did(args.home.as_deref(), None)?;
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref())
-        .await
-        .context("resolving access for session show")?;
+    let (access, _) = resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents sessions show"),
+    )
+    .await
+    .context("resolving access for session show")?;
     let reference = SessionRef {
         node_did,
         session_id: id,
@@ -166,6 +176,7 @@ async fn session_show(args: ConfigShowArgs) -> Result<()> {
     let entry = gents_session::operations::session::get(&access, &reference)
         .await
         .map_err(OperationFailure::from)?;
+    close_offline_access(access).await;
 
     match output {
         OutputFormat::Json => print_json(&entry),
@@ -177,9 +188,13 @@ async fn session_fork(args: SessionForkArgs) -> Result<()> {
     let node_did = resolve_node_did(args.home.as_deref(), args.node_did.as_deref())
         .context("resolving caller node_did")?;
 
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref())
-        .await
-        .context("resolving authenticated access for session fork")?;
+    let (access, _) = resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents sessions fork"),
+    )
+    .await
+    .context("resolving authenticated access for session fork")?;
 
     let input = SessionForkInput {
         source: SessionRef {
@@ -193,6 +208,7 @@ async fn session_fork(args: SessionForkArgs) -> Result<()> {
     let receipt = gents_session::operations::session::fork(&access, &input)
         .await
         .map_err(OperationFailure::from)?;
+    close_offline_access(access).await;
     let copied = receipt.copied;
     print_json(&json!({
         "session_id": receipt.session_id,
@@ -210,9 +226,13 @@ async fn session_reindex(args: SessionReindexArgs) -> Result<()> {
         "sessions reindex",
         &[OutputFormat::Table, OutputFormat::Json],
     )?;
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref())
-        .await
-        .context("resolving access for session reindex")?;
+    let (access, _) = resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents sessions reindex"),
+    )
+    .await
+    .context("resolving access for session reindex")?;
     let node_did = match args.node_did.as_deref() {
         Some(did) => did.to_owned(),
         None => resolve_node_did(args.home.as_deref(), None)
@@ -227,6 +247,7 @@ async fn session_reindex(args: SessionReindexArgs) -> Result<()> {
     let summary = gents_tools::session_index::reindex_sessions(&access, &node_did, &options)
         .await
         .context("reindexing native sessions")?;
+    close_offline_access(access).await;
 
     match output {
         OutputFormat::Json => print_json(&summary)?,

@@ -561,8 +561,9 @@ async fn a_page_creates_through_the_declared_create_tool_and_reads_it_back() {
 #[nuclei::test]
 async fn cached_operator_tools_recheck_current_source_and_roll_back() {
     let fixture = Fixture::new().await;
-    let surface = installed_surface(&fixture.access, &fixture.node_did, "board")
+    let surface = find_surface(&fixture.access, &fixture.node_did, "board")
         .await
+        .unwrap()
         .unwrap();
     let entries = surface.entries.as_ref().unwrap();
     let query = entries
@@ -1032,5 +1033,145 @@ async fn a_page_upserts_its_own_document_and_never_one_another_identity_signed()
         rows["data"]["BoardTask"],
         json!([{"_docID": doc_id, "lane": "done"}])
     );
+    fixture.node.shutdown().await.expect("node shutdown");
+}
+
+#[nuclei::test]
+async fn a_page_updates_across_writers_with_literal_fill_and_queries_with_literal_filter() {
+    let fixture = Fixture::new().await;
+    fixture
+        .write_board_page(vec![declared(
+            "board",
+            &["list_tasks", "add_task", "complete_task", "list_done"],
+        )])
+        .await;
+    let mut surface = board_surface(&fixture.node_did, "board", true);
+    let entries = surface["entries"]["entries"].as_array_mut().unwrap();
+    entries.push(json!({
+        "kind": "update",
+        "tool_name": "complete_task",
+        "collection": "BoardTask",
+        "description": "Mark any readable task done.",
+        "key_fields": ["title"],
+        "fields": [
+            {"name": "lane", "fill": {"literal": "done"}},
+        ],
+    }));
+    entries.push(json!({
+        "kind": "query",
+        "tool_name": "list_done",
+        "collection": "BoardTask",
+        "description": "Only completed tasks.",
+        "fields": ["title", "lane"],
+        "filter_fields": [
+            {"name": "lane", "fill": {"literal": "done"}},
+        ],
+    }));
+    fixture.write_surface(surface).await;
+
+    // Created by node identity (NOT client_access).
+    fixture
+        .call("board", "add_task", json!({"title": "t1", "lane": "todo"}))
+        .await
+        .unwrap();
+    fixture
+        .call("board", "add_task", json!({"title": "t2", "lane": "doing"}))
+        .await
+        .unwrap();
+
+    // Page updates the node-signed document via kind: "update" (literal stamps lane = "done").
+    let updated = call(
+        &fixture.client_access,
+        UxDataCall {
+            ux: BOARD.into(),
+            node_did: fixture.node_did.clone(),
+            surface: "board".into(),
+            tool: "complete_task".into(),
+            args: json!({"title": "t1"}),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(updated["kind"], "update");
+    assert_eq!(updated["output"]["written"], "updated");
+    assert_eq!(updated["output"]["document"]["lane"], "done");
+
+    // Page queries with literal filter: only "done" tasks are returned, and caller cannot override.
+    let done = call(
+        &fixture.client_access,
+        UxDataCall {
+            ux: BOARD.into(),
+            node_did: fixture.node_did.clone(),
+            surface: "board".into(),
+            tool: "list_done".into(),
+            args: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(done["kind"], "query");
+    assert_eq!(done["output"]["count"], 1);
+    assert_eq!(done["output"]["results"][0]["title"], "t1");
+
+    let override_err = call(
+        &fixture.client_access,
+        UxDataCall {
+            ux: BOARD.into(),
+            node_did: fixture.node_did.clone(),
+            surface: "board".into(),
+            tool: "list_done".into(),
+            args: json!({"lane": "doing"}),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        format!("{override_err:#}").contains("is fixed by the surface"),
+        "{override_err:#}"
+    );
+
+    let mut watch = watch_local(
+        fixture.node.clone(),
+        fixture.client_access.clone(),
+        UxDataCall {
+            ux: BOARD.into(),
+            node_did: fixture.node_did.clone(),
+            surface: "board".into(),
+            tool: "list_done".into(),
+            args: json!({}),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(watch.initial()["output"]["count"], 1);
+    assert_eq!(watch.initial()["output"]["results"][0]["title"], "t1");
+
+    fixture
+        .call("board", "add_task", json!({"title": "t3", "lane": "todo"}))
+        .await
+        .unwrap();
+    call(
+        &fixture.client_access,
+        UxDataCall {
+            ux: BOARD.into(),
+            node_did: fixture.node_did.clone(),
+            surface: "board".into(),
+            tool: "complete_task".into(),
+            args: json!({"title": "t2"}),
+        },
+    )
+    .await
+    .unwrap();
+    let updated_watch = watch.next().await.unwrap();
+    assert_eq!(updated_watch["output"]["count"], 2);
+    let titles: std::collections::BTreeSet<_> = updated_watch["output"]["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, std::collections::BTreeSet::from(["t1", "t2"]));
+    drop(watch);
+
     fixture.node.shutdown().await.expect("node shutdown");
 }

@@ -99,6 +99,18 @@ pub fn is_transient_store_failure_in(error: &(dyn std::error::Error + 'static)) 
     transient_store_class_in(error).is_transient()
 }
 
+/// The permanently tombstoned DefraDB `_docID` carried by an erased error's
+/// [`ConfigClientError`] source chain, if the write collided with one.
+pub fn deleted_document_id_in<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a str> {
+    access_error_in(error).and_then(ConfigClientError::deleted_document_id)
+}
+
+/// Whether an erased error carries a permission denial owned by
+/// [`ConfigClientError`].
+pub fn is_permission_denied_in(error: &(dyn std::error::Error + 'static)) -> bool {
+    access_error_in(error).is_some_and(ConfigClientError::is_permission_denied)
+}
+
 /// The access error `cause` carries when it is an access owner, held directly
 /// or through a box. Both owners wrap each other transparently, so each is
 /// asked for its access error rather than found by `source()` alone. No other
@@ -230,10 +242,14 @@ impl ConfigClientError {
                 || message.starts_with("can not index a doc's field(s) that violates unique index")
         };
         match self {
+            ConfigClientError::Query(error) => {
+                matches!(error.as_ref(), query::error::QueryError::DocumentDeleted(_))
+            }
             ConfigClientError::EmbeddedGraphqlErrors { errors } => {
                 !errors.is_empty()
                     && errors.iter().all(|item| {
-                        is_constraint_message(&item.message)
+                        item.code() == Some(query::executor::DOCUMENT_DELETED_ERROR_CODE)
+                            || is_constraint_message(&item.message)
                             || (item.is_invalid_request()
                                 && item.code()
                                     != Some(
@@ -247,10 +263,54 @@ impl ConfigClientError {
                 error.is_permanent_write_rejection()
             }
             _ => self.database_failure().is_some_and(|failure| {
-                let messages = failure.error_messages();
-                !messages.is_empty()
+                let entries = failure.error_entries();
+                !entries.is_empty()
                     && !failure.is_delegation_outside_window()
-                    && messages.iter().all(|message| is_constraint_message(message))
+                    && entries.iter().all(|(code, message)| {
+                        *code == Some(gents_protocol::database_error::DOCUMENT_DELETED_CODE)
+                            || is_constraint_message(message)
+                    })
+            }),
+        }
+    }
+
+    /// External premise: pinned DefraDB reports a write colliding with a
+    /// permanently tombstoned content-addressed `_docID` via
+    /// `QueryError::DocumentDeleted(doc_id)` or GraphQL error code
+    /// `DOCUMENT_DELETED` alongside the message
+    /// `"a document with the given ID has been deleted. DocID: <doc_id>"`;
+    /// over GraphQL, `<doc_id>` is carried only in that message suffix.
+    pub fn deleted_document_id<'a>(&'a self) -> Option<&'a str> {
+        const DELETED_PREFIX: &str = "a document with the given ID has been deleted. DocID: ";
+        let extract = |code: Option<&str>, message: &'a str| -> Option<&'a str> {
+            let is_deleted = code == Some(gents_protocol::database_error::DOCUMENT_DELETED_CODE)
+                || message.starts_with(DELETED_PREFIX);
+            if !is_deleted {
+                return None;
+            }
+            message
+                .starts_with(DELETED_PREFIX)
+                .then(|| message[DELETED_PREFIX.len()..].trim())
+                .filter(|id| !id.is_empty())
+        };
+        match self {
+            ConfigClientError::Query(error) => match error.as_ref() {
+                query::error::QueryError::DocumentDeleted(doc_id) if !doc_id.trim().is_empty() => {
+                    Some(doc_id.trim())
+                }
+                _ => None,
+            },
+            ConfigClientError::EmbeddedGraphqlErrors { errors } => errors
+                .iter()
+                .find_map(|item| extract(item.code(), &item.message)),
+            ConfigClientError::Response(GraphqlResponseError::Access(error))
+            | ConfigClientError::StorageFailure(error)
+            | ConfigClientError::HttpQuery { source: error, .. } => error.deleted_document_id(),
+            _ => self.database_failure().and_then(|failure| {
+                failure
+                    .error_entries()
+                    .into_iter()
+                    .find_map(|(code, message)| extract(code, message))
             }),
         }
     }
@@ -747,5 +807,65 @@ mod storage_failure_tests {
                 },
             );
         }
+    }
+
+    #[test]
+    fn deleted_document_id_extracts_tombstone_id_across_error_wrappers() {
+        let doc_id = "bae-35653c28-3120-5194-bb5f-69a3357395a1";
+        let message = format!("a document with the given ID has been deleted. DocID: {doc_id}");
+
+        let typed = ConfigClientError::Query(Box::new(query::error::QueryError::DocumentDeleted(
+            doc_id.to_owned(),
+        )));
+        assert_eq!(typed.deleted_document_id(), Some(doc_id));
+        assert!(typed.is_permanent_write_rejection());
+        assert_eq!(
+            transient_store_class_in(&typed),
+            crate::config_client::StoreTransientClass::NotTransient
+        );
+
+        let coded_embedded = ConfigClientError::EmbeddedGraphqlErrors {
+            errors: vec![query::QueryResponseError::new(&message)
+                .with_code(query::executor::DOCUMENT_DELETED_ERROR_CODE)],
+        };
+        assert_eq!(coded_embedded.deleted_document_id(), Some(doc_id));
+        assert!(coded_embedded.is_permanent_write_rejection());
+        assert_eq!(
+            transient_store_class_in(&coded_embedded),
+            crate::config_client::StoreTransientClass::NotTransient
+        );
+
+        let embedded = ConfigClientError::EmbeddedGraphqlErrors {
+            errors: vec![query::QueryResponseError::new(&message)],
+        };
+        assert_eq!(embedded.deleted_document_id(), Some(doc_id));
+        let wrapped = ConfigClientError::Response(GraphqlResponseError::Access(Box::new(embedded)));
+        assert_eq!(wrapped.deleted_document_id(), Some(doc_id));
+        let boxed = Box::new(wrapped) as Box<dyn std::error::Error + Send + Sync>;
+        assert_eq!(deleted_document_id_in(boxed.as_ref()), Some(doc_id));
+
+        let http =
+            ConfigClientError::Database(gents_protocol::database_error::GraphqlFailure::new(
+                "create_Item",
+                serde_json::json!([{
+                    "message": message,
+                    "extensions": {"code": gents_protocol::database_error::DOCUMENT_DELETED_CODE}
+                }]),
+            ));
+        assert_eq!(http.deleted_document_id(), Some(doc_id));
+        assert!(http.is_permanent_write_rejection());
+        let anyhow_err = anyhow::Error::new(http).context("write failed");
+        assert_eq!(deleted_document_id_in(anyhow_err.as_ref()), Some(doc_id));
+        assert_eq!(
+            transient_store_class_in(anyhow_err.as_ref()),
+            crate::config_client::StoreTransientClass::NotTransient
+        );
+
+        let unrelated = ConfigClientError::EmbeddedGraphqlErrors {
+            errors: vec![query::QueryResponseError::new(
+                "a document with the given ID already exists. DocID: bae-123",
+            )],
+        };
+        assert_eq!(unrelated.deleted_document_id(), None);
     }
 }

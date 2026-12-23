@@ -1930,3 +1930,156 @@ async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexe
 
     node.shutdown().await.expect("shut down test node");
 }
+
+#[nuclei::test]
+async fn rendered_request_block_content_key_session_index_reconciles_existing_homes_without_duplicating_fresh_homes(
+) {
+    use gents_protocol::schemas::{HomePolicyIds, RENDERED_REQUEST_BLOCK_NAME};
+
+    let ids = HomePolicyIds::node_store();
+    let block_baseline = baseline(ids)
+        .iter()
+        .find(|entry| entry.name == RENDERED_REQUEST_BLOCK_NAME)
+        .expect("RenderedRequestBlock baseline");
+    let block_index = ORDINARY_INDEXES
+        .iter()
+        .find(|index| index.name == "RenderedRequestBlock_content_key_session_doc_id")
+        .expect("RenderedRequestBlock ordinary index");
+    let block_catalog = Catalog {
+        baseline: std::slice::from_ref(block_baseline),
+        ordinary_indexes: std::slice::from_ref(block_index),
+    };
+    let expected_fields = vec![
+        schema::IndexedFieldDescription {
+            name: "content_key".to_owned(),
+            descending: false,
+        },
+        schema::IndexedFieldDescription {
+            name: "session_doc_id".to_owned(),
+            descending: false,
+        },
+    ];
+
+    // Existing home: created with the pre-PR `(session_doc_id, content_key)` unique index.
+    let existing_node = fresh_node().await;
+    const LEGACY_RENDERED_REQUEST_BLOCK_SDL: &str = r#"
+type RenderedRequestBlock @policy(id: "$household", resource: "children") @index(fields: ["session_doc_id", "content_key"], unique: true) {
+    session_doc_id: String @index @immutable
+    agent_did: String @immutable
+    content_key: String @index @immutable
+    payload: String @immutable
+    byte_len: Int @immutable
+    created_at: String @immutable
+}
+"#;
+    existing_node
+        .add_collection(&ids.render(LEGACY_RENDERED_REQUEST_BLOCK_SDL))
+        .await
+        .unwrap();
+    let before = existing_node
+        .get_collection(RENDERED_REQUEST_BLOCK_NAME)
+        .unwrap()
+        .unwrap();
+    let mut blocks: Vec<Value> = (0..64)
+        .map(|i| {
+            serde_json::json!({
+                "session_doc_id": "sess-hot",
+                "agent_did": "did:key:agent",
+                "content_key": format!("key-{i}"),
+                "payload": format!("payload-{i}"),
+                "byte_len": 16,
+                "created_at": "2026-01-01T00:00:00Z",
+            })
+        })
+        .collect();
+    // Shared content keys in other sessions ensure single-field `content_key`
+    // is also less selective than the reconciled composite index.
+    for other in 0..8 {
+        for key in ["key-1", "key-42"] {
+            blocks.push(serde_json::json!({
+                "session_doc_id": format!("sess-other-{other}"),
+                "agent_did": "did:key:agent",
+                "content_key": key,
+                "payload": "shared",
+                "byte_len": 6,
+                "created_at": "2026-01-01T00:00:00Z",
+            }));
+        }
+    }
+    let input = gents_protocol::graphql::graphql_input_literal(&Value::Array(blocks)).unwrap();
+    let created = existing_node
+        .execute(&format!(
+            "mutation {{ create_RenderedRequestBlock(input: {input}) {{ _docID }} }}"
+        ))
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+
+    let lookup = r#"query { RenderedRequestBlock(filter: { content_key: { _in: ["key-1", "key-42"] }, session_doc_id: { _eq: "sess-hot" } }) { _docID content_key } }"#;
+    for _ in 0..2 {
+        ensure(existing_node.as_ref(), &block_catalog)
+            .await
+            .unwrap();
+        let after = existing_node
+            .get_collection(RENDERED_REQUEST_BLOCK_NAME)
+            .unwrap()
+            .unwrap();
+        assert_eq!(before.version_id, after.version_id);
+        // Execution-time selectivity estimation chooses the reconciled
+        // `(content_key, session_doc_id)` index over the legacy unique
+        // `(session_doc_id, content_key)` prefix scan and single-field
+        // `content_key` index.
+        let executed = existing_node
+            .execute(&lookup.replacen("query", "query @explain(type: execute)", 1))
+            .await;
+        assert!(
+            !executed.has_errors(),
+            "executed plan: {:?}",
+            executed.errors
+        );
+        let plan = executed.data.unwrap();
+        assert!(
+            plan.to_string()
+                .contains("RenderedRequestBlock_content_key_session_doc_id"),
+            "executed query should use RenderedRequestBlock_content_key_session_doc_id: {plan}"
+        );
+        for metric in ["docFetches", "indexFetches"] {
+            let count = scan_metric(&plan, metric).expect("executed scan metric");
+            assert!(
+                count <= 4,
+                "bounded read exceeded 4: {metric}={count}: {plan}"
+            );
+        }
+        let rows = existing_node.execute(lookup).await;
+        assert!(!rows.has_errors(), "{:?}", rows.errors);
+        let mut keys: Vec<String> = rows.data.unwrap()["RenderedRequestBlock"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["content_key"].as_str().unwrap().to_owned())
+            .collect();
+        keys.sort();
+        assert_eq!(keys, ["key-1", "key-42"]);
+    }
+    existing_node.shutdown().await.expect("shut down test node");
+
+    // Fresh home: SDL already defines the unique `(content_key, session_doc_id)` index,
+    // so ordinary index reconciliation must not create a duplicate index.
+    let fresh = fresh_node().await;
+    ensure(fresh.as_ref(), &block_catalog).await.unwrap();
+    let collection = fresh
+        .get_collection(RENDERED_REQUEST_BLOCK_NAME)
+        .unwrap()
+        .unwrap();
+    let matching: Vec<_> = collection
+        .indexes
+        .iter()
+        .filter(|index| index.fields == expected_fields)
+        .collect();
+    assert_eq!(
+        matching.len(),
+        1,
+        "fresh home should not duplicate (content_key, session_doc_id) index: {matching:?}"
+    );
+    assert!(matching[0].resolved_unique());
+    fresh.shutdown().await.expect("shut down test node");
+}

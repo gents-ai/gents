@@ -403,7 +403,7 @@ async fn filter_unauthorized_node_tier_records(
             if did.as_str() == node_did || admin_cache.contains_key(did.as_str()) {
                 continue;
             }
-            let allowed = txn
+            let allowed = match txn
                 .actor_holds_document_permission(
                     did,
                     "Node",
@@ -414,7 +414,11 @@ async fn filter_unauthorized_node_tier_records(
                     },
                 )
                 .await
-                .unwrap_or(false);
+            {
+                Ok(allowed) => allowed,
+                Err(error) if error.is_transient_store_failure() => return Err(error.into()),
+                Err(_) => false,
+            };
             admin_cache.insert(did.as_str().to_owned(), allowed);
         }
         Ok(())

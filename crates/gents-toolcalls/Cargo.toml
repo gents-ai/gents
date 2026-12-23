@@ -73,3 +73,6 @@ gents-plugin-exec = { workspace = true, features = ["test-fixtures"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

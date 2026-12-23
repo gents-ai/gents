@@ -53,7 +53,6 @@ gents-protocol.workspace = true
 defra-node = { workspace = true, optional = true }
 edge.workspace = true
 events.workspace = true
-eventsource-stream = "0.2.3"
 futures = "0.3"
 identity.workspace = true
 libc = "0.2"
@@ -101,3 +100,6 @@ gents-lean-vocab.workspace = true
 
 [build-dependencies]
 cc = "1"
+
+[lints]
+workspace = true

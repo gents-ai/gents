@@ -200,10 +200,11 @@ rustflags="${CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS:-}"
 # Setting CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS replaces
 # `.cargo/config.toml`'s `[target.aarch64-apple-darwin].rustflags`, so derive
 # and preserve its flags directly from `.cargo/config.toml`.
+config_rustflags_raw="$(read_cargo_config_rustflags)"
 config_rustflags=()
 while IFS= read -r line; do
   [[ -n "${line}" ]] && config_rustflags+=("${line}")
-done < <(read_cargo_config_rustflags)
+done <<< "${config_rustflags_raw}"
 
 if [[ ${#config_rustflags[@]} -gt 0 ]]; then
   idx=0

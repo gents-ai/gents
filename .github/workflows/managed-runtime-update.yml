@@ -71,10 +71,22 @@ jobs:
           python3 .github/scripts/test-managed-self-update.py --binary target/fast-dev/gents --scenario health-failure
           python3 .github/scripts/test-managed-self-update.py --binary target/fast-dev/gents --scenario config-health-failure
       # First run installs the Engineer's core packs and refuses a build that
-      # carries none, so the onboarding suite's binary embeds them.
+      # carries none, so the onboarding suite's binary embeds them. Keep the
+      # cloned starter-bundle source checkouts under RUNNER_TEMP rather than
+      # target/ so Swatinem/rust-cache's post-job save never walks nested pack
+      # Cargo manifests inside target/starter-bundle-sources and emits ENOENT
+      # opendir errors for nonexistent nested target/trybuild directories.
       - name: Build the core packs first run installs
         if: runner.os == 'macOS'
-        run: make core-packs PROFILE=fast-dev CORE_PACK_TOOL=target/fast-dev/gents
+        env:
+          STARTER_BUNDLE_SOURCES_DIR: ${{ runner.temp }}/starter-bundle-sources
+        run: |
+          set -euo pipefail
+          make core-packs PROFILE=fast-dev CORE_PACK_TOOL=target/fast-dev/gents
+          if [[ ! -f target/core-packs/SOURCE ]] || ! compgen -G 'target/core-packs/gents.*.pack' >/dev/null; then
+            echo "::error::make core-packs did not populate target/core-packs with SOURCE and gents.*.pack archives."
+            exit 1
+          fi
       - name: Exercise first-run setup against launchd
         if: runner.os == 'macOS'
         env:

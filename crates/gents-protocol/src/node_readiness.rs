@@ -235,6 +235,11 @@ pub const WORKSPACE_ROOT_READER_MISSING_MESSAGE: &str =
 pub const WORKSPACE_ROOT_READER_MISSING_PREFIX: &str =
     "agent has host tools under the workspace root";
 
+/// Prefix of a [`AgentReadinessUnavailableReason::ToolSurfaceUnavailable`]
+/// rejection carrying a presentation-safe detail (such as a plugin pin
+/// mismatch) after `": "`.
+pub const TOOL_SURFACE_UNAVAILABLE_PREFIX: &str = "tool surface is unavailable";
+
 pub const BEHAVIOR_NOT_ASSIGNED_MESSAGE: &str = "behavior is not assigned to this runtime";
 
 /// External premise: a client sees why the runtime rejected a request only in
@@ -257,6 +262,13 @@ pub fn unavailable_rejection_reason(
         || failure_reason.starts_with("agent has host tools under a workspace root")
     {
         return Some(AgentReadinessUnavailableReason::WorkspaceRootReaderMissing);
+    }
+    if failure_reason == TOOL_SURFACE_UNAVAILABLE_PREFIX
+        || failure_reason
+            .strip_prefix(TOOL_SURFACE_UNAVAILABLE_PREFIX)
+            .is_some_and(|rest| rest.starts_with(": "))
+    {
+        return Some(AgentReadinessUnavailableReason::ToolSurfaceUnavailable);
     }
     AgentReadinessUnavailableReason::ALL
         .into_iter()

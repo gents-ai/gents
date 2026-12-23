@@ -7,3 +7,6 @@ repository.workspace = true
 description = "Dependency-free GraphQL schema bundle for Gents agent collections"
 
 [dependencies]
+
+[lints]
+workspace = true

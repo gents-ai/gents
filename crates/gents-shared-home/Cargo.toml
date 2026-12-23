@@ -77,3 +77,6 @@ gents-lean-vocab.workspace = true
 gents-shared-home = { path = ".", features = ["test-fixtures"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-workspace-hack = { workspace = true }
+
+[lints]
+workspace = true

@@ -680,10 +680,19 @@ async fn init_and_enable_leave_the_core_packs_as_the_model_says() {
         listed.iter().all(|pack| pack.state == PackState::Installed),
         "{listed:?}"
     );
+    let expected_hidden_after_enable = [
+        "browser_exec",
+        "config",
+        "db",
+        "sessions",
+        "memory",
+        "mailbox",
+        "workflow",
+    ];
     assert_eq!(
         engineer_hidden_tools(home.path()).await,
-        expected_hidden,
-        "wiring again leaves the list as it was"
+        expected_hidden_after_enable,
+        "enabling dynamic_workflows hides its non-gateway plugin under script"
     );
     let workflows = enabled["enabled"]
         .as_array()

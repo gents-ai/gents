@@ -46,11 +46,16 @@ pub(crate) fn params_from_args(args: &QueryArgs) -> Result<(DefraQueryParams, Co
 }
 
 pub(crate) async fn query(args: QueryArgs) -> Result<()> {
-    let (access, _) =
-        crate::resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+    let (access, _) = crate::resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents utils data query"),
+    )
+    .await?;
     let (command, scope) = command_from_args(args)?;
     let output =
         gents_session::defra_tools::defra_query::execute_command(&access, &command, &scope).await?;
+    crate::close_offline_access(access).await;
     print_json(&output)?;
     Ok(())
 }

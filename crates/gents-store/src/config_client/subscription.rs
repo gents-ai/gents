@@ -1,7 +1,7 @@
 use std::pin::Pin;
 use std::time::Duration;
 
-use eventsource_stream::{Event, EventStreamError, Eventsource};
+use crate::sse::{Event, EventStreamError, Eventsource};
 use futures::{Stream, StreamExt};
 use nuclei::time::Instant;
 use serde_json::Value;

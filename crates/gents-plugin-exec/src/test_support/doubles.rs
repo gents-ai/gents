@@ -674,3 +674,30 @@ impl SessionMessageGoals for ReadWorkerGoal {
         anyhow::bail!("session inspection observes no request assignment")
     }
 }
+
+/// Tool effect double returning a caller-chosen raw payload string so tests
+/// can exercise multimodal image `parts` hoisting and size bounds.
+pub struct PayloadToolEffects(pub String);
+
+impl ToolEffectDispatcher for PayloadToolEffects {
+    fn definitions<'a>(&'a self) -> BoxFuture<'a, Vec<ToolDefinition>> {
+        Box::pin(async {
+            vec![ToolDefinition {
+                name: "darwin".into(),
+                description: "Captures a screenshot.".into(),
+                parameters: json!({"type": "object"}),
+            }]
+        })
+    }
+
+    fn call<'a>(
+        &'a self,
+        _parent: &'a ToolCallEnvelope,
+        _ordinal: u32,
+        _name: &'a str,
+        _arguments: &'a str,
+    ) -> BoxFuture<'a, Result<ToolOutcome, ToolEffectError>> {
+        let payload = self.0.clone();
+        Box::pin(async move { Ok(ToolOutcome::Completed(payload)) })
+    }
+}

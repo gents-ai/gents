@@ -258,6 +258,19 @@ pub(crate) struct SessionListArgs {
     pub(crate) list: ConfigListArgs,
     #[arg(long, help = "Include archived sessions")]
     pub(crate) include_archived: bool,
+    #[arg(
+        long,
+        value_name = "rfc3339",
+        help = "Only sessions created after this RFC 3339 timestamp"
+    )]
+    pub(crate) since: Option<String>,
+    #[arg(
+        long,
+        value_name = "n",
+        default_value_t = 50,
+        help = "Maximum sessions to list; 0 for all"
+    )]
+    pub(crate) limit: u32,
 }
 
 #[derive(clap::Args)]

@@ -15,6 +15,12 @@ fn validate_graphql_filter_fragment_accepts_real_filters() {
         r#"{ payload: { _eq: { _custom: 1 } } }"#,
         r#"{ tags: { _any: { _like: "A%" } } }"#,
         "{ enabled: { _eq: true } }",
+        r#"{ _or: [{ status: { _eq: "open" } }, { _not: { priority: { _eq: "low" } } }] }"#,
+        r#"{ status: { _eq: null } }"#,
+        r#"{ status: "open" }"#,
+        "{ deleted_at: null }",
+        r#"{ _and: [{ status: "open" }, { deleted_at: null }] }"#,
+        r#"{ payload: { meta: { tier: { _eq: "gold" } } } }"#,
     ] {
         assert!(
             validate_graphql_filter_fragment(filter).is_ok(),
@@ -68,12 +74,22 @@ fn validate_graphql_filter_fragment_rejects_break_outs() {
         "   ",
         r#"{ a: { _eq: "open } }"#,
         r#"{"instructions": {"_eq": "b"}}"#,
+        r#"{"status": {"_eq": "open"}}"#,
     ] {
         assert!(
             validate_graphql_filter_fragment(filter).is_err(),
             "{filter:?} must be rejected"
         );
     }
+
+    let quoted_err = validate_graphql_filter_fragment(r#"{"status": {"_eq": "open"}}"#)
+        .expect_err("JSON-quoted keys must fail")
+        .to_string();
+    assert!(
+        quoted_err.contains("unquoted GraphQL names")
+            && quoted_err.contains(r#"{status: {_eq: "open"}}"#),
+        "{quoted_err}"
+    );
 }
 
 #[test]

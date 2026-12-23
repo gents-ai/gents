@@ -64,3 +64,6 @@ gents-session = { workspace = true, features = ["test-fixtures"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
 jsonschema = { version = "0.46.5", default-features = false }
+
+[lints]
+workspace = true

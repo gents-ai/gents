@@ -104,6 +104,13 @@ def step? (s : State) : Action → Option State
             some { s with phase := .issuing, accountUsed := s.accountUsed + 1,
                           attempt := s.attempt + 1 }
           else some { s with phase := .exhausted }
+      | .retracted .captureStoreTransient _ wake =>
+          if s.storeTransientUsed < s.budget.storeTransientRetries ∧
+              fitsDeadline wake s.deadline ∧ s.now ≤ wake then
+            some { s with phase := .backingOff wake,
+                          storeTransientUsed := s.storeTransientUsed + 1,
+                          attempt := s.attempt + 1 }
+          else some { s with phase := .exhausted }
       | .retracted .permanent _ _ => some { s with phase := .failedPermanent }
       | _ => none
   | .wake observedAt =>

@@ -20,6 +20,24 @@ pub enum CompletionError {
     /// The provider refused or failed the call.
     #[error("ProviderError: {0}")]
     ProviderError(String),
+    /// Pre-send rendered-request capture refused the send.
+    #[error("{message}")]
+    CaptureRefusal {
+        kind: crate::rendered_request::scope::CaptureFailureKind,
+        message: String,
+    },
+}
+
+/// The terminal error of a failed provider call: the refusal keeps its typed
+/// capture kind, every other failure keeps the provider error text.
+pub fn terminal_completion_error(
+    capture: Option<crate::rendered_request::scope::CaptureFailureKind>,
+    message: String,
+) -> StreamingError {
+    StreamingError::Completion(match capture {
+        Some(kind) => CompletionError::CaptureRefusal { kind, message },
+        None => CompletionError::ProviderError(message),
+    })
 }
 
 /// Why the loop stopped prompting.
@@ -75,6 +93,7 @@ pub fn loop_failure_cause(error: &StreamingError) -> LoopFailureCause {
                     CompletionFailure::Request
                 }
                 CompletionError::ResponseError(_) => CompletionFailure::Response,
+                CompletionError::CaptureRefusal { kind, .. } => CompletionFailure::Capture(*kind),
             },
             reason: completion.to_string(),
         },

@@ -66,6 +66,9 @@ import Proofs.Conformance.MultiTenant.TenantToolsCeiling
 import Proofs.Conformance.MultiTenant.TenantProbe
 import Proofs.Conformance.VoiceDictionary
 import Proofs.Conformance.VoiceProfile
+import Proofs.Conformance.Recovery.CrashAwareness
+import Proofs.Conformance.P2pTransportConfig
+import Proofs.Conformance.P2pBroadcastGating
 
 namespace Conformance.Contracts
 
