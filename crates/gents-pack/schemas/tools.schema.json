@@ -1592,6 +1592,22 @@
             "source_field"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "literal": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "required": [
+            "literal"
+          ],
+          "type": "object"
         }
       ],
       "description": "`name` is trimmed at deserialization; the field name is interpolated verbatim\nas a GraphQL input key, so stray whitespace would otherwise corrupt the\nmutation."

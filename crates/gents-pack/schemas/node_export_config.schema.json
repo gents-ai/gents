@@ -5622,6 +5622,37 @@
         {
           "allOf": [
             {
+              "$ref": "#/$defs/UpdateToolDecl"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "update"
+                  ]
+                },
+                {
+                  "pattern": "^[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*update[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*$",
+                  "type": "string",
+                  "x-gents-note": "Surrounding whitespace is trimmed."
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "allOf": [
+            {
               "$ref": "#/$defs/QueryToolDecl"
             }
           ],
@@ -6400,6 +6431,54 @@
         }
       ],
       "description": "Exactly one configured source per trigger. Source documents can be reused;\neach trigger retains its own delivery identity and runtime observations.\nManual task invocation does not require a persisted Trigger document."
+    },
+    "UpdateToolDecl": {
+      "description": "A declarative, schema-bounded, ACP-governed document-update tool. Each\ndeclaration becomes one runtime `BoundedUpdateTool` that updates one\nexisting document (found by `_docID` when `key_fields` is absent/empty, or\nby a unique `key_fields` match), writes only declared non-key `fields`,\nnever creates, never deletes, and defers authorization strictly to DefraDB\nACP.",
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/WriteToolField"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "key_fields": {
+          "description": "Optional lookup key fields; when absent or empty, the tool exposes a\nrequired `_docID` string argument instead.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "output_obligation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteToolOutputObligation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tool_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_name",
+        "collection",
+        "fields"
+      ],
+      "type": "object"
     },
     "UxDataSurface": {
       "additionalProperties": false,
@@ -7313,6 +7392,22 @@
           },
           "required": [
             "source_field"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "literal": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "required": [
+            "literal"
           ],
           "type": "object"
         }
