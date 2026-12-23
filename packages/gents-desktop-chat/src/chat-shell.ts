@@ -247,6 +247,13 @@ export function inferenceActivityStatus(
   activity: string | null | undefined,
 ): ChatActivityStatus | null {
   switch (activity) {
+    case "compacting":
+      return {
+        kind: "working",
+        label: "Compacting context…",
+        detail: "The agent is shortening its context before continuing.",
+        animated: true,
+      };
     case "awaiting_provider":
       return {
         kind: "waiting",

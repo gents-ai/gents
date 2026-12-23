@@ -10,7 +10,7 @@ structure Target where
   deriving DecidableEq, Repr
 
 inductive Activity where
-  | awaitingProvider | working | retrying | waiting | unavailable | creditsRequired
+  | awaitingProvider | working | retrying | waiting | unavailable | creditsRequired | compacting
   deriving DecidableEq, Repr
 
 structure Observation where

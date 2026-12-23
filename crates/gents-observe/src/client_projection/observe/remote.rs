@@ -538,10 +538,19 @@ pub fn change_subscription(collection: &str, node_did: Option<&str>) -> String {
         gents_protocol::schemas::GOAL_NAME => " session_id",
         _ => "",
     };
-    let filter = node_did.map_or(String::new(), |node| {
+    let mut filters = Vec::new();
+    if let Some(node) = node_did {
         let node = gents_store::graphql::escape_graphql_string(node);
-        format!(", filter: {{ node_did: {{ _eq: \"{node}\" }} }}")
-    });
+        filters.push(format!("node_did: {{ _eq: \"{node}\" }}"));
+    }
+    if collection == gents_protocol::schemas::INFERENCE_CALL_NAME {
+        filters.push(r#"call_kind: { _eq: "compaction" }"#.to_owned());
+    }
+    let filter = if filters.is_empty() {
+        String::new()
+    } else {
+        format!(", filter: {{ {} }}", filters.join(", "))
+    };
     format!(
         "subscription {{ {collection}(showDeleted: true{filter}) {{ _docID _deleted{scope} }} }}"
     )
@@ -559,11 +568,15 @@ async fn arm(
     let access = ConfigAccess::Graphql(endpoint.clone());
     let started = Instant::now();
     let mut period = None;
-    let mut streams = Vec::with_capacity(OBSERVED_COLLECTIONS.len() + 2);
+    let mut streams = Vec::with_capacity(OBSERVED_COLLECTIONS.len() + 3);
     let roots = OBSERVED_COLLECTIONS
         .iter()
         .copied()
-        .chain(["AgentToolControl", "AgentToolControlClaim"])
+        .chain([
+            "AgentToolControl",
+            "AgentToolControlClaim",
+            gents_protocol::schemas::INFERENCE_CALL_NAME,
+        ])
         .map(|collection| (collection, change_subscription(collection, None)))
         .collect::<Vec<_>>();
     /* every root is opened at once: one round trip for the set instead of one

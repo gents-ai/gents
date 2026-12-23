@@ -2770,3 +2770,58 @@ async fn steady_state_renewal_increments_renewals_with_zero_scope_reloads() {
     handle.shutdown().await;
     fixture.stop().await;
 }
+
+#[nuclei::test]
+async fn compaction_stream_excludes_normal_inference_and_wakes_on_both_edges() {
+    use gents_protocol::schemas::INFERENCE_CALL_NAME;
+    use gents_store::test_support::STALL_CEILING;
+
+    let fixture = ObservedRuntime::start().await;
+    let mut stream = fixture
+        .access
+        .subscribe(&change_subscription(INFERENCE_CALL_NAME, None))
+        .await
+        .unwrap();
+    let create = async |kind: &str| {
+        let input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+            "node_did": fixture.runtime_did, "call_id": kind,
+            "call_kind": kind, "call_state": "running",
+        }))
+        .unwrap();
+        let created = fixture
+            .access
+            .write(
+                "test.observer.call",
+                &format!("mutation {{ create_InferenceCall(input: {input}) {{ _docID }} }}"),
+            )
+            .await
+            .unwrap();
+        gents_store::graphql::created_doc_id(&created, INFERENCE_CALL_NAME).unwrap()
+    };
+    create("inference").await;
+    let compact = create("compaction").await;
+    for finish in [false, true] {
+        if finish {
+            let end = format!(
+                r#"mutation {{ update_InferenceCall(docID: "{compact}",
+                    input: {{call_state: "completed"}}) {{ _docID }} }}"#
+            );
+            fixture
+                .access
+                .write("test.observer.call.end", &end)
+                .await
+                .unwrap();
+        }
+        let envelope = nuclei::time::timeout(STALL_CEILING, stream.recv())
+            .await
+            .expect("compaction change delivered")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            envelope["data"][INFERENCE_CALL_NAME],
+            serde_json::json!([{"_docID": compact, "_deleted": false}])
+        );
+    }
+    drop(stream);
+    fixture.stop().await;
+}

@@ -12,7 +12,7 @@ it("replays the colored activity line against every turn and live signal", async
     };
     expected: ReturnType<typeof activityLine>;
   }>("families::client_inference_observation_activity_line::cases()");
-  expect(cases).toHaveLength(6 * 2 * 6 * 3);
+  expect(cases).toHaveLength(6 * 2 * 7 * 3);
   for (const { input, expected } of cases) {
     const turn = input.turn === "waiting_for_claim" ? "waitingForClaim" : input.turn;
     expect(

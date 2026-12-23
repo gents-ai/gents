@@ -368,6 +368,12 @@ describe("activity status", () => {
     });
     rerender(panel(streaming, true));
     expectLine("Generating response…");
+    rerender(panel({ ...streaming, inferenceActivity: "compacting" }, true));
+    expectLine("Compacting context…");
+    rerender(panel({ ...streaming, inferenceActivity: "compacting" }, true, true));
+    expectLine("Stopping…");
+    rerender(panel(streaming, true));
+    expectLine("Generating response…");
     rerender(panel({ ...streaming, inferenceActivity: "retrying" }, true, true));
     expectLine("Stopping…");
     rerender(panel(session({ turnState: "interrupted" }), false));
