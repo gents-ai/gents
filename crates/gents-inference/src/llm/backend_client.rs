@@ -98,18 +98,17 @@ pub fn claude_subscription_replay_issuer(
 fn api_key_http(
     cache: &Arc<crate::usage_observation::UsageCache>,
     node: &Arc<EmbeddedNode>,
-    agent: &ResolvedAgent,
-) -> Result<crate::clients::provider_http::ProviderHttpClient> {
-    let client = crate::clients::provider_http::ProviderHttpClient::credential_client()?;
-    Ok(
-        match crate::usage_observation::UsageAccount::for_agent(agent) {
-            Some(account) => crate::clients::provider_http::ProviderHttpClient::with_usage(
-                client,
-                crate::usage_observation::UsageReporter::new(cache.clone(), node.clone(), account),
-            ),
-            None => crate::clients::provider_http::ProviderHttpClient::new(client),
-        },
-    )
+    account: Option<crate::usage_observation::UsageAccount>,
+    client: net::http::Client,
+) -> SessionTaggingHttpClient<Captured> {
+    let http = match account {
+        Some(account) => ProviderHttpClient::with_usage(
+            client,
+            crate::usage_observation::UsageReporter::new(cache.clone(), node.clone(), account),
+        ),
+        None => ProviderHttpClient::new(client),
+    };
+    SessionTaggingHttpClient::new(RenderedRequestCapturingHttpClient::new(http))
 }
 
 /// OAuth-branch construction hits DefraDB for the agent's `OAuthCredential`
@@ -121,16 +120,133 @@ pub async fn build_backend_client(
     api_key: &str,
     build_timeout: Duration,
 ) -> Result<BackendClient> {
+    build_client(
+        cache,
+        node,
+        ClientSettings {
+            node_did: agent.node_did(),
+            caller: &agent.agent_did,
+            backend_id: agent.backend_id.as_deref(),
+            backend_provider_kind: agent.backend_provider_kind,
+            backend_endpoint: &agent.backend_endpoint,
+            backend_auth: &agent.backend_auth,
+            openai_wire_api: agent.openai_wire_api,
+            service_tier: agent.service_tier,
+            claude_platform: agent.claude_platform.as_ref(),
+            client_version: agent.client_version.as_deref(),
+            account: crate::usage_observation::UsageAccount::for_agent(agent),
+        },
+        api_key,
+        build_timeout,
+        ProviderHttpClient::credential_client,
+    )
+    .await
+}
+
+/// Build the same transport for a caller-authorized profile without granting
+/// an agent identity. The caller must recheck both selected documents first.
+pub async fn build_profile_client(
+    cache: Arc<crate::usage_observation::UsageCache>,
+    node: Arc<EmbeddedNode>,
+    backend: &gents_documents::InferenceBackend,
+    profile: &gents_documents::InferenceProfile,
+    caller: &str,
+    connect_timeout: Duration,
+) -> Result<BackendClient> {
+    build_profile_client_with_http(
+        cache,
+        node,
+        backend,
+        profile,
+        caller,
+        connect_timeout,
+        ProviderHttpClient::credential_client_builder,
+    )
+    .await
+}
+
+pub(crate) async fn build_profile_client_with_http(
+    cache: Arc<crate::usage_observation::UsageCache>,
+    node: Arc<EmbeddedNode>,
+    backend: &gents_documents::InferenceBackend,
+    profile: &gents_documents::InferenceProfile,
+    caller: &str,
+    connect_timeout: Duration,
+    http: fn() -> net::Result<net::http::ClientBuilder>,
+) -> Result<BackendClient> {
+    let api_key = if backend.auth.uses_node_oauth()
+        || matches!(
+            backend.auth,
+            gents_documents::BackendAuth::Credential { .. }
+        ) {
+        None
+    } else {
+        backend.auth.resolve_api_key()?
+    };
+    build_client(
+        cache,
+        node,
+        ClientSettings {
+            node_did: &backend.node_did,
+            caller,
+            backend_id: Some(&backend.backend_id),
+            backend_provider_kind: backend.provider_kind,
+            backend_endpoint: &backend.endpoint,
+            backend_auth: &backend.auth,
+            openai_wire_api: gents_loop::openai_wire::OpenAiWireApi::effective_for_provider(
+                backend.provider_kind,
+                backend.openai_wire_api,
+            ),
+            service_tier: profile.service_tier,
+            claude_platform: backend.claude_platform.as_ref(),
+            client_version: backend.client_version.as_deref(),
+            account: Some(crate::usage_observation::UsageAccount::for_backend(
+                &backend.node_did,
+                backend,
+            )),
+        },
+        api_key.as_deref().unwrap_or("no-key"),
+        connect_timeout,
+        || http()?.connect_timeout(connect_timeout).build(),
+    )
+    .await
+}
+
+struct ClientSettings<'a> {
+    node_did: &'a str,
+    caller: &'a str,
+    backend_id: Option<&'a str>,
+    backend_provider_kind: BackendProviderKind,
+    backend_endpoint: &'a str,
+    backend_auth: &'a gents_documents::BackendAuth,
+    openai_wire_api: gents_loop::openai_wire::OpenAiWireApi,
+    service_tier: Option<crate::resolved::ServiceTier>,
+    claude_platform: Option<&'a gents_documents::ClaudePlatform>,
+    client_version: Option<&'a str>,
+    account: Option<crate::usage_observation::UsageAccount>,
+}
+
+async fn build_client<F>(
+    cache: Arc<crate::usage_observation::UsageCache>,
+    node: Arc<EmbeddedNode>,
+    settings: ClientSettings<'_>,
+    api_key: &str,
+    build_timeout: Duration,
+    credential_client: F,
+) -> Result<BackendClient>
+where
+    F: FnOnce() -> net::Result<net::http::Client>,
+{
     let resolved_auth = crate::auth::credential::resolve_runtime_backend_auth(
         &node,
-        agent.node_did(),
-        agent.backend_provider_kind,
-        &agent.backend_endpoint,
-        &agent.backend_auth,
+        settings.node_did,
+        settings.backend_provider_kind,
+        settings.backend_endpoint,
+        settings.backend_auth,
     )
     .await?;
     let resolved_key = if matches!(
-        &agent.backend_auth,
+        settings.backend_auth,
         gents_documents::BackendAuth::Credential { .. }
     ) {
         Some(
@@ -142,48 +258,39 @@ pub async fn build_backend_client(
         None
     };
     let api_key = resolved_key.as_deref().unwrap_or(api_key);
-    match agent.backend_provider_kind {
+    match settings.backend_provider_kind {
         BackendProviderKind::OpenAiCompatible | BackendProviderKind::Vllm => {
             let build_context = format!(
                 "building OpenAI-compatible completion client for agent {}",
-                agent.agent_did
+                settings.caller
             );
-            if agent.openai_wire_api == gents_loop::openai_wire::OpenAiWireApi::ChatCompletions {
-                let client = OpenAiChatClient::new(
-                    api_key,
-                    &agent.backend_endpoint,
-                    SessionTaggingHttpClient::new(RenderedRequestCapturingHttpClient::new(
-                        api_key_http(&cache, &node, agent)?,
-                    )),
-                )
-                .with_context(|| build_context.clone())?;
+            let http = api_key_http(&cache, &node, settings.account, credential_client()?);
+            if settings.openai_wire_api == gents_loop::openai_wire::OpenAiWireApi::ChatCompletions {
+                let client = OpenAiChatClient::new(api_key, settings.backend_endpoint, http)
+                    .with_context(|| build_context.clone())?;
                 Ok(BackendClient::OpenAiChatCompletions(client))
             } else {
                 let client = OpenAiResponsesClient::new(
                     api_key,
-                    &agent.backend_endpoint,
-                    SessionTaggingHttpClient::new(RenderedRequestCapturingHttpClient::new(
-                        api_key_http(&cache, &node, agent)?,
-                    )),
+                    settings.backend_endpoint,
+                    http,
                     Default::default(),
                     ResponsesDialect::OpenAi,
                 )
                 .with_context(|| build_context.clone())?
-                .with_service_tier(agent.service_tier);
+                .with_service_tier(settings.service_tier);
                 Ok(BackendClient::OpenAiResponses(client))
             }
         }
         BackendProviderKind::OpenRouter => {
             let build_context = format!(
                 "building OpenRouter completion client for agent {}",
-                agent.agent_did
+                settings.caller
             );
             let client = OpenAiChatClient::openrouter(
                 api_key,
-                &agent.backend_endpoint,
-                SessionTaggingHttpClient::new(RenderedRequestCapturingHttpClient::new(
-                    api_key_http(&cache, &node, agent)?,
-                )),
+                settings.backend_endpoint,
+                api_key_http(&cache, &node, settings.account, credential_client()?),
             )
             .with_context(|| build_context.clone())?;
             Ok(BackendClient::OpenRouter(client))
@@ -194,11 +301,11 @@ pub async fn build_backend_client(
                 crate::clients::chatgpt_codex::build_responses_client(
                     cache.clone(),
                     node,
-                    agent.node_did(),
-                    agent.backend_auth.oauth_account_ref(),
-                    &agent.backend_endpoint,
-                    agent.service_tier,
-                    agent.client_version.as_deref(),
+                    settings.node_did,
+                    settings.backend_auth.oauth_account_ref(),
+                    settings.backend_endpoint,
+                    settings.service_tier,
+                    settings.client_version,
                 ),
             )
             .await
@@ -211,7 +318,7 @@ pub async fn build_backend_client(
             .with_context(|| {
                 format!(
                     "building ChatGPT Codex completion client for agent {}",
-                    agent.agent_did
+                    settings.caller
                 )
             })?;
             Ok(BackendClient::ChatGptCodex(client))
@@ -219,22 +326,22 @@ pub async fn build_backend_client(
         BackendProviderKind::XaiGrokOAuth => {
             let build_context = format!(
                 "building Grok OAuth completion client for agent {}",
-                agent.agent_did
+                settings.caller
             );
             let timeout_error = || {
                 anyhow::anyhow!(
                     "timed out after {build_timeout:?} building the Grok OAuth completion client"
                 )
             };
-            if agent.openai_wire_api == gents_loop::openai_wire::OpenAiWireApi::ChatCompletions {
+            if settings.openai_wire_api == gents_loop::openai_wire::OpenAiWireApi::ChatCompletions {
                 let client = nuclei::time::timeout(
                     build_timeout,
                     crate::clients::xai_grok::build_chat_completions_client(
                         node,
-                        agent.node_did(),
-                        agent.backend_auth.oauth_account_ref(),
-                        &agent.backend_endpoint,
-                        agent.client_version.as_deref(),
+                        settings.node_did,
+                        settings.backend_auth.oauth_account_ref(),
+                        settings.backend_endpoint,
+                        settings.client_version,
                     ),
                 )
                 .await
@@ -247,10 +354,10 @@ pub async fn build_backend_client(
                     build_timeout,
                     crate::clients::xai_grok::build_responses_client(
                         node,
-                        agent.node_did(),
-                        agent.backend_auth.oauth_account_ref(),
-                        &agent.backend_endpoint,
-                        agent.client_version.as_deref(),
+                        settings.node_did,
+                        settings.backend_auth.oauth_account_ref(),
+                        settings.backend_endpoint,
+                        settings.client_version,
                     ),
                 )
                 .await
@@ -262,12 +369,12 @@ pub async fn build_backend_client(
         }
         BackendProviderKind::ClaudeCliSubscription => {
             let build = async {
-                match &agent.backend_auth {
+                match settings.backend_auth {
                     gents_documents::BackendAuth::NodeOAuthPool { allow_overage } => {
                         crate::clients::claude_subscription::ClaudeSubscriptionClient::build_pool(
                             cache.clone(),
                             node,
-                            agent.node_did(),
+                            settings.node_did,
                             *allow_overage,
                         )
                         .await
@@ -276,7 +383,7 @@ pub async fn build_backend_client(
                         crate::clients::claude_subscription::ClaudeSubscriptionClient::build(
                             cache.clone(),
                             node,
-                            agent.node_did(),
+                            settings.node_did,
                             auth.oauth_account_ref(),
                         )
                         .await
@@ -294,17 +401,18 @@ pub async fn build_backend_client(
             .with_context(|| {
                 format!(
                     "building Claude subscription completion client for agent {}",
-                    agent.agent_did
+                    settings.caller
                 )
             })?;
             Ok(BackendClient::ClaudeSubscription(client))
         }
         BackendProviderKind::AnthropicApiKey => {
-            let usage = crate::usage_observation::UsageAccount::for_agent(agent)
+            let usage = settings
+                .account
                 .map(|account| crate::usage_observation::UsageReporter::new(cache, node, account));
             Ok(BackendClient::AnthropicApiKey(
                 crate::clients::claude_subscription::ClaudeSubscriptionClient::with_api_key(
-                    agent.node_did(),
+                    settings.node_did,
                     api_key.to_owned(),
                     usage,
                 ),
@@ -312,10 +420,10 @@ pub async fn build_backend_client(
         }
         BackendProviderKind::AnthropicCompatible => Ok(BackendClient::AnthropicApiKey(
             crate::clients::claude_subscription::ClaudeSubscriptionClient::with_platform(
-                agent.node_did(),
-                agent.backend_id.as_deref().unwrap_or(""),
+                settings.node_did,
+                settings.backend_id.unwrap_or(""),
                 ApiKeyBearer::new(api_key.to_owned()),
-                crate::clients::claude_messages::ClaudeRoute::compatible(&agent.backend_endpoint),
+                crate::clients::claude_messages::ClaudeRoute::compatible(settings.backend_endpoint),
             ),
         )),
         BackendProviderKind::ClaudeGateway
@@ -325,9 +433,9 @@ pub async fn build_backend_client(
         | BackendProviderKind::ClaudeBedrock
         | BackendProviderKind::ClaudeVertex
         | BackendProviderKind::ClaudeGoogleCloud => {
-            let kind = agent.backend_provider_kind;
-            let endpoint = agent.backend_endpoint.as_str();
-            let settings = agent.claude_platform.as_ref();
+            let kind = settings.backend_provider_kind;
+            let endpoint = settings.backend_endpoint;
+            let platform = settings.claude_platform;
             let built = match &resolved_auth {
                 gents_documents::BackendAuth::AwsCredentials {
                     access_key_id,
@@ -342,7 +450,7 @@ pub async fn build_backend_client(
                     crate::clients::claude_messages::ClaudeRoute::platform_signed(
                         kind,
                         endpoint,
-                        settings,
+                        platform,
                         Arc::new(gents_claude::sigv4::Signer::new(credentials)),
                     )
                     .map(|route| {
@@ -359,7 +467,7 @@ pub async fn build_backend_client(
                             credentials_json,
                         )?);
                     crate::clients::claude_messages::ClaudeRoute::platform(
-                        kind, endpoint, settings, "",
+                        kind, endpoint, platform, "",
                     )
                     .map(|route| {
                         (
@@ -378,7 +486,7 @@ pub async fn build_backend_client(
                     let canonical_endpoint = kind.canonical_oauth_endpoint(endpoint);
                     let resolved = crate::auth::http::resolve_runtime_oauth_bearer(
                         &node,
-                        agent.node_did(),
+                        settings.node_did,
                         crate::claude_gateway_login::CLAUDE_GATEWAY_PROVIDER,
                         &canonical_endpoint,
                         crate::auth::credential::OAuthRefreshKind::Gateway,
@@ -387,7 +495,7 @@ pub async fn build_backend_client(
                     )
                     .await?;
                     crate::clients::claude_messages::ClaudeRoute::platform(
-                        kind, endpoint, settings, "",
+                        kind, endpoint, platform, "",
                     )
                     .map(|route| {
                         (
@@ -400,7 +508,7 @@ pub async fn build_backend_client(
                     .map_err(anyhow::Error::from)
                 }
                 _ => crate::clients::claude_messages::ClaudeRoute::platform(
-                    kind, endpoint, settings, api_key,
+                    kind, endpoint, platform, api_key,
                 )
                 .map(|route| {
                     (
@@ -413,13 +521,13 @@ pub async fn build_backend_client(
             let (route, bearer) = built.with_context(|| {
                 format!(
                     "building the {kind} completion client for agent {}",
-                    agent.agent_did
+                    settings.caller
                 )
             })?;
             Ok(BackendClient::AnthropicApiKey(
                 crate::clients::claude_subscription::ClaudeSubscriptionClient::with_platform(
-                    agent.node_did(),
-                    agent.backend_id.as_deref().unwrap_or(""),
+                    settings.node_did,
+                    settings.backend_id.unwrap_or(""),
                     bearer,
                     route,
                 ),

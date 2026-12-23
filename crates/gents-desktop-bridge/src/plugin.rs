@@ -120,6 +120,8 @@ where
             tauri_commands::managed_server::desktop_managed_server_enroll,
             tauri_commands::managed_server::desktop_managed_server_stop,
             tauri_commands::managed_server::desktop_managed_server_set_auto_start,
+            tauri_commands::managed_server::desktop_managed_server_reach,
+            tauri_commands::managed_server::desktop_managed_server_set_reach,
             tauri_commands::managed_server::desktop_managed_server_restart,
             tauri_commands::managed_server::desktop_managed_server_reset,
             tauri_commands::managed_server::desktop_managed_server_repair,

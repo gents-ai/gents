@@ -36,6 +36,9 @@ pub struct RuntimeHttpStateInner {
     pub graphql: GraphqlEndpoint,
     /// Served principal; the node's P2P access control admits only it.
     pub p2p_graphql: GraphqlEndpoint,
+    /// The routable GraphQL URL `--advertise-graphql-url` names, the one other
+    /// devices reach this node at when it differs from the listener.
+    pub advertised_graphql: Option<String>,
     pub node_name: String,
     pub node_did: String,
     pub tool_ceiling: String,
@@ -158,6 +161,7 @@ pub fn empty_activation_state() -> (
 
 pub struct RouterIdentity {
     pub graphql: String,
+    pub advertised_graphql: Option<String>,
     pub p2p_graphql: GraphqlEndpoint,
     pub node_name: String,
     pub node_did: String,
@@ -197,6 +201,7 @@ pub fn runtime_contract_router(
 ) -> RuntimeRouters {
     let RouterIdentity {
         graphql,
+        advertised_graphql,
         p2p_graphql,
         node_name,
         node_did,
@@ -232,6 +237,7 @@ pub fn runtime_contract_router(
     let state = RuntimeHttpState::new(RuntimeHttpStateInner {
         client_access_decisions: Arc::new(nuclei::sync::Mutex::new(())),
         p2p_graphql,
+        advertised_graphql,
         graphql: GraphqlEndpoint::anonymous(graphql),
         node_name,
         node_did,

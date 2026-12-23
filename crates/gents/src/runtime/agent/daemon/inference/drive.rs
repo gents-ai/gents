@@ -84,7 +84,22 @@ where
         let flush_deadline = processor.next_flush_deadline().await;
         let item = match nuclei::select! {
             biased;
-            _ = shutdown.changed() => {
+            _ = async {
+                nuclei::select! {
+                    _ = request_token.cancelled() => {},
+                    () = super::super::request::wait_for_interrupt(interrupt_rx) => {},
+                }
+            } => {
+                request_token.cancel();
+                inference_token.cancel();
+                drop(stream);
+                let processor = &mut processor;
+                return box_stream_branch(move || {
+                    drain_for_interrupt(processor, persistence_hook, request_id, session_id)
+                })
+                .await;
+            }
+            () = super::super::request::wait_for_shutdown(shutdown), if !processor.awaiting_complete_turn_finish() => {
                 drop(stream);
                 let processor = &mut processor;
                 let request_id = &request_id;
@@ -112,7 +127,9 @@ where
                     ).await {
                         Ok(Ok(false)) => Err(anyhow::Error::new(gents_session::request::lifecycle::ExecutionOwnershipLost)
                             .context("shutdown drain was not attempted")),
-                        Ok(Ok(true)) => Err(anyhow!("shutdown requested during inference stream")),
+                        Ok(Ok(true)) => Ok(HandleRequestOutcome::Shutdown(anyhow!(
+                            "shutdown requested during inference stream"
+                        ))),
                         Ok(Err(error)) => Err(ShutdownDrainFailure {
                             reason: format!("partial-turn persistence failed: {error:#}"),
                         }.into()),
@@ -121,21 +138,6 @@ where
                         }.into()),
                     }
                 }).await;
-            }
-            _ = async {
-                nuclei::select! {
-                    _ = request_token.cancelled() => {},
-                    _ = interrupt_rx.changed() => {},
-                }
-            } => {
-                request_token.cancel();
-                inference_token.cancel();
-                drop(stream);
-                let processor = &mut processor;
-                return box_stream_branch(move || {
-                    drain_for_interrupt(processor, persistence_hook, request_id, session_id)
-                })
-                .await;
             }
             _ = ownership_lost.cancelled() => {
                 let error = match processor.validate_execution().await.map_err(RuntimeSeamError::into_inner) {
@@ -379,6 +381,14 @@ async fn finish_inference_stream(
                 ));
             }
             _ if gents_store::config_client::is_transient_store_failure_in(&error) => {
+                return Ok(HandleRequestOutcome::StoreUnavailable(
+                    anyhow::Error::new(error).context("agent stream failed"),
+                ));
+            }
+            _ if error
+                .capture_refusal()
+                .is_some_and(gents_loop::completion_retry::capture_refusal_parks) =>
+            {
                 return Ok(HandleRequestOutcome::StoreUnavailable(
                     anyhow::Error::new(error).context("agent stream failed"),
                 ));

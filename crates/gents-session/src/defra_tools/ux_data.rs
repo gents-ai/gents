@@ -18,7 +18,9 @@ use serde_json::{json, Map, Value};
 
 use crate::defra_tools::defra_query::bounded::BoundedQueryParams;
 use crate::defra_tools::defra_query::BoundedQueryTool;
-use crate::defra_tools::defra_write::{BoundedWriteParams, BoundedWriteTool};
+use crate::defra_tools::defra_write::{
+    BoundedUpdateParams, BoundedUpdateTool, BoundedWriteParams, BoundedWriteTool,
+};
 use gents_documents::ux_page::{self, UxListing};
 use gents_documents::{
     list_datastore_tool_surfaces, DatastoreToolSurfaceDocument, QueryToolDecl, SurfaceToolDecl,
@@ -45,6 +47,7 @@ fn kind_of(entry: &SurfaceToolDecl) -> &'static str {
     match entry {
         SurfaceToolDecl::Create(decl) if decl.key_fields.is_some() => "upsert",
         SurfaceToolDecl::Create(_) => "create",
+        SurfaceToolDecl::Update(_) => "update",
         SurfaceToolDecl::Query(_) => "query",
     }
 }
@@ -136,7 +139,7 @@ fn args_object(args: Value) -> Result<Map<String, Value>> {
 }
 
 /// Runs one declared tool of one declared surface for the Page listed as `ux`,
-/// answering `{"kind": "query" | "create" | "upsert", "output": <the tool's own result>}`.
+/// answering `{"kind": "query" | "create" | "upsert" | "update", "output": <the tool's own result>}`.
 pub async fn call(access: &ConfigAccess, request: UxDataCall) -> Result<Value> {
     let UxDataCall {
         ux,
@@ -164,6 +167,21 @@ pub async fn call(access: &ConfigAccess, request: UxDataCall) -> Result<Value> {
             Tool::call(
                 &tool,
                 BoundedWriteParams(args),
+                &gents_loop::tool::ToolCallEnvelope::default(),
+            )
+            .await?
+        }
+        SurfaceToolDecl::Update(decl) => {
+            let mut tool = BoundedUpdateTool::new(access.clone(), decl.clone())
+                .declared_by(Some(surface.clone()))
+                .with_visible_surface_owner(node_did.clone());
+            if matches!(access, ConfigAccess::Graphql(_)) {
+                let schema = page_create_schema(access, &decl.collection).await?;
+                tool = tool.with_ux_client_schema(schema);
+            }
+            Tool::call(
+                &tool,
+                BoundedUpdateParams(args),
                 &gents_loop::tool::ToolCallEnvelope::default(),
             )
             .await?
@@ -239,7 +257,9 @@ async fn watch_declaration(access: &ConfigAccess, request: &UxDataCall) -> Resul
     )?;
     match entry {
         SurfaceToolDecl::Query(decl) => Ok(decl.clone()),
-        SurfaceToolDecl::Create(_) => bail!("only declared queries may be observed"),
+        SurfaceToolDecl::Create(_) | SurfaceToolDecl::Update(_) => {
+            bail!("only declared queries may be observed")
+        }
     }
 }
 

@@ -10,14 +10,15 @@ use serde_json::json;
 use super::types::{to_value, ExternalImportError, ExternalSource, ImportOptions, ImportRoots};
 use super::{apply_import, scan_and_preview, sync_status, ImportTarget};
 
-const DESCRIPTION: &str = "Import conversation history from ~/.claude, ~/.codex, ~/.gemini/antigravity-cli, and ~/.grok into Gents sessions. Actions: help, scan, preview, apply, sync, status.";
+const DESCRIPTION: &str = "Import conversation history from ~/.claude, ~/.codex, ~/.gemini/antigravity-cli, ~/.grok, and ~/.omp/agent into Gents sessions. Actions: help, scan, preview, apply, sync, status.";
 
-const HELP: &str = r#"Import local conversation history from ~/.claude, ~/.codex, ~/.gemini/antigravity-cli, and ~/.grok.
+const HELP: &str = r#"Import local conversation history from ~/.claude, ~/.codex, ~/.gemini/antigravity-cli, ~/.grok, and ~/.omp/agent.
 Actions:
 - scan / preview: discover sessions without writing; returns counts, skipped noise, warnings, and a plan digest.
 - apply / sync: commit the previewed history plan; requires `digest` from preview.
 - status: report stored ExternalImportCursor counts by source and status.
-Options: sources (["claude","codex","agy","grok"]), include_history, include_tmp, include_sidechains, include_empty, include_tool_outputs, archive_imported, force, project_filter, since, max_sessions.
+Options: sources (["claude","codex","agy","grok","omp"]), include_history, include_tmp, include_sidechains, include_empty, include_tool_outputs, archive_imported, share_with_archive_workers, force, project_filter, since, max_sessions.
+share_with_archive_workers: Share newly created archived sessions with current and future archive workers of this Agent. They can read and update the whole session, including later turns if reopened. Off by default.
 Environment config imports (workspace roots, MCP services, skills, agent contexts) require operator authority via `gents import apply`.
 Secrets (.credentials.json, auth.json, google_accounts.json, keys) are unconditionally denied."#;
 
@@ -46,6 +47,8 @@ pub struct ExternalImportParams {
     pub include_tool_outputs: Option<bool>,
     #[serde(default)]
     pub archive_imported: Option<bool>,
+    #[serde(default)]
+    pub share_with_archive_workers: Option<bool>,
     #[serde(default)]
     pub force: Option<bool>,
     #[serde(default)]
@@ -102,6 +105,7 @@ impl ExternalImportParams {
         if let Some(v) = self.include_tool_outputs {
             opts.include_tool_outputs = v;
         }
+        opts.share_with_archive_workers = self.share_with_archive_workers.unwrap_or_default();
         if let Some(v) = self.archive_imported {
             opts.archive_imported = v;
         }
@@ -184,6 +188,7 @@ fn tool_definition() -> ToolDefinition {
                 "include_missing_roots": { "type": "boolean" },
                 "include_tool_outputs": { "type": "boolean" },
                 "archive_imported": { "type": "boolean" },
+                "share_with_archive_workers": {"type":"boolean", "description":"Share newly created archived sessions with current and future archive workers of this Agent. They can read and update the whole session, including later turns if reopened. Off by default."},
                 "force": { "type": "boolean" },
                 "project_filter": { "type": "string" },
                 "since": { "type": "string" },

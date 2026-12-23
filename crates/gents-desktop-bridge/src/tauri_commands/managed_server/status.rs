@@ -3,7 +3,7 @@ use super::ensure_allowed;
 use super::native::{native_service, run_native};
 use super::pairing::pairing_is_ready;
 use super::port::{
-    observe_port_readiness, occupied_port_message, sentence, status_unreadable_error,
+    capitalize, observe_port_readiness, occupied_port_message, sentence, status_unreadable_error,
     user_status_signer, PortReadiness,
 };
 use super::preference::load_bound_preference;
@@ -102,7 +102,10 @@ where
     R: Runtime,
 {
     let stored = load_bound_preference(state).await?;
-    let native = run_native(native_service(app, state)?, |service| service.status()).await?;
+    let (native, another_home) = run_native(native_service(app, state)?, |service| {
+        Ok((service.status()?, service.another_homes_service()?))
+    })
+    .await?;
     let raw_last_exit = if (native.job_loaded || native.failed)
         && !native.running
         && !native.requires_approval
@@ -188,6 +191,7 @@ where
     );
     let starting = managed.starting;
     drop(managed);
+    project_another_homes_service(&mut status, another_home.as_ref(), starting);
 
     match port {
         PortReadiness::Ready(external) => status = project_external_status(external, &native),
@@ -252,6 +256,21 @@ pub(super) fn project_external_status(
         external.state = ManagedServerState::Running;
     }
     external
+}
+
+/// A definition serving another home leaves this home without a background
+/// node: name whose it is and how to move it, unless another cause is shown.
+pub(super) fn project_another_homes_service(
+    status: &mut ManagedServerStatus,
+    another_home: Option<&gents_service::native_service::AnotherHomesService>,
+    starting: bool,
+) {
+    if starting || status.error.is_some() {
+        return;
+    }
+    if let Some(another_home) = another_home {
+        status.error = Some(capitalize(another_home.to_string()));
+    }
 }
 
 pub(super) fn project_foreign_port(

@@ -91,7 +91,8 @@ impl CommandRunner for ScriptedRunner {
 
 #[cfg(test)]
 pub(crate) use unit::{
-    HeldManager, PreflightCandidate, StatusSupervisor, Steps, StoppedSupervisor, UpdateRunner,
+    HeldManager, LegacyPreflightCandidate, PreflightCandidate, StatusSupervisor, Steps,
+    StoppedSupervisor, UpdateRunner,
 };
 
 #[cfg(test)]
@@ -357,6 +358,24 @@ mod unit {
                     },
                 },
             )
+        }
+    }
+
+    pub(crate) struct LegacyPreflightCandidate;
+
+    impl CommandRunner for LegacyPreflightCandidate {
+        fn run(&self, _program: &OsStr, _args: &[OsString]) -> Result<CommandOutput> {
+            Ok(CommandOutput {
+                success: true,
+                stdout: serde_json::json!({
+                    "handoff_version": 1,
+                    "os": std::env::consts::OS,
+                    "arch": std::env::consts::ARCH,
+                    "schema_checked": true,
+                })
+                .to_string(),
+                stderr: String::new(),
+            })
         }
     }
 

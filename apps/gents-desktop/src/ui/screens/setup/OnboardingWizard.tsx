@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { useStore } from "zustand";
-import { ArrowRight, Server, Wifi } from "lucide-react";
+import { ArrowRight, QrCode, Server, Wifi } from "lucide-react";
 import { isSavedRemote } from "@source-inc/gents-desktop-client";
 import type {
   DesktopClientSnapshot,
@@ -17,7 +17,11 @@ import {
   type DesktopStartupPhase,
 } from "../../../lib/loadingStatus";
 import { SETUP_COMPLETE_DWELL_MS, StartupProgress } from "./StartupProgress";
-import { supportsLocalManagedServer } from "../../../lib/shellPlatform";
+import {
+  isMobileTauriShell,
+  supportsLocalManagedServer,
+} from "../../../lib/shellPlatform";
+import { CameraRefusedError, scanNodeAddress } from "../../../lib/nativeShell";
 import { AvatarRoll } from "@/screens/AvatarRoll";
 import { saveNodeAvatar } from "@/screens/agent/AgentCard";
 import { avatarKey } from "@/lib/avatar";
@@ -234,6 +238,7 @@ export function OnboardingWizard({
   );
   const [address, setAddress] = useState("");
   const [inviteReview, setInviteReview] = useState<RuntimeInvitePreview | null>(null);
+  const canScan = isMobileTauriShell();
   const accessRequests = useAccessRequests();
   const snapshot = useStore(stores.client, (state) => state.snapshot);
   const [enrollment, setEnrollment] = useState<ClientAccessRequestView | null>(null);
@@ -388,10 +393,11 @@ export function OnboardingWizard({
       dispatch({ type: "ended" });
     }
   };
-  const enrol = async () => {
-    const target = address.trim();
+  const enrol = async (submitted: string = address) => {
+    const target = submitted.trim();
     const invite = parseRuntimeInvite(target);
     if (invite && !inviteReview) {
+      setAddress(target);
       setInviteReview(invite);
       return;
     }
@@ -413,6 +419,28 @@ export function OnboardingWizard({
     } finally {
       dispatch({ type: "ended" });
     }
+  };
+  const scanAndEnrol = async () => {
+    let scanned: string | null;
+    try {
+      scanned = await scanNodeAddress();
+    } catch (cause) {
+      dispatch({
+        type: "failed",
+        phase: "client-error",
+        error:
+          cause instanceof CameraRefusedError
+            ? cause.message
+            : setupErrorMessage(
+                cause,
+                "The camera could not scan. Type the address instead.",
+              ),
+      });
+      return;
+    }
+    if (scanned === null) return;
+    setAddress(scanned);
+    await enrol(scanned);
   };
   if (step === "enrollment" && enrollment) {
     return (
@@ -666,9 +694,21 @@ export function OnboardingWizard({
                     />
                   </Field>
                   <button type="submit" hidden />
+                  {canScan && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void scanAndEnrol()}
+                    >
+                      <QrCode /> Scan QR code
+                    </Button>
+                  )}
                   <p className="text-xs text-muted-foreground">
-                    Enter the node’s server address or an invitation link. The node’s
-                    administrator must approve this device’s access request.
+                    Enter the node’s server address or invitation link, or scan its QR
+                    code. For a node on a computer, these are shown under the node’s Other
+                    devices. The node’s administrator must approve this device’s access
+                    request.
                   </p>
                 </form>
               )}
@@ -682,7 +722,7 @@ export function OnboardingWizard({
         ) : null}
         <Nav
           onBack={onCancel}
-          next={where === "local" ? createNode : enrol}
+          next={where === "local" ? createNode : () => void enrol()}
           nextLabel={where === "local" ? "Next" : inviteReview ? "Accept invitation" : "Request access"}
           busy={busy}
           disabled={

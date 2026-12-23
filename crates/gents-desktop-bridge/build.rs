@@ -11,6 +11,8 @@ const COMMANDS: &[&str] = &[
     "desktop_managed_server_enroll",
     "desktop_managed_server_stop",
     "desktop_managed_server_set_auto_start",
+    "desktop_managed_server_reach",
+    "desktop_managed_server_set_reach",
     "desktop_managed_server_restart",
     "desktop_managed_server_reset",
     "desktop_managed_server_repair",

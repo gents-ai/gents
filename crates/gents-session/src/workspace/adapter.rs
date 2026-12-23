@@ -1026,10 +1026,13 @@ fn exclude_nested_workspace_dir(source: &Path) -> Result<()> {
             .with_context(|| format!("creating exclude parent {}", parent.display()))?;
     }
     let existing = fs::read_to_string(&path).unwrap_or_default();
-    if existing
+    let has_gents = existing
         .lines()
-        .any(|line| matches!(line.trim(), ".gents/" | "/.gents/" | ".gents" | "/.gents"))
-    {
+        .any(|line| matches!(line.trim(), ".gents/" | "/.gents/" | ".gents" | "/.gents"));
+    let has_gents_tmp = existing
+        .lines()
+        .any(|line| matches!(line.trim(), ".gents-tmp/" | "/.gents-tmp/"));
+    if has_gents && has_gents_tmp {
         return Ok(());
     }
     let mut file = fs::OpenOptions::new()
@@ -1040,7 +1043,12 @@ fn exclude_nested_workspace_dir(source: &Path) -> Result<()> {
     if !existing.is_empty() && !existing.ends_with('\n') {
         writeln!(file)?;
     }
-    writeln!(file, ".gents/")?;
+    if !has_gents {
+        writeln!(file, ".gents/")?;
+    }
+    if !has_gents_tmp {
+        writeln!(file, ".gents-tmp/")?;
+    }
     Ok(())
 }
 

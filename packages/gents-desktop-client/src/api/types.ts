@@ -42,6 +42,7 @@ import type { EventSourceSaveRequest } from "../generated/EventSourceSaveRequest
 import type { EventSourceDeleteRequest } from "../generated/EventSourceDeleteRequest.js";
 import type { BackendHealth } from "../types/backendHealth.js";
 import type { ManagedServerStatus } from "../generated/ManagedServerStatus.js";
+import type { NodeReachView } from "../generated/NodeReachView.js";
 import type { AgentWorkspaceRoot } from "../generated/AgentWorkspaceRoot.js";
 import type { JoinHistoryView } from "../generated/JoinHistoryView.js";
 import type { JoinMemberView } from "../generated/JoinMemberView.js";
@@ -259,6 +260,14 @@ export type DesktopApiAdapter = {
   openExternalUrl?: (url: string) => Promise<void>;
   setManagedServerAutoStart?: (
     enabled: boolean,
+  ) => Promise<ManagedServerStatus>;
+  /** where the local node listens for other devices, and the addresses of
+   *  this computer it may listen on */
+  managedServerReach?: () => Promise<NodeReachView>;
+  /** listens on one of those addresses, or `null` for this computer only,
+   *  restarting the local node */
+  setManagedServerReach?: (
+    address: string | null,
   ) => Promise<ManagedServerStatus>;
   setSelectedNode: (nodeDid: string | null) => Promise<void>;
 

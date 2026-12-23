@@ -27,6 +27,7 @@ pub struct PackArchive {
     header: PackHeader,
     manifest: PackManifest,
     assets: BTreeMap<String, AssetBytes>,
+    unpacked_dir: Option<std::path::PathBuf>,
 }
 
 enum AssetBytes {
@@ -77,6 +78,7 @@ impl PackArchive {
             header: verified.header,
             manifest: verified.manifest,
             assets,
+            unpacked_dir: None,
         })
     }
 
@@ -106,7 +108,15 @@ impl PackArchive {
             header,
             manifest,
             assets,
+            unpacked_dir: Some(dir.to_path_buf()),
         })
+    }
+
+    pub(crate) fn unpacked_asset_path(&self, path: &str) -> Option<std::path::PathBuf> {
+        self.unpacked_dir
+            .as_ref()
+            .filter(|_| self.assets.contains_key(path))
+            .map(|dir| dir.join(path))
     }
 
     pub fn header(&self) -> &PackHeader {

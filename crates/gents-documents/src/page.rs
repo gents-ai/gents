@@ -351,11 +351,11 @@ pub fn resolve_page_data_tool<'a>(
         !entry.has_runtime_fill(),
         "tool {tool_name:?} has runtime-filled fields and is not callable from a page"
     );
-    if let super::SurfaceToolDecl::Create(decl) = entry {
+    if let super::SurfaceToolDecl::Create(_) | super::SurfaceToolDecl::Update(_) = entry {
+        let collection = entry.collection();
         anyhow::ensure!(
-            !gents_store::schema::catalog::is_runtime_collection(&decl.collection),
-            "a page writes application collections only; {} is managed by Gents",
-            decl.collection
+            !gents_store::schema::catalog::is_runtime_collection(collection),
+            "a page writes application collections only; {collection} is managed by Gents",
         );
     }
     Ok(entry)
