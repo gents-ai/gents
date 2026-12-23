@@ -387,7 +387,6 @@ fn stale(node: &defra_node::Node, freshness: Duration) -> bool {
         .is_none_or(|newest| now.saturating_sub(newest) >= freshness.as_secs())
 }
 
-/// The `peers` as the devices a term change asks for approval.
 fn approvers_of(peers: &[Arc<dyn DevicePeer>]) -> Vec<&dyn super::TermApprover> {
     peers
         .iter()

@@ -5,7 +5,6 @@ use vera_embedded::{DeviceTransportEnrollmentContext, DeviceTransportEvidence};
 
 use super::{device_state, DevicePeer, DocumentAcpError, HomeDesk, Result};
 
-/// Have the account certify the paired device's own transport key.
 pub async fn enroll_validator_transport(
     node: &defra_node::Node,
     owner: &ConfigAccess,

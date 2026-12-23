@@ -84,19 +84,19 @@ impl DeviceHub {
         mut self,
         node: std::sync::Arc<defra_node::Node>,
         own_member: Option<String>,
-        mut shutdown: nuclei::sync::watch::Receiver<bool>,
-    ) -> edge::Task<()> {
+    ) -> (nuclei::sync::oneshot::Sender<()>, edge::Task<()>) {
+        let (stop, mut shutdown) = nuclei::sync::oneshot::channel();
         let edge = self.edge.clone();
-        edge.spawn_pinned(move || async move {
+        let task = edge.spawn_pinned(move || async move {
             let desk = gents_store::node_extension::attached::<crate::HomeDesk>(&node);
             let mut interval = nuclei::time::interval(std::time::Duration::from_secs(2));
             interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Skip);
             let mut events = node.subscribe(&[defra_node::EventName::AcpHeightAdvanced]);
             let mut consecutive_failures = 0_u64;
             loop {
-                if *shutdown.borrow() || node.is_shutdown() { break; }
+                if node.is_shutdown() { break; }
                 nuclei::select! {
-                    _ = shutdown.wait_for(|stopping| *stopping) => break,
+                    _ = &mut shutdown => break,
                     _ = interval.tick() => {},
                     event = events.recv() => if event.is_none() { break; },
                 }
@@ -123,7 +123,8 @@ impl DeviceHub {
                 }
             }
             self.stop().await;
-        }).within(std::time::Duration::MAX)
+        }).within(std::time::Duration::MAX);
+        (stop, task)
     }
 }
 

@@ -1,6 +1,6 @@
 ---- MODULE SleepHandover ----
 \* lean: DeviceSwitch.afterDelivery, DeviceSwitch.requestFollowRoute
-\* crates: gents-shared-home
+\* crates: gents-shared-home, gents-host
 EXTENDS LeanDecision_DeviceSwitch
 
 \* A sleep deadline or shutdown releases the delay lock. The transition
@@ -84,9 +84,17 @@ Restart(resume) == /\ pc = "held" /\ journaled
                    /\ UNCHANGED <<pc, locked, journaled, successor>>
 Next == Announce \/ Release \/ Approval \/ JournalError \/ ApprovalError \/ Delivery \/ Route \/ RouteError \/ Follow
         \/ AbandonDone \/ AbandonFailed \/ Redeliver \/ Restart(FALSE)
-Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
+VARIABLE relayOpen
+shutdownVars == <<vars, relayOpen>>
+ShutdownStep(early) == (Next /\ UNCHANGED relayOpen)
+                       \/ (relayOpen /\ (early \/ pc \in {"done", "held"})
+                           /\ relayOpen' = FALSE /\ UNCHANGED vars)
+ShutdownInit == Init /\ relayOpen = TRUE
+Spec == ShutdownInit /\ [][ShutdownStep(FALSE)]_shutdownVars /\ WF_shutdownVars(ShutdownStep(FALSE))
+EarlyRelayStop == ShutdownInit /\ [][ShutdownStep(TRUE)]_shutdownVars
+RelayUntilHandover == ~relayOpen => pc \in {"done", "held"}
 \* Removing the restart check allows the old holder to resume before redelivery.
-UnsafeRestart == Init /\ [][Next \/ Restart(TRUE)]_vars
+UnsafeRestart == ShutdownInit /\ [][ShutdownStep(FALSE) \/ (Restart(TRUE) /\ UNCHANGED relayOpen)]_shutdownVars
 Settled == (pc \in {"done", "abandoned"}) => ~paused
 Fenced == successor => paused
 Concludes == <>((pc = "done" /\ ~locked /\ ~paused) \/ pc = "held")

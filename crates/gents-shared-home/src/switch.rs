@@ -98,57 +98,58 @@ pub(super) async fn take_over_authorized(
     node: &defra_node::Node,
     certificate: TermAuthorization,
 ) -> Result<()> {
-    let holder = hex::encode(certificate.change().holder.as_slice());
+    let host = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    let change = *certificate.change();
+    settle_takeover(
+        data,
+        host,
+        change,
+        node.take_over_embedded_vera(certificate),
+        node.complete_embedded_vera_switch(),
+    )
+    .await
+}
+
+pub(super) async fn settle_takeover(
+    data: &Path,
+    host: &vera_embedded::HostedNode,
+    change: vera_embedded::TermChange,
+    takeover: impl std::future::Future<Output = defra_node::Result<()>>,
+    complete: impl std::future::Future<Output = defra_node::Result<()>>,
+) -> Result<()> {
     run_blocking_record(data, |data| role::begin(data, PendingSwitch::Active))
         .await
         .map_err(|error| DocumentAcpError::MoveRefused(Box::new(error)))?;
-    match node.take_over_embedded_vera(certificate).await {
-        Ok(()) => {
-            // Vera already switched this node to active; any local record
-            // persistence failure must be surfaced as NotMoved (Unconfirmed),
-            // never as MoveRefused, so the outgoing device never resumes.
-            run_blocking_record(data, move |data| {
-                role::finish_with_holder(data, SharedDevice::Active, Some(&holder))
-            })
-            .await
-            .map_err(|error| DocumentAcpError::NotMoved(Box::new(error)))
+    if let Err(error) = takeover.await {
+        let defra_node::Error::EmbeddedVera(error) = error else {
+            return Err(DocumentAcpError::NotMoved(Box::new(error)));
+        };
+        if error.node_runs() || complete.await.is_err() {
+            return Err(
+                run_blocking_record(data, move |data| Ok(failed_takeover(data, error)))
+                    .await
+                    .map_err(|error| DocumentAcpError::NotMoved(Box::new(error)))?,
+            );
         }
-        Err(defra_node::Error::EmbeddedVera(error)) => {
-            if !error.node_runs() {
-                if let Some(hosted) = node.embedded_vera() {
-                    if hosted.complete_switch().await.is_ok() && hosted.is_active().await {
-                        let installed_holder = hosted
-                            .accepted_term_change()
-                            .await
-                            .ok()
-                            .flatten()
-                            .map(|change| hex::encode(change.holder.as_slice()))
-                            .unwrap_or(holder);
-                        return run_blocking_record(data, move |data| {
-                            role::finish_with_holder(
-                                data,
-                                SharedDevice::Active,
-                                Some(&installed_holder),
-                            )
-                        })
-                        .await
-                        .map_err(|record_error| {
-                            DocumentAcpError::NotMoved(Box::new(record_error))
-                        });
-                    }
-                }
-            }
-            let data = data.to_path_buf();
-            nuclei::task::spawn_blocking(move || failed_takeover(&data, error))
-                .join()
-                .await
-                .map_err(|source| {
-                    DocumentAcpError::NotMoved(Box::new(std::io::Error::other(source.to_string())))
-                })
-                .and_then(Err)
-        }
-        Err(error) => Err(DocumentAcpError::NotMoved(Box::new(error))),
     }
+    let installed = host
+        .accepted_term_change()
+        .await
+        .map_err(|error| DocumentAcpError::NotMoved(Box::new(error)))?;
+    if installed != Some(change) || !host.is_active().await {
+        return Err(DocumentAcpError::NotMoved(Box::new(std::io::Error::other(
+            "the active host did not confirm the approved term",
+        ))));
+    }
+    finish_takeover(data, hex::encode(change.holder.as_slice())).await
+}
+
+pub(super) async fn finish_takeover(data: &Path, holder: String) -> Result<()> {
+    run_blocking_record(data, move |data| {
+        role::finish_with_holder(data, SharedDevice::Active, Some(&holder))
+    })
+    .await
+    .map_err(|error| DocumentAcpError::NotMoved(Box::new(error)))
 }
 
 /// On a device of the shared home at `data` that is to follow the holder of

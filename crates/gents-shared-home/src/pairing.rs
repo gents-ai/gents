@@ -103,7 +103,6 @@ pub struct Pairing {
     account: identity::Did,
     consensus_key: String,
     device: DeviceKey,
-    /// The home's genesis record.
     record: Vec<u8>,
     devices: Vec<HomeDevice>,
     active: SocketAddr,
@@ -606,7 +605,6 @@ fn pairing_peer_address(request: &EnrollmentRequestRecord, own: &str) -> Result<
     Ok(Some(offer.server_ticket))
 }
 
-/// Earlier transport keys issued to the same Node.
 fn replaced_keys(devices: Vec<HomeDevice>, node: &str, key: &str) -> Vec<String> {
     let Some(earlier) = devices.into_iter().find(|listed| listed.node == node) else {
         return Vec::new();

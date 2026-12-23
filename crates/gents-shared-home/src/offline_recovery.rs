@@ -7,8 +7,8 @@ use gents_store::config_client::ClientSigningCapability;
 use gents_store::identity::NodeIdentity;
 use gents_store::local::backend_protection::ProtectedBackendStore;
 use gents_store::local::document_acp::{
-    embedded_vera, recorded_deployment, vera_config_for_serve, DocumentAcpError, HostAnswer as _,
-    PendingSwitch, SharedDevice, VeraConnection,
+    embedded_vera, recorded_deployment, vera_config_for_serve, DocumentAcpError, PendingSwitch,
+    SharedDevice, VeraConnection,
 };
 use gents_store::local::store_key::StoreKey;
 
@@ -29,8 +29,6 @@ pub enum OfflineRecoveryError {
     Sign(#[from] gents_store::identity::IdentityError),
     #[error("the recovery certificate was not installed")]
     NoCertificate,
-    #[error("the recovered host does not confirm the approved term")]
-    Unconfirmed,
     #[error("the proposed holder is not a certified voter at the recovery cut; recover on an eligible device")]
     Ineligible,
     #[error("the proposed holder's certified transport key is not loaded; complete its transport enrollment before recovering")]
@@ -115,6 +113,9 @@ pub async fn recover_locked(
     };
     let result = recover(data, session.host(), signer, account, paths, expected).await;
     let closed = session.close().await;
+    if let (Err(_), Err(error)) = (&result, &closed) {
+        tracing::warn!(%error, "could not close the recovery session after takeover failed");
+    }
     let receipt = result?;
     closed?;
     Ok(receipt)
@@ -136,7 +137,8 @@ async fn recover(
         let proposal = AccountRecoveryProposal::from_term_change(installed.change);
         verify_proposal(&proposal, &hex::encode(host.genesis_id()), None, expected)?;
         journal_recovery_proposal(paths, account, &proposal).await?;
-        return finish(data, proposal, switch::holder_of(&installed)).await;
+        switch::finish_takeover(data, switch::holder_of(&installed)).await?;
+        return Ok(receipt(proposal));
     }
 
     let change = host.takeover_change().await?;
@@ -158,44 +160,26 @@ async fn recover(
     let certificate = proposal
         .approval_from_signature(signature)?
         .into_verified_term_certificate(account)?;
-    let holder = switch::holder_of(&certificate);
-    switch::run_blocking_record(data, |data| role::begin(data, PendingSwitch::Active)).await?;
-    if let Err(error) = host.take_over(certificate).await {
-        if error.node_runs() || host.complete_switch().await.is_err() {
-            let error = switch::run_blocking_record(data, move |data| {
-                Ok(switch::failed_takeover(data, error))
-            })
-            .await?;
-            return Err(error.into());
-        }
-    }
-    let installed = host
-        .term_certificate()
-        .await?
-        .ok_or(OfflineRecoveryError::NoCertificate)?;
-    if !host.is_active().await || installed.change != change {
-        return Err(OfflineRecoveryError::Unconfirmed);
-    }
-    finish(data, proposal, holder).await
+    switch::settle_takeover(
+        data,
+        host,
+        change,
+        async { Ok(host.take_over(certificate).await?) },
+        async { Ok(host.complete_switch().await?) },
+    )
+    .await?;
+    Ok(receipt(proposal))
 }
 
-async fn finish(
-    data: &Path,
-    proposal: AccountRecoveryProposal,
-    holder: String,
-) -> Result<AccountRecoveryReceipt> {
-    switch::run_blocking_record(data, move |data| {
-        role::finish_with_holder(data, SharedDevice::Active, Some(&holder))
-    })
-    .await?;
-    Ok(AccountRecoveryReceipt {
+fn receipt(proposal: AccountRecoveryProposal) -> AccountRecoveryReceipt {
+    AccountRecoveryReceipt {
         active: true,
         genesis: proposal.genesis_hex(),
         holder: proposal.holder_key(),
         term: proposal.term(),
         cut_height: proposal.cut_height(),
         cut_block: proposal.cut_block_hex(),
-    })
+    }
 }
 
 #[cfg(test)]

@@ -209,7 +209,6 @@ impl HomeDesk {
         &self.home
     }
 
-    /// The account entitled to approve changes to this shared home.
     pub fn shared_account(&self) -> Result<identity::Did> {
         recorded_deployment(&self.data)?
             .and_then(|deployment| deployment.connection.shared_account().cloned())
@@ -221,7 +220,6 @@ impl HomeDesk {
         embedded_vera::transport_key(&self.device)
     }
 
-    /// Stage this device's hybrid validator transport key for an enrollment challenge.
     pub async fn stage_validator_transport(
         &self,
         context: vera_embedded::DeviceTransportEnrollmentContext,
@@ -252,7 +250,6 @@ impl HomeDesk {
             .map_err(|error| DocumentAcpError::DevicesNotChanged(Box::new(error)))
     }
 
-    /// Keep a locally verified binding for the next host start.
     pub async fn install_validator_transport(
         &self,
         context: vera_embedded::DeviceTransportEnrollmentContext,
@@ -618,7 +615,6 @@ impl HomeDesk {
         Ok(())
     }
 
-    /// This device verifies the requested cut and forms its hybrid approval locally.
     pub async fn approve_hybrid_term(
         &self,
         change: &TermChange,
@@ -1092,7 +1088,6 @@ pub trait DevicePeer: super::TermApprover {
         expires_at: u64,
     ) -> std::result::Result<vera_embedded::AdministrativeRequest, ApprovalError>;
 
-    /// Request proof of possession of this peer's device-local hybrid transport key.
     async fn transport_enrollment(
         &self,
         _context: vera_embedded::DeviceTransportEnrollmentContext,
@@ -1103,7 +1098,6 @@ pub trait DevicePeer: super::TermApprover {
         ))
     }
 
-    /// Deliver certified transport evidence for this peer to verify and persist.
     async fn install_transport_binding(
         &self,
         _context: vera_embedded::DeviceTransportEnrollmentContext,

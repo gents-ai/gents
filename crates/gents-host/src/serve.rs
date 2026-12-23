@@ -922,11 +922,7 @@ async fn serve_foreground(
     let mut runtime = runtime.retain_shutdown_owner(node.clone(), store_access.clone());
     #[cfg(feature = "vera")]
     if let Some(hub) = device_hub {
-        runtime.hub_watch = Some(hub.watch_membership(
-            node.clone(),
-            own_hub_member,
-            runtime.shutdown_tx.subscribe(),
-        ));
+        runtime.hub_watch = Some(hub.watch_membership(node.clone(), own_hub_member));
     }
     let _metrics_listener = metrics_listener.map(|listener| {
         tracing::info!(
@@ -1515,13 +1511,15 @@ async fn serve_foreground(
     runtime_result
 }
 
+type HubWatch = (nuclei::sync::oneshot::Sender<()>, edge::Task<()>);
+
 struct ServeRuntime {
     executor: edge::Edge,
     shutdown_tx: watch::Sender<bool>,
     shutdown_rx: Option<watch::Receiver<bool>>,
     handle: Option<edge::Task<Result<()>>>,
     device_watch: Option<edge::Task<()>>,
-    hub_watch: Option<edge::Task<()>>,
+    hub_watch: Option<HubWatch>,
     eval_supervisor: Option<Arc<crate::eval_supervisor::EvalRunSupervisor>>,
     shutdown_owner: Option<(
         Arc<gents::defra_node::Node>,
@@ -1587,7 +1585,8 @@ impl ServeRuntime {
 
     async fn shutdown_node(&mut self, graceful: bool) {
         if let Some((node, access)) = self.shutdown_owner.take() {
-            shutdown_claimed_node(&self.executor, node, access, graceful).await;
+            let hub_watch = self.hub_watch.take();
+            shutdown_claimed_node(&self.executor, node, access, hub_watch, graceful).await;
         }
     }
 
@@ -1612,7 +1611,6 @@ impl ServeRuntime {
         self.shutdown_tx.send_replace(true);
         let drained = self.join().await;
         join_device_watch(self.device_watch.take()).await;
-        join_device_watch(self.hub_watch.take()).await;
         match (outcome, drained) {
             (Ok(()), drained) => drained,
             (Err(error), Ok(())) => Err(error),
@@ -1657,8 +1655,7 @@ impl Drop for ServeRuntime {
                     }
                 }
                 join_device_watch(device_watch).await;
-                join_device_watch(hub_watch).await;
-                shutdown_claimed_node(&executor, node, access, false).await;
+                shutdown_claimed_node(&executor, node, access, hub_watch, false).await;
             });
         }
     }
@@ -1676,6 +1673,7 @@ async fn shutdown_claimed_node(
     executor: &edge::Edge,
     node: Arc<gents::defra_node::Node>,
     access: gents_store::config_client::ConfigAccess,
+    hub_watch: Option<HubWatch>,
     #[cfg_attr(not(feature = "vera"), allow(unused_variables))] graceful: bool,
 ) {
     let shutdown = executor.spawn(async move {
@@ -1690,6 +1688,10 @@ async fn shutdown_claimed_node(
             {
                 tracing::warn!(%error, "could not hand the shared home over before shutdown");
             }
+        }
+        if let Some((stop, watch)) = hub_watch {
+            let _ = stop.send(());
+            join_device_watch(Some(watch)).await;
         }
         if let Err(error) = node.shutdown().await {
             tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "failed to shut down embedded node");
@@ -2724,6 +2726,30 @@ mod shim_host_tests {
     use super::*;
 
     const READINESS_DEADLINE: &str = "readiness deadline";
+
+    #[cfg(feature = "vera")]
+    #[nuclei::test]
+    async fn agent_drain_keeps_the_relay_until_node_shutdown() -> Result<()> {
+        let edge = gents_store::test_support::test_edge();
+        let directory = tempfile::tempdir()?;
+        let hub = gents_shared_home::device_hub::run_device_hub(
+            &edge,
+            &directory.path().join("hub.key"),
+            "127.0.0.1:0".parse()?,
+            [],
+        )
+        .await?;
+        let node = Arc::new(crate::test_support::fixture_node_builder().build().await?);
+        let access = gents_store::config_client::ConfigAccess::local(node.clone());
+        let mut runtime = ServeRuntime::new(edge).retain_shutdown_owner(node.clone(), access);
+        runtime.hub_watch = Some(hub.watch_membership(node.clone(), None));
+        runtime.finish(Ok(())).await?;
+        let (stop, task) = runtime.hub_watch.as_ref().expect("relay during handover");
+        assert!(!stop.is_closed() && !task.is_finished());
+        runtime.shutdown_node(true).await;
+        assert!(runtime.hub_watch.is_none() && node.is_shutdown());
+        Ok(())
+    }
 
     async fn probe_startup_readiness(
         input: &gents_lean_vocab::families::startup_readiness_observe_outcome::ObserveInput<String>,

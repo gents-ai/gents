@@ -41,7 +41,6 @@ pub struct StagedDeviceTransport {
     pub enrollment: DeviceTransportEnrollment,
 }
 
-/// The home keyring's device transport namespace.
 pub struct DeviceTransportKeys(WorkerKeyring);
 
 const CERTIFIED_KEY: &str = "vera-certified-device-transport";
@@ -65,7 +64,6 @@ impl DeviceTransportKeys {
         Self(WorkerKeyring::for_home(root, store_key))
     }
 
-    /// Stage a new key or sign a refreshed challenge with a previously staged key.
     /// Run this on the joining device, off its async workers.
     pub fn stage(
         &self,
