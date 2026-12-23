@@ -27,6 +27,7 @@ import {
   observeElementRect,
   useVirtualizer,
 } from "@tanstack/react-virtual";
+import { INTENT_MS, onScrollbar, scrollKey } from "./scroll";
 import { REST_MS, STILL_FRAMES, viewRests } from "./viewRest";
 import { reducedMotion } from "@/motion";
 
@@ -34,8 +35,6 @@ import { reducedMotion } from "@/motion";
 const READING_LINE_PX = 72;
 /* back within this distance of the foot, the reader follows again */
 const REPIN_PX = 24;
-/* a scroll this soon after the reader's input is the reader's */
-const INTENT_MS = 300;
 /* how far ahead of the top older rows are asked for, in views */
 const AHEAD_VIEWS = 3;
 /* a sent turn settles this far below the inset, so a line of what came
@@ -55,16 +54,6 @@ const AWAIT_PLACE_MS = 2000;
    row never measures rows above it for the first time */
 const ABOVE_READER = 2;
 const BELOW_READER = 12;
-const UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
-const DOWN_KEYS = new Set(["ArrowDown", "PageDown", " "]);
-/* keys typed into a field edit it, and keys in a dialog, menu or list move
-   within it; they never scroll the transcript behind */
-const editing = (target: EventTarget | null) =>
-  target instanceof HTMLElement &&
-  (target.isContentEditable ||
-    target.closest(
-      'input, textarea, select, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
-    ) !== null);
 /* WebKit drops a position written while the reader's fling is moving; other
    engines take it */
 const DEFERS_WRITES =
@@ -740,20 +729,12 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
     };
     const onKey = (event: KeyboardEvent) => {
       clearWheel();
-      if (
-        event.defaultPrevented ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.altKey ||
-        editing(event.target)
-      )
-        return;
-      /* Shift+Space pages up */
-      if (UP_KEYS.has(event.key) || (event.key === " " && event.shiftKey)) release();
-      else if (event.key === "End") {
+      const key = scrollKey(event);
+      if (key === "up") release();
+      else if (key === "end") {
         setMode({ kind: "follow" });
         reconcile();
-      } else if (DOWN_KEYS.has(event.key)) {
+      } else if (key === "down") {
         lastInputAt = performance.now();
         readerScrolling = true;
         scheduleRest();
@@ -761,9 +742,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
     };
     const onPointerDown = (event: PointerEvent) => {
       clearWheel();
-      if (
-        (event.target as Element | null)?.closest("[data-slot=scroll-area-scrollbar]")
-      ) {
+      if (onScrollbar(event)) {
         dragging = true;
         readerScrolling = true;
         lastInputAt = performance.now();

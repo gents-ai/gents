@@ -16,6 +16,39 @@ export const distanceFromFoot = (scroller: HTMLElement) =>
 
 const EDGE_PX = 4;
 
+/* a scroll this soon after the reader's input is the reader's */
+export const INTENT_MS = 300;
+
+const UP_KEYS = new Set(["ArrowUp", "PageUp", "Home"]);
+const DOWN_KEYS = new Set(["ArrowDown", "PageDown", " "]);
+/* keys typed into a field edit it, and keys in a dialog, menu or list move
+   within it; they never scroll what is behind */
+const editing = (target: EventTarget | null) =>
+  target instanceof HTMLElement &&
+  (target.isContentEditable ||
+    target.closest(
+      'input, textarea, select, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+    ) !== null);
+
+export function scrollKey(event: KeyboardEvent): "up" | "down" | "end" | null {
+  if (
+    event.defaultPrevented ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.altKey ||
+    editing(event.target)
+  )
+    return null;
+  /* Shift+Space pages up */
+  if (UP_KEYS.has(event.key) || (event.key === " " && event.shiftKey)) return "up";
+  if (event.key === "End") return "end";
+  return DOWN_KEYS.has(event.key) ? "down" : null;
+}
+
+export const onScrollbar = (event: Event) =>
+  (event.target as Element | null)?.closest("[data-slot=scroll-area-scrollbar]") !=
+  null;
+
 export function useScrollEdges(owner: RefObject<HTMLElement | null>) {
   const [edges, setEdges] = useState({ above: false, below: false });
   useEffect(() => {
@@ -45,13 +78,50 @@ export function useFollowNewest(
 ) {
   const stick = useRef(true);
   useEffect(() => {
-    const viewport = scrollViewport(owner.current);
-    if (!viewport) return;
+    const box = owner.current;
+    const viewport = scrollViewport(box);
+    if (!box || !viewport) return;
+    let inputAt = -Infinity;
+    let dragging = false;
+    const input = () => {
+      inputAt = performance.now();
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (scrollKey(event)) input();
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (onScrollbar(event)) dragging = true;
+    };
+    const onPointerUp = () => {
+      if (!dragging) return;
+      dragging = false;
+      input();
+    };
+    /* a scroll the browser makes, as what is below shrinks or the layout
+       shifts, neither drops nor regains the follow. A wheel or fling moves
+       the view for frames after the reader's last input, so each of their
+       scrolls counts as input for the next */
     const onScroll = () => {
+      if (!dragging && performance.now() - inputAt >= INTENT_MS) return;
+      input();
       stick.current = distanceFromFoot(viewport) < EDGE_PX;
     };
     viewport.addEventListener("scroll", onScroll, { passive: true });
-    return () => viewport.removeEventListener("scroll", onScroll);
+    viewport.addEventListener("wheel", input, { passive: true });
+    viewport.addEventListener("touchstart", input, { passive: true });
+    viewport.addEventListener("touchmove", input, { passive: true });
+    box.addEventListener("keydown", onKey);
+    box.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("pointerup", onPointerUp, true);
+    return () => {
+      viewport.removeEventListener("scroll", onScroll);
+      viewport.removeEventListener("wheel", input);
+      viewport.removeEventListener("touchstart", input);
+      viewport.removeEventListener("touchmove", input);
+      box.removeEventListener("keydown", onKey);
+      box.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("pointerup", onPointerUp, true);
+    };
   }, [owner]);
   const wasPaused = useRef(paused);
   useLayoutEffect(() => {
