@@ -1,4 +1,5 @@
 pub(crate) mod accounts;
+pub(crate) mod migrate;
 pub(crate) use gents_client_ops::afterburner_build;
 pub(crate) mod background;
 pub(crate) mod chat;

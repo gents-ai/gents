@@ -303,6 +303,21 @@ pub(crate) enum RuntimeCommand {
         after_help = PROVISION_AFTER_HELP
     )]
     Provision(ProvisionArgs),
+    /// Rehearse an offline RC8 local home upgrade on a copy. Stop Desktop and the runtime first.
+    Migrate {
+        #[arg(
+            long,
+            required_unless_present = "desktop_home",
+            conflicts_with = "desktop_home"
+        )]
+        home: Option<PathBuf>,
+        /// Upgrade this Desktop profile's encrypted queue separately.
+        #[arg(long)]
+        desktop_home: Option<PathBuf>,
+        /// Promote the verified copy and retain the original store next to it.
+        #[arg(long)]
+        apply: bool,
+    },
     #[command(about = "Clear persisted local runtime state", after_help = RESET_AFTER_HELP)]
     Reset(ResetArgs),
     #[command(about = "Run local configuration and runtime diagnostics", after_help = DIAGNOSE_AFTER_HELP)]

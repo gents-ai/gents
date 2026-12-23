@@ -934,6 +934,26 @@ pub(crate) async fn write_provenance_marker_for_lineage(
     Ok(())
 }
 
+pub(super) async fn verify_marker(
+    data: &Path,
+    key: &StoreKey,
+    marker: &str,
+    domain: &[u8],
+) -> Result<()> {
+    let bytes = nuclei::fs::read(data.join(marker))
+        .await
+        .map_err(|_| BackendProtectionError::InvalidProvenance)?;
+    if bytes.len() != domain.len() + 16 + 32 || !bytes.starts_with(domain) {
+        return Err(BackendProtectionError::InvalidProvenance);
+    }
+    let mut mac =
+        key.with_secret(|secret| MarkerMac::new_from_slice(secret).expect("HMAC accepts any key"));
+    mac.update(&bytes[..domain.len() + 16]);
+    mac.verify_slice(&bytes[domain.len() + 16..])
+        .map_err(|_| BackendProtectionError::InvalidProvenance)?;
+    Ok(())
+}
+
 /// Trusted local storage must retain this marker with the same encrypted data
 /// directory. Replacing individual store files is outside that premise.
 pub struct ProtectedBackendStore<'a> {
@@ -953,17 +973,7 @@ impl<'a> ProtectedBackendStore<'a> {
             .join()
             .await
             .map_err(|error| BackendProtectionError::Join(error.to_string()))??;
-        let bytes = nuclei::fs::read(data.join(MARKER))
-            .await
-            .map_err(|_| BackendProtectionError::InvalidProvenance)?;
-        if bytes.len() != DOMAIN.len() + 16 + 32 || !bytes.starts_with(DOMAIN) {
-            return Err(BackendProtectionError::InvalidProvenance);
-        }
-        let mut mac = key
-            .with_secret(|secret| MarkerMac::new_from_slice(secret).expect("HMAC accepts any key"));
-        mac.update(&bytes[..DOMAIN.len() + 16]);
-        mac.verify_slice(&bytes[DOMAIN.len() + 16..])
-            .map_err(|_| BackendProtectionError::InvalidProvenance)?;
+        verify_marker(&data, key, MARKER, DOMAIN).await?;
         Ok(Self {
             data,
             _lock: lock,

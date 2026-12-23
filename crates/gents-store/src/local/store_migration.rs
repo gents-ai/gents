@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 
 use super::document_acp::DocumentAcp;
 
+#[cfg(feature = "http-server")]
+pub mod rc8;
+
 pub(crate) const MARKER_PREFIX: &str = ".gents-private-backend-v";
 pub const LINEAGE_VERSION: u64 = 4;
 pub const STORE_MANIFEST_FILE: &str = ".gents-store-manifest.json";

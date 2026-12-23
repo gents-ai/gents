@@ -366,6 +366,9 @@ fn verify_one_collection(
     };
     let versions = by_name.get(entry.name).ok_or_else(missing)?;
     check_known_lineage(entry, versions, known_pins)?;
+    if super::rc8::matches(entry, versions) {
+        return Ok(());
+    }
     let active = versions
         .iter()
         .find(|version| version.is_active)
@@ -391,6 +394,9 @@ fn check_known_lineage(
     versions: &[&CollectionVersion],
     known_pins: &RapidHashSet<String>,
 ) -> Result<()> {
+    if super::rc8::matches(entry, versions) {
+        return Ok(());
+    }
     let unknown = || SchemaError::UnknownLineage {
         collection: entry.name.to_string(),
         versions: versions

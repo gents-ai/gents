@@ -6,6 +6,7 @@ use defra_core::RequestContext;
 use defra_node::Node as EmbeddedNode;
 
 mod compatibility;
+pub(crate) mod rc8;
 mod error;
 mod indexes;
 #[cfg(feature = "embedded-node")]
