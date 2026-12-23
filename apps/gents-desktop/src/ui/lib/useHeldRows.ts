@@ -26,6 +26,7 @@ export function useHeldRows(
   newestHasOlder: boolean,
   load: (window: SessionRowsWindow) => Promise<SessionRowsView | null>,
   stores?: ShellStores,
+  oldestItemKey?: string | null,
 ) {
   const scope = stores && historyScope(stores, nodeDid, sessionId);
   const key = scope ?? ownerKey(nodeDid, sessionId);
@@ -34,8 +35,14 @@ export function useHeldRows(
   const { epoch, rows, owner } = useStore(history);
   const current = owner === key ? rows : null;
   const drawn = useMemo(
-    () => drawnRows(current ?? noRows(sessionId), [...newest], newestHasOlder),
-    [current, sessionId, newest, newestHasOlder],
+    () =>
+      drawnRows(
+        current ?? noRows(sessionId),
+        [...newest],
+        newestHasOlder,
+        oldestItemKey,
+      ),
+    [current, sessionId, newest, newestHasOlder, oldestItemKey],
   );
   const [loading, setLoading] = useState<"older" | "newer" | "jump" | null>(null);
   const [failure, setFailure] = useState<{ message: string; denied: boolean } | null>(

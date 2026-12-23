@@ -104,6 +104,8 @@ export type TranscriptListOptions<E> = {
   /* where to open a subject instead of its foot; "awaiting" when that
      place is still being read, and the subject shows once it is reached */
   opening?: ReaderPlace | "awaiting" | null;
+  olderBefore?: number | null;
+  newerAfter?: number | null;
   nearTop?: () => void;
   nearFoot?: () => void;
 };
@@ -1007,11 +1009,11 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
   useLayoutEffect(() => {
     owner.current!.reconcile();
   });
-  /* rows that just landed may still leave the reader near an end: ask for
-     the next stretch while they are */
+  /* A page of control messages can advance the cursor without adding
+     any visible entries. Keep reading while near that end. */
   useLayoutEffect(() => {
     owner.current!.ahead();
-  }, [entries.length]);
+  }, [entries.length, scroller, subject, options.olderBefore, options.newerAfter]);
 
   const { sentTurn, anchorSentTurn } = options;
   useLayoutEffect(() => {

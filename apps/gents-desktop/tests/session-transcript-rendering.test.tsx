@@ -73,6 +73,70 @@ function session(content: string): DesktopSessionSnapshot {
 }
 
 describe("SessionScreen transcript render boundary", () => {
+  it("pages past empty display windows when the bridge only has a synthetic cursor", async () => {
+    const selected = sessionSnapshot({
+      sessionId: "control-only",
+      nodeDid: "did:test:node",
+      timelineItems: [],
+      timelinePage: {
+        totalItems: -1,
+        pageItems: 0,
+        hasOlder: true,
+        hasNewer: false,
+        oldestItemKey: "tools-80",
+        newestItemKey: null,
+      },
+    });
+    const app = testApp({ session: selected });
+    const before = {
+      sessionId: selected.sessionId,
+      nodeDid: selected.nodeDid,
+      rows: [],
+      coveredFrom: 40,
+      coveredThrough: 79,
+      hasOlder: true,
+      hasNewer: true,
+      complete: true,
+      unreadable: null,
+      queryCount: 1,
+    };
+    const read = vi
+      .spyOn(app.actions, "loadSessionRows")
+      .mockResolvedValueOnce(before)
+      .mockResolvedValueOnce({
+        ...before,
+        coveredFrom: 0,
+        coveredThrough: 39,
+        hasOlder: false,
+        rows: [
+          assistantMessage({
+            sequence: 39,
+            itemKey: "last-visible",
+            content: "Earlier answer",
+          }),
+        ],
+      })
+      .mockResolvedValue(null);
+    const scroller = document.createElement("div");
+    Object.defineProperty(scroller, "clientHeight", { value: 640 });
+    await act(async () => {
+      renderIn(
+        app,
+        <TranscriptPanel
+          {...UNRELATED}
+          session={selected}
+          scroller={scroller}
+          inFlight={false}
+        />,
+      );
+    });
+    expect(read.mock.calls.map(([window]) => window)).toEqual([
+      { kind: "before", sequence: 80 },
+      { kind: "before", sequence: 40 },
+    ]);
+    expect(screen.getByText("Earlier answer")).toBeInTheDocument();
+  });
+
   it("explains unavailable tool output without showing unreconstructed payload", () => {
     const tool = {
       itemKey: "tool",

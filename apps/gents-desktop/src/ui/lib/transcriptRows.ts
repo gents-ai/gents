@@ -147,11 +147,18 @@ export function drawnRows(
   held: HeldRows,
   newest: RenderedTimelineItem[],
   newestHasOlder: boolean,
+  oldestItemKey?: string | null,
 ): DrawnRows {
   let first: number | null = null;
   for (const item of newest) {
     const at = sequenceOf(item);
     if (at !== null && (first === null || at < first)) first = at;
+  }
+  /* When no durable item is drawn (e.g. only result deliveries), the
+     bridge supplies its physical sequence as a synthetic tools cursor. */
+  if (first === null && newestHasOlder && oldestItemKey) {
+    const cursor = /^tools-(\d+)$/.exec(oldestItemKey);
+    if (cursor && Number.isSafeInteger(Number(cursor[1]))) first = Number(cursor[1]);
   }
   const joined = held.through === null || first === null || held.through >= first - 1;
   if (!joined) {

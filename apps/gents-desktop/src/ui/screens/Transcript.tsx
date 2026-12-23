@@ -816,6 +816,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
     selected ? (session.timelinePage?.hasOlder ?? false) : false,
     selected ? actions.loadSessionRows : noopLoadRows,
     selected ? stores : undefined,
+    selected ? session.timelinePage?.oldestItemKey : null,
   );
 
   const latest = session?.latestRequestOutcome;
@@ -1150,6 +1151,8 @@ export const TranscriptPanel = memo(function TranscriptPanel({
     turnWorks,
     turns: turnKeys,
     opening,
+    olderBefore: rows.olderBefore,
+    newerAfter: rows.newerAfter,
     nearTop: () => rows.loadOlder(),
     nearFoot: () => rows.loadNewer(),
   });
