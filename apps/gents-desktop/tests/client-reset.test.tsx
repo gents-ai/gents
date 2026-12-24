@@ -39,7 +39,7 @@ function clientPreview(
     plannedPaths: [`${APP_DATA}/node`, `${APP_DATA}/runtimes.json`],
     deletePaths: [`${APP_DATA}/node`, `${APP_DATA}/runtimes.json`],
     retiredPaths: [],
-    browserPaths: [],
+    browserPaths: ["webview:main"],
     clearedBrowserPaths: [],
     retainedPaths: [],
     reason: "clientReset",
@@ -108,6 +108,10 @@ describe("starting fresh where no node runs beside the app", () => {
     expect(screen.getByTestId("client-reset-summary")).toHaveTextContent(
       "connect to a node again",
     );
+    expect(screen.getByTestId("reset-browser-clear")).toHaveTextContent(
+      "cleared permanently",
+    );
+    expect(screen.getByTestId("reset-browser-paths")).toHaveTextContent("webview:main");
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(await screen.findByTestId("settings-start-fresh")).toBeInTheDocument();
     expect(api.quitDesktop).not.toHaveBeenCalled();

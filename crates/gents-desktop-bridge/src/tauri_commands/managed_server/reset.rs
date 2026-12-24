@@ -222,6 +222,7 @@ where
         result.retired_pairings = retire_desktop_pairing(state, home).await;
     }
     if full_reset {
+        result.browser_paths = webview_storage(app);
         result.cleared_browser_paths = clear_browsing_data(app);
     }
     drop(_client);
@@ -252,6 +253,21 @@ where
     );
     emit_status(app, state).await;
     Ok(result)
+}
+
+/// The browser storage an in-process client reset clears: one entry per
+/// webview window, as the preview lists it.
+pub(super) fn webview_storage<R>(app: &AppHandle<R>) -> Vec<String>
+where
+    R: Runtime,
+{
+    let mut labels: Vec<_> = app
+        .webview_windows()
+        .into_keys()
+        .map(|label| format!("webview:{label}"))
+        .collect();
+    labels.sort();
+    labels
 }
 
 /// Clears every webview's storage, reporting each window whose clearing

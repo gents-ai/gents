@@ -181,7 +181,9 @@ where
         ));
     }
     let Some(confirmation) = confirmation.as_deref() else {
-        return Ok(plan_state_reset(&state, true).await?.preview());
+        let mut preview = plan_state_reset(&state, true).await?.preview();
+        preview.browser_paths = reset::webview_storage(&app);
+        return Ok(preview);
     };
     let _lifecycle = lock_lifecycle_superseding_start(&state).await;
     retire_incompatible_home(
