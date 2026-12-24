@@ -25,6 +25,26 @@ structure Input where
 
 end AgentDelivery
 
+namespace SubmittedLifetime
+
+open Lean
+
+deriving instance ToJson for QueuedSteering.LifetimeFlag
+
+deriving instance ToJson for QueuedSteering.SubmittedLifetime
+
+structure Input where
+  steer : Bool
+  flag : QueuedSteering.LifetimeFlag
+  deriving ToJson
+
+end SubmittedLifetime
+
+@[conformance_family]
+def submittedLifetime : Family SubmittedLifetime.Input QueuedSteering.SubmittedLifetime where
+  inputs := QueuedSteering.submittedLifetimeCases.map fun (steer, flag) => { steer, flag }
+  model := fun i => QueuedSteering.submittedLifetime i.steer i.flag
+
 @[conformance_family]
 def agentDelivery : Family AgentDelivery.Input QueuedSteering.AgentDelivery where
   inputs := QueuedSteering.agentDeliveryCases.map fun delivery => { delivery }

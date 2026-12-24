@@ -111,10 +111,13 @@ pub(crate) struct RequestSubmitArgs {
     pub(crate) write_within: Option<u32>,
     #[arg(
         long = "valid-until",
-        help = "TTL for this request (e.g. 30s, 5m, 2h, 1d). Default: 5m. Use \"none\" or 0 to disable."
+        help = "TTL for this request (e.g. 30s, 5m, 2h, 1d). Default: 5m, or none with --steer. Use \"none\" or 0 to disable."
     )]
     pub(crate) valid_until: Option<String>,
-    #[arg(long, help = "Steer the running turn instead of queueing after it")]
+    #[arg(
+        long,
+        help = "Steer the running turn instead of queueing after it. It waits until that turn reads it between tool calls; if the turn ends first, it runs as its own turn"
+    )]
     pub(crate) steer: bool,
     #[arg(long = "output-file")]
     pub(crate) output_file: Option<PathBuf>,
