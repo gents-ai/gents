@@ -42,8 +42,8 @@ pub async fn release_optional_writer_binding_in_txn(
 
 /// Releases the request's active binding as the transaction's actor, whose
 /// signed update names one document. An actor who may not read the workspace's
-/// bindings releases none; the next admission replaces the binding of a
-/// request that ended.
+/// bindings releases none: the next exclusive admission releases the exclusive
+/// binding of a request that ended, but a read-only one stays.
 pub async fn release_writer_binding_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
@@ -72,7 +72,7 @@ pub async fn release_writer_binding_in_txn(
         let doc_id = binding["_docID"]
             .as_str()
             .context("active workspace binding is missing _docID")?;
-        txn.execute_client_signed_update(
+        let response = txn.execute_client_signed_update(
             &format!(
                 r#"mutation($input: WorkspaceBindingMutationInputArg!) {{ update_WorkspaceBinding(filter: {{ _docID: {{ _eq: "{}" }}, lifecycle_state: {{ _eq: "active" }} }}, input: $input) {{ _docID }} }}"#,
                 gents_store::graphql::escape_graphql_string(doc_id)
@@ -81,6 +81,11 @@ pub async fn release_writer_binding_in_txn(
             gents_protocol::schemas::WORKSPACE_BINDING,
         )
         .await?;
+        anyhow::ensure!(
+            gents_store::graphql::mutation_documents(&response, "update_WorkspaceBinding")?
+                .is_some_and(|rows| rows.len() == 1),
+            "workspace binding {doc_id} was not released"
+        );
     }
     Ok(())
 }

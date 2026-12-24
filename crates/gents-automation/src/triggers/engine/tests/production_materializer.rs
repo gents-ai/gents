@@ -2710,6 +2710,25 @@ async fn a_stopped_staged_request_never_starts_or_takes_its_workspace() {
     }
 }
 
+/// The binding and the activation share one transaction: a failure of any
+/// write leaves the request staged with no binding (`WorkspaceStaging.tla`,
+/// `SplitActivation`).
+#[nuclei::test]
+async fn the_binding_and_the_activation_roll_back_together() {
+    let staged = StagedWriters::new().await;
+    let (_, mutations) =
+        gents_store::config_client::ConfigApplyTxn::assert_every_mutation_rolls_back(
+            || staged.admit(0),
+            || staged.observe(0),
+        )
+        .await;
+    assert!(mutations >= 2, "the binding and the activation both write");
+    assert_eq!(
+        staged.observe(0).await,
+        ("pending".to_owned(), vec!["active".to_owned()])
+    );
+}
+
 #[nuclei::test]
 async fn a_user_interrupt_releases_the_workspace_of_a_bound_request() {
     let staged = StagedWriters::new().await;
