@@ -110,7 +110,7 @@ struct CanonicalReplayCapture {
 
 /// Exact source of a provider-owned assistant, established by its physical
 /// referenced closes rather than by message bytes or a message-key suffix.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct CanonicalProviderCoordinate {
     pub scope: gents_protocol::rendered_request::CaptureScope,
     pub turn_index: u32,

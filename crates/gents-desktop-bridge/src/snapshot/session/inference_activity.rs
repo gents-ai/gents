@@ -72,6 +72,7 @@ fn project_activity(
         Err(error) => (Err(error), None),
     };
     let activity = match activity {
+        Ok(Some(InferenceActivity::Compacting)) => "compacting",
         Ok(Some(InferenceActivity::Working)) => "working",
         Ok(Some(InferenceActivity::Waiting)) => "waiting",
         Ok(Some(InferenceActivity::Retrying)) => "retrying",
@@ -97,6 +98,17 @@ fn project_activity(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compaction_reaches_the_turn_activity_line() {
+        let result = project_activity(Ok(Some(ObservedActivity {
+            activity: InferenceActivity::Compacting,
+            refused_model: None,
+        })))
+        .unwrap();
+        assert_eq!(result.activity.as_deref(), Some("compacting"));
+        assert!(result.refused_model.is_none());
+    }
 
     #[test]
     fn unavailable_activity_is_distinct_from_hidden_activity() {
