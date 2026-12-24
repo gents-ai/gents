@@ -247,6 +247,27 @@ pub fn authored_message_key(request_doc_id: &str, key: &str) -> String {
     format!("authored:{request_doc_id}:{key}")
 }
 
+pub fn provider_message_key(request_doc_id: &str, source: &OutputSource) -> String {
+    format!(
+        "provider:{request_doc_id}:{}",
+        serde_json::to_string(source).expect("an output source encodes as JSON")
+    )
+}
+
+pub fn provider_turn_index(message_key: &str, request_doc_id: &str) -> Option<u32> {
+    let prefix = format!("provider:{request_doc_id}:");
+    let encoded = message_key.strip_prefix(&prefix)?;
+    let source: OutputSource = serde_json::from_str(encoded).ok()?;
+    match source {
+        OutputSource::ProviderTurn {
+            scope, turn_index, ..
+        } if scope.kind == crate::rendered_request::CaptureScopeKind::Inference => {
+            Some(turn_index)
+        }
+        _ => None,
+    }
+}
+
 /// Lean `SessionFork.runtimeContextKey`: the runtime's per-request
 /// `<context>` row, named by its key alone so a fork copy, which drops its
 /// request, still is one.

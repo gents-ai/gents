@@ -14,7 +14,7 @@ use super::output::replay_candidates::load_canonical_assistant_candidates;
 use super::output::CanonicalReplayScope;
 
 use gents_protocol::output::rows::{
-    output_segment_create_variables, transcript_message_create_variables,
+    output_segment_create_variables, provider_message_key, transcript_message_create_variables,
     CREATE_AGENT_MESSAGE_MUTATION, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
 };
 use gents_protocol::transcript::SourceBoundary;
@@ -301,11 +301,7 @@ impl ReplayFixture {
             gents_store::graphql::created_doc_id(&created, "AgentOutputSegment").unwrap();
         let header = TranscriptMessage {
             native_request_id: None,
-            message_key: format!(
-                "provider:{}:{}",
-                self.request_doc_id,
-                serde_json::to_string(&source).unwrap()
-            ),
+            message_key: provider_message_key(&self.request_doc_id, &source),
             session_id: SESSION_ID.into(),
             node_did: self.node_did.clone(),
             requester_did: Some(self.requester_did.clone()),
@@ -732,11 +728,7 @@ pub async fn fixture_with_provider_payload_options(
         gents_store::graphql::created_doc_id(&created, "AgentOutputSegment").unwrap();
     let header = TranscriptMessage {
         native_request_id: None,
-        message_key: format!(
-            "provider:{}:{}",
-            request_doc_id,
-            serde_json::to_string(&source).unwrap()
-        ),
+        message_key: provider_message_key(&request_doc_id, &source),
         session_id: SESSION_ID.into(),
         node_did: node_did.clone(),
         requester_did: Some(requester_did.clone()),
