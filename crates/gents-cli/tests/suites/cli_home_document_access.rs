@@ -822,6 +822,7 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     )
     .await?;
     let backup_desk = HomeDesk::open(&backup_data, &backup_key)?.context("paired backup desk")?;
+    let backup_transport_key = backup_desk.own_key();
     backup_desk.attach(&temp_backup);
     enroll_voter(
         &temp_active,
@@ -913,26 +914,8 @@ resources:
     // Drive a real prompt through active before handover.
     prompted(active_root.path(), "write before graceful SIGTERM handover")?;
 
-    // Send real SIGTERM to active `gents server` -> triggers real PINC
-    // device_channel handover to backup `gents server`!
     stop(serve_a).await?;
-
-    // Verify backup `gents server` promoted to Active (and stayed running!)
-    // while original active settled to Backup on disk.
-    let backup_record: Value = serde_json::from_slice(&fs::read(
-        backup_data.join(".gents-embedded-vera-deployment"),
-    )?)?;
-    anyhow::ensure!(
-        backup_record["connection"]["device"]["part"] == "active",
-        "backup server did not promote to active on SIGTERM handover: {backup_record}"
-    );
-    let active_record: Value = serde_json::from_slice(&fs::read(
-        active_data.join(".gents-embedded-vera-deployment"),
-    )?)?;
-    anyhow::ensure!(
-        active_record["connection"]["device"]["part"] == "backup",
-        "original active server did not demote to backup on SIGTERM handover: {active_record}"
-    );
+    wait_for_handover(&active_data, &backup_data, &backup_transport_key).await?;
     // Verify promoted `serve_b` stays alive serving the active Vera validator.
     let mut serve_b = serve_b;
     if let Some(status) = serve_b.child.try_wait()? {
@@ -1127,16 +1110,7 @@ resources:
     // A hand-over completes only once the successor holds the final block, so
     // the restarted backup taking the home shows it holds the write.
     stop(serve_a3).await?;
-    let (part, _) = recorded_part(&active_data)?;
-    anyhow::ensure!(
-        part == "backup",
-        "the recovered device did not hand the home to the restarted backup: {part}"
-    );
-    let (part, _) = recorded_part(&backup_data)?;
-    anyhow::ensure!(
-        part == "active",
-        "the restarted backup did not take the home with the write: {part}"
-    );
+    wait_for_handover(&active_data, &backup_data, &backup_transport_key).await?;
     let mut serve_b2 = serve_b2;
     if let Some(status) = serve_b2.child.try_wait()? {
         let (stdout_text, stderr_text) = serve_b2.captured_output()?;
@@ -1145,6 +1119,30 @@ resources:
         );
     }
     stop(serve_b2).await
+}
+
+// The old holder can finish shutdown while the successor is still recording its promotion.
+#[cfg(feature = "vera")]
+async fn wait_for_handover(outgoing: &Path, incoming: &Path, successor: &str) -> Result<()> {
+    let (part, holder) = recorded_part(outgoing)?;
+    anyhow::ensure!(
+        part == "backup" && holder.as_deref() == Some(successor),
+        "the stopped device did not follow its successor: {part}, {holder:?}"
+    );
+    crate::support::waits::wait_for_file_matching(
+        incoming,
+        gents_store::test_support::STALL_CEILING,
+        || recorded_part(incoming),
+        |(part, holder)| part == "active" && holder.as_deref() == Some(successor),
+    )
+    .await
+    .context("the successor did not finish taking over after SIGTERM")?;
+    let term = held_term(outgoing)?;
+    anyhow::ensure!(
+        term.1 == successor && held_term(incoming)? == term,
+        "the devices did not agree on the successor's term"
+    );
+    Ok(())
 }
 
 /// The part the shared home at `data` records for this device, and the
@@ -1169,17 +1167,16 @@ fn recorded_part(data: &Path) -> Result<(String, Option<String>)> {
 /// and the transport key of the device it names.
 #[cfg(feature = "vera")]
 fn held_term(data: &Path) -> Result<(u64, String)> {
+    #[derive(serde::Deserialize)]
+    struct TermRecord {
+        certificate: defra_node::vera_embedded::TermAuthorization,
+    }
+
     let path = data.join("vera").join("node").join("term.json");
-    let record: Value = serde_json::from_slice(&fs::read(&path)?)?;
-    let change = &record["certificate"]["change"];
-    let term = change["term"]
-        .as_u64()
-        .with_context(|| format!("{} holds no certificate: {record}", path.display()))?;
-    let holder = change["holder"]
-        .as_str()
-        .map(|holder| holder.trim_start_matches("0x").to_owned())
-        .with_context(|| format!("{} names no holder: {record}", path.display()))?;
-    Ok((term, holder))
+    let record: TermRecord = serde_json::from_slice(&fs::read(&path)?)
+        .with_context(|| format!("reading the certified term from {}", path.display()))?;
+    let change = record.certificate.change();
+    Ok((change.term, hex::encode(change.holder)))
 }
 
 #[cfg(feature = "vera")]
