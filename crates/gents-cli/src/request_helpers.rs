@@ -266,6 +266,12 @@ pub(crate) fn parse_duration_suffix(raw: &str) -> Result<Duration> {
     Ok(Duration::from_secs(secs))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    test,
+    derive(serde::Deserialize, serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
 pub(crate) enum LifetimeFlag {
     Absent,
     Disabled,
@@ -273,6 +279,11 @@ pub(crate) enum LifetimeFlag {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    test,
+    derive(serde::Deserialize, serde::Serialize),
+    serde(rename_all = "snake_case")
+)]
 pub(crate) enum SubmittedLifetime {
     DefaultLimit,
     Unlimited,
@@ -376,4 +387,23 @@ pub(crate) async fn goal_request(
         )
     };
     build_signed_reserved_client_request(access, spec, RequestSigner::Identity(&signer)).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{parse_valid_until_flag, submitted_lifetime};
+
+    #[test]
+    fn submitted_lifetime_matches_lean() {
+        gents_lean_vocab::families::contracts_submitted_lifetime::replay(|input| {
+            submitted_lifetime(input.steer, input.flag)
+        });
+    }
+
+    #[test]
+    fn an_absent_valid_until_limits_only_a_request_that_is_not_a_steer() {
+        assert!(parse_valid_until_flag(None, true).unwrap().is_none());
+        assert!(parse_valid_until_flag(None, false).unwrap().is_some());
+        assert!(parse_valid_until_flag(Some("2h"), true).unwrap().is_some());
+    }
 }
