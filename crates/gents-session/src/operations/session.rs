@@ -99,6 +99,7 @@ pub async fn list(
                 end_reason: turn_report.end_reason,
                 outstanding_background_work: Vec::new(),
                 turn_targets: Vec::new(),
+                steers: Vec::new(),
                 session,
             }
         })
@@ -309,6 +310,12 @@ pub async fn get(
         access,
         &entry.session.node_did,
         &entry.session.session_id,
+    )
+    .await
+    .map_err(SessionOperationError::passthrough_error)?;
+    entry.steers = crate::views::steers::load_steer_receipts(
+        access,
+        &SessionScope::from(&entry.session),
     )
     .await
     .map_err(SessionOperationError::passthrough_error)?;
