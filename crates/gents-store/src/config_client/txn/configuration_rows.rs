@@ -128,7 +128,10 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
         Ok(contained)
     }
 
-    /// The registered owners of the documents `rows` name in `field`.
+    /// The registered owners of the documents `rows` name in `field`. External
+    /// premise (defradb.rs `owed_reader`): until an external provider holds a
+    /// new document's registration only its creator reads it, so a document the
+    /// Node cannot see yet is asked for as this transaction's actor.
     async fn owners(
         &self,
         collection: &str,
@@ -144,14 +147,28 @@ impl<'a, 't> ConfigurationRows<'a, 't> {
             .map(str::to_owned)
             .collect::<Vec<_>>();
         let mut owners = RapidHashMap::default();
+        let mut unseen = Vec::new();
         for chunk in doc_ids.chunks(query::owners::MAX_OWNER_OBSERVATIONS) {
             for observed in self
                 .txn
                 .document_owners_as(&self.node, collection, chunk)
                 .await?
             {
-                if let Some(owner) = observed.owner {
-                    owners.insert(observed.doc_id, owner);
+                match observed.owner {
+                    Some(owner) => {
+                        owners.insert(observed.doc_id, owner);
+                    }
+                    None if !observed.visible => unseen.push(observed.doc_id),
+                    None => {}
+                }
+            }
+        }
+        if self.txn.actor_did().is_some() {
+            for chunk in unseen.chunks(query::owners::MAX_OWNER_OBSERVATIONS) {
+                for observed in self.txn.document_owners(collection, chunk).await? {
+                    if let Some(owner) = observed.owner {
+                        owners.insert(observed.doc_id, owner);
+                    }
                 }
             }
         }

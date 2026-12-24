@@ -695,8 +695,8 @@ theorem a_stored_create_is_admitted_through_its_window (digest : Digest) (node :
   · cases minted
 
 /-- The policy commands a stored create sends for its User: the registration
-of the document it creates, then each relationship it writes on it as that
-User. Decision (gents#3831): the command carries one request-bound delegation
+of the document it creates, with the relationships its fields carry, then each
+relationship it writes on it as that User. Decision (gents#3831): the command carries one request-bound delegation
 for each, in this order (`covers`). -/
 def storedCreateCommands (registration : String) (relationships : List String) : List String :=
   registration :: relationships

@@ -8,6 +8,12 @@ use super::assignments::AssignmentReadError;
 use super::{ConfigAccess, ConfigClientError};
 use crate::acp_telemetry::AcpOpTimer;
 
+/// What an account grants a shared home's device on the Node it runs, and
+/// withdraws with the device: publishing the Node's transport, filing its
+/// Tenants and reading its documents.
+pub(crate) const DEVICE_NODE_RELATIONS: [&str; 3] =
+    ["transport_publisher", "tenant_creator", "runtime_reader"];
+
 #[cfg(feature = "embedded-node")]
 #[derive(Debug, thiserror::Error)]
 pub enum DeviceGroupReadError {
@@ -197,13 +203,15 @@ impl ConfigAccess {
                     _ => return Err(ConfigClientError::SharedDeviceAdmission),
                 };
                 if admit {
-                    txn.add_actor_relationship(NODE_NAME, &node, "runtime_reader", device).await?;
-                    txn.add_actor_relationship(NODE_NAME, &node, "transport_publisher", device).await?;
+                    for relation in DEVICE_NODE_RELATIONS {
+                        txn.add_actor_relationship(NODE_NAME, &node, relation, device).await?;
+                    }
                     txn.add_actor_relationship(ACCOUNT_DEVICE_GROUP_NAME, group, "member", device).await?;
                 } else {
                     txn.delete_actor_relationship(ACCOUNT_DEVICE_GROUP_NAME, group, "member", device).await?;
-                    txn.delete_actor_relationship(NODE_NAME, &node, "transport_publisher", device).await?;
-                    txn.delete_actor_relationship(NODE_NAME, &node, "runtime_reader", device).await?;
+                    for relation in DEVICE_NODE_RELATIONS {
+                        txn.delete_actor_relationship(NODE_NAME, &node, relation, device).await?;
+                    }
                 }
                 Ok(node)
             })

@@ -177,7 +177,7 @@ async fn a_device_the_state_removed_does_not_count_though_the_home_stores_it() -
     assert!(counted.iter().all(|device| device.key != backup_key));
     assert_eq!(
         transport_grants(&paired.active, &scope, &backup).await?,
-        [true; 3]
+        [true; 4]
     );
     remove_device(
         &paired.active_home.data,
@@ -188,7 +188,7 @@ async fn a_device_the_state_removed_does_not_count_though_the_home_stores_it() -
     .await?;
     assert_eq!(
         transport_grants(&paired.active, &scope, &backup).await?,
-        [false; 3]
+        [false; 4]
     );
     assert!(!recorded_devices(&paired.active_home.data)?
         .iter()
@@ -200,17 +200,18 @@ pub(crate) async fn transport_grants(
     node: &defra_node::Node,
     scope: &SharedTransportHome,
     device: &identity::Did,
-) -> anyhow::Result<[bool; 3]> {
+) -> anyhow::Result<[bool; 4]> {
     use acp::ActorRelationshipObservation;
     use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds};
 
     let provider = node.document_acp();
     let policy = HomePolicyIds::embedded_vera_transport_v2().id(BuiltInPolicy::Household);
-    let mut observed = [false; 3];
+    let mut observed = [false; 4];
     for (result, (resource, document, relation)) in observed.iter_mut().zip([
         ("device_groups", scope.group.as_str(), "member"),
         ("nodes", scope.device_node.as_str(), "runtime_reader"),
         ("nodes", scope.device_node.as_str(), "transport_publisher"),
+        ("nodes", scope.device_node.as_str(), "tenant_creator"),
     ]) {
         *result = provider
             .observe_actor_relationship(ActorRelationshipObservation {

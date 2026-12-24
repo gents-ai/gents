@@ -111,7 +111,7 @@ async fn the_last_device_takes_over_with_the_account_key_and_removes_the_lost_on
     use super::super::device_state::tests::transport_grants;
     assert_eq!(
         transport_grants(&paired.active, &departed_scope, &departed).await?,
-        [true; 3]
+        [true; 4]
     );
     paired.active.shutdown().await?;
 
@@ -136,7 +136,7 @@ async fn the_last_device_takes_over_with_the_account_key_and_removes_the_lost_on
     .await?;
     assert_eq!(
         transport_grants(&paired.backup, &departed_scope, &departed).await?,
-        [false; 3]
+        [false; 4]
     );
     let listed = home_devices(&paired.backup_home.data, &paired.backup).await?;
     assert!(
@@ -159,7 +159,7 @@ async fn the_last_device_takes_over_with_the_account_key_and_removes_the_lost_on
     assert!(is_active(&reopened).await);
     assert_eq!(
         transport_grants(&reopened, &departed_scope, &departed).await?,
-        [false; 3]
+        [false; 4]
     );
     let state = reopened
         .embedded_vera()
