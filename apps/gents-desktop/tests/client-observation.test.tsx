@@ -510,6 +510,84 @@ describe("following the client while it runs", () => {
     }
   });
 
+  it("defers tracked-turn session reads while hidden, keeps list updates, and catches up on show", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    let stop: (() => void) | undefined;
+    try {
+      const api = bridgeApi();
+      const session = sessionSnapshot({
+        sessionId: "s-1",
+        nodeDid: NODE_DID,
+        turnState: "running",
+        latestRequestId: "r-1",
+        liveCursor: "source",
+        projectionRevision: { storeVersion: 1, provenanceVersion: 1 },
+        timelineItems: [liveAssistant({ itemKey: "live", content: "hello" })],
+      });
+      api.fetchSessionSnapshot.mockResolvedValue(session);
+      const app = testApp({ api, snapshot: running, session });
+      let update:
+        | ((event: { reason?: string; sessionList?: string }) => Promise<void>)
+        | undefined;
+      stop = startClientObservation(
+        app,
+        vi.fn(async (listener) => {
+          update = listener as typeof update;
+          return () => {};
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(BURST);
+      expect(app.trackedRequestId()).toBe("r-1");
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(1);
+      const indexReads = api.fetchDesktopSnapshot.mock.calls.length;
+
+      showWindow(false);
+      /* streaming reply pieces with the same fingerprint in a hidden tab/window
+         must not poll the session or re-read the list after the first fingerprint */
+      for (let i = 0; i < 4; i++) {
+        void update?.({ reason: "store", sessionList: "list-1" });
+        await vi.advanceTimersByTimeAsync(2_000);
+      }
+      const afterList1 = api.fetchDesktopSnapshot.mock.calls.length;
+      expect(afterList1).toBe(indexReads + 1);
+
+      /* a row change still updates the list so notifications fire, without reading the hidden session */
+      void update?.({ reason: "store", sessionList: "list-2" });
+      await vi.advanceTimersByTimeAsync(2_000);
+      const afterList2 = api.fetchDesktopSnapshot.mock.calls.length;
+      expect(afterList2).toBe(afterList1 + 1);
+
+      /* an unfingerprinted store emitter while hidden still refreshes the list
+         so turn-completion notifications cannot stall, without reading the session */
+      void update?.({ reason: "store" });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(api.fetchDesktopSnapshot.mock.calls.length).toBe(afterList2 + 1);
+
+      /* a tracked-request change while hidden must not read the unseen session */
+      app.stores.chat.setState({
+        localWorkflow: {
+          kind: "awaitingObservation",
+          nodeDid: NODE_DID,
+          sessionId: "s-1",
+          requestId: "r-2",
+        },
+      });
+      expect(app.trackedRequestId()).toBe("r-2");
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(api.fetchSessionLiveDelta).not.toHaveBeenCalled();
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(1);
+
+      showWindow(true);
+      await vi.advanceTimersByTimeAsync(BURST);
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(2);
+    } finally {
+      stop?.();
+      Reflect.deleteProperty(document, "visibilityState");
+      vi.useRealTimers();
+    }
+  });
+
   it("asks every node to reconnect now when the device comes online or its network changes", async () => {
     let stop: (() => void) | undefined;
     const connection = new EventTarget();

@@ -87,7 +87,7 @@ export function startClientObservation(
           session.sessionId === sessionId
         );
       },
-      defersUpdates: () => hidden() && !trackedRequestId(),
+      defersUpdates: () => hidden(),
       onError: reportListenerError,
     });
     const unfollowReads = actions.followSessionReads(
@@ -117,13 +117,15 @@ export function startClientObservation(
         async (event) => {
           if (stopped) return;
           /* a store update fingerprints what the session lists show, and a
-             new fingerprint means a row changed. One without a fingerprint
-             (an emitter that cannot tell) changes nothing: while a turn is
-             followed it reads the open session only, as it always has, so a
-             stream's budget never depends on the emitter */
+             new fingerprint means a row changed. While visible, one without a
+             fingerprint (an emitter that cannot tell) still reads the open
+             session only so a stream's budget never depends on the emitter.
+             While hidden, session deltas are deferred, so an unfingerprinted
+             store update falls back to refreshing the session list so
+             turn-completion notifications never stall. */
           const sessionList = event.sessionList ?? null;
           const sessionListChanged =
-            sessionList !== null && sessionList !== lastSessionList;
+            sessionList !== null ? sessionList !== lastSessionList : hidden();
           if (event.reason === "store") lastSessionList = sessionList;
           const scope = desktopUpdateRefreshScope(
             event.reason,
@@ -191,6 +193,7 @@ export function startClientObservation(
     });
     const unsubscribeTracked = view.subscribe((state, prev) => {
       if (state.trackedRequestId === prev.trackedRequestId) return;
+      if (hidden()) return;
       void controller.request("session");
     });
 

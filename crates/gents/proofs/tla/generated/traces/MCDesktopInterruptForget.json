@@ -48,7 +48,7 @@
       "after": {
         "ack": false,
         "away": false,
-        "delivery": "queue",
+        "delivery": "steer",
         "draft": false,
         "held": false,
         "input": "sent",
@@ -84,7 +84,7 @@
       "after": {
         "ack": true,
         "away": false,
-        "delivery": "queue",
+        "delivery": "steer",
         "draft": false,
         "held": false,
         "input": "sent",
@@ -100,7 +100,7 @@
       "before": {
         "ack": false,
         "away": false,
-        "delivery": "queue",
+        "delivery": "steer",
         "draft": false,
         "held": false,
         "input": "sent",
@@ -120,7 +120,7 @@
       "after": {
         "ack": true,
         "away": false,
-        "delivery": "queue",
+        "delivery": "steer",
         "draft": false,
         "held": false,
         "input": "sent",
@@ -136,7 +136,7 @@
       "before": {
         "ack": true,
         "away": false,
-        "delivery": "queue",
+        "delivery": "steer",
         "draft": false,
         "held": false,
         "input": "sent",

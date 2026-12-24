@@ -336,10 +336,8 @@ async fn mark_background_tool_completion_side_effects_done(
     let mutation = format!(
         r#"mutation {{
             update_AgentToolCall(
-                filter: {{
-                    _docID: {{ _eq: "{escaped_doc_id}" }},
-                    status: {{ _eq: "{escaped_status}" }}
-                }},
+                docID: "{escaped_doc_id}",
+                filter: {{ status: {{ _eq: "{escaped_status}" }} }},
                 input: {{ status: "{escaped_target}"{datetime_fields} }}
             ) {{ _docID }}
         }}"#

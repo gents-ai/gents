@@ -41,14 +41,17 @@ pub fn after_removal(taken_over: bool) -> AfterRemoval {
 }
 
 /// One member's receipts as the settlement decides from them.
-struct Owing {
+pub(super) struct Owing {
     member: identity::Did,
     owed: Vec<String>,
     restoring: Vec<String>,
     taken_over: bool,
 }
 
-async fn owing(runtime: &ConfigAccess, member: &str) -> Result<Owing, EnrollmentGrantError> {
+pub(super) async fn owing(
+    runtime: &ConfigAccess,
+    member: &str,
+) -> Result<Owing, EnrollmentGrantError> {
     let receipts = load_enrollment_grant_receipts(runtime, member).await?;
     Ok(Owing {
         member: identity::Did::new(member).map_err(EnrollmentGrantError::MemberIdentity)?,
@@ -123,15 +126,18 @@ async fn close(runtime: &ConfigAccess, owed: &[String]) -> Result<(), Enrollment
         .await
 }
 
-enum Restoration {
+pub(super) enum Restoration {
     Closed,
     NotTheCallers,
 }
 
 /// Lean `restoreBy`: observe the relation as `caller` and restore it unless
-/// it is held or its removal is owed again (`restorationStep`). The
-/// restoration closes only after that.
-async fn restore_as(
+/// it is held, its removal is owed again or no live receipt accounts for it
+/// (`restorationStep`). The restoration closes only after that. The runtime's
+/// own revocation can commit after `owing` was read; the removal it owes then
+/// stays owed, because this add takes nothing over
+/// (`tla/SettlementRevocation.tla`).
+pub(super) async fn restore_as(
     caller: &ConfigAccess,
     node_doc_id: &str,
     owing: &Owing,
@@ -149,9 +155,10 @@ async fn restore_as(
         Err(error) => return Err(error),
         Ok(held) => held,
     };
-    if restoration_step(!owing.owed.is_empty(), held) == RestorationStep::Restore {
+    if restoration_step(!owing.owed.is_empty(), held, owing.taken_over) == RestorationStep::Restore
+    {
         caller
-            .add_actor_relationship(
+            .add_enrollment_relationship(
                 "Node",
                 node_doc_id,
                 NODE_ADMINISTRATOR_RELATION,
@@ -193,8 +200,8 @@ pub enum RestorationStep {
 }
 
 /// Lean `Identity.EnrollmentGrant.restorationStep`.
-pub fn restoration_step(owed: bool, held: bool) -> RestorationStep {
-    match owed || held {
+pub fn restoration_step(owed: bool, held: bool, accounted_for: bool) -> RestorationStep {
+    match owed || held || !accounted_for {
         true => RestorationStep::Close,
         false => RestorationStep::Restore,
     }
@@ -277,7 +284,7 @@ pub async fn settle_owed_withdrawals(
                     AfterRemoval::Close => Ok(()),
                     AfterRemoval::Reissue => {
                         caller
-                            .add_actor_relationship(
+                            .add_enrollment_relationship(
                                 "Node",
                                 node_doc_id,
                                 NODE_ADMINISTRATOR_RELATION,
@@ -355,8 +362,8 @@ async fn removal_receipts(
     super::runtime_owned_ids(&runtime, &node_runtime, super::RECEIPT_COLLECTION, ids).await
 }
 
-/// Take `member`'s owed removal on `node` over after a deliberate grant of
-/// the relation (Lean `grantOther`, `takeOver`).
+/// Close `member`'s owed removal on `node` after a deliberate grant of the
+/// relation (Lean `grantOther`, `clearOwed`).
 #[cfg(feature = "embedded-node")]
 pub(crate) async fn close_owed_removal(
     node: &std::sync::Arc<defra_node::Node>,
@@ -371,11 +378,11 @@ pub(crate) async fn close_owed_removal(
         return Ok(());
     }
     runtime
-        .transact_write("enrollment_grant.take_over_owed", |txn| {
+        .transact_write("enrollment_grant.close_granted", |txn| {
             let owed = &owed;
             Box::pin(async move {
                 let owed: Vec<&str> = owed.iter().map(String::as_str).collect();
-                super::take_over_in_txn(txn, &owed).await
+                super::close_owed_in_txn(txn, &owed).await
             })
         })
         .await

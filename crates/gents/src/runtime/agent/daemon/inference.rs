@@ -313,15 +313,7 @@ impl AgentDaemon {
         .map(|context| context.with_reviewer(reviewer.callback.clone()));
         let backend_id = lifecycle.backend_id().to_string();
         let model_name = self.agent_config.model_name.clone();
-        let inference_observation = self
-            .inference_observations
-            .begin(gents_inference::inference_observation::InferenceKey {
-                node: request.node_did.clone(),
-                session: request.session_id.clone(),
-                request: request.request_id.clone(),
-                generation: lifecycle.execution_generation()?.to_owned(),
-            })
-            .map(Arc::new);
+        let inference_observation = (inputs.observation)();
         let rebinding = match &self.tool_rebinding {
             Some(source) => Some(Arc::new(super::tool_rebinding::RequestToolRebinding::new(
                 source.clone(),

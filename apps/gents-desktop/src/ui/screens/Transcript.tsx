@@ -1,4 +1,9 @@
-import { inferenceActivityStatus } from "@source-inc/gents-desktop-chat";
+import {
+  ContextReduction,
+  TurnTargetItem,
+  isRoutineTarget,
+  readableReasoning,
+} from "@source-inc/gents-desktop-chat";
 import { SentAttachments } from "./session/attachments";
 import {
   TranscriptSendFailure,
@@ -84,7 +89,7 @@ import { useEditInBranch } from "./session/editInBranch";
 import { CompactionMarker, DayMarker, dayOpenings } from "./TranscriptMarker";
 import { Hint } from "./Hint";
 import { WorkerActionsContext, type WorkerActions } from "./WorkerActions";
-import { readableReasoning, reasoningWithheld } from "./tool-summary";
+
 import {
   type BackgroundResult,
   groupTranscript,
@@ -211,15 +216,17 @@ const PLACE_OFFSET = 96;
 /* when a message was sent, beside its actions: the time, with the date
    when it isn't today, and the full date and time on hover, with how long
    its turn worked; a long turn says that beside the time too */
-function sentAt(at: string | null | undefined, worked?: number) {
+function sentAt(at: string | null | undefined, worked?: number, model?: string) {
   const label = formatMessageTime(at);
   if (!label) return undefined;
   const full = new Date(at!).toLocaleString();
   const took = worked === undefined ? null : `Worked for ${duration(worked)}`;
   return (
     <>
-      <Hint label={took ? `${full} · ${took}` : full}>
-        <time dateTime={at!}>{label}</time>
+      <Hint label={[full, took, model].filter(Boolean).join(" · ")}>
+        <time dateTime={at!} aria-label={model ? `${label} · ${model}` : undefined}>
+          {label}
+        </time>
       </Hint>
       {took && worked! > LONG_TURN_MS && <span> · {took}</span>}
     </>
@@ -301,69 +308,11 @@ function OwnInput({
   );
 }
 
-function ModelInputReduction({
-  item,
-}: {
-  item: Extract<RenderedTimelineItem, { kind: "requestContextReductionSummary" }>;
-}) {
-  return (
-    <Notice
-      className="mx-auto my-2 max-w-3xl"
-      data-testid="request-context-reduction-summary"
-      data-request-doc-id={item.requestDocId}
-      title={
-        <span className="flex flex-wrap items-baseline justify-between gap-x-3">
-          Earlier messages were shortened for the model
-          {item.latestTimestamp && (
-            <time
-              dateTime={item.latestTimestamp}
-              className="text-xs font-normal text-muted-foreground"
-            >
-              {formatMessageTime(item.latestTimestamp)}
-            </time>
-          )}
-        </span>
-      }
-    >
-      <p className="text-xs">
-        {item.reductionCount.toLocaleString()}{" "}
-        {item.reductionCount === 1
-          ? "request to the model was"
-          : "requests to the model were"}{" "}
-        shortened to fit
-        {/* a compaction with its own marker is not counted here */}
-        {item.compactedCount > 0 &&
-          `, ${item.compactedCount.toLocaleString()} by compacting`}
-        {item.repairedCount > 0 && `, ${item.repairedCount.toLocaleString()} repaired`}.
-        {item.latestEstimatedInputTokens != null &&
-          ` The latest came to about ${item.latestEstimatedInputTokens.toLocaleString()} tokens.`}
-      </p>
-    </Notice>
-  );
-}
-
-function TurnTarget({
-  item,
-}: {
-  item: Extract<RenderedTimelineItem, { kind: "turnTarget" }>;
-}) {
-  return (
-    <div
-      className={cn(
-        "text-xs leading-5",
-        item.notice ? "text-foreground/75" : "text-muted-foreground",
-      )}
-      data-testid="turn-target"
-    >
-      {item.notice ?? `via ${item.backendId} / ${item.modelName}`}
-    </div>
-  );
-}
-
 const TranscriptItem = memo(function TranscriptItem({
   item,
   standIn,
   worked,
+  model,
   background,
   workers,
   kept,
@@ -373,6 +322,7 @@ const TranscriptItem = memo(function TranscriptItem({
   kept?: TranscriptSend;
   /** how long the turn this item ends worked, in milliseconds */
   worked?: number;
+  model?: string;
   background?: BackgroundResult[];
   workers?: Workers;
 }) {
@@ -456,15 +406,25 @@ const TranscriptItem = memo(function TranscriptItem({
     }
     case "assistantMessage":
     case "liveAssistant":
-      return <Reply item={item} standIn={standIn} worked={worked} />;
+      return <Reply item={item} standIn={standIn} worked={worked} model={model} />;
     case "toolGroup":
       return null;
     case "requestContextReductionSummary":
-      return <ModelInputReduction item={item} />;
+      return (
+        <ContextReduction
+          item={item}
+          className="mx-auto my-2 max-w-3xl text-xs leading-5 text-muted-foreground [&_summary]:cursor-pointer"
+        />
+      );
     case "sessionCompaction":
       return <CompactionMarker item={item} />;
     case "turnTarget":
-      return <TurnTarget item={item} />;
+      return (
+        <TurnTargetItem
+          item={item}
+          className="text-xs leading-5 text-foreground/75 wrap-anywhere"
+        />
+      );
   }
 });
 
@@ -488,8 +448,7 @@ function StoppedNotice({
       data-testid="stopped-notice"
     >
       <p className="flex items-center gap-2">
-        <span>{stoppedBeforeRunning ? "Stopped before running" : "Stopped"}</span>
-        <span>{headline}</span>
+        <span>{stoppedBeforeRunning ? "Stopped before running" : headline}</span>
         {cause && (
           <CollapsibleTrigger className="cursor-pointer underline decoration-border underline-offset-4 hover:text-foreground">
             Details
@@ -524,13 +483,16 @@ export function Reply({
   item,
   standIn = false,
   worked,
+  model,
 }: {
   item: Extract<RenderedTimelineItem, { kind: "assistantMessage" | "liveAssistant" }>;
   /** A saved reply showing its live text while its message loads. */
   standIn?: boolean;
   worked?: number;
+  model?: string;
 }) {
   const live = item.kind === "liveAssistant";
+  const reasoning = readableReasoning(item.reasoning);
   const ready = item.kind === "liveAssistant" || item.reconstruction.state === "ready";
   /* a saved reply that was never shown live (the model answered faster than
      the screen drew) types in like a live one instead of popping in whole */
@@ -558,17 +520,10 @@ export function Reply({
       <AssistantMessage
         className={item.content ? "pt-4" : undefined}
         actions={settled ? copyActions(writtenText(item.content ?? "", [])) : false}
-        meta={settled ? sentAt(item.timestamp, worked) : undefined}
+        meta={settled ? sentAt(item.timestamp, worked, model) : undefined}
       >
-        {ready && readableReasoning(item.reasoning) ? (
-          <Reasoning
-            text={readableReasoning(item.reasoning)!}
-            stateKey={item.itemKey}
-          />
-        ) : ready && reasoningWithheld(item.reasoning) ? (
-          <p className="pb-2 text-xs text-muted-foreground">
-            Reasoning was not shared by the provider.
-          </p>
+        {ready && reasoning ? (
+          <Reasoning text={reasoning} stateKey={item.itemKey} />
         ) : null}
         {item.kind === "assistantMessage" && item.reconstruction.state !== "ready" ? (
           <p
@@ -638,6 +593,7 @@ const ItemRow = memo(function ItemRow({
   workers,
   changes,
   worked,
+  model,
   day,
   kept,
 }: {
@@ -652,6 +608,7 @@ const ItemRow = memo(function ItemRow({
   changes?: ItemChanges;
   /** how long the turn this row ends worked, in milliseconds */
   worked?: number;
+  model?: string;
   /** the day this row opens, when it is the first of its day */
   day: number | null;
 
@@ -674,6 +631,7 @@ const ItemRow = memo(function ItemRow({
         item={item}
         standIn={standIn}
         worked={worked}
+        model={model}
         background={background}
         workers={workers}
         kept={kept}
@@ -783,6 +741,7 @@ export type TranscriptSource = Pick<
       | "agentDid"
       | "turnState"
       | "latestRequestId"
+      | "latestRequestDocId"
       | "retryEligibility"
     >
   >;
@@ -832,30 +791,43 @@ export const TranscriptPanel = memo(function TranscriptPanel({
     selected ? session.timelinePage?.oldestItemKey : null,
   );
 
+  const { messages, models } = useMemo(() => {
+    const models = new Map<string, string>();
+    const messages = rows.items.filter((item) => {
+      if (item.kind === "turnTarget") models.set(item.requestId, item.modelName);
+      return !isRoutineTarget(item);
+    });
+    return { messages, models };
+  }, [rows.items]);
+
   const latest = session?.latestRequestOutcome;
   const running = inFlight && rows.joined;
+  const status =
+    running && session
+      ? activityStatus(
+          messages,
+          stopping,
+          readOnly && session.turnState == null
+            ? { ...session, turnState: "running" }
+            : session,
+        )
+      : null;
   const creditsRequired =
-    running && !stopping && session?.inferenceActivity === "credits_required";
-  const observed = inferenceActivityStatus(session?.inferenceActivity);
-  const status = running
-    ? stopping
-      ? "Stopping…"
-      : (observed?.label ?? activityStatus(rows.items, false))
-    : null;
+    status &&
+    "kind" in status &&
+    status.kind === "blocked" &&
+    session?.inferenceActivity === "credits_required";
   const wasInterrupted = session?.turnState === "interrupted";
   const responseError =
     latest?.failureReason?.trim() ||
     (session?.turnState === "failed"
       ? "The request failed before a response was available. Check the request trace for details."
       : "");
-  const continuing =
-    Boolean(latest?.failureReason) && session?.turnState === "processing";
+  const continuing = Boolean(latest?.failureReason) && session?.turnState === "running";
   const unsettled = useMemo(
     () =>
-      continuing
-        ? rows.items.filter((item) => item.kind !== "liveAssistant")
-        : rows.items,
-    [continuing, rows.items],
+      continuing ? messages.filter((item) => item.kind !== "liveAssistant") : messages,
+    [continuing, messages],
   );
   /* an input's text and a reply's live text, once shown, stay shown while a
      later read is still loading their message; any other message still
@@ -997,7 +969,11 @@ export const TranscriptPanel = memo(function TranscriptPanel({
       };
     return arrivedRef.current.keys;
   }, [turns, sessionKey, rows.joined]);
-  const entries = useMemo(() => groupTranscript(turns), [turns]);
+  const { latestRequestId, latestRequestDocId, turnState } = session ?? {};
+  const entries = useMemo(
+    () => groupTranscript(turns, { latestRequestId, latestRequestDocId, turnState }),
+    [turns, latestRequestId, latestRequestDocId, turnState],
+  );
   /* each drawn item's message number, by its item key: a group's key is
      the key of the item it opens with */
   const sequences = useMemo(
@@ -1384,6 +1360,12 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                             workers={entry.background && workers}
                             changes={changes.get(entry.key)}
                             worked={worked.get(entry.key)}
+                            model={
+                              entry.item.kind === "assistantMessage" &&
+                              entry.item.requestId
+                                ? models.get(entry.item.requestId)
+                                : undefined
+                            }
                             day={dayOpens.get(entry.key) ?? null}
                             kept={keptOf(entry.item)}
                           />
@@ -1417,7 +1399,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                         }
                       />
                     )}
-                    {showError && (
+                    {!continuing && showError && (
                       <Notice
                         tone="destructive"
                         title="This turn couldn't finish"
@@ -1464,7 +1446,10 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                             refusedModel={session?.inferenceRefusedModel ?? null}
                           />
                         ) : (
-                          <ActivityLine status={status} />
+                          <ActivityLine
+                            status={status?.label ?? null}
+                            animated={status?.animated}
+                          />
                         )}
                       </div>
                     </div>

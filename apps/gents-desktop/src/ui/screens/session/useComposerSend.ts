@@ -18,7 +18,7 @@ export function useAgentChoice() {
 }
 
 /** `/goal` and a space begin a goal's objective, typed or in goal mode. */
-const GOAL_COMMAND = /^\s*\/goal\s+(?=\S)/;
+export const GOAL_COMMAND = /^\s*\/goal\s+(?=\S)/;
 
 export function useComposerSend(agentDid: string | null | undefined) {
   const mounted = useRef(true);

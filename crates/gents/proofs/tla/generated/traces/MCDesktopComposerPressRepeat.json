@@ -1,0 +1,42 @@
+{
+  "config": "MCDesktopComposerPressRepeat",
+  "constants": {
+    "Fault": "Repeat"
+  },
+  "expect": "violates OnePressOneAction",
+  "spec": "DesktopComposerPress",
+  "steps": [
+    {
+      "action": "Press",
+      "actor": null,
+      "after": {
+        "draft": false,
+        "owner": "A",
+        "pressed": "stop",
+        "result": "pending"
+      },
+      "before": {
+        "draft": false,
+        "owner": "A",
+        "pressed": "none",
+        "result": "pending"
+      }
+    },
+    {
+      "action": "Repeat",
+      "actor": null,
+      "after": {
+        "draft": false,
+        "owner": "A",
+        "pressed": "stop",
+        "result": "wrong"
+      },
+      "before": {
+        "draft": false,
+        "owner": "A",
+        "pressed": "stop",
+        "result": "pending"
+      }
+    }
+  ]
+}

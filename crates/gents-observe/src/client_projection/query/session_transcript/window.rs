@@ -25,7 +25,7 @@ impl WindowReads {
             queries: 0,
             rows: 0,
             tip_floor: None,
-            calls: InferenceCalls::new(node).session(session),
+            calls: InferenceCalls::new(node).session_targets(session),
             profiles: ProfileList::new(node),
         }
     }

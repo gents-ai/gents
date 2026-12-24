@@ -11,8 +11,9 @@ use defra_node::defra_pinc::parse_public_peer_addr;
 use defra_node::Node as EmbeddedNode;
 use defra_p2p_adapter::{P2POperations, P2pDocumentRequest, ReplicationFilter, TransportPeerId};
 use gents_protocol::enrollment::{
-    decode_offer, derive_enrollment_id, enrollment_schema_fingerprint, EnrollmentOfferRecord,
-    EnrollmentRequestRecord, EnrollmentSealingKeys, ENROLLMENT_PROTOCOL_VERSION,
+    decode_offer, derive_enrollment_id, enrollment_schema_fingerprint, invite_window_error_at,
+    EnrollmentOfferRecord, EnrollmentRequestRecord, EnrollmentSealingKeys, InviteWindowError,
+    ENROLLMENT_PROTOCOL_VERSION,
 };
 use nuclei::time::timeout;
 use serde::Deserialize;
@@ -346,42 +347,26 @@ pub fn validate_fresh_window(issued_at: &str, expires_at: &str) -> Result<()> {
 }
 
 fn validate_fresh_window_at(issued_at: &str, expires_at: &str, now: DateTime<Utc>) -> Result<()> {
-    let issued = DateTime::parse_from_rfc3339(issued_at).context("parsing offer issued_at")?;
-    let expires = DateTime::parse_from_rfc3339(expires_at).context("parsing offer expires_at")?;
-    anyhow::ensure!(
-        issued <= now + chrono::Duration::seconds(30),
-        "enrollment offer is from the future"
-    );
-    anyhow::ensure!(expires > now, "enrollment offer has expired");
-    anyhow::ensure!(
-        issued <= expires,
-        "enrollment offer expires before issuance"
-    );
-    anyhow::ensure!(
-        expires - issued <= super::enrollment_offer::MAX_OFFER_VALIDITY,
-        "enrollment offer validity window is too long"
-    );
-    Ok(())
-}
-
-#[cfg(test)]
-mod invite_window_tests {
-    use super::*;
-
-    #[test]
-    fn freshness_matches_the_executable_model() {
-        use gents_lean_vocab::families::enrollment_invite_admissible as family;
-        family::replay(|input| {
-            let timestamp =
-                |seconds: u64| DateTime::from_timestamp(seconds.try_into().unwrap(), 0).unwrap();
-            validate_fresh_window_at(
-                &timestamp(input.issued).to_rfc3339(),
-                &timestamp(input.expires).to_rfc3339(),
-                timestamp(input.now),
-            )
-            .is_ok()
-        });
+    let issued = DateTime::parse_from_rfc3339(issued_at)
+        .context("parsing offer issued_at")?
+        .with_timezone(&Utc);
+    let expires = DateTime::parse_from_rfc3339(expires_at)
+        .context("parsing offer expires_at")?
+        .with_timezone(&Utc);
+    match invite_window_error_at(issued, expires, now) {
+        None => {}
+        Some(InviteWindowError::FromFuture) => {
+            anyhow::bail!("enrollment offer is from the future")
+        }
+        Some(InviteWindowError::Expired) => anyhow::bail!("enrollment offer has expired"),
+        Some(InviteWindowError::Reversed) => {
+            anyhow::bail!("enrollment offer expires before issuance")
+        }
+        Some(InviteWindowError::TooLong) => {
+            anyhow::bail!("enrollment offer validity window is too long")
+        }
     }
+    Ok(())
 }
 
 pub async fn local_enrollment_ticket(

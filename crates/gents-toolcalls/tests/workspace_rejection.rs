@@ -263,6 +263,11 @@ async fn pending_interrupt_and_expiry_release_workspace_bindings_atomically() {
             if interrupted { "interrupted" } else { "dead" }
         );
         assert_eq!(
+            observed["AgentRequest"][0]["terminal_output"],
+            serde_json::json!({"kind": "no_message"}),
+            "a reader keeps a terminal request without its output as loading"
+        );
+        assert_eq!(
             observed["WorkspaceBinding"][0]["lifecycle_state"],
             "released"
         );

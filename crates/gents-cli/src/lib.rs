@@ -271,6 +271,15 @@ Examples:
   gents runtime diagnose
   gents runtime diagnose --home /path/to/home
   gents runtime diagnose --graphql http://127.0.0.1:9191/api/v0/graphql";
+const RUNTIME_MCP_AFTER_HELP: &str = "\
+Examples:
+  gents runtime mcp connect
+  gents runtime mcp serve
+  gents runtime mcp revoke
+
+`connect` gives the adapter its own client, approves it as you and prints the
+bearer token once. `serve` listens on loopback; put a TLS proxy or tunnel in
+front for a remote assistant. `revoke` ends its access.";
 const TOOLS_AFTER_HELP: &str = "\
 Examples:
   gents config tools explain
@@ -386,6 +395,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                     agent: cli.agent,
                     print: cli.print,
                     max_turns: cli.max_turns,
+                    write_within: cli.write_within,
                     steer: cli.steer,
                     detach: cli.detach,
                     prompt: cli.prompt,
@@ -533,6 +543,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             RuntimeCommand::Reset(args) => commands::reset::reset(args).await,
             RuntimeCommand::Diagnose(args) => commands::diagnose::diagnose(args).await,
             RuntimeCommand::P2p { command } => commands::p2p::dispatch(command, &runtime).await,
+            RuntimeCommand::Mcp { command } => commands::mcp_adapter::dispatch(command).await,
             RuntimeCommand::Desktop { command } => commands::desktop::run(command).await,
             RuntimeCommand::Version => {
                 print!("{}", version::version_text());

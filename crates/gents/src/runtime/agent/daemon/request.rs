@@ -307,7 +307,17 @@ impl AgentDaemon {
                     request.session_id.clone(),
                 )),
             ));
+            let key = gents_inference::inference_observation::InferenceKey {
+                node: request.node_did.clone(),
+                session: request.session_id.clone(),
+                request: request.request_id.clone(),
+                generation: lifecycle.execution_generation()?.to_owned(),
+            };
+            let observations = self.inference_observations.clone();
+            let observation =
+                std::sync::LazyLock::new(move || observations.begin(key).map(std::sync::Arc::new));
             let inputs = prepare::RequestInputs {
+                observation: &|| std::sync::LazyLock::force(&observation).clone(),
                 request: &request,
                 request_commit_cid: &request_commit_cid,
                 agent_name: &agent_name,
@@ -394,6 +404,7 @@ impl AgentDaemon {
                     workspace_cwd_set = trace_attrs.workspace_cwd_set,
                 ))
                 .await;
+            drop(observation);
 
             // A failed or timed-out graceful drain has an uncertain durable
             // extent: do not claim the received bytes were saved.

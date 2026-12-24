@@ -1106,7 +1106,7 @@ export function createDesktopUiHarness(
       sessionId: "session-notices-continued",
       title: "Summarize the release notes",
       previewText: "Summarize the release notes",
-      turnState: "processing",
+      turnState: "running",
       latestRequestId: "request-notices-continued",
       latestRequestOutcome: harnessRequestOutcome({ failureReason: overloaded }),
       timelineItems: [
@@ -2185,6 +2185,9 @@ export function createDesktopUiHarness(
     },
     async decideRuntimeAccess() {
       throw new Error("No device access request is selected.");
+    },
+    async createRuntimeInvite() {
+      throw new Error("Runtime invitations are unavailable in the UI harness.");
     },
     async recoverHome() {
       throw new Error("This home is not shared with other devices.");
@@ -3724,6 +3727,7 @@ export function createDesktopUiHarness(
               tools: [
                 {
                   itemKey: "large-exec",
+                  requestId: session.latestRequestId,
                   toolName: "gents_exec",
                   statusKind: state === "running" ? "running" : "success",
                   reconstruction: HARNESS_READY_RECONSTRUCTION,

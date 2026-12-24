@@ -83,7 +83,7 @@ export function StreamText({
     const tick = (now: number) => {
       const dt = now - last;
       last = now;
-      const next = stepReveal(reveal.current, target.current.length, now, dt);
+      const next = stepReveal(reveal.current, target.current.length, dt);
       reveal.current = next;
       const length = revealedLength(target.current, next.shown, drawn.current);
       if (length !== drawn.current) {

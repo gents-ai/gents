@@ -1,5 +1,5 @@
 ---- MODULE DesktopInterrupt ----
-\* lean: ClientShell.InterruptControl.control, ClientShell.InterruptControl.acceptsEscape, ClientShell.InterruptControl.placement
+\* lean: ClientShell.InterruptControl.control, ClientShell.InterruptControl.composerAction, ClientShell.InterruptControl.acceptsEscape, ClientShell.InterruptControl.placement
 \* crates: gents-observe
 \* models: ClientShell.InterruptControl.route, ClientShell.InterruptControl.target, ClientShell.SessionTurn.queuedBehind, ClientShell.SessionTurn.orderedQueued, SessionQueue.ordinary_queued_input_never_folds
 \* paths: apps/gents-desktop/src/hooks/turnControl.ts, apps/gents-desktop/src/ui/screens/stream-reveal.ts, apps/gents-desktop/src/hooks/chatStore.ts, apps/gents-desktop/src/ui/screens/PendingTray.tsx, apps/gents-desktop/src/hooks/chatActions.ts, apps/gents-desktop/src/ui/hooks/useClient.ts, apps/gents-desktop/src/hooks/desktopApp.ts, apps/gents-desktop/src/hooks/sessionStore.ts, apps/gents-desktop/src/ui/screens/session/OpenSession.tsx, apps/gents-desktop/src/ui/screens/session/OpenSessionComposer.tsx, apps/gents-desktop/src/ui/screens/pendingInputs.ts, apps/gents-desktop/src/ui/screens/activity-status.ts
@@ -28,6 +28,8 @@ Button == IF (draft /\ Fault = "Draft") \/ (Sending /\ State = "running" /\ Faul
               \/ (Sending /\ State = "waiting_for_claim" /\ Fault = "Waiting")
           THEN "hidden"
           ELSE control(Phase, State, Owner \in requested, Owner \in observed /\ Fault # "Observed")
+Primary == composerAction(IF Fault = "SteerAfterStop" /\ Button = "stopping" THEN "available" ELSE Button,
+                          State = "running", draft, TRUE)
 Target == IF Fault = "Unseen" /\ Awaiting /\ ~Live THEN "U"
           ELSE IF Button = "hidden" THEN "none" ELSE Owner
 Linked == input = "queued" /\ turn = "A"
@@ -47,7 +49,7 @@ Write ==
 
 Send ==
     /\ ~away /\ Live /\ draft /\ turn = "A" /\ input = "absent"
-    /\ delivery' \in (IF life = "running" THEN {"queue", "steer"} ELSE {"queue"})
+    /\ delivery' \in {Primary, composerAction(Button, State = "running", draft, FALSE)}
     /\ input' = "sent" /\ draft' = FALSE
     /\ UNCHANGED <<screen, ack, localRow, stops>>
 
@@ -133,6 +135,7 @@ Reject ==
 Next == Write \/ Send \/ Acknowledge \/ ObserveQueue \/ Fold \/ Publish \/ Start
         \/ Handoff \/ Claim \/ Navigate \/ Click \/ Escape \/ KeyUp \/ Accept \/ Reject \/ ObserveStop
 Spec == Init /\ [][Next]_vars
+NoSteerAfterStop == Button = "stopping" => Primary # "steer"
 StopWhileDrafting == Live /\ draft => Button # "hidden"
 StopDuringSubmission == Live /\ Sending => Button # "hidden"
 OnlyDisplayedOwner == Target = (IF Live THEN Owner ELSE "none")

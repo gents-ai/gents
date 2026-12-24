@@ -1,3 +1,9 @@
+import pressAction from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopComposerPressAction.json";
+import pressOwner from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopComposerPressOwner.json";
+import pressRepeat from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopComposerPressRepeat.json";
+import pressGreen from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopComposerPress.sample-1.json";
+import { preferences } from "../src/ui/preferences";
+import traceSteerAfterStop from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptSteerAfterStop.json";
 import traceUnfenced from "../../../crates/gents/proofs/tla/generated/traces/MCConversationVisibilityUnfenced.json";
 import traceHandoff from "../../../crates/gents/proofs/tla/generated/traces/MCConversationVisibilityHandoff.json";
 import { chat } from "../src/hooks/chatStore";
@@ -383,10 +389,10 @@ describe("SessionScreen canonical composer admission", () => {
     expect(sendChatMessage).not.toHaveBeenCalled();
   });
 
-  it("queues a follow-up by default, and steers one sent with the modified Enter", async () => {
+  it("steers a follow-up by default, and queues one sent with the modified Enter", async () => {
     for (const [metaKey, delivery] of [
-      [false, "queue"],
-      [true, "steer"],
+      [false, "steer"],
+      [true, "queue"],
     ] as const) {
       let release!: () => void;
       const pending = new Promise<void>((resolve) => (release = resolve));
@@ -420,7 +426,8 @@ describe("SessionScreen canonical composer admission", () => {
     renderScreen(app);
     expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
     typeInComposer(screen.getByLabelText("Message"), "follow up");
-    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Steer" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
 
     hold(app, heldSession({ turnState: "interrupted" }));
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
@@ -458,6 +465,7 @@ const userEntry = (
 describe("SessionScreen messages queued behind a running turn", () => {
   it.each([
     traceClaim,
+    traceSteerAfterStop,
     traceDraft,
     traceDuplicate,
     traceForget,
@@ -569,7 +577,7 @@ describe("SessionScreen messages queued behind a running turn", () => {
           await act(async () => {
             fireEvent.keyDown(field(), {
               key: "Enter",
-              metaKey: after.delivery === "steer",
+              metaKey: after.delivery === "queue",
             });
           });
           await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
@@ -578,7 +586,12 @@ describe("SessionScreen messages queued behind a running turn", () => {
         case "Click":
         case "Escape": {
           const calls = interruptRequest.mock.calls.length;
-          if (action === "Click") fireEvent.click(button("Stop"));
+          if (action === "Click" && before.draft) {
+            await userEvent.click(button("Add to message"));
+            await userEvent.click(
+              await screen.findByRole("menuitem", { name: "Stop current turn" }),
+            );
+          } else if (action === "Click") fireEvent.click(button("Stop"));
           else fireEvent.keyDown(field(), { key: "Escape", repeat: before.held });
           if (action === "Escape" && before.held)
             expect(interruptRequest).toHaveBeenCalledTimes(calls);
@@ -639,12 +652,16 @@ describe("SessionScreen messages queued behind a running turn", () => {
         const calls = interruptRequest.mock.calls.length;
         fireEvent.keyDown(field(), { key: "Escape" });
         expect(interruptRequest).toHaveBeenCalledTimes(calls);
-      } else if (
-        owed.includes(current) ||
-        (after.observed as string[]).includes(current)
-      ) {
-        expect(button("Stopping…")).toBeDisabled();
-      } else expect(button("Stop")).toBeEnabled();
+      } else {
+        const stopping =
+          owed.includes(current) || (after.observed as string[]).includes(current);
+        if (after.draft) {
+          expect(
+            button(!stopping && after.life === "running" ? "Steer" : "Queue"),
+          ).toBeEnabled();
+        } else if (stopping) expect(button("Stopping…")).toBeDisabled();
+        else expect(button("Stop")).toBeEnabled();
+      }
       if (after.draft) expect(composerText(field())).toBe(message);
       if (after.input === "queued" || (after.input === "sent" && after.ack)) {
         expect(screen.getAllByTestId("queued-input")).toHaveLength(1);
@@ -658,6 +675,182 @@ describe("SessionScreen messages queued behind a running turn", () => {
       }
     }
     await act(async () => accepted.resolve());
+  });
+
+  it.each([pressAction, pressOwner, pressRepeat, pressGreen])(
+    "replays $config through the shared action button",
+    async (trace) => {
+      const interruptRequest = vi.fn(() => new Promise<void>(() => {}));
+      const first = trace.steps[0]!.before;
+      const session = heldSession({
+        turnState: "running",
+        latestRequestId: first.owner,
+      });
+      const { app, sendChatMessage } = screenApp({
+        session,
+        api: { interruptRequest },
+      });
+      renderScreen(app);
+      const field = screen.getByLabelText("Message");
+      if (first.draft) typeInComposer(field, "one more thing");
+      const primary = () =>
+        within(screen.getByTestId("composer")).getByRole("button", {
+          name: /^(Stop|Steer)$/,
+        });
+      for (const { action, after } of trace.steps) {
+        switch (action) {
+          case "Press":
+            fireEvent.pointerDown(primary());
+            break;
+          case "Handoff":
+            hold(app, { ...session, latestRequestId: after.owner });
+            break;
+          case "Clear":
+            typeInComposer(field, "");
+            break;
+          case "Release":
+            fireEvent.pointerUp(primary());
+            await act(async () => {
+              fireEvent.click(primary());
+            });
+            break;
+          case "Repeat":
+            expect(fireEvent.keyDown(primary(), { key: "Enter", repeat: true })).toBe(
+              false,
+            );
+            break;
+          default:
+            throw new Error("Unmapped button step " + action);
+        }
+        expect(interruptRequest).toHaveBeenCalledTimes(
+          after.result === "ok" && !first.draft ? 1 : 0,
+        );
+        expect(sendChatMessage).toHaveBeenCalledTimes(
+          after.result === "ok" && first.draft ? 1 : 0,
+        );
+      }
+    },
+  );
+
+  it("blocks held Enter and a Space press crossing a handoff", async () => {
+    const interruptRequest = vi.fn(() => new Promise<void>(() => {}));
+    const session = heldSession({ turnState: "running", latestRequestId: "A" });
+    const { app } = screenApp({ session, api: { interruptRequest } });
+    renderScreen(app);
+    const user = userEvent.setup();
+    const stop = screen.getByRole("button", { name: "Stop" });
+    stop.focus();
+    await user.keyboard("[Space>]");
+    hold(app, { ...session, latestRequestId: "B" });
+    await user.keyboard("[/Space]");
+    expect(fireEvent.keyDown(stop, { key: "Enter", repeat: true })).toBe(false);
+    expect(interruptRequest).not.toHaveBeenCalled();
+    await user.keyboard("[Enter]");
+    expect(interruptRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: "B" }),
+    );
+  });
+
+  it("ignores a held Stop across handoff and accepts a fresh press", async () => {
+    const interruptRequest = vi.fn(() => new Promise<void>(() => {}));
+    const session = heldSession({ turnState: "running", latestRequestId: "A" });
+    const { app } = screenApp({ session, api: { interruptRequest } });
+    renderScreen(app);
+    const stop = () => screen.getByRole("button", { name: "Stop" });
+    const user = userEvent.setup();
+    await user.pointer({ target: stop(), keys: "[MouseLeft>]" });
+    hold(app, { ...session, latestRequestId: "B" });
+    await user.pointer({ target: stop(), keys: "[/MouseLeft]" });
+    expect(interruptRequest).not.toHaveBeenCalled();
+    await user.click(stop());
+    expect(interruptRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: "B" }),
+    );
+  });
+
+  it("closes the draft action menu when its turn changes", async () => {
+    const interruptRequest = vi.fn(() => new Promise<void>(() => {}));
+    const session = heldSession({ turnState: "running", latestRequestId: "A" });
+    const { app, sendChatMessage } = screenApp({ session, api: { interruptRequest } });
+    renderScreen(app);
+    typeInComposer(screen.getByLabelText("Message"), "keep this");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Add to message" }));
+    const item = await screen.findByRole("menuitem", { name: "Stop current turn" });
+    await user.pointer({ target: item, keys: "[MouseLeft>]" });
+    hold(app, { ...session, latestRequestId: "B" });
+    expect(item).not.toBeInTheDocument();
+    await user.pointer({ target: document.body, keys: "[/MouseLeft]" });
+    expect(interruptRequest).not.toHaveBeenCalled();
+    expect(sendChatMessage).not.toHaveBeenCalled();
+    expect(composerText(screen.getByLabelText("Message"))).toBe("keep this");
+  });
+
+  it("does not offer chat delivery for a pasted goal while busy", async () => {
+    const { app, sendChatMessage } = screenApp({
+      session: heldSession({ turnState: "running" }),
+    });
+    renderScreen(app);
+    const field = screen.getByLabelText("Message");
+    typeInComposer(field, "/goal Write docs");
+    expect(screen.getByRole("button", { name: "Set Goal" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+    expect(sendChatMessage).not.toHaveBeenCalled();
+    expect(composerText(field)).toBe("/goal Write docs");
+    await userEvent.click(screen.getByRole("button", { name: "Add to message" }));
+    expect(screen.queryByRole("menuitem", { name: "Queue for later" })).toBeNull();
+  });
+
+  it("offers the alternate delivery from the menu for either preference", async () => {
+    for (const setting of ["steer", "queue"] as const) {
+      preferences.setFollowUp(setting);
+      const { app, sendChatMessage } = screenApp({
+        session: heldSession({ turnState: "running" }),
+      });
+      const view = renderScreen(app);
+      try {
+        typeInComposer(screen.getByLabelText("Message"), "later");
+        expect(
+          screen.getByRole("button", { name: setting === "steer" ? "Steer" : "Queue" }),
+        ).toBeEnabled();
+        expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+        await userEvent.click(screen.getByRole("button", { name: "Add to message" }));
+        const alternate = setting === "steer" ? "Queue for later" : "Steer this turn";
+        await userEvent.click(await screen.findByRole("menuitem", { name: alternate }));
+        await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+        expect(sendChatMessage.mock.calls[0]![0].delivery).toBe(
+          setting === "steer" ? "queue" : "steer",
+        );
+      } finally {
+        view.unmount();
+        preferences.setFollowUp("steer");
+      }
+    }
+  });
+
+  it("keeps Stop reachable with a draft and never steers into a stopping turn", async () => {
+    const interruptRequest = vi.fn(() => new Promise<void>(() => {}));
+    const { app, sendChatMessage } = screenApp({
+      session: heldSession({ turnState: "running" }),
+      api: { interruptRequest },
+    });
+    renderScreen(app);
+    const field = screen.getByLabelText("Message");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(interruptRequest).not.toHaveBeenCalled();
+    typeInComposer(field, "save this");
+    await userEvent.click(screen.getByRole("button", { name: "Add to message" }));
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Stop current turn" }),
+    );
+    expect(interruptRequest).toHaveBeenCalledTimes(1);
+    expect(composerText(field)).toBe("save this");
+    expect(screen.getByRole("button", { name: "Queue" })).toBeEnabled();
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+    expect(sendChatMessage.mock.calls[0]![0].delivery).toBe("queue");
   });
 
   it("sends a direct steer from the composer without needing a keyboard shortcut", async () => {
@@ -961,7 +1154,7 @@ describe("SessionScreen messages queued behind a running turn", () => {
     renderScreen(app);
     const field = screen.getByLabelText("Message");
     typeInComposer(field, "for A");
-    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
     hold(app, { ...first, latestRequestId: "B", latestRequestDocId: "doc-B" });
     await act(async () => accepted.resolve());
@@ -1114,7 +1307,7 @@ describe("SessionScreen messages queued behind a running turn", () => {
     expect(message).not.toHaveAttribute("aria-disabled");
     expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
     await typeText(message, "one more thing");
-    await user.click(screen.getByRole("button", { name: "Send" }));
+    await user.click(screen.getByRole("button", { name: "Steer" }));
     expect(sendChatMessage).toHaveBeenCalledWith(
       expect.objectContaining({ content: "one more thing", sessionId: "session" }),
     );
