@@ -20,8 +20,8 @@ use gents_store::local::document_acp::{
 use nuclei::sync::Mutex;
 use serde::{Deserialize, Serialize};
 use vera_embedded::{
-    AdministrativeCommand, DeviceChange, DeviceSet, OperatorApproval, PublicKey,
-    SignedAdministrativeRequest,
+    AdministrativeCommand, AdministrativeRequest, DeviceChange, DeviceSet, OperatorApproval,
+    PublicKey, SignedAdministrativeRequest,
 };
 
 use super::switch::run_blocking_record;
@@ -120,7 +120,7 @@ pub(super) fn now() -> u64 {
 pub(super) async fn approved(
     owner: &ConfigAccess,
     account: &identity::Did,
-    request: vera_embedded::AdministrativeRequest,
+    request: AdministrativeRequest,
 ) -> Result<SignedAdministrativeRequest> {
     let digest = request
         .signing_digest()
@@ -546,6 +546,25 @@ fn withdraw_interrupted_pairing(voter_certified: bool) -> bool {
     !voter_certified
 }
 
+async fn withdrawal_request(
+    hosted: &defra_node::EmbeddedVeraNode,
+    device: [u8; 32],
+) -> Result<Option<AdministrativeRequest>> {
+    let (sequence, certified) = hosted
+        .device_voter_status(&device)
+        .await
+        .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?;
+    if !withdraw_interrupted_pairing(certified) {
+        return Ok(None);
+    }
+    Ok(Some(AdministrativeRequest {
+        genesis_id: hosted.genesis_id(),
+        sequence,
+        expires_at: now() + REQUEST_LIFETIME.as_secs(),
+        command: AdministrativeCommand::RemoveDevice(device),
+    }))
+}
+
 /// Withdraw a pending pairing unless its joining device has already reached
 /// certified voter enrollment. Callers must have established that the
 /// candidate was not a member before beginning this pairing.
@@ -587,8 +606,7 @@ pub async fn withdraw_unenrolled_device(
         };
     }
     let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
-    let key = embedded_vera::device_key(expected_key)?;
-    let raw = key_bytes(&key)?;
+    let raw = key_bytes(&embedded_vera::device_key(expected_key)?)?;
     recover_pending_add(data, node, &raw).await?;
     let state = hosted
         .devices()
@@ -601,31 +619,10 @@ pub async fn withdraw_unenrolled_device(
         return Ok(());
     }
 
-    // Capture the finalized administrative sequence before checking the voter.
-    // An enrollment that finalizes after the check takes this sequence first;
-    // resending this removal cannot then remove the newly certified device.
-    let removal = if record == StateRecord::Listed {
-        Some(
-            hosted
-                .device_request(
-                    DeviceChange::Remove(key),
-                    now() + REQUEST_LIFETIME.as_secs(),
-                )
-                .await
-                .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?,
-        )
-    } else {
-        None
-    };
-    let certified = hosted
-        .device_voter(&raw)
-        .await
-        .map_err(|source| DocumentAcpError::DevicesNotChanged(Box::new(source)))?
-        .is_some();
-    if !withdraw_interrupted_pairing(certified) {
+    let Some(request) = withdrawal_request(hosted, raw).await? else {
         return clear_pairing_grant(data, expected_key).await;
-    }
-    if let Some(request) = removal {
+    };
+    if record == StateRecord::Listed {
         let signed = approved(owner, account, request).await?;
         if let Err(unsettled) = administer(hosted, &signed).await {
             if matches!(hosted.device_voter(&raw).await, Ok(Some(_))) {

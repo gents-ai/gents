@@ -225,16 +225,26 @@ theorem any_new_device_keeps_membership_within_intersecting_quorum (currentCount
 /-- Decision: an interrupted pairing of a previously unlisted candidate is
 withdrawn only until its voter enrollment is certified. Certification requires
 its initialized backup to have answered the device channel, so an unseen
-confirmation does not withdraw a completed enrollment. The reconciliation and
-certification actors serialize on the membership lock. Before reading voter
-certification, reconciliation captures the administrative sequence for the
-removal, so an in-flight enrollment consuming it prevents a stale removal.
+confirmation does not withdraw a completed enrollment. The finalized roster
+supplies voter certification and the removal sequence together. Even if that
+roster lags, enrollment consumes its sequence before a stale removal can apply.
 The decision is applied only to keys owned by the interrupted pairing. -/
 def withdrawInterruptedPairing (voterCertified : Bool) : Bool :=
   !voterCertified
 
 theorem a_certified_pairing_survives_a_lost_confirmation :
     withdrawInterruptedPairing true = false := rfl
+
+/-- Once enrollment finalizes, every snapshot either shows the voter or
+names a sequence that the deployment no longer accepts. -/
+theorem a_lagging_roster_cannot_withdraw_an_enrolled_device
+    (observed current : Nat) (voter : Bool)
+    (snapshot : voter = true ∨ observed < current) :
+    ¬ (withdrawInterruptedPairing voter = true ∧ observed = current) := by
+  rintro ⟨withdraw, rfl⟩
+  rcases snapshot with rfl | stale
+  · simp [withdrawInterruptedPairing] at withdraw
+  · exact Nat.lt_irrefl _ stale
 
 /-- What the pairing's journal says of its ACP grant. -/
 inductive PairingGrant where

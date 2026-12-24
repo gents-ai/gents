@@ -73,7 +73,7 @@ tracing.workspace = true
 uuid.workspace = true
 workers = { workspace = true, optional = true }
 vera-crypto.workspace = true
-vera-delegation.workspace = true
+vera-delegation = { workspace = true, features = ["policy-cmd"] }
 ed25519-dalek = { version = "3", optional = true }
 hex = "0.4"
 vera = { workspace = true, optional = true }

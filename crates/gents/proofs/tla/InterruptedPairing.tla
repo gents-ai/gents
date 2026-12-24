@@ -4,11 +4,11 @@
 EXTENDS LeanDecision_DeviceList, Naturals
 
 \* The membership lock protects pairing and cleanup decisions, but finalized
-\* enrollment can arrive after its worker released the lock. A withdrawal
-\* reads the administrative sequence before checking voter certification; a
-\* certification that intervenes consumes that sequence.
+\* enrollment can finalize after its worker releases the lock. Vera's roster
+\* may still show the pre-enrollment snapshot. Its sequence must travel with
+\* that observation, since enrollment already consumed it in live state.
 CONSTANTS RecordFirst, PreserveCertified, MembershipLock, SequenceFence, KeepFailedRollback, ResolvePendingAdd, KeepAmbiguousGrant,
-          ObservePriorGrant, ConfirmGrants
+          ObservePriorGrant, ConfirmGrants, PairedSnapshot
 VARIABLES pending, listed, admitted, received, certified, stopped, reconciled,
           enrolling, reconciling, inFlight, sequence, removeSequence, mayRemove, addInFlight, grant, independent, kept
 vars == <<pending, listed, admitted, received, certified, stopped, reconciled,
@@ -113,12 +113,18 @@ Interrupt ==
   /\ UNCHANGED <<pending, listed, admitted, received, certified, reconciled,
                  enrolling, reconciling, inFlight, sequence, removeSequence, mayRemove, addInFlight, grant, independent, kept>>
 
+\* This model has one enrollment. Until the roster catches up, its previous
+\* snapshot remains readable even after the live sequence has advanced.
+Snapshots == {[voter |-> FALSE, next |-> 0], [voter |-> certified, next |-> sequence]}
+
 BeginReconcile ==
   /\ stopped /\ ~reconciled /\ ~reconciling
   /\ (~addInFlight \/ ~ResolvePendingAdd)
   /\ (~enrolling \/ ~MembershipLock)
-  /\ reconciling' = TRUE /\ removeSequence' = sequence
-  /\ mayRemove' = (pending /\ (withdrawInterruptedPairing(certified) \/ ~PreserveCertified))
+  /\ reconciling' = TRUE
+  /\ \E roster \in Snapshots :
+       /\ removeSequence' = IF PairedSnapshot THEN roster.next ELSE sequence
+       /\ mayRemove' = (pending /\ (withdrawInterruptedPairing(roster.voter) \/ ~PreserveCertified))
   /\ UNCHANGED <<pending, listed, admitted, received, certified, stopped, reconciled,
                  enrolling, inFlight, sequence, addInFlight, grant, independent, kept>>
 

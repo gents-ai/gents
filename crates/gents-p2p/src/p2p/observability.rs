@@ -67,6 +67,14 @@ pub struct P2pSyncStatusSnapshot {
     pub pending_dag_retry_dispatched: u64,
     pub pending_dag_retry_suppressed: u64,
     pub pending_dag_fetch_deferred_unavailable: u64,
+    #[serde(default)]
+    pub dag_fetch_doc_waits: u64,
+    #[serde(default)]
+    pub dag_fetch_doc_claims_full: u64,
+    #[serde(default)]
+    pub dag_fetch_doc_completed_cleared: u64,
+    #[serde(default)]
+    pub dag_fetch_have_walk_capped: u64,
     pub pending_dag_fetch_deferred_contention: u64,
     pub pending_dag_fetch_deferred_busy: u64,
     pub car_busy_responses: u64,
@@ -581,6 +589,10 @@ mod tests {
             pending_dag_retry_dispatched: 61,
             pending_dag_retry_suppressed: 67,
             pending_dag_fetch_deferred_unavailable: 69,
+            dag_fetch_doc_waits: 101,
+            dag_fetch_doc_claims_full: 103,
+            dag_fetch_doc_completed_cleared: 107,
+            dag_fetch_have_walk_capped: 109,
             pending_dag_fetch_deferred_contention: 68,
             pending_dag_fetch_deferred_busy: 76,
             car_busy_responses: 77,
@@ -841,6 +853,10 @@ mod tests {
                 pending_dag_retry_dispatched: 61,
                 pending_dag_retry_suppressed: 67,
                 pending_dag_fetch_deferred_unavailable: 69,
+                dag_fetch_doc_waits: 101,
+                dag_fetch_doc_claims_full: 103,
+                dag_fetch_doc_completed_cleared: 107,
+                dag_fetch_have_walk_capped: 109,
                 pending_dag_fetch_deferred_contention: 68,
                 pending_dag_fetch_deferred_busy: 76,
                 car_busy_responses: 77,
@@ -867,6 +883,25 @@ mod tests {
             },
             "the observability adapter must map every pinned DefraDB sync field without drift"
         );
+    }
+
+    #[test]
+    fn older_sync_status_defaults_missing_document_fetch_counters_to_zero() {
+        let mut wire = pinned_upstream_wire();
+        let status = wire.as_object_mut().unwrap();
+        for field in [
+            "dag_fetch_doc_waits",
+            "dag_fetch_doc_claims_full",
+            "dag_fetch_doc_completed_cleared",
+            "dag_fetch_have_walk_capped",
+        ] {
+            assert!(status.remove(field).is_some());
+        }
+        let adapted = JsonP2pSyncStatusAdapter.adapt(&wire).unwrap();
+        assert_eq!(adapted.dag_fetch_doc_waits, 0);
+        assert_eq!(adapted.dag_fetch_doc_claims_full, 0);
+        assert_eq!(adapted.dag_fetch_doc_completed_cleared, 0);
+        assert_eq!(adapted.dag_fetch_have_walk_capped, 0);
     }
 
     /// The DAG-fetch arbitration estimates DefraDB adds to `SyncStatus` and each

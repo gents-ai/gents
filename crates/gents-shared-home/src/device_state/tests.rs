@@ -430,15 +430,17 @@ async fn enrollment_finality_consumes_the_sequence_of_a_prepared_withdrawal() ->
     let key = paired.key_of(&paired.backup_home)?;
     let candidate = identity::Did::new(paired.backup_home.identity.did())?;
     let hosted = paired.active.embedded_vera().unwrap();
-    let removal = hosted
-        .device_request(DeviceChange::Remove(device_key(&key)?), super::now() + 300)
-        .await?;
+    let device = super::key_bytes(&device_key(&key)?)?;
+    let removal = super::withdrawal_request(hosted, device)
+        .await?
+        .expect("the backup has not enrolled");
     let signed = approved(&paired.owner, &account, removal).await?;
     paired
         .enrolls_backup(&paired.backup_home, &paired.backup)
         .await?;
     let refused = administer(hosted, &signed).await.unwrap_err();
     assert_eq!(refused.next, AdministerNext::Withdraw);
+    assert!(super::withdrawal_request(hosted, device).await?.is_none());
     super::withdraw_unenrolled_device(
         data,
         &paired.active,

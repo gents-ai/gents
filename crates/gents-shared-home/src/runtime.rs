@@ -203,7 +203,6 @@ async fn watch_switches(
                 }
             }
             Event::Demoted(Some(certificate)) => {
-                let certificate = vera_embedded::TermAuthorization::from(certificate);
                 let term = certificate.change().term;
                 if followed.is_none_or(|seen| term > seen) {
                     match desk.follow_demotion(certificate).await {
