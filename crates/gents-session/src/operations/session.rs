@@ -313,12 +313,10 @@ pub async fn get(
     )
     .await
     .map_err(SessionOperationError::passthrough_error)?;
-    entry.steers = crate::views::steers::load_steer_receipts(
-        access,
-        &SessionScope::from(&entry.session),
-    )
-    .await
-    .map_err(SessionOperationError::passthrough_error)?;
+    entry.steers =
+        crate::views::steers::load_steer_receipts(access, &SessionScope::from(&entry.session))
+            .await
+            .map_err(SessionOperationError::passthrough_error)?;
     Ok(entry)
 }
 

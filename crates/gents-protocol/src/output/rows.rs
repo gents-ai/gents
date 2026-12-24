@@ -261,9 +261,7 @@ pub fn provider_turn_index(message_key: &str, request_doc_id: &str) -> Option<u3
     match source {
         OutputSource::ProviderTurn {
             scope, turn_index, ..
-        } if scope.kind == crate::rendered_request::CaptureScopeKind::Inference => {
-            Some(turn_index)
-        }
+        } if scope.kind == crate::rendered_request::CaptureScopeKind::Inference => Some(turn_index),
         _ => None,
     }
 }
