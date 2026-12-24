@@ -623,6 +623,7 @@ fn normalize_request_items(body: &Value, source: Option<&str>) -> Vec<Normalized
         RenderedRequestSource::OpenAiResponses => normalize_responses_request(body),
         RenderedRequestSource::OpenAiChatCompletions => normalize_chat_request(body),
         RenderedRequestSource::ClaudeCliSubscription => normalize_anthropic_request(body),
+        RenderedRequestSource::GoogleInteractions => Vec::new(),
     }
 }
 

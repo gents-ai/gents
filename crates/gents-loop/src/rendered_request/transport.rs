@@ -250,6 +250,7 @@ async fn capture_or_refuse(
         RenderedRequestSource::OpenAiResponses => [0],
         RenderedRequestSource::OpenAiChatCompletions => [1],
         RenderedRequestSource::ClaudeCliSubscription => [2],
+        RenderedRequestSource::GoogleInteractions => [3],
     });
     hasher.update(body.as_ref());
     hasher.update(destination_fingerprint);

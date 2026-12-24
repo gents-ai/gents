@@ -38,6 +38,10 @@ const COMPLETION_REQUEST_PATHS: &[(&str, RenderedRequestSource)] = &[
         ":streamRawPredict",
         RenderedRequestSource::ClaudeCliSubscription,
     ),
+    (
+        crate::google_ai_ultra_oauth::INTERACTIONS_PER_USER_QUOTA_PATH,
+        RenderedRequestSource::GoogleInteractions,
+    ),
 ];
 
 /// The provider wire shape a captured body was actually sent on, derived from
@@ -50,6 +54,8 @@ pub enum RenderedRequestSource {
     OpenAiChatCompletions,
     #[serde(rename = "claude_cli_subscription")]
     ClaudeCliSubscription,
+    #[serde(rename = "google_interactions")]
+    GoogleInteractions,
 }
 
 impl RenderedRequestSource {
@@ -64,7 +70,7 @@ impl RenderedRequestSource {
 
     pub fn messages_field(self) -> &'static str {
         match self {
-            Self::OpenAiResponses => "input",
+            Self::OpenAiResponses | Self::GoogleInteractions => "input",
             Self::OpenAiChatCompletions | Self::ClaudeCliSubscription => "messages",
         }
     }
@@ -926,6 +932,10 @@ mod calibrated_components_tests {
                 RenderedRequestSource::ClaudeCliSubscription,
             ),
             ("/v1/responses", RenderedRequestSource::OpenAiResponses),
+            (
+                "/v1beta/interactions:createPerUserQuota",
+                RenderedRequestSource::GoogleInteractions,
+            ),
         ] {
             assert_eq!(RenderedRequestSource::for_request_path(path), Some(source));
         }

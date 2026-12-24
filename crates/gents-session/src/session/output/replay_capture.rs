@@ -231,6 +231,9 @@ async fn verify_replay_capture(
         gents_protocol::rendered_request::RenderedRequestSource::OpenAiResponses => {
             gents_loop::claude_messages_body::ReplayWire::Responses
         }
+        gents_protocol::rendered_request::RenderedRequestSource::GoogleInteractions => {
+            gents_loop::claude_messages_body::ReplayWire::GoogleInteractions
+        }
         _ => return Ok(None),
     };
     let manifest = match gents_protocol::rendered_request::ProvenanceManifest::parse(

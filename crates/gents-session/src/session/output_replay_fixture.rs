@@ -127,6 +127,10 @@ impl ReplayFixture {
                 serde_json::json!({"model":"test-model","input":[{"role":"user","content":"prompt"}]}),
                 Some(ReplayWire::Responses),
             ),
+            RenderedRequestSource::GoogleInteractions => (
+                serde_json::json!({"model":"test-model","input":[{"type":"user_input","content":[{"type":"text","text":"prompt"}]}]}),
+                Some(ReplayWire::GoogleInteractions),
+            ),
         };
         self.insert_capture_row(source, 0, body, storage, wire)
             .await
@@ -147,6 +151,11 @@ impl ReplayFixture {
         };
 
         let capture_scope = format!("{}.1", self.scope_kind);
+        let google = format!(
+            "{}{}",
+            gents_protocol::google_ai_ultra_oauth::BASE_URL,
+            gents_protocol::google_ai_ultra_oauth::INTERACTIONS_PER_USER_QUOTA_PATH
+        );
         let uri = match source {
             RenderedRequestSource::ClaudeCliSubscription => {
                 gents_inference::clients::claude_messages::MESSAGES_URI
@@ -155,10 +164,14 @@ impl ReplayFixture {
                 "https://api.openai.com/v1/chat/completions"
             }
             RenderedRequestSource::OpenAiResponses => "https://api.openai.com/v1/responses",
+            RenderedRequestSource::GoogleInteractions => google.as_str(),
         };
         let family = match source {
             RenderedRequestSource::ClaudeCliSubscription => {
                 gents_loop::backend_provider::BackendProviderKind::ClaudeCliSubscription.as_str()
+            }
+            RenderedRequestSource::GoogleInteractions => {
+                gents_loop::backend_provider::BackendProviderKind::GoogleAiUltra.as_str()
             }
             _ => gents_loop::backend_provider::BackendProviderKind::OpenAiCompatible.as_str(),
         };

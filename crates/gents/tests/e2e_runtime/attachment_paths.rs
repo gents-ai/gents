@@ -61,6 +61,7 @@ fn image_block(wire: ProviderWire) -> Value {
         ProviderWire::Claude => {
             json!({"type": "image", "source": {"type": "base64", "media_type": "image/png", "data": PNG}})
         }
+        ProviderWire::Google => json!({"type": "image", "mime_type": "image/png", "data": PNG}),
     }
 }
 
@@ -72,6 +73,9 @@ fn pdf_block(wire: ProviderWire) -> Value {
         }
         ProviderWire::Claude => {
             json!({"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": PDF}})
+        }
+        ProviderWire::Google => {
+            json!({"type": "document", "mime_type": "application/pdf", "data": PDF})
         }
     }
 }
@@ -269,6 +273,11 @@ async fn responses_receives_an_image_and_a_pdf() {
 #[nuclei::test(threads = 2)]
 async fn claude_receives_an_image_and_a_pdf() {
     the_provider_receives_an_image_and_a_pdf("claude-files", ProviderWire::Claude).await;
+}
+
+#[nuclei::test(threads = 2)]
+async fn google_receives_an_image_and_a_pdf() {
+    the_provider_receives_an_image_and_a_pdf("google-files", ProviderWire::Google).await;
 }
 
 #[nuclei::test(threads = 2)]
