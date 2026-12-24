@@ -786,7 +786,8 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
       const top = topOf(key);
       if (top === null) return;
       seenTop = s.scrollTop;
-      setMode({ kind: "read", key, offset: top - s.scrollTop });
+      const lower = (event as CustomEvent<number | null>).detail ?? 0;
+      setMode({ kind: "read", key, offset: top - s.scrollTop + lower });
       reconcile();
     };
     /* the turn shortcuts: from the last turn at or above the reading line
@@ -1090,17 +1091,21 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
         visibility: landing ? "hidden" : undefined,
       },
     } satisfies ComponentProps<"div">,
-    attributes(index: number, start: number): ComponentProps<"div"> {
+    /* `laidOut` places the row by its top, not by a transform: what sticks
+       to the view inside a row is placed from where the row is laid out,
+       and a transform does not move that */
+    attributes(index: number, start: number, laidOut = false): ComponentProps<"div"> {
+      const at = start - virtual.options.scrollMargin;
       return {
         ref: measureRow,
         "data-index": index,
         "data-row-key": keyOf(entries[index]!),
         style: {
           position: "absolute",
-          top: 0,
+          top: laidOut ? at : 0,
           left: 0,
           width: "100%",
-          transform: `translateY(${start - virtual.options.scrollMargin}px)`,
+          transform: laidOut ? undefined : `translateY(${at}px)`,
         },
       } as ComponentProps<"div">;
     },

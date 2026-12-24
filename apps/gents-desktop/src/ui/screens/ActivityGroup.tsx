@@ -276,6 +276,7 @@ export function ActivityGroup({
   const took = live ? null : groupTook(groupTools(entry.members));
   const [animated, setAnimated] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const header = useRef<HTMLButtonElement>(null);
 
   const box = useRef<HTMLDivElement>(null);
   const capped = !single;
@@ -324,17 +325,28 @@ export function ActivityGroup({
     <div ref={root} data-anchor-key={entry.key}>
       {!single && (
         <button
+          ref={header}
           type="button"
           onClick={() => {
-            holdRow(root.current);
-            setAnimated(true);
+            const stuckBy =
+              header.current && root.current
+                ? header.current.getBoundingClientRect().top -
+                  root.current.getBoundingClientRect().top
+                : 0;
+            holdRow(root.current, stuckBy);
+            /* folded from a stuck header, the view moves in the same frame:
+               the body would slide from a place it was never drawn at */
+            setAnimated(stuckBy < 1);
             state.setFolded(entry.key, !folded);
           }}
           aria-expanded={!folded}
           aria-busy={live ? true : undefined}
           data-failed={failed || undefined}
           className={cn(
-            "flex w-full cursor-pointer items-center gap-3 px-2 py-1 text-left text-sm hover:text-foreground",
+            /* stuck under the transcript's top fade, where there is one; the
+               band above it is filled, so no step passes over the header */
+            "sticky top-[var(--transcript-fade,0px)] z-10 flex w-full cursor-pointer items-center gap-3 bg-background px-2 py-1 text-left text-sm hover:text-foreground",
+            "before:absolute before:inset-x-0 before:bottom-full before:h-[var(--transcript-fade,0px)] before:bg-background",
             live ? "font-medium text-foreground" : "text-muted-foreground",
           )}
         >
@@ -373,7 +385,9 @@ export function ActivityGroup({
           folded ? "grid-rows-[0fr]" : "grid-rows-[1fr]",
         )}
       >
-        <div ref={box} className="relative min-h-0 overflow-hidden">
+        {/* its own stacking context, so a control inside a step passes
+            under the stuck header, not over it */}
+        <div ref={box} className="relative isolate min-h-0 overflow-hidden">
           <ScrollArea
             className={cn(
               capped && "max-h-80",

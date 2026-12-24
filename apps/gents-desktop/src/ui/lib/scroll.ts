@@ -80,7 +80,11 @@ export function useScroller(): [
 }
 
 /* a row asks the transcript to keep it where it is: the reader opened or
-   closed something in it */
-export function holdRow(el: Element | null) {
-  el?.dispatchEvent(new CustomEvent("transcript:hold", { bubbles: true }));
+   closed something in it. `lower` rests it that much further down: what
+   the reader pressed is drawn that far below the row's top, stuck to the
+   view, and returns to the top once the row is shorter */
+export function holdRow(el: Element | null, lower = 0) {
+  el?.dispatchEvent(
+    new CustomEvent("transcript:hold", { bubbles: true, detail: lower }),
+  );
 }
