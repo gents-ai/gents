@@ -183,8 +183,7 @@ mod tests {
                         reminded,
                         nudged,
                         stopped: progress.stopped(),
-                        out_of_reads: progress
-                            .out_of_reads(turn.limit.map(|limit| limit as usize)),
+                        out_of_reads: progress.out_of_reads(turn.limit.map(|limit| limit as usize)),
                     }
                 })
                 .collect()

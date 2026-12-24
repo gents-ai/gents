@@ -994,18 +994,19 @@ async fn admission_refused_tool_calls_record_turn_progress_prints() {
 /// without a limit runs on.
 #[nuclei::test]
 async fn write_within_reminds_at_the_limit_and_ends_with_no_write() {
-    let turns = |count: usize| -> Vec<Vec<RawStreamingChoice<crate::provider::completion::StreamEnd>>> {
-        (0..count)
-            .map(|index| {
-                let id = format!("call_{index}");
-                let text = format!("read {index}");
-                vec![
-                    scripted_echo_call(&id, &text),
-                    RawStreamingChoice::FinalResponse(Default::default()),
-                ]
-            })
-            .collect()
-    };
+    let turns =
+        |count: usize| -> Vec<Vec<RawStreamingChoice<crate::provider::completion::StreamEnd>>> {
+            (0..count)
+                .map(|index| {
+                    let id = format!("call_{index}");
+                    let text = format!("read {index}");
+                    vec![
+                        scripted_echo_call(&id, &text),
+                        RawStreamingChoice::FinalResponse(Default::default()),
+                    ]
+                })
+                .collect()
+        };
     let mut config = test_loop_config();
     config.no_progress_stop = true;
     config.max_turns = 10;
@@ -1037,9 +1038,9 @@ async fn write_within_reminds_at_the_limit_and_ends_with_no_write() {
     );
     assert_eq!(limited.requests().len(), 6);
     let histories = sent_histories(&limited);
-    assert!(!histories[1].contains("without writing anything"));
-    assert!(histories[2].contains("without writing anything"));
-    assert!(histories[2].contains("ends after 6 tool calls"));
+    assert!(!histories[2].contains("without writing anything"));
+    assert!(histories[3].contains("without writing anything"));
+    assert!(histories[3].contains("ends after 6 tool calls"));
 
     let mut unlimited_config = config;
     unlimited_config.write_within = None;

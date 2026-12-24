@@ -144,7 +144,10 @@ fn no_write_reminder(limit: Option<usize>) -> String {
         interval
     );
     match limit {
-        Some(n) => format!("{base} This request ends after {} tool calls without a write.", 2 * n),
+        Some(n) => format!(
+            "{base} This request ends after {} tool calls without a write.",
+            2 * n
+        ),
         None => base,
     }
 }
