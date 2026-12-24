@@ -700,6 +700,7 @@ async fn background_completion_transaction_attempt(
         {
             crate::request::interrupt::interrupt_pending_in_txn(
                 txn,
+                RequestLifecycleState::Pending,
                 row.doc_id
                     .as_deref()
                     .context("pending wake is missing _docID")?,

@@ -199,14 +199,7 @@ pub async fn recover_workspace_binding_pending_requests(
         )
         .await
         {
-            Ok(()) => {
-                gents_session::request::lifecycle::materialize::activate_workspace_bound_request_with_identity(
-                    node, request_doc_id, identity::Did::new(agent_did)?,
-                    Some(agent_identity.as_ref()),
-                )
-                .await?;
-                recovered += 1;
-            }
+            Ok(()) => recovered += 1,
             Err(error) => tracing::warn!(
                 request_id = %request.request_id,
                 request_doc_id = %request_doc_id,
@@ -543,13 +536,6 @@ impl MaterializerHandle for ProductionMaterializer {
                     &enqueued.doc_id,
                     agent_identity.as_ref(),
                     &workspace,
-                )
-                .await?;
-                gents_session::request::lifecycle::materialize::activate_workspace_bound_request_with_identity(
-                    &node,
-                    &enqueued.doc_id,
-                    identity::Did::new(agent_did.clone())?,
-                    Some(agent_identity.as_ref()),
                 )
                 .await?;
             }

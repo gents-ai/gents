@@ -68,7 +68,8 @@ pub use runtime::cleanup_workspace;
 #[cfg(feature = "embedded-node")]
 pub use runtime::{
     integrate_on_integrator_success, materialize_workspace_binding, release_writer_binding,
-    seal_on_writer_success, stamp_workspace_lineage, writer_request_already_sealed_with_identity,
+    request_bindable, seal_on_writer_success, stamp_workspace_lineage,
+    writer_request_already_sealed_with_identity,
 };
 pub use transition::{
     step_isolated_workspace, transition_workspace_lifecycle, WorkspaceLifecycleState,

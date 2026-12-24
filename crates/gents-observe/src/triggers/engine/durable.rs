@@ -826,13 +826,20 @@ pub async fn supersede_trigger_requests_in_txn(
             .set(fields::TERMINALIZED_AT, now.as_str())
             .set(fields::TERMINAL_REDRIVE_ATTEMPTS, 0_i32),
     )
-    .returning(Selection::doc_id().field(fields::REQUEST_ID))
+    .returning(
+        Selection::doc_id()
+            .field(fields::REQUEST_ID)
+            .field(fields::WORKSPACE_ID)
+            .field(fields::WORKSPACE_OWNER_NODE_DID),
+    )
     .render();
     let response = txn.run(&mutation).await?;
     let pending = response["data"]["update_AgentRequest"]
         .as_array()
         .context("supersession omitted pending requests")?;
     for row in pending {
+        gents_session::request::workspace_binding::release_terminal_writer_binding(txn, row)
+            .await?;
         publish_request_outcome(
             txn,
             owner,

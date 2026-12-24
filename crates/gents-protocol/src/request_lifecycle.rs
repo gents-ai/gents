@@ -341,7 +341,9 @@ impl RequestLifecycleState {
             (Self::Processing, Self::Failed) => Action::Fail,
             (Self::Claimed, Self::Failed) => Action::FailBeforeStream,
             (Self::Pending, Self::Dead) => Action::Expire,
-            (Self::Pending, Self::Interrupted) => Action::InterruptBeforeClaim,
+            (Self::Pending | Self::WorkspaceBindingPending, Self::Interrupted) => {
+                Action::InterruptBeforeClaim
+            }
             (Self::Claimed, Self::Interrupted) => Action::InterruptClaimed,
             (Self::Processing, Self::Interrupted) => Action::InterruptProcessing,
             _ => return None,

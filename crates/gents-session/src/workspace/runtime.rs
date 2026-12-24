@@ -6,6 +6,7 @@ use defra_node::Node as EmbeddedNode;
 
 use crate::request::lifecycle::WorkspaceLineage;
 use gents_loop::tool_policy::WorkspaceAuthority;
+use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequest;
 use gents_store::graphql::escape_graphql_string;
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -497,6 +498,15 @@ fn writer_already_sealed(
         }))
 }
 
+/// Whether a request may still be given its workspace (Lean
+/// `WorkspaceFire.bindable`).
+pub const fn request_bindable(state: RequestLifecycleState) -> bool {
+    !state.is_terminal()
+}
+
+/// Admits the request's workspace binding and activates the request in one
+/// transaction (`WorkspaceStaging.tla`). A request that ended while it was
+/// staged gets no binding and stays ended.
 pub async fn materialize_workspace_binding(
     node: &std::sync::Arc<EmbeddedNode>,
     request_id: &str,
@@ -533,6 +543,7 @@ pub async fn materialize_workspace_binding(
                     Query::select(
                         Selection::new()
                             .field(fields::REQUEST_ID)
+                            .field(fields::LIFECYCLE_STATE)
                             .field(fields::AGENT_DID)
                             .field(fields::NODE_DID)
                             .field(fields::WORKSPACE_ID)
@@ -567,6 +578,12 @@ pub async fn materialize_workspace_binding(
                         && actual.workspace_seal_hash == lineage.workspace_seal_hash,
                     "workspace binding must match the exact physical request Agent and lineage"
                 );
+                let state = actual
+                    .lifecycle_state
+                    .context("workspace binding request is missing its lifecycle state")?;
+                if !request_bindable(state) {
+                    return Ok(());
+                }
                 let response = txn
                     .execute(&super::overlay::isolated_workspace_record_query(
                         workspace_id,
@@ -669,7 +686,7 @@ pub async fn materialize_workspace_binding(
                     authority.may_write_git_metadata(),
                     release_previous,
                 )? {
-                    AdmitBinding::Reuse(_) => Ok(()),
+                    AdmitBinding::Reuse(_) => {}
                     AdmitBinding::Create { binding, release } => {
                         if matches!(
                             authority,
@@ -732,9 +749,16 @@ pub async fn materialize_workspace_binding(
                             )
                             .await?;
                         }
-                        Ok(())
                     }
                 }
+                if state == RequestLifecycleState::WorkspaceBindingPending {
+                    crate::request::lifecycle::materialize::activate_workspace_bound_in_txn(
+                        txn,
+                        request_doc_id,
+                    )
+                    .await?;
+                }
+                Ok(())
             })
         })
         .await
