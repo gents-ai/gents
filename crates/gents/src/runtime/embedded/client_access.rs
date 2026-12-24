@@ -15,7 +15,6 @@ use gents_store::local::home::ServedNode;
 #[derive(Clone)]
 struct ClientAccessState {
     served: ServedNode,
-    decisions: std::sync::Arc<nuclei::sync::Mutex<()>>,
 }
 
 pub(super) fn routes(served: ServedNode) -> axum::Router {
@@ -28,19 +27,12 @@ pub(super) fn routes(served: ServedNode) -> axum::Router {
             gents_protocol::client_access::DECIDE_PATH,
             axum::routing::post(decide),
         )
-        .with_state(ClientAccessState {
-            served,
-            decisions: Default::default(),
-        })
+        .with_state(ClientAccessState { served })
 }
 
 fn owner(state: &ClientAccessState) -> Option<ClientAccessOwner> {
     let (node, runtime) = state.served.get()?;
-    Some(ClientAccessOwner::new(
-        node.upgrade()?,
-        runtime.clone(),
-        state.decisions.clone(),
-    ))
+    Some(ClientAccessOwner::new(node.upgrade()?, runtime.clone()))
 }
 
 fn respond(

@@ -12,13 +12,17 @@ afterRemoval(taken_over) ==
 
 \* Lean `Identity.EnrollmentGrant.restorationStep`.
 restorationStep_table ==
-  ((<<FALSE, FALSE>> :> "restore"
-    @@ <<FALSE, TRUE>> :> "close")
-   @@ (<<TRUE, FALSE>> :> "close"
-       @@ <<TRUE, TRUE>> :> "close"))
+  (((<<FALSE, FALSE, FALSE>> :> "close"
+     @@ <<FALSE, FALSE, TRUE>> :> "restore")
+    @@ (<<FALSE, TRUE, FALSE>> :> "close"
+        @@ <<FALSE, TRUE, TRUE>> :> "close"))
+   @@ ((<<TRUE, FALSE, FALSE>> :> "close"
+        @@ <<TRUE, FALSE, TRUE>> :> "close")
+       @@ (<<TRUE, TRUE, FALSE>> :> "close"
+           @@ <<TRUE, TRUE, TRUE>> :> "close")))
 
-restorationStep(owed, held) ==
-  restorationStep_table[<<owed, held>>]
+restorationStep(owed, held, accounted_for) ==
+  restorationStep_table[<<owed, held, accounted_for>>]
 
 \* Lean `Identity.EnrollmentGrant.settlementStep`.
 settlementStep_table ==
