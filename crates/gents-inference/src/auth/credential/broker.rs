@@ -613,6 +613,11 @@ fn provider_refresh_spec(
         Ok((OAuthRefreshKind::ChatGpt, CHATGPT_OAUTH_PRODUCT))
     } else if provider == crate::clients::xai_grok::XAI_OAUTH_PROVIDER {
         Ok((OAuthRefreshKind::Xai, XAI_OAUTH_PRODUCT))
+    } else if provider == crate::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER {
+        Ok((
+            OAuthRefreshKind::GoogleAiUltra,
+            crate::auth::google_refresh::GOOGLE_AI_ULTRA_OAUTH_PRODUCT,
+        ))
     } else if provider == crate::claude_gateway_login::CLAUDE_GATEWAY_PROVIDER {
         Ok((
             OAuthRefreshKind::Gateway,

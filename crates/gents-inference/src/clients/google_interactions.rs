@@ -23,8 +23,9 @@ use gents_loop::provider_limit::{split_annotated_body, ProviderLimitHeaders};
 use gents_protocol::google_ai_ultra_oauth::{BASE_URL, INTERACTIONS_PER_USER_QUOTA_PATH};
 use serde_json::Value;
 
-use crate::auth::credential::{AccountPick, DbCredentialBearer, OAuthRefreshKind};
+use crate::auth::credential::OAuthRefreshKind;
 use crate::auth::google_refresh::{GOOGLE_AI_ULTRA_OAUTH_PRODUCT, GOOGLE_AI_ULTRA_PROVIDER};
+use crate::backends::provider::BackendProviderOauthExt;
 use crate::clients::openai_endpoint::{EndpointError, OpenAiEndpoint};
 use crate::clients::provider_http::ProviderHttpClient;
 use crate::rendered_request::RenderedRequestCapturingHttpClient;
@@ -91,7 +92,7 @@ pub type GoogleInteractionsOAuthHttpClient<S, H = ProviderHttpClient> =
     crate::auth::http::BearerAuthHttpClient<S, GoogleInteractionsOAuthPolicy, H>;
 
 pub type CapturingGoogleInteractionsHttpClient = GoogleInteractionsOAuthHttpClient<
-    DbCredentialBearer,
+    crate::auth::credential::RuntimeBearer,
     RenderedRequestCapturingHttpClient<ProviderHttpClient>,
 >;
 
@@ -278,22 +279,20 @@ pub async fn build_google_interactions_client(
 ) -> Result<GoogleInteractionsClient<CapturingGoogleInteractionsHttpClient>> {
     let endpoint = normalize_endpoint(endpoint);
     validate_google_interactions_endpoint(&endpoint)?;
-    let (bearer, credential) = crate::auth::http::bootstrap_oauth_client(
-        node.clone(),
+    let resolved = crate::auth::http::resolve_runtime_oauth_bearer(
+        &node,
         node_did,
         GOOGLE_AI_ULTRA_PROVIDER,
+        &crate::backends::provider::BackendProviderKind::GoogleAiUltra
+            .canonical_oauth_endpoint(&endpoint),
         OAuthRefreshKind::GoogleAiUltra,
         GOOGLE_AI_ULTRA_OAUTH_PRODUCT,
-        AccountPick::Reference(account_ref),
+        account_ref,
     )
     .await?;
-    let usage = crate::usage_observation::UsageReporter::new(
-        cache,
-        node,
-        crate::usage_observation::UsageAccount::for_credential(&credential),
-    );
+    let usage = crate::usage_observation::UsageReporter::new(cache, node, resolved.usage);
     let http = GoogleInteractionsOAuthHttpClient::with_inner(
-        bearer,
+        resolved.bearer,
         RenderedRequestCapturingHttpClient::new(ProviderHttpClient::with_usage(
             ProviderHttpClient::credential_client()?,
             usage.clone(),
@@ -308,6 +307,7 @@ pub async fn build_google_interactions_client(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::auth::credential::AccountPick;
     use gents_loop::provider_limit::classify_attempt_provider_limit;
     use http::StatusCode;
 
