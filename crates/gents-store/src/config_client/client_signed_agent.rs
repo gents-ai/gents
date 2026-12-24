@@ -1,6 +1,7 @@
 use serde_json::Value;
 use std::time::Duration;
 
+use super::signing_lineage::SigningLineage;
 use super::{graphql, ConfigClientError, GraphqlEndpoint, Result};
 
 async fn goal_delete_snapshot(
@@ -448,8 +449,12 @@ async fn client_create_graph(
 ) -> Result<db::block::builder::ClientCreateSignatures> {
     let signer = client_signer(endpoint)?;
     let ids = endpoint.home_policy_ids().await?;
+    let lineage = SigningLineage::resolve(endpoint, &collection, ids).await?;
     nuclei::task::spawn_blocking(move || {
-        let schemas = signing_schema_arc(&schema, &collection, ids)?;
+        let mut schemas = signing_schema_arc(&schema, &collection, ids)?;
+        if let Some(pin) = lineage {
+            pin.apply(&mut std::sync::Arc::make_mut(&mut schemas)[0])?;
+        }
         db::block::builder::ClientCreateSignatures::from_input(
             &storage::Crdts::default(),
             &schemas[0],
@@ -780,6 +785,7 @@ pub(super) async fn execute_batch(
     }
     let signer = client_signer(endpoint)?;
     let ids = endpoint.home_policy_ids().await?;
+    let lineage = SigningLineage::resolve(endpoint, &collection, ids).await?;
     let ws_url = client_sign_ws_url(endpoint)?;
     let authorization = endpoint
         .runtime_authorization()
@@ -787,7 +793,10 @@ pub(super) async fn execute_batch(
         .ok_or(ConfigClientError::ClientAgentSignerRequired)?;
 
     let signed_items = nuclei::task::spawn_blocking(move || {
-        let schemas = signing_schema_arc(&schema, &collection, ids)?;
+        let mut schemas = signing_schema_arc(&schema, &collection, ids)?;
+        if let Some(pin) = lineage {
+            pin.apply(&mut std::sync::Arc::make_mut(&mut schemas)[0])?;
+        }
         let crdts = storage::Crdts::default();
         let mut items = Vec::with_capacity(inputs.len());
         for input in inputs {
@@ -959,6 +968,7 @@ pub(super) async fn execute_update(
 ) -> Result<Value> {
     let signer = client_signer(endpoint)?;
     let ids = endpoint.home_policy_ids().await?;
+    let lineage = SigningLineage::resolve(endpoint, &target.collection, ids).await?;
     let input = variables
         .get("input")
         .cloned()
@@ -970,7 +980,10 @@ pub(super) async fn execute_update(
             doc_id,
             snapshot,
         } = target;
-        let schema = signing_schema(&schema, &collection, ids)?;
+        let mut schema = signing_schema(&schema, &collection, ids)?;
+        if let Some(pin) = lineage {
+            pin.apply(&mut schema)?;
+        }
         db::block::builder::ClientUpdateSignatures::from_input(
             &storage::Crdts::default(),
             &schema,
@@ -1033,8 +1046,12 @@ pub(super) async fn execute_delete(
 ) -> Result<Value> {
     let signer = client_signer(endpoint)?;
     let ids = endpoint.home_policy_ids().await?;
+    let lineage = SigningLineage::resolve(endpoint, &collection, ids).await?;
     let mut graph = nuclei::task::spawn_blocking(move || {
-        let schema = signing_schema(&schema, &collection, ids)?;
+        let mut schema = signing_schema(&schema, &collection, ids)?;
+        if let Some(pin) = lineage {
+            pin.apply(&mut schema)?;
+        }
         db::block::builder::ClientDeleteSignatures::from_snapshot(
             &schema, &doc_id, &snapshot, &signer,
         )
@@ -1083,15 +1100,16 @@ pub(super) async fn execute_delete(
 pub async fn prepare_request_evidence(
     signer: &dyn crate::identity::NodeIdentity,
     input: Value,
-    ids: &'static gents_protocol::schemas::HomePolicyIds,
+    binding: impl Into<super::RequestSigningSchema>,
 ) -> Result<Value> {
     let capability = signer.client_signing_capability()?;
     if capability.did() != signer.did() {
         return Err(ConfigClientError::ClientSignerMismatch);
     }
     let signing = (*capability.config).clone();
+    let binding = binding.into();
     nuclei::task::spawn_blocking(move || {
-        let schema = signing_schema(gents_protocol::schemas::AGENT_REQUEST, "AgentRequest", ids)?;
+        let schema = binding.schema()?;
         let graph = db::block::builder::ClientCreateSignatures::from_input(
             &storage::Crdts::default(),
             &schema,
@@ -1109,10 +1127,11 @@ pub async fn prepare_request_evidence(
 pub async fn verify_request_evidence(
     input: Value,
     evidence: Value,
-    ids: &'static gents_protocol::schemas::HomePolicyIds,
+    binding: impl Into<super::RequestSigningSchema>,
 ) -> Result<db::block::builder::VerifiedClientCreate> {
+    let binding = binding.into();
     nuclei::task::spawn_blocking(move || {
-        let schema = signing_schema(gents_protocol::schemas::AGENT_REQUEST, "AgentRequest", ids)?;
+        let schema = binding.schema()?;
         let evidence = serde_json::from_value(evidence)?;
         db::block::builder::VerifiedClientCreate::verify(
             &storage::Crdts::default(),

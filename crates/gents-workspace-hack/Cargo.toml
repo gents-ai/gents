@@ -21,6 +21,7 @@ aes = { version = "0.9", default-features = false, features = ["zeroize"] }
 aes-gcm = { version = "0.11", features = ["zeroize"] }
 aho-corasick = { version = "1" }
 allocator-api2 = { version = "0.2" }
+anstyle = { version = "1" }
 arrayvec = { version = "0.7", default-features = false, features = ["zeroize"] }
 bit-set = { version = "0.8" }
 bit-vec = { version = "0.8" }
@@ -38,14 +39,16 @@ crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", d
 ctutils = { version = "0.4", default-features = false, features = ["subtle"] }
 curve25519-dalek = { version = "5", default-features = false, features = ["alloc", "digest", "precomputed-tables", "zeroize"] }
 data-encoding = { version = "2" }
+defra-pinc = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "50287d78bf451e266fcbbd45e7e8fe10fe66957a", default-features = false, features = ["hub"] }
 deranged = { version = "0.5", features = ["powerfmt", "serde"] }
 derive_more = { version = "2", features = ["add", "add_assign", "as_ref", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
 digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["oid", "std"] }
 digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "zeroize"] }
 ed25519 = { version = "3", default-features = false, features = ["alloc", "serde"] }
 ed25519-dalek = { version = "3", features = ["alloc", "serde"] }
-edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "9c9d52ae78eb5075aac63994ddff08d16b6c9fdf", default-features = false, features = ["testing"] }
+edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "50287d78bf451e266fcbbd45e7e8fe10fe66957a", default-features = false, features = ["testing"] }
 fastrand = { version = "2" }
+fnv = { version = "1" }
 foldhash = { version = "0.2" }
 form_urlencoded = { version = "1" }
 futures-channel = { version = "0.3", features = ["sink"] }
@@ -56,6 +59,7 @@ futures-sink = { version = "0.3" }
 futures-util = { version = "0.3", features = ["channel", "io", "sink"] }
 getrandom-468e82937335b1c9 = { package = "getrandom", version = "0.3", default-features = false, features = ["std"] }
 ghash = { version = "0.6", default-features = false, features = ["zeroize"] }
+half = { version = "2" }
 hashbrown-9067fe90e8c1f593 = { package = "hashbrown", version = "0.17", features = ["serde"] }
 hashbrown-986da7b5efc2b80e = { package = "hashbrown", version = "0.16" }
 hybrid-array = { version = "0.4", default-features = false, features = ["alloc", "ctutils", "extra-sizes", "subtle", "zeroize"] }
@@ -92,11 +96,10 @@ semver = { version = "1", features = ["serde"] }
 serde = { version = "1", features = ["alloc", "derive", "rc"] }
 serde_core = { version = "1", features = ["alloc", "rc"] }
 serde_json = { version = "1", features = ["alloc", "float_roundtrip", "raw_value"] }
-sha2 = { version = "0.10" }
+sha2-93f6ce9d446188ac = { package = "sha2", version = "0.10" }
 simd-adler32 = { version = "0.3" }
 slab = { version = "0.4" }
 smallvec = { version = "1", default-features = false, features = ["const_new", "serde", "union"] }
-spin = { version = "0.9", default-features = false, features = ["once", "spin_mutex"] }
 subtle = { version = "2", features = ["const-generics"] }
 syn-f595c2ba2a3f28df = { package = "syn", version = "2", features = ["full", "visit", "visit-mut"] }
 thiserror = { version = "2" }
@@ -105,6 +108,7 @@ toml_datetime = { version = "1", default-features = false, features = ["serde", 
 toml_parser = { version = "1", default-features = false, features = ["std"] }
 tracing = { version = "0.1", features = ["log"] }
 tracing-core = { version = "0.1" }
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "10", default-features = false, features = ["chrono-impl", "no-serde-warnings", "serde-compat", "serde-json-impl"] }
 url = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["serde", "v4", "v5"] }
@@ -115,7 +119,7 @@ aho-corasick = { version = "1", default-features = false, features = ["perf-lite
 bit-set = { version = "0.8" }
 bit-vec = { version = "0.8", default-features = false, features = ["std"] }
 brotli-decompressor = { version = "6", default-features = false, features = ["std"] }
-bytes = { version = "1", features = ["serde"] }
+bytes = { version = "1" }
 cc = { version = "1", default-features = false, features = ["parallel"] }
 const-hex = { version = "1", default-features = false, features = ["alloc", "core-error"] }
 data-encoding = { version = "2", default-features = false, features = ["alloc"] }
@@ -123,12 +127,13 @@ deranged = { version = "0.5", features = ["powerfmt"] }
 derive_more = { version = "2", features = ["add", "add_assign"] }
 derive_more-impl = { version = "2", features = ["add", "add_assign", "as_ref", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
 digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "oid"] }
+fnv = { version = "1" }
 foldhash = { version = "0.2" }
 form_urlencoded = { version = "1", default-features = false, features = ["std"] }
 hashbrown-9067fe90e8c1f593 = { package = "hashbrown", version = "0.17", default-features = false, features = ["default-hasher"] }
 icu_properties = { version = "2" }
 idna = { version = "1", default-features = false, features = ["compiled_data", "std"] }
-indexmap = { version = "2", features = ["serde"] }
+indexmap = { version = "2" }
 itertools = { version = "0.14" }
 memchr = { version = "2" }
 miniz_oxide = { version = "0.8", features = ["simd"] }
@@ -158,42 +163,86 @@ uuid = { version = "1", features = ["serde", "v4"] }
 winnow-dff4ba8e3ae991db = { package = "winnow", version = "1" }
 
 [target.aarch64-apple-darwin.dependencies]
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
+cipher = { version = "0.5", default-features = false, features = ["alloc", "stream-wrapper", "zeroize"] }
 core-foundation-sys = { version = "0.8" }
+crypto-common-6f8ce4dd05d13bba = { package = "crypto-common", version = "0.2", default-features = false, features = ["zeroize"] }
+elliptic-curve = { version = "0.14", default-features = false, features = ["ecdh", "getrandom", "pem", "serde", "std"] }
 errno = { version = "0.3" }
 futures-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "logging", "tls12"] }
 getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng"] }
+hmac = { version = "0.13", default-features = false, features = ["zeroize"] }
+hpke = { version = "0.15", default-features = false, features = ["alloc", "chacha", "mlkem", "nistp", "x25519"] }
+i18n-embed = { version = "0.16", features = ["fluent-system"] }
 mio = { version = "1", features = ["net", "os-ext"] }
+ml-kem = { version = "0.3", features = ["hazmat", "zeroize"] }
 objc2 = { version = "0.6", features = ["disable-encoding-assertions", "exception"] }
 objc2-core-foundation = { version = "0.3", features = ["CFBase"] }
 objc2-foundation = { version = "0.3" }
-rustix = { version = "1", features = ["event", "fs", "mm", "net", "param", "pipe", "process", "stdio", "termios", "time"] }
+p256 = { version = "0.14", features = ["ecdh"] }
+pbkdf2 = { version = "0.13" }
+rustix = { version = "1", features = ["event", "fs", "mm", "param", "pipe", "process", "stdio", "termios", "time"] }
 rustls = { version = "0.23", default-features = false, features = ["logging", "prefer-post-quantum", "std", "tls12"] }
 security-framework = { version = "3", features = ["OSX_10_15"] }
 security-framework-sys = { version = "2", features = ["OSX_10_15"] }
+sha2-a6292c17cd707f01 = { package = "sha2", version = "0.11", features = ["zeroize"] }
+sha3 = { version = "0.12", features = ["zeroize"] }
+tinystr = { version = "0.8", features = ["zerovec"] }
+unic-langid = { version = "0.9" }
+zerovec = { version = "0.11", default-features = false, features = ["alloc", "derive", "yoke"] }
 
 [target.aarch64-apple-darwin.build-dependencies]
 bitflags = { version = "2", default-features = false, features = ["std"] }
+i18n-embed = { version = "0.16", features = ["filesystem-assets", "fluent-system"] }
 libc = { version = "0.2" }
 objc2 = { version = "0.6", default-features = false, features = ["std"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["NSProcessInfo", "std"] }
+sha2-a6292c17cd707f01 = { package = "sha2", version = "0.11" }
+tinystr = { version = "0.8", features = ["zerovec"] }
+unic-langid = { version = "0.9", features = ["serde"] }
+unic-langid-impl = { version = "0.9", default-features = false, features = ["serde"] }
+zerovec = { version = "0.11", default-features = false, features = ["alloc", "derive", "yoke"] }
 
 [target.x86_64-unknown-linux-gnu.dependencies]
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc", "zeroize"] }
+cipher = { version = "0.5", default-features = false, features = ["alloc", "stream-wrapper", "zeroize"] }
+concurrent-queue = { version = "2" }
+crypto-common-6f8ce4dd05d13bba = { package = "crypto-common", version = "0.2", default-features = false, features = ["zeroize"] }
+elliptic-curve = { version = "0.14", default-features = false, features = ["ecdh", "getrandom", "pem", "serde", "std"] }
 event-listener = { version = "5" }
 event-listener-strategy = { version = "0.5" }
 futures-rustls = { version = "0.26", default-features = false, features = ["aws-lc-rs", "logging", "tls12"] }
 getrandom-6f8ce4dd05d13bba = { package = "getrandom", version = "0.2", default-features = false, features = ["std"] }
 getrandom-9fbad63c4bcf4a8f = { package = "getrandom", version = "0.4", default-features = false, features = ["std", "sys_rng"] }
+hmac = { version = "0.13", default-features = false, features = ["zeroize"] }
+hpke = { version = "0.15", default-features = false, features = ["alloc", "chacha", "mlkem", "nistp", "x25519"] }
+i18n-embed = { version = "0.16", features = ["fluent-system"] }
 linux-raw-sys = { version = "0.12", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "xdp"] }
 mio = { version = "1", features = ["net", "os-ext"] }
+ml-kem = { version = "0.3", features = ["hazmat", "zeroize"] }
+p256 = { version = "0.14", features = ["ecdh"] }
+pbkdf2 = { version = "0.13" }
 rustix = { version = "1", features = ["event", "mm", "net", "param", "pipe", "process", "pty", "stdio", "termios", "time"] }
 rustls = { version = "0.23", default-features = false, features = ["logging", "prefer-post-quantum", "std", "tls12"] }
+sha2-a6292c17cd707f01 = { package = "sha2", version = "0.11", features = ["zeroize"] }
+sha3 = { version = "0.12", features = ["zeroize"] }
 spin = { version = "0.9" }
 syn-f595c2ba2a3f28df = { package = "syn", version = "2", default-features = false, features = ["extra-traits"] }
+tinystr = { version = "0.8", features = ["zerovec"] }
+unic-langid = { version = "0.9" }
 winnow-ca01ad9e24f5d932 = { package = "winnow", version = "0.7" }
+zerovec = { version = "0.11", default-features = false, features = ["alloc", "derive", "yoke"] }
 
 [target.x86_64-unknown-linux-gnu.build-dependencies]
+i18n-embed = { version = "0.16", features = ["filesystem-assets", "fluent-system"] }
 libc = { version = "0.2" }
 once_cell = { version = "1", default-features = false, features = ["alloc"] }
+sha2-a6292c17cd707f01 = { package = "sha2", version = "0.11" }
+syn-dff4ba8e3ae991db = { package = "syn", version = "1", default-features = false, features = ["parsing", "proc-macro"] }
+tinystr = { version = "0.8", features = ["zerovec"] }
+unic-langid = { version = "0.9", features = ["serde"] }
+unic-langid-impl = { version = "0.9", default-features = false, features = ["serde"] }
 winnow-ca01ad9e24f5d932 = { package = "winnow", version = "0.7" }
+zerovec = { version = "0.11", default-features = false, features = ["alloc", "derive", "yoke"] }
 
 ### END HAKARI SECTION

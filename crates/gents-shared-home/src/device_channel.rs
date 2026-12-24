@@ -38,12 +38,12 @@ pub use serve::DeviceChannelHandler;
 pub const MAX_LETTER: usize = 64 * 1024;
 
 /// The stream protocol the channel's letters travel on.
-pub const PROTOCOL: StreamProtocol = StreamProtocol {
-    tag: b"/gents/device/1",
-    priority: Priority::Control,
-    max_message: MAX_LETTER,
-    deadline: Duration::from_secs(90),
-};
+pub const PROTOCOL: StreamProtocol = StreamProtocol::new(
+    b"/gents/device/1",
+    Priority::Control,
+    MAX_LETTER,
+    Duration::from_secs(90),
+);
 
 #[cfg(test)]
 mod tests;

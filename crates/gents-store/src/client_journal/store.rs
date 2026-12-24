@@ -1,3 +1,5 @@
+#[cfg(feature = "http-server")]
+pub mod rc8;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};

@@ -122,8 +122,12 @@ events, never wall-clock latency.
   the pinned Rust toolchain and shared crates (`vera.rs` -> `defradb.rs` ->
   `afterburner` -> `gents`) bottom-up together instead of drifting on a
   different toolchain, a second major version, or a second TLS/crypto provider.
-- **No backwards compatibility before 1.0**: no upgrade paths, conversions or
-  aliases. An incompatible home is refused clearly and left untouched.
+- **Migrate released homes at each RC cut.** RC8 is the baseline. At each
+  later RC cut, provide and test an upgrade from the preceding released RC,
+  including a verified rollback path. Keep earlier steps usable from RC8
+  onward. Ordinary PRs can change development formats without shipping a
+  migration for every intermediate commit. Refuse unsupported homes clearly
+  and leave them untouched.
 
 ## Enforced rules
 

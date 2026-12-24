@@ -12,6 +12,7 @@ mod indexes;
 mod install;
 #[cfg(feature = "embedded-node")]
 mod node_policies;
+pub(crate) mod rc8;
 mod shared_transport;
 #[cfg(feature = "http-server")]
 pub(crate) use shared_transport::ensure_admission_schema;

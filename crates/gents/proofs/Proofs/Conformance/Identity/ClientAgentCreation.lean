@@ -6,7 +6,7 @@ namespace Conformance.ClientAgentCreation
 open Lean Identity.ClientAgentCreation
 
 deriving instance ToJson for Input, Route, DocumentSchemaSource, DocumentCreateInput,
-  AuthoredEvolutionInput
+  AuthoredEvolutionInput, ReleasePin, ReleaseObservation
 
 /-- The native route decision observes the create intent, the target
 collection, the create operation and the transport. A case whose other
@@ -31,5 +31,17 @@ def documentRoute : Family DocumentCreateInput Route where
 def authoredEvolution : Family AuthoredEvolutionInput Route where
   inputs := authoredEvolutionCases
   model := fun i => authoredEvolutionRoute i
+
+@[conformance_family]
+def releaseLineage : Family ReleaseObservation ReleasePin where
+  inputs := do
+    let pins := [ReleasePin.fresh, .migrated, .unknown]
+    let single ← [false, true]
+    let active ← [false, true]
+    let name ← [false, true]
+    let version ← pins
+    let root ← pins
+    pure ⟨single, active, name, version, root⟩
+  model := selectRelease
 
 end Conformance.ClientAgentCreation

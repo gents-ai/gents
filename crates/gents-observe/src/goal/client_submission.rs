@@ -38,9 +38,9 @@ pub async fn prepare_session_goal_control(
         );
         let input = gents_store::config_client::client_request_input(request)?;
         let create = request;
-        let ids = access.home_policy_ids().await?;
+        let binding = access.request_signing_schema().await?;
         let request =
-            gents_store::config_client::prepare_request_evidence(signer, input, ids).await?;
+            gents_store::config_client::prepare_request_evidence(signer, input, binding).await?;
         let request_credentials = access
             .stored_create_credentials(signer, create, &request)
             .await?;

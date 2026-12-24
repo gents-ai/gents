@@ -537,6 +537,11 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                 .await
             }
             RuntimeCommand::Service { command } => service_command(command).await,
+            RuntimeCommand::Migrate {
+                home,
+                desktop_home,
+                apply,
+            } => commands::migrate::run(home.as_deref(), desktop_home.as_deref(), apply).await,
             RuntimeCommand::Provision(args) => commands::provision::provision(args).await,
             RuntimeCommand::Reset(args) => commands::reset::reset(args).await,
             RuntimeCommand::Diagnose(args) => commands::diagnose::diagnose(args).await,
