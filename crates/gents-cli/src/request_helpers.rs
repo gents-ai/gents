@@ -266,11 +266,48 @@ pub(crate) fn parse_duration_suffix(raw: &str) -> Result<Duration> {
     Ok(Duration::from_secs(secs))
 }
 
-pub(crate) fn parse_valid_until_flag(raw: Option<&str>) -> Result<Option<DateTime<Utc>>> {
-    match raw.map(str::trim) {
-        None => Ok(Some(Utc::now() + chrono::Duration::minutes(5))),
-        Some("") | Some("none") | Some("0") => Ok(None),
-        Some(value) => {
+pub(crate) enum LifetimeFlag {
+    Absent,
+    Disabled,
+    Chosen,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SubmittedLifetime {
+    DefaultLimit,
+    Unlimited,
+    Chosen,
+}
+
+pub(crate) fn submitted_lifetime(steer: bool, flag: LifetimeFlag) -> SubmittedLifetime {
+    match flag {
+        LifetimeFlag::Absent => {
+            if steer {
+                SubmittedLifetime::Unlimited
+            } else {
+                SubmittedLifetime::DefaultLimit
+            }
+        }
+        LifetimeFlag::Disabled => SubmittedLifetime::Unlimited,
+        LifetimeFlag::Chosen => SubmittedLifetime::Chosen,
+    }
+}
+
+pub(crate) fn parse_valid_until_flag(
+    raw: Option<&str>,
+    steer: bool,
+) -> Result<Option<DateTime<Utc>>> {
+    let trimmed = raw.map(str::trim);
+    let (flag, chosen) = match trimmed {
+        None => (LifetimeFlag::Absent, None),
+        Some("") | Some("none") | Some("0") => (LifetimeFlag::Disabled, None),
+        Some(value) => (LifetimeFlag::Chosen, Some(value)),
+    };
+    match submitted_lifetime(steer, flag) {
+        SubmittedLifetime::DefaultLimit => Ok(Some(Utc::now() + chrono::Duration::minutes(5))),
+        SubmittedLifetime::Unlimited => Ok(None),
+        SubmittedLifetime::Chosen => {
+            let value = chosen.expect("chosen lifetime carries a duration");
             let dur = parse_duration_suffix(value)?;
             let secs = i64::try_from(dur.as_secs()).context("duration too large")?;
             Ok(Some(Utc::now() + chrono::Duration::seconds(secs)))
