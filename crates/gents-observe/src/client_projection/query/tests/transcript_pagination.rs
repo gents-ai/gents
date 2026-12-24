@@ -774,6 +774,138 @@ async fn transcript_payload_page_batches_exact_dependencies_without_reading_othe
 }
 
 #[nuclei::test]
+async fn multi_source_canonical_dependency_overflow_bails_before_later_waves() {
+    use gents_store::config_client::{count_statements, ConfigAccess};
+
+    let node = std::sync::Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .expect("node"),
+    );
+    ensure_runtime_schemas(&node).await.expect("schemas");
+    let mut closes = Vec::new();
+    for source_key in ["part-a", "part-b", "part-c"] {
+        let response = ConfigAccess::write_local(
+            &node,
+            "test.multi_source_overflow_close",
+            &format!(
+                r#"mutation {{
+                    segment: create_AgentOutputSegment(input: {{
+                        node_did: "node", requester_did: "reader", session_id: "overflow-multi",
+                        request_doc_id: "req-1", source: {{kind: "authored", key: "{source_key}"}},
+                        writer: {{kind: "request_execution", execution_generation: "generation"}},
+                        ordinal: 0, runs: [{{stream: 0, bytes: 1, declaration: {{block_index: 0, part_index: 0, payload: {{kind: "text"}}}}}}],
+                        payload: "x", close: {{kind: "closed", outcome: "complete", segments: 1, stream_bytes: [1]}},
+                        created_at: "2026-10-03T00:00:00Z"
+                    }}) {{ _docID }}
+                }}"#
+            ),
+        )
+        .await
+        .expect("close segment");
+        closes.push(
+            response["data"]["segment"][0]["_docID"]
+                .as_str()
+                .expect("close id")
+                .to_owned(),
+        );
+    }
+    // Split 2,046 extra segments across part-a (1,023) and part-b (1,023) so
+    // neither source exceeds 2,048 alone, while 3 closures + 1,023 + 1,023 =
+    // 2,049 > 2,048 overflows in wave 1 before part-c (wave 2) is queried.
+    for source_key in ["part-a", "part-b"] {
+        for chunk_start in (1..=1_023usize).step_by(256) {
+            let chunk_end = (chunk_start + 255).min(1_023);
+            let rows: Vec<serde_json::Value> = (chunk_start..=chunk_end)
+                .map(|ordinal| {
+                    serde_json::json!({
+                        "node_did": "node",
+                        "requester_did": "reader",
+                        "session_id": "overflow-multi",
+                        "request_doc_id": "req-1",
+                        "source": {"kind": "authored", "key": source_key},
+                        "writer": {"kind": "request_execution", "execution_generation": "generation"},
+                        "ordinal": ordinal,
+                        "payload": "x",
+                        "created_at": "2026-10-03T00:00:00Z",
+                    })
+                })
+                .collect();
+            let input =
+                gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(rows))
+                    .unwrap();
+            ConfigAccess::write_local(
+                &node,
+                "test.multi_source_overflow_seed",
+                &format!("mutation {{ create_AgentOutputSegment(input: {input}) {{ _docID }} }}"),
+            )
+            .await
+            .expect("seed extra segments");
+        }
+    }
+    let blocks = closes
+        .iter()
+        .map(|close| {
+            serde_json::json!({
+                "type": "text",
+                "text": {
+                    "output": {"close_doc_id": close, "stream": 0},
+                    "presentation": {"kind": "full"}
+                }
+            })
+        })
+        .collect::<Vec<_>>();
+    let blocks_literal =
+        gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(blocks)).unwrap();
+    ConfigAccess::write_local(
+        &node,
+        "test.multi_source_overflow_header",
+        &format!(
+            r#"mutation {{
+                create_AgentMessage(input: {{
+                    message_key: "answer-1", session_id: "overflow-multi", node_did: "node", requester_did: "reader",
+                    request_doc_id: "req-1", publication: {{kind: "request_execution", execution_generation: "generation"}},
+                    outcome: "complete", sequence: 1, role: "assistant",
+                    blocks: {blocks_literal},
+                    created_at: "2026-10-03T00:00:00Z"
+                }}) {{ _docID }}
+            }}"#
+        ),
+    )
+    .await
+    .expect("header");
+
+    let (result, counts) = count_statements(load_session_transcript_page_on(
+        &fixture_view_access(&node),
+        "overflow-multi",
+        Some("node"),
+        Some("reader"),
+        None,
+        Some(10),
+    ))
+    .await;
+    let error = result.expect_err("split multi-source rows exceeding 2,048 must bail");
+    assert!(
+        error
+            .to_string()
+            .contains("exceeds bounded dependency read of 2048 rows"),
+        "unexpected error: {error:#}"
+    );
+    let source_wave_queries = counts
+        .statements()
+        .filter(|(_, statement)| {
+            statement.contains("AgentOutputSegment") && statement.contains("source:")
+        })
+        .count();
+    assert_eq!(
+        source_wave_queries, 2,
+        "overflow in wave 1 must bail after 2 source waves without querying wave 2 (part-c); statements={:?}",
+        counts.statements().collect::<Vec<_>>()
+    );
+}
+
+#[nuclei::test]
 async fn a_window_brings_results_delivered_after_its_cut_but_not_as_rows() {
     let node = Arc::new(
         gents_store::test_support::node_builder()

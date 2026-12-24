@@ -333,15 +333,37 @@ async fn load_fork_copies(
     Ok(copied)
 }
 
+struct SourceRead {
+    source: OutputSource,
+    closure_ids: Vec<String>,
+}
+
 #[derive(Default)]
 struct RequestSources {
-    sources: BTreeMap<String, OutputSource>,
-    closure_ids: Vec<String>,
+    sources: BTreeMap<String, SourceRead>,
+    closure_count: usize,
 }
 
 impl RequestSources {
     fn include(&mut self, source: OutputSource) {
-        self.sources.insert(source.canonical_key(), source);
+        self.sources
+            .entry(source.canonical_key())
+            .or_insert_with(|| SourceRead {
+                source,
+                closure_ids: Vec::new(),
+            });
+    }
+
+    fn include_closure(&mut self, source: OutputSource, doc_id: String) {
+        self.sources
+            .entry(source.canonical_key())
+            .or_insert_with(|| SourceRead {
+                source,
+                closure_ids: Vec::new(),
+            })
+            .closure_ids
+            .push(doc_id);
+        self.closure_count += 1;
     }
 }
 
@@ -556,50 +578,75 @@ async fn load_page_canonical_dependencies(
                 closure.segment.requester_did.clone(),
             ))
             .or_default();
-        group.include(closure.segment.source.clone());
-        group.closure_ids.push(closure.doc_id.clone());
+        group.include_closure(closure.segment.source.clone(), closure.doc_id.clone());
         insert_exact_segment(&mut records, closure)?;
     }
-    let sources_by_request = sources_by_request.into_iter().collect::<Vec<_>>();
-    for batch in sources_by_request.chunks(8) {
-        let views = batch
-            .iter()
-            .map(|(request_scope, group)| {
-                let mut view = SegmentRows::new(Scope::Origin {
-                    node_did: request_scope.1.clone(),
-                    requester_did: request_scope.2.clone(),
-                });
-                view.request_doc_ids = Some(vec![request_scope.0.clone()]);
-                view.sources = group.sources.values().cloned().collect();
-                // Only the immutable documents already read are redundant.
-                // Other closes and ordinal twins must reach reconstruction.
-                view.exclude_document_ids = group.closure_ids.clone();
-                view.limit =
-                    Some((MAX_CANONICAL_DEPENDENCY_ROWS + 1 - group.closure_ids.len()) as u64);
-                view
-            })
-            .collect::<Vec<_>>();
-        let result = access.read_views(&views).await?;
-        query_count += 1;
-        for ((request_scope, group), rows) in batch.iter().zip(result) {
-            queried_rows = queried_rows.saturating_add(rows.len());
-            if rows.len() + group.closure_ids.len() > MAX_CANONICAL_DEPENDENCY_ROWS {
-                bail!(
-                    "canonical output request {} exceeds bounded dependency read of {MAX_CANONICAL_DEPENDENCY_ROWS} rows",
-                    request_scope.0
-                );
+    // Query one source per aliased view rather than OR-ing multiple sources in
+    // one filter: DefraDB skips `_or` during index selection and falls back to
+    // a node/request scan instead of `AgentOutputSegment_request_doc_id_source`.
+    // Wave-batching takes at most one source per request per wave and shrinks
+    // each subsequent wave's limit by the rows already read for that request,
+    // keeping each request's materialized rows bounded by
+    // `MAX_CANONICAL_DEPENDENCY_ROWS + 1` and each batch capped at 8 views.
+    let mut rows_per_request = BTreeMap::<&(String, String, Option<String>), usize>::new();
+    let mut pending_waves = Vec::new();
+    for (request_scope, group) in &sources_by_request {
+        if group.closure_count > MAX_CANONICAL_DEPENDENCY_ROWS {
+            bail!(
+                "canonical output request {} exceeds bounded dependency read of {MAX_CANONICAL_DEPENDENCY_ROWS} rows",
+                request_scope.0
+            );
+        }
+        rows_per_request.insert(request_scope, group.closure_count);
+        for (wave_index, source_read) in group.sources.values().enumerate() {
+            if pending_waves.len() == wave_index {
+                pending_waves.push(Vec::new());
             }
-            for row in rows {
-                anyhow::ensure!(
-                    row.segment.request_doc_id == request_scope.0
-                        && row.segment.node_did == request_scope.1
-                        && row.segment.requester_did == request_scope.2,
-                    "canonical output source crossed its authorized request scope"
-                );
-                if group.sources.get(&row.segment.source.canonical_key())
-                    == Some(&row.segment.source)
-                {
-                    insert_exact_segment(&mut records, row.into_canonical())?;
+            pending_waves[wave_index].push((request_scope, source_read));
+        }
+    }
+    for wave in pending_waves {
+        for batch in wave.chunks(8) {
+            let views = batch
+                .iter()
+                .map(|(request_scope, source_read)| {
+                    let seen = rows_per_request[request_scope];
+                    let mut view = SegmentRows::new(Scope::Origin {
+                        node_did: request_scope.1.clone(),
+                        requester_did: request_scope.2.clone(),
+                    });
+                    view.request_doc_ids = Some(vec![request_scope.0.clone()]);
+                    view.sources = vec![source_read.source.clone()];
+                    // Only the immutable closures already read for this source
+                    // are redundant. Other closes and ordinal twins must reach
+                    // reconstruction.
+                    view.exclude_document_ids = source_read.closure_ids.clone();
+                    view.limit = Some((MAX_CANONICAL_DEPENDENCY_ROWS + 1 - seen) as u64);
+                    view
+                })
+                .collect::<Vec<_>>();
+            let result = access.read_views(&views).await?;
+            query_count += 1;
+            for ((request_scope, source_read), rows) in batch.iter().zip(result) {
+                queried_rows = queried_rows.saturating_add(rows.len());
+                let seen_for_request = rows_per_request.entry(*request_scope).or_insert(0);
+                *seen_for_request = seen_for_request.saturating_add(rows.len());
+                if *seen_for_request > MAX_CANONICAL_DEPENDENCY_ROWS {
+                    bail!(
+                        "canonical output request {} exceeds bounded dependency read of {MAX_CANONICAL_DEPENDENCY_ROWS} rows",
+                        request_scope.0
+                    );
+                }
+                for row in rows {
+                    anyhow::ensure!(
+                        row.segment.request_doc_id == request_scope.0
+                            && row.segment.node_did == request_scope.1
+                            && row.segment.requester_did == request_scope.2,
+                        "canonical output source crossed its authorized request scope"
+                    );
+                    if row.segment.source == source_read.source {
+                        insert_exact_segment(&mut records, row.into_canonical())?;
+                    }
                 }
             }
         }
