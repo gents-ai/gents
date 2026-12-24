@@ -327,3 +327,47 @@ async fn pending_interrupt_and_expiry_cannot_release_a_claimed_workspace_binding
         assert_eq!(fixture.observe().await, before);
     }
 }
+
+#[nuclei::test]
+async fn an_interrupt_or_drain_of_a_pending_request_releases_its_workspace_binding() {
+    for drained in [true, false] {
+        let fixture = Fixture::new().await;
+        let request = &fixture.request;
+        if drained {
+            fixture
+                .access
+                .transact_write("test.pending_workspace_drain", |txn| {
+                    Box::pin(async move {
+                        gents_session::request::lifecycle::queue::drain_all_pending_session_requests_in_txn(
+                            txn,
+                            &request.session_id,
+                            &request.node_did,
+                            request.requester_did.as_deref(),
+                            "session stopped",
+                        )
+                        .await
+                    })
+                })
+                .await
+                .unwrap();
+        } else {
+            gents_session::request::interrupt::interrupt_request_by_doc_id_with_access(
+                &fixture.access,
+                &request.doc_id,
+                &request.node_did,
+                request.requester_did.as_deref(),
+            )
+            .await
+            .unwrap();
+        }
+        let observed = fixture.observe().await;
+        assert_eq!(
+            observed["AgentRequest"][0]["lifecycle_state"], "interrupted",
+            "drained: {drained}"
+        );
+        assert_eq!(
+            observed["WorkspaceBinding"][0]["lifecycle_state"], "released",
+            "drained: {drained}"
+        );
+    }
+}

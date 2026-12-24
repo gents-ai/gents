@@ -382,7 +382,7 @@ pub(crate) async fn interrupt_pending_in_txn(
     let response = txn
         .execute_client_signed_update(
             &format!(
-                r#"mutation($input: AgentRequestMutationInputArg!) {{ update_AgentRequest(filter: {{ _docID: {{ _eq: "{doc}" }}, node_did: {{ _eq: "{node}" }}, lifecycle_state: {{ _eq: "{pending}" }} }}, input: $input) {{ _docID workspace_id workspace_owner_node_did }} }}"#,
+                r#"mutation($input: AgentRequestMutationInputArg!) {{ update_AgentRequest(filter: {{ _docID: {{ _eq: "{doc}" }}, node_did: {{ _eq: "{node}" }}, lifecycle_state: {{ _eq: "{pending}" }} }}, input: $input) {{ _docID request_id workspace_id workspace_owner_node_did }} }}"#,
                 doc = escape_graphql_string(doc_id),
                 node = escape_graphql_string(node_did),
                 pending = transition.from().as_str(),
