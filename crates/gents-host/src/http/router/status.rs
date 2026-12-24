@@ -27,23 +27,15 @@ pub(super) async fn status_handler(
     reader: &GraphqlEndpoint,
     nonce: Option<&gents_protocol::home_attestation::HomeNonce>,
 ) -> Response {
-    let mut p2p = match nuclei::time::timeout(
+    let p2p = match nuclei::time::timeout(
         P2P_METRICS_FETCH_BUDGET,
-        crate::p2p_status::load_live_http_p2p_status(
-            state.home.as_deref().map(std::path::Path::new),
-            reader,
-        ),
+        crate::p2p_status::load_runtime_http_p2p_status(&state, reader),
     )
     .await
     {
         Ok(value) => value,
         Err(_) => json!({ "p2p_error": "timed out while the runtime was still starting" }),
     };
-    if let Some(admission) = state.p2p_admission.as_ref() {
-        if let Some(map) = p2p.as_object_mut() {
-            map.insert("p2p_admission".to_string(), admission.to_json());
-        }
-    }
     let probe_deadline = nuclei::time::Instant::now() + STATUS_PROBE_BUDGET;
     let metrics = nuclei::time::timeout_at(
         probe_deadline,
@@ -278,6 +270,12 @@ pub(super) async fn status_route(
 }
 
 async fn append_status_contracts(state: &RuntimeHttpState, body: &mut Value) {
+    if let Some(map) = body.as_object_mut() {
+        map.insert(
+            "advertised_graphql".to_owned(),
+            json!(state.advertised_graphql),
+        );
+    }
     let authentication = match state.observation_node() {
         Some(node) => gents_store::config_client::client_authentication::runtime_authentication(
             &gents_store::config_client::ConfigAccess::local(node.clone()),

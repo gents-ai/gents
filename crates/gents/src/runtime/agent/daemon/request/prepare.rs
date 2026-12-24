@@ -18,8 +18,12 @@ use gents_protocol::row::AgentRequest;
 use gents_session::session;
 use gents_tools::runtime_context::ToolWorkspaceScope;
 
+type Observation =
+    Option<std::sync::Arc<gents_inference::inference_observation::InferenceObservationGuard>>;
+
 #[derive(Clone, Copy)]
 pub(in crate::runtime::agent::daemon) struct RequestInputs<'a> {
+    pub(in crate::runtime::agent::daemon) observation: &'a (dyn Fn() -> Observation + Send + Sync),
     pub(in crate::runtime::agent::daemon) request: &'a AgentRequest,
     pub(in crate::runtime::agent::daemon) request_commit_cid: &'a String,
     pub(in crate::runtime::agent::daemon) agent_name: &'a str,
@@ -741,15 +745,17 @@ impl AgentDaemon {
         options.provider_call.admission = Some(admission_context.for_call(CallKind::Compaction, 1));
         options.provider_call.capture = capture.cloned();
         options.provider_call.files = Some(files.clone());
-        let result = self
-            .compactor
-            .reduce(
-                projected_native.clone(),
-                self.agent_config.context_window,
-                &options,
-                admission,
-            )
-            .await?;
+        let result = {
+            let _compacting = (inputs.observation)().map(|owner| owner.begin_compaction());
+            self.compactor
+                .reduce(
+                    projected_native.clone(),
+                    self.agent_config.context_window,
+                    &options,
+                    admission,
+                )
+                .await?
+        };
 
         // The seeded anchor described the unreduced history.
         context_calibration.invalidate_anchor();

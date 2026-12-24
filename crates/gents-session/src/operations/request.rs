@@ -91,6 +91,14 @@ pub async fn get(
     access: &ConfigAccess,
     request: &RequestRef,
 ) -> Result<AgentRequestRow, RequestOperationError> {
+    get_at(access, request, None).await
+}
+
+async fn get_at(
+    access: &ConfigAccess,
+    request: &RequestRef,
+    doc_id: Option<&str>,
+) -> Result<AgentRequestRow, RequestOperationError> {
     let node_did = target::required("node_did", &request.node_did)?;
     let request_id = target::required("request_id", &request.request_id)?;
     let mut rows = read::requests_by_id(
@@ -98,6 +106,7 @@ pub async fn get(
         node_did,
         request.requester_did.as_deref(),
         request_id,
+        doc_id,
     )
     .await?;
     match (request_lookup(RequestMatches::of(rows.len())), rows.pop()) {
@@ -748,8 +757,17 @@ pub async fn interrupt(
     access: &ConfigAccess,
     input: RequestInterruptInput,
 ) -> Result<RequestInterruptReceipt, RequestOperationError> {
+    interrupt_at(access, input, None).await
+}
+
+/// Narrow the normal scoped lookup to the physical row the operator saw.
+pub async fn interrupt_at(
+    access: &ConfigAccess,
+    input: RequestInterruptInput,
+    doc_id: Option<&str>,
+) -> Result<RequestInterruptReceipt, RequestOperationError> {
     use crate::request::interrupt::{RequestInterrupt, SessionInterruptError};
-    let target = get(access, &input.request).await?;
+    let target = get_at(access, &input.request, doc_id).await?;
     let request_doc_id = target::row_field("_docID", target.doc_id.clone())?;
     let node_did = input.request.node_did.trim().to_owned();
     let receipt = |interrupted_at, already_interrupted| RequestInterruptReceipt {

@@ -3697,6 +3697,7 @@ pub(super) fn home_serving(
             p2p_peer_id: None,
             p2p_listen_addresses: Vec::new(),
             p2p_admission: None,
+            p2p_hub_count: 0,
         },
     )
     .unwrap();

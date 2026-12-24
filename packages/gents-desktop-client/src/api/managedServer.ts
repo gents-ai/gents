@@ -13,7 +13,9 @@ type ManagedServerCommand =
   | "openManagedServerLoginItems"
   | "commitManagedServerAutoStart"
   | "stopManagedServer"
-  | "setManagedServerAutoStart";
+  | "setManagedServerAutoStart"
+  | "managedServerReach"
+  | "setManagedServerReach";
 
 export function createManagedServerCommands(
   invokeDesktop: ReturnType<typeof createDesktopInvoker>,
@@ -63,6 +65,11 @@ export function createManagedServerCommands(
     setManagedServerAutoStart: (enabled) =>
       invokeDesktop("desktop_managed_server_set_auto_start", {
         enabled,
+      }),
+    managedServerReach: () => invokeDesktop("desktop_managed_server_reach"),
+    setManagedServerReach: (address) =>
+      invokeDesktop("desktop_managed_server_set_reach", {
+        request: { address },
       }),
   };
 }

@@ -2,6 +2,7 @@ use chrono::Utc;
 use gents_protocol::client_access::{
     ClientAccessReceipt, ClientAccessRequest, DecideClientAccess, DECIDE_PATH, REQUEST_PATH,
 };
+use gents_protocol::runtime_invite::{CreateRuntimeInvite, RuntimeInviteView, RUNTIME_INVITE_PATH};
 
 use super::{ConfigClientError, GraphqlEndpoint};
 
@@ -88,11 +89,26 @@ impl GraphqlEndpoint {
         Ok(receipt)
     }
 
+    pub async fn create_runtime_invite(
+        &self,
+        request: &CreateRuntimeInvite,
+    ) -> Result<RuntimeInviteView, RuntimeAccessError> {
+        self.send_runtime_json(RUNTIME_INVITE_PATH, request).await
+    }
+
     async fn send_runtime_access(
         &self,
         path: &str,
         input: &impl serde::Serialize,
     ) -> Result<ClientAccessReceipt, RuntimeAccessError> {
+        self.send_runtime_json(path, input).await
+    }
+
+    async fn send_runtime_json<B, R>(&self, path: &str, input: &B) -> Result<R, RuntimeAccessError>
+    where
+        B: serde::Serialize + ?Sized,
+        R: serde::de::DeserializeOwned,
+    {
         let base = self.url().strip_suffix("/api/v0/graphql").ok_or_else(|| {
             ConfigClientError::GraphqlApiBase {
                 graphql: self.to_string(),

@@ -457,6 +457,21 @@ fn capture_failure_origin_follows_the_lean_model() {
 }
 
 #[test]
+fn capture_refusal_parks_follows_the_lean_model() {
+    use crate::rendered_request::scope::CaptureFailureKind;
+    gents_lean_vocab::families::completion_retry_capture_refusal_parks::replay::<String>(|input| {
+        let kind = match input.capture_failure_kind.as_str() {
+            "decode_body" => CaptureFailureKind::DecodeBody,
+            "build_fact" => CaptureFailureKind::BuildFact,
+            "persist_integrity" => CaptureFailureKind::PersistIntegrity,
+            "persist_transient_store" => CaptureFailureKind::PersistTransientStore,
+            other => panic!("unknown capture failure kind {other}"),
+        };
+        capture_refusal_parks(kind)
+    });
+}
+
+#[test]
 fn exhausted_verdict_follows_the_lean_model() {
     gents_lean_vocab::families::completion_retry_exhausted_verdict::replay::<String, String>(
         |input| {

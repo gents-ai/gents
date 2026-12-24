@@ -264,16 +264,114 @@ decide_table ==
 decide(retained_visible, admitted_inference_visible, publication, replacement_inference_visible, replacement_current, compatible, expired) ==
   decide_table[<<retained_visible, admitted_inference_visible, publication, replacement_inference_visible, replacement_current, compatible, expired>>]
 
+\* Lean `RuntimeReconcile.InFlightSelection.ownedWorkFailureAction`.
+ownedWorkFailureAction_table ==
+  (((((<<FALSE, FALSE, "backend_unavailable">> :> "park_backend"
+       @@ <<FALSE, FALSE, "configuration_unavailable">> :> "park_configuration")
+      @@ <<FALSE, FALSE, "transient_store">> :> "park_store")
+     @@ (<<FALSE, FALSE, "graceful_shutdown">> :> "park_shutdown"
+         @@ <<FALSE, FALSE, "permanent">> :> "fail"))
+    @@ (((<<FALSE, TRUE, "backend_unavailable">> :> "ownership_lost"
+          @@ <<FALSE, TRUE, "configuration_unavailable">> :> "ownership_lost")
+         @@ <<FALSE, TRUE, "transient_store">> :> "ownership_lost")
+        @@ (<<FALSE, TRUE, "graceful_shutdown">> :> "ownership_lost"
+            @@ <<FALSE, TRUE, "permanent">> :> "ownership_lost")))
+   @@ ((((<<TRUE, FALSE, "backend_unavailable">> :> "drain_failed"
+          @@ <<TRUE, FALSE, "configuration_unavailable">> :> "drain_failed")
+         @@ <<TRUE, FALSE, "transient_store">> :> "drain_failed")
+        @@ (<<TRUE, FALSE, "graceful_shutdown">> :> "drain_failed"
+            @@ <<TRUE, FALSE, "permanent">> :> "drain_failed"))
+       @@ (((<<TRUE, TRUE, "backend_unavailable">> :> "drain_failed"
+             @@ <<TRUE, TRUE, "configuration_unavailable">> :> "drain_failed")
+            @@ <<TRUE, TRUE, "transient_store">> :> "drain_failed")
+           @@ (<<TRUE, TRUE, "graceful_shutdown">> :> "drain_failed"
+               @@ <<TRUE, TRUE, "permanent">> :> "drain_failed"))))
+
+ownedWorkFailureAction(shutdown_drain_failed, ownership_lost, failure) ==
+  ownedWorkFailureAction_table[<<shutdown_drain_failed, ownership_lost, failure>>]
+
 \* Lean `RuntimeReconcile.InFlightSelection.wakeBackendAllowed`.
 wakeBackendAllowed_table ==
   (((<<"backend", FALSE>> :> FALSE
      @@ <<"backend", TRUE>> :> TRUE)
-    @@ <<"configuration", FALSE>> :> TRUE)
-   @@ ((<<"configuration", TRUE>> :> TRUE
-        @@ <<"store", FALSE>> :> FALSE)
-       @@ <<"store", TRUE>> :> TRUE))
+    @@ (<<"configuration", FALSE>> :> TRUE
+        @@ <<"configuration", TRUE>> :> TRUE))
+   @@ ((<<"store", FALSE>> :> FALSE
+        @@ <<"store", TRUE>> :> TRUE)
+       @@ (<<"shutdown", FALSE>> :> TRUE
+           @@ <<"shutdown", TRUE>> :> TRUE)))
 
 wakeBackendAllowed(kind, same_backend) ==
   wakeBackendAllowed_table[<<kind, same_backend>>]
+
+\* Lean `RuntimeReconcile.InFlightSelection.wakeReady`.
+wakeReady_table ==
+  ((((((<<"backend", FALSE, FALSE, FALSE, FALSE>> :> FALSE
+        @@ <<"backend", FALSE, FALSE, FALSE, TRUE>> :> FALSE)
+       @@ (<<"backend", FALSE, FALSE, TRUE, FALSE>> :> TRUE
+           @@ <<"backend", FALSE, FALSE, TRUE, TRUE>> :> TRUE))
+      @@ ((<<"backend", FALSE, TRUE, FALSE, FALSE>> :> TRUE
+           @@ <<"backend", FALSE, TRUE, FALSE, TRUE>> :> TRUE)
+          @@ (<<"backend", FALSE, TRUE, TRUE, FALSE>> :> TRUE
+              @@ <<"backend", FALSE, TRUE, TRUE, TRUE>> :> TRUE)))
+     @@ (((<<"backend", TRUE, FALSE, FALSE, FALSE>> :> FALSE
+           @@ <<"backend", TRUE, FALSE, FALSE, TRUE>> :> FALSE)
+          @@ (<<"backend", TRUE, FALSE, TRUE, FALSE>> :> TRUE
+              @@ <<"backend", TRUE, FALSE, TRUE, TRUE>> :> TRUE))
+         @@ ((<<"backend", TRUE, TRUE, FALSE, FALSE>> :> TRUE
+              @@ <<"backend", TRUE, TRUE, FALSE, TRUE>> :> TRUE)
+             @@ (<<"backend", TRUE, TRUE, TRUE, FALSE>> :> TRUE
+                 @@ <<"backend", TRUE, TRUE, TRUE, TRUE>> :> TRUE))))
+    @@ ((((<<"configuration", FALSE, FALSE, FALSE, FALSE>> :> FALSE
+           @@ <<"configuration", FALSE, FALSE, FALSE, TRUE>> :> FALSE)
+          @@ (<<"configuration", FALSE, FALSE, TRUE, FALSE>> :> TRUE
+              @@ <<"configuration", FALSE, FALSE, TRUE, TRUE>> :> TRUE))
+         @@ ((<<"configuration", FALSE, TRUE, FALSE, FALSE>> :> TRUE
+              @@ <<"configuration", FALSE, TRUE, FALSE, TRUE>> :> TRUE)
+             @@ (<<"configuration", FALSE, TRUE, TRUE, FALSE>> :> TRUE
+                 @@ <<"configuration", FALSE, TRUE, TRUE, TRUE>> :> TRUE)))
+        @@ (((<<"configuration", TRUE, FALSE, FALSE, FALSE>> :> FALSE
+              @@ <<"configuration", TRUE, FALSE, FALSE, TRUE>> :> TRUE)
+             @@ (<<"configuration", TRUE, FALSE, TRUE, FALSE>> :> TRUE
+                 @@ <<"configuration", TRUE, FALSE, TRUE, TRUE>> :> TRUE))
+            @@ ((<<"configuration", TRUE, TRUE, FALSE, FALSE>> :> TRUE
+                 @@ <<"configuration", TRUE, TRUE, FALSE, TRUE>> :> TRUE)
+                @@ (<<"configuration", TRUE, TRUE, TRUE, FALSE>> :> TRUE
+                    @@ <<"configuration", TRUE, TRUE, TRUE, TRUE>> :> TRUE)))))
+   @@ (((((<<"store", FALSE, FALSE, FALSE, FALSE>> :> FALSE
+           @@ <<"store", FALSE, FALSE, FALSE, TRUE>> :> FALSE)
+          @@ (<<"store", FALSE, FALSE, TRUE, FALSE>> :> FALSE
+              @@ <<"store", FALSE, FALSE, TRUE, TRUE>> :> FALSE))
+         @@ ((<<"store", FALSE, TRUE, FALSE, FALSE>> :> TRUE
+              @@ <<"store", FALSE, TRUE, FALSE, TRUE>> :> TRUE)
+             @@ (<<"store", FALSE, TRUE, TRUE, FALSE>> :> TRUE
+                 @@ <<"store", FALSE, TRUE, TRUE, TRUE>> :> TRUE)))
+        @@ (((<<"store", TRUE, FALSE, FALSE, FALSE>> :> FALSE
+              @@ <<"store", TRUE, FALSE, FALSE, TRUE>> :> FALSE)
+             @@ (<<"store", TRUE, FALSE, TRUE, FALSE>> :> FALSE
+                 @@ <<"store", TRUE, FALSE, TRUE, TRUE>> :> FALSE))
+            @@ ((<<"store", TRUE, TRUE, FALSE, FALSE>> :> TRUE
+                 @@ <<"store", TRUE, TRUE, FALSE, TRUE>> :> TRUE)
+                @@ (<<"store", TRUE, TRUE, TRUE, FALSE>> :> TRUE
+                    @@ <<"store", TRUE, TRUE, TRUE, TRUE>> :> TRUE))))
+       @@ ((((<<"shutdown", FALSE, FALSE, FALSE, FALSE>> :> FALSE
+              @@ <<"shutdown", FALSE, FALSE, FALSE, TRUE>> :> TRUE)
+             @@ (<<"shutdown", FALSE, FALSE, TRUE, FALSE>> :> TRUE
+                 @@ <<"shutdown", FALSE, FALSE, TRUE, TRUE>> :> TRUE))
+            @@ ((<<"shutdown", FALSE, TRUE, FALSE, FALSE>> :> TRUE
+                 @@ <<"shutdown", FALSE, TRUE, FALSE, TRUE>> :> TRUE)
+                @@ (<<"shutdown", FALSE, TRUE, TRUE, FALSE>> :> TRUE
+                    @@ <<"shutdown", FALSE, TRUE, TRUE, TRUE>> :> TRUE)))
+           @@ (((<<"shutdown", TRUE, FALSE, FALSE, FALSE>> :> FALSE
+                 @@ <<"shutdown", TRUE, FALSE, FALSE, TRUE>> :> TRUE)
+                @@ (<<"shutdown", TRUE, FALSE, TRUE, FALSE>> :> TRUE
+                    @@ <<"shutdown", TRUE, FALSE, TRUE, TRUE>> :> TRUE))
+               @@ ((<<"shutdown", TRUE, TRUE, FALSE, FALSE>> :> TRUE
+                    @@ <<"shutdown", TRUE, TRUE, FALSE, TRUE>> :> TRUE)
+                   @@ (<<"shutdown", TRUE, TRUE, TRUE, FALSE>> :> TRUE
+                       @@ <<"shutdown", TRUE, TRUE, TRUE, TRUE>> :> TRUE))))))
+
+wakeReady(kind, at_claim, due, fresh_healthy, healthy_present) ==
+  wakeReady_table[<<kind, at_claim, due, fresh_healthy, healthy_present>>]
 
 ====

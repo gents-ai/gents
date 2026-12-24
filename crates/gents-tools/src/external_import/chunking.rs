@@ -43,12 +43,51 @@ pub struct SessionChunkHit {
     pub turn_start: i64,
     pub turn_end: i64,
     pub snippet: String,
+    #[serde(skip)]
+    pub text: String,
     pub created_at: String,
     pub score: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bm25_rank: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub dense_rank: Option<usize>,
+}
+
+/// The chunks one search ranks. Fields beside the Node narrow the candidates
+/// before ranking; what the reader may use is decided on the session rows.
+#[derive(Debug, Clone, Copy)]
+pub struct ChunkSearchScope<'a> {
+    pub node_did: &'a str,
+    pub within: Option<RequesterSessions<'a>>,
+}
+
+/// One requester's sessions with one Agent, except the session being answered.
+#[derive(Debug, Clone, Copy)]
+pub struct RequesterSessions<'a> {
+    pub agent_did: &'a str,
+    pub requester_did: &'a str,
+    pub except_session_id: &'a str,
+}
+
+impl ChunkSearchScope<'_> {
+    fn filter(&self) -> String {
+        let mut clauses = vec![
+            format!(
+                "{{node_did: {{_eq: \"{}\"}}}}",
+                escape_graphql_string(self.node_did)
+            ),
+            "{superseded_at: {_eq: null}}".to_owned(),
+        ];
+        if let Some(within) = &self.within {
+            clauses.push(format!(
+                "{{agent_did: {{_eq: \"{}\"}}}}, {{requester_did: {{_eq: \"{}\"}}}}, {{session_id: {{_ne: \"{}\"}}}}",
+                escape_graphql_string(within.agent_did),
+                escape_graphql_string(within.requester_did),
+                escape_graphql_string(within.except_session_id),
+            ));
+        }
+        format!("{{_and: [{}]}}", clauses.join(", "))
+    }
 }
 
 pub struct HybridChunkSearch {
@@ -477,7 +516,7 @@ pub(crate) async fn write_session_chunks_in_txn(
 /// Short-circuits without loading embedder weights when no chunks exist.
 pub async fn search_session_chunks_in_txn(
     txn: &ConfigApplyTxn<'_>,
-    node_did: &str,
+    scope: &ChunkSearchScope<'_>,
     query: &str,
     limit: usize,
 ) -> Result<HybridChunkSearch> {
@@ -488,15 +527,11 @@ pub async fn search_session_chunks_in_txn(
             hits: Vec::new(),
         });
     }
-    let probe = Query::select(Selection::owned("_docID"))
-        .filter(Filter::all([
-            Filter::eq(session_search_chunk::NODE_DID, node_did),
-            Filter::is_null(session_search_chunk::SUPERSEDED_AT),
-        ]))
-        .limit(1)
-        .render();
+    let filter = scope.filter();
     let probe_res = txn
-        .execute_with_variables(&probe.document, &probe.variables)
+        .execute(&format!(
+            "{{SessionSearchChunk(filter: {filter}, limit: 1) {{ _docID }}}}"
+        ))
         .await?;
     let has_any = probe_res
         .pointer("/data/SessionSearchChunk/0/_docID")
@@ -511,10 +546,6 @@ pub async fn search_session_chunks_in_txn(
 
     let limit = limit.clamp(1, 100_000);
     let candidate_limit = crate::hybrid_rank::candidate_pool(limit).min(100_000);
-    let filter = format!(
-        "{{_and: [{{node_did: {{_eq: \"{}\"}}}}, {{superseded_at: {{_eq: null}}}}]}}",
-        escape_graphql_string(node_did),
-    );
     let bm25_query = format!(
         "{{SessionSearchChunk(filter: {filter}, limit: {candidate_limit}, order: [{{_alias: {{_score: DESC}}}}]) {{ {CHUNK_SELECT} _score: BM25(query: \"{}\", fields: [\"text\"]) }}}}",
         escape_graphql_string(query),
@@ -651,6 +682,7 @@ fn fuse_chunks_per_session(
                 turn_start: hit.row.turn_start,
                 turn_end: hit.row.turn_end,
                 snippet: super::adapters::truncate_chars(&hit.row.text, 320),
+                text: hit.row.text,
                 created_at: hit.row.created_at,
                 score: hit.score,
                 bm25_rank: hit.bm25_rank,

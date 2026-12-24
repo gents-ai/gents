@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { pendingInputs } from "../src/ui/screens/pendingInputs";
 import type {
   PendingQueueEntryView,
   PendingTurnView,
@@ -33,6 +34,52 @@ const turn = (
   foldedIntoRequestId: null,
   origin,
   createdAt: null,
+});
+
+describe("pendingInputs", () => {
+  it("orders overlapping reads by native arrival and retires the local copy by identity", () => {
+    const rows = pendingInputs(
+      {
+        latestRequestId: "B",
+        foldedInputs: [],
+        queuedTurns: [turn("first"), turn("second")],
+        pendingQueue: [
+          entry("before"),
+          entry("second"),
+          entry("between"),
+          entry("first"),
+        ],
+      },
+      new Set(),
+      turn("between"),
+    );
+    expect(rows.map((row) => row.requestId)).toEqual([
+      "before",
+      "second",
+      "between",
+      "first",
+    ]);
+  });
+  it("fills gaps in queue order, keeping projected and folded inputs distinct", () => {
+    const held = turn("held");
+    const first = { ...entry("first"), selectedSkillIds: ["lint"] };
+    const rows = pendingInputs({
+      latestRequestId: "running",
+      foldedInputs: [{ requestId: "folded", foldedIntoRequestId: "running" }],
+      queuedTurns: [held],
+      pendingQueue: [
+        entry("running"),
+        first,
+        entry("automated", null),
+        entry("held"),
+        entry("folded"),
+        entry("last"),
+      ],
+    });
+    expect(rows.map((row) => row.requestId)).toEqual(["first", "held", "last"]);
+    expect(rows[0]?.selectedSkillIds).toEqual(["lint"]);
+    expect(rows[1]).toBe(held);
+  });
 });
 
 describe("pendingRows", () => {

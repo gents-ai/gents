@@ -1,6 +1,6 @@
 ---- MODULE ObserverResync ----
 \* lean: ClientDataPublication.reloadAcceptedSince
-\* crates: gents-desktop-core
+\* crates: gents-desktop-core, gents-observe
 \* The desktop observer's delivery and resync loop for runtime documents
 \* (`observe.rs`, `observe/delivery.rs`, `observe/projection_store.rs`) and
 \* the direct refresh path beside it (`ClientCore::refresh_node`). Each node

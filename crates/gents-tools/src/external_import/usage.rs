@@ -23,6 +23,14 @@ pub(crate) struct ClaudeUsageAccumulator {
     index: RapidHashMap<String, usize>,
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct UncachedInputCounts {
+    pub(crate) raw_input: Option<u64>,
+    pub(crate) cache_read: Option<u64>,
+    pub(crate) cache_write: Option<u64>,
+    pub(crate) output: Option<u64>,
+}
+
 struct ClaudeCallSlot {
     native_call_id: String,
     model_name: Option<String>,
@@ -49,6 +57,34 @@ impl ClaudeUsageAccumulator {
             .get("cache_creation_input_tokens")
             .and_then(Value::as_u64);
         let output = usage_obj.get("output_tokens").and_then(Value::as_u64);
+        self.record_counts(
+            native_call_id,
+            model_name,
+            timestamp,
+            UncachedInputCounts {
+                raw_input,
+                cache_read,
+                cache_write,
+                output,
+            },
+        );
+    }
+
+    /// Records one call whose `raw_input` excludes `cache_read` and `cache_write`,
+    /// the accounting shared by Claude Code and Oh My Pi (`pi-ai` `Usage`).
+    pub(crate) fn record_counts(
+        &mut self,
+        native_call_id: String,
+        model_name: Option<&str>,
+        timestamp: &str,
+        counts: UncachedInputCounts,
+    ) {
+        let UncachedInputCounts {
+            raw_input,
+            cache_read,
+            cache_write,
+            output,
+        } = counts;
         if raw_input.is_none() && cache_read.is_none() && cache_write.is_none() && output.is_none()
         {
             return;

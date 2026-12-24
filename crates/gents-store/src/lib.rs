@@ -30,6 +30,7 @@ pub mod provenance;
 pub mod runtime_status;
 pub mod schema;
 pub mod service;
+pub mod sse;
 #[cfg(feature = "embedded-node")]
 pub mod subscription_source;
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]

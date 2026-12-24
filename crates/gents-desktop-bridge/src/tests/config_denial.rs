@@ -108,6 +108,7 @@ async fn denied_config_writes_session_reads_and_stops_keep_their_permission_code
     let stop_error = crate::interrupt::interrupt_request(
         &runtime.core,
         &crate::types::DesktopInterruptRequest {
+            request_doc_id: None,
             request_id: "request".into(),
             node_did: Some(runtime.node_did.clone()),
             cause: "userCancelled".into(),

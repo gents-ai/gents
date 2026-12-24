@@ -1,0 +1,141 @@
+{
+  "config": "MCDesktopInterruptRepeat",
+  "constants": {
+    "Fault": "Repeat"
+  },
+  "expect": "violates OnePressOneTurn",
+  "spec": "DesktopInterrupt",
+  "steps": [
+    {
+      "action": "Escape",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "life": "running",
+        "localRow": false,
+        "observed": [],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      },
+      "before": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": false,
+        "input": "absent",
+        "life": "running",
+        "localRow": false,
+        "observed": [],
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [],
+        "requested": [],
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Handoff",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "life": "running",
+        "localRow": false,
+        "observed": [],
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": [],
+        "turn": "B"
+      },
+      "before": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "life": "running",
+        "localRow": false,
+        "observed": [],
+        "owed": [
+          "A"
+        ],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": [
+          "A"
+        ],
+        "turn": "A"
+      }
+    },
+    {
+      "action": "Escape",
+      "actor": null,
+      "after": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "life": "running",
+        "localRow": false,
+        "observed": [],
+        "owed": [
+          "B"
+        ],
+        "repeatedStop": true,
+        "replies": [
+          "A",
+          "B"
+        ],
+        "requested": [
+          "B"
+        ],
+        "turn": "B"
+      },
+      "before": {
+        "ack": false,
+        "away": false,
+        "delivery": "none",
+        "draft": false,
+        "held": true,
+        "input": "absent",
+        "life": "running",
+        "localRow": false,
+        "observed": [],
+        "owed": [],
+        "repeatedStop": false,
+        "replies": [
+          "A"
+        ],
+        "requested": [],
+        "turn": "B"
+      }
+    }
+  ]
+}

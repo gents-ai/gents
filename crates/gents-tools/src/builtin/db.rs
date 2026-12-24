@@ -235,7 +235,9 @@ impl DbTool {
             );
         }
         if self.holds_tools {
-            format!("db {domain} is not granted on this agent; enable {field}")
+            format!(
+                "db {domain} is not granted on this agent; enable {field}. After editing your own Tools, check the receipt; if applied, exit `script` and call the tool again without ending your reply"
+            )
         } else {
             let label = match domain {
                 "schema" => "schema management",
@@ -303,6 +305,58 @@ impl DbTool {
             "topics": topics
         });
         serde_json::to_string(&payload).map_err(|error| DbError(error.to_string()))
+    }
+
+    fn dispatch_query_help(
+        &self,
+        preset_topic: Option<&str>,
+        rest: &[String],
+        via_domain_prefix: bool,
+        dash_help: bool,
+        options: &Map<String, Value>,
+    ) -> Result<String, DbError> {
+        if self.query.is_none() {
+            return Err(db_error(
+                self.ungranted_domain_message("query", "Tools.datastore.enable_defra_query"),
+                self.grant_recovery(),
+            ));
+        }
+        let mut topic: Vec<&str> = preset_topic.into_iter().collect();
+        let mut extra: Vec<&str> = rest
+            .iter()
+            .map(String::as_str)
+            .filter(|word| !matches!(*word, "--help" | "-h"))
+            .collect();
+        if via_domain_prefix && extra.first() == Some(&"help") {
+            extra.remove(0);
+        }
+        topic.extend(extra);
+        if !dash_help && !options.is_empty() {
+            let mut help_argv = vec!["help".to_owned(), "query".to_owned()];
+            help_argv.extend(topic.into_iter().map(str::to_owned));
+            return Err(db_error(
+                "help accepts argv only (omit options)",
+                json!({"tool": DB_TOOL_NAME, "args": {"argv": help_argv}}),
+            ));
+        }
+        if topic.len() > 1 {
+            return Err(db_error(
+                "help accepts one query command",
+                json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
+            ));
+        }
+        let page = query_help(
+            topic.first().copied(),
+            self.schema.is_some(),
+            self.holds_tools,
+        )
+        .map_err(|error| {
+            db_error(
+                format!("{error:#}"),
+                json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
+            )
+        })?;
+        Ok(json!({"help": page}).to_string())
     }
 
     fn dispatch_mutate_help(
@@ -441,49 +495,7 @@ impl DbTool {
                     .map_err(|error| DbError(error.to_string()))
             }
             "query" => {
-                if self.query.is_none() {
-                    return Err(db_error(
-                        self.ungranted_domain_message(
-                            "query",
-                            "Tools.datastore.enable_defra_query",
-                        ),
-                        self.grant_recovery(),
-                    ));
-                }
-                let mut topic: Vec<&str> = rest
-                    .iter()
-                    .map(String::as_str)
-                    .filter(|word| !matches!(*word, "--help" | "-h"))
-                    .collect();
-                if via_domain_prefix && topic.first() == Some(&"help") {
-                    topic.remove(0);
-                }
-                if !dash_help && !args.options.is_empty() {
-                    let mut help_argv = vec!["help".to_owned(), "query".to_owned()];
-                    help_argv.extend(topic.into_iter().map(str::to_owned));
-                    return Err(db_error(
-                        "help accepts argv only (omit options)",
-                        json!({"tool": DB_TOOL_NAME, "args": {"argv": help_argv}}),
-                    ));
-                }
-                if topic.len() > 1 {
-                    return Err(db_error(
-                        "help accepts one query command",
-                        json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
-                    ));
-                }
-                let page = query_help(
-                    topic.first().copied(),
-                    self.schema.is_some(),
-                    self.holds_tools,
-                )
-                .map_err(|error| {
-                    db_error(
-                        format!("{error:#}"),
-                        json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query"]}}),
-                    )
-                })?;
-                Ok(json!({"help": page}).to_string())
+                self.dispatch_query_help(None, rest, via_domain_prefix, dash_help, &args.options)
             }
             "mutate" => {
                 let mut topic: Vec<&str> = rest
@@ -531,6 +543,20 @@ impl DbTool {
                 self.dispatch_p2p_help(words, dash_help, &args.options)
             }
             topic
+                if QUERY_VERBS.contains(&topic)
+                    && (topic != "fields"
+                        || via_domain_prefix
+                        || (self.schema.is_none() && rest.is_empty())) =>
+            {
+                self.dispatch_query_help(
+                    Some(topic),
+                    rest,
+                    via_domain_prefix,
+                    dash_help,
+                    &args.options,
+                )
+            }
+            topic
                 if !via_domain_prefix
                     && matches!(
                         topic,
@@ -558,26 +584,6 @@ impl DbTool {
                         .filter(|word| !matches!(word.as_str(), "--help" | "-h"))
                         .cloned(),
                 );
-                if topic == "fields" && self.schema.is_none() && rest.is_empty() {
-                    if self.query.is_some() {
-                        if !dash_help && !args.options.is_empty() {
-                            return Err(db_error(
-                                "help accepts argv only (omit options)",
-                                json!({"tool": DB_TOOL_NAME, "args": {"argv": ["help", "query", "fields"]}}),
-                            ));
-                        }
-                        let page = query_help(Some("fields"), false, self.holds_tools)
-                            .map_err(|error| DbError(error.to_string()))?;
-                        return Ok(json!({"help": page}).to_string());
-                    }
-                    return Err(db_error(
-                        self.ungranted_domain_message(
-                            "query",
-                            "Tools.datastore.enable_defra_query",
-                        ),
-                        self.grant_recovery(),
-                    ));
-                }
                 if self.schema.is_none() {
                     return Err(db_error(
                         self.ungranted_domain_message(
@@ -677,12 +683,12 @@ fn is_readonly_p2p_argv(argv: &[String]) -> bool {
     }
 }
 
+const QUERY_VERBS: [&str; 5] = ["fields", "find", "count", "search", "explain"];
+
 fn classify_bare_domain(argv: &[String]) -> Option<(&'static str, &'static str)> {
     let first = argv.first().map(String::as_str)?;
     Some(match first {
-        "fields" | "find" | "count" | "search" | "explain" => {
-            ("query", "Tools.datastore.enable_defra_query")
-        }
+        verb if QUERY_VERBS.contains(&verb) => ("query", "Tools.datastore.enable_defra_query"),
         "collection" | "collections" | "version" | "versions" | "view" | "views" | "migration"
         | "migrations" | "batch" => ("schema", "Tools.built_ins.enable_schema_tool"),
         "preview" | "create" | "update" | "delete" | "write" => {

@@ -1,5 +1,15 @@
 namespace Tools.ExternalImport
 
+/-- Link the worker set only during creation. A replay or an ID collision
+with an existing live session cannot change access. -/
+def linkArchive (created archiveImported shareWithArchiveWorkers : Bool) : Bool :=
+  created && archiveImported && shareWithArchiveWorkers
+
+theorem replay_never_links (archived share : Bool) : linkArchive false archived share = false := by rfl
+
+theorem private_by_default (created archived : Bool) :
+    linkArchive created archived false = false := by simp [linkArchive]
+
 /-- Classification of a candidate path discovered inside an external agent home
 (`~/.claude`, `~/.codex`, `~/.gemini`). Decision: secret/credential paths are
 classified before any filter flag is consulted so no opt-out can ever read

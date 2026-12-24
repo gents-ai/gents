@@ -128,7 +128,7 @@ Use: a view binds it with spec.lens {{source, cid}}; {schema_note} source instal
             let check_note = if grants.renders {
                 "After install, verify with ux preview page/ID."
             } else {
-                "After install, verify with page lint ID (this build has no page renderer)."
+                "After install, verify with page lint ID (no page renderer attached)."
             };
             format!(
                 "source page: an ES module, TypeScript, or JSX page (and stylesheet) installed as the Page document ID.\n\

@@ -312,6 +312,7 @@ mod tests {
             crate::http::router::empty_activation_state();
         let router = crate::http::runtime_contract_router(
             crate::http::router::RouterIdentity {
+                advertised_graphql: None,
                 graphql: format!("http://{addr}/api/v0/graphql"),
                 p2p_graphql: gents_store::config_client::GraphqlEndpoint::as_principal(
                     format!("http://{addr}/api/v0/graphql"),

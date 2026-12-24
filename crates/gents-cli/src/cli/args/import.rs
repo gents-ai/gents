@@ -63,7 +63,7 @@ pub(crate) struct ImportCommonArgs {
     pub(crate) graphql: Option<String>,
     #[arg(long)]
     pub(crate) node_did: Option<String>,
-    /// Sources to scan (repeatable: claude, codex, agy, grok). Defaults to all sources.
+    /// Sources to scan (repeatable: claude, codex, agy, grok, omp). Defaults to all sources.
     #[arg(long = "source", value_name = "SOURCE")]
     pub(crate) sources: Vec<String>,
     /// Import environment config only (skills, workspace roots, HTTP MCPs, opt-in agents)
@@ -93,6 +93,9 @@ pub(crate) struct ImportCommonArgs {
     /// Leave imported sessions unarchived so they appear in the active sidebar
     #[arg(long)]
     pub(crate) unarchived: bool,
+    /// Share newly created archived sessions with current and future archive workers of this Agent. They can read and update the whole session, including later turns if reopened. Off by default.
+    #[arg(long, conflicts_with = "unarchived")]
+    pub(crate) share_with_archive_workers: bool,
     /// Force full re-import/reindex even when stored cursors match
     #[arg(long)]
     pub(crate) force: bool,
@@ -123,6 +126,9 @@ pub(crate) struct ImportCommonArgs {
     /// Override ~/.grok path
     #[arg(long, hide = true)]
     pub(crate) grok_dir: Option<PathBuf>,
+    /// Override ~/.omp/agent path
+    #[arg(long, hide = true)]
+    pub(crate) omp_dir: Option<PathBuf>,
 }
 
 #[derive(Args)]

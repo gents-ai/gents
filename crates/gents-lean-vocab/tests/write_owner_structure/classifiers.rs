@@ -47,6 +47,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-pack/src/pack/registry.rs", &["RegistryError::in_chain"]),
     ("crates/gents-pack/src/plugin.rs", &["GuestTrap::in_chain", "GuestTrap::raised_by"]),
     ("crates/gents-pack/src/plugin/http_calls.rs", &["InternalAddress::in_chain"]),
+    ("crates/gents-pack/src/plugin/model_binding.rs", &["ModelRouteError::is_runtime_only"]),
     ("crates/gents-pack/src/plugin/store.rs", &["PublishedPluginReadError::error_chain_is_busy"]),
     ("crates/gents-plugin-exec/src/executor.rs", &["PluginResolutionError::public_refusal_message_in"]),
     ("crates/gents-protocol/src/database_error.rs", &["is_storage_full"]),
@@ -58,6 +59,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-protocol/src/output/recovery.rs", &["RecoveryPlanError::in_chain"]),
     ("crates/gents-service/src/enrollment_admin.rs", &["EnrollmentDecisionRejected::in_chain"]),
     ("crates/gents-service/src/native_service.rs", &["BackgroundApprovalPending::take", "UnsupportedNativeServicePlatform::occurs_in"]),
+    ("crates/gents-service/src/native_service/holder.rs", &["AnotherHomesService::occurs_in"]),
     ("crates/gents-service/src/runtime_control.rs", &["ControlFailure::reason_in"]),
     ("crates/gents-session/src/request/admission.rs", &["classify_context_error"]),
     ("crates/gents-session/src/request/lifecycle/backend_wait.rs", &["is_park_refused"]),
@@ -98,6 +100,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-session/src/surface_root/root_admission.rs", &["tool_root_refusal"]),
     ("crates/gents/src/eval/documents.rs", &["already_completed", "already_invalidated", "feedback_off_train"]),
     ("crates/gents/src/runtime/agent/daemon.rs", &["ShutdownDrainFailure::occurs_in"]),
+    ("crates/gents/src/runtime/agent/daemon/request.rs", &["InterruptWriteFailure::occurs_in"]),
 ];
 
 /// The one generic chain walker; every other generic downcast hides the type

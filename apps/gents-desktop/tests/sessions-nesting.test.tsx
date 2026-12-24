@@ -199,6 +199,37 @@ describe("sessions started by another session", () => {
     );
   });
 
+  it("narrows by title without recounting sources, but refreshes counts when sessions change", async () => {
+    let reads = 0;
+    const worker = {
+      ...child,
+      get taskId() {
+        reads++;
+        return null;
+      },
+    };
+    const app = testApp({ deployments: [deploymentWith([parent, worker])] });
+    renderRouted(app, { name: "sessions" }, page);
+    fireEvent.click(screen.getByRole("button", { name: "Search sessions" }));
+    expect(reads).toBeGreaterThan(0);
+    reads = 0;
+    fireEvent.change(screen.getByPlaceholderText("Search sessions"), {
+      target: { value: "lead" },
+    });
+    expect(screen.getByTestId("sessions-narrowed")).toHaveTextContent(
+      "1 of 2 sessions",
+    );
+    expect(screen.getByTestId("session-parent")).toBeInTheDocument();
+    expect(reads).toBe(0);
+
+    const failed = { ...child, turnState: "failed" };
+    act(() => publish(app, [deploymentWith([parent, failed])]));
+    fireEvent.click(screen.getByRole("button", { name: "State" }));
+    expect(
+      await screen.findByRole("menuitemcheckbox", { name: /Failed/ }),
+    ).toHaveTextContent("1");
+  });
+
   it("says how far a filter narrows the list, lists matches with where they sit, and clears", () => {
     const failed = { ...child, turnState: "failed" };
     act(() => listViews.setSessionFilter({ ...emptyFilter, states: ["failed"] }));

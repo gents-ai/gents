@@ -96,7 +96,13 @@ async fn assert_signal_interrupts_and_awaits_ack(
         row["lifecycle_state"].as_str() == Some("interrupted"),
         "request must already be interrupted before gents -p exits: {row}\nstderr:\n{stderr}"
     );
-    for text in [signal_name, request_id, session_id, "stopped (interrupted)"] {
+    for text in [
+        signal_name,
+        request_id,
+        session_id,
+        "stopped (interrupted)",
+        &format!("request {request_id} in session {session_id}"),
+    ] {
         ensure!(stderr.contains(text), "stderr missing {text:?}:\n{stderr}");
     }
     Ok(())

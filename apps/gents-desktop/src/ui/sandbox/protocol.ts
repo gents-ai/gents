@@ -45,6 +45,8 @@ export interface LoadedPlugin {
     motion is reduced (by the person's setting or the system's). */
 export type Appearance = { theme: "light" | "dark"; reduceMotion: boolean };
 
+export type PreviewConsoleEntry = { level: "error" | "exception"; text: string };
+
 export type HostToFrame =
   | {
       t: "init";
@@ -55,10 +57,12 @@ export type HostToFrame =
       dataNodeDid?: string | null;
       capabilities?: string[];
       appearance: Appearance;
+      captureConsole?: boolean;
     }
   | { t: "activate" }
   | { t: "show"; surface: string; props: Record<string, unknown> }
   | { t: "hide"; surface: string }
+  | { t: "audit"; id: number; surface: string }
   | { t: "event"; type: string; payload: unknown }
   | { t: "data-watch"; id: string; value: unknown }
   | { t: "data-watch-closed"; id: string; reason?: string }
@@ -77,6 +81,9 @@ export type FrameToHost =
   | { t: "unregister"; handles: string[] }
   | { t: "registered"; ok: true }
   | { t: "registered"; ok: false; error: string }
+  | { t: "audit-result"; id: number; ok: true; value: unknown }
+  | { t: "audit-result"; id: number; ok: false; error: string }
+  | { t: "preview-console"; entry: PreviewConsoleEntry }
   | { t: "call"; id: number; verb: string; args: unknown[]; gesture?: number }
   | { t: "render-error"; surface: string; error: string }
   | { t: "log"; level: "error" | "warn"; message: string };

@@ -60,33 +60,15 @@ async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_withou
     )
     .await
     .unwrap();
-    let large_payload = escape_graphql_string(&"inert payload ".repeat(16_384));
-    for inert_source in [
-        r#"{kind:"tool_call", tool_call_doc_id:"tool"}"#,
-        r#"{kind:"authored", key:"prompt"}"#,
-        r#"{kind:"provider_turn", scope:"compaction.0", turn_index:0, attempt:0}"#,
-    ] {
-        ConfigAccess::write_local(
-            &node,
-            "test.inert_payload",
-            &format!(
-                r#"mutation {{
-            create_AgentOutputSegment(input: {{node_did:"agent", requester_did:"reader",
-                session_id:"session", request_doc_id:"{doc}", source:{inert_source},
-                payload:"{large_payload}"}}) {{ _docID }}
-        }}"#
-            ),
-        )
-        .await
-        .unwrap();
-    }
-    const INERT_ROWS: usize = 1_030;
+    const INERT_ROWS: usize = MAX_TIP_REQUEST_ROWS + 1;
     for start in (0..INERT_ROWS).step_by(32) {
         let batch = (start..(start + 32).min(INERT_ROWS)).map(|i| {
             let key = escape_graphql_string(&format!("tool-{i}"));
             format!(r#"s{i}: create_AgentOutputSegment(input: {{node_did:"agent", requester_did:"reader",
                 session_id:"session", request_doc_id:"{doc}", source:{{kind:"tool_call", tool_call_doc_id:"{key}"}},
-                payload:"inert"}}) {{ _docID }}"#)
+                writer:{{kind:"tool_execution", tool_call_doc_id:"{key}"}}, ordinal:0,
+                runs:[{{stream:0, bytes:5, declaration:{{block_index:0, part_index:0, payload:{{kind:"tool_output"}}}}}}],
+                payload:"inert", created_at:"2026-10-07T12:00:01Z"}}) {{ _docID }}"#)
         }).collect::<Vec<_>>().join("\n");
         ConfigAccess::write_local(
             &node,
@@ -114,6 +96,30 @@ async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_withou
     )
     .await
     .unwrap();
+    let tip = load_session_tip_store_on(&fixture_view_access(&node), &request)
+        .await
+        .expect("tool history cannot exhaust the live output budget on a full refresh");
+    assert_eq!(tip.output_segments.len(), 4);
+    let large_payload = escape_graphql_string(&"inert payload ".repeat(16_384));
+    for inert_source in [
+        r#"{kind:"tool_call", tool_call_doc_id:"tool"}"#,
+        r#"{kind:"authored", key:"prompt"}"#,
+        r#"{kind:"provider_turn", scope:"compaction.0", turn_index:0, attempt:0}"#,
+    ] {
+        ConfigAccess::write_local(
+            &node,
+            "test.inert_payload",
+            &format!(
+                r#"mutation {{
+            create_AgentOutputSegment(input: {{node_did:"agent", requester_did:"reader",
+                session_id:"session", request_doc_id:"{doc}", source:{inert_source},
+                payload:"{large_payload}"}}) {{ _docID }}
+        }}"#
+            ),
+        )
+        .await
+        .unwrap();
+    }
     let mut oversized = read_tip(&fixture_view_access(&node), &request, true)
         .await
         .unwrap();
@@ -176,6 +182,14 @@ async fn live_read_observes_exact_request_lifecycle_and_every_crdt_record_withou
     );
     assert_eq!(live.requests.len(), 1);
     assert_eq!(live.output_segments.len(), 4);
+    let ids = |store: &ClientStore| {
+        store
+            .output_segments
+            .iter()
+            .map(|row| row.doc_id.clone())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    assert_eq!(ids(&tip), ids(&live));
     assert_eq!(
         live.output_segments
             .iter()

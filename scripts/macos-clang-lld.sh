@@ -53,7 +53,7 @@ use_lld() {
         */release/deps/*|*/release/build/*/out/*)
           case "$out_path" in
             */build_script_build|*/build_script_build-*) ;;
-            *) icf_args=(-Wl,--icf=all) ;;
+            *) icf_args=("-Wl,--icf=all") ;;
           esac
           ;;
       esac

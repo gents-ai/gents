@@ -229,6 +229,10 @@ structure RequestInput where
   /-- The caller's turn budget. Absence inherits the agent's ceiling, so this is
   a narrowing hint the executing runtime clamps rather than a grant. -/
   maxTurns : Option Nat := none
+  /-- The caller's write-within limit: calls without a write before the request
+  is reminded, and twice that before it ends. Absence keeps the nudge interval
+  and never ends the request. -/
+  writeWithin : Option Nat := none
   deriving DecidableEq, Repr
 
 /-- User submission and queue replacement may contain only selected skills or typed captures.
@@ -435,6 +439,10 @@ def maxTurnsFields : Option Nat → List String
   | none => []
   | some turns => ["max-turns-v1", toString turns]
 
+def writeWithinFields : Option Nat → List String
+  | none => []
+  | some calls => ["write-within-v1", toString calls]
+
 def requestInputFields (input : RequestInput) : CanonicalFields :=
   textFieldsToBytes <|
     [toString input.selectedSkillIds.length] ++ input.selectedSkillIds ++
@@ -443,7 +451,7 @@ def requestInputFields (input : RequestInput) : CanonicalFields :=
     optionFields (fun goal => [toString goal.sequence, toString goal.wrapup]) input.goalContinuation ++
     capturedContextExtensionFields input.capturedContext ++ goalAssignmentFields input.goalAssignment ++
     attachmentFields input.attachments ++ unrestrictedRunFields input.unrestrictedRun ++
-    maxTurnsFields input.maxTurns
+    maxTurnsFields input.maxTurns ++ writeWithinFields input.writeWithin
 
 theorem default_unrestricted_run_has_no_encoding_extension :
     unrestrictedRunFields false = [] := rfl
@@ -455,6 +463,11 @@ theorem absent_max_turns_keeps_existing_framing : maxTurnsFields none = [] := rf
 
 theorem max_turns_changes_signed_encoding :
     requestInputFields {} ≠ requestInputFields { maxTurns := some 5 } := by decide
+
+theorem absent_write_within_keeps_existing_framing : writeWithinFields none = [] := rfl
+
+theorem write_within_changes_signed_encoding :
+    requestInputFields {} ≠ requestInputFields { writeWithin := some 5 } := by decide
 
 /-- Whether a request carrying `unrestrictedRun` (run-level approval and
 command-sandbox bypass, `gents --yolo`) is admitted.

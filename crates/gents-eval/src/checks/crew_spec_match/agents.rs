@@ -163,6 +163,13 @@ fn check_datastore_grant(
                             }
                             creates.insert(d.collection);
                         }
+                        SurfaceToolDecl::Update(d) => {
+                            valid = false;
+                            contract_issues.push(format!(
+                                "{} declares unexpected update tool on {}",
+                                d.tool_name, d.collection
+                            ));
+                        }
                         SurfaceToolDecl::Query(d) => {
                             if let Some(fields) = expected.query_fields.get(&d.collection) {
                                 let complete = fields.iter().all(|field| d.fields.contains(field));

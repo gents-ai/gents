@@ -12,6 +12,9 @@ use gents_tools::external_import::{
 use gents_tools::native::build_session_history_tool;
 use serde_json::{json, Value};
 
+#[path = "external_import/archive.rs"]
+mod archive;
+
 fn write_file(path: &Path, content: &str) {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).expect("create parent dirs");
@@ -929,6 +932,42 @@ async fn external_import_preview_apply_hybrid_search_and_incremental_sync() {
         "managed agent apply must succeed: {apply_tool}"
     );
     assert_eq!(apply_tool["sessions_appended"].as_u64(), Some(1));
+
+    let recalled = |inject_sessions, inject_imported_sessions| {
+        let limits = gents_documents::tool_limits::MemoryRecallLimits {
+            inject_sessions,
+            inject_imported_sessions,
+            ..Default::default()
+        };
+        let request = gents_tools::session_recall::RecallRequest {
+            node_did: &node_did,
+            agent_did: &agent_did,
+            requester_did: Some(&requester_did),
+            session_id: "sess-cobalt-991",
+        };
+        let access = &db.agent_access;
+        async move {
+            gents_tools::session_recall::inject(
+                access,
+                &request,
+                "DiskANN index tuning parameters",
+                &limits,
+            )
+            .await
+        }
+    };
+    let imported = recalled(false, true)
+        .await
+        .expect("an imported session is recalled when its switch is on");
+    assert!(
+        imported.contains("codex-thread-001") && imported.contains("lBuild=100"),
+        "{imported}"
+    );
+    assert_eq!(
+        recalled(true, false).await,
+        None,
+        "the native switch does not admit an imported session"
+    );
 }
 
 #[nuclei::test]
@@ -938,6 +977,10 @@ async fn external_import_real_world_adapter_hygiene() {
     let base = temp.path();
     let repo_dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let repo_str = repo_dir.to_string_lossy().into_owned();
+
+    // A single token keeps the pagination probe out of indexed checkout paths
+    // containing ordinary words like `native`.
+    const PAGE_PROBE: &str = "raftpagefixture3917";
 
     // 1. Claude: <command-name>/<local-command-stdout> noise + <pasted_content id="..."> unwrap
     let claude_dir = base.join("claude");
@@ -973,7 +1016,7 @@ async fn external_import_real_world_adapter_hygiene() {
             "timestamp": "2026-12-01T10:00:02Z",
             "message": {
                 "role": "user",
-                "content": "<pasted_content id=\"4de7\">\nInvestigate Raft snapshot compaction lag\nDetails about snapshot chunks for sess-raft-native.\n</pasted_content>"
+                "content": format!("<pasted_content id=\"4de7\">\nInvestigate Raft snapshot compaction lag\nDetails about snapshot chunks for {PAGE_PROBE}.\n</pasted_content>")
             }
         }),
         json!({
@@ -1315,7 +1358,7 @@ async fn external_import_real_world_adapter_hygiene() {
 
     // Search pagination must retain native hits across continuation pages (limit=1)
     let _native = ClaimedRequest::client_signed(&db.home, &db.binding)
-        .ids("req-raft-native", "sess-raft-native")
+        .ids("req-raft-native", PAGE_PROBE)
         .content("Investigate Raft snapshot compaction lag on native session")
         .drive(Stage::Admitted)
         .await;
@@ -1324,7 +1367,7 @@ async fn external_import_real_world_adapter_hygiene() {
         json!({
             "argv": ["search"],
             "options": {
-                "query": "sess-raft-native",
+                "query": PAGE_PROBE,
                 "filter": { "include_archived": true },
                 "limit": 1
             }
@@ -1340,7 +1383,7 @@ async fn external_import_real_world_adapter_hygiene() {
         json!({
             "argv": ["search"],
             "options": {
-                "query": "sess-raft-native",
+                "query": PAGE_PROBE,
                 "filter": { "include_archived": true },
                 "limit": 1,
                 "cursor": p1_cursor
@@ -1352,7 +1395,7 @@ async fn external_import_real_world_adapter_hygiene() {
     let seen_two = [p1_sid, p2_sid];
     assert!(
         seen_two.contains(&"ext:claude:claude-pasted-001")
-            && seen_two.contains(&"sess-raft-native"),
+            && seen_two.contains(&PAGE_PROBE),
         "pagination must return both indexed lexical hit and native hit across pages: page1={page1}, page2={page2}"
     );
 
@@ -1630,11 +1673,34 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
         ),
     );
 
+    // 5. Oh My Pi: pi-ai `usage.input` excludes cacheRead and cacheWrite.
+    let omp_dir = base.join("omp");
+    write_file(
+        &omp_dir.join("sessions/-dev-repo/2026-11-01T14-00-00-000Z_omp-usage-001.jsonl"),
+        &format!(
+            "{}\n{}\n{}\n",
+            json!({ "type": "session", "version": 3, "id": "omp-usage-001", "timestamp": "2026-11-01T14:00:00.000Z", "cwd": repo_str }),
+            json!({
+                "type": "message", "id": "u1", "parentId": null, "timestamp": "2026-11-01T14:00:01.000Z",
+                "message": { "role": "user", "content": "Check omp usage" }
+            }),
+            json!({
+                "type": "message", "id": "a1", "parentId": "u1", "timestamp": "2026-11-01T14:00:05.000Z",
+                "message": {
+                    "role": "assistant", "provider": "anthropic", "model": "claude-sonnet-4-5",
+                    "content": [{ "type": "text", "text": "Checked." }],
+                    "usage": { "input": 300, "output": 40, "cacheRead": 1200, "cacheWrite": 100, "totalTokens": 1640 }
+                }
+            }),
+        ),
+    );
+
     let roots = ImportRoots {
         claude_dir: Some(claude_dir),
         codex_dir: Some(codex_dir),
         agy_dir: Some(agy_dir),
         grok_dir: Some(grok_dir.clone()),
+        omp_dir: Some(omp_dir),
         ..Default::default()
     };
     let options = ImportOptions {
@@ -1652,8 +1718,8 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
         .await
         .expect("import with usage succeeds");
     assert!(report.errors.is_empty(), "errors: {:?}", report.errors);
-    assert_eq!(report.sessions_imported, 4);
-    assert_eq!(report.inference_calls_written, 4);
+    assert_eq!(report.sessions_imported, 5);
+    assert_eq!(report.inference_calls_written, 5);
 
     // Query as the managed agent to verify ACP parent linkage + exact per-source counters.
     let rows = agent_access
@@ -1668,8 +1734,8 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
         .unwrap_or_default();
     assert_eq!(
         rows.len(),
-        4,
-        "expected 4 deduplicated InferenceCall rows: {rows:?}"
+        5,
+        "expected 5 deduplicated InferenceCall rows: {rows:?}"
     );
 
     let by_session = |sid: &str| {
@@ -1731,6 +1797,13 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
     assert_eq!(grok_call["reasoning_output_tokens"], 80);
     assert_eq!(grok_call["provider_total_tokens"], 9300);
     assert_eq!(grok_call["model_name"], "grok-4.6");
+
+    let omp_call = by_session("ext:omp:omp-usage-001");
+    assert_eq!(omp_call["prompt_tokens"], 1600);
+    assert_eq!(omp_call["completion_tokens"], 40);
+    assert_eq!(omp_call["cached_input_tokens"], 1200);
+    assert_eq!(omp_call["cache_creation_input_tokens"], 100);
+    assert_eq!(omp_call["model_name"], "claude-sonnet-4-5");
 
     // Re-running with force=true must be idempotent (0 duplicate InferenceCall/messages/chunks).
     let force_options = ImportOptions {

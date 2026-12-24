@@ -256,6 +256,21 @@ impl AgentDaemon {
                 )
                 .await
             }
+            Ok(HandleRequestOutcome::Shutdown(error)) => {
+                self.settle_non_completing_work(
+                    SettlementContext {
+                        lifecycle,
+                        stream_writer,
+                        request,
+                        hook_record,
+                        interrupt_rx: &interrupt_rx,
+                    },
+                    error,
+                    OwnedWorkFailure::GracefulShutdown,
+                    false,
+                )
+                .await
+            }
             Ok(HandleRequestOutcome::FailedAfterResponse(error)) => {
                 let failure = classify_error_failure(&error);
                 self.settle_non_completing_work(
@@ -331,6 +346,9 @@ impl AgentDaemon {
                     .await
             }
             OwnedWorkAction::ParkStore => self.park_owned_work(ctx, &error, WaitKind::Store).await,
+            OwnedWorkAction::ParkShutdown => {
+                self.park_owned_work(ctx, &error, WaitKind::Shutdown).await
+            }
             OwnedWorkAction::Fail => {
                 record_current_request_outcome(if after_response {
                     "failed_after_response"
@@ -374,6 +392,13 @@ impl AgentDaemon {
                 error = %gents_protocol::failure_text::BoundedErrorChain(error.as_ref()),
                 "transient store failure during request execution; parking in resumable state"
             );
+        } else if wait_kind == WaitKind::Shutdown {
+            tracing::info!(
+                agent_did = %self.agent_config.agent_did,
+                request_id = %ctx.request.request_id,
+                error = %gents_protocol::failure_text::BoundedErrorChain(error.as_ref()),
+                "graceful shutdown during request execution; parking in resumable state"
+            );
         }
         if let Some(record) = ctx.hook_record {
             if let Err(persist_error) = record.work_started().await {
@@ -396,6 +421,7 @@ impl AgentDaemon {
                 WaitKind::Backend => ctx.lifecycle.park_for_backend().await,
                 WaitKind::Configuration => ctx.lifecycle.park_for_configuration().await,
                 WaitKind::Store => ctx.lifecycle.park_for_store().await,
+                WaitKind::Shutdown => ctx.lifecycle.park_for_shutdown().await,
             }
         }
         .await;
@@ -405,37 +431,85 @@ impl AgentDaemon {
                     WaitKind::Backend => "waiting_for_backend",
                     WaitKind::Configuration => "waiting_for_configuration",
                     WaitKind::Store => "waiting_for_store",
+                    WaitKind::Shutdown => "waiting_for_shutdown",
                 });
                 OwnedWorkOutcome::Parked
             }
-            Ok(false) if ctx.interrupt_rx.borrow().is_some() => {
-                OwnedWorkOutcome::Interrupted(RequestInterruptionSource::Inference)
-            }
-            park_result => {
-                let (attempt, park_error) = match park_result {
-                    Ok(_) => (ParkAttempt::Lost, None),
-                    Err(park_error)
-                        if gents_session::request::lifecycle::backend_wait::is_park_refused(
-                            &park_error,
-                        ) =>
-                    {
-                        (ParkAttempt::Refused, Some(park_error))
-                    }
-                    Err(park_error) => (ParkAttempt::Errored, Some(park_error)),
-                };
+            Ok(false) => {
+                let interrupted = ctx.interrupt_rx.borrow().is_some()
+                    || match ctx.lifecycle.access() {
+                        Ok(access) => {
+                            gents_session::request::interrupt::request_interrupted_at_by_doc_id_with_access(
+                                &access,
+                                &ctx.request.doc_id,
+                            )
+                            .await
+                            .ok()
+                            .flatten()
+                            .is_some()
+                        }
+                        Err(_) => false,
+                    };
+                if interrupted {
+                    return OwnedWorkOutcome::Interrupted(RequestInterruptionSource::Inference);
+                }
                 let (ownership, ownership_error) = match ctx.lifecycle.owns_execution().await {
                     Ok(true) => (Ownership::Owned, None),
                     Ok(false) => (Ownership::NotOwned, None),
                     Err(ownership_error) => (Ownership::Unknown, Some(ownership_error)),
                 };
-                match park_disposition(attempt, ownership) {
+                match park_disposition(ParkAttempt::Lost, ownership) {
                     ParkDisposition::Parked => OwnedWorkOutcome::Parked,
                     ParkDisposition::OwnershipLost => OwnedWorkOutcome::OwnershipLost,
-                    ParkDisposition::UncertainParking => OwnedWorkOutcome::UncertainParking(
-                        park_error.or(ownership_error).unwrap_or_else(|| {
+                    ParkDisposition::UncertainParking => {
+                        OwnedWorkOutcome::UncertainParking(ownership_error.unwrap_or_else(|| {
                             anyhow::anyhow!("park ownership could not be decided")
-                        }),
+                        }))
+                    }
+                    ParkDisposition::Failed => OwnedWorkOutcome::observed(
+                        TaskAgentResult::Failure,
+                        Some(request_failure_reason(error)),
+                        true,
                     ),
+                }
+            }
+            Err(park_error) => {
+                let refused =
+                    gents_session::request::lifecycle::backend_wait::is_park_refused(&park_error);
+                let (ownership, ownership_error) = match ctx.lifecycle.owns_execution().await {
+                    Ok(true) => (Ownership::Owned, None),
+                    Ok(false) => (Ownership::NotOwned, None),
+                    Err(ownership_error) => (Ownership::Unknown, Some(ownership_error)),
+                };
+                let disposition = if wait_kind == WaitKind::Shutdown && !refused {
+                    let already_parked =
+                        matches!(ctx.lifecycle.is_waiting_for_backend().await, Ok(true));
+                    if already_parked {
+                        ctx.lifecycle.mark_already_parked().await;
+                    }
+                    shutdown_park_error_action(already_parked, ownership)
+                } else {
+                    let attempt = if refused {
+                        ParkAttempt::Refused
+                    } else {
+                        ParkAttempt::Errored
+                    };
+                    park_disposition(attempt, ownership)
+                };
+                match disposition {
+                    ParkDisposition::Parked => {
+                        record_current_request_outcome(match wait_kind {
+                            WaitKind::Backend => "waiting_for_backend",
+                            WaitKind::Configuration => "waiting_for_configuration",
+                            WaitKind::Store => "waiting_for_store",
+                            WaitKind::Shutdown => "waiting_for_shutdown",
+                        });
+                        OwnedWorkOutcome::Parked
+                    }
+                    ParkDisposition::OwnershipLost => OwnedWorkOutcome::OwnershipLost,
+                    ParkDisposition::UncertainParking => {
+                        OwnedWorkOutcome::UncertainParking(ownership_error.unwrap_or(park_error))
+                    }
                     ParkDisposition::Failed => OwnedWorkOutcome::observed(
                         TaskAgentResult::Failure,
                         Some(request_failure_reason(error)),
@@ -464,6 +538,7 @@ enum OwnedWorkFailure {
     BackendUnavailable,
     ConfigurationUnavailable,
     TransientStore,
+    GracefulShutdown,
     Permanent,
 }
 
@@ -476,6 +551,7 @@ enum OwnedWorkAction {
     ParkBackend,
     ParkConfiguration,
     ParkStore,
+    ParkShutdown,
     Fail,
 }
 
@@ -502,6 +578,7 @@ fn owned_work_failure_action(
             OwnedWorkFailure::BackendUnavailable => OwnedWorkAction::ParkBackend,
             OwnedWorkFailure::ConfigurationUnavailable => OwnedWorkAction::ParkConfiguration,
             OwnedWorkFailure::TransientStore => OwnedWorkAction::ParkStore,
+            OwnedWorkFailure::GracefulShutdown => OwnedWorkAction::ParkShutdown,
             OwnedWorkFailure::Permanent => OwnedWorkAction::Fail,
         }
     }
@@ -563,6 +640,22 @@ pub(in crate::runtime::agent) fn park_disposition(
     }
 }
 
+/// Lean `Runtime.ParkOutcome.shutdownParkErrorAction`.
+pub(in crate::runtime::agent) fn shutdown_park_error_action(
+    already_parked: bool,
+    ownership: Ownership,
+) -> ParkDisposition {
+    if already_parked {
+        ParkDisposition::Parked
+    } else {
+        match ownership {
+            Ownership::Owned => ParkDisposition::Failed,
+            Ownership::NotOwned => ParkDisposition::OwnershipLost,
+            Ownership::Unknown => ParkDisposition::UncertainParking,
+        }
+    }
+}
+
 /// The stop signals, hook record and worker permit one request's owned work
 /// runs under.
 pub(super) struct OwnedWorkScope<'a> {
@@ -617,8 +710,8 @@ impl OwnedWorkOutcome {
 #[cfg(test)]
 mod tests {
     use super::{
-        owned_work_failure_action, park_disposition, OwnedWorkAction, OwnedWorkFailure, Ownership,
-        ParkAttempt, ParkDisposition,
+        owned_work_failure_action, park_disposition, shutdown_park_error_action, OwnedWorkAction,
+        OwnedWorkFailure, Ownership, ParkAttempt, ParkDisposition,
     };
 
     #[test]
@@ -628,6 +721,14 @@ mod tests {
             ParkAttempt,
             ParkDisposition,
         >(|i| park_disposition(i.attempt, i.ownership));
+    }
+
+    #[test]
+    fn shutdown_park_error_action_replays_the_lean_owner() {
+        gents_lean_vocab::families::runtime_park_outcome_shutdown_park_error_action::replay::<
+            Ownership,
+            ParkDisposition,
+        >(|i| shutdown_park_error_action(i.already_parked, i.ownership));
     }
 
     #[test]

@@ -264,13 +264,14 @@ phase_verify() {
   # Every Mach-O file in the artifact must be thin arm64: the release notes
   # claim arm64 only, and for executables the single verified CDHash must
   # cover the only slice. Non-Mach-O files are skipped.
-  local f archs
+  local f archs macho_list="${WORK}/macho-files.list"
+  find "${app}" -type f -print0 >"${macho_list}"
   while IFS= read -r -d '' f; do
     if archs="$(lipo -archs "${f}" 2>/dev/null)"; then
       [[ "${archs}" == "arm64" ]] \
         || fail 5 "Mach-O file is not thin arm64 (archs: $(safe "${archs}")): $(safe "$(basename "${f}")")"
     fi
-  done < <(find "${app}" -type f -print0)
+  done <"${macho_list}"
 
   local cdhash="none" item_sha="none"
   if [[ "${ARTIFACT_KIND}" == "cli" ]]; then

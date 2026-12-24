@@ -113,6 +113,11 @@ describe("lists in scope", () => {
       "m1",
     ]);
   });
+  it("does not reorder the active node's session list when taking recents", () => {
+    const scope = defaultScope("recents");
+    expect(recentInScope(scope, ctx, 1).map((s) => s.sessionId)).toEqual(["s2"]);
+    expect(sessionsInScope(scope, ctx).map((s) => s.sessionId)).toEqual(["s1", "s2"]);
+  });
   it("recents are newest first across the scope", () => {
     expect(
       recentInScope({ nodes: "all", agents: [] }, ctx, 2).map((s) => s.sessionId),

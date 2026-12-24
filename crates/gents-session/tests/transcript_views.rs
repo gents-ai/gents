@@ -114,18 +114,27 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
             .await?;
     }
     let mut segment_ids = Vec::new();
-    for kind in [
-        Source::Inference,
-        Source::Title,
-        Source::Tool,
-        Source::Authored,
-    ] {
+    let segment_sources = [
+        source(Source::Inference, true),
+        source(Source::Title, true),
+        source(Source::Tool, true),
+        source(Source::Authored, true),
+        OutputSource::ProviderTurn {
+            scope: "inference.1".parse()?,
+            turn_index: 1,
+            attempt: 1,
+        },
+        OutputSource::ToolEffectArguments {
+            tool_call_doc_id: "tool-1".into(),
+        },
+    ];
+    for segment_source in &segment_sources {
         let segment = OutputSegment {
             node_did: db.node_identity.did().into(),
             requester_did: Some(reader.did().into()),
             session_id: "view-session".into(),
             request_doc_id: "view-request".into(),
-            source: source(kind, true),
+            source: segment_source.clone(),
             writer: OutputWriter::RequestExecution {
                 execution_generation: "view-generation".into(),
             },
@@ -288,6 +297,17 @@ async fn transcript_views_match_model_on_served_node() -> anyhow::Result<()> {
         view.sources = vec![source(input.source, input.same_source)];
         view.provider_live_only = input.live_only;
         case.check(!http.read_view(&view).await?.is_empty());
+    }
+    // A page knows the source but not all its physical ids. A turn index
+    // alone also matches titles and retries, a tool id also matches audit data.
+    for (expected, id) in segment_sources.iter().zip(&segment_ids) {
+        let mut view = SegmentRows::new(scope.clone());
+        view.request_doc_ids = Some(vec!["view-request".into()]);
+        view.sources = vec![expected.clone()];
+        let rows = http.read_view(&view).await?;
+        assert_eq!(rows.len(), 1, "source {expected:?}");
+        assert_eq!(&rows[0].doc_id, id);
+        assert!(denied.read_view(&view).await?.is_empty());
     }
     db.node.shutdown().await?;
     Ok(())

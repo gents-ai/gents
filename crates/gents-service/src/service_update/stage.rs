@@ -100,6 +100,7 @@ pub(super) fn prepare(
         &expected,
         &home,
         keychain,
+        intent.network.p2p_transport.is_some(),
         &ProcessCommandRunner,
     )?;
     let helper_exec = stage_executable(&current, temp.path(), "helper")?;
@@ -124,13 +125,36 @@ pub(super) fn prepare(
         old_executable.clone()
     };
     let config = NativeServiceConfig::new(home.clone(), target.clone())?;
-    let next_definition = NativeServiceManager::new(config.clone())?
-        .update_definition(&definition, intent.environment.as_ref())?;
+    let next_manager = NativeServiceManager::new(config.clone())?;
+    let next_definition =
+        next_manager.update_definition(&definition, intent.environment.as_ref())?;
     anyhow::ensure!(
-        NativeServiceManager::new(config.clone())?.definition_executable(&next_definition)?
-            == target,
+        next_manager.definition_executable(&next_definition)? == target,
         "rendered service executable does not match the verified target"
     );
+    let target_p2p_transport = match next_manager
+        .definition_env_value(&next_definition, "GENTS_P2P_TRANSPORT")?
+    {
+        crate::native_service::DefinitionEnvValue::External => None,
+        crate::native_service::DefinitionEnvValue::Unset => {
+            Some(crate::network_settings::resolve_p2p_transport(
+                None,
+                None,
+                intent.network.p2p_transport,
+                None,
+            ))
+        }
+        crate::native_service::DefinitionEnvValue::Set(raw) => {
+            let env_transport = crate::args::P2pTransportArg::parse_strict(&raw)
+                .map_err(|err| anyhow::anyhow!("service environment GENTS_P2P_TRANSPORT: {err}"))?;
+            Some(crate::network_settings::resolve_p2p_transport(
+                None,
+                Some(env_transport),
+                intent.network.p2p_transport,
+                None,
+            ))
+        }
+    };
     // The asynchronous owner verifies that the installed executable's digest
     // equals the signed live build before registering any updater.
     let plan = Plan {
@@ -147,7 +171,8 @@ pub(super) fn prepare(
         prior_definition: definition,
         next_definition,
         enabled,
-        p2p_enabled: state.p2p_transport != "none",
+        p2p_enabled: state.p2p_transport != crate::args::P2pTransportArg::None.as_str(),
+        target_p2p_transport,
         prior_peer_id: state.p2p_peer_id,
         accepted_deadline: (chrono::Utc::now() + chrono::Duration::seconds(300)).to_rfc3339(),
     };
@@ -175,6 +200,7 @@ pub(super) fn prepare_with_preflight(
     expected: &str,
     home: &Path,
     keychain: bool,
+    requires_p2p_transport: bool,
     runner: &impl crate::native_service::CommandRunner,
 ) -> Result<(tempfile::TempDir, Phase, PathBuf)> {
     let temp = tempfile::Builder::new().prefix("stage-").tempdir_in(root)?;
@@ -185,7 +211,8 @@ pub(super) fn prepare_with_preflight(
         "artifact changed during staging"
     );
     validate_native_executable(&executable)?;
-    let phase = super::preflight::probe(runner, &executable, home, keychain)?;
+    let phase =
+        super::preflight::probe(runner, &executable, home, keychain, requires_p2p_transport)?;
     let relative = executable
         .strip_prefix(temp.path())
         .context("staged executable lies outside stage directory")?

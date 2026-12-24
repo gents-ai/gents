@@ -301,6 +301,38 @@ theorem plugin_model_slot_optional (declared optional agentFree : Bool)
     (h : pluginModelSlotAllowed declared optional agentFree = true) : optional = true := by
   cases declared <;> cases optional <;> cases agentFree <;> simp_all [pluginModelSlotAllowed]
 
+/-- After backend, credential and caller checks. A native adapter needs the
+executing node, never a credential supplied by the requesting plugin. The
+wire is the backend's effective wire, not a plugin request parameter. -/
+def pluginModelRoute (provider : String) (responses runtime : Bool) : String :=
+  match provider with
+  | "OpenRouter" => "chat"
+  | "OpenAiCompatible" | "Vllm" =>
+    if !responses then "chat" else if runtime then "native" else "runtime_only"
+  | "ChatGptCodex" | "ClaudeCliSubscription" | "AnthropicApiKey" | "AnthropicCompatible" =>
+    if runtime then "native" else "runtime_only"
+  | _ => "unsupported"
+
+theorem plugin_native_requires_runtime (provider : String) (responses : Bool)
+    (h : pluginModelRoute provider responses false = "native") : False := by
+  cases responses <;> unfold pluginModelRoute at h <;> split at h <;> simp_all
+
+/-- External premise: a token-limit termination is a partial answer even
+when the reported count fits. Codex rejects max_output_tokens, so require
+final usage there. Other adapters set the cap and may not report usage. -/
+def pluginModelWithinLimit (codex truncated : Bool) (reported : Option Nat) (limit : Nat) : Bool :=
+  !truncated && match reported with
+  | none => !codex
+  | some n => decide (n ≤ limit)
+
+theorem plugin_truncated_answer_refused (codex : Bool) (reported : Option Nat) (limit : Nat) :
+    pluginModelWithinLimit codex true reported limit = false := by
+  simp [pluginModelWithinLimit]
+
+theorem plugin_over_budget_refused (codex truncated : Bool) (n limit : Nat) (h : limit < n) :
+    pluginModelWithinLimit codex truncated (some n) limit = false := by
+  simp [pluginModelWithinLimit, Nat.not_le.mpr h]
+
 inductive PluginAccess where
   | read
   | readWrite

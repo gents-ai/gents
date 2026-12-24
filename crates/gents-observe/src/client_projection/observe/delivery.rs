@@ -27,6 +27,7 @@ impl Change {
         match collection {
             "AgentToolControl" | "AgentToolControlClaim" => Self::ToolControl,
             gents_protocol::schemas::AGENT_TOOL_CALL_NAME => Self::ToolCall,
+            gents_protocol::schemas::INFERENCE_CALL_NAME => Self::Transcript,
             _ if is_transcript_content_collection(collection) => Self::Transcript,
             gents_protocol::schemas::AGENT_REQUEST_NAME => match target {
                 Some(ScopedTarget::SessionScopes(_)) => Self::SessionScope,
@@ -322,6 +323,21 @@ pub(super) fn deliver(
 
 #[cfg(test)]
 mod conformance {
+    #[test]
+    fn compaction_events_only_prompt_a_fresh_read() {
+        let root = gents_protocol::schemas::INFERENCE_CALL_NAME;
+        let query = super::super::remote::compaction_subscription();
+        assert!(!super::super::change_subscription(root, Some("node")).contains("call_kind"));
+        assert!(query.contains(r#"call_kind: { _eq: "compaction" }"#));
+        for deleted in [false, true] {
+            let event = serde_json::json!({"data":{"InferenceCall":[{"_docID":"call","_deleted":deleted}]}});
+            assert_eq!(
+                super::reread("node", root, &event).unwrap(),
+                super::Reread::Transcript
+            );
+        }
+    }
+
     #[test]
     fn deliver_matches_lean() {
         gents_lean_vocab::families::observer_resync_deliver::replay(|i| super::route(i.change));

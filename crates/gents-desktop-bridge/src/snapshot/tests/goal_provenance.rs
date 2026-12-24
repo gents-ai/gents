@@ -624,6 +624,7 @@ async fn paged_native_forks_follow_goal_provenance() {
     let interrupted = crate::interrupt::interrupt_request(
         &desktop.core,
         &crate::types::DesktopInterruptRequest {
+            request_doc_id: None,
             request_id: opening_request,
             node_did: Some(node.clone()),
             cause: "userCancelled".into(),

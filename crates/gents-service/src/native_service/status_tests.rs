@@ -339,3 +339,53 @@ fn a_running_job_with_a_pid_is_not_an_exit() {
     let exit = launchd_exit_failure(without_pid).expect("a job without a pid is not running");
     assert_eq!(exit.code, Some(STORE_KEY_UNAVAILABLE_EXIT_CODE));
 }
+
+/// `ServiceLifecycle.statusReport`, replayed against `status()` over a
+/// supervisor holding a running job under the label: launchd keeps a job
+/// loaded without its plist, systemd has no unit without its file.
+#[test]
+fn status_reports_match_lean() {
+    use gents_lean_vocab::families::service_lifecycle_status_report as family;
+    for case in family::cases::<String>() {
+        let platform = if case.input.job_outlives_definition {
+            NativeServicePlatform::Macos
+        } else {
+            NativeServicePlatform::Linux
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let config = config(dir.path());
+        let written = match case.input.definition.as_str() {
+            "absent" => None,
+            "here" => Some(config.clone()),
+            "another" => {
+                let mut other = config.clone();
+                other.home = dir.path().join("other-node");
+                fs::create_dir_all(&other.home).unwrap();
+                Some(other)
+            }
+            other => panic!("unknown status definition {other}"),
+        };
+        if let Some(written) = written {
+            fs::write(
+                config.definition_path(platform),
+                render(platform, &written).unwrap(),
+            )
+            .unwrap();
+        }
+        let status = supervised_status(
+            config,
+            platform,
+            Fake {
+                print: Some(RUNNING),
+                active: "active",
+            },
+        );
+        case.check(
+            serde_json::from_value(serde_json::json!({
+                "installed": status.installed,
+                "reads_job": status.job_loaded && status.running,
+            }))
+            .unwrap(),
+        );
+    }
+}

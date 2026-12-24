@@ -86,6 +86,7 @@ impl EvalSeamHarness {
 
         let routers = runtime_contract_router(
             RouterIdentity {
+                advertised_graphql: None,
                 graphql: graphql.clone(),
                 p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
                 node_name: "eval-seam-host".into(),

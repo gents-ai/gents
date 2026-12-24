@@ -1,5 +1,5 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type {
   DesktopClientSnapshot,
@@ -11,9 +11,11 @@ import {
   UNREGISTERED_READ_MS,
   startClientObservation,
 } from "../src/hooks/clientObservation";
+import { BURST_MS } from "../src/hooks/projectionController";
 import * as shellPlatform from "../src/lib/shellPlatform";
 import { listedSession } from "../src/hooks/fleetStore";
 import { node, testApp } from "./app-fixture";
+import { deferred } from "./deferred";
 import { liveAssistant, sessionSnapshot } from "./timeline-fixture";
 
 const NODE_DID = "did:key:here";
@@ -54,6 +56,209 @@ function showWindow(shown: boolean) {
 /* reads requested in the same moment join one read after a short burst
    window (projectionController's BURST_MS) */
 const BURST = 150;
+
+describe("foreground refresh of a loaded session", () => {
+  let stop: (() => void) | undefined;
+  afterEach(() => {
+    stop?.();
+    stop = undefined;
+    Reflect.deleteProperty(document, "visibilityState");
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  const tip = sessionSnapshot({ sessionId: "s-1", nodeDid: NODE_DID, title: "new" });
+  const fleet = (refused = false) => ({
+    ...running,
+    client: {
+      ...running.client!,
+      deployments: [
+        node({
+          nodeDid: NODE_DID,
+          ...(refused && { runtimeConnection: "refused", operatorAccess: false }),
+          sessions: refused
+            ? []
+            : [
+                { sessionId: "s-1", nodeDid: NODE_DID, requesterDid: null },
+                {
+                  sessionId: "s-2",
+                  nodeDid: NODE_DID,
+                  requesterDid: null,
+                  turnState: "running",
+                },
+              ],
+        }),
+      ],
+    },
+  });
+
+  async function resume({ mobile = true, tracked = false } = {}) {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    vi.spyOn(shellPlatform, "isMobileTauriShell").mockReturnValue(mobile);
+    const api = bridgeApi();
+    api.fetchSessionSnapshot.mockImplementation(async (sessionId: string) =>
+      sessionSnapshot({
+        sessionId,
+        nodeDid: NODE_DID,
+        ...(tracked && { turnState: "running", latestRequestId: "request" }),
+      }),
+    );
+    const app = testApp({
+      api,
+      snapshot: running,
+      selection: { nodeDid: NODE_DID, sessionId: "s-1" },
+    });
+    stop = startClientObservation(app, async () => () => {});
+    await vi.advanceTimersByTimeAsync(BURST);
+    expect(app.stores.session.getState().load.phase).toBe("loaded");
+    expect(app.trackedRequestId()).toBe(tracked ? "request" : null);
+    const chat = deferred<typeof tip>();
+    const list = deferred<ReturnType<typeof fleet>>();
+    api.fetchSessionSnapshot.mockClear().mockReturnValueOnce(chat.promise);
+    api.fetchDesktopSnapshot.mockClear().mockReturnValueOnce(list.promise);
+    const other = () =>
+      listedSession(app.stores.fleet.getState(), NODE_DID, "s-2")?.turnState;
+    const shown = () => app.stores.session.getState().session;
+    showWindow(false);
+    showWindow(true);
+    // Focus can follow visibility in another task within the same burst.
+    await vi.advanceTimersByTimeAsync(BURST_MS / 2);
+    window.dispatchEvent(new Event("focus"));
+    return { app, api, chat, list, other, shown };
+  }
+
+  it.each([true, false])(
+    "publishes independent replies once (list first: %s)",
+    async (listFirst) => {
+      const { api, chat, list, other, shown } = await resume();
+      await vi.advanceTimersByTimeAsync(BURST);
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledBefore(api.fetchDesktopSnapshot);
+      if (listFirst) list.resolve(fleet());
+      else chat.resolve(tip);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(other() === "running").toBe(listFirst);
+      expect(shown()?.title === tip.title).toBe(!listFirst);
+      if (listFirst) chat.resolve(tip);
+      else list.resolve(fleet());
+      await vi.advanceTimersByTimeAsync(BURST);
+      expect(other()).toBe("running");
+      expect(shown()?.title).toBe(tip.title);
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledOnce();
+      expect(api.fetchDesktopSnapshot).toHaveBeenCalledOnce();
+      expect(api.reconnectNode).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([true, false])(
+    "retires the refresh on refusal, even across regrant (list first: %s)",
+    async (listFirst) => {
+      const { app, api, chat, list, shown } = await resume();
+      await vi.advanceTimersByTimeAsync(BURST);
+      if (!listFirst) {
+        chat.resolve(tip);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(shown()?.title).toBe(tip.title);
+      }
+      list.resolve(fleet(true));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(shown()).toBeNull();
+      const leaked = vi.fn();
+      const unsubscribe = app.stores.session.subscribe(({ session }) => {
+        if (session) leaked();
+      });
+      await app.actions.refreshSnapshot();
+      if (listFirst) chat.resolve(tip);
+      await vi.advanceTimersByTimeAsync(BURST);
+      unsubscribe();
+      expect(leaked).not.toHaveBeenCalled();
+      expect(app.stores.session.getState().load.phase).toBe("failed");
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledOnce();
+      expect(api.fetchDesktopSnapshot).toHaveBeenCalledTimes(2);
+      await app.actions.refreshSession("s-1");
+      expect(shown()?.sessionId).toBe("s-1");
+    },
+  );
+
+  it("lets a moved selection pass both reads without repeating the list", async () => {
+    const { app, api, chat, list, shown } = await resume();
+    await vi.advanceTimersByTimeAsync(BURST);
+    app.actions.selectSession("s-2");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(shown()?.sessionId).toBe("s-2");
+    chat.resolve(tip);
+    list.resolve(fleet());
+    await vi.advanceTimersByTimeAsync(BURST);
+    expect(shown()?.sessionId).toBe("s-2");
+    expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(2);
+    expect(api.fetchDesktopSnapshot).toHaveBeenCalledOnce();
+  });
+
+  it.each(["session", "list"])(
+    "publishes the other answer after %s failure",
+    async (failed) => {
+      const { app, api, chat, list, other, shown } = await resume();
+      await vi.advanceTimersByTimeAsync(BURST);
+      if (failed === "list") list.reject(new Error("offline"));
+      else chat.reject(new Error("offline"));
+      await vi.advanceTimersByTimeAsync(0);
+      if (failed === "list") chat.resolve(tip);
+      else list.resolve(fleet());
+      await vi.advanceTimersByTimeAsync(BURST);
+      if (failed === "list") {
+        expect(app.stores.client.getState().error).toContain("offline");
+        expect(shown()?.title).toBe(tip.title);
+      } else {
+        expect(app.stores.session.getState().load.phase).toBe("failed");
+        expect(other()).toBe("running");
+      }
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledOnce();
+      expect(api.fetchDesktopSnapshot).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([
+    "desktop",
+    "tracked",
+    "hidden",
+    "sending",
+    "storing send",
+    "failed",
+    "cached",
+    "other load",
+    "other node",
+    "not found",
+  ] as const)("keeps the serial order when %s at drain", async (reason) => {
+    const { app, api, chat, list } = await resume({
+      mobile: reason !== "desktop",
+      tracked: reason === "tracked",
+    });
+    if (reason === "hidden") showWindow(false);
+    if (reason === "sending") app.stores.chat.setState({ sending: true });
+    if (reason === "storing send") app.stores.chat.setState({ storingSend: "send" });
+    if (reason === "other load")
+      app.stores.session.setState(({ load }) => ({
+        load: { ...load, nodeDid: "elsewhere" },
+      }));
+    if (reason === "failed" || reason === "cached")
+      app.stores.session.setState(({ load }) => ({ load: { ...load, phase: reason } }));
+    if (reason === "other node")
+      app.stores.session.setState(({ session }) => ({
+        session: { ...session!, nodeDid: "elsewhere" },
+      }));
+    if (reason === "not found")
+      app.stores.session.setState(({ load }) => ({
+        load: { ...load, found: false },
+        session: null,
+      }));
+    await vi.advanceTimersByTimeAsync(BURST);
+    expect(api.fetchSessionSnapshot).toHaveBeenCalledOnce();
+    expect(api.fetchDesktopSnapshot).not.toHaveBeenCalled();
+    chat.resolve(tip);
+    list.resolve(fleet());
+    await vi.advanceTimersByTimeAsync(BURST);
+    expect(api.fetchDesktopSnapshot).toHaveBeenCalledOnce();
+  });
+});
 
 describe("following the client while it runs", () => {
   it.each([false, true])(
@@ -305,6 +510,84 @@ describe("following the client while it runs", () => {
     }
   });
 
+  it("defers tracked-turn session reads while hidden, keeps list updates, and catches up on show", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    let stop: (() => void) | undefined;
+    try {
+      const api = bridgeApi();
+      const session = sessionSnapshot({
+        sessionId: "s-1",
+        nodeDid: NODE_DID,
+        turnState: "running",
+        latestRequestId: "r-1",
+        liveCursor: "source",
+        projectionRevision: { storeVersion: 1, provenanceVersion: 1 },
+        timelineItems: [liveAssistant({ itemKey: "live", content: "hello" })],
+      });
+      api.fetchSessionSnapshot.mockResolvedValue(session);
+      const app = testApp({ api, snapshot: running, session });
+      let update:
+        | ((event: { reason?: string; sessionList?: string }) => Promise<void>)
+        | undefined;
+      stop = startClientObservation(
+        app,
+        vi.fn(async (listener) => {
+          update = listener as typeof update;
+          return () => {};
+        }),
+      );
+      await vi.advanceTimersByTimeAsync(BURST);
+      expect(app.trackedRequestId()).toBe("r-1");
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(1);
+      const indexReads = api.fetchDesktopSnapshot.mock.calls.length;
+
+      showWindow(false);
+      /* streaming reply pieces with the same fingerprint in a hidden tab/window
+         must not poll the session or re-read the list after the first fingerprint */
+      for (let i = 0; i < 4; i++) {
+        void update?.({ reason: "store", sessionList: "list-1" });
+        await vi.advanceTimersByTimeAsync(2_000);
+      }
+      const afterList1 = api.fetchDesktopSnapshot.mock.calls.length;
+      expect(afterList1).toBe(indexReads + 1);
+
+      /* a row change still updates the list so notifications fire, without reading the hidden session */
+      void update?.({ reason: "store", sessionList: "list-2" });
+      await vi.advanceTimersByTimeAsync(2_000);
+      const afterList2 = api.fetchDesktopSnapshot.mock.calls.length;
+      expect(afterList2).toBe(afterList1 + 1);
+
+      /* an unfingerprinted store emitter while hidden still refreshes the list
+         so turn-completion notifications cannot stall, without reading the session */
+      void update?.({ reason: "store" });
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(api.fetchDesktopSnapshot.mock.calls.length).toBe(afterList2 + 1);
+
+      /* a tracked-request change while hidden must not read the unseen session */
+      app.stores.chat.setState({
+        localWorkflow: {
+          kind: "awaitingObservation",
+          nodeDid: NODE_DID,
+          sessionId: "s-1",
+          requestId: "r-2",
+        },
+      });
+      expect(app.trackedRequestId()).toBe("r-2");
+      await vi.advanceTimersByTimeAsync(2_000);
+
+      expect(api.fetchSessionLiveDelta).not.toHaveBeenCalled();
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(1);
+
+      showWindow(true);
+      await vi.advanceTimersByTimeAsync(BURST);
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(2);
+    } finally {
+      stop?.();
+      Reflect.deleteProperty(document, "visibilityState");
+      vi.useRealTimers();
+    }
+  });
+
   it("asks every node to reconnect now when the device comes online or its network changes", async () => {
     let stop: (() => void) | undefined;
     const connection = new EventTarget();
@@ -336,6 +619,151 @@ describe("following the client while it runs", () => {
     } finally {
       stop?.();
       Reflect.deleteProperty(navigator, "connection");
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["store", true],
+    ["health", true],
+    ["store", false],
+    ["health", false],
+  ] as const)(
+    "a %s notice during the first mobile read uses the state at landing (shown: %s)",
+    async (reason, shown) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const mobile = vi
+        .spyOn(shellPlatform, "isMobileTauriShell")
+        .mockReturnValue(true);
+      const api = bridgeApi();
+      const session = sessionSnapshot({ sessionId: "s-1", nodeDid: NODE_DID });
+      const first = deferred<typeof session | null>();
+      api.fetchSessionSnapshot
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValue(session);
+      const app = testApp({
+        api,
+        snapshot: running,
+        selection: { nodeDid: NODE_DID, sessionId: "s-1" },
+      });
+      let update: Parameters<DesktopClientUpdatedListenerFactory>[0] | undefined;
+      const stop = startClientObservation(app, async (listener) => {
+        update = listener;
+        return () => {};
+      });
+      try {
+        await vi.advanceTimersByTimeAsync(BURST);
+        expect(api.fetchSessionSnapshot).toHaveBeenCalledOnce();
+        void update?.({ reason });
+        await vi.advanceTimersByTimeAsync(3_800);
+        first.resolve(shown ? session : null);
+        await vi.advanceTimersByTimeAsync(BURST);
+        expect(app.stores.session.getState().session?.sessionId).toBe("s-1");
+        expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(shown ? 1 : 2);
+        expect(api.fetchDesktopSnapshot).toHaveBeenCalled();
+        await vi.runOnlyPendingTimersAsync();
+        await vi.advanceTimersByTimeAsync(BURST);
+        expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(
+          reason === "store" || !shown ? 2 : 1,
+        );
+      } finally {
+        stop();
+        mobile.mockRestore();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each([true, false])(
+    "bounds stalled mobile previews without delaying full reads (last still loading: %s)",
+    async (loading) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      const mobile = vi
+        .spyOn(shellPlatform, "isMobileTauriShell")
+        .mockReturnValue(true);
+      const first = deferred();
+      const rest = deferred();
+      const full = deferred();
+      const api = bridgeApi();
+      const previews: string[] = [];
+      api.fetchSessionRows.mockImplementation(
+        async ({ sessionId }: { sessionId: string }) => {
+          previews.push(sessionId);
+          await (sessionId === "s-1" ? first.promise : rest.promise);
+          return null;
+        },
+      );
+      api.fetchSessionSnapshot.mockImplementation(async (sessionId: string) => {
+        if (loading && sessionId === "s-12") await full.promise;
+        return sessionSnapshot({ sessionId, nodeDid: NODE_DID });
+      });
+      const app = testApp({
+        api,
+        snapshot: running,
+        selection: { nodeDid: NODE_DID, sessionId: "s-1" },
+      });
+      const stop = startClientObservation(app, async () => () => {});
+      try {
+        await vi.advanceTimersByTimeAsync(BURST);
+        for (let n = 2; n <= 12; n++) {
+          app.actions.selectSession(`s-${n}`);
+          await vi.advanceTimersByTimeAsync(0);
+        }
+        expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(12);
+        expect(previews).toEqual(["s-1", "s-2"]);
+        first.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(previews).toEqual(loading ? ["s-1", "s-2", "s-12"] : ["s-1", "s-2"]);
+        full.resolve();
+        rest.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(app.stores.session.getState().session?.sessionId).toBe("s-12");
+      } finally {
+        first.resolve();
+        full.resolve();
+        rest.resolve();
+        stop();
+        mobile.mockRestore();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("opens the new mobile selection while the previous chat is still reading", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+    const mobile = vi.spyOn(shellPlatform, "isMobileTauriShell").mockReturnValue(true);
+    const old = deferred();
+    const api = bridgeApi();
+    api.fetchSessionSnapshot.mockImplementation(async (sessionId: string) => {
+      if (sessionId === "s-1") await old.promise;
+      return sessionSnapshot({ sessionId, nodeDid: NODE_DID });
+    });
+    const app = testApp({
+      api,
+      snapshot: running,
+      selection: { nodeDid: NODE_DID, sessionId: "s-1" },
+    });
+    const stop = startClientObservation(app, async () => () => {});
+    try {
+      await vi.advanceTimersByTimeAsync(BURST);
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledOnce();
+      app.actions.selectSession("s-2");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(api.fetchSessionRows).toHaveBeenLastCalledWith(
+        expect.objectContaining({ sessionId: "s-2", limit: 8 }),
+      );
+      expect(app.stores.session.getState().session?.sessionId).toBe("s-2");
+      old.resolve();
+      await vi.advanceTimersByTimeAsync(BURST);
+      expect(app.stores.session.getState().session?.sessionId).toBe("s-2");
+      expect(api.fetchSessionSnapshot).toHaveBeenCalledTimes(2);
+      app.actions.selectSession("s-1");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(app.stores.session.getState().session?.sessionId).toBe("s-1");
+    } finally {
+      old.resolve();
+      stop();
+      mobile.mockRestore();
       vi.useRealTimers();
     }
   });

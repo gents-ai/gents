@@ -2,12 +2,13 @@ import { useMemo } from "react";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 
-import { interruptVisible } from "../screens/activity-status";
+import { interruptControl } from "../../hooks/turnControl";
 
 import {
   projectRuntimeConnectionStatus,
   runtimeConnectionBlocksAdmission,
   type MailboxItemView,
+  type SessionSummary,
 } from "@source-inc/gents-desktop-client";
 
 import {
@@ -31,8 +32,9 @@ import {
   defaultScope,
   fleetNodes,
   mailboxInScope,
-  recentInScope,
+  newestFirst,
   scopeContextOf,
+  sessionsInScope,
   type ScopeContext,
 } from "../lib/scope";
 import { useFleet } from "./useFleet";
@@ -156,44 +158,26 @@ export function useMailboxCount() {
   return useInScope((ctx) => mailboxInScope(defaultScope("mailbox"), ctx).length);
 }
 
-/** The newest sessions in scope that aren't pinned or archived; pinned ones
-    have their own group. */
-export function useRecentSessions(limit: number) {
-  const pinned = usePinnedSessions();
+export function useNavSessions(limit: number) {
+  const keys = usePinnedSessions();
   const filter = useListViews((views) => views.recentFilter);
-  return useInScope((ctx) =>
-    recentInScope(defaultScope("recents"), ctx, Infinity)
-      .filter(
-        (s) =>
-          s.archivedAt === null &&
-          !pinned.includes(sessionKeyOf(s)) &&
-          passes(s, filter),
-      )
-      .slice(0, limit),
+  const scoped = useInScope((ctx) => sessionsInScope(defaultScope("recents"), ctx));
+  const recentCandidates = useMemo(
+    () => scoped.filter((s) => s.archivedAt === null).sort(newestFirst),
+    [scoped],
   );
-}
-
-/** Every session the recent list could show before its own filter, for the
-    filter's choices. */
-export function useRecentCandidates() {
-  return useInScope((ctx) =>
-    recentInScope(defaultScope("recents"), ctx, Infinity).filter(
-      (s) => s.archivedAt === null,
-    ),
-  );
-}
-
-/** Pinned sessions in scope, in the order they were pinned. */
-export function usePinnedSessionList() {
-  const pinned = usePinnedSessions();
-  return useInScope((ctx) => {
-    const byKey = new Map(
-      recentInScope(defaultScope("recents"), ctx, Infinity)
-        .filter((s) => s.archivedAt === null)
-        .map((s) => [sessionKeyOf(s), s]),
-    );
-    return pinned.flatMap((key) => byKey.get(key) ?? []);
-  });
+  return useMemo(() => {
+    const pins = new Set(keys);
+    const byKey = new Map<string, SessionSummary>();
+    const recent: SessionSummary[] = [];
+    for (const session of recentCandidates) {
+      const key = sessionKeyOf(session);
+      if (pins.has(key)) byKey.set(key, session);
+      else if (recent.length < limit && passes(session, filter)) recent.push(session);
+    }
+    const pinned = keys.flatMap((key) => byKey.get(key) ?? []);
+    return { pinned, recent, recentCandidates };
+  }, [recentCandidates, keys, filter, limit]);
 }
 
 export function useSelectedAgentDid() {
@@ -249,8 +233,10 @@ export function useSessionLoad() {
   return useStore(useApp().stores.session, (state) => state.load);
 }
 
-export function useInterruptVisible() {
-  return useView((view) => {
-    return interruptVisible(view.shellProjection.workflow.kind);
-  });
+export function useTurnInFlight() {
+  return useView(
+    ({ shellProjection: { workflow, turnState } }) =>
+      workflow.kind === "awaitingObservation" ||
+      interruptControl(workflow.kind, turnState, false, false) !== "hidden",
+  );
 }

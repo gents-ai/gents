@@ -131,14 +131,6 @@ impl ConfigCommandTool {
                 let (agent_did, rest) = extract_agent_target(&argv[3..])?;
                 let core = self.target_core(agent_did.as_deref(), Some(target.category())).await?;
                 let patch = parse_patch(&rest, target)?;
-                anyhow::ensure!(
-                    target != SelfConfigTarget::EventSource
-                        || patch.iter().all(|(field, value)| {
-                            field != "filter"
-                                || value.as_ref().is_none_or(|value| value.is_string() || value.is_null())
-                        }),
-                    "filter must be a string holding a GraphQL object literal with unquoted keys, e.g. \"{{kind: {{_eq: \\\"review\\\"}}}}\", not a JSON object; see [\"help\",\"automation\"]"
-                );
                 self.patch(
                     &core,
                     verb,

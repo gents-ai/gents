@@ -391,6 +391,37 @@ fn provision_succeeds_when_ceiling_is_repository_checkout() {
         body.contains(".gents/"),
         "nested dest must stay out of operator git status: {body}"
     );
+    assert!(
+        body.contains(".gents-tmp/"),
+        "command temp dir must stay out of operator git status: {body}"
+    );
+}
+
+#[test]
+fn provision_adds_gents_tmp_when_exclude_already_lists_gents() {
+    let fx = Fixture::new();
+    let exclude_raw = git(&fx.repo, &["rev-parse", "--git-path", "info/exclude"]);
+    let exclude_path = if Path::new(&exclude_raw).is_absolute() {
+        PathBuf::from(&exclude_raw)
+    } else {
+        fx.repo.join(exclude_raw)
+    };
+    if let Some(parent) = exclude_path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    fs::write(&exclude_path, ".gents/\n").unwrap();
+
+    let mut docs = MemoryWorkspaceDocuments::default();
+    let action = fx.action("ws-preexisting-exclude", "unit-1", "topic-preexisting");
+    let plan = emit_create_workspace_plan(action);
+    let mut journal = Vec::new();
+    let mut ctx = fx.ctx(&mut docs, git_worktree_caps());
+    execute_create_workspace_plan(&plan, &mut journal, &mut ctx).expect("provision");
+
+    let body = fs::read_to_string(&exclude_path).unwrap();
+    assert!(body.contains(".gents-tmp/"), "{body}");
+    let gents_lines = body.lines().filter(|line| line.trim() == ".gents/").count();
+    assert_eq!(gents_lines, 1, "{body}");
 }
 
 #[test]

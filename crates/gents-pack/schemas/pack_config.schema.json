@@ -2943,6 +2943,40 @@
           "description": "Search memory with each request's text and add the matches to its\ncontext. Requires the `memory` tool. Unset is disabled.",
           "x-gents-substitution-kind": "boolean"
         },
+        "inject_imported_sessions": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "As `inject_sessions`, for sessions imported from other programs. Unset\nis disabled.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "inject_sessions": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Add excerpts of the requester's earlier sessions with this Agent to\neach request's context. Requires the `sessions` tool and is independent\nof `inject`. Unset is disabled.",
+          "x-gents-substitution-kind": "boolean"
+        },
         "max_experience_chars": {
           "anyOf": [
             {
@@ -2977,6 +3011,24 @@
             }
           ],
           "description": "Characters of facts placed in context. Unset is 2400.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "max_session_chars": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Characters of session excerpts placed in context, native and imported\ntogether. Unset is 2400.",
           "x-gents-substitution-kind": "integer"
         },
         "top_k": {
@@ -4242,6 +4294,37 @@
         {
           "allOf": [
             {
+              "$ref": "#/$defs/UpdateToolDecl"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "update"
+                  ]
+                },
+                {
+                  "pattern": "^[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*update[\\u0009-\\u000D\\u0020\\u0085\\u00A0\\u1680\\u2000-\\u200A\\u2028-\\u2029\\u202F\\u205F\\u3000]*$",
+                  "type": "string",
+                  "x-gents-note": "Surrounding whitespace is trimmed."
+                },
+                {
+                  "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+                  "type": "string",
+                  "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "allOf": [
+            {
               "$ref": "#/$defs/QueryToolDecl"
             }
           ],
@@ -5021,6 +5104,54 @@
       ],
       "description": "Exactly one configured source per trigger. Source documents can be reused;\neach trigger retains its own delivery identity and runtime observations.\nManual task invocation does not require a persisted Trigger document."
     },
+    "UpdateToolDecl": {
+      "description": "A declarative, schema-bounded, ACP-governed document-update tool. Each\ndeclaration becomes one runtime `BoundedUpdateTool` that updates one\nexisting document (found by `_docID` when `key_fields` is absent/empty, or\nby a unique `key_fields` match), writes only declared non-key `fields`,\nnever creates, never deletes, and defers authorization strictly to DefraDB\nACP.",
+      "properties": {
+        "collection": {
+          "type": "string"
+        },
+        "description": {
+          "default": "",
+          "type": "string"
+        },
+        "fields": {
+          "items": {
+            "$ref": "#/$defs/WriteToolField"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "key_fields": {
+          "description": "Optional lookup key fields; when absent or empty, the tool exposes a\nrequired `_docID` string argument instead.",
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "output_obligation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WriteToolOutputObligation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tool_name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_name",
+        "collection",
+        "fields"
+      ],
+      "type": "object"
+    },
     "UxDataSurface": {
       "additionalProperties": false,
       "description": "One `DatastoreToolSurface` a page may call into, by the surface's id on\nthe agent's node, narrowed to the named tools. A pack page declares these\nunder `pages[].data` in its `pack_config.json`; a page document under `data`.",
@@ -5620,6 +5751,14 @@
         "model": {
           "type": "string"
         },
+        "options": {
+          "additionalProperties": true,
+          "description": "Fields added to every speech request for options the server takes\nbeyond the OpenAI ones, such as mlx-audio's `stream`,\n`streaming_interval`, `instruct` and `lang_code`. They may not name a\nfield Gents sets itself (`model`, `input`, `voice`, `response_format`),\nand the response must stay raw PCM.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
         "sample_rate": {
           "anyOf": [
             {
@@ -5933,6 +6072,22 @@
           },
           "required": [
             "source_field"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "literal": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            }
+          },
+          "required": [
+            "literal"
           ],
           "type": "object"
         }

@@ -3,15 +3,13 @@ use gents_protocol::operations::mailbox::{
     MailboxListInput, MailboxListScope, MailboxOperationError, MailboxReply, MailboxReplyRoute,
     PreparedMailboxReply,
 };
-use gents_protocol::operations::request::{MessageSendInput, RequestReceipt};
-use gents_protocol::request_input::RequestInput;
+use gents_protocol::operations::request::RequestReceipt;
 use gents_session::operations::mailbox as operations;
 use gents_store::config_client::ConfigAccess;
 
 use crate::cli::args::{MailboxCommand, MailboxItemArgs, MailboxListArgs, MailboxReplyArgs};
 use crate::cli::output_format::OutputFormat;
 use crate::operation_failure::OperationFailure;
-use crate::request_helpers::client_signer;
 use crate::{print_json, resolve_config_access};
 
 pub(crate) async fn dispatch(command: MailboxCommand) -> Result<()> {
@@ -96,32 +94,16 @@ async fn dismiss(args: MailboxItemArgs) -> Result<()> {
     print_json(&serde_json::to_value(item)?)
 }
 
-/// Sends an admitted reply as a request the item caused, on the item's route.
-/// The request owner refuses an item that cannot cause it.
+/// [`gents_client_ops::mailbox::send_reply`], with the CLI's next command on a refusal.
 pub(crate) async fn send_reply(
     access: &ConfigAccess,
     prepared: PreparedMailboxReply,
 ) -> Result<RequestReceipt> {
-    let signer = client_signer(access)?;
-    let receipt = gents::operations::request::send(
-        access,
-        &signer,
-        MessageSendInput {
-            node_did: prepared.node_did,
-            session_id: prepared.session_id,
-            agent_did: Some(prepared.agent_did),
-            content: prepared.content,
-            input: RequestInput {
-                question_reply: prepared.question_reply,
-                ..Default::default()
-            },
-            mailbox_item_id: Some(prepared.mailbox_item_id),
-            ..Default::default()
-        },
+    Ok(
+        gents_client_ops::mailbox::send_reply(access, prepared, None)
+            .await
+            .map_err(OperationFailure::from)?,
     )
-    .await
-    .map_err(OperationFailure::from)?;
-    Ok(receipt)
 }
 
 /// A refused mailbox operation, shown with the command that corrects it.

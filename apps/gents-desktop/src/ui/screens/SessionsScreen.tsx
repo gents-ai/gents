@@ -109,6 +109,10 @@ export function SessionsScreen({
   entry?: object;
 }) {
   const selectedNodeDid = useSelectedNodeDid();
+  const filterNodes = useMemo(
+    () => (selectedNodeDid ? [selectedNodeDid] : []),
+    [selectedNodeDid],
+  );
   const selectedNode = useSelectedNode();
   const [query, setQuery] = useState<string | null>(null);
   const filter = useListViews((v) => v.sessionFilter);
@@ -221,7 +225,7 @@ export function SessionsScreen({
             <div className="ml-auto flex shrink-0 items-center gap-2">
               <SessionFilters
                 sessions={inScope}
-                nodeDids={selectedNodeDid ? [selectedNodeDid] : []}
+                nodeDids={filterNodes}
                 value={filter}
                 onChange={listViews.setSessionFilter}
               />

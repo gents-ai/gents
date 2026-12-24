@@ -2,7 +2,7 @@ use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
 use clap::ValueEnum;
-use gents_service::args::ToolCeilingArg;
+use gents_service::args::{P2pTransportArg, ToolCeilingArg};
 
 fn parse_network_id(value: &str) -> Result<String, String> {
     let value = value.trim();
@@ -49,21 +49,6 @@ pub fn parse_reach_me_at(value: &str) -> Result<SocketAddr, String> {
     gents_service::network_settings::validate_reach_me_at(address)
         .map_err(|error| error.to_string())?;
     Ok(address)
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
-pub enum P2pTransportArg {
-    None,
-    Pinc,
-}
-
-impl P2pTransportArg {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Pinc => "pinc",
-        }
-    }
 }
 
 /// Custody of a new home's store encryption key (`gents::store::local::store_key`).
@@ -268,10 +253,9 @@ pub struct ServeArgs {
         long,
         value_enum,
         env = "GENTS_P2P_TRANSPORT",
-        default_value_t = P2pTransportArg::Pinc,
-        help = "P2P transport for this server. Use `none` for local-only demos that only need GraphQL. Also read from GENTS_P2P_TRANSPORT"
+        help = "P2P transport for this server. Defaults to the home's network.json (`gents runtime service install --p2p-transport`), else `pinc`. Use `none` for local-only demos that only need GraphQL. Also read from GENTS_P2P_TRANSPORT"
     )]
-    pub p2p_transport: P2pTransportArg,
+    pub p2p_transport: Option<P2pTransportArg>,
     #[arg(
         long,
         help = "P2P listen address. Defaults to the home's network.json, else 127.0.0.1"
@@ -429,6 +413,21 @@ pub struct ServeArgs {
 }
 
 impl ServeArgs {
+    /// Resolve P2P transport across explicit CLI/env, `network.json`, and an optional
+    /// recorded `runtime.json` transport (`Proofs/Clients/P2pTransportConfig.lean`).
+    pub fn resolve_p2p_transport(
+        &self,
+        settings: &gents_service::network_settings::NetworkSettings,
+        recorded: Option<P2pTransportArg>,
+    ) -> P2pTransportArg {
+        gents_service::network_settings::resolve_p2p_transport(
+            self.p2p_transport,
+            None,
+            settings.p2p_transport,
+            recorded,
+        )
+    }
+
     /// Explicit `gents runtime server` flags win over persisted settings.
     pub fn fill_unset_network(
         &mut self,

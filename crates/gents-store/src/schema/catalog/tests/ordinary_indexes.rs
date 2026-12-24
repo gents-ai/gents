@@ -672,6 +672,12 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
                 "message_sequence": i / 2,
             })
         })
+        .chain((0..40).map(|i| {
+            serde_json::json!({
+                "tool_call_key": format!("local-{i:03}"), "session_id": "s",
+                "node_did": "n-transcript", "requester_did": null, "message_sequence": i / 2,
+            })
+        }))
         .chain([
             serde_json::json!({"tool_call_key":"foreign-node", "session_id":"s", "node_did":"other", "requester_did":"r", "message_sequence":100}),
             serde_json::json!({"tool_call_key":"foreign-requester", "session_id":"s", "node_did":"n-transcript", "requester_did":"other", "message_sequence":100}),
@@ -727,6 +733,77 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
                 .version_id
         );
     }
+
+    // An upgrade appends the sequence index *after* the equally selective
+    // background-job index, even when a fresh catalog lists it first.
+    const SCOPED: &str = "AgentToolCall_node_session_requester_sequence_key";
+    let tool_indexes = ORDINARY_INDEXES
+        .iter()
+        .filter(|index| index.collection == AGENT_TOOL_CALL_NAME)
+        .copied()
+        .collect::<Vec<_>>();
+    let existing = tool_indexes
+        .iter()
+        .filter(|index| index.name != SCOPED)
+        .copied()
+        .collect::<Vec<_>>();
+    for indexes in [&existing, &tool_indexes] {
+        ensure(
+            node.as_ref(),
+            &Catalog {
+                baseline: transcript_catalog.baseline,
+                ordinary_indexes: indexes,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let upgraded = node.execute(transcript_query).await;
+    assert!(!upgraded.has_errors(), "{:?}", upgraded.errors);
+    assert_eq!(original_transcript.data, upgraded.data);
+    // The current pin has no order tie-breaker for an unbounded tip. Each
+    // range (including the compact tip's deferred sequence) distinguishes
+    // the timeline index from the job index even on an upgraded store.
+    for (query, keys) in [
+        (
+            r#"query { AgentToolCall(filter:{session_id:{_eq:"s"},node_did:{_eq:"n-transcript"},requester_did:{_eq:"r"},message_sequence:{_gt:34}},order:[{message_sequence:DESC},{tool_call_key:DESC}],limit:10){_docID message_sequence tool_call_key} }"#,
+            (70..80)
+                .rev()
+                .map(|i| format!("tool-{i:03}"))
+                .collect::<Vec<_>>(),
+        ),
+        (
+            r#"query { AgentToolCall(filter:{session_id:{_eq:"s"},node_did:{_eq:"n-transcript"},requester_did:{_eq:"r"},message_sequence:{_lt:35}},order:[{message_sequence:DESC},{tool_call_key:DESC}],limit:10){_docID message_sequence tool_call_key} }"#,
+            (60..70).rev().map(|i| format!("tool-{i:03}")).collect(),
+        ),
+        (
+            r#"query { AgentToolCall(filter:{session_id:{_eq:"s"},node_did:{_eq:"n-transcript"},requester_did:{_eq:"r"},message_sequence:{_gt:5}},order:[{message_sequence:ASC},{tool_call_key:ASC}],limit:10){_docID message_sequence tool_call_key} }"#,
+            (12..22).map(|i| format!("tool-{i:03}")).collect(),
+        ),
+        (
+            r#"query { AgentToolCall(filter:{session_id:{_eq:"s"},node_did:{_eq:"n-transcript"},requester_did:{_eq:null},message_sequence:{_gt:14}},order:[{message_sequence:DESC},{tool_call_key:DESC}],limit:10){_docID message_sequence tool_call_key} }"#,
+            (30..40).rev().map(|i| format!("local-{i:03}")).collect(),
+        ),
+    ] {
+        let result = node.execute(query).await;
+        assert!(!result.has_errors(), "{:?}", result.errors);
+        let data = result.data.unwrap();
+        let actual = data["AgentToolCall"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["tool_call_key"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(actual, keys);
+        assert_indexed_query_without_order_node(node.as_ref(), query, SCOPED, 12).await;
+    }
+    assert_eq!(
+        before_tool.version_id,
+        node.get_collection(AGENT_TOOL_CALL_NAME)
+            .unwrap()
+            .unwrap()
+            .version_id
+    );
 
     node.add_collection(&ids.render(AGENT_MESSAGE))
         .await
@@ -1962,18 +2039,8 @@ async fn rendered_request_block_content_key_session_index_reconciles_existing_ho
 
     // Existing home: created with the pre-PR `(session_doc_id, content_key)` unique index.
     let existing_node = fresh_node().await;
-    const LEGACY_RENDERED_REQUEST_BLOCK_SDL: &str = r#"
-type RenderedRequestBlock @policy(id: "$household", resource: "children") @index(fields: ["session_doc_id", "content_key"], unique: true) {
-    session_doc_id: String @index @immutable
-    agent_did: String @immutable
-    content_key: String @index @immutable
-    payload: String @immutable
-    byte_len: Int @immutable
-    created_at: String @immutable
-}
-"#;
     existing_node
-        .add_collection(&ids.render(LEGACY_RENDERED_REQUEST_BLOCK_SDL))
+        .add_collection(&ids.render(crate::test_support::LEGACY_RENDERED_REQUEST_BLOCK_SDL))
         .await
         .unwrap();
     let before = existing_node
@@ -2082,4 +2149,307 @@ type RenderedRequestBlock @policy(id: "$household", resource: "children") @index
     );
     assert!(matching[0].resolved_unique());
     fresh.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn agent_message_request_sequence_and_inference_call_session_context_indexes_bound_tip_reads()
+{
+    use gents_protocol::schemas::{
+        HomePolicyIds, AGENT_MESSAGE_NAME, AGENT_OUTPUT_SEGMENT_NAME, INFERENCE_CALL_NAME,
+    };
+
+    let ids = HomePolicyIds::node_store();
+    let base = baseline(ids);
+    let node = fresh_node().await;
+
+    let msg_entry = base
+        .iter()
+        .find(|entry| entry.name == AGENT_MESSAGE_NAME)
+        .expect("AgentMessage baseline");
+    node.add_collection(&ids.render(msg_entry.sdl))
+        .await
+        .unwrap();
+    let before_msg = node.get_collection(AGENT_MESSAGE_NAME).unwrap().unwrap();
+    let msg_rows: Vec<Value> = (0..96)
+        .map(|seq| {
+            let req = format!("req-{}", seq / 2);
+            serde_json::json!({
+                "node_did": "did:key:node",
+                "session_id": "sess-hot",
+                "requester_did": "did:key:user",
+                "request_doc_id": req,
+                "message_key": format!("authored:{req}:msg-{seq}"),
+                "sequence": seq,
+                "role": if seq % 2 == 0 { "user" } else { "assistant" },
+            })
+        })
+        .collect();
+    let msg_input =
+        gents_protocol::graphql::graphql_input_literal(&Value::Array(msg_rows)).unwrap();
+    let created = node
+        .execute(&format!(
+            "mutation {{ create_AgentMessage(input: {msg_input}) {{ _docID }} }}"
+        ))
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+
+    let msg_indexes: Vec<_> = ORDINARY_INDEXES
+        .iter()
+        .copied()
+        .filter(|index| index.collection == AGENT_MESSAGE_NAME)
+        .collect();
+    let msg_catalog = Catalog {
+        baseline: std::slice::from_ref(msg_entry),
+        ordinary_indexes: &msg_indexes,
+    };
+    for _ in 0..2 {
+        ensure(node.as_ref(), &msg_catalog).await.unwrap();
+        let after_msg = node.get_collection(AGENT_MESSAGE_NAME).unwrap().unwrap();
+        assert_eq!(before_msg.version_id, after_msg.version_id);
+        assert_eq!(before_msg.collection_id, after_msg.collection_id);
+        let anchor_query = r#"query { AgentMessage(filter: {
+            node_did: { _eq: "did:key:node" },
+            requester_did: { _eq: "did:key:user" },
+            session_id: { _eq: "sess-hot" },
+            request_doc_id: { _eq: "req-47" }
+        }, order: [{ sequence: ASC }, { message_key: ASC }], limit: 1) { _docID sequence } }"#;
+        assert_indexed_query(
+            node.as_ref(),
+            anchor_query,
+            "AgentMessage_node_session_request_sequence",
+            2,
+        )
+        .await;
+        let prompt_query = r#"query { AgentMessage(filter: {
+            node_did: { _eq: "did:key:node" },
+            requester_did: { _eq: "did:key:user" },
+            session_id: { _eq: "sess-hot" },
+            request_doc_id: { _eq: "req-47" },
+            message_key: { _eq: "authored:req-47:msg-94" },
+            role: { _eq: "user" }
+        }, order: [{ sequence: ASC }, { message_key: ASC }], limit: 2) { _docID sequence } }"#;
+        assert_indexed_query(
+            node.as_ref(),
+            prompt_query,
+            "AgentMessage_node_session_message_key",
+            2,
+        )
+        .await;
+    }
+
+    let call_entry = base
+        .iter()
+        .find(|entry| entry.name == INFERENCE_CALL_NAME)
+        .expect("InferenceCall baseline");
+    node.add_collection(&ids.render(call_entry.sdl))
+        .await
+        .unwrap();
+    let before_call = node.get_collection(INFERENCE_CALL_NAME).unwrap().unwrap();
+    let call_rows: Vec<Value> = (0..96)
+        .map(|i| {
+            serde_json::json!({
+                "call_id": format!("call-{i:03}"),
+                "node_did": "did:key:node",
+                "session_id": "sess-hot",
+                "call_kind": "inference",
+                "request_doc_id": format!("req-{i:03}"),
+                "request_id": format!("logical-{i:03}"),
+                "call_seq": i,
+                "queued_at": format!("2026-10-01T00:{:02}:{:02}Z", i / 60, i % 60),
+                "context_accounting_json": "{}",
+            })
+        })
+        .collect();
+    let call_input =
+        gents_protocol::graphql::graphql_input_literal(&Value::Array(call_rows)).unwrap();
+    let created = node
+        .execute(&format!(
+            "mutation {{ create_InferenceCall(input: {call_input}) {{ _docID }} }}"
+        ))
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+
+    let call_indexes: Vec<_> = ORDINARY_INDEXES
+        .iter()
+        .copied()
+        .filter(|index| index.collection == INFERENCE_CALL_NAME)
+        .collect();
+    let call_catalog = Catalog {
+        baseline: std::slice::from_ref(call_entry),
+        ordinary_indexes: &call_indexes,
+    };
+    for _ in 0..2 {
+        ensure(node.as_ref(), &call_catalog).await.unwrap();
+        let after_call = node.get_collection(INFERENCE_CALL_NAME).unwrap().unwrap();
+        assert_eq!(before_call.version_id, after_call.version_id);
+        assert_eq!(before_call.collection_id, after_call.collection_id);
+        let indexed_query = r#"query { InferenceCall(filter: {
+            node_did: { _eq: "did:key:node" },
+            call_kind: { _eq: "inference" },
+            session_id: { _eq: "sess-hot" }
+        }, order: [{ queued_at: DESC }, { call_seq: DESC }, { call_id: DESC }, { _docID: DESC }], limit: 10) {
+            _docID call_id
+        } }"#;
+        assert_indexed_query(
+            node.as_ref(),
+            indexed_query,
+            "InferenceCall_node_kind_session_queued_seq_call",
+            12,
+        )
+        .await;
+        for empty_filter in ["null", "\"\""] {
+            let retained_probe = format!(
+                r#"query {{ InferenceCall(filter: {{
+                    node_did: {{ _eq: "did:key:node" }},
+                    call_kind: {{ _eq: "inference" }},
+                    session_id: {{ _eq: {empty_filter} }},
+                    queued_at: {{ _ge: "2026-10-01T00:01:26Z" }}
+                }}, order: [{{ queued_at: DESC }}, {{ call_seq: DESC }}, {{ call_id: DESC }}, {{ _docID: DESC }}], limit: 1) {{
+                    _docID
+                }} }}"#
+            );
+            assert_indexed_query(
+                node.as_ref(),
+                &retained_probe,
+                "InferenceCall_node_kind_session_queued_seq_call",
+                0,
+            )
+            .await;
+        }
+    }
+
+    // Verify a retained row with `session_id: null` is also retrieved via the
+    // composite index with bounded fetches rather than a full-node scan.
+    let null_created = node
+        .execute(
+            r#"mutation { create_InferenceCall(input: {
+                call_id: "call-legacy-null",
+                node_did: "did:key:node",
+                call_kind: "inference",
+                request_doc_id: "req-legacy",
+                request_id: "logical-legacy",
+                call_seq: 99,
+                queued_at: "2026-10-01T00:02:00Z",
+                context_accounting_json: "{}"
+            }) { _docID } }"#,
+        )
+        .await;
+    assert!(!null_created.has_errors(), "{:?}", null_created.errors);
+    let null_probe = r#"query { InferenceCall(filter: {
+        node_did: { _eq: "did:key:node" },
+        call_kind: { _eq: "inference" },
+        session_id: { _eq: null },
+        queued_at: { _ge: "2026-10-01T00:01:26Z" }
+    }, order: [{ queued_at: DESC }, { call_seq: DESC }, { call_id: DESC }, { _docID: DESC }], limit: 1) {
+        _docID call_id
+    } }"#;
+    assert_indexed_query(
+        node.as_ref(),
+        null_probe,
+        "InferenceCall_node_kind_session_queued_seq_call",
+        2,
+    )
+    .await;
+    let null_rows = node.execute(null_probe).await;
+    assert!(!null_rows.has_errors(), "{:?}", null_rows.errors);
+    let null_list = null_rows.data.unwrap()["InferenceCall"]
+        .as_array()
+        .unwrap()
+        .clone();
+    assert_eq!(null_list.len(), 1);
+    assert_eq!(null_list[0]["call_id"].as_str(), Some("call-legacy-null"));
+
+    // Verify AgentOutputSegment live-tip and single-source dependency queries
+    // stay bounded on `AgentOutputSegment_request_doc_id_source`.
+    let seg_entry = base
+        .iter()
+        .find(|entry| entry.name == AGENT_OUTPUT_SEGMENT_NAME)
+        .expect("AgentOutputSegment baseline");
+    node.add_collection(&ids.render(seg_entry.sdl))
+        .await
+        .unwrap();
+    let seg_indexes: Vec<_> = ORDINARY_INDEXES
+        .iter()
+        .copied()
+        .filter(|index| index.collection == AGENT_OUTPUT_SEGMENT_NAME)
+        .collect();
+    ensure(
+        node.as_ref(),
+        &Catalog {
+            baseline: std::slice::from_ref(seg_entry),
+            ordinary_indexes: &seg_indexes,
+        },
+    )
+    .await
+    .unwrap();
+    let mut seg_rows = Vec::new();
+    for i in 0..80 {
+        seg_rows.push(serde_json::json!({
+            "node_did": "did:key:node",
+            "requester_did": "did:key:user",
+            "session_id": "sess-hot",
+            "request_doc_id": "req-live",
+            "source": {"kind": "tool_call", "tool_call_doc_id": format!("tool-{i}")},
+            "source_key": format!("tool_call:tool-{i}"),
+            "ordinal": 0,
+            "is_close": false,
+            "payload": "tool-output",
+        }));
+    }
+    for i in 0..3 {
+        seg_rows.push(serde_json::json!({
+            "node_did": "did:key:node",
+            "requester_did": "did:key:user",
+            "session_id": "sess-hot",
+            "request_doc_id": "req-live",
+            "source": {"kind": "provider_turn", "scope": "inference.0", "turn_index": 0, "attempt": 0},
+            "source_key": "provider_turn:inference.0:0:0",
+            "ordinal": i,
+            "is_close": false,
+            "payload": "live-text",
+        }));
+    }
+    let seg_input =
+        gents_protocol::graphql::graphql_input_literal(&Value::Array(seg_rows)).unwrap();
+    let created = node
+        .execute(&format!(
+            "mutation {{ create_AgentOutputSegment(input: {seg_input}) {{ _docID }} }}"
+        ))
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+    let live_tip_query = r#"query { AgentOutputSegment(filter: {
+        node_did: { _eq: "did:key:node" },
+        requester_did: { _eq: "did:key:user" },
+        session_id: { _eq: "sess-hot" },
+        request_doc_id: { _eq: "req-live" },
+        _and: [
+            { source: { kind: { _eq: "provider_turn" } } },
+            { source: { scope: { _like: "inference.%" } } }
+        ]
+    }, order: [{ ordinal: ASC }, { _docID: ASC }], limit: 2049) { _docID payload } }"#;
+    assert_indexed_query(
+        node.as_ref(),
+        live_tip_query,
+        "AgentOutputSegment_request_doc_id_source",
+        3,
+    )
+    .await;
+    let single_source_query = r#"query { AgentOutputSegment(filter: {
+        node_did: { _eq: "did:key:node" },
+        requester_did: { _eq: "did:key:user" },
+        request_doc_id: { _eq: "req-live" },
+        _and: [
+            { source: { tool_call_doc_id: { _eq: "tool-1" } } },
+            { source: { kind: { _eq: "tool_call" } } }
+        ]
+    }, order: [{ ordinal: ASC }, { _docID: ASC }], limit: 2049) { _docID payload } }"#;
+    assert_indexed_query(
+        node.as_ref(),
+        single_source_query,
+        "AgentOutputSegment_request_doc_id_source",
+        1,
+    )
+    .await;
+
+    node.shutdown().await.expect("shut down test node");
 }

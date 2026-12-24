@@ -45,7 +45,10 @@ pub(crate) async fn load_canonical_assistant_candidates_with(
         requests,
         scope,
         boundary,
-        selected_tags,
+        selected_tags
+            .map(super::replay_tags::selection)
+            .transpose()?
+            .as_ref(),
     )
     .await
 }
@@ -55,7 +58,7 @@ pub(super) async fn load_canonical_assistant_candidates_using(
     requests: &impl ReplayRequestReader,
     scope: CanonicalReplayScope<'_>,
     boundary: &gents_protocol::transcript::SourceBoundary,
-    selected_tags: Option<&[gents_loop::claude_messages_body::ReplayTag]>,
+    selected_tags: Option<&super::replay_tags::Selection<'_>>,
 ) -> Result<Vec<CanonicalAssistantCandidate>> {
     let (request_commits, high_water) =
         validated_canonical_replay_boundary(access, requests, scope, boundary).await?;
@@ -181,25 +184,8 @@ pub(super) async fn load_canonical_assistant_candidates_using(
             .context("canonical provider header has no physical request")?;
         // Filter only after bounded-header and physical-coordinate validation
         // so unrequested history cannot bypass canonical-view checks.
-        if let Some(tags) = selected_tags {
-            let selected = tags.iter().any(|tag| {
-                if tag.request_doc_id != request_doc_id {
-                    return false;
-                }
-                matches!(
-                    &tag.source,
-                    OutputSource::ProviderTurn {
-                        scope: tag_scope,
-                        turn_index,
-                        attempt,
-                    } if tag_scope == &coordinate.scope
-                        && *turn_index == coordinate.turn_index
-                        && *attempt == coordinate.attempt
-                )
-            });
-            if !selected {
-                continue;
-            }
+        if selected_tags.is_some_and(|tags| !tags.contains_key(&(request_doc_id, coordinate))) {
+            continue;
         }
         pending.push(PendingReplayCandidate {
             capture_key: replay_capture_key(

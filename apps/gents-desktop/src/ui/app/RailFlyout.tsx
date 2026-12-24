@@ -39,9 +39,7 @@ import {
   useMailboxCount,
   useNodeCount,
   useOnline,
-  usePinnedSessionList,
-  useRecentCandidates,
-  useRecentSessions,
+  useNavSessions,
   useSelectedNode,
   useSyncHealth,
   useHomeDid,
@@ -146,11 +144,9 @@ export function NavPanel({
   const { part } = morphIcons ? shellMorph : stillMorph;
   const online = useOnline();
   const mailboxCount = useMailboxCount();
-  const pinned = usePinnedSessionList();
   const { sections, recent: recentCount, listed } = useNavSections();
   const { groups: mailboxGroups } = useMailboxList("");
-  const recent = useRecentSessions(recentCount);
-  const recentCandidates = useRecentCandidates();
+  const { pinned, recent, recentCandidates } = useNavSessions(recentCount);
   const recentFiltered = useListViews(
     (views) => !sameFilter(views.recentFilter, recentDefault),
   );

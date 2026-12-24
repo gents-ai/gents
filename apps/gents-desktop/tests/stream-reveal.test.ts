@@ -38,7 +38,7 @@ function play(arrivals: [number, number][], until: number) {
   for (let t = 0; t <= until; t += FRAME) {
     while (next < arrivals.length && arrivals[next]![0] <= t)
       target = arrivals[next++]![1];
-    state = stepReveal(state, target, t, FRAME);
+    state = stepReveal(state, target, FRAME);
     frames.push({ t, shown: state.shown, target });
   }
   return frames;
@@ -61,24 +61,30 @@ describe("revealing a batched stream", () => {
       expect(frames[i]!.shown).toBeGreaterThanOrEqual(frames[i - 1]!.shown);
   });
 
-  it("moves a few characters a frame, never a burst at once", () => {
-    const steps = frames.slice(1).map((f, i) => f.shown - frames[i]!.shown);
-    expect(Math.max(...steps)).toBeLessThanOrEqual(8);
-  });
-
-  it("does not stall between bursts while the stream is still coming", () => {
-    let idle = 0;
-    let longest = 0;
-    for (const f of frames.filter((f) => f.t > 100 && f.t < 5_400)) {
-      idle = f.shown === f.target ? idle + 1 : 0;
-      longest = Math.max(longest, idle);
+  it("smooths large batches but finishes each delivery within a few frames", () => {
+    for (const [arrival, length] of bursts) {
+      const first = frames.find((f) => f.t >= arrival)!;
+      expect(first.shown).toBeLessThan(length);
+      expect(frames.find((f) => f.t >= arrival + 100)!.shown).toBe(length);
     }
-    expect(longest * FRAME).toBeLessThanOrEqual(300);
   });
 
-  it("trails the stream by about one burst, and catches up", () => {
-    for (const f of frames) expect(f.target - f.shown).toBeLessThanOrEqual(420);
-    expect(frames.at(-1)!.shown).toBe(1_050);
+  it("shows a small delta in one frame even after a long provider pause", () => {
+    const frames = play(
+      [
+        [0, 12],
+        [3_200, 28],
+      ],
+      3_200,
+    );
+    expect(frames[0]!.shown).toBe(12);
+    expect(frames.at(-1)!.shown).toBe(28);
+  });
+
+  it("bounds a reply already buffered when the row mounts", () => {
+    let state = initialReveal(0, 900);
+    for (let frame = 0; frame < 7; frame++) state = stepReveal(state, 900, FRAME);
+    expect(state.shown).toBe(900);
   });
 });
 
@@ -96,13 +102,13 @@ describe("revealing a stream that arrives word by word", () => {
 
 describe("edges of the reveal", () => {
   it("shows replaced text rather than animating backwards", () => {
-    let s = stepReveal(initialReveal(100, 100), 100, 0, FRAME);
-    s = stepReveal(s, 30, 16, FRAME);
+    let s = stepReveal(initialReveal(100, 100), 100, FRAME);
+    s = stepReveal(s, 30, FRAME);
     expect(s.shown).toBe(30);
   });
 
   it("shows most of a huge burst at once rather than typing for seconds", () => {
-    const s = stepReveal(initialReveal(), 5_000, 0, FRAME);
+    const s = stepReveal(initialReveal(), 5_000, FRAME);
     expect(5_000 - s.shown).toBeLessThanOrEqual(1_200);
   });
 
@@ -147,7 +153,7 @@ function drawnThrough(
   for (let t = 0; t <= until; t += FRAME) {
     while (next < deliveries.length && deliveries[next]![0] <= t)
       text = deliveries[next++]![1];
-    state = stepReveal(state, text.length, t, FRAME);
+    state = stepReveal(state, text.length, FRAME);
     drawn = length(text, state.shown, drawn);
     lengths.push(drawn);
   }

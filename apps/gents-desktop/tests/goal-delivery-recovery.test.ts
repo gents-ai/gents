@@ -212,6 +212,7 @@ it("preserves queued Goal attribution when a lost reply is recovered", async () 
   f.read.mockResolvedValue(applied(request));
   await f.actions().recoverGoalChange(request.commandId!);
   expect(f.stores.chat.getState().sentTurns).toContainEqual({
+    nodeDid: "node",
     sessionId: "session",
     requestId: result(request).requestId,
     queued: true,

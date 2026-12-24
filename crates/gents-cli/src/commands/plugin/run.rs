@@ -153,6 +153,70 @@ mod tests {
     }
 
     #[nuclei::test]
+    async fn plugin_run_over_graphql_refuses_only_runtime_native_models() -> Result<()> {
+        use gents_documents::test_support::desired_state_fixtures::{
+            apply, backend, config, document,
+        };
+        use gents_documents::test_support::SignedHome;
+        use gents_pack::plugin::install::set_model_binding;
+        use gents_protocol::operations::pack::ModelBinding;
+        use gents_store::collection::Collection;
+        use serde_json::json;
+
+        let home = SignedHome::start("plugin-run", Default::default()).await;
+        let mut documents = Vec::new();
+        for wire in ["responses", "chat_completions"] {
+            let mut server = backend(home.node_did(), wire);
+            server["name"] = json!(wire);
+            server["openai_wire_api"] = json!(wire);
+            documents.push(document(server));
+            documents.push(config(
+                Collection::InferenceProfile,
+                json!({
+                    "node_did": home.node_did(), "profile_id": wire,
+                    "backend_id": wire, "model_name": "model",
+                }),
+            ));
+        }
+        apply(&home.user_access, documents).await?;
+        let (dir, mut record) = gents_pack::plugin::test_fixtures::installed_echo();
+        record.declaration.model_slot = Some("optional".into());
+        store::write_record(dir.path(), &record)?;
+        let coordinate = format!("{}/{}", record.namespace, record.name);
+        let binding = |profile_id: &str| ModelBinding {
+            node_did: home.node_did().to_owned(),
+            profile_id: profile_id.to_owned(),
+        };
+        let models = AccessModels(home.user_access.clone());
+        let native = binding("responses");
+        models.validate_binding(&native).await?;
+        let record = set_model_binding(dir.path(), &coordinate, Some(native))?;
+        let executor =
+            PluginExecutor::new(Some(dir.path().to_owned())).with_models(Arc::new(models));
+        let error = run_plugin(&executor, &record, json!({}), None)
+            .await
+            .expect_err("a native model cannot run over GraphQL");
+        let message = format!("{error:#}");
+        assert!(
+            message.contains("runtime-only") && message.contains("agent tool"),
+            "{message}"
+        );
+        assert!(!message.contains("plugin bind"), "{message}");
+
+        for (profile, expected) in [
+            ("chat_completions", json!({"model_calls": true})),
+            ("missing", json!({})),
+        ] {
+            let record = set_model_binding(dir.path(), &coordinate, Some(binding(profile)))?;
+            assert_eq!(
+                run_plugin(&executor, &record, json!({}), None).await?,
+                expected
+            );
+        }
+        Ok(())
+    }
+
+    #[nuclei::test]
     async fn plugin_run_defaults_to_null_input() {
         let bytes = build_echo_plugin();
         let output = run_installed(

@@ -110,6 +110,7 @@ pub(super) async fn change(
             let edit =
                 pending_steer_edit(known, expected.clone(), request_doc_id).map_err(failed)?;
             let steered = SteeredMessage {
+                expected_turn_doc_id: None,
                 request_doc_id,
                 request_id: None,
             };

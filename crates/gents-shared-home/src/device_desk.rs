@@ -35,12 +35,15 @@ pub const NONCES_FILE_NAME: &str = ".gents-device-channel-nonces.json";
 const LETTER_DOMAIN: &[u8] = b"gents device channel letter v1\0";
 
 /// Where a device of the home stands, as it tells another.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Standing {
     /// Whether its node validates the home.
     pub active: bool,
     /// The height of the newest block its node verified.
     pub height: u64,
+    /// The installed term of a responding holder. Vera checks it before following.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub certificate: Option<Box<TermCertificate>>,
 }
 
 /// Why a device did not approve a term change.
@@ -466,7 +469,16 @@ impl HomeDesk {
             .map_or(0, |status| status.height);
         let active = hosted.is_active().await;
         self.set_active(active);
-        Ok(Standing { active, height })
+        let certificate = if active {
+            hosted.term_certificate().await.ok().flatten().map(Box::new)
+        } else {
+            None
+        };
+        Ok(Standing {
+            active,
+            height,
+            certificate,
+        })
     }
 
     /// Where this device stands once a term switch in progress, such as the
@@ -705,16 +717,32 @@ impl HomeDesk {
         Ok(())
     }
 
-    pub async fn take_over_if_active_gone(
+    pub(crate) async fn probe_for_switch(
         &self,
-        active: &dyn DevicePeer,
+        active: Option<&dyn DevicePeer>,
         backups: &[Arc<dyn DevicePeer>],
+        freshness: std::time::Duration,
     ) -> Result<Moved> {
         let _switching = self.switching.lock().await;
-        if backups.is_empty() || self.active_peer_key().await?.as_deref() != Some(active.key()) {
+        if backups.is_empty() {
             return Ok(Moved::Stayed);
         }
         let node = self.node()?;
+        let Some(active) = active else {
+            // Missing a route is never evidence that the holder is gone.
+            if !node
+                .embedded_vera()
+                .ok_or(DocumentAcpError::Unavailable)?
+                .is_active()
+                .await
+            {
+                super::autoswitch::probe_backups(&self.data, &node, backups, freshness).await?;
+            }
+            return Ok(Moved::Stayed);
+        };
+        if self.active_peer_key().await?.as_deref() != Some(active.key()) {
+            return Ok(Moved::Stayed);
+        }
         let result = super::take_over_when_gone(
             &self.data,
             &node,
@@ -722,7 +750,7 @@ impl HomeDesk {
             Some(active),
             backups,
             None,
-            vera_node::EmbeddedConfig::HEARTBEAT.saturating_mul(3),
+            freshness,
         )
         .await;
         match result {

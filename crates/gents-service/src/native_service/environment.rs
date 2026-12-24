@@ -55,6 +55,11 @@ fn validate(environment: &BTreeMap<String, String>) -> Result<()> {
         if value.chars().any(char::is_control) {
             bail!("service environment variable {key:?} contains unsupported control characters");
         }
+        if key == "GENTS_P2P_TRANSPORT" {
+            crate::args::P2pTransportArg::parse_strict(value).map_err(|error| {
+                anyhow::anyhow!("service environment variable {key:?}: {error}")
+            })?;
+        }
     }
     Ok(())
 }
@@ -267,4 +272,199 @@ fn split_directives(text: &str) -> Result<Vec<String>> {
         directives.push(logical_line(line, &mut lines)?);
     }
     Ok(directives)
+}
+
+/// Effective value of an environment variable observed in a rendered native
+/// service definition.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DefinitionEnvValue {
+    Set(String),
+    Unset,
+    /// The systemd definition uses `EnvironmentFile=` or `PassEnvironment=`, so
+    /// the runtime value depends on host files or the user manager environment.
+    External,
+}
+
+/// Read the effective value of `key` from a rendered native service definition.
+pub(super) fn read_definition_env_value(
+    platform: NativeServicePlatform,
+    definition: &[u8],
+    key: &str,
+) -> Result<DefinitionEnvValue> {
+    match platform {
+        NativeServicePlatform::Macos => {
+            let plist = plist::Value::from_reader_xml(definition)
+                .context("parsing service definition environment")?;
+            let Some(env) = plist
+                .as_dictionary()
+                .and_then(|dictionary| dictionary.get("EnvironmentVariables"))
+                .and_then(plist::Value::as_dictionary)
+            else {
+                return Ok(DefinitionEnvValue::Unset);
+            };
+            match env.get(key) {
+                None => Ok(DefinitionEnvValue::Unset),
+                Some(value) => Ok(DefinitionEnvValue::Set(
+                    value
+                        .as_string()
+                        .with_context(|| {
+                            format!("service environment variable {key:?} must be a string")
+                        })?
+                        .to_owned(),
+                )),
+            }
+        }
+        NativeServicePlatform::Linux => {
+            let text =
+                std::str::from_utf8(definition).context("service definition is not UTF-8")?;
+            let mut lines = text.lines();
+            let mut in_service = false;
+            let mut found: Option<String> = None;
+            let mut unsets: Vec<String> = Vec::new();
+            let mut passed: Vec<String> = Vec::new();
+            let mut has_env_file = false;
+            while let Some(line) = lines.next() {
+                let trimmed = line.trim();
+                if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with(';') {
+                    continue;
+                }
+                if trimmed.starts_with('[') {
+                    in_service = trimmed == "[Service]";
+                    continue;
+                }
+                let directive = normalize_systemd_continuation(&logical_line(line, &mut lines)?);
+                if !in_service {
+                    continue;
+                }
+                let Some((directive_key, raw_value)) = directive.split_once('=') else {
+                    continue;
+                };
+                match directive_key.trim() {
+                    "EnvironmentFile" => {
+                        has_env_file = !raw_value.trim().is_empty();
+                    }
+                    "PassEnvironment" => {
+                        let rhs = raw_value.trim();
+                        if rhs.is_empty() {
+                            passed.clear();
+                        } else {
+                            passed.extend(parse_systemd_assignments(rhs));
+                        }
+                    }
+                    "Environment" => {
+                        let rhs = raw_value.trim();
+                        if rhs.is_empty() {
+                            found = None;
+                            continue;
+                        }
+                        for assignment in parse_systemd_assignments(rhs) {
+                            if let Some((var, val)) = assignment.split_once('=') {
+                                if var == key {
+                                    found = Some(val.to_owned());
+                                }
+                            }
+                        }
+                    }
+                    "UnsetEnvironment" => {
+                        let rhs = raw_value.trim();
+                        if rhs.is_empty() {
+                            unsets.clear();
+                        } else {
+                            unsets.extend(parse_systemd_assignments(rhs));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            if has_env_file || passed.iter().any(|var| var == key) {
+                return Ok(DefinitionEnvValue::External);
+            }
+            // Per systemd.exec(5), UnsetEnvironment= applies after Environment=.
+            for token in unsets {
+                if token == key {
+                    found = None;
+                } else if let Some((var, val)) = token.split_once('=') {
+                    if var == key && found.as_deref() == Some(val) {
+                        found = None;
+                    }
+                }
+            }
+            Ok(match found {
+                Some(value) => DefinitionEnvValue::Set(value),
+                None => DefinitionEnvValue::Unset,
+            })
+        }
+    }
+}
+
+/// Normalize a multi-line systemd directive per `systemd.syntax(7)`: drop
+/// comment lines inside continuations and replace each trailing continuation
+/// backslash + newline with a single space separator.
+fn normalize_systemd_continuation(directive: &str) -> String {
+    let mut normalized = String::with_capacity(directive.len());
+    let mut first = true;
+    for raw_line in directive.split('\n') {
+        let trimmed_start = raw_line.trim_start();
+        if !first && (trimmed_start.starts_with('#') || trimmed_start.starts_with(';')) {
+            continue;
+        }
+        let segment = if continuation(raw_line) {
+            let without_trailing_ws = raw_line.trim_end();
+            &without_trailing_ws[..without_trailing_ws.len() - 1]
+        } else {
+            raw_line
+        };
+        if !first {
+            normalized.push(' ');
+        }
+        normalized.push_str(segment);
+        first = false;
+    }
+    normalized
+}
+
+fn parse_systemd_assignments(raw: &str) -> Vec<String> {
+    let mut items = Vec::new();
+    let mut current = String::new();
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for ch in raw.chars() {
+        if escaped {
+            if ch != '\n' {
+                current.push(ch);
+            }
+            escaped = false;
+            continue;
+        }
+        match (quote, ch) {
+            (Some('\''), '\'') => {
+                quote = None;
+            }
+            (Some('\''), c) => {
+                current.push(c);
+            }
+            (Some('"'), '\\') | (None, '\\') => {
+                escaped = true;
+            }
+            (Some('"'), '"') => {
+                quote = None;
+            }
+            (None, '"') => {
+                quote = Some('"');
+            }
+            (None, '\'') => {
+                quote = Some('\'');
+            }
+            (None, c) if c.is_whitespace() => {
+                if !current.is_empty() {
+                    items.push(std::mem::take(&mut current));
+                }
+            }
+            (_, c) => current.push(c),
+        }
+    }
+    if !current.is_empty() {
+        items.push(current);
+    }
+    items
 }

@@ -229,6 +229,45 @@ async fn authority_rejection(
             return Ok(Some("edit is not authorized".into()));
         }
     }
+    if let Some(owner) = &command.expected_turn_doc_id {
+        use gents_protocol::document_query::fields::agent_request as request;
+        use gents_protocol::request_lifecycle::RequestLifecycleState;
+        let query = Query::select(
+            Selection::doc_id()
+                .field(request::LIFECYCLE_STATE)
+                .field(request::INTERRUPT_GENERATION),
+        )
+        .filter(Filter::eq(request::DOC_ID, owner))
+        .filter(Filter::eq(request::NODE_DID, &command.node_did))
+        .filter(Filter::eq(request::SESSION_ID, &command.session_id))
+        .filter(Filter::eq(request::AGENT_DID, &command.agent_did))
+        .filter(Filter::eq(
+            request::REQUESTER_DID,
+            requester.expect("checked above"),
+        ))
+        .limit(2)
+        .render();
+        let observed = txn.run(&query).await?;
+        let rows = observed["data"]["AgentRequest"]
+            .as_array()
+            .context("edit turn observation unavailable")?;
+        if !matches!(rows.as_slice(), [row] if row["_docID"].as_str() == Some(owner.as_str()) &&
+            row["lifecycle_state"].as_str().and_then(|s| RequestLifecycleState::parse(s).ok())
+                .is_some_and(RequestLifecycleState::is_unsettled_execution))
+            || gents_session::request::interrupt::request_interrupted_at_in_txn(
+                txn,
+                &command.node_did,
+                &command.session_id,
+                rows[0]["interrupt_generation"].as_i64(),
+            )
+            .await?
+            .is_some()
+        {
+            return Ok(Some(
+                "The running turn changed. The message remains queued.".into(),
+            ));
+        }
+    }
     Ok(None)
 }
 

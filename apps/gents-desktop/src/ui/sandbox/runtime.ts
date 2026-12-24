@@ -39,6 +39,8 @@ import type {
   UxNotifyOutcome,
 } from "./contract";
 import { isGentsUxPlugin } from "./contract";
+import { capturePageAudit } from "./audit.mjs";
+import { capturePreviewConsole } from "./preview-console";
 import { IMPORT_TIMEOUT_MS, rewriteSpecifiers, unsupportedImports } from "./module";
 import { markReducedMotion } from "../motion";
 import {
@@ -622,6 +624,8 @@ export function createSandboxRuntime(
   const handle = async (message: HostToFrame) => {
     switch (message.t) {
       case "init": {
+        if (message.captureConsole)
+          capturePreviewConsole((entry) => port.post({ t: "preview-console", entry }));
         storage = message.storage;
         shell = message.shell;
         dataNodeDid = message.dataNodeDid;
@@ -690,6 +694,25 @@ export function createSandboxRuntime(
         shown = shown.filter((s) => s.surface !== message.surface);
         scheduleRender();
         return;
+      case "audit": {
+        try {
+          const selection = shown;
+          if (selection.length !== 1 || selection[0]?.surface !== message.surface)
+            throw new Error("the requested page is not shown alone");
+          const value = await capturePageAudit(options.mount);
+          if (shown !== selection)
+            throw new Error("the requested page changed during the audit");
+          port.post({ t: "audit-result", id: message.id, ok: true, value });
+        } catch (error) {
+          port.post({
+            t: "audit-result",
+            id: message.id,
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+        return;
+      }
       case "event": {
         const event = { type: message.type, payload: message.payload };
         for (const type of [message.type, "*"]) {

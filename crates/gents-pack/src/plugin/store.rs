@@ -307,10 +307,35 @@ pub fn grant_on_install_with_variables(
 }
 
 pub fn store_bytes(home: &Path, digest_hex: &str, bytes: &[u8]) -> Result<()> {
+    store_bytes_from_path(home, digest_hex, None, bytes)
+}
+
+pub(crate) fn store_bytes_from_path(
+    home: &Path,
+    digest_hex: &str,
+    source: Option<&Path>,
+    bytes: &[u8],
+) -> Result<()> {
     let path = store_path(home, digest_hex)?;
     bootstrap_store(home)?;
     let dir = store_dir(home);
     std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
+    if crate::pack::materialize::path_matches_bytes(&path, bytes) {
+        return Ok(());
+    }
+    if let Some(src) = source {
+        if crate::pack::materialize::path_matches_bytes(src, bytes) {
+            match std::fs::hard_link(src, &path) {
+                Ok(()) => {
+                    #[cfg(unix)]
+                    let _ = std::fs::File::open(&dir).and_then(|dir| dir.sync_all());
+                    return Ok(());
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => return Ok(()),
+                Err(_) => {}
+            }
+        }
+    }
     crate::pack::registry::stage_and_persist(&dir, &path, bytes)
 }
 
@@ -866,6 +891,57 @@ mod tests {
                 remaining,
             }
         });
+    }
+    #[cfg(unix)]
+    #[test]
+    fn store_bytes_from_path_hardlinks_unpacked_artifact_and_survives_unpacked_removal() {
+        use std::os::unix::fs::MetadataExt;
+
+        let (_guard, fixture_dir) =
+            crate::test_support::fixture_pack_copy("assets_fixture", &serde_json::json!({}));
+        let (bytes, _) = crate::pack::archive::pack_dir(&fixture_dir).unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let pack_store = crate::pack::store::PackStore::new(home.path());
+        let stored = pack_store.import(bytes.as_slice(), None).unwrap();
+        let archive = pack_store.open(&stored.header.digest).unwrap();
+        let (cached_root, _lease) =
+            crate::pack::materialize::cached(home.path(), &archive).unwrap();
+
+        let asset_rel = "README.md";
+        let artifact_bytes = archive.asset(asset_rel).unwrap();
+        let digest_hex = content_digest_hex(artifact_bytes);
+        let unpacked_path = crate::pack::store::PackStore::unpacked_asset_path_in_home(
+            home.path(),
+            &stored.header.digest,
+            asset_rel,
+        )
+        .expect("unpacked asset path");
+        store_bytes_from_path(
+            home.path(),
+            &digest_hex,
+            Some(unpacked_path.as_path()),
+            artifact_bytes,
+        )
+        .unwrap();
+
+        let stored_path = artifact_path(home.path(), &digest_hex).unwrap();
+        let unpacked_meta = std::fs::metadata(&unpacked_path).unwrap();
+        let cached_meta = std::fs::metadata(cached_root.join(asset_rel)).unwrap();
+        let plugin_meta = std::fs::metadata(&stored_path).unwrap();
+        assert_eq!(
+            (plugin_meta.dev(), plugin_meta.ino()),
+            (unpacked_meta.dev(), unpacked_meta.ino())
+        );
+        assert_eq!(
+            (cached_meta.dev(), cached_meta.ino()),
+            (unpacked_meta.dev(), unpacked_meta.ino())
+        );
+
+        std::fs::remove_file(&unpacked_path).unwrap();
+        assert_eq!(
+            read_bytes(home.path(), &digest_hex).unwrap(),
+            artifact_bytes
+        );
     }
 }
 

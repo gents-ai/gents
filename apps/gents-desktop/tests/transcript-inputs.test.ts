@@ -54,14 +54,18 @@ describe("goal continuation labels", () => {
 });
 
 describe("naming a background result", () => {
-  const completion = (status: string, tool = "bash"): RequestOriginView => ({
+  const completion = (
+    status: string,
+    tool = "bash",
+    reason: string | null = null,
+  ): RequestOriginView => ({
     kind: "backgroundCompletion",
     notification: true,
     toolCallId: "call-1",
     toolCallDocId: "physical-call-1",
     toolName: tool,
     statusKind: status,
-    reason: null,
+    reason,
     resultRange: null,
   });
   const step = (presentation: object) =>
@@ -82,6 +86,14 @@ describe("naming a background result", () => {
     ).toBe("cargo test finished");
     expect(
       backgroundText(backgroundName(completion("timed_out"), command("make"))),
+    ).toBe("make timed out");
+    expect(
+      backgroundText(
+        backgroundName(
+          completion("failed", "bash", "deadline_exceeded"),
+          command("make"),
+        ),
+      ),
     ).toBe("make timed out");
     expect(
       backgroundText(

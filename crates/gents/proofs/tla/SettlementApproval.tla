@@ -101,7 +101,7 @@ SettlerClose ==
 Restore ==
   /\ restore
   /\ settler = "done"
-  /\ IF restorationStep(owed, held) = "restore" THEN held' = TRUE ELSE UNCHANGED held
+  /\ IF restorationStep(owed, held, live) = "restore" THEN held' = TRUE ELSE UNCHANGED held
   /\ restore' = FALSE
   /\ UNCHANGED <<owed, live, approver, seen, settler, decision>>
 

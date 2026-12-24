@@ -222,7 +222,7 @@ pub(crate) async fn preview_pack_inference_bindings_with_node_binding(
         node_binding,
     )
     .await?;
-    use crate::plugin::model_binding::{AccessModels, ModelBinding, ModelResolver};
+    use crate::plugin::model_binding::{AccessModels, ModelBinding};
     let models = AccessModels(access);
     for slot in manifest
         .metadata
@@ -232,13 +232,10 @@ pub(crate) async fn preview_pack_inference_bindings_with_node_binding(
     {
         if let Some(profile_id) = requested.get(slot) {
             models
-                .resolve(
-                    &ModelBinding {
-                        node_did: node_did.to_owned(),
-                        profile_id: profile_id.clone(),
-                    },
-                    None,
-                )
+                .validate_binding(&ModelBinding {
+                    node_did: node_did.to_owned(),
+                    profile_id: profile_id.clone(),
+                })
                 .await
                 .with_context(|| {
                     format!("profile {profile_id:?} cannot serve plugin slot {slot:?}")

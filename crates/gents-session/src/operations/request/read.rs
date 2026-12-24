@@ -60,14 +60,14 @@ pub(super) async fn requests_by_id(
     node_did: &str,
     requester_did: Option<&str>,
     request_id: &str,
+    doc_id: Option<&str>,
 ) -> Result<Vec<AgentRequestRow>, RequestOperationError> {
-    let query = scoped(
-        node_did,
-        requester_did,
-        Query::select(request_selection()).filter(Filter::eq(fields::REQUEST_ID, request_id)),
-    )
-    .limit(2)
-    .render();
+    let mut query =
+        Query::select(request_selection()).filter(Filter::eq(fields::REQUEST_ID, request_id));
+    if let Some(doc) = doc_id {
+        query = query.filter(Filter::eq(fields::DOC_ID, doc));
+    }
+    let query = scoped(node_did, requester_did, query).limit(2).render();
     read_rows(access, &query).await
 }
 

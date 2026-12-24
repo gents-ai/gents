@@ -1,3 +1,4 @@
+import { ContextReduction } from "./ContextReduction.js";
 import type { RenderedTimelineItem } from "@source-inc/gents-desktop-client";
 import { memo } from "react";
 
@@ -55,21 +56,7 @@ export const TimelineItem = memo(function TimelineItem({
     case "liveAssistant":
       return <LiveAssistantItem item={item} />;
     case "requestContextReductionSummary":
-      return (
-        <div
-          className="turn-block"
-          data-testid="request-context-reduction-summary"
-        >
-          <span>
-            Request context reductions · {item.reductionCount} model inputs
-            affected
-          </span>
-          <span>
-            {" "}
-            · {item.compactedCount} compacted · {item.repairedCount} repaired
-          </span>
-        </div>
-      );
+      return <ContextReduction item={item} />;
     case "sessionCompaction":
       return <SessionCompactionItem item={item} />;
     case "turnTarget":

@@ -274,6 +274,7 @@ fn interactions_stream_end(usage: Option<&Value>, interaction_id: Option<String>
         token_usage,
         request_id: interaction_id,
         cached_input_tokens,
+        token_limit_reached: false,
     }
 }
 

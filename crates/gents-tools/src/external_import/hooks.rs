@@ -69,6 +69,14 @@ pub fn manage_hooks(
                 action_taken: "unsupported",
                 detail: "Antigravity CLI does not expose a session-end hook; run `gents import sync --source agy` or schedule it".to_owned(),
             },
+            ExternalSource::Omp => HookStatusEntry {
+                source,
+                supported: false,
+                config_path: roots.omp_dir.clone(),
+                installed: false,
+                action_taken: "unsupported",
+                detail: "Oh My Pi session hooks are TypeScript extensions; run `gents import sync --source omp` or schedule it".to_owned(),
+            },
         };
         results.push(entry);
     }

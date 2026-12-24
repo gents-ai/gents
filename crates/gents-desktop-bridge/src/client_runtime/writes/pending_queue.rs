@@ -134,7 +134,7 @@ impl ClientRuntime {
         mut edit: gents_session::request::lifecycle::PendingQueueEdit<RequestAttachment>,
     ) -> Result<gents_protocol::session_input_edit::SessionInputEditReceipt> {
         normalize_pending_edit_skills(&mut edit);
-        self.apply_pending_queue_edit(node_did, session_id, edit, None, None)
+        self.apply_pending_queue_edit(node_did, session_id, edit, None)
             .await
     }
 
@@ -145,6 +145,7 @@ impl ClientRuntime {
         expected_request_doc_ids: Vec<String>,
         request_doc_id: &str,
         request_id: Option<&str>,
+        expected_turn_doc_id: Option<&str>,
     ) -> Result<gents_protocol::session_input_edit::SessionInputEditReceipt> {
         let snapshot = self.pending_user_queue(node_did, session_id).await?;
         let edit = gents_session::request::lifecycle::pending_steer_edit(
@@ -152,8 +153,17 @@ impl ClientRuntime {
             expected_request_doc_ids,
             request_doc_id,
         )?;
-        self.apply_pending_queue_edit(node_did, session_id, edit, Some(request_doc_id), request_id)
-            .await
+        self.apply_pending_queue_edit(
+            node_did,
+            session_id,
+            edit,
+            Some(gents_session::request::lifecycle::SteeredMessage {
+                request_doc_id,
+                request_id,
+                expected_turn_doc_id,
+            }),
+        )
+        .await
     }
 
     async fn apply_pending_queue_edit(
@@ -161,8 +171,7 @@ impl ClientRuntime {
         node_did: &str,
         session_id: &str,
         edit: gents_session::request::lifecycle::PendingQueueEdit<RequestAttachment>,
-        steer: Option<&str>,
-        request_id: Option<&str>,
+        steer: Option<gents_session::request::lifecycle::SteeredMessage<'_>>,
     ) -> Result<gents_protocol::session_input_edit::SessionInputEditReceipt> {
         let peer = self.connection_for_write(node_did)?;
         ensure_runtime_connection(node_did, peer.as_ref())?;
@@ -178,7 +187,7 @@ impl ClientRuntime {
         let selected_doc_ids = edit.selected_request_doc_ids.clone();
         let access = self.session_queue_access(node_did)?;
         let result = match steer {
-            Some(request_doc_id) => {
+            Some(steered) => {
                 gents_session::request::lifecycle::submit_pending_user_steer(
                     &access,
                     signer.as_ref(),
@@ -186,10 +195,7 @@ impl ClientRuntime {
                     node_did,
                     session_id,
                     edit,
-                    gents_session::request::lifecycle::SteeredMessage {
-                        request_doc_id,
-                        request_id,
-                    },
+                    steered,
                 )
                 .await
             }

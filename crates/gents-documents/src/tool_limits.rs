@@ -33,6 +33,7 @@ pub const DEFAULT_MEMORY_TOP_K: usize = 8;
 pub const MAX_MEMORY_TOP_K: usize = 50;
 pub const DEFAULT_MEMORY_FACT_CHARS: usize = 2_400;
 pub const DEFAULT_MEMORY_EXPERIENCE_CHARS: usize = 1_600;
+pub const DEFAULT_MEMORY_SESSION_CHARS: usize = 2_400;
 /// Limit configured recall so stored memory cannot consume the context before
 /// the request is assembled.
 pub const MAX_CONFIGURED_MEMORY_RECALL_CHARS: usize = 32_000;
@@ -46,6 +47,9 @@ pub struct MemoryRecallLimits {
     pub top_k: usize,
     pub max_fact_chars: usize,
     pub max_experience_chars: usize,
+    pub inject_sessions: bool,
+    pub inject_imported_sessions: bool,
+    pub max_session_chars: usize,
 }
 
 impl Default for MemoryRecallLimits {
@@ -78,6 +82,17 @@ impl MemoryRecallLimits {
             max_experience_chars: bounded(
                 configured.and_then(|recall| recall.max_experience_chars),
                 DEFAULT_MEMORY_EXPERIENCE_CHARS,
+                MAX_CONFIGURED_MEMORY_RECALL_CHARS,
+            ),
+            inject_sessions: configured
+                .and_then(|recall| recall.inject_sessions)
+                .unwrap_or(false),
+            inject_imported_sessions: configured
+                .and_then(|recall| recall.inject_imported_sessions)
+                .unwrap_or(false),
+            max_session_chars: bounded(
+                configured.and_then(|recall| recall.max_session_chars),
+                DEFAULT_MEMORY_SESSION_CHARS,
                 MAX_CONFIGURED_MEMORY_RECALL_CHARS,
             ),
         }

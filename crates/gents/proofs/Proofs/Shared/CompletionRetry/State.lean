@@ -78,6 +78,12 @@ def captureFailureOrigin : RenderedCapture.CaptureFailureKind → FailureOrigin
   | .persistIntegrity => .localRequestBuild
   | .persistTransientStore => .captureStoreTransient
 
+/-- A capture refusal that failed on the store leaves the request parked on the
+store instead of failing the turn. -/
+def captureRefusalParks : RenderedCapture.CaptureFailureKind → Bool
+  | .persistTransientStore => true
+  | _ => false
+
 /-- How a run that spent its retry budget on a failure of this class ends.
 Only an unanswered provider parks the request as backend unavailability; a
 capture refusal never issued the provider call, so the request fails on the

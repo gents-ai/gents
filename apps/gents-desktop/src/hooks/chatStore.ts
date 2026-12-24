@@ -19,7 +19,10 @@ import { createSelectors, type WithSelectors } from "./createSelectors";
 import { loadGoalDrafts, type GoalDraft } from "./goalDrafts";
 import { loadChatDrafts, type ChatDraft } from "./chatDrafts";
 
+import type { TurnIdentity } from "./turnControl";
+
 export type ChatState = {
+  stoppingTurns: readonly TurnIdentity[];
   localWorkflow: ChatWorkflowState;
   sending: boolean;
   submissionError: {
@@ -63,6 +66,7 @@ export function createChatStore(initial: Partial<ChatState> = {}) {
   return createSelectors(
     createStore<ChatState>(() => ({
       localWorkflow: { kind: "ready" },
+      stoppingTurns: [],
       sending: false,
       submissionError: null,
       optimisticPendingTurn: null,
@@ -82,7 +86,10 @@ export function createChatStore(initial: Partial<ChatState> = {}) {
 
 function withSentTurn(sent: readonly SentTurn[], turn: SentTurn): readonly SentTurn[] {
   return sent.some(
-    (held) => held.requestId === turn.requestId && held.sessionId === turn.sessionId,
+    (held) =>
+      held.nodeDid === turn.nodeDid &&
+      held.requestId === turn.requestId &&
+      held.sessionId === turn.sessionId,
   )
     ? sent
     : [...sent.slice(-(SENT_TURNS_KEPT - 1)), turn];
@@ -169,6 +176,10 @@ export const chat = {
     store.setState((state) => ({
       optimisticPendingTurn: turn,
       sentTurns: withSentTurn(state.sentTurns, {
+        ...(turn.nodeDid ? { nodeDid: turn.nodeDid } : {}),
+        ...(turn.queuedBehind
+          ? { queuedBehind: turn.queuedBehind, queuedBehindDoc: turn.queuedBehindDoc }
+          : {}),
         sessionId: turn.sessionId,
         requestId: turn.requestId,
         queued,

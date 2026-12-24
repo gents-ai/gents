@@ -49,10 +49,10 @@ async fn preview(args: UxPreviewArgs) -> Result<()> {
     let report = preview::run(
         preview::PreviewRequest {
             access,
+            renderer: preview::Renderer::resolve(Some(&home), args.assets.as_deref())?,
             node_did,
             out: args.out,
             viewport: args.viewport,
-            assets: args.assets,
         },
         target,
     )

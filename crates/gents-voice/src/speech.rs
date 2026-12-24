@@ -91,20 +91,25 @@ impl Services {
     }
 
     /// Synthesizes `text` through an OpenAI-style `/v1/audio/speech` endpoint
-    /// and sends its PCM in pieces as it arrives.
+    /// and sends its PCM in pieces as it arrives. The profile's `options` go
+    /// into the same request body; validation keeps them off the fields set
+    /// here.
     pub async fn synthesize(
         &self,
         service: &VoiceSpeech,
         text: &str,
         pieces: &mpsc::Sender<Vec<i16>>,
     ) -> Result<(), VoiceError> {
-        let mut body = serde_json::json!({
-            "model": service.model,
-            "input": text,
-            "response_format": "pcm",
-        });
+        let mut body: serde_json::Map<String, serde_json::Value> = service
+            .options
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        body.insert("model".into(), service.model.clone().into());
+        body.insert("input".into(), text.into());
+        body.insert("response_format".into(), "pcm".into());
         if let Some(voice) = &service.voice {
-            body["voice"] = voice.clone().into();
+            body.insert("voice".into(), voice.clone().into());
         }
         let timed_out = || VoiceError::Speech("the speech service timed out".into());
         let stalled = || VoiceError::Speech("the speech service stalled".into());
@@ -207,7 +212,7 @@ mod tests {
 
     use super::*;
 
-    async fn read_request(socket: &mut nuclei::net::TcpStream) {
+    async fn read_request(socket: &mut nuclei::net::TcpStream) -> Vec<u8> {
         let mut buffer = Vec::new();
         let head_end = loop {
             if let Some(end) = buffer.windows(4).position(|window| window == b"\r\n\r\n") {
@@ -229,6 +234,7 @@ mod tests {
             assert!(read > 0);
             buffer.extend_from_slice(&chunk[..read]);
         }
+        buffer[head_end..head_end + length].to_vec()
     }
 
     #[test]
@@ -342,6 +348,7 @@ mod tests {
                 model: "tts".into(),
                 voice: None,
                 sample_rate: 24_000,
+                options: Default::default(),
             };
             let (tx, mut rx) = mpsc::channel(4);
             let started = Instant::now();
@@ -360,6 +367,57 @@ mod tests {
             assert!(
                 elapsed >= READ_TIMEOUT && elapsed < RESPONSE_TIMEOUT,
                 "{elapsed:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn speech_options_reach_the_request_beside_the_fields_gents_sets() {
+        edge::testing::paused(|edge| async move {
+            nuclei::time::resume();
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let (body_tx, body_rx) = oneshot::channel();
+            nuclei::spawn(async move {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let body = read_request(&mut socket).await;
+                let pcm = [0u8; PIECE * 2];
+                let header = format!("HTTP/1.1 200 OK\r\ncontent-length: {}\r\n\r\n", pcm.len());
+                let _ = socket.write_all(header.as_bytes()).await;
+                let _ = socket.write_all(&pcm).await;
+                let _ = body_tx.send(body);
+            })
+            .detach();
+
+            let services = Services::new(edge).unwrap();
+            let endpoint = VoiceSpeech {
+                url: format!("http://{address}/v1/audio/speech"),
+                model: "qwen3-tts".into(),
+                voice: Some("ryan".into()),
+                sample_rate: 24_000,
+                options: serde_json::from_value(serde_json::json!({
+                    "stream": true,
+                    "streaming_interval": 0.32,
+                    "instruct": "Warm and relaxed.",
+                }))
+                .unwrap(),
+            };
+            let (tx, mut rx) = mpsc::channel(4);
+            services.synthesize(&endpoint, "Hello.", &tx).await.unwrap();
+            assert_eq!(rx.recv().await.unwrap().len(), PIECE);
+
+            let sent: serde_json::Value = serde_json::from_slice(&body_rx.await.unwrap()).unwrap();
+            assert_eq!(
+                sent,
+                serde_json::json!({
+                    "model": "qwen3-tts",
+                    "input": "Hello.",
+                    "voice": "ryan",
+                    "response_format": "pcm",
+                    "stream": true,
+                    "streaming_interval": 0.32,
+                    "instruct": "Warm and relaxed.",
+                })
             );
         });
     }

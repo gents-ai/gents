@@ -123,6 +123,7 @@ impl Desk for MemoryDesk {
         Ok(Standing {
             active: false,
             height: 7,
+            certificate: None,
         })
     }
 

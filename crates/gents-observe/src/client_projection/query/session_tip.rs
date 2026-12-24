@@ -287,7 +287,9 @@ async fn read_tip(
     let mut segments = SegmentRows::new(scope.clone());
     segments.request_doc_ids = Some(vec![doc.clone()]);
     segments.limit = Some((MAX_TIP_REQUEST_ROWS + 1) as u64);
-    segments.provider_live_only = include_request;
+    // Both reads supply the live tail. The transcript page already resolves
+    // its own durable payloads, including tool results, by exact source.
+    segments.provider_live_only = true;
     if include_request {
         let requests = RequestRows::new(scope)
             .doc_ids(vec![doc])
@@ -519,7 +521,7 @@ mod tests {
             r#"mutation { create_AgentOutputSegment(input: {
                 node_did: "agent", session_id: "session", request_doc_id: "doc-head",
                 requester_did: "reader",
-                source: {kind: "authored", key: "stream"}, ordinal: 0,
+                source: {kind: "provider_turn", scope: "inference.0", turn_index: 0, attempt: 0}, ordinal: 0,
                 writer: {kind: "request_execution", execution_generation: "generation-1"},
                 runs: [{stream: 0, bytes: 5, declaration: {block_index: 0, part_index: 0, payload: {kind: "text"}}}],
                 payload: "hello", created_at: "2026-09-30T00:00:00Z"

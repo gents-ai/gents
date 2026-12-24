@@ -144,17 +144,26 @@ struct EndpointBinding {
     graphql_url: Option<String>,
 }
 
+struct EndpointHeartbeatContext {
+    node: Arc<EmbeddedNode>,
+    p2p: Arc<dyn defra_p2p_adapter::P2POperations>,
+    identity: Arc<dyn NodeIdentity>,
+    graphql_url: Option<String>,
+    published: Option<EndpointBinding>,
+}
+
 pub async fn run_endpoint_heartbeat(
     node: Arc<EmbeddedNode>,
     identity: Arc<dyn NodeIdentity>,
     graphql_url: Option<String>,
     intervals: P2pIntervals,
+    enrollment: Option<crate::p2p_reconcile::enrollment_reconcile::EnrollmentAuthorityHandle>,
     cancel: CancellationToken,
 ) -> Result<()> {
     if let Some(url) = &graphql_url {
         validate_advertised_graphql_url(url)?;
     }
-    endpoint_heartbeat(node, identity, graphql_url, intervals, cancel).await
+    endpoint_heartbeat(node, identity, graphql_url, intervals, enrollment, cancel).await
 }
 
 async fn endpoint_heartbeat(
@@ -162,6 +171,7 @@ async fn endpoint_heartbeat(
     identity: Arc<dyn NodeIdentity>,
     graphql_url: Option<String>,
     intervals: P2pIntervals,
+    enrollment: Option<crate::p2p_reconcile::enrollment_reconcile::EnrollmentAuthorityHandle>,
     cancel: CancellationToken,
 ) -> Result<()> {
     if crate::peer_publication::idles(
@@ -174,32 +184,40 @@ async fn endpoint_heartbeat(
         return Ok(());
     }
     let Some(p2p) = gents_store::node_access::operations(&node) else {
+        crate::peer_publication::record_disabled(
+            &node,
+            gents_store::local::document_acp::Periodic::EndpointHeartbeat,
+        );
         tracing::debug!(
             "PeerRegistry endpoint heartbeat idle because embedded node has no P2P transport"
         );
         cancel.cancelled().await;
         return Ok(());
     };
+    let mut gate = crate::peer_publication::PeerPublicationGate::new(
+        node.clone(),
+        gents_store::local::document_acp::Periodic::EndpointHeartbeat,
+        enrollment,
+        Some(identity.clone()),
+    );
 
     let mut interval = nuclei::time::interval(intervals.endpoint_heartbeat);
     interval.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
-    let mut published = None;
+    let mut ctx = EndpointHeartbeatContext {
+        node,
+        p2p,
+        identity,
+        graphql_url,
+        published: None,
+    };
 
-    if let Err(error) = tick_endpoint(
-        &node,
-        &p2p,
-        identity.as_ref(),
-        graphql_url.as_deref(),
-        &mut published,
+    maybe_tick_endpoint(
+        &mut gate,
+        &mut ctx,
+        &cancel,
+        "PeerRegistry endpoint heartbeat: initial signed endpoint publish failed; will retry",
     )
-    .await
-    {
-        tracing::warn!(
-            did = %identity.did(),
-            error = %error,
-            "PeerRegistry endpoint heartbeat: initial signed endpoint publish failed; will retry"
-        );
-    }
+    .await;
 
     interval.tick().await;
 
@@ -207,21 +225,53 @@ async fn endpoint_heartbeat(
         nuclei::select! {
             _ = cancel.cancelled() => return Ok(()),
             _ = interval.tick() => {
-                if let Err(error) = tick_endpoint(
-                    &node,
-                    &p2p,
-                    identity.as_ref(),
-                    graphql_url.as_deref(),
-                    &mut published,
-                ).await {
-                    tracing::warn!(
-                        did = %identity.did(),
-                        error = %error,
-                        "PeerRegistry endpoint heartbeat: signed endpoint publish failed; will retry next interval"
-                    );
-                }
+                maybe_tick_endpoint(
+                    &mut gate,
+                    &mut ctx,
+                    &cancel,
+                    "PeerRegistry endpoint heartbeat: signed endpoint publish failed; will retry next interval",
+                )
+                .await;
+            }
+            _ = gate.wait_for_wake() => {
+                maybe_tick_endpoint(
+                    &mut gate,
+                    &mut ctx,
+                    &cancel,
+                    "PeerRegistry endpoint heartbeat: signed endpoint publish failed after audience change; will retry next interval",
+                )
+                .await;
             }
         }
+    }
+}
+
+async fn maybe_tick_endpoint(
+    gate: &mut crate::peer_publication::PeerPublicationGate,
+    ctx: &mut EndpointHeartbeatContext,
+    cancel: &CancellationToken,
+    failure_message: &'static str,
+) {
+    let Some(snapshot) = gate.evaluate(cancel).await else {
+        return;
+    };
+    if !snapshot.activity.writes_peer_record() || cancel.is_cancelled() {
+        return;
+    }
+    if let Err(error) = tick_endpoint(
+        &ctx.node,
+        &ctx.p2p,
+        ctx.identity.as_ref(),
+        ctx.graphql_url.as_deref(),
+        &mut ctx.published,
+    )
+    .await
+    {
+        tracing::warn!(
+            did = %ctx.identity.did(),
+            error = %error,
+            "{failure_message}"
+        );
     }
 }
 

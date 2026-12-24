@@ -47,7 +47,9 @@ import { cn } from "@gents/ui/lib/utils";
 import { ScrollArea } from "@gents/ui/components/scroll-area";
 import { configIsRead, inferenceIsConfigured, isLocalNode } from "@/lib/firstRun";
 import { connectionLine } from "@/lib/nodeConnection";
+import { parseRuntimeInvite, type RuntimeInvitePreview } from "../../lib/runtimeInvite";
 import { href, replace, type Route } from "@/lib/router";
+import { RuntimeInviteReview } from "@/components/RuntimeInviteReview";
 import { NodeAvatar, nodeAvatarOf } from "./AgentAvatar";
 import { NodeHoverCard } from "./HoverCards";
 import { StateDot, statusTone } from "./NodeFacts";
@@ -400,20 +402,33 @@ function AddAgentDialog({ open, onClose }: { open: boolean; onClose: () => void 
     actions: { requestRuntimeAccess },
   } = useApp();
   const [address, setAddress] = useState("");
+  const [inviteReview, setInviteReview] = useState<RuntimeInvitePreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const close = () => {
     setError(null);
+    setInviteReview(null);
     onClose();
   };
   const ready = /\S/.test(address);
   const submit = async () => {
+    const target = address.trim();
+    const invite = parseRuntimeInvite(target);
+    if (invite && !inviteReview) {
+      setInviteReview(invite);
+      return;
+    }
+    if (invite?.expired) {
+      setError("This invitation has expired. Ask for a new invitation link.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const r = await requestRuntimeAccess(address.trim());
+      const r = await requestRuntimeAccess(target);
       toast(`Access request ${r.requestId} sent · waiting for acceptance`);
       setAddress("");
+      setInviteReview(null);
       close();
     } catch (e) {
       const reason = errorText(e);
@@ -428,33 +443,45 @@ function AddAgentDialog({ open, onClose }: { open: boolean; onClose: () => void 
         <DialogHeader>
           <DialogTitle>Add node</DialogTitle>
           <DialogDescription>
-            Enter a Gents server address. Its administrator reviews your access request.
+            {inviteReview
+              ? "Review the node and access before sending a request."
+              : "Enter a Gents server address or invitation link. Its administrator reviews your access request."}
           </DialogDescription>
         </DialogHeader>
-        <form
-          className="grid gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (ready && !busy) void submit();
-          }}
-        >
-          <label htmlFor="enrol-address" className="text-sm">
-            Node server address
-          </label>
-          <Input
-            id="enrol-address"
-            inputMode="url"
-            autoCapitalize="none"
-            autoCorrect="off"
-            value={address}
-            onChange={(e) => setAddress(e.target.value)}
-            placeholder="https://your-node.example"
-            className="font-mono"
-            disabled={busy}
-            autoFocus
-            data-testid="fleet-add-server-address"
+        {inviteReview ? (
+          <RuntimeInviteReview
+            invite={inviteReview}
+            onBack={() => setInviteReview(null)}
           />
-        </form>
+        ) : (
+          <form
+            className="grid gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (ready && !busy) void submit();
+            }}
+          >
+            <label htmlFor="enrol-address" className="text-sm">
+              Node server address
+            </label>
+            <Input
+              id="enrol-address"
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
+              value={address}
+              onChange={(e) => {
+                setAddress(e.target.value);
+                setInviteReview(null);
+              }}
+              placeholder="https://your-node.example or gents://invite?…"
+              className="font-mono"
+              disabled={busy}
+              autoFocus
+              data-testid="fleet-add-server-address"
+            />
+          </form>
+        )}
         {error ? (
           <p role="alert" className="text-sm text-destructive">
             {error}
@@ -466,11 +493,14 @@ function AddAgentDialog({ open, onClose }: { open: boolean; onClose: () => void 
           </Button>
           <Button
             variant="brand"
-            disabled={!ready || busy}
+            disabled={
+              (!ready && !inviteReview) || busy || Boolean(inviteReview?.expired)
+            }
             onClick={() => void submit()}
             data-testid="fleet-fetch-status"
           >
-            {busy ? <Spinner /> : null} {busy ? "Working…" : "Request access"}
+            {busy ? <Spinner /> : null}{" "}
+            {busy ? "Working…" : inviteReview ? "Accept invitation" : "Request access"}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,4 +1,30 @@
 use super::*;
+use gents_inference::views::activity::{InferenceCallRow, InferenceCalls};
+
+/// Retain the required fields and usage enum checked by the activity decoder,
+/// without transferring provider diagnostics for every call in a request.
+struct AccountingCalls(InferenceCalls);
+
+impl gents_protocol::views::View for AccountingCalls {
+    type Collection = gents_protocol::document_query::fields::inference_call::Doc;
+    type Row = InferenceCallRow;
+
+    fn query(&self, reader_did: &str) -> gents_protocol::document_query::Query<Self::Collection> {
+        use gents_protocol::document_query::{fields::inference_call as call, Selection};
+        self.0.query(reader_did).select_fields(
+            Selection::new()
+                .field(call::CALL_ID)
+                .field(call::CALL_SEQ)
+                .field(call::NODE_DID)
+                .field(call::REQUEST_ID)
+                .field(call::REQUEST_DOC_ID)
+                .field(call::CALL_STATE)
+                .field(call::QUEUED_AT)
+                .field(call::USAGE_COMPLETENESS)
+                .field(call::CONTEXT_ACCOUNTING_JSON),
+        )
+    }
+}
 
 /// Read one immutable call after checking its physical request against the selected session.
 pub async fn load_session_context_details(
@@ -11,11 +37,11 @@ pub async fn load_session_context_details(
     call_id: &str,
 ) -> anyhow::Result<Option<gents_session::usage::SessionContextDetails>> {
     let calls = access
-        .read_view(
-            &gents_inference::views::activity::InferenceCalls::new(node_did)
+        .read_view(&AccountingCalls(
+            InferenceCalls::new(node_did)
                 .context_call(request_id)
                 .call_id(call_id),
-        )
+        ))
         .await?;
     let [row] = calls.as_slice() else {
         return Ok(None);
@@ -91,8 +117,7 @@ pub(super) async fn load_session_request_context_history(
         });
     let mut messages = gents_session::views::transcript::MessageRows::new(scope);
     messages.request_doc_ids = Some(request_doc_ids.to_vec());
-    let calls = gents_inference::views::activity::InferenceCalls::new(node_did)
-        .contexts(request_doc_ids.to_vec());
+    let calls = AccountingCalls(InferenceCalls::new(node_did).contexts(request_doc_ids.to_vec()));
     let (messages, calls) = gents_store::views::read_views(
         access,
         &(
@@ -111,24 +136,20 @@ pub(super) async fn load_session_request_context_history(
             .and_modify(|current| *current = (*current).min(sequence))
             .or_insert(sequence);
     }
-    let entries = calls
-        .into_iter()
-        .map(serde_json::to_value)
-        .collect::<Result<Vec<_>, _>>()?
-        .iter()
-        .filter(|row| has_context_accounting(row))
-        .filter_map(|row| {
-            let mut context = match decode_request_context_row(row) {
-                Ok(context) => context?,
-                Err(error) => return Some(Err(error)),
-            };
+    let mut entries = Vec::new();
+    for call in calls {
+        let row = serde_json::to_value(call)?;
+        if !has_context_accounting(&row) {
+            continue;
+        }
+        if let Some(mut context) = decode_request_context_row(&row)? {
             context.anchor_sequence = context
                 .request_doc_id
                 .as_deref()
                 .and_then(|doc_id| anchors.get(doc_id).copied());
-            Some(Ok(context))
-        })
-        .collect::<anyhow::Result<Vec<_>>>()?;
+            entries.push(context);
+        }
+    }
     Ok(RequestContextHistory {
         entries,
         request_starts: anchors,
@@ -922,6 +943,94 @@ mod tests {
             fields: serde_json::Value,
         ) -> (&'static str, serde_json::Value) {
             self.row("ProviderContextReduction", fields)
+        }
+    }
+
+    #[nuclei::test]
+    async fn page_history_keeps_accounting_without_provider_diagnostics() {
+        let (reader, node) = reader_node().await;
+        let scope = SeedScope {
+            node_did: &reader,
+            requester_did: &reader,
+            session_id: "session",
+        };
+        let queued_at = "2026-10-30T17:00:00Z";
+        let mut rows = Vec::new();
+        for (request, start, reason) in [("a", 1, "short".to_owned()), ("b", 3, "x".repeat(4096))] {
+            rows.push(scope.agent_message(request, start, queued_at));
+            rows.push(scope.agent_message(request, start + 1, queued_at));
+            for seq in 1..=32 {
+                rows.push(("InferenceCall", serde_json::json!({
+                    "node_did": reader, "call_kind": "inference", "call_state": "failed",
+                    "call_id": format!("{request}-{seq}"), "call_seq": seq, "queued_at": queued_at,
+                    "request_id": request, "request_doc_id": request, "failure_reason": reason,
+                    "context_accounting_json": request_context_tests::accounting_json(seq),
+                })));
+            }
+        }
+        seed_local(&node, "test.page_context_calls", rows).await;
+        let access = ConfigAccess::local_as(node, reader.parse().unwrap());
+        let mut sizes = Vec::new();
+        for (request, start) in [("a", 1), ("b", 3)] {
+            let read = crate::test_support::CountingRead::new(access.clone());
+            let history = load_session_request_context_history(
+                &read,
+                &reader,
+                "session",
+                Some(&reader),
+                &[request.to_owned()],
+            )
+            .await
+            .unwrap();
+            assert_eq!(read.queries(), 1);
+            assert_eq!(history.entries.len(), 32);
+            for (seq, entry) in (1..=32).zip(history.entries) {
+                assert_eq!(entry.anchor_sequence, Some(start));
+                assert_eq!(entry.call_sequence, seq);
+                assert_eq!(entry.call_id, format!("{request}-{seq}"));
+                assert_eq!(entry.request_id, request);
+                assert_eq!(entry.queued_at.as_deref(), Some(queued_at));
+                assert_eq!(entry.accounting.estimated_input_tokens, seq as usize);
+            }
+            sizes.push(read.response_bytes());
+        }
+        assert_eq!(sizes[0], sizes[1]);
+    }
+
+    #[nuclei::test]
+    async fn page_history_distinguishes_unaccounted_calls_from_invalid_rows() {
+        let (reader, node) = reader_node().await;
+        let mut rows = Vec::new();
+        for (doc, usage, accounting) in [
+            ("pending", "missing", None),
+            ("bad-usage", "unknown", None),
+            ("bad-accounting", "partial", Some("not-json")),
+        ] {
+            rows.push((
+                "InferenceCall",
+                serde_json::json!({
+                    "node_did": reader, "call_kind": "inference", "call_state": "running",
+                    "call_id": doc, "call_seq": 1, "request_id": doc, "request_doc_id": doc,
+                    "usage_completeness": usage, "context_accounting_json": accounting,
+                }),
+            ));
+        }
+        seed_local(&node, "test.page_context_invalid", rows).await;
+        let access = ConfigAccess::local_as(node, reader.parse().unwrap());
+        for doc in ["pending", "bad-usage", "bad-accounting"] {
+            let history = load_session_request_context_history(
+                &access,
+                &reader,
+                "session",
+                Some(&reader),
+                &[doc.to_owned()],
+            )
+            .await;
+            if doc == "pending" {
+                assert!(history.unwrap().entries.is_empty());
+            } else {
+                assert!(history.is_err(), "{doc}");
+            }
         }
     }
 

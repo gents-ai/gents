@@ -467,6 +467,12 @@ impl ConfigCommandTool {
     }
 
     fn ensure_crud_resource(&self, target: SelfConfigTarget) -> Result<()> {
+        if target == SelfConfigTarget::AgentTarget && self.tenant_bounded {
+            bail!(
+                "agent-target is forbidden by the tenant tool ceiling; enabled resources: {}",
+                self.enabled_resources().join(", ")
+            );
+        }
         if matches!(
             target,
             SelfConfigTarget::AgentContext | SelfConfigTarget::Tools

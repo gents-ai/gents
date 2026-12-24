@@ -79,6 +79,7 @@ async fn submit_edit_inner(
                 session_id,
                 edit,
                 gents_session::request::lifecycle::SteeredMessage {
+                    expected_turn_doc_id: None,
                     request_doc_id: selected,
                     request_id: None,
                 },

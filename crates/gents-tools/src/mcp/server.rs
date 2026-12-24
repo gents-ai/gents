@@ -5,15 +5,17 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::sse::{Event, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
 use gents_protocol::mcp::{
     decode_mcp_header_value, negotiate_legacy_protocol_version, CallToolRequestParams,
     CallToolResult, DiscoverResult, InitializeParams, JsonRpcError, JsonRpcIncoming,
-    JsonRpcRequest, JsonRpcResponse, ListToolsResult, ServerInfo, LEGACY_PROTOCOL_VERSIONS,
-    MCP_METHOD_HEADER, MCP_NAME_HEADER, MCP_PROTOCOL_VERSION_HEADER, META_CLIENT_CAPABILITIES_KEY,
-    META_PROTOCOL_VERSION_KEY, PROTOCOL_VERSION, SUPPORTED_PROTOCOL_VERSIONS,
+    JsonRpcRequest, JsonRpcResponse, ListToolsResult, RequestId, ServerInfo,
+    LEGACY_PROTOCOL_VERSIONS, MCP_METHOD_HEADER, MCP_NAME_HEADER, MCP_PROTOCOL_VERSION_HEADER,
+    META_CLIENT_CAPABILITIES_KEY, META_PROTOCOL_VERSION_KEY, PROTOCOL_VERSION,
+    SUPPORTED_PROTOCOL_VERSIONS,
 };
 use serde_json::{json, Value};
 
@@ -28,6 +30,12 @@ pub trait McpServerHandler: Send + Sync + 'static {
         params: CallToolRequestParams,
         headers: &HeaderMap,
     ) -> Result<CallToolResult, JsonRpcError>;
+
+    /// Whether a call of `tool` can outlast a proxy's idle limit, so a caller
+    /// that accepts an event stream gets its result on one kept alive.
+    fn streams(&self, _tool: &str) -> bool {
+        false
+    }
 }
 
 struct ServerState<H> {
@@ -343,22 +351,13 @@ where
                         .into_response();
                 }
             }
-            match state.handler.call_tool(params, &headers).await {
-                Ok(result) => match serde_json::to_value(result) {
-                    Ok(value) => (StatusCode::OK, JsonRpcResponse::ok(request.id, value)),
-                    Err(error) => (
-                        StatusCode::OK,
-                        JsonRpcResponse::err(
-                            Some(request.id),
-                            JsonRpcError::internal_error(error.to_string(), None),
-                        ),
-                    ),
-                },
-                Err(error) => (
-                    StatusCode::OK,
-                    JsonRpcResponse::err(Some(request.id), error),
-                ),
+            if state.handler.streams(&params.name) && accepts_event_stream(&headers) {
+                return stream_call(state, params, headers, request.id);
             }
+            (
+                StatusCode::OK,
+                answer_call(&state, params, &headers, request.id).await,
+            )
         }
         other => (
             if modern {
@@ -374,4 +373,62 @@ where
     };
 
     (status, Json(payload)).into_response()
+}
+
+async fn answer_call<H>(
+    state: &ServerState<H>,
+    params: CallToolRequestParams,
+    headers: &HeaderMap,
+    id: RequestId,
+) -> JsonRpcResponse
+where
+    H: McpServerHandler,
+{
+    let result = state.handler.call_tool(params, headers).await;
+    match result.map(serde_json::to_value) {
+        Ok(Ok(value)) => JsonRpcResponse::ok(id, value),
+        Ok(Err(error)) => JsonRpcResponse::err(
+            Some(id),
+            JsonRpcError::internal_error(error.to_string(), None),
+        ),
+        Err(error) => JsonRpcResponse::err(Some(id), error),
+    }
+}
+
+/// How often an unfinished streamed call sends a comment, which keeps idle
+/// connections open through proxies.
+const KEEP_ALIVE: std::time::Duration = std::time::Duration::from_secs(15);
+
+fn accepts_event_stream(headers: &HeaderMap) -> bool {
+    headers
+        .get_all(axum::http::header::ACCEPT)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .filter_map(|media| media.split(';').next())
+        .any(|media| media.trim().eq_ignore_ascii_case("text/event-stream"))
+}
+
+/// The call runs inside the response stream, so a caller that goes away drops
+/// it.
+fn stream_call<H>(
+    state: Arc<ServerState<H>>,
+    params: CallToolRequestParams,
+    headers: HeaderMap,
+    id: RequestId,
+) -> Response
+where
+    H: McpServerHandler,
+{
+    let call = Box::pin(async move { answer_call(&state, params, &headers, id).await });
+    let events = futures::stream::unfold(Some(call), |call| async move {
+        let mut call = call?;
+        nuclei::select! {
+            response = &mut call => Some((Event::default().event("message").json_data(response), None)),
+            () = nuclei::time::sleep(KEEP_ALIVE) => {
+                Some((Ok(Event::default().comment("keep-alive")), Some(call)))
+            }
+        }
+    });
+    Sse::new(events).into_response()
 }

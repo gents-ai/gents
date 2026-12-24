@@ -57,6 +57,24 @@ pub(super) async fn shutdown_runtime(
         runtime_shutdown_tx.send_replace(true);
         cancel.cancel();
         agent.plugins.begin_service_shutdown();
+        while let Some(joined) = background_tasks.join_next().await {
+            let task_result = match joined {
+                Ok(task) => task.into_result(),
+                Err(error) => Err(anyhow!(
+                    "background task join failed during shutdown: {error}"
+                )),
+            };
+            if let Err(error) = task_result {
+                record_teardown_failure(
+                    &mut teardown_error,
+                    error,
+                    "background task exited during shutdown",
+                );
+            }
+        }
+        // Stop managed background processes and task-hook recoveries only after
+        // request slots have joined so shutdown parking observes any active
+        // foreground tool call before teardown terminates its process.
         let task_hook_records = agent
             .background_execution_registry
             .task_hook_records()
@@ -75,21 +93,6 @@ pub(super) async fn shutdown_runtime(
                 "stopped the background processes this runtime owned"
             );
         });
-        while let Some(joined) = background_tasks.join_next().await {
-            let task_result = match joined {
-                Ok(task) => task.into_result(),
-                Err(error) => Err(anyhow!(
-                    "background task join failed during shutdown: {error}"
-                )),
-            };
-            if let Err(error) = task_result {
-                record_teardown_failure(
-                    &mut teardown_error,
-                    error,
-                    "background task exited during shutdown",
-                );
-            }
-        }
         for (name, joined) in [
             ("task hook recovery", task_hook_recoveries.join().await),
             (

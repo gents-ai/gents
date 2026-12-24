@@ -1,6 +1,4 @@
-// Evaluated in a plugin's sandbox frame by `gents ux preview` once the page
-// has rendered; the value it resolves to is `report::Audit`. It only reads.
-(async () => {
+export async function capturePageAudit(root) {
   const MAX_ELEMENTS = 6000;
   const MAX_FINDINGS = 40;
   const MAX_LINES = 200;
@@ -30,7 +28,6 @@
     arm();
   });
 
-  const root = document.getElementById("root") ?? document.body;
   const viewportWidth = window.innerWidth;
   const viewportHeight = window.innerHeight;
   const viewportRoots = new Set([document.documentElement, document.body, root]);
@@ -72,20 +69,27 @@
   };
   const pathOf = (el) => {
     const parts = [];
-    for (let node = el; node && node !== root && parts.length < 3; node = node.parentElement) {
+    for (
+      let node = el;
+      node && node !== root && parts.length < 3;
+      node = node.parentElement
+    ) {
       parts.unshift(labelOf(node));
     }
     return parts.join(" > ");
   };
   const sampleOf = (el) =>
-    collapse(el.innerText || el.textContent || el.getAttribute("aria-label") || "").slice(
-      0,
-      MAX_SAMPLE,
-    );
+    collapse(
+      el.innerText || el.textContent || el.getAttribute("aria-label") || "",
+    ).slice(0, MAX_SAMPLE);
 
   const elements = [];
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-  for (let node = root; node && elements.length < MAX_ELEMENTS; node = walker.nextNode()) {
+  for (
+    let node = root;
+    node && elements.length < MAX_ELEMENTS;
+    node = walker.nextNode()
+  ) {
     elements.push(node);
   }
   const elementsTruncated = walker.nextNode() !== null;
@@ -111,7 +115,11 @@
     ) {
       return true;
     }
-    for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
+    for (
+      let node = el.parentElement;
+      node && node !== root;
+      node = node.parentElement
+    ) {
       const style = styleOf(node);
       if (style.overflowX === "visible" && style.overflowY === "visible") continue;
       const box = node.getBoundingClientRect();
@@ -187,7 +195,11 @@
   const clipAtEdge = (el, rect, edge) => {
     const horizontal = edge === "right" || edge === "left";
     let position = styleOf(el).position;
-    for (let node = el.parentElement; node && position !== "fixed"; node = node.parentElement) {
+    for (
+      let node = el.parentElement;
+      node && position !== "fixed";
+      node = node.parentElement
+    ) {
       const style = styleOf(node);
       if (position === "absolute" && style.position === "static") continue;
       position = style.position;
@@ -240,7 +252,9 @@
       el.clientWidth > 0 &&
       el.scrollWidth > el.clientWidth + 1
     ) {
-      record(finding(el, "text_truncated", "right", el.scrollWidth - el.clientWidth, null));
+      record(
+        finding(el, "text_truncated", "right", el.scrollWidth - el.clientWidth, null),
+      );
     }
   }
 
@@ -256,7 +270,7 @@
     }
   };
   const declare = (style, scopedToRoot) => {
-    for (const property of style) {
+    for (const property of Array.from(style)) {
       if (property.startsWith("--") && !scopedToRoot) declaredElsewhere.add(property);
     }
   };
@@ -284,14 +298,17 @@
   const rootComputed = getComputedStyle(document.documentElement);
   const undefinedTokens = [];
   for (const [name, where] of used) {
-    if (rootComputed.getPropertyValue(name) !== "" || declaredElsewhere.has(name)) continue;
+    if (rootComputed.getPropertyValue(name) !== "" || declaredElsewhere.has(name))
+      continue;
     undefinedTokens.push({ name, used_in: where });
   }
   const undefinedOmitted = Math.max(0, undefinedTokens.length - MAX_FINDINGS);
 
   /* ---- low contrast ---- */
 
-  const paint = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const paint = document
+    .createElement("canvas")
+    .getContext("2d", { willReadFrequently: true });
   const colors = new Map();
   const colorOf = (css) => {
     let color = colors.get(css);
@@ -332,7 +349,8 @@
     };
     return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
   };
-  const css = ({ r, g, b }) => `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
+  const css = ({ r, g, b }) =>
+    `rgb(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)})`;
   const contrastGroups = new Map();
   let lowContrastSkipped = 0;
   for (const el of elements) {
@@ -342,7 +360,8 @@
         .map((node) => node.textContent)
         .join(" "),
     );
-    if (!own || !visible(el) || el.closest("[disabled], [aria-disabled='true']")) continue;
+    if (!own || !visible(el) || el.closest("[disabled], [aria-disabled='true']"))
+      continue;
     const background = backgroundOf(el);
     if (!background) {
       lowContrastSkipped += 1;
@@ -355,7 +374,8 @@
     const darker = Math.min(luminance(text), luminance(background));
     const ratio = (lighter + 0.05) / (darker + 0.05);
     const size = parseFloat(style.fontSize);
-    const large = size >= 24 || (size >= 18.66 && parseInt(style.fontWeight, 10) >= 700);
+    const large =
+      size >= 24 || (size >= 18.66 && parseInt(style.fontWeight, 10) >= 700);
     const required = large ? 3 : 4.5;
     if (ratio >= required) continue;
     const key = `${css(text)}|${css(background)}|${required}`;
@@ -393,4 +413,4 @@
     contrast_skipped_over_images: lowContrastSkipped,
     elements_truncated: elementsTruncated,
   };
-})()
+}

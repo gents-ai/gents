@@ -765,8 +765,8 @@ async fn connect_client_sign_socket(
 
 /// Execute a batch of client-signed creates within `txn_id`. Signs all block
 /// graphs in a single blocking pass with one cached schema lookup and one
-/// authorization resolution, then executes statements sequentially on `txn_id`
-/// while pre-connecting the next WebSocket handshake concurrently.
+/// authorization resolution. Defra admits each statement again on the same
+/// connection. Only a clean response permits another start on that socket.
 pub(super) async fn execute_batch(
     endpoint: &GraphqlEndpoint,
     txn_id: &str,
@@ -806,44 +806,28 @@ pub(super) async fn execute_batch(
     .await
     .map_err(|error| ConfigClientError::ClientAgentGraphJoin(error.to_string()))??;
 
+    let mut socket = nuclei::time::timeout(
+        Duration::from_secs(90),
+        connect_client_sign_socket(&ws_url, &authorization),
+    )
+    .await
+    .map_err(ConfigClientError::ClientAgentTimeout)??;
     let mut responses = Vec::with_capacity(signed_items.len());
-    let mut prefetched_socket: Option<Result<crate::ws::ClientWebSocket>> = None;
-
-    let total = signed_items.len();
-    for (idx, (input, mut graph)) in signed_items.into_iter().enumerate() {
-        let socket = match prefetched_socket.take() {
-            Some(Ok(socket)) => socket,
-            Some(Err(_)) | None => nuclei::time::timeout(
-                Duration::from_secs(90),
-                connect_client_sign_socket(&ws_url, &authorization),
-            )
-            .await
-            .map_err(ConfigClientError::ClientAgentTimeout)??,
-        };
-
+    for (input, mut graph) in signed_items {
         let query = query::QueryRequest::new(single_mutation)
             .with_variables(serde_json::json!({ "input": input }));
-        let exec_fut = nuclei::time::timeout(Duration::from_secs(90), async {
+        let response = nuclei::time::timeout(
+            Duration::from_secs(90),
             super::client_signed_socket::execute_with_socket(
-                socket,
+                &mut socket,
                 query,
                 Some(txn_id),
                 &mut graph,
-            )
-            .await
-            .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))
-        });
-
-        let response = if idx + 1 < total {
-            let next_connect_fut = connect_client_sign_socket(&ws_url, &authorization);
-            let (exec_res, next_res) = nuclei::join!(exec_fut, next_connect_fut);
-            prefetched_socket = Some(next_res);
-            exec_res.map_err(ConfigClientError::ClientAgentTimeout)??
-        } else {
-            exec_fut
-                .await
-                .map_err(ConfigClientError::ClientAgentTimeout)??
-        };
+            ),
+        )
+        .await
+        .map_err(ConfigClientError::ClientAgentTimeout)?
+        .map_err(|source| ConfigClientError::ClientAgentSigning(Box::new(source)))?;
         responses.push(graphql::validate_txn_response(serde_json::to_value(
             response,
         )?)?);

@@ -930,7 +930,11 @@ impl RequestLifecycle {
                 Input::new()
                     .set(fields::LIFECYCLE_STATE, transition.to().as_str())
                     .set(fields::TERMINALIZED_AT, terminalized_at.as_str())
-                    .set(fields::TERMINAL_REDRIVE_ATTEMPTS, 0_i32),
+                    .set(fields::TERMINAL_REDRIVE_ATTEMPTS, 0_i32)
+                    .set(
+                        fields::TERMINAL_OUTPUT,
+                        serde_json::to_value(gents_protocol::output::TerminalOutput::NoMessage)?,
+                    ),
             )
             .filter(Filter::eq(fields::DOC_ID, &self.request.doc_id))
             .filter(Filter::eq(fields::NODE_DID, &self.request.node_did))

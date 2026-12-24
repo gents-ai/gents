@@ -47,7 +47,7 @@ enum CallFilter {
     Backend(String),
     Contexts(Vec<String>),
     ContextCall(String),
-    Session(String),
+    SessionTargets(String),
 }
 
 pub struct InferenceCalls {
@@ -108,8 +108,9 @@ impl InferenceCalls {
         self
     }
 
-    pub fn session(mut self, session_id: impl Into<String>) -> Self {
-        self.filter = CallFilter::Session(session_id.into());
+    /// Read only the history needed by `project_served_turns`, including failed switches.
+    pub fn session_targets(mut self, session_id: impl Into<String>) -> Self {
+        self.filter = CallFilter::SessionTargets(session_id.into());
         self
     }
 
@@ -139,29 +140,32 @@ impl View for InferenceCalls {
             .field(inference_call::CALL_SEQ)
             .field(inference_call::ATTEMPT)
             .field(inference_call::NODE_DID)
-            .field(inference_call::AGENT_DID)
-            .field(inference_call::SESSION_ID)
             .field(inference_call::REQUEST_ID)
             .field(inference_call::REQUEST_DOC_ID)
             .field(inference_call::BACKEND_ID)
             .field(inference_call::PROFILE_ID)
             .field(inference_call::CALL_STATE)
-            .field(inference_call::CALL_KIND)
             .field(inference_call::MODEL_NAME)
-            .field(inference_call::FAILURE_REASON)
             .field(inference_call::PROVIDER_LIMIT)
             .field(inference_call::PROVIDER_LIMIT_RESETS_AT)
             .field(inference_call::QUEUED_AT)
-            .field(inference_call::QUEUE_DEPTH_AT_ENQUEUE)
-            .field(inference_call::STARTED_AT)
-            .field(inference_call::ENDED_AT)
-            .field(inference_call::PROMPT_TOKENS)
-            .field(inference_call::COMPLETION_TOKENS)
-            .field(inference_call::CACHED_INPUT_TOKENS)
-            .field(inference_call::CACHE_CREATION_INPUT_TOKENS)
-            .field(inference_call::REASONING_OUTPUT_TOKENS)
-            .field(inference_call::PROVIDER_TOTAL_TOKENS)
-            .field(inference_call::USAGE_COMPLETENESS);
+            .field(inference_call::STARTED_AT);
+        if !matches!(self.filter, CallFilter::SessionTargets(_)) {
+            selection = selection
+                .field(inference_call::AGENT_DID)
+                .field(inference_call::SESSION_ID)
+                .field(inference_call::CALL_KIND)
+                .field(inference_call::FAILURE_REASON)
+                .field(inference_call::QUEUE_DEPTH_AT_ENQUEUE)
+                .field(inference_call::ENDED_AT)
+                .field(inference_call::PROMPT_TOKENS)
+                .field(inference_call::COMPLETION_TOKENS)
+                .field(inference_call::CACHED_INPUT_TOKENS)
+                .field(inference_call::CACHE_CREATION_INPUT_TOKENS)
+                .field(inference_call::REASONING_OUTPUT_TOKENS)
+                .field(inference_call::PROVIDER_TOTAL_TOKENS)
+                .field(inference_call::USAGE_COMPLETENESS);
+        }
         if matches!(
             self.filter,
             CallFilter::Contexts(_) | CallFilter::ContextCall(_)
@@ -222,7 +226,7 @@ impl View for InferenceCalls {
                 .filter(Filter::eq(inference_call::CALL_KIND, "inference"))
                 .filter(Filter::eq(inference_call::REQUEST_ID, request_id))
                 .order_by(inference_call::CALL_ID, Direction::Asc),
-            CallFilter::Session(session_id) => query
+            CallFilter::SessionTargets(session_id) => query
                 .filter(Filter::eq(inference_call::SESSION_ID, session_id))
                 .filter(Filter::eq(inference_call::CALL_KIND, "inference"))
                 .order_by(inference_call::QUEUED_AT, Direction::Asc)
@@ -246,6 +250,37 @@ impl View for InferenceCalls {
 mod tests {
     use super::InferenceCalls;
     use gents_protocol::views::View;
+
+    #[test]
+    fn turn_target_history_omits_usage_and_diagnostics() {
+        let targets = InferenceCalls::new("node")
+            .session_targets("chat")
+            .query("reader")
+            .render();
+        let activity = InferenceCalls::new("node")
+            .active()
+            .query("reader")
+            .render();
+        for field in [
+            "prompt_tokens",
+            "failure_reason",
+            "queue_depth_at_enqueue",
+            "ended_at",
+        ] {
+            assert!(!targets.document.contains(field));
+            assert!(activity.document.contains(field));
+        }
+        for field in [
+            "provider_limit_resets_at",
+            "request_doc_id",
+            "started_at",
+            "attempt",
+            "profile_id",
+            "model_name",
+        ] {
+            assert!(targets.document.contains(field));
+        }
+    }
 
     #[test]
     fn context_accounting_json_is_selected_only_for_context_filters() {

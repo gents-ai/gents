@@ -116,6 +116,12 @@ pub(super) fn parse_patch_args(
     parsed: ParsedArgs,
     target: SelfConfigTarget,
 ) -> Result<SelfConfigPatch> {
+    let patch = parse_patch_entries(parsed)?;
+    gents_documents::patch::ensure_admissible(target, &patch)?;
+    Ok(patch)
+}
+
+pub(super) fn parse_patch_entries(parsed: ParsedArgs) -> Result<SelfConfigPatch> {
     anyhow::ensure!(
         parsed.positionals.is_empty(),
         "unexpected positional argument {:?}; use top-level set for fields or clear for optional field names",
@@ -158,7 +164,6 @@ pub(super) fn parse_patch_args(
         !patch.is_empty(),
         "empty patch; use top-level set for fields or clear for optional field names"
     );
-    gents_documents::patch::ensure_admissible(target, &patch)?;
     Ok(patch)
 }
 

@@ -53,6 +53,29 @@ fn a_selection_change_cancels_watches_while_the_old_node_is_selected() {
 }
 
 #[test]
+fn the_renderer_retires_when_the_last_local_window_leaves() {
+    use gents_store::local::file_lock::FileLock;
+
+    for destroy in [false, true] {
+        let (_temp, state) = state();
+        for label in ["main", "second"] {
+            state.register_window(label);
+            select(&state, label, Some("local"));
+        }
+        let lock = FileLock::try_exclusive(tempfile::tempfile().unwrap()).unwrap();
+        state.bridge.lock().unwrap().preview = Some(("local".into(), lock));
+        select(&state, "main", Some("remote"));
+        assert!(state.bridge.lock().unwrap().preview.is_some());
+        if destroy {
+            state.window_event("second", &tauri::WindowEvent::Destroyed);
+        } else {
+            select(&state, "second", None);
+        }
+        assert!(state.bridge.lock().unwrap().preview.is_none());
+    }
+}
+
+#[test]
 fn destroying_a_window_cancels_only_its_pack_observations() {
     let (_temp, state) = state();
     state.register_window("main");

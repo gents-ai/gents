@@ -1,3 +1,4 @@
+import { readableReasoning } from "./readableReasoning.js";
 import type {
   DerivedCancelCauseView,
   RenderedTimelineItem,
@@ -212,7 +213,7 @@ export function isEmptyAssistantMessage(item: AssistantMessage) {
   return (
     item.reconstruction.state === "ready" &&
     !normalizeTranscriptText(item.content) &&
-    !normalizeTranscriptText(item.reasoning)
+    !normalizeTranscriptText(readableReasoning(item.reasoning))
   );
 }
 
@@ -224,7 +225,7 @@ export function AssistantMessageItem({
   animateReveal?: boolean;
 }) {
   const content = normalizeTranscriptText(item.content);
-  const reasoning = normalizeTranscriptText(item.reasoning);
+  const reasoning = normalizeTranscriptText(readableReasoning(item.reasoning));
   if (isEmptyAssistantMessage(item)) {
     return null;
   }
@@ -286,7 +287,7 @@ export function PendingUserTurnItem({ item }: { item: PendingUserTurn }) {
 
 export function LiveAssistantItem({ item }: { item: LiveAssistant }) {
   const content = normalizeTranscriptText(item.content);
-  const reasoning = normalizeTranscriptText(item.reasoning);
+  const reasoning = normalizeTranscriptText(readableReasoning(item.reasoning));
   if (!content && !reasoning) {
     return null;
   }

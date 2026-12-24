@@ -1,4 +1,34 @@
+import pressAction from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopComposerPressAction.json";
+import pressOwner from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopComposerPressOwner.json";
+import pressRepeat from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopComposerPressRepeat.json";
+import pressGreen from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopComposerPress.sample-1.json";
+import { preferences } from "../src/ui/preferences";
+import traceSteerAfterStop from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptSteerAfterStop.json";
+import traceUnfenced from "../../../crates/gents/proofs/tla/generated/traces/MCConversationVisibilityUnfenced.json";
+import traceHandoff from "../../../crates/gents/proofs/tla/generated/traces/MCConversationVisibilityHandoff.json";
+import { chat } from "../src/hooks/chatStore";
+import traceBlink from "../../../crates/gents/proofs/tla/generated/traces/MCInterruptDeliveryBlink.json";
+import traceReopen from "../../../crates/gents/proofs/tla/generated/traces/MCInterruptDeliveryReopen.json";
+import traceClaim from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptClaim.json";
+import traceDraft from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptDraft.json";
+import traceDuplicate from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptDuplicate.json";
+import traceForget from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptForget.json";
+import traceLateAck from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptLateAck.json";
+import traceLateFailure from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptLateFailure.json";
+import traceNavigation from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptNavigation.json";
+import traceObserved from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptObserved.json";
+import traceQueue from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptQueue.json";
+import traceReceipt from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptReceipt.json";
+import traceRepeat from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptRepeat.json";
+import traceSubmit from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptSubmit.json";
+import traceUnseen from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptUnseen.json";
+import traceWaiting from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterruptWaiting.json";
+import traceGreen1 from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterrupt.sample-1.json";
+import traceGreen2 from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterrupt.sample-2.json";
+import traceGreen3 from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterrupt.sample-3.json";
+import traceGreen4 from "../../../crates/gents/proofs/tla/generated/traces/MCDesktopInterrupt.sample-4.json";
 import { acceptedChat, acceptedChatReply } from "./chat-delivery-fixture";
+import { deferred } from "./deferred";
 import { goalDeliveryStorage } from "./goal-delivery-storage";
 import {
   act,
@@ -359,10 +389,10 @@ describe("SessionScreen canonical composer admission", () => {
     expect(sendChatMessage).not.toHaveBeenCalled();
   });
 
-  it("queues a follow-up by default, and steers one sent with the modified Enter", async () => {
+  it("steers a follow-up by default, and queues one sent with the modified Enter", async () => {
     for (const [metaKey, delivery] of [
-      [false, "queue"],
-      [true, "steer"],
+      [false, "steer"],
+      [true, "queue"],
     ] as const) {
       let release!: () => void;
       const pending = new Promise<void>((resolve) => (release = resolve));
@@ -396,7 +426,8 @@ describe("SessionScreen canonical composer admission", () => {
     renderScreen(app);
     expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
     typeInComposer(screen.getByLabelText("Message"), "follow up");
-    expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Steer" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
 
     hold(app, heldSession({ turnState: "interrupted" }));
     expect(screen.getByRole("button", { name: "Send" })).toBeEnabled();
@@ -432,6 +463,813 @@ const userEntry = (
 });
 
 describe("SessionScreen messages queued behind a running turn", () => {
+  it.each([
+    traceClaim,
+    traceSteerAfterStop,
+    traceDraft,
+    traceDuplicate,
+    traceForget,
+    traceLateAck,
+    traceLateFailure,
+    traceNavigation,
+    traceObserved,
+    traceQueue,
+    traceReceipt,
+    traceRepeat,
+    traceSubmit,
+    traceUnseen,
+    traceWaiting,
+    traceGreen1,
+    traceGreen2,
+    traceGreen3,
+    traceGreen4,
+  ])("replays $config through the session composer", async (trace) => {
+    expect(trace.spec).toBe("DesktopInterrupt");
+    const replies = new Map<string, ReturnType<typeof deferred<void>>>();
+    const interruptRequest = vi.fn(({ requestId }: { requestId: string }) => {
+      const reply = deferred();
+      replies.set(requestId, reply);
+      return reply.promise;
+    });
+    const accepted = deferred();
+    const sendChatMessage = vi.fn(async (request: ChatSendRequest) => {
+      await accepted.promise;
+      return acceptedChat(request);
+    });
+    const message = "one follow-up";
+    type Snapshot = (typeof trace.steps)[number]["after"];
+    const id = (actor: string) =>
+      actor === "U" ? sendChatMessage.mock.calls[0]![0].requestId! : actor;
+    const owner = (s: Snapshot) => (s.away ? "X" : s.turn);
+    const snapshot = (s: Snapshot) => {
+      const turn = owner(s);
+      const requestId = sendChatMessage.mock.calls[0]?.[0].requestId;
+      const queued = s.input === "queued";
+      const published = s.input === "published";
+      const folded = s.input === "folded";
+      const claimed = s.input === "claimed";
+      const observed = (s.observed as string[]).includes(turn);
+      return heldSession({
+        sessionId: s.away ? "other" : "session",
+        turnState: s.away
+          ? "running"
+          : s.life === "waiting_for_claim"
+            ? "waitingForClaim"
+            : s.life,
+        latestRequestId: id(turn),
+        latestRequestOutcome: observed
+          ? {
+              failureReason: null,
+              cancelCause: {
+                cause: "userCancelled",
+                source: "requestInterrupt",
+                confidence: "direct",
+                at: null,
+                evidence: [],
+              },
+            }
+          : null,
+        queuedTurns: queued && turn === "A" ? [queuedTurn(requestId!, message)] : [],
+        pendingQueue:
+          queued || published
+            ? [
+                {
+                  requestId: requestId!,
+                  requestDocId: "doc-U",
+                  editable: true,
+                  steerable: true,
+                  content: message,
+                  editGroup: "group",
+                },
+              ]
+            : null,
+        foldedInputs: folded
+          ? [{ requestId: requestId!, foldedIntoRequestId: "A" }]
+          : [],
+        timelineItems:
+          folded || claimed
+            ? [userEntry("authored:doc-U:prompt", 1, message, requestId!)]
+            : published
+              ? [
+                  {
+                    ...queuedTurn(requestId!, message),
+                    kind: "pendingUserTurn",
+                    itemKey: "pending:doc-U",
+                  },
+                ]
+              : [],
+      });
+    };
+    const { app } = screenApp({
+      session: snapshot(trace.steps[0]!.before),
+      api: { interruptRequest },
+      sendChatMessage,
+    });
+    renderScreen(app);
+    const field = () => screen.getByLabelText("Message");
+    const button = (name: string) => screen.getByRole("button", { name });
+    for (const { action, actor, before, after } of trace.steps) {
+      switch (action) {
+        case "Write":
+          typeInComposer(field(), message);
+          break;
+        case "Send":
+          await act(async () => {
+            fireEvent.keyDown(field(), {
+              key: "Enter",
+              metaKey: after.delivery === "queue",
+            });
+          });
+          await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+          expect(sendChatMessage.mock.calls[0]![0].delivery).toBe(after.delivery);
+          break;
+        case "Click":
+        case "Escape": {
+          const calls = interruptRequest.mock.calls.length;
+          if (action === "Click" && before.draft) {
+            await userEvent.click(button("Add to message"));
+            await userEvent.click(
+              await screen.findByRole("menuitem", { name: "Stop current turn" }),
+            );
+          } else if (action === "Click") fireEvent.click(button("Stop"));
+          else fireEvent.keyDown(field(), { key: "Escape", repeat: before.held });
+          if (action === "Escape" && before.held)
+            expect(interruptRequest).toHaveBeenCalledTimes(calls);
+          else {
+            expect(interruptRequest).toHaveBeenCalledTimes(calls + 1);
+            expect(interruptRequest).toHaveBeenLastCalledWith({
+              nodeDid: NODE,
+              requestId: id(owner(before)),
+              cause: "userCancelled",
+            });
+          }
+          break;
+        }
+        case "KeyUp":
+          fireEvent.keyUp(field(), { key: "Escape" });
+          break;
+        case "Accept":
+        case "Reject": {
+          const request = id(String(actor));
+          const reply = replies.get(request)!;
+          replies.delete(request);
+          await act(async () => {
+            if (action === "Accept") reply.resolve();
+            else reply.reject(new Error("interrupt refused"));
+          });
+          break;
+        }
+        case "Navigate":
+        case "Start":
+        case "Handoff":
+        case "ObserveStop":
+        case "ObserveQueue":
+        case "Publish":
+        case "Claim":
+        case "Fold":
+          hold(app, snapshot(after));
+          break;
+        case "Acknowledge":
+          await act(async () => accepted.resolve());
+          break;
+        default:
+          throw new Error("Unmapped DesktopInterrupt step " + action);
+      }
+      const current = owner(after);
+      // The fault traces corrupt requested. The model's independent obligation
+      // survives the reply. A held key must never create a new obligation.
+      const owed: readonly string[] = after.repeatedStop ? before.owed : after.owed;
+      const chat = app.stores.chat.getState();
+      expect(chat.stoppingTurns).toHaveLength(owed.length);
+      for (const turn of owed)
+        expect(chat.stoppingTurns).toContainEqual({
+          nodeDid: NODE,
+          sessionId: turn === "X" ? "other" : "session",
+          requestId: id(turn),
+        });
+      if (!after.away && after.life === "completed") {
+        expect(screen.queryByRole("button", { name: /^Stop(ping…)?$/ })).toBeNull();
+        const calls = interruptRequest.mock.calls.length;
+        fireEvent.keyDown(field(), { key: "Escape" });
+        expect(interruptRequest).toHaveBeenCalledTimes(calls);
+      } else {
+        const stopping =
+          owed.includes(current) || (after.observed as string[]).includes(current);
+        if (after.draft) {
+          expect(
+            button(!stopping && after.life === "running" ? "Steer" : "Queue"),
+          ).toBeEnabled();
+        } else if (stopping) expect(button("Stopping…")).toBeDisabled();
+        else expect(button("Stop")).toBeEnabled();
+      }
+      if (after.draft) expect(composerText(field())).toBe(message);
+      if (after.input === "queued" || (after.input === "sent" && after.ack)) {
+        expect(screen.getAllByTestId("queued-input")).toHaveLength(1);
+        expect(screen.getByTestId("queued-input")).toHaveTextContent(message);
+        expect(screen.getByTestId("transcript-panel")).not.toHaveTextContent(message);
+      }
+      if (["published", "folded", "claimed"].includes(after.input)) {
+        expect(chat.optimisticPendingTurn).toBeNull();
+        expect(screen.queryByTestId("queued-input")).toBeNull();
+        expect(screen.getByTestId("transcript-panel")).toHaveTextContent(message);
+      }
+    }
+    await act(async () => accepted.resolve());
+  });
+
+  it.each([pressAction, pressOwner, pressRepeat, pressGreen])(
+    "replays $config through the shared action button",
+    async (trace) => {
+      const interruptRequest = vi.fn(() => new Promise<void>(() => {}));
+      const first = trace.steps[0]!.before;
+      const session = heldSession({
+        turnState: "running",
+        latestRequestId: first.owner,
+      });
+      const { app, sendChatMessage } = screenApp({
+        session,
+        api: { interruptRequest },
+      });
+      renderScreen(app);
+      const field = screen.getByLabelText("Message");
+      if (first.draft) typeInComposer(field, "one more thing");
+      const primary = () =>
+        within(screen.getByTestId("composer")).getByRole("button", {
+          name: /^(Stop|Steer)$/,
+        });
+      for (const { action, after } of trace.steps) {
+        switch (action) {
+          case "Press":
+            fireEvent.pointerDown(primary());
+            break;
+          case "Handoff":
+            hold(app, { ...session, latestRequestId: after.owner });
+            break;
+          case "Clear":
+            typeInComposer(field, "");
+            break;
+          case "Release":
+            fireEvent.pointerUp(primary());
+            await act(async () => {
+              fireEvent.click(primary());
+            });
+            break;
+          case "Repeat":
+            expect(fireEvent.keyDown(primary(), { key: "Enter", repeat: true })).toBe(
+              false,
+            );
+            break;
+          default:
+            throw new Error("Unmapped button step " + action);
+        }
+        expect(interruptRequest).toHaveBeenCalledTimes(
+          after.result === "ok" && !first.draft ? 1 : 0,
+        );
+        expect(sendChatMessage).toHaveBeenCalledTimes(
+          after.result === "ok" && first.draft ? 1 : 0,
+        );
+      }
+    },
+  );
+
+  it("blocks held Enter and a Space press crossing a handoff", async () => {
+    const interruptRequest = vi.fn(() => new Promise<void>(() => {}));
+    const session = heldSession({ turnState: "running", latestRequestId: "A" });
+    const { app } = screenApp({ session, api: { interruptRequest } });
+    renderScreen(app);
+    const user = userEvent.setup();
+    const stop = screen.getByRole("button", { name: "Stop" });
+    stop.focus();
+    await user.keyboard("[Space>]");
+    hold(app, { ...session, latestRequestId: "B" });
+    await user.keyboard("[/Space]");
+    expect(fireEvent.keyDown(stop, { key: "Enter", repeat: true })).toBe(false);
+    expect(interruptRequest).not.toHaveBeenCalled();
+    await user.keyboard("[Enter]");
+    expect(interruptRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: "B" }),
+    );
+  });
+
+  it("ignores a held Stop across handoff and accepts a fresh press", async () => {
+    const interruptRequest = vi.fn(() => new Promise<void>(() => {}));
+    const session = heldSession({ turnState: "running", latestRequestId: "A" });
+    const { app } = screenApp({ session, api: { interruptRequest } });
+    renderScreen(app);
+    const stop = () => screen.getByRole("button", { name: "Stop" });
+    const user = userEvent.setup();
+    await user.pointer({ target: stop(), keys: "[MouseLeft>]" });
+    hold(app, { ...session, latestRequestId: "B" });
+    await user.pointer({ target: stop(), keys: "[/MouseLeft]" });
+    expect(interruptRequest).not.toHaveBeenCalled();
+    await user.click(stop());
+    expect(interruptRequest).toHaveBeenCalledWith(
+      expect.objectContaining({ requestId: "B" }),
+    );
+  });
+
+  it("closes the draft action menu when its turn changes", async () => {
+    const interruptRequest = vi.fn(() => new Promise<void>(() => {}));
+    const session = heldSession({ turnState: "running", latestRequestId: "A" });
+    const { app, sendChatMessage } = screenApp({ session, api: { interruptRequest } });
+    renderScreen(app);
+    typeInComposer(screen.getByLabelText("Message"), "keep this");
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Add to message" }));
+    const item = await screen.findByRole("menuitem", { name: "Stop current turn" });
+    await user.pointer({ target: item, keys: "[MouseLeft>]" });
+    hold(app, { ...session, latestRequestId: "B" });
+    expect(item).not.toBeInTheDocument();
+    await user.pointer({ target: document.body, keys: "[/MouseLeft]" });
+    expect(interruptRequest).not.toHaveBeenCalled();
+    expect(sendChatMessage).not.toHaveBeenCalled();
+    expect(composerText(screen.getByLabelText("Message"))).toBe("keep this");
+  });
+
+  it("does not offer chat delivery for a pasted goal while busy", async () => {
+    const { app, sendChatMessage } = screenApp({
+      session: heldSession({ turnState: "running" }),
+    });
+    renderScreen(app);
+    const field = screen.getByLabelText("Message");
+    typeInComposer(field, "/goal Write docs");
+    expect(screen.getByRole("button", { name: "Set Goal" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+    expect(sendChatMessage).not.toHaveBeenCalled();
+    expect(composerText(field)).toBe("/goal Write docs");
+    await userEvent.click(screen.getByRole("button", { name: "Add to message" }));
+    expect(screen.queryByRole("menuitem", { name: "Queue for later" })).toBeNull();
+  });
+
+  it("offers the alternate delivery from the menu for either preference", async () => {
+    for (const setting of ["steer", "queue"] as const) {
+      preferences.setFollowUp(setting);
+      const { app, sendChatMessage } = screenApp({
+        session: heldSession({ turnState: "running" }),
+      });
+      const view = renderScreen(app);
+      try {
+        typeInComposer(screen.getByLabelText("Message"), "later");
+        expect(
+          screen.getByRole("button", { name: setting === "steer" ? "Steer" : "Queue" }),
+        ).toBeEnabled();
+        expect(screen.queryByRole("button", { name: "Send" })).toBeNull();
+        await userEvent.click(screen.getByRole("button", { name: "Add to message" }));
+        const alternate = setting === "steer" ? "Queue for later" : "Steer this turn";
+        await userEvent.click(await screen.findByRole("menuitem", { name: alternate }));
+        await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+        expect(sendChatMessage.mock.calls[0]![0].delivery).toBe(
+          setting === "steer" ? "queue" : "steer",
+        );
+      } finally {
+        view.unmount();
+        preferences.setFollowUp("steer");
+      }
+    }
+  });
+
+  it("keeps Stop reachable with a draft and never steers into a stopping turn", async () => {
+    const interruptRequest = vi.fn(() => new Promise<void>(() => {}));
+    const { app, sendChatMessage } = screenApp({
+      session: heldSession({ turnState: "running" }),
+      api: { interruptRequest },
+    });
+    renderScreen(app);
+    const field = screen.getByLabelText("Message");
+    fireEvent.keyDown(field, { key: "Enter" });
+    expect(interruptRequest).not.toHaveBeenCalled();
+    typeInComposer(field, "save this");
+    await userEvent.click(screen.getByRole("button", { name: "Add to message" }));
+    await userEvent.click(
+      await screen.findByRole("menuitem", { name: "Stop current turn" }),
+    );
+    expect(interruptRequest).toHaveBeenCalledTimes(1);
+    expect(composerText(field)).toBe("save this");
+    expect(screen.getByRole("button", { name: "Queue" })).toBeEnabled();
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+    expect(sendChatMessage.mock.calls[0]![0].delivery).toBe("queue");
+  });
+
+  it("sends a direct steer from the composer without needing a keyboard shortcut", async () => {
+    const { app, sendChatMessage } = screenApp({
+      session: heldSession({ turnState: "running" }),
+    });
+    renderScreen(app);
+    typeInComposer(screen.getByLabelText("Message"), "use the other file");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+    });
+    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+    expect(sendChatMessage.mock.calls[0]![0]).toMatchObject({
+      delivery: "steer",
+      content: "use the other file",
+    });
+  });
+
+  it.each([traceUnfenced, traceHandoff])(
+    "resolves the physical queue before steering in $config",
+    async (trace) => {
+      const running = heldSession({
+        turnState: "running",
+        latestRequestId: "A",
+        latestRequestDocId: "doc-A",
+      });
+      const follow = queuedTurn("user", "one follow-up");
+      const delivered = deferred();
+      const steerPendingMessage = vi.fn(
+        async (request: { expectedTurnDocId?: string }) => {
+          await delivered.promise;
+          if (request.expectedTurnDocId !== current.latestRequestDocId)
+            throw new Error("Turn changed");
+          return { requestIds: [], requestDocIds: [] };
+        },
+      );
+      const read = deferred<DesktopSessionSnapshot>();
+      const fetchSessionSnapshot = vi.fn(() => read.promise);
+      const { app } = screenApp({
+        session: running,
+        api: { steerPendingMessage, fetchSessionSnapshot },
+      });
+      renderScreen(app);
+      const listed = {
+        ...running,
+        queuedTurns: [follow],
+        pendingQueue: [
+          {
+            requestId: "user",
+            requestDocId: "doc",
+            editable: true,
+            steerable: true,
+            editGroup: "group",
+            content: follow.content,
+          },
+        ],
+      };
+      let current = running;
+      for (const step of trace.steps) {
+        switch (step.action) {
+          case "Send":
+            act(() =>
+              chat.showPendingTurn(
+                app.stores.chat,
+                {
+                  ...follow,
+                  nodeDid: NODE,
+                  sessionId: running.sessionId,
+                  queuedBehind: "A",
+                },
+                true,
+              ),
+            );
+            expect(screen.getByRole("button", { name: "Steer" })).toBeEnabled();
+            break;
+          case "Click":
+            fireEvent.click(screen.getByRole("button", { name: "Steer" }));
+            expect(screen.getByRole("button", { name: "Steering…" })).toBeDisabled();
+            if (!step.before.listed) expect(steerPendingMessage).not.toHaveBeenCalled();
+            break;
+          case "QueueRead":
+            hold(app, listed);
+            break;
+          case "Handoff":
+            current = { ...listed, latestRequestId: "B", latestRequestDocId: "doc-B" };
+            hold(app, current);
+            break;
+          case "Deliver":
+            expect(steerPendingMessage).toHaveBeenCalledWith(
+              expect.objectContaining({ expectedTurnDocId: "doc-A" }),
+            );
+            await act(async () => {
+              delivered.resolve();
+              read.resolve(current);
+            });
+            expect(steerPendingMessage.mock.results[0]?.value).toBeDefined();
+            await expect(steerPendingMessage.mock.results[0]!.value).rejects.toThrow(
+              "Turn changed",
+            );
+            break;
+          default:
+            throw new Error(step.action);
+        }
+      }
+      await act(async () => {
+        read.resolve(listed);
+        delivered.resolve();
+      });
+      if (current === running) {
+        expect(steerPendingMessage).toHaveBeenCalledTimes(1);
+        expect(steerPendingMessage).toHaveBeenCalledWith({
+          sessionId: "session",
+          nodeDid: NODE,
+          requestDocId: "doc",
+          expectedTurnDocId: "doc-A",
+          expectedRequestDocIds: ["doc"],
+        });
+      } else expect(steerPendingMessage).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("isolates queued receipts and terminal output by node and physical owner", () => {
+    const session = heldSession({ turnState: "running", latestRequestDocId: "one" });
+    const { app } = screenApp({ session });
+    renderScreen(app);
+    act(() =>
+      chat.showPendingTurn(
+        app.stores.chat,
+        { ...queuedTurn("q", "local only"), nodeDid: NODE, sessionId: "session" },
+        true,
+      ),
+    );
+    expect(screen.getByTestId("queued-input")).toHaveTextContent("local only");
+    act(() => app.stores.selection.setState({ nodeDid: "another" }));
+    hold(app, { ...session, nodeDid: "another", latestRequestId: "q" });
+    expect(screen.queryByText("local only")).toBeNull();
+    expect(app.stores.chat.getState().optimisticPendingTurn?.requestId).toBe("q");
+    act(() => app.stores.selection.setState({ nodeDid: NODE }));
+    hold(app, {
+      ...session,
+      turnState: "completed",
+      timelineItems: [
+        {
+          kind: "assistantMessage",
+          itemKey: "partial",
+          requestId: "request",
+          sequence: 1,
+          content: "saved output",
+          reasoning: null,
+          timestamp: null,
+          reconstruction: { state: "ready" },
+        },
+      ],
+    });
+    hold(app, session);
+    expect(app.stores.session.getState().session?.timelineItems[0]?.itemKey).toBe(
+      "partial",
+    );
+    hold(app, { ...session, latestRequestDocId: "two" });
+    expect(app.stores.session.getState().session?.turnState).toBe("running");
+  });
+
+  it.each([traceBlink, traceReopen])(
+    "keeps interrupt feedback stable through $config",
+    (trace) => {
+      const running = heldSession({ latestRequestId: "A", turnState: "running" });
+      const { app } = screenApp({ session: running });
+      renderScreen(app);
+      const cancelled = {
+        failureReason: null,
+        cancelCause: {
+          cause: "userCancelled",
+          source: "requestInterrupt",
+          confidence: "direct",
+          at: null,
+          evidence: [],
+        },
+      } as const;
+      for (const { action, before } of trace.steps) {
+        switch (action) {
+          case "Commit":
+          case "FinishWrite":
+          case "Read":
+            break; // Internal runtime steps have no projection yet.
+          case "Notice":
+          case "Settle":
+            hold(app, {
+              ...running,
+              turnState: action === "Settle" ? "interrupted" : "running",
+              latestRequestOutcome: {
+                ...cancelled,
+                cancelCause: { ...cancelled.cancelCause, evidence: [] },
+              },
+            });
+            break;
+          case "Refresh":
+            hold(app, { ...running, queuedTurns: [queuedTurn("B", "later input")] });
+            expect(screen.getByTestId("queued-input")).toHaveTextContent("later input");
+            expect(screen.queryByRole("button", { name: "Stop" })).toBeNull();
+            if (before.seen === "interrupted")
+              expect(screen.getByTestId("stopped-notice")).toBeVisible();
+            else
+              expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+            break;
+          default:
+            throw new Error("Unexpected interrupt delivery action " + action);
+        }
+      }
+      hold(app, { ...running, latestRequestId: "B" });
+      expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    },
+  );
+
+  it.each(["running", "waitingForClaim"])(
+    "interrupts the %s owner during a follow-up submission",
+    async (turnState) => {
+      const held = deferred();
+      const interruptRequest = vi.fn().mockResolvedValue({});
+      const sendChatMessage = vi.fn(async (request: ChatSendRequest) => {
+        await held.promise;
+        return acceptedChat(request);
+      });
+      const { app } = screenApp({
+        session: heldSession({ turnState, latestRequestId: "A" }),
+        api: { interruptRequest },
+        sendChatMessage,
+      });
+      renderScreen(app);
+      const field = screen.getByLabelText("Message");
+      typeInComposer(field, "follow up");
+      await act(async () => {
+        fireEvent.keyDown(field, { key: "Enter" });
+      });
+      await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+      const button = screen.getByRole("button", { name: "Stop" });
+      act(() => {
+        field.dispatchEvent(
+          new KeyboardEvent("keydown", {
+            key: "Escape",
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        button.click();
+      });
+      expect(interruptRequest).toHaveBeenCalledExactlyOnceWith({
+        nodeDid: NODE,
+        requestId: "A",
+        cause: "userCancelled",
+      });
+      await act(async () => held.resolve());
+      expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+    },
+  );
+
+  it("offers queued Steer only from claim until Stop starts", async () => {
+    const session = heldSession({
+      turnState: "waitingForClaim",
+      latestRequestId: "A",
+      queuedTurns: [queuedTurn("q", "do this later")],
+      pendingQueue: [
+        {
+          requestId: "q",
+          requestDocId: "q-doc",
+          editable: true,
+          steerable: true,
+          editGroup: "same",
+          content: "do this later",
+        },
+      ],
+    });
+    const { app } = screenApp({
+      session,
+      api: { interruptRequest: vi.fn().mockResolvedValue({ accepted: true }) },
+    });
+    renderScreen(app);
+    expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+    hold(app, { ...session, turnState: "running" });
+    expect(screen.getByRole("button", { name: "Steer" })).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    });
+    expect(screen.getByRole("button", { name: "Stopping…" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();
+    expect(screen.getByTestId("queued-input")).toHaveTextContent("do this later");
+  });
+
+  it("does not steer a late send receipt into the next owner", async () => {
+    const accepted = deferred();
+    const sendChatMessage = vi.fn(async (request: ChatSendRequest) => {
+      await accepted.promise;
+      return acceptedChat(request);
+    });
+    const first = heldSession({
+      turnState: "running",
+      latestRequestId: "A",
+      latestRequestDocId: "doc-A",
+    });
+    const { app } = screenApp({ session: first, sendChatMessage });
+    renderScreen(app);
+    const field = screen.getByLabelText("Message");
+    typeInComposer(field, "for A");
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true });
+    await waitFor(() => expect(sendChatMessage).toHaveBeenCalledTimes(1));
+    hold(app, { ...first, latestRequestId: "B", latestRequestDocId: "doc-B" });
+    await act(async () => accepted.resolve());
+    expect(screen.getByTestId("queued-input")).toHaveTextContent("for A");
+    expect(screen.queryByRole("button", { name: "Steer" })).toBeNull();
+    expect(app.stores.chat.getState().sentTurns.at(-1)).toMatchObject({
+      queuedBehind: "A",
+      queuedBehindDoc: "doc-A",
+    });
+  });
+
+  it("stops the physical request shown by the bridge", async () => {
+    const interruptRequest = vi.fn().mockResolvedValue({
+      requestId: "A",
+      accepted: true,
+      interruptedAt: "2026-12-20T00:00:00Z",
+    });
+    const session = heldSession({
+      turnState: "running",
+      latestRequestId: "A",
+      latestRequestDocId: "doc-A",
+    });
+    const { app } = screenApp({ session, api: { interruptRequest } });
+    renderScreen(app);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    });
+    expect(interruptRequest).toHaveBeenCalledExactlyOnceWith({
+      nodeDid: NODE,
+      requestId: "A",
+      requestDocId: "doc-A",
+      cause: "userCancelled",
+    });
+    expect(
+      app.stores.session.getState().session?.latestRequestOutcome?.cancelCause?.source,
+    ).toBe("requestInterrupt");
+    hold(app, { ...session, latestRequestDocId: "doc-B" });
+    expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
+  });
+
+  it("leaves modified Escape and composition to the editor", () => {
+    const interruptRequest = vi.fn();
+    const { app } = screenApp({
+      session: heldSession({ turnState: "running" }),
+      api: { interruptRequest },
+    });
+    renderScreen(app);
+    for (const options of [
+      { isComposing: true },
+      { ctrlKey: true },
+      { shiftKey: true },
+      { metaKey: true },
+      { altKey: true },
+    ]) {
+      fireEvent.keyDown(screen.getByLabelText("Message"), {
+        key: "Escape",
+        ...options,
+      });
+    }
+    expect(interruptRequest).not.toHaveBeenCalled();
+  });
+
+  it("keeps pending user input visible once across a background handoff", () => {
+    const queue = [
+      {
+        requestId: "wake",
+        requestDocId: "doc-wake",
+        content: "internal wake",
+        editable: false,
+        steerable: false,
+        editGroup: null,
+      },
+      {
+        requestId: "user",
+        requestDocId: "doc-user",
+        content: "answer me",
+        editable: true,
+        steerable: true,
+        editGroup: "group",
+      },
+    ];
+    const before = heldSession({
+      turnState: "running",
+      latestRequestId: "background",
+      pendingQueue: queue,
+      queuedTurns: [queuedTurn("user", "answer me")],
+    });
+    const { app } = screenApp({ session: before });
+    renderScreen(app);
+    for (const snapshot of [
+      before,
+      heldSession({
+        turnState: "interrupted",
+        latestRequestId: "background",
+        pendingQueue: queue,
+      }),
+      heldSession({
+        turnState: "running",
+        latestRequestId: "scheduled",
+        pendingQueue: queue,
+      }),
+    ]) {
+      hold(app, snapshot);
+      expect(screen.getAllByTestId("queued-input")).toHaveLength(1);
+      expect(screen.getByTestId("queued-inputs")).toHaveTextContent("1 queued");
+      expect(screen.getByTestId("queued-input")).toHaveTextContent("answer me");
+      expect(screen.queryByText("internal wake")).toBeNull();
+    }
+    hold(
+      app,
+      heldSession({ turnState: "running", latestRequestId: "user", pendingQueue: [] }),
+    );
+    expect(screen.queryByTestId("queued-input")).toBeNull();
+  });
+
   it("stops the background request while retaining queued user messages", async () => {
     const interruptRequest = vi.fn().mockResolvedValue({});
     const { app } = screenApp({
@@ -469,7 +1307,7 @@ describe("SessionScreen messages queued behind a running turn", () => {
     expect(message).not.toHaveAttribute("aria-disabled");
     expect(screen.getByRole("button", { name: "Stop" })).toBeEnabled();
     await typeText(message, "one more thing");
-    await user.click(screen.getByRole("button", { name: "Send" }));
+    await user.click(screen.getByRole("button", { name: "Steer" }));
     expect(sendChatMessage).toHaveBeenCalledWith(
       expect.objectContaining({ content: "one more thing", sessionId: "session" }),
     );

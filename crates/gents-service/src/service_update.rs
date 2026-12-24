@@ -48,6 +48,7 @@ struct Plan {
     enabled: bool,
     accepted_deadline: String,
     p2p_enabled: bool,
+    target_p2p_transport: Option<crate::args::P2pTransportArg>,
     prior_peer_id: Option<String>,
     service_config_dir: PathBuf,
     user_home: PathBuf,
@@ -414,9 +415,15 @@ where
 }
 
 pub(crate) fn metadata(schema_checked: bool) -> serde_json::Value {
-    serde_json::json!({"handoff_version":1,"os":std::env::consts::OS,"arch":std::env::consts::ARCH,
-        "schema_checked":schema_checked,"service_label":crate::native_service::SERVICE_LABEL,
-        "systemd_unit":crate::native_service::SYSTEMD_UNIT})
+    serde_json::json!({
+        "handoff_version": 1,
+        "os": std::env::consts::OS,
+        "arch": std::env::consts::ARCH,
+        "schema_checked": schema_checked,
+        "network_p2p_transport": true,
+        "service_label": crate::native_service::SERVICE_LABEL,
+        "systemd_unit": crate::native_service::SYSTEMD_UNIT
+    })
 }
 
 pub async fn run(home: PathBuf, id: uuid::Uuid) -> Result<()> {

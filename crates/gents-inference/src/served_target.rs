@@ -38,11 +38,15 @@ fn served_target(attempts: &[TurnAttempt]) -> Option<ServedTarget> {
         .and_then(|attempt| attempt.target.clone())
 }
 
-fn switch_reason(previous: &ServedTarget, history: &[TurnAttempt]) -> SwitchReason {
-    match history.iter().rev().find(|attempt| {
-        attempt.target.as_ref() == Some(previous)
-            && (attempt.reached_provider || attempt.usage_limited)
-    }) {
+fn switch_reason(previous: &ServedTarget, history: &[TurnAttempts]) -> SwitchReason {
+    match history
+        .iter()
+        .rev()
+        .flat_map(|turn| turn.attempts.iter().rev())
+        .find(|attempt| {
+            attempt.target.as_ref() == Some(previous)
+                && (attempt.reached_provider || attempt.usage_limited)
+        }) {
         Some(attempt) if attempt.usage_limited => SwitchReason {
             kind: SwitchReasonKind::UsageLimit,
             backend_id: previous.backend_id.clone(),
@@ -58,10 +62,8 @@ fn switch_reason(previous: &ServedTarget, history: &[TurnAttempt]) -> SwitchReas
 
 pub fn project_turn_targets(turns: &[TurnAttempts]) -> Vec<TurnTargetProjection> {
     let mut previous: Option<ServedTarget> = None;
-    let mut history = Vec::new();
     let mut projections = Vec::with_capacity(turns.len());
-    for turn in turns {
-        history.extend(turn.attempts.iter().cloned());
+    for (i, turn) in turns.iter().enumerate() {
         let Some(current) = served_target(&turn.attempts) else {
             projections.push(TurnTargetProjection {
                 served: None,
@@ -74,7 +76,7 @@ pub fn project_turn_targets(turns: &[TurnAttempts]) -> Vec<TurnTargetProjection>
         let (switched_from, reason, show_notice) = match previous.as_ref() {
             Some(before) if *before != current => (
                 Some(before.clone()),
-                Some(switch_reason(before, &history)),
+                Some(switch_reason(before, &turns[..=i])),
                 turn.notify_on_switch,
             ),
             _ => (None, None, false),
@@ -165,12 +167,12 @@ fn switch_notice(
     }
 }
 
-fn call_order(row: &InferenceCallRow) -> (String, i64, i64, String) {
+fn call_order(row: &InferenceCallRow) -> (&str, i64, i64, &str) {
     (
-        row.queued_at.clone().unwrap_or_default(),
+        row.queued_at.as_deref().unwrap_or_default(),
         row.call_seq.unwrap_or(i64::MAX),
         row.attempt.unwrap_or(i64::MAX),
-        row.call_id.clone(),
+        &row.call_id,
     )
 }
 
@@ -179,21 +181,21 @@ pub fn project_served_turns(
     profiles: &[InferenceProfile],
 ) -> Vec<ServedTurn> {
     let mut ordered = calls.iter().collect::<Vec<_>>();
-    ordered.sort_by_key(|row| call_order(row));
+    ordered.sort_by_key(|&row| call_order(row));
 
-    let mut groups: Vec<(String, Vec<&InferenceCallRow>)> = Vec::new();
+    let mut groups: Vec<(&str, Vec<&InferenceCallRow>)> = Vec::new();
     let mut indexes = RapidHashMap::new();
     for row in ordered {
         let key = row
             .request_doc_id
-            .clone()
-            .or_else(|| row.request_id.clone())
-            .unwrap_or_else(|| row.call_id.clone());
-        let index = match indexes.get(&key).copied() {
+            .as_deref()
+            .or(row.request_id.as_deref())
+            .unwrap_or(&row.call_id);
+        let index = match indexes.get(key).copied() {
             Some(index) => index,
             None => {
                 let index = groups.len();
-                indexes.insert(key.clone(), index);
+                indexes.insert(key, index);
                 groups.push((key, Vec::new()));
                 index
             }
@@ -217,8 +219,9 @@ pub fn project_served_turns(
             let request_id = rows
                 .iter()
                 .rev()
-                .find_map(|row| row.request_id.clone())
-                .unwrap_or(key);
+                .find_map(|row| row.request_id.as_deref())
+                .unwrap_or(key)
+                .to_owned();
             let notice = projection
                 .show_notice
                 .then(|| {
@@ -246,7 +249,7 @@ pub async fn load_session_turn_targets(
     node_did: &str,
     session_id: &str,
 ) -> std::result::Result<Vec<ServedTurn>, gents_store::views::ViewError> {
-    let calls = crate::views::activity::InferenceCalls::new(node_did).session(session_id);
+    let calls = crate::views::activity::InferenceCalls::new(node_did).session_targets(session_id);
     let profiles = ProfileList::new(node_did);
     let (calls, profiles) = gents_store::views::read_views(reader, &(calls, profiles)).await?;
     let profiles = profiles

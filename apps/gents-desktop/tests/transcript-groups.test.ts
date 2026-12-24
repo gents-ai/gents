@@ -8,7 +8,7 @@ import {
   groupLabel,
   groupTranscript,
   isWakePrompt,
-  liveGroupLabel,
+  liveGroup,
 } from "@/screens/transcript-groups";
 import { assistantMessage, liveAssistant, userMessage } from "./timeline-fixture";
 
@@ -209,16 +209,25 @@ describe("naming a live group", () => {
     ({ ...tool(kind), statusKind: "running" }) as RenderedToolCallView;
   it("says what the newest call is doing while it runs", () => {
     expect(
-      liveGroupLabel([{ kind: "tool", key: "x", tool: running("fileEdit") }]),
+      liveGroup([{ kind: "tool", key: "x", tool: running("fileEdit") }])?.label,
     ).toBe("Editing a.rs…");
-    expect(liveGroupLabel([{ kind: "tool", key: "y", tool: running("command") }])).toBe(
-      "Running ls…",
-    );
+    expect(
+      liveGroup([{ kind: "tool", key: "y", tool: running("command") }])?.label,
+    ).toBe("Running ls…");
+  });
+  it("keeps the active command when a later call finishes first", () => {
+    const active = running("command");
+    if (active.presentation.kind !== "command") throw new Error("expected command");
+    active.presentation.command = "long ".repeat(20);
+    const live = liveGroup([
+      { kind: "tool", key: "first", tool: active },
+      { kind: "tool", key: "last", tool: tool("fileRead") },
+    ]);
+    expect(live?.tool).toBe(active);
+    expect(live?.label).toMatch(/^Running [^…]+…$/);
   });
   it("says nothing between calls or once done, so the summary shows", () => {
-    expect(
-      liveGroupLabel([{ kind: "tool", key: "z", tool: tool("fileRead") }]),
-    ).toBeNull();
+    expect(liveGroup([{ kind: "tool", key: "z", tool: tool("fileRead") }])).toBeNull();
   });
 });
 

@@ -12,9 +12,11 @@ pub enum GraphqlError {
     ReservedCollectionPrefix { name: String },
     #[error("invalid filter: empty")]
     EmptyFilter,
-    #[error("invalid filter: must be an object literal")]
+    #[error(
+        "invalid filter: must be a GraphQL object literal with unquoted keys, e.g. {{status: {{_eq: \"open\"}}}}"
+    )]
     FilterNotObject,
-    #[error("invalid filter: object keys are unquoted GraphQL names, e.g. {{kind: {{_eq: \"review\"}}}}")]
+    #[error("invalid filter: object keys are unquoted GraphQL names, e.g. {{status: {{_eq: \"open\"}}}}")]
     FilterQuotedKey,
     #[error("invalid filter: trailing content after the object literal")]
     FilterTrailingContent,

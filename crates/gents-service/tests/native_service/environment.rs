@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 
 use anyhow::Result;
-use gents_service::native_service::read_environment_file;
+use gents_service::native_service::{read_environment_file, AnotherHomesService};
 
 use super::{config, manager, ok, output, NativeServicePlatform, ScriptedRunner};
 
@@ -265,7 +265,7 @@ fn environment_replacement_cannot_take_over_another_home() -> Result<()> {
         let error = manager(config, platform, runner.clone())
             .install_with_environment(&BTreeMap::new())
             .unwrap_err();
-        assert!(error.to_string().contains("belongs to Gents home"));
+        assert!(AnotherHomesService::occurs_in(error.as_ref()));
         assert_eq!(fs::read(&path)?, before);
         assert!(runner.calls().is_empty());
     }

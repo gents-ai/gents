@@ -43,6 +43,7 @@ pub enum WaitKind {
     Backend,
     Configuration,
     Store,
+    Shutdown,
 }
 
 impl WaitKind {
@@ -51,6 +52,7 @@ impl WaitKind {
             Self::Backend => "backend",
             Self::Configuration => "configuration",
             Self::Store => "store",
+            Self::Shutdown => "shutdown",
         }
     }
 
@@ -58,6 +60,7 @@ impl WaitKind {
         match value.map(str::trim) {
             Some("configuration") => Self::Configuration,
             Some("store") => Self::Store,
+            Some("shutdown") => Self::Shutdown,
             _ => Self::Backend,
         }
     }
@@ -67,7 +70,7 @@ impl WaitKind {
 pub(crate) fn wake_backend_allowed(kind: WaitKind, same_backend: bool) -> bool {
     match kind {
         WaitKind::Backend | WaitKind::Store => same_backend,
-        WaitKind::Configuration => true,
+        WaitKind::Configuration | WaitKind::Shutdown => true,
     }
 }
 
@@ -83,12 +86,13 @@ pub(crate) fn wake_ready(
         WaitKind::Backend => due || fresh_healthy,
         WaitKind::Configuration => due || fresh_healthy || (at_claim && healthy_present),
         WaitKind::Store => due,
+        WaitKind::Shutdown => due || fresh_healthy || healthy_present,
     }
 }
 
 /// Lean `RuntimeReconcile.InFlightSelection.mergeWaitKind`.
 pub(crate) fn merge_wait_kind(previous_was_configuration: bool, next: WaitKind) -> WaitKind {
-    if previous_was_configuration {
+    if previous_was_configuration && !wake_backend_allowed(next, false) {
         WaitKind::Configuration
     } else {
         next
@@ -281,6 +285,23 @@ impl super::RequestLifecycle {
     /// caller abandonment, or contention) so it resumes after backoff.
     pub async fn park_for_store(&mut self) -> anyhow::Result<bool> {
         self.park_with_kind(WaitKind::Store, "park_for_store").await
+    }
+
+    /// Park an execution caught by graceful runtime shutdown after its open
+    /// provider attempt has been durably closed so the next process resumes it.
+    pub async fn park_for_shutdown(&mut self) -> anyhow::Result<bool> {
+        self.park_with_kind(WaitKind::Shutdown, "park_for_shutdown")
+            .await
+    }
+
+    /// Release local ownership after reconciling an ambiguous shutdown park
+    /// error against durable `WaitingForBackend` state.
+    pub async fn mark_already_parked(&mut self) {
+        if let Some(renewal_task) = self.renewal_task.take() {
+            renewal_task.stop().await;
+        }
+        self.execution_lease.take();
+        self.state = super::LocalLifecycleState::Parked;
     }
 
     async fn park_with_kind(&mut self, kind: WaitKind, action: &str) -> anyhow::Result<bool> {
@@ -716,10 +737,10 @@ async fn park_in_txn(
     {
         return Ok(ParkResult::Lost);
     }
-    let previous_was_configuration = metadata.as_ref().is_some_and(|wait| {
-        WaitKind::from_persisted(wait.wait_kind.as_deref()) == WaitKind::Configuration
+    let previous_allows_rebind = metadata.as_ref().is_some_and(|wait| {
+        wake_backend_allowed(WaitKind::from_persisted(wait.wait_kind.as_deref()), false)
     });
-    let effective_kind = merge_wait_kind(previous_was_configuration, kind);
+    let effective_kind = merge_wait_kind(previous_allows_rebind, kind);
     let wait_kind = escape_graphql_string(effective_kind.as_str());
     let mutation = if let Some(wait) = metadata {
         let wait_doc = escape_graphql_string(&wait.doc_id);

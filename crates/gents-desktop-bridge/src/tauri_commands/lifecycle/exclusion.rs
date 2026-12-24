@@ -25,6 +25,7 @@ pub(in crate::tauri_commands) async fn exclude_client(
             {
                 client_host = bridge.client_host.take();
             }
+            bridge.preview = None;
             (bridge.core.take(), bridge.updates_task.take())
         };
         if let Some(task) = updates_task {

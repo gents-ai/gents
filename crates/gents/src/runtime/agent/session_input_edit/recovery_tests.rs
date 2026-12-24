@@ -225,6 +225,7 @@ async fn edit_command(home: &EmbeddedHome, issued_at: DateTime<Utc>) -> SessionI
         )
         .await;
     let mut command = SessionInputEdit {
+        expected_turn_doc_id: None,
         version: SESSION_INPUT_EDIT_VERSION,
         command_id: uuid::Uuid::new_v4().to_string(),
         requester_did: did.to_owned(),

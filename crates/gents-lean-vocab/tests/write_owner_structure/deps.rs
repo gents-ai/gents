@@ -34,8 +34,8 @@ const WATCHED_CRYPTO_CRATES: &[&str] = &[
 const CRYPTO_DUPLICATES: &[(&str, usize, &str)] = &[
     (
         "base64",
-        4,
-        "spm_precompiled (0.13), swift-rs (0.21), async-graphql/hyper-util/oxc/reqwest (0.22), gents/defradb.rs/afterburner (0.23)",
+        3,
+        "swift-rs (0.21), async-graphql/hyper-util/oxc/reqwest (0.22), gents/defradb.rs/afterburner (0.23)",
     ),
     (
         "block-buffer",

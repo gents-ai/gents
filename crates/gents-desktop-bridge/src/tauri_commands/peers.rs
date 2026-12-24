@@ -12,6 +12,17 @@ use gents_store::client_error::BridgeError;
 use tauri::{AppHandle, Runtime, State};
 
 #[tauri::command]
+pub async fn desktop_runtime_invite_create(
+    node_did: String,
+    state: State<'_, DesktopAppState>,
+) -> Result<String, BridgeError> {
+    let core = current_core(&state)
+        .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
+    run_bridge_on_edge(async move { crate::commands::create_runtime_invite(&core, node_did).await })
+        .await
+}
+
+#[tauri::command]
 pub async fn desktop_runtime_access_request(
     request: RuntimeAccessConnectRequest,
     state: State<'_, DesktopAppState>,

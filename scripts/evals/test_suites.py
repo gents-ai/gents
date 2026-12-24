@@ -66,7 +66,7 @@ class ReleaseProvenanceTests(unittest.TestCase):
         matching = "0" * 64 + "+" + "1" * 40
         for stamp, current in [(f"{matching}-unpinned", f"{matching}-unpinned"), (f"{matching}-dirty-unpinned", matching),
                                (matching, f"{matching}-unpinned")]:
-            def run(command, **_):
+            def run(command, current=current, **_):
                 version = command[1:] == ["runtime", "version"]
                 return subprocess.CompletedProcess(command, 0, f"gents 1.0.0 ({revision})\n" if version else f"{current}\n")
 

@@ -10,6 +10,13 @@ fn main() {
     let mut args = std::env::args();
     let _program = args.next();
     let command = args.next();
+    if command.as_deref() == Some("__ux-preview") {
+        #[cfg(all(desktop, feature = "custom-protocol"))]
+        if gents_desktop_tauri_lib::preview::run(args).is_ok() {
+            return;
+        }
+        std::process::exit(1);
+    }
     if command.as_deref() == Some("__native-fs-runner") {
         if let Err(error) = gents_fs_runner::run_stdio_from_args(args) {
             gents_fs_runner::write_stdio_error(&error);

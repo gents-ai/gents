@@ -52,6 +52,7 @@ jobs:
         include:
           - target: x86_64-unknown-linux-gnu
             runner_arch: X64
+            runner_role: ci-release
             # ~228 GB free; use the fast workspace release shape.
             release_lto: "off"
             cargo_jobs: "8"
@@ -64,6 +65,7 @@ jobs:
             glibc_baseline: "2.36"
           - target: aarch64-unknown-linux-gnu
             runner_arch: ARM64
+            runner_role: ci-arm64
             # The ARM64 release runners serve a resident vLLM model in unified
             # memory, leaving only ~7-9 GB free. Disable LTO and cap parallelism
             # so the link fits. Cross-compiling on the X64 release runner is
@@ -76,7 +78,7 @@ jobs:
       - self-hosted
       - Linux
       - ${{ matrix.runner_arch }}
-      - ci-release
+      - ${{ matrix.runner_role }}
     container: ${{ matrix.container_image }}
     defaults:
       run:
@@ -137,23 +139,29 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
-      - name: Install native build dependencies
+      - name: Prepare native build dependencies
+        env:
+          BUILD_CONTAINER: ${{ matrix.container_image }}
         run: |
           set -euo pipefail
-          SUDO="sudo"
-          if [[ "$(id -u)" == "0" ]]; then
-            SUDO=""
+          packages=(binutils build-essential clang cmake libclang-dev libssl-dev pkg-config protobuf-compiler)
+          if [[ -n "${BUILD_CONTAINER}" ]]; then
+            apt-get update
+            apt-get install -y --no-install-recommends "${packages[@]}"
+          else
+            # A persistent host is provisioned outside Actions. Never mutate
+            # its package database from a release job.
+            missing=()
+            for package in "${packages[@]}"; do
+              if [[ "$(dpkg-query -W -f='${Status}' "$package" 2>/dev/null)" != "install ok installed" ]]; then
+                missing+=("$package")
+              fi
+            done
+            if (( ${#missing[@]} )); then
+              echo "::error::Install these dependencies on the runner host: ${missing[*]}"
+              exit 1
+            fi
           fi
-          ${SUDO} apt-get update
-          ${SUDO} apt-get install -y --no-install-recommends \
-            binutils \
-            build-essential \
-            clang \
-            cmake \
-            libclang-dev \
-            libssl-dev \
-            pkg-config \
-            protobuf-compiler
           protoc --version
 
       - name: Download the core packs built for this run

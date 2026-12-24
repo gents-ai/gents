@@ -8,6 +8,8 @@ pub mod args;
 pub mod desktop_op;
 pub mod init;
 pub mod jobs;
+pub mod mailbox;
+pub mod mcp_adapter;
 pub mod next_call;
 pub mod pack;
 pub mod packs;

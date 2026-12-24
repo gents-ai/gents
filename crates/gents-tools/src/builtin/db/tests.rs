@@ -39,17 +39,23 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
     let tool = DbTool::new().with_tools_category(true);
     let env = ToolCallEnvelope::default();
 
-    for (argv, expected_grant) in [
+    for (argv, expected_grant, self_grantable) in [
         (
             json!(["schema", "collection", "list"]),
             "Tools.built_ins.enable_schema_tool",
+            true,
         ),
-        (json!(["query", "find"]), "Tools.datastore"),
+        (json!(["query", "find"]), "Tools.datastore", true),
         (
             json!(["mutate", "preview", "create"]),
             "Tools.datastore.write_collections",
+            false,
         ),
-        (json!(["p2p", "status"]), "Tools.built_ins.enable_p2p_tool"),
+        (
+            json!(["p2p", "status"]),
+            "Tools.built_ins.enable_p2p_tool",
+            true,
+        ),
     ] {
         let err = tool
             .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
@@ -59,6 +65,15 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
         assert!(
             err.contains(expected_grant),
             "expected refusal naming {expected_grant}, got: {err}"
+        );
+        assert_eq!(
+            err.contains("After editing your own Tools, check the receipt; if applied, exit `script` and call the tool again without ending your reply"),
+            self_grantable,
+            "unexpected own-Tools timing hint for {argv}: {err}"
+        );
+        assert!(
+            !err.contains("next top-level turn"),
+            "refusal for {argv} must not invite ending the reply: {err}"
         );
     }
 
@@ -442,6 +457,111 @@ async fn db_tenant_bounded_refusals_never_suggest_schema_or_p2p_self_grants() {
     assert!(
         guided_err.contains("db query fields"),
         "tenant-bounded agent with db query must be guided to `db query fields`, got: {guided_err}"
+    );
+
+    node.shutdown().await.expect("shut down test node");
+}
+
+#[nuclei::test]
+async fn db_help_routes_query_verb_topics_when_granted_and_refuses_when_ungranted() {
+    let node = std::sync::Arc::new(defra_node::Node::builder().build().await.unwrap());
+    let env = ToolCallEnvelope::default();
+    let granted = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
+        node.clone(),
+        crate::builtin::defra_query::CollectionScope::all(),
+    ))
+    .with_schema(crate::builtin::schema_help::SchemaTool::new(node.clone()))
+    .with_tools_category(true);
+    let ungranted_with_tools = DbTool::new().with_tools_category(true);
+    let ungranted_without_tools = DbTool::new();
+
+    for topic in ["find", "count", "search", "explain"] {
+        for argv in [json!(["help", topic]), json!([topic, "--help"])] {
+            let reply: Value = serde_json::from_str(
+                &granted
+                    .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+                    .await
+                    .unwrap_or_else(|e| {
+                        panic!("db {argv} should succeed when query is granted: {e}")
+                    }),
+            )
+            .unwrap();
+            let expected =
+                crate::builtin::defra_query::query_help(Some(topic), true, true).unwrap();
+            assert_eq!(
+                reply["help"].as_str(),
+                Some(expected.as_str()),
+                "db {argv} help mismatch"
+            );
+
+            let err_tools = ungranted_with_tools
+                .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err_tools.contains("Tools.datastore.enable_defra_query")
+                    && !err_tools.contains("unknown db help topic"),
+                "ungranted with tools for {argv}: {err_tools}"
+            );
+
+            let err_no_tools = ungranted_without_tools
+                .call(serde_json::from_value(json!({"argv": argv})).unwrap(), &env)
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(
+                err_no_tools.contains("not granted")
+                    && !err_no_tools.contains("Tools.")
+                    && !err_no_tools.contains("unknown db help topic"),
+                "ungranted without tools for {argv}: {err_no_tools}"
+            );
+        }
+
+        let opts_err: Value = serde_json::from_str(
+            &granted
+                .call(
+                    serde_json::from_value(
+                        json!({"argv": ["help", topic], "options": {"collection": "Order"}}),
+                    )
+                    .unwrap(),
+                    &env,
+                )
+                .await
+                .unwrap_err()
+                .to_string(),
+        )
+        .unwrap();
+        assert!(
+            opts_err["error"]
+                .as_str()
+                .unwrap()
+                .contains("help accepts argv only"),
+            "{opts_err}"
+        );
+        assert_eq!(
+            opts_err["recovery"],
+            json!({"tool": "db", "args": {"argv": ["help", "query", topic]}})
+        );
+    }
+
+    let fields_dash: Value = serde_json::from_str(
+        &granted
+            .call(
+                serde_json::from_value(json!({"argv": ["fields", "--help"]})).unwrap(),
+                &env,
+            )
+            .await
+            .expect("db fields --help routes to query fields help"),
+    )
+    .unwrap();
+    assert_eq!(
+        fields_dash["help"].as_str(),
+        Some(
+            crate::builtin::defra_query::query_help(Some("fields"), true, true)
+                .unwrap()
+                .as_str()
+        )
     );
 
     node.shutdown().await.expect("shut down test node");

@@ -254,6 +254,12 @@ where
     let did = node_did
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
+    let local = state.policy.node_home.as_deref().filter(|home| {
+        !tauri::is_dev()
+            && did.as_ref().is_some_and(|selected| {
+                super::packs::local_home_node_did(home).as_ref().ok() == Some(selected)
+            })
+    });
     let core = {
         let mut bridge = state.bridge.lock().expect("desktop bridge lock poisoned");
         if !bridge.has_window(window.label()) {
@@ -268,6 +274,12 @@ where
         bridge.select_window_node(window.label(), did.clone(), |_| {
             state.ux_watches.cancel_window(window.label());
         });
+        if let (Some(home), Some(selected), None) = (local, &did, &bridge.preview) {
+            match gents_store::local::preview::Renderer::advertise(home) {
+                Ok(lock) => bridge.preview = Some((selected.clone(), lock)),
+                Err(error) => tracing::warn!(%error, "could not advertise the local page renderer"),
+            }
+        }
         core
     };
 

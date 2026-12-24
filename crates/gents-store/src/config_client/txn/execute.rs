@@ -277,7 +277,7 @@ impl ConfigApplyTxn<'_> {
     /// Create a batch of documents using the authenticated client's key and an
     /// application-owned bundled SDL, returning their created `_docID`s in
     /// input order. Runs a single GraphQL array mutation when embedded and
-    /// signs/pipelines client-signed creates when over HTTP.
+    /// uses one signing connection per batch over HTTP.
     pub async fn execute_client_signed_create_batch(
         &self,
         batch_mutation: &str,

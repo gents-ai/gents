@@ -91,6 +91,7 @@ pub fn scheduled_origin_config() -> gents_loop::loop_stream::LoopConfig {
         max_turns: 1,
         summary_at_limit: false,
         no_progress_stop: false,
+        write_within: None,
         max_invalid_tool_calls: gents_loop::loop_stream::DEFAULT_MAX_INVALID_TOOL_CALLS,
         repeated_tool_failure_limit: gents_loop::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
         output_obligation_gate: None,

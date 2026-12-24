@@ -131,6 +131,8 @@ structure InputWire where
   ceiling. Signing it keeps the narrowed budget out of reach after the caller
   signs the request. -/
   maxTurns : Option Nat
+  /-- The caller's write-within limit, signed for the same reason. -/
+  writeWithin : Option Nat
   deriving ToJson
 
 structure WorkspaceWire where
@@ -166,7 +168,8 @@ def InputWire.ofModel (input : RequestInput) : InputWire :=
     capturedContext := input.capturedContext.map CapturedWire.ofModel
     goalAssignment := input.goalAssignment.map fun r => ⟨r.goalId, r.rootRequestDocId⟩
     attachments := input.attachments.map fun a => ⟨a.name, a.mediaType, a.digest, a.size⟩
-    unrestrictedRun := input.unrestrictedRun, maxTurns := input.maxTurns }
+    unrestrictedRun := input.unrestrictedRun, maxTurns := input.maxTurns
+    writeWithin := input.writeWithin }
 
 def WorkspaceWire.ofModel (workspace : RequestWorkspace) : WorkspaceWire :=
   ⟨workspace.workspaceId, workspace.ownerNodeDid,

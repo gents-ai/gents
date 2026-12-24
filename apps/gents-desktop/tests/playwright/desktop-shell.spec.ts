@@ -379,21 +379,83 @@ test.describe("kit shell", () => {
 
     /* Enter, not the button: the harness's toasts can sit over the send slot */
     await composer(page).fill("first queued thought");
-    await expect(sendButton(page)).toBeEnabled();
-    await composer(page).press("Enter");
+    await expect(
+      page.locator('[data-slot="composer"]').getByRole("button", { name: "Steer" }),
+    ).toBeEnabled();
+    await composer(page).press("Control+Enter");
     await expect(page.getByTestId("queued-input")).toHaveCount(1);
     await composer(page).fill("second queued thought");
-    await expect(sendButton(page)).toBeEnabled();
-    await composer(page).press("Enter");
+    await expect(
+      page.locator('[data-slot="composer"]').getByRole("button", { name: "Steer" }),
+    ).toBeEnabled();
+    await composer(page).press("Control+Enter");
 
     const queued = page.getByTestId("queued-inputs").getByTestId("queued-input");
     await expect(queued).toHaveCount(2);
     await expect(queued.nth(0)).toContainText("first queued thought");
     await expect(queued.nth(1)).toContainText("second queued thought");
+    await expect(queued.getByRole("button", { name: "Steer" })).toHaveCount(2);
+    await queued.nth(1).getByRole("button", { name: "Steer" }).click();
+    await expect(queued.nth(0)).toContainText("second queued thought");
+    await expect(queued.nth(1)).toContainText("first queued thought");
+    await expect(queued.nth(0).getByTestId("queued-text")).toHaveAttribute(
+      "title",
+      "Steers in at the next step",
+    );
+    await expect(queued.getByRole("button", { name: "Steer" })).toHaveCount(0);
     await expect(
       page.getByTestId("transcript-panel").getByTestId("queued-input"),
     ).toHaveCount(0);
     await expect(composer(page)).toBeEnabled();
+  });
+
+  test("holding Enter on Steer never activates Stop", async ({ page }) => {
+    await gotoHarness(page, "active-turn");
+    await page
+      .getByTestId("sessions-screen")
+      .getByRole("link", { name: /introduction-and-greetings/ })
+      .click();
+    const box = page.locator('[data-slot="composer"]');
+    await composer(page).fill("adjust this turn");
+    await box.getByRole("button", { name: "Steer" }).focus();
+    await page.keyboard.down("Enter");
+    const stop = box.getByRole("button", { name: "Stop", exact: true });
+    await expect(stop).toBeEnabled();
+    await page.keyboard.down("Enter");
+    await page.keyboard.up("Enter");
+    await expect(stop).toBeEnabled();
+    await expect(page.getByTestId("queued-input")).toHaveCount(1);
+    await expect(page.getByTestId("queued-text")).toHaveAttribute(
+      "title",
+      "Steers in at the next step",
+    );
+  });
+
+  test("Escape stops the active turn while a follow-up is drafted", async ({
+    page,
+  }) => {
+    await gotoHarness(page, "active-turn");
+    await page
+      .getByTestId("sessions-screen")
+      .getByRole("link", { name: /introduction-and-greetings/ })
+      .click();
+    const field = composer(page);
+    const box = page.locator('[data-slot="composer"]');
+    const stop = box.getByRole("button", { name: "Stop", exact: true });
+    const before = await stop.boundingBox();
+    await field.fill("keep this draft");
+    const steer = box.getByRole("button", { name: "Steer" });
+    await expect(steer).toBeEnabled();
+    await expect(stop).toHaveCount(0);
+    expect(await steer.boundingBox()).toEqual(before);
+    await field.press("Escape");
+    const queue = box.getByRole("button", { name: "Queue" });
+    await expect(queue).toBeEnabled();
+    expect(await queue.boundingBox()).toEqual(before);
+    await field.press("Escape");
+    await expect(queue).toBeEnabled();
+    await expect(field).toContainText("keep this draft");
+    await expect(page.getByTestId("queued-input")).toHaveCount(0);
   });
 
   test("session context details have an explicit close control", async ({ page }) => {

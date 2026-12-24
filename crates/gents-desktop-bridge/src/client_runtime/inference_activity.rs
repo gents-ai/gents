@@ -104,6 +104,9 @@ impl crate::client_runtime::ClientRuntime {
             "runtime inference activity has a different target"
         );
         let activity = match snapshot.activity {
+            gents_inference::inference_observation::InferenceActivity::Compacting => {
+                crate::client_runtime::InferenceActivity::Compacting
+            }
             gents_inference::inference_observation::InferenceActivity::AwaitingProvider => {
                 crate::client_runtime::InferenceActivity::AwaitingProvider
             }

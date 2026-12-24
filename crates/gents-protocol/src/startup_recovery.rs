@@ -91,8 +91,6 @@ impl PriorRunObservation {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartupRecoveryLayerCounts {
     pub tool_calls_recovered: usize,
-    #[serde(default)]
-    pub tool_call_notifications_repaired: usize,
     pub requests_recovered: usize,
     #[serde(default)]
     pub requests_awaiting_outcome: usize,
@@ -111,7 +109,6 @@ pub struct StartupRecoveryLayerCounts {
 impl StartupRecoveryLayerCounts {
     pub const fn total_recovered(&self) -> usize {
         self.tool_calls_recovered
-            + self.tool_call_notifications_repaired
             + self.requests_recovered
             + self.background_wakes_redriven
             + self.responses_recovered
@@ -216,13 +213,6 @@ impl StartupRecoveryReport {
                 counts.tool_calls_recovered,
                 "tool call",
                 "tool calls",
-            ));
-        }
-        if counts.tool_call_notifications_repaired > 0 {
-            parts.push(plural(
-                counts.tool_call_notifications_repaired,
-                "tool-call notification",
-                "tool-call notifications",
             ));
         }
         if counts.inference_calls_recovered > 0 {

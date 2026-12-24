@@ -72,6 +72,12 @@ pub struct AnotherHomesService {
     pub definition: Option<PathBuf>,
 }
 
+impl AnotherHomesService {
+    pub fn occurs_in(error: &(dyn std::error::Error + 'static)) -> bool {
+        gents_protocol::error_chain::find_source::<Self>(error).is_some()
+    }
+}
+
 fn serving_description(serving: &Option<PathBuf>, definition: &Option<PathBuf>) -> String {
     match (serving, definition) {
         (Some(home), Some(definition)) => {

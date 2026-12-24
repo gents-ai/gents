@@ -91,12 +91,6 @@ pub fn session_display_request<'a>(
     selected: &'a AgentRequestRow,
 ) -> &'a AgentRequestRow {
     let turn = session_turn_request(requests, display_replacement_request(requests, selected));
-    if !turn
-        .lifecycle_state
-        .is_some_and(RequestLifecycleState::is_terminal)
-    {
-        return turn;
-    }
     let in_scope = |row: &&AgentRequestRow| {
         row.doc_id.is_some()
             && row.node_did == selected.node_did
@@ -104,18 +98,27 @@ pub fn session_display_request<'a>(
             && row.requester_did == selected.requester_did
             && row.purpose == Some(gents_protocol::request_admission::RequestPurpose::Normal)
     };
+    let active = |row: &&AgentRequestRow| {
+        in_scope(row)
+            && row
+                .lifecycle_state
+                .is_some_and(RequestLifecycleState::is_unsettled_execution)
+    };
+    if !turn
+        .lifecycle_state
+        .is_some_and(RequestLifecycleState::is_terminal)
+    {
+        if unclaimed(turn) && queued_after(turn).is_some() {
+            return requests.iter().rev().copied().find(active).unwrap_or(turn);
+        }
+        return turn;
+    }
     let selected_index = requests
         .iter()
         .position(|row| in_scope(row) && row.doc_id == selected.doc_id)
         .unwrap_or(requests.len());
     let subsequent = &requests[selected_index..];
-    if let Some(active) = subsequent.iter().rev().copied().find(|row| {
-        in_scope(row)
-            && matches!(
-                row.lifecycle_state,
-                Some(RequestLifecycleState::Claimed | RequestLifecycleState::Processing)
-            )
-    }) {
+    if let Some(active) = subsequent.iter().rev().copied().find(active) {
         return active;
     }
     subsequent
@@ -192,14 +195,9 @@ fn resolve<'a>(
             })
         }
         _ if follow_queue && unclaimed(row) => {
-            let ahead = row
-                .input
-                .as_ref()
-                .and_then(|input| input.queue.as_ref())
-                .and_then(|queue| clean_string(queue.queued_after_request_id.as_deref()))
-                .and_then(|ahead| {
-                    in_scope(requests, row, |candidate| candidate.request_id == ahead)
-                });
+            let ahead = queued_after(row).and_then(|ahead| {
+                in_scope(requests, row, |candidate| candidate.request_id == ahead)
+            });
             match ahead.map(|ahead| resolve(requests, fuel - 1, seen, ahead, follow_queue)) {
                 Some(turn)
                     if turn
@@ -215,6 +213,14 @@ fn resolve<'a>(
     }
 }
 
+fn queued_after(row: &AgentRequestRow) -> Option<String> {
+    row.input
+        .as_ref()?
+        .queue
+        .as_ref()
+        .and_then(|queue| clean_string(queue.queued_after_request_id.as_deref()))
+}
+
 pub fn queued_behind_turn<'a>(
     requests: &[&'a AgentRequestRow],
     turn: &AgentRequestRow,
@@ -223,9 +229,23 @@ pub fn queued_behind_turn<'a>(
         .iter()
         .copied()
         .filter(|row| {
-            row.doc_id != turn.doc_id
-                && unclaimed(row)
-                && session_turn_request(requests, row).doc_id == turn.doc_id
+            if row.doc_id == turn.doc_id
+                || !unclaimed(row)
+                || row.requester_did != turn.requester_did
+                || row.node_did != turn.node_did
+                || row.session_id != turn.session_id
+            {
+                return false;
+            }
+            let owner = session_turn_request(requests, row);
+            owner.doc_id == turn.doc_id
+                || (turn
+                    .lifecycle_state
+                    .is_some_and(RequestLifecycleState::is_unsettled_execution)
+                    && queued_after(row).is_some()
+                    && row.purpose
+                        == Some(gents_protocol::request_admission::RequestPurpose::Normal)
+                    && unclaimed(owner))
         })
         .collect::<Vec<_>>();
     queued.sort_by(|left, right| {

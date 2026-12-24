@@ -22,7 +22,7 @@ fn failed(error: anyhow::Error) -> BridgeError {
     BridgeError::untyped(format!("{error:#}"))
 }
 
-fn local_home_node_did(home: &std::path::Path) -> anyhow::Result<String> {
+pub(super) fn local_home_node_did(home: &std::path::Path) -> anyhow::Result<String> {
     let config = gents_service::home_state::read_init_config(home)?
         .ok_or_else(|| anyhow::anyhow!("the local node home is not initialized"))?;
     let node_did = config.node_did.trim();

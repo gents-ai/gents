@@ -577,6 +577,9 @@ pub struct LoopConfig {
     /// End the run when `turn_progress::NO_PROGRESS_LIMIT` of its provider
     /// turns in a row made no progress (Lean `Runtime.TurnProgress`).
     pub no_progress_stop: bool,
+    /// Tool calls this run may make without a write: reminded at this many,
+    /// ended at twice as many (Lean `Runtime.TurnProgress.Streak.outOfReads`).
+    pub write_within: Option<usize>,
     /// Invalid-argument, unknown-tool and policy-denied calls this execution
     /// may make before it stops.
     pub max_invalid_tool_calls: usize,

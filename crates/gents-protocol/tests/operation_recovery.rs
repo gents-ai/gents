@@ -901,6 +901,9 @@ lean_doc_delegate_error!(LeanToolsError => ToolsOperationError {
     GrantNotHeld => ToolsOperationError::GrantNotHeld {
         grants: vec!["shell".into()],
     },
+    ExceedsTenantCeiling => ToolsOperationError::ExceedsTenantCeiling {
+        violations: vec!["host.bash is forbidden by tenant tool ceiling".into()],
+    },
     LosesOwnControl => ToolsOperationError::LosesOwnControl { source: boxed_error() },
     DropsSettings => ToolsOperationError::DropsSettings {
         dropped: vec!["host".into()],

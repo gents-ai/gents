@@ -68,6 +68,8 @@ async fn session_views_match_model_on_served_node() -> anyhow::Result<()> {
                 }),
                 session_id: Some(session_id.to_owned()),
                 include_archived: input.include_archived,
+                since: None,
+                limit: None,
             },
         };
         let rows = access.read_view(&view).await?;
@@ -174,5 +176,63 @@ async fn session_ordering_matches_model_on_served_node() -> anyhow::Result<()> {
         );
         db.node.shutdown().await?;
     }
+    Ok(())
+}
+
+#[nuclei::test]
+async fn session_list_limits_and_since_filter_in_query() -> anyhow::Result<()> {
+    let signed_home = gents_documents::test_support::SignedHome::start(
+        "session-list-limit-since",
+        gents_session::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let binding = gents_inference::test_support::default_agent(&signed_home).await;
+    let (db, user, _) = signed_home.into_parts();
+    let agent = gents_store::identity::resolve_agent_identity(db.node_identity.as_ref(), &binding)?;
+    let access =
+        ConfigAccess::local_managed_agent(db.node.clone(), agent.did().parse()?, agent.as_ref())?;
+    let created = [
+        ("list-oldest", "2026-06-12T10:00:00Z"),
+        ("list-middle", "2026-06-12T11:00:00Z"),
+        ("list-newest", "2026-06-12T12:00:00Z"),
+    ];
+    for (session_id, created_at) in created {
+        gents_session::test_support::create_agent_owned_session_at(
+            &access,
+            db.node_identity.did(),
+            session_id,
+            Some(user.did()),
+            created_at,
+        )
+        .await;
+    }
+    let scoped = |since: Option<&str>, limit: Option<u32>| SessionListInput {
+        node_did: Some(db.node_identity.did().to_owned()),
+        requester_did: Some(user.did().to_owned()),
+        session_id: None,
+        include_archived: true,
+        since: since.map(str::to_owned),
+        limit,
+    };
+    let client = db.client_access(&user);
+    let limited: Vec<String> =
+        gents_session::operations::session::list(&client, &scoped(None, Some(2)))
+            .await?
+            .into_iter()
+            .map(|entry| entry.session.session_id)
+            .collect();
+    assert_eq!(limited, vec!["list-newest", "list-middle"]);
+
+    let since: Vec<String> = gents_session::operations::session::list(
+        &client,
+        &scoped(Some("2026-06-12T11:00:00Z"), None),
+    )
+    .await?
+    .into_iter()
+    .map(|entry| entry.session.session_id)
+    .collect();
+    assert_eq!(since, vec!["list-newest"]);
+
+    db.node.shutdown().await?;
     Ok(())
 }

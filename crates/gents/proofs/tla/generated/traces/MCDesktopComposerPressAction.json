@@ -1,0 +1,58 @@
+{
+  "config": "MCDesktopComposerPressAction",
+  "constants": {
+    "Fault": "Action"
+  },
+  "expect": "violates OnePressOneAction",
+  "spec": "DesktopComposerPress",
+  "steps": [
+    {
+      "action": "Press",
+      "actor": null,
+      "after": {
+        "draft": true,
+        "owner": "A",
+        "pressed": "steer",
+        "result": "pending"
+      },
+      "before": {
+        "draft": true,
+        "owner": "A",
+        "pressed": "none",
+        "result": "pending"
+      }
+    },
+    {
+      "action": "Clear",
+      "actor": null,
+      "after": {
+        "draft": false,
+        "owner": "A",
+        "pressed": "steer",
+        "result": "pending"
+      },
+      "before": {
+        "draft": true,
+        "owner": "A",
+        "pressed": "steer",
+        "result": "pending"
+      }
+    },
+    {
+      "action": "Release",
+      "actor": null,
+      "after": {
+        "draft": false,
+        "owner": "A",
+        "pressed": "steer",
+        "result": "wrong"
+      },
+      "before": {
+        "draft": false,
+        "owner": "A",
+        "pressed": "steer",
+        "result": "pending"
+      }
+    }
+  ]
+}

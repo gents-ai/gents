@@ -322,6 +322,7 @@ pub async fn steer_pending_message(
             request.expected_request_doc_ids,
             &request.request_doc_id,
             request.request_id.as_deref(),
+            request.expected_turn_doc_id.as_deref(),
         )
         .await?;
     Ok(super::super::types::PendingQueueEditResult {

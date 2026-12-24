@@ -5,6 +5,8 @@ namespace Conformance.ParkOutcome
 
 open Lean
 
-attribute [conformance_function] Runtime.ParkOutcome.parkDisposition
+attribute [conformance_function]
+  Runtime.ParkOutcome.parkDisposition
+  Runtime.ParkOutcome.shutdownParkErrorAction
 
 end Conformance.ParkOutcome

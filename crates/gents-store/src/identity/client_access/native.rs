@@ -196,7 +196,7 @@ async fn vera_runtime() -> anyhow::Result<VeraRuntime> {
     let candidate_endpoints = RuntimeEndpoints::new(candidate.clone());
     let candidate_endpoint = candidate_endpoints.endpoint(runtime.did(), &url)?;
     let candidate_access = ConfigAccess::Graphql(candidate_endpoint.clone());
-    let service = ClientAccessOwner::new(node.clone(), runtime.clone(), Default::default());
+    let service = ClientAccessOwner::new(node.clone(), runtime.clone());
     Ok(VeraRuntime {
         _directory: directory,
         runtime,
@@ -429,6 +429,73 @@ async fn client_held_vera_access_can_be_approved_revoked_and_requested_again() -
     assert!(defra_core::signing::get_identity(candidate.did()).is_none());
     drop(owner_key);
     node.shutdown().await?;
+    Ok(())
+}
+
+#[nuclei::test]
+async fn node_administrator_issues_signed_runtime_invites() -> anyhow::Result<()> {
+    let fixture = vera_runtime().await?;
+    let invite = || CreateRuntimeInvite {
+        node_did: fixture.runtime.did().into(),
+        label: "Workshop node".into(),
+        valid_for_seconds: None,
+    };
+    let graphql = "https://node.example/api/v0/graphql";
+    let view = fixture
+        .service
+        .create_invite(
+            credential(&fixture.owner_endpoint, &fixture.owner).await?,
+            invite(),
+            graphql,
+        )
+        .await?;
+    let record = RuntimeInviteRecord::parse_link(&view.link)?;
+    record.validate_at(Utc::now())?;
+    assert_eq!(record.node_did, fixture.runtime.did());
+    assert_eq!(record.admin_did, fixture.owner.did());
+    assert_eq!(record.graphql, graphql);
+    assert!(crate::identity::verify_did_signature(
+        &record.node_did,
+        &record.signing_payload(),
+        &record.signature,
+    )?);
+    let issued = chrono::DateTime::parse_from_rfc3339(&record.issued_at)?.with_timezone(&Utc);
+    let expires = chrono::DateTime::parse_from_rfc3339(&record.expires_at)?.with_timezone(&Utc);
+    assert_eq!(
+        expires - issued,
+        chrono::Duration::seconds(RUNTIME_INVITE_DEFAULT_VALIDITY_SECS as i64)
+    );
+
+    let refused = fixture
+        .service
+        .create_invite(
+            credential(&fixture.candidate_endpoint, &fixture.candidate).await?,
+            invite(),
+            graphql,
+        )
+        .await;
+    assert!(matches!(refused, Err(ClientAccessError::Refused)));
+
+    let invalid = fixture
+        .service
+        .create_invite(
+            credential(&fixture.owner_endpoint, &fixture.owner).await?,
+            CreateRuntimeInvite {
+                valid_for_seconds: Some(RUNTIME_INVITE_MAX_VALIDITY_SECS + 1),
+                ..invite()
+            },
+            graphql,
+        )
+        .await;
+    assert!(matches!(
+        &invalid,
+        Err(ClientAccessError::Invite(
+            gents_protocol::runtime_invite::RuntimeInviteError::InvalidValidity
+        ))
+    ));
+
+    drop(fixture.owner_key);
+    fixture.node.shutdown().await?;
     Ok(())
 }
 

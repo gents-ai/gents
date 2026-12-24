@@ -49,6 +49,8 @@ async fn session_list(args: SessionListArgs) -> Result<()> {
     let input = SessionListInput {
         node_did: Some(node_did),
         include_archived: args.include_archived,
+        since: args.since,
+        limit: (args.limit > 0).then_some(args.limit),
         ..Default::default()
     };
     let entries = gents_session::operations::session::list(&access, &input)

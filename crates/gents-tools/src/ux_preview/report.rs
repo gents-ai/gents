@@ -88,7 +88,7 @@ pub struct Extent {
     pub height: u32,
 }
 
-/// What `audit.js` measured inside the frame.
+/// What the sandbox measured inside the frame.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Audit {
     #[serde(default)]
@@ -123,7 +123,8 @@ pub struct Audit {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ThemeReport {
     pub theme: String,
-    pub png: PathBuf,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub png: Option<PathBuf>,
     pub status: PageStatus,
     /// The frame's report, absent when no frame was drawn.
     pub audit: Option<Audit>,
@@ -341,9 +342,7 @@ impl UxPreviewReport {
         self.write_data_calls(&mut out);
         self.write_text_section(&mut out);
         let next = if problems.is_empty() {
-            format!(
-                "\nNext: nothing is flagged. Look at the PNGs below if you can view images; after a change, preview again with {rerun}.\n"
-            )
+            format!("\nNext: nothing is flagged. After a change, preview again with {rerun}.\n")
         } else {
             format!(
                 "\nNext: fix the problems above in {}, then preview again with {rerun}.\n",
@@ -354,7 +353,9 @@ impl UxPreviewReport {
         out.push_str("\nMetadata:\n");
         let _ = writeln!(out, "  report: {}", self.report.display());
         for theme in &self.themes {
-            let _ = writeln!(out, "  {}: {}", theme.theme, theme.png.display());
+            if let Some(path) = &theme.png {
+                let _ = writeln!(out, "  {}: {}", theme.theme, path.display());
+            }
         }
         let _ = writeln!(out, "  file: {}", self.file);
         let _ = writeln!(
@@ -442,7 +443,7 @@ mod tests {
     fn theme(name: &str, audit: Audit, data_calls: Vec<DoorCall>) -> ThemeReport {
         ThemeReport {
             theme: name.to_owned(),
-            png: PathBuf::from(format!("/out/{name}.png")),
+            png: Some(PathBuf::from(format!("/out/{name}.png"))),
             status: PageStatus {
                 loaded: true,
                 settled: true,

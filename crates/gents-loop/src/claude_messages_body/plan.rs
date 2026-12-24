@@ -274,7 +274,9 @@ fn plan_for_target(
             Kind::Turn | Kind::Compaction => ThinkingConfig::Adaptive,
             Kind::Title | Kind::OneShot => ThinkingConfig::Disabled { mechanical: true },
         },
-        max_tokens_override: None,
+        max_tokens_override: params
+            .and_then(|params| params.get(super::MAX_TOKENS_OVERRIDE_PARAM))
+            .and_then(Value::as_u64),
         requested_effort: params.and_then(selected_effort),
         first_party: target.first_party(),
         first_party_default_url: target.first_party() && target.default_endpoint,

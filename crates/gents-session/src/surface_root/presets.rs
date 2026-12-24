@@ -95,6 +95,12 @@ pub fn classify_tools(
             .write_tools
             .iter()
             .map(|tool| tool.tool_name.clone())
+            .chain(
+                merged
+                    .update_tools
+                    .iter()
+                    .map(|tool| tool.tool_name.clone()),
+            )
             .collect(),
     }))
 }
@@ -104,7 +110,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn canonical_classifier_includes_expanded_datastore_writes() {
+    fn canonical_classifier_includes_expanded_datastore_writes_and_updates() {
         let tools: gents_documents::Tools = serde_json::from_value(serde_json::json!({
             "node_did":"owner", "tools_id":"tools", "host":{
                 "files":{"mode":"ReadWrite"}, "bash":{"mode":"Unrestricted"}
@@ -123,5 +129,28 @@ mod tests {
             key_fields: None,
         });
         assert_eq!(classify_tools(&tools, &merged).unwrap(), None);
+
+        let readonly_tools: gents_documents::Tools = serde_json::from_value(serde_json::json!({
+            "node_did":"owner", "tools_id":"readonly-tools"
+        }))
+        .unwrap();
+        let mut update_only = gents_documents::MergedSurfaceTools::default();
+        update_only
+            .update_tools
+            .push(gents_documents::UpdateToolDecl {
+                tool_name: "approve_ticket".into(),
+                collection: "Ticket".into(),
+                description: "Approve a ticket".into(),
+                fields: vec![gents_documents::WriteToolField {
+                    name: "status".into(),
+                    required: false,
+                    fill: Some(gents_documents::WriteToolFieldFill::Literal(
+                        serde_json::json!("approved"),
+                    )),
+                }],
+                key_fields: None,
+                output_obligation: None,
+            });
+        assert_eq!(classify_tools(&readonly_tools, &update_only).unwrap(), None);
     }
 }

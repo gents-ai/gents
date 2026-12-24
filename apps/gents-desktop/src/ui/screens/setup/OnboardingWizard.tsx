@@ -1,6 +1,6 @@
 import { useEffect, useReducer, useRef, useState } from "react";
 import { useStore } from "zustand";
-import { ArrowRight, Server, Wifi } from "lucide-react";
+import { ArrowRight, QrCode, Server, Wifi } from "lucide-react";
 import { isSavedRemote } from "@source-inc/gents-desktop-client";
 import type {
   DesktopClientSnapshot,
@@ -17,7 +17,11 @@ import {
   type DesktopStartupPhase,
 } from "../../../lib/loadingStatus";
 import { SETUP_COMPLETE_DWELL_MS, StartupProgress } from "./StartupProgress";
-import { supportsLocalManagedServer } from "../../../lib/shellPlatform";
+import {
+  isMobileTauriShell,
+  supportsLocalManagedServer,
+} from "../../../lib/shellPlatform";
+import { CameraRefusedError, scanNodeAddress } from "../../../lib/nativeShell";
 import { AvatarRoll } from "@/screens/AvatarRoll";
 import { saveNodeAvatar } from "@/screens/agent/AgentCard";
 import { avatarKey } from "@/lib/avatar";
@@ -31,6 +35,11 @@ import { useApp } from "@/app/AppContext";
 import { useBootstrap, useAccessRequests, useStartup } from "@/hooks/useClient";
 import { useHomeFolder } from "@/hooks/useHomeFolder";
 import { shortPath } from "@/lib/paths";
+import {
+  parseRuntimeInvite,
+  type RuntimeInvitePreview,
+} from "../../../lib/runtimeInvite";
+import { RuntimeInviteReview } from "@/components/RuntimeInviteReview";
 import { Field, Frame, Nav, Option, Title } from "./parts";
 import { InferenceSetup } from "./InferenceSetup";
 import type { ProviderId } from "./inferenceSetupForm";
@@ -188,6 +197,8 @@ export function OnboardingWizard({
     allowLocal ? "local" : "remote",
   );
   const [address, setAddress] = useState("");
+  const [inviteReview, setInviteReview] = useState<RuntimeInvitePreview | null>(null);
+  const canScan = isMobileTauriShell();
   const accessRequests = useAccessRequests();
   const snapshot = useStore(stores.client, (state) => state.snapshot);
   const [enrollment, setEnrollment] = useState<ClientAccessRequestView | null>(null);
@@ -342,10 +353,25 @@ export function OnboardingWizard({
       dispatch({ type: "ended" });
     }
   };
-  const enrol = async () => {
+  const enrol = async (submitted: string = address) => {
+    const target = submitted.trim();
+    const invite = parseRuntimeInvite(target);
+    if (invite && !inviteReview) {
+      setAddress(target);
+      setInviteReview(invite);
+      return;
+    }
+    if (invite?.expired) {
+      dispatch({
+        type: "failed",
+        phase: "client-error",
+        error: "This invitation has expired. Ask for a new invitation link.",
+      });
+      return;
+    }
     dispatch({ type: "requesting" });
     try {
-      const request = await actions.requestRuntimeAccess(address.trim());
+      const request = await actions.requestRuntimeAccess(target);
       setEnrollment(request);
       dispatch({ type: "requested" });
     } catch (e) {
@@ -353,6 +379,28 @@ export function OnboardingWizard({
     } finally {
       dispatch({ type: "ended" });
     }
+  };
+  const scanAndEnrol = async () => {
+    let scanned: string | null;
+    try {
+      scanned = await scanNodeAddress();
+    } catch (cause) {
+      dispatch({
+        type: "failed",
+        phase: "client-error",
+        error:
+          cause instanceof CameraRefusedError
+            ? cause.message
+            : setupErrorMessage(
+                cause,
+                "The camera could not scan. Type the address instead.",
+              ),
+      });
+      return;
+    }
+    if (scanned === null) return;
+    setAddress(scanned);
+    await enrol(scanned);
   };
   if (step === "enrollment" && enrollment) {
     return (
@@ -577,31 +625,53 @@ export function OnboardingWizard({
               hint="Connect to an existing Gents node."
               icon={Wifi}
             >
-              <form
-                className="grid min-w-0 gap-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (!busy && address.trim()) void enrol();
-                }}
-              >
-                <Field label="Server address">
-                  <Input
-                    inputMode="url"
-                    disabled={busy}
-                    enterKeyHint="go"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    value={address}
-                    onChange={(event) => setAddress(event.target.value)}
-                    placeholder="https://your-node.example"
-                  />
-                </Field>
-                <button type="submit" hidden />
-                <p className="text-xs text-muted-foreground">
-                  Enter the node’s server address. The node’s administrator must approve
-                  this device’s access request.
-                </p>
-              </form>
+              {inviteReview ? (
+                <RuntimeInviteReview
+                  invite={inviteReview}
+                  onBack={() => setInviteReview(null)}
+                />
+              ) : (
+                <form
+                  className="grid min-w-0 gap-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (!busy && address.trim()) void enrol();
+                  }}
+                >
+                  <Field label="Server address">
+                    <Input
+                      inputMode="url"
+                      disabled={busy}
+                      enterKeyHint="go"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      value={address}
+                      onChange={(event) => {
+                        setAddress(event.target.value);
+                        setInviteReview(null);
+                      }}
+                      placeholder="https://your-node.example or gents://invite?…"
+                    />
+                  </Field>
+                  <button type="submit" hidden />
+                  {canScan && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={busy}
+                      onClick={() => void scanAndEnrol()}
+                    >
+                      <QrCode /> Scan QR code
+                    </Button>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    Enter the node’s server address or invitation link, or scan its QR
+                    code. For a node on a computer, these are shown under the node’s
+                    Other devices. The node’s administrator must approve this device’s
+                    access request.
+                  </p>
+                </form>
+              )}
             </Option>
           )}
         </div>
@@ -612,13 +682,21 @@ export function OnboardingWizard({
         ) : null}
         <Nav
           onBack={onCancel}
-          next={where === "local" ? createNode : enrol}
-          nextLabel={where === "local" ? "Next" : "Request access"}
+          next={where === "local" ? createNode : () => void enrol()}
+          nextLabel={
+            where === "local"
+              ? "Next"
+              : inviteReview
+                ? "Accept invitation"
+                : "Request access"
+          }
           busy={busy}
           disabled={
             where === "local"
               ? !nodeName.trim() || !authority || !homeRoot
-              : !address.trim()
+              : inviteReview
+                ? inviteReview.expired
+                : !address.trim()
           }
         />
       </Frame>

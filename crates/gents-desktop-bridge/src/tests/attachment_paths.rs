@@ -446,6 +446,7 @@ async fn stop_leaves_no_file_message_of_an_earlier_version_waiting() {
     crate::interrupt::interrupt_request(
         &desktop.core,
         &crate::types::DesktopInterruptRequest {
+            request_doc_id: None,
             request_id: "running".into(),
             node_did: Some(desktop.node_did().into()),
             cause: "userCancelled".into(),

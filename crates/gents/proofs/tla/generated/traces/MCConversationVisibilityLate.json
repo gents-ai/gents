@@ -1,0 +1,36 @@
+{
+  "config": "MCConversationVisibilityLate",
+  "constants": {
+    "Fault": "Late"
+  },
+  "expect": "violates Visible",
+  "spec": "ConversationVisibility",
+  "steps": [
+    {
+      "action": "ToolUpdate",
+      "actor": null,
+      "after": {
+        "clicked": false,
+        "compatible": false,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": false,
+        "shown": false,
+        "tool": true,
+        "urgent": false
+      },
+      "before": {
+        "clicked": false,
+        "compatible": false,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": false,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      }
+    }
+  ]
+}

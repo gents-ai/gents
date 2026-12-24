@@ -176,6 +176,7 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
             test_signed_replacement_fields(&access, author, root.did(), "session", &replacements)
                 .await;
         let mut command = SessionInputEdit {
+            expected_turn_doc_id: None,
             version: SESSION_INPUT_EDIT_VERSION,
             command_id: uuid::Uuid::new_v4().to_string(),
             requester_did: author.did().to_owned(),
@@ -406,6 +407,7 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
             .context("removal request missing")?
             .to_owned();
         let mut removal = SessionInputEdit {
+            expected_turn_doc_id: None,
             version: SESSION_INPUT_EDIT_VERSION,
             command_id: uuid::Uuid::new_v4().to_string(),
             requester_did: user.did().into(),

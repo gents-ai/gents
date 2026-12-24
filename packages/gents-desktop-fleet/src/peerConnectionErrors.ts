@@ -8,6 +8,7 @@ import {
 
 export type PeerConnectionAction =
   | "add-peer"
+  | "create-invite"
   | "local-runtime"
   | "peer-status"
   | "remove-peer"
@@ -35,6 +36,10 @@ export function formatPeerConnectionError(
 
   if (action === "peer-status") {
     return `Could not fetch runtime connection details from ${endpoint}. Check that the runtime is running and the address is reachable.`;
+  }
+
+  if (action === "create-invite") {
+    return `Could not create an invitation at ${endpoint}. Check that the runtime is running and the address is reachable.`;
   }
 
   return message;

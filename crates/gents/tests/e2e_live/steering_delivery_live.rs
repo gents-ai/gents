@@ -150,6 +150,7 @@ async fn explicitly_promoted_queue_input_reaches_the_same_request_after_a_tool()
         SESSION,
         edit,
         gents_session::request::lifecycle::SteeredMessage {
+            expected_turn_doc_id: None,
             request_doc_id: &selected,
             request_id: Some("promote-steered"),
         },

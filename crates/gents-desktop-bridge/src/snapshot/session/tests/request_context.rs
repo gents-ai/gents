@@ -4,7 +4,7 @@ use gents_protocol::rendered_request::{
     ContextAccounting, ContextCompactionReason, ContextInputComponents, CONTEXT_ACCOUNTING_VERSION,
 };
 
-fn accounting_json(estimated_input_tokens: usize) -> String {
+pub(super) fn accounting_json(estimated_input_tokens: usize) -> String {
     serde_json::to_string(&ContextAccounting {
         accounting_version: CONTEXT_ACCOUNTING_VERSION,
         history_stubbing: Default::default(),

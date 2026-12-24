@@ -72,7 +72,10 @@ impl ContextCursor {
 
 enum Scope {
     Indexed(String),
-    Retained(Option<String>),
+    Retained {
+        empty: bool,
+        queued_at_least: Option<String>,
+    },
 }
 
 pub struct ContextCalls {
@@ -85,19 +88,33 @@ pub struct ContextCalls {
 
 impl ContextCalls {
     pub fn indexed(node_did: impl Into<String>, session_id: impl Into<String>) -> Self {
-        Self {
-            node_did: node_did.into(),
-            scope: Scope::Indexed(session_id.into()),
-            requests: None,
-            after: None,
-            limit: None,
-        }
+        Self::new(node_did, Scope::Indexed(session_id.into()))
     }
 
-    pub fn retained(node_did: impl Into<String>, queued_at_least: Option<String>) -> Self {
+    pub fn retained_null(node_did: impl Into<String>, queued_at_least: Option<String>) -> Self {
+        Self::new(
+            node_did,
+            Scope::Retained {
+                empty: false,
+                queued_at_least,
+            },
+        )
+    }
+
+    pub fn retained_empty(node_did: impl Into<String>, queued_at_least: Option<String>) -> Self {
+        Self::new(
+            node_did,
+            Scope::Retained {
+                empty: true,
+                queued_at_least,
+            },
+        )
+    }
+
+    fn new(node_did: impl Into<String>, scope: Scope) -> Self {
         Self {
             node_did: node_did.into(),
-            scope: Scope::Retained(queued_at_least),
+            scope,
             requests: None,
             after: None,
             limit: None,
@@ -145,12 +162,16 @@ impl View for ContextCalls {
             Scope::Indexed(session_id) => {
                 query.filter(Filter::eq(inference_call::SESSION_ID, session_id))
             }
-            Scope::Retained(lower_bound) => {
-                let query = query.filter(Filter::any([
-                    Filter::is_null(inference_call::SESSION_ID),
-                    Filter::eq(inference_call::SESSION_ID, ""),
-                ]));
-                if let Some(lower_bound) = lower_bound {
+            Scope::Retained {
+                empty,
+                queued_at_least,
+            } => {
+                let query = if *empty {
+                    query.filter(Filter::eq(inference_call::SESSION_ID, ""))
+                } else {
+                    query.filter(Filter::is_null(inference_call::SESSION_ID))
+                };
+                if let Some(lower_bound) = queued_at_least {
                     query.filter(Filter::ge(inference_call::QUEUED_AT, lower_bound))
                 } else {
                     query

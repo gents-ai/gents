@@ -58,7 +58,7 @@ pub(crate) struct UxModuleArgs {
 pub(crate) struct UxPreviewArgs {
     #[arg(help = "A listing id, a plugin's name, or a plugin.js path")]
     pub(crate) target: String,
-    #[arg(long, help = "Directory for the PNGs and report.json")]
+    #[arg(long, help = "Directory for report.json and any browser screenshots")]
     pub(crate) out: PathBuf,
     #[arg(
         long,

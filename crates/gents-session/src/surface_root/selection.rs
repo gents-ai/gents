@@ -67,6 +67,7 @@ pub struct ResolvedToolSelection {
     pub defra_query_collections: Vec<String>,
     pub application_write_collections: Vec<String>,
     pub write_tools: Vec<gents_documents::WriteToolDecl>,
+    pub update_tools: Vec<gents_documents::UpdateToolDecl>,
     pub query_tools: Vec<gents_documents::QueryToolDecl>,
     /// See [`crate::documents::MergedSurfaceTools::surface_of_tool`].
     pub surface_of_tool: std::collections::BTreeMap<String, String>,
@@ -115,6 +116,7 @@ impl Default for ResolvedToolSelection {
             defra_query_collections: Vec::new(),
             application_write_collections: Vec::new(),
             write_tools: Vec::new(),
+            update_tools: Vec::new(),
             query_tools: Vec::new(),
             surface_of_tool: Default::default(),
             enable_self_config: false,
@@ -295,6 +297,7 @@ impl ResolvedToolSelection {
                 .and_then(|v| v.write_collections.clone())
                 .unwrap_or_default(),
             write_tools: Vec::new(),
+            update_tools: Vec::new(),
             query_tools: Vec::new(),
             surface_of_tool: Default::default(),
             enable_self_config: self_config_group

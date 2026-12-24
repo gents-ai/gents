@@ -1653,6 +1653,65 @@ async fn store_park_waits_for_backoff_even_when_backend_reports_healthy_and_resu
 }
 
 #[nuclei::test]
+async fn shutdown_park_records_shutdown_wait_kind_and_resumes_immediately_when_backend_healthy() {
+    use gents_protocol::document_query::{
+        fields::{agent_request as request_fields, agent_request_backend_wait as wait_fields},
+        Filter, Query, Selection,
+    };
+
+    let (fx, mut lifecycle) = LeaseFixture::executing().await;
+    let doc_id = lifecycle.request().doc_id.clone();
+    assert!(lifecycle.park_for_shutdown().await.unwrap());
+    assert_eq!(lifecycle.state, LocalLifecycleState::Parked);
+    let row = fx.row(&doc_id).await;
+    assert_eq!(
+        row.lifecycle_state,
+        Some(RequestLifecycleState::WaitingForBackend)
+    );
+    assert!(row.execution_lease_expires_at.is_none());
+    let wait_query = Query::select(Selection::new().field(wait_fields::WAIT_KIND))
+        .filter(Filter::eq(wait_fields::REQUEST_DOC_ID, doc_id.as_str()))
+        .limit(1)
+        .render();
+    let wait_response = fx.access.read(&wait_query).await.unwrap();
+    assert_eq!(
+        wait_response.pointer("/data/AgentRequestBackendWait/0/wait_kind"),
+        Some(&serde_json::json!("shutdown"))
+    );
+    let now = chrono::Utc::now();
+    // Push retry_at well into the future so fallback backoff cannot mask the
+    // health-only wake rule under scheduler jitter.
+    agent_set_backend_retry(&fx.access, &doc_id, now + chrono::Duration::seconds(60)).await;
+    let stale_healthy = now - chrono::Duration::seconds(5);
+    let resumed = crate::request::lifecycle::backend_wait::wake_parked_execution(
+        &fx.access,
+        &doc_id,
+        "reconciled-backend",
+        Some(stale_healthy),
+        now,
+    )
+    .await
+    .unwrap();
+    assert!(
+        matches!(
+            resumed,
+            crate::request::lifecycle::backend_wait::WakeResult::Resumed { .. }
+        ),
+        "shutdown wait must resume immediately on a reconciled backend when healthy is observed"
+    );
+    let backend_query = Query::select(Selection::new().field(request_fields::BACKEND_ID))
+        .filter(Filter::eq(request_fields::DOC_ID, doc_id.as_str()))
+        .limit(1)
+        .render();
+    let backend_response = fx.access.read(&backend_query).await.unwrap();
+    assert_eq!(
+        backend_response.pointer("/data/AgentRequest/0/backend_id"),
+        Some(&serde_json::json!("reconciled-backend")),
+        "shutdown wait must rebind to the reconciled backend"
+    );
+}
+
+#[nuclei::test]
 async fn backend_park_holds_renewal_gate_and_stops_renewal_task() {
     let (_fx, mut lifecycle) = LeaseFixture::executing().await;
     let renewal_gate = lifecycle

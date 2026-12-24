@@ -114,8 +114,10 @@ async fn a_round_asking_both_services_is_bad_output() {
         store::grant_on_install(home.path(), &record.namespace, &record.declaration, true).unwrap();
     store::write_record(home.path(), &record).unwrap();
     let endpoint = FixedModelResolver::new(|| gents_pack::plugin::model_binding::ModelEndpoint {
-        url: "http://127.0.0.1:9/v1/chat/completions".into(),
-        api_key: None,
+        target: gents_pack::plugin::model_binding::ModelTarget::ChatCompletions {
+            url: "http://127.0.0.1:9/v1/chat/completions".into(),
+            api_key: None,
+        },
         model: "m".into(),
         max_concurrent: 1,
         admission: gents_inference::admission::BackendCallPools::default()

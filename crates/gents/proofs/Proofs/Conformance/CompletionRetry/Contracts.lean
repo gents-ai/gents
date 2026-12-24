@@ -18,6 +18,7 @@ attribute [conformance_function]
   CompletionRetry.EmptyCompletionKind.failureClass
   CompletionRetry.EmptyCompletionKind.terminalDisposition
   CompletionRetry.exhaustedVerdict
+  CompletionRetry.captureRefusalParks
 
 structure Trace where
   name : String

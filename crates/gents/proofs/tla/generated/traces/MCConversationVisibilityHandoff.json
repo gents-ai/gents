@@ -1,0 +1,140 @@
+{
+  "config": "MCConversationVisibilityHandoff",
+  "constants": {
+    "Fault": "Handoff"
+  },
+  "expect": "violates Fenced",
+  "spec": "ConversationVisibility",
+  "steps": [
+    {
+      "action": "Send",
+      "actor": null,
+      "after": {
+        "clicked": false,
+        "compatible": true,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": true,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      },
+      "before": {
+        "clicked": false,
+        "compatible": true,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": false,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      }
+    },
+    {
+      "action": "QueueRead",
+      "actor": null,
+      "after": {
+        "clicked": false,
+        "compatible": true,
+        "delivery": "none",
+        "listed": true,
+        "live": true,
+        "sent": true,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      },
+      "before": {
+        "clicked": false,
+        "compatible": true,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": true,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      }
+    },
+    {
+      "action": "Click",
+      "actor": null,
+      "after": {
+        "clicked": true,
+        "compatible": true,
+        "delivery": "none",
+        "listed": true,
+        "live": true,
+        "sent": true,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      },
+      "before": {
+        "clicked": false,
+        "compatible": true,
+        "delivery": "none",
+        "listed": true,
+        "live": true,
+        "sent": true,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      }
+    },
+    {
+      "action": "Handoff",
+      "actor": null,
+      "after": {
+        "clicked": true,
+        "compatible": true,
+        "delivery": "none",
+        "listed": true,
+        "live": false,
+        "sent": true,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      },
+      "before": {
+        "clicked": true,
+        "compatible": true,
+        "delivery": "none",
+        "listed": true,
+        "live": true,
+        "sent": true,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      }
+    },
+    {
+      "action": "Deliver",
+      "actor": null,
+      "after": {
+        "clicked": true,
+        "compatible": true,
+        "delivery": "bad",
+        "listed": true,
+        "live": false,
+        "sent": true,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      },
+      "before": {
+        "clicked": true,
+        "compatible": true,
+        "delivery": "none",
+        "listed": true,
+        "live": false,
+        "sent": true,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      }
+    }
+  ]
+}

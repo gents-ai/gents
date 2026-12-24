@@ -239,14 +239,20 @@ describe("reading an idle open session while its node is busy elsewhere", () => 
     }
   });
 
-  it("keeps a running request's reads while the window is hidden", async () => {
+  it("defers a running request's session reads while the window is hidden, then catches up on show", async () => {
     const run = observe({ readMs: 0, changing: () => true });
     try {
       await vi.advanceTimersByTimeAsync(BURST_MS);
       expect(run.app.trackedRequestId()).toBe("r-1");
+      expect(run.started).toHaveLength(1);
       showWindow(false);
+      const lists = run.api.fetchDesktopSnapshot.mock.calls.length;
       await vi.advanceTimersByTimeAsync(5_000);
       await run.sendUpdate();
+      expect(run.started).toHaveLength(1);
+      expect(run.api.fetchDesktopSnapshot.mock.calls.length).toBeGreaterThan(lists);
+      showWindow(true);
+      await vi.advanceTimersByTimeAsync(BURST_MS);
       expect(run.started).toHaveLength(2);
     } finally {
       run.stop();

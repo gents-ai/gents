@@ -344,6 +344,7 @@ def policy : List ResourceDefinition :=
   , { name := "agents"
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"tenant_parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
         ⟨"workspace_selected_by", ["configuration->reader", "agents->executor"], []⟩,
+        ⟨"archive_worker", ["actor"], []⟩, ⟨"archive_manager", ["actor"], ["archive_worker"]⟩,
         ⟨"session_writer", ["actor"], []⟩, ⟨"administrator", ["actor", "nodes->owner", "nodes->administrator", "tenants->tenant_owner"],
           ["reader", "session_writer", "administrator", "executor", "config_writer",
             "memory_reader", "memory_fact_reader"]⟩,
@@ -360,9 +361,10 @@ def policy : List ResourceDefinition :=
         permission "memory_write" ["executor", "administrator"] [("parent", "delete"), ("tenant_parent", "delete")]] }
   , { name := "sessions"
       relations := [⟨"parent", ["agents"], []⟩, ⟨"reader", ["actor"], []⟩,
-        ⟨"working_agent", ["actor"], []⟩]
-      permissions := [permission "read" ["reader", "working_agent"] [("parent", "session_read")],
-        permission "update" ["working_agent"] [("parent", "session_admin")],
+        ⟨"working_agent", ["actor"], []⟩, ⟨"archive", ["agents->archive_worker"], []⟩]
+      permissions := [permission "read" ["reader", "working_agent", "archive"] [("parent", "session_read")],
+        permission "update" ["working_agent", "archive"] [("parent", "session_admin")],
+        permission "interrupt" ["working_agent"] [("parent", "session_admin")],
         permission "delete" [] [("parent", "session_admin")]] }
   , { name := "delivered_requests"
       relations := [⟨"parent", ["agents"], []⟩, ⟨"session", ["sessions"], []⟩,
@@ -427,7 +429,7 @@ def policy : List ResourceDefinition :=
   , { name := "session_interrupts"
       relations := [⟨"parent", ["sessions"], []⟩]
       permissions := [permission "read" [] [("parent", "read")],
-        permission "update" [] [("parent", "update")],
+        permission "update" [] [("parent", "interrupt")],
         permission "delete" [] [("parent", "delete")]] }
   , { name := "command_task_runs"
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
@@ -949,6 +951,36 @@ def mayManage (state : State) (actor : DID) (relation : Relation) : Bool :=
           manager.manages.contains relation.relation &&
           allowed 8 state actor relation.resource relation.id manager.name))
   | _, _ => false
+
+/-- The importer joins only newly archived sessions to its target Agent's
+worker set. A manager can add or remove a worker on that Agent, including
+itself. The role alone does not make the manager a worker. -/
+def archiveExample (granted : Bool) : State :=
+  { objects := [⟨"agents", "a", "owner"⟩, ⟨"sessions", "archive", "owner"⟩,
+      ⟨"sessions", "ordinary", "owner"⟩]
+    relations := [⟨"sessions", "archive", "parent", .object "agents" "a"⟩,
+      ⟨"sessions", "ordinary", "parent", .object "agents" "a"⟩,
+      ⟨"sessions", "archive", "archive", .entitySet "agents" "a" "archive_worker"⟩,
+      ⟨"agents", "a", "administrator", .actor "admin"⟩,
+      ⟨"agents", "a", "archive_manager", .actor "manager"⟩] ++
+      (if granted then [⟨"agents", "a", "archive_worker", .actor "worker"⟩] else [])
+    enrolled := [] }
+
+theorem archive_worker_is_scoped_and_revocable :
+    let has := fun grant id perm => allowed 8 (archiveExample grant) "worker" "sessions" id perm
+    has true "archive" "read" = true ∧ has true "archive" "update" = true ∧
+    has true "archive" "delete" = false ∧ has true "ordinary" "read" = false ∧
+    has true "ordinary" "update" = false ∧ has false "archive" "read" = false ∧
+    has false "archive" "update" = false := by native_decide
+
+theorem archive_manager_manages_only_workers :
+    let manages := fun actor relation => mayManage (archiveExample true) actor
+      ⟨"agents", "a", relation, .actor "other"⟩
+    manages "owner" "archive_manager" = true ∧ manages "admin" "archive_manager" = false ∧
+    manages "owner" "archive_worker" = true ∧ manages "admin" "archive_worker" = false ∧
+    manages "manager" "archive_worker" = true ∧ manages "manager" "archive_manager" = false ∧
+    manages "manager" "administrator" = false ∧ manages "worker" "archive_worker" = false ∧
+    allowed 8 (archiveExample true) "manager" "sessions" "archive" "read" = false := by native_decide
 
 /-- No relation of the policy manages `host`. -/
 theorem no_relation_manages_host :

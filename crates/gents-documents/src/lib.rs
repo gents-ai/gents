@@ -69,6 +69,7 @@ pub use tool_modes::{BashMode, FileToolMode};
 mod trigger;
 #[cfg(feature = "embedded-node")]
 mod unattended_admission;
+mod update_tool;
 pub mod ux_page;
 pub mod views;
 mod voice_dictionary;
@@ -194,6 +195,7 @@ pub use tools::{
     IntegrationTools, LspTools, MemoryRecall, PluginToolRef, RemoteServiceTools, RemoteToolStyle,
     RemoteTools, SelfConfigTools, Tools,
 };
+pub use update_tool::{UpdateToolDecl, DOC_ID_ARG};
 pub use write_tool::{
     is_reserved_builtin_tool_name, runtime_filled_refusal, OutputObligationDecision, WriteToolDecl,
     WriteToolField, WriteToolFieldFill, WriteToolOutputObligation, WriteToolOutputObligationScope,

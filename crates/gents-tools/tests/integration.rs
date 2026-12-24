@@ -14,5 +14,7 @@ mod memory_experience;
 mod p2p;
 #[path = "session_index.rs"]
 mod session_index;
+#[path = "session_recall.rs"]
+mod session_recall;
 #[path = "session_retrieval.rs"]
 mod session_retrieval;

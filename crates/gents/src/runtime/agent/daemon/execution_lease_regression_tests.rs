@@ -323,9 +323,9 @@ async fn graceful_shutdown_reasoning_case(fail_drain: bool, prior_ownership_loss
 
     let env = LeaseDaemonEnv::new("daemon-lease", |config| {
         config.stream_batch_ms = 300_000;
-        config.deadline_duration = Duration::from_secs(120);
-        config.stream_liveness_timeout = Duration::from_secs(120);
-        config.provider_idle_timeout = Duration::from_secs(120);
+        config.deadline_duration = gents_store::test_support::UNREACHED_DEADLINE;
+        config.stream_liveness_timeout = gents_store::test_support::UNREACHED_DEADLINE;
+        config.provider_idle_timeout = gents_store::test_support::UNREACHED_DEADLINE;
     })
     .await;
     let processed_two = Arc::new(nuclei::sync::Notify::new());
@@ -498,6 +498,39 @@ async fn graceful_shutdown_reasoning_case(fail_drain: bool, prior_ownership_loss
         .await
         .expect("graceful shutdown must finish")
         .expect("received reasoning drain must succeed");
+    let persisted = held_daemon_query(
+        &env.agent_access,
+        &format!(
+            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{escaped}" }} }}) {{ lifecycle_state execution_lease_expires_at failure_reason }} }}"#
+        ),
+    )
+    .await;
+    assert!(!persisted.has_errors(), "{:?}", persisted.errors);
+    let req_row = &persisted.data.as_ref().unwrap()["AgentRequest"][0];
+    assert_eq!(
+        req_row["lifecycle_state"], "waitingForBackend",
+        "graceful shutdown must park a cleanly drained request for resume: {req_row}"
+    );
+    assert!(
+        req_row["execution_lease_expires_at"].is_null(),
+        "parked request must hold no execution lease: {req_row}"
+    );
+    assert!(
+        req_row["failure_reason"].as_str().is_none_or(str::is_empty),
+        "parked request must not record a failure reason: {req_row}"
+    );
+    let wait_query = held_daemon_query(
+        &env.agent_access,
+        &format!(
+            r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{escaped}" }} }}, limit: 1) {{ wait_kind }} }}"#
+        ),
+    )
+    .await;
+    assert!(!wait_query.has_errors(), "{:?}", wait_query.errors);
+    assert_eq!(
+        wait_query.data.as_ref().unwrap()["AgentRequestBackendWait"][0]["wait_kind"],
+        "shutdown"
+    );
     let after = held_daemon_query(&env.agent_access, &query).await;
     assert!(!after.has_errors(), "{:?}", after.errors);
     let rows = after.data.as_ref().unwrap()["AgentOutputSegment"]
@@ -586,6 +619,216 @@ async fn graceful_shutdown_after_generation_replacement_does_not_claim_lost_outp
 #[nuclei::test]
 async fn graceful_shutdown_after_lease_expiry_does_not_claim_lost_output() {
     graceful_shutdown_reasoning_case(false, Some("expired")).await;
+}
+
+#[nuclei::test]
+async fn graceful_shutdown_during_active_foreground_tool_fails_honestly_instead_of_expiring_lease() {
+    let env = LeaseDaemonEnv::new("daemon-lease", |_| {}).await;
+    let mut daemon = env.daemon(
+        lease_loss_provider(),
+        vec![Box::new(crate::test_support::tools::PendingTool::new(
+            "lease_block",
+            "wait for shutdown during foreground tool",
+        ))],
+    );
+    let request = env.routed_request("shutdown foreground tool").await;
+    let doc_id = request.doc_id.clone();
+    let escaped = gents_store::graphql::escape_graphql_string(&doc_id);
+    let (shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
+    let process = daemon.process_request(request, shutdown_rx);
+    let mut process = std::pin::pin!(process);
+    {
+        let observe_running = gents_store::test_support::rows_when(
+            &env.agent_access,
+            "AgentToolCall",
+            r#"{ AgentToolCall(filter:{tool_name:{_eq:"lease_block"}}){_docID lifecycle_state} }"#,
+            |data| {
+                data["AgentToolCall"]
+                    .as_array()
+                    .and_then(|rows| rows.first())
+                    .is_some_and(|row| row["lifecycle_state"] == "running")
+            },
+        );
+        let mut observe_running = std::pin::pin!(observe_running);
+        nuclei::select! {
+            _ = &mut observe_running => {}
+            result = &mut process => panic!("request exited before foreground tool started: {result:?}"),
+        }
+    }
+    shutdown_tx.send_replace(true);
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, &mut process)
+        .await
+        .expect("shutdown during active foreground tool must settle")
+        .expect("honest terminalization on refused shutdown park returns Ok");
+    let persisted = held_daemon_query(
+        &env.agent_access,
+        &format!(
+            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{escaped}" }} }}) {{ lifecycle_state failure_reason }} }}"#
+        ),
+    )
+    .await;
+    assert!(!persisted.has_errors(), "{:?}", persisted.errors);
+    let row = &persisted.data.as_ref().unwrap()["AgentRequest"][0];
+    assert_eq!(
+        row["lifecycle_state"], "failed",
+        "shutdown with an active foreground tool must refuse parking and fail honestly: {row}"
+    );
+    let reason = row["failure_reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains("shutdown requested during inference stream"),
+        "expected honest shutdown failure reason, got: {reason}"
+    );
+    assert!(
+        !reason.contains("execution lease expired"),
+        "must never leave the request for lease expiry: {reason}"
+    );
+    env.shutdown().await;
+}
+
+#[nuclei::test]
+async fn graceful_shutdown_confirmed_park_abort_fails_honestly_instead_of_expiring_lease() {
+    let env = LeaseDaemonEnv::new("daemon-lease", |config| {
+        config.stream_batch_ms = 300_000;
+        config.deadline_duration = gents_store::test_support::UNREACHED_DEADLINE;
+        config.stream_liveness_timeout = gents_store::test_support::UNREACHED_DEADLINE;
+        config.provider_idle_timeout = gents_store::test_support::UNREACHED_DEADLINE;
+    })
+    .await;
+    let processed_two = Arc::new(nuclei::sync::Notify::new());
+    let model = buffered_reasoning_shutdown_provider(processed_two.clone());
+    let mut daemon = env.daemon(model, Vec::new());
+    let request = env.routed_request("shutdown park abort").await;
+    let doc_id = request.doc_id.clone();
+    let escaped = gents_store::graphql::escape_graphql_string(&doc_id);
+    let (shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
+    let process = daemon.process_request(request, shutdown_rx);
+    let mut process = std::pin::pin!(process);
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
+        nuclei::select! {
+            _ = processed_two.notified() => {},
+            _ = &mut process => panic!("request exited before provider chunks were processed"),
+        }
+    })
+    .await
+    .expect("provider chunks must be processed");
+    // Seed a mismatched backend wait metadata row so `park_for_shutdown`
+    // returns an uncommitted non-refusal error while execution ownership stays live.
+    let node_did_escaped = gents_store::graphql::escape_graphql_string(&env.node_did());
+    let now_rfc = gents_store::graphql::escape_graphql_string(&chrono::Utc::now().to_rfc3339());
+    let seed = held_daemon_query(
+        &env.agent_access,
+        &format!(
+            r#"mutation {{ create_AgentRequestBackendWait(input: {{ request_doc_id: "{escaped}", node_did: "{node_did_escaped}", claim_cid: "mismatched-claim-cid", attempts: 1, retry_at: "{now_rfc}", wait_started_at: "{now_rfc}", wait_kind: "backend" }}) {{ _docID }} }}"#
+        ),
+    )
+    .await;
+    assert!(!seed.has_errors(), "{:?}", seed.errors);
+    shutdown_tx.send_replace(true);
+    let result = nuclei::time::timeout(gents_store::test_support::STALL_CEILING, &mut process)
+        .await
+        .expect("shutdown after park abort must settle");
+    result.expect("confirmed shutdown park abort terminalizes honestly and returns Ok");
+    let persisted = held_daemon_query(
+        &env.agent_access,
+        &format!(
+            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{escaped}" }} }}) {{ lifecycle_state failure_reason }} }}"#
+        ),
+    )
+    .await;
+    assert!(!persisted.has_errors(), "{:?}", persisted.errors);
+    let row = &persisted.data.as_ref().unwrap()["AgentRequest"][0];
+    assert_eq!(
+        row["lifecycle_state"], "failed",
+        "uncommitted shutdown park while still owned must fail honestly rather than leaving a live lease: {row}"
+    );
+    let reason = row["failure_reason"].as_str().unwrap_or_default();
+    assert!(
+        reason.contains("shutdown requested during inference stream"),
+        "expected honest shutdown failure reason, got: {reason}"
+    );
+    assert!(!reason.contains("execution lease expired"), "{reason}");
+    env.shutdown().await;
+}
+
+#[nuclei::test]
+async fn graceful_shutdown_ambiguous_park_commit_reconciles_as_parked() {
+    let env = LeaseDaemonEnv::new("daemon-lease", |config| {
+        config.stream_batch_ms = 300_000;
+        config.deadline_duration = gents_store::test_support::UNREACHED_DEADLINE;
+        config.stream_liveness_timeout = gents_store::test_support::UNREACHED_DEADLINE;
+        config.provider_idle_timeout = gents_store::test_support::UNREACHED_DEADLINE;
+    })
+    .await;
+    let processed_two = Arc::new(nuclei::sync::Notify::new());
+    let model = buffered_reasoning_shutdown_provider(processed_two.clone());
+    let mut daemon = env.daemon(model, Vec::new());
+    let request = env.routed_request("shutdown park receipt loss").await;
+    let doc_id = request.doc_id.clone();
+    let escaped = gents_store::graphql::escape_graphql_string(&doc_id);
+    let (shutdown_tx, shutdown_rx) = nuclei::sync::watch::channel(false);
+    let process = daemon.process_request(request, shutdown_rx);
+    let mut process = std::pin::pin!(process);
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
+        nuclei::select! {
+            _ = processed_two.notified() => {},
+            _ = &mut process => panic!("request exited before provider chunks were processed"),
+        }
+    })
+    .await
+    .expect("provider chunks must be processed");
+    let (result, injected) =
+        gents_store::config_client::ConfigApplyTxn::with_persistent_post_commit_receipt_loss_for_operation(
+            Some("lifecycle.park_backend_wait"),
+            async {
+                shutdown_tx.send_replace(true);
+                nuclei::time::timeout(gents_store::test_support::STALL_CEILING, &mut process)
+                    .await
+                    .expect("shutdown after ambiguous park commit must settle")
+            },
+        )
+        .await;
+    assert!(injected, "receipt loss must reach lifecycle.park_backend_wait");
+    result.expect("committed shutdown park must reconcile as Parked");
+    let persisted = held_daemon_query(
+        &env.agent_access,
+        &format!(
+            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{escaped}" }} }}) {{ lifecycle_state execution_lease_expires_at failure_reason }} }}"#
+        ),
+    )
+    .await;
+    assert!(!persisted.has_errors(), "{:?}", persisted.errors);
+    let row = &persisted.data.as_ref().unwrap()["AgentRequest"][0];
+    assert_eq!(row["lifecycle_state"], "waitingForBackend", "{row}");
+    assert!(row["execution_lease_expires_at"].is_null(), "{row}");
+    assert!(row["failure_reason"].as_str().is_none_or(str::is_empty), "{row}");
+    env.shutdown().await;
+}
+
+#[nuclei::test]
+async fn closed_interrupt_channel_does_not_turn_graceful_shutdown_into_interrupt_failure() {
+    let (interrupt_tx, mut interrupt_rx) = nuclei::sync::watch::channel::<
+        Option<gents_session::request::interrupt::InterruptIntent>,
+    >(None);
+    let (shutdown_tx, mut shutdown_rx) = nuclei::sync::watch::channel(false);
+    // Simulate the interrupt observer exiting on shutdown before stream startup.
+    drop(interrupt_tx);
+    shutdown_tx.send_replace(true);
+    let outcome = super::super::request::prepare_unless_stopped(
+        &mut interrupt_rx,
+        &mut shutdown_rx,
+        std::future::pending::<()>(),
+    )
+    .await;
+    assert!(
+        matches!(outcome, super::super::request::PreparationOutcome::Shutdown),
+        "closed interrupt channel with None must yield to graceful shutdown"
+    );
+    let selected = nuclei::select! {
+        biased;
+        () = super::super::request::wait_for_interrupt(&mut interrupt_rx) => "interrupted",
+        () = super::super::request::wait_for_shutdown(&mut shutdown_rx) => "shutdown",
+    };
+    assert_eq!(selected, "shutdown");
 }
 
 #[nuclei::test]

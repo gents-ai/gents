@@ -167,10 +167,7 @@ fn wait_for_server_exit(
     serve: &mut ServeProcess,
     timeout: Duration,
 ) -> Result<std::process::ExitStatus> {
-    use wait_timeout::ChildExt as _;
-    if let Some(status) = serve
-        .child
-        .wait_timeout(timeout)
+    if let Some(status) = gents_store::native_spawn::wait_timeout(&mut serve.child, timeout)
         .context("waiting for server exit")?
     {
         return Ok(status);
@@ -2159,6 +2156,63 @@ async fn server_listens_where_the_homes_network_settings_say() -> Result<()> {
             .any(|address| address.contains(&format!("127.0.0.1:{p2p_port}"))),
         "P2P must listen on the persisted port {p2p_port}: {listen:?}"
     );
+    Ok(())
+}
+
+#[nuclei::test(threads = 2)]
+async fn server_disables_p2p_when_persisted_network_settings_choose_none() -> Result<()> {
+    let tempdir = tempfile::tempdir().context("creating tempdir")?;
+    let home_dir = tempdir.path().join("home");
+    fs::create_dir_all(&home_dir)?;
+
+    let model_name = format!("mock-network-none-model-{}", Uuid::new_v4().simple());
+    let mock_endpoint =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder(&model_name)
+            .unscripted(gents_inference::test_support::scripted_backend::Unscripted::Hold)
+            .start()?;
+    let port = allocate_port()?;
+    let agent_name = format!("cli-network-none-{}", Uuid::new_v4().simple());
+    let _init = run_init_json(
+        &home_dir,
+        &[
+            "--node-name",
+            &agent_name,
+            "--model-name",
+            &model_name,
+            "--inference-url",
+            mock_endpoint.endpoint(),
+        ],
+    )?;
+    fs::write(
+        home_dir.join(".gents").join("network.json"),
+        serde_json::to_vec(&json!({
+            "p2p_transport": "none",
+        }))?,
+    )?;
+
+    let (mut serve, readiness) = spawn_server_with_ready_json(&home_dir, port, &[], &[])?;
+    wait_for_port(port, &mut serve)?;
+
+    assert_eq!(
+        readiness.get("p2p_transport").and_then(Value::as_str),
+        Some("none")
+    );
+    assert!(readiness.get("p2p_peer_id").is_some_and(Value::is_null));
+
+    let status = run_cli_json(&home_dir, &["status"])?;
+    assert_eq!(
+        status.get("p2p_transport").and_then(Value::as_str),
+        Some("none")
+    );
+    assert_eq!(
+        status.get("p2p_enabled").and_then(Value::as_bool),
+        Some(false)
+    );
+    assert_eq!(
+        status.get("p2p_broadcast_state").and_then(Value::as_str),
+        Some("disabled")
+    );
+    assert!(status.get("p2p_error").is_some_and(Value::is_null));
     Ok(())
 }
 

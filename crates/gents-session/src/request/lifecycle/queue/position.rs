@@ -142,6 +142,7 @@ pub async fn validate_position(
 pub(crate) async fn effective_slots(
     txn: &ConfigApplyTxn<'_>,
     ids: &[String],
+    visible_only: bool,
 ) -> Result<Vec<(String, String)>> {
     if ids.is_empty() {
         return Ok(Vec::new());
@@ -151,6 +152,7 @@ pub(crate) async fn effective_slots(
         .execute(&format!(
             r#"{{ AgentRequest(docIDs: {literal}) {{
             _docID request_id node_did requester_did session_id agent_did input
+            lifecycle_state failure_reason superseded_by_request
             workspace_id workspace_owner_node_did workspace_authority workspace_seal_hash
         }} }}"#,
         ))
@@ -176,6 +178,9 @@ pub(crate) async fn effective_slots(
                 continue;
             }
         };
+        if visible_only && crate::request::lifecycle::retired_by_author(&row) {
+            continue;
+        }
         let id = row
             .doc_id
             .clone()
@@ -252,7 +257,7 @@ mod tests {
             "test.queue_position_direct_ids",
             |txn| {
                 let ids = ids.clone();
-                Box::pin(async move { effective_slots(txn, &ids).await })
+                Box::pin(async move { effective_slots(txn, &ids, false).await })
             },
         )
         .await
@@ -295,7 +300,7 @@ mod tests {
             "test.queue_position_mixed_malformed",
             |txn| {
                 let ids = mixed_ids.clone();
-                Box::pin(async move { effective_slots(txn, &ids).await })
+                Box::pin(async move { effective_slots(txn, &ids, false).await })
             },
         )
         .await

@@ -13,7 +13,7 @@ import {
 } from "../src/ui/preferences";
 import { withFlags } from "./app-fixture";
 
-const DEMO = "demo-feature";
+const FLAG = "sharing";
 
 describe("the experimental features' registry", () => {
   it("names each flag once, in kebab-case, with an owner and a removal date", () => {
@@ -43,36 +43,36 @@ describe("the experimental features' registry", () => {
 
 describe("reading a flag", () => {
   it("gives the flag's default when nothing is chosen on this device", () => {
-    const demo = FLAGS.find((f) => f.id === DEMO)!;
-    expect(flag(DEMO)).toBe(demo.default);
-    const { result } = renderHook(() => useFlag(DEMO));
-    expect(result.current).toBe(demo.default);
+    const f = FLAGS.find((f) => f.id === FLAG)!;
+    expect(flag(FLAG)).toBe(f.default);
+    const { result } = renderHook(() => useFlag(FLAG));
+    expect(result.current).toBe(f.default);
   });
 
   it("follows the choice made on this device, and its default again after it", () => {
-    const { result } = renderHook(() => useFlag(DEMO));
-    act(() => preferences.setFlag(DEMO, "on"));
+    const { result } = renderHook(() => useFlag(FLAG));
+    act(() => preferences.setFlag(FLAG, "on"));
     expect(result.current).toBe(true);
-    expect(flag(DEMO)).toBe(true);
-    act(() => preferences.setFlag(DEMO, "off"));
+    expect(flag(FLAG)).toBe(true);
+    act(() => preferences.setFlag(FLAG, "off"));
     expect(result.current).toBe(false);
-    expect(flag(DEMO)).toBe(false);
-    act(() => preferences.setFlag(DEMO, "on"));
-    act(() => preferences.setFlag(DEMO, "default"));
+    expect(flag(FLAG)).toBe(false);
+    act(() => preferences.setFlag(FLAG, "on"));
+    act(() => preferences.setFlag(FLAG, "default"));
     expect(result.current).toBe(false);
   });
 
   it("goes back to every default when the flags are reset", () => {
-    preferences.setFlag(DEMO, "on");
+    preferences.setFlag(FLAG, "on");
     preferences.resetFlags();
-    expect(flag(DEMO)).toBe(false);
+    expect(flag(FLAG)).toBe(false);
   });
 
   it("can be set by a test as the app launched with it", () => {
-    withFlags({ [DEMO]: true });
-    expect(flag(DEMO)).toBe(true);
+    withFlags({ [FLAG]: true });
+    expect(flag(FLAG)).toBe(true);
     resetPreferences();
-    expect(flag(DEMO)).toBe(false);
+    expect(flag(FLAG)).toBe(false);
   });
 });
 
@@ -109,11 +109,11 @@ describe("flags read back from storage", () => {
   it("ignores ids this build does not know and settings that are not on or off", () => {
     expect(
       restorePreferences(
-        { flags: { [DEMO]: "on", "gone-feature": "on", other: "maybe" } },
+        { flags: { [FLAG]: "on", "gone-feature": "on", other: "maybe" } },
         defaults,
       ).flags,
-    ).toEqual({ [DEMO]: "on" });
-    expect(restorePreferences({ flags: { [DEMO]: true } }, defaults).flags).toEqual({});
+    ).toEqual({ [FLAG]: "on" });
+    expect(restorePreferences({ flags: { [FLAG]: true } }, defaults).flags).toEqual({});
   });
 
   it("drops an unknown id from storage on the next write", async () => {
@@ -121,17 +121,17 @@ describe("flags read back from storage", () => {
     localStorage.setItem(
       "gents-preferences",
       JSON.stringify({
-        state: { flags: { "gone-feature": "on", [DEMO]: "on" } },
+        state: { flags: { "gone-feature": "on", [FLAG]: "on" } },
         version: 1,
       }),
     );
     window.dispatchEvent(new StorageEvent("storage", { key: "gents-preferences" }));
-    await waitFor(() => expect(flag(DEMO)).toBe(true));
-    preferences.setFlag(DEMO, "off");
+    await waitFor(() => expect(flag(FLAG)).toBe(true));
+    preferences.setFlag(FLAG, "off");
     const saved = JSON.parse(localStorage.getItem("gents-preferences")!) as {
       state: Preferences;
     };
-    expect(saved.state.flags).toEqual({ [DEMO]: "off" });
+    expect(saved.state.flags).toEqual({ [FLAG]: "off" });
     stop();
     localStorage.removeItem("gents-preferences");
   });

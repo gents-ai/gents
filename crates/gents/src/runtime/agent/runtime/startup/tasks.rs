@@ -463,6 +463,8 @@ pub(super) fn spawn_node_tasks(
     let registry_cancel = cancel.child_token();
     let registry_network_id = agent.p2p_network_id.clone();
     let registry_intervals = agent.p2p_intervals;
+    let registry_enrollment = enrollment_handle.clone();
+    let registry_identity = agent.runtime_node_arc().identity.clone();
     background_tasks.spawn(async move {
         BackgroundTaskResult::RegistryHeartbeat(
             gents_p2p::p2p_reconcile::run_registry_heartbeat(
@@ -470,6 +472,8 @@ pub(super) fn spawn_node_tasks(
                 registry_node_did,
                 registry_network_id,
                 registry_intervals,
+                Some(registry_enrollment),
+                Some(registry_identity),
                 registry_cancel,
             )
             .await,
@@ -480,6 +484,7 @@ pub(super) fn spawn_node_tasks(
     let endpoint_identity = agent.runtime_node_arc().identity.clone();
     let endpoint_cancel = cancel.child_token();
     let endpoint_intervals = agent.p2p_intervals;
+    let endpoint_enrollment = enrollment_handle.clone();
     let advertised_graphql_url = agent.advertised_graphql_url.clone();
     background_tasks.spawn(async move {
         BackgroundTaskResult::EndpointHeartbeat(
@@ -488,6 +493,7 @@ pub(super) fn spawn_node_tasks(
                 endpoint_identity,
                 advertised_graphql_url,
                 endpoint_intervals,
+                Some(endpoint_enrollment),
                 endpoint_cancel,
             )
             .await,

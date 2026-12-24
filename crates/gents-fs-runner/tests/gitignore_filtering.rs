@@ -124,3 +124,25 @@ fn default_ignored_names_are_reported_only_when_the_walk_skipped_one() {
     );
     assert!(plain.get("default_ignored").is_none(), "{plain}");
 }
+
+#[test]
+fn gents_tmp_is_default_ignored_by_walks() {
+    let root = unique_root("gents-tmp");
+    std::fs::create_dir_all(root.join(".gents-tmp/profile")).unwrap();
+    std::fs::write(root.join(".gents-tmp/profile/data.txt"), "needle\n").unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("src/hit.txt"), "needle\n").unwrap();
+
+    let glob_value = run_glob(&root, "**/*.txt");
+    let grep_value = support::run_grep(&root, "needle", true);
+
+    let _ = std::fs::remove_dir_all(&root);
+    assert_eq!(glob_value["returned_count"], 1, "{glob_value}");
+    assert_eq!(glob_value["matches"][0]["path"], "src/hit.txt");
+    assert_eq!(
+        glob_value["default_ignored"],
+        serde_json::json!([".gents-tmp"])
+    );
+    assert_eq!(grep_value["returned_count"], 1, "{grep_value}");
+    assert_eq!(grep_value["matches"][0]["path"], "src/hit.txt");
+}

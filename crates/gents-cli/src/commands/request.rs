@@ -104,6 +104,9 @@ async fn request_submit(args: RequestSubmitArgs) -> Result<()> {
     if let Some(turns) = args.max_turns {
         input.max_turns = Some(turns);
     }
+    if let Some(calls) = args.write_within {
+        input.write_within = Some(calls);
+    }
     let access = ConfigAccess::Graphql(graphql);
     let signer = client_signer(&access)?;
     let receipt = gents::operations::request::send(

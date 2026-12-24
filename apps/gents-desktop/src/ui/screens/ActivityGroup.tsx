@@ -22,15 +22,20 @@ import { AgentMark } from "./parts";
 import { Markdown } from "./Markdown";
 import { FiledQuestion, filedQuestion } from "./FiledQuestion";
 import { ToolBody } from "./tool-views";
-import { gatherWorkers, workerStory, type GatheredWorker } from "./worker-gathering";
-import { WorkerStep, isWorkerStep } from "./WorkerStep";
+import {
+  isWorkerStep,
+  gatherWorkers,
+  workerStory,
+  type GatheredWorker,
+} from "./worker-gathering";
+import { WorkerStep } from "./WorkerStep";
 import { type Workers } from "./workers";
 import { diffTally, stepStatus, toolSummary } from "./tool-summary";
 import {
   groupFailures,
   groupLabel,
   groupTools,
-  liveGroupLabel,
+  liveGroup,
   type GroupMember,
   type TranscriptEntry,
 } from "./transcript-groups";
@@ -72,7 +77,7 @@ function Step({
         ? { kind: "", primary: tool.jobProgress.title, secondary: null }
         : toolSummary(tool)
       : { kind: "", primary: tool.toolName, secondary: null };
-  const open = tool.statusKind !== "running";
+  const open = tool.statusKind !== "running" || !!tool.partialOutputTail?.trim();
   const p = tool.presentation;
   const tally =
     tool.reconstruction.state === "ready" && p.kind === "fileEdit"
@@ -85,6 +90,11 @@ function Step({
   return (
     <ToolStep
       label={`${summary.kind} ${summary.primary}`.trim()}
+      copyText={
+        p.kind === "command" && tool.reconstruction.state === "ready" && !tool.denial
+          ? p.command
+          : undefined
+      }
       icon={<ToolIcon tool={tool} />}
       meta={
         <span className="inline-flex items-center gap-1.5">
@@ -174,10 +184,11 @@ function WorkerRunStep({
   const reached = workers.byToolCall(first);
   const name =
     reached?.summary?.title ?? (p.kind === "agent" ? p.name : null) ?? "a session";
-  const last = tools[tools.length - 1]!;
-  const failed = tools.some(
-    (t) => t.statusKind === "error" || t.statusKind === "failed",
-  );
+  const statuses = new Set(tools.map(stepStatus));
+  const status =
+    (["running", "failed", "stopped", "pending"] as const).find((status) =>
+      statuses.has(status),
+    ) ?? "done";
   const agentDid = reached?.summary?.agentDid ?? null;
   return (
     <ToolStep
@@ -194,7 +205,7 @@ function WorkerRunStep({
         )
       }
       detail={workerStory(tools)}
-      status={last.statusKind === "running" ? "running" : failed ? "failed" : "done"}
+      status={status}
     >
       <ToolSteps className="-mx-2">
         {tools.map((tool) => (
@@ -257,12 +268,11 @@ export function ActivityGroup({
         ? null
         : (firstFailed?.key ?? null)
       : chosenStep;
-  const folded =
-    !single && (chosen ?? (seenLive || liveNow ? true : !failed && !openStep));
+  const folded = !single && (chosen ?? (!openStep && (seenLive || liveNow || !failed)));
 
-  const live = (!entry.settled && liveGroupLabel(entry.members)) || null;
-  const last = entry.members[entry.members.length - 1];
-  const since = live && last?.kind === "tool" ? runningSince(last.tool) : null;
+  const active = liveNow ? liveGroup(entry.members) : null;
+  const live = active?.label;
+  const since = active ? runningSince(active.tool) : null;
   const took = live ? null : groupTook(groupTools(entry.members));
   const [animated, setAnimated] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -372,7 +382,10 @@ export function ActivityGroup({
           >
             <ToolSteps
               openId={openStep}
-              onOpenIdChange={(id) => state.setOpenStep(entry.key, id)}
+              onOpenIdChange={(id) => {
+                if (chosen === undefined) state.setFolded(entry.key, false);
+                state.setOpenStep(entry.key, id);
+              }}
             >
               {placeWorkers(entry.members).map((m) =>
                 m.kind === "tool" ? (

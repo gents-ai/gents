@@ -1443,8 +1443,7 @@ async fn exit_status_within(
     serve: &mut ServeProcess,
     limit: Duration,
 ) -> Result<std::process::ExitStatus> {
-    use wait_timeout::ChildExt as _;
-    if let Some(status) = serve.child.wait_timeout(limit)? {
+    if let Some(status) = gents_store::native_spawn::wait_timeout(&mut serve.child, limit)? {
         return Ok(status);
     }
     let (stdout, stderr) = serve.captured_output()?;

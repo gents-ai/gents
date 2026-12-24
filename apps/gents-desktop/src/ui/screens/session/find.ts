@@ -1,10 +1,11 @@
+import { readableReasoning } from "@source-inc/gents-desktop-chat";
 import type {
   RenderedTimelineItem,
   RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
 import { createStore } from "zustand/vanilla";
 
-import { readableReasoning, toolSummary } from "../tool-summary";
+import { toolSummary } from "../tool-summary";
 import type { TranscriptEntry } from "../transcript-groups";
 
 /** Where a piece of a transcript's text is drawn: its row, and for an

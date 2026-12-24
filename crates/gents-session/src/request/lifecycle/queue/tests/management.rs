@@ -294,6 +294,7 @@ async fn replay_replacement(
         .as_array()
         .unwrap()
         .clone();
+    let old_selection = edit.selected_request_doc_ids.clone();
     let result = replace_pending_user_messages(
         &access,
         signer,
@@ -348,6 +349,24 @@ async fn replay_replacement(
         }
     }
     if let Ok(receipt) = &result {
+        let mixed = pending_user_queue_projection(
+            &access,
+            db.node_did(),
+            &session_id,
+            signer.did(),
+            &observed,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            mixed.arrival_order,
+            expected_order
+                .iter()
+                .filter(|id| !old_selection.contains(id))
+                .cloned()
+                .collect::<Vec<_>>(),
+            "a stale projection cannot bring back retired inputs"
+        );
         for (replacement, id) in replacements.iter().zip(&receipt.request_ids) {
             names.insert(replacement.request_id, id.clone());
         }

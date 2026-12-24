@@ -111,6 +111,7 @@ impl AgentDaemon {
                 &stream_writer,
                 &mut capacity,
                 parked,
+                &shutdown,
             )
             .await
         {

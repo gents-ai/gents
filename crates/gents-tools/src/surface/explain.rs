@@ -77,6 +77,13 @@ impl ToolSurfaceExplanation {
                 .map(|decl| decl.tool_name.clone()),
         );
         builder.include_many(
+            "update_tools",
+            surface
+                .update_tools
+                .iter()
+                .map(|decl| decl.tool_name.clone()),
+        );
+        builder.include_many(
             "query_tools",
             surface
                 .query_tools

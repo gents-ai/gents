@@ -11,6 +11,8 @@ deriving instance Lean.ToJson for Report
 inductive StepKind where
   | openRequest
   | closeRequest
+  | beginCompaction
+  | endCompaction
   | openTool
   | closeTool
   | attempt
@@ -41,6 +43,8 @@ def Step.toAction (step : Step) : Action :=
   match step.kind with
   | .openRequest => .openRequest step.request
   | .closeRequest => .closeRequest step.request
+  | .beginCompaction => .beginCompaction step.request
+  | .endCompaction => .endCompaction step.request
   | .openTool => .openTool step.request step.tool
   | .closeTool => .closeTool step.request step.tool
   | .attempt => .attempt step.request step.turn step.attempt
@@ -60,7 +64,15 @@ def settle (turn attempt : Nat) : Step := { kind := .settle, request := 0, turn,
 def retry (turn attempt : Nat) (refused : Option String := none) : Step :=
   { kind := .retry, request := 0, turn, attempt, refused }
 
+def compact (request : Nat) : Step := { kind := .beginCompaction, request }
+def release (request : Nat) : Step := { kind := .endCompaction, request }
+
 def runs : List Run := [
+  ⟨[beginRequest 0, compact 0, release 0, attempt 0 0, send 0 0, compact 0,
+    compact 0, release 0, release 0, endRequest 0]⟩,
+  ⟨[beginRequest 0, compact 0, endRequest 0, beginRequest 1, compact 1, release 0,
+    release 1, endRequest 1]⟩,
+  ⟨[beginRequest 0, retry 0 0 (some "m"), compact 0, release 0, endRequest 0]⟩,
   ⟨[beginRequest 0, beginTool 0 "first", beginTool 0 "second", endTool 0 "first",
     endTool 0 "second", endRequest 0]⟩,
   ⟨[beginRequest 0, beginTool 0 "call", endRequest 0, beginRequest 1, beginTool 1 "call",

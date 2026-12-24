@@ -805,7 +805,7 @@ async fn unsupported_surface_mutations_point_to_scoped_tools_help() {
         let help = ok(&tools, recovery).await;
         let help = help.as_str().unwrap();
         assert!(
-            help.contains("Named surface entries are create, upsert or query"),
+            help.contains("Named surface entries are create, upsert, update or query"),
             "{help}"
         );
         assert!(
@@ -863,10 +863,9 @@ async fn datastore_help_says_what_fill_means() {
     }
     let shapes = ok(&tools, json!({"argv":["datastore","create","--help"]})).await;
     assert!(
-        shapes
-            .as_str()
-            .unwrap()
-            .contains(r#"fill fields are runtime-filled and never model arguments (what fill means: [\"help\",\"datastore\"])"#),
+        shapes.as_str().unwrap().contains(
+            r#"fill fields are automatically filled (never model arguments; what fill means: [\"help\",\"datastore\"])"#
+        ),
         "{shapes}"
     );
 }

@@ -1,13 +1,10 @@
 use super::*;
 
-pub(super) fn model_resources(categories: &BTreeSet<String>, pack: bool) -> Vec<&'static str> {
-    model_resources_with_catalog(categories, pack, categories.contains("node"))
-}
-
 pub(super) fn model_resources_with_catalog(
     categories: &BTreeSet<String>,
     pack: bool,
     has_catalog: bool,
+    tenant_bounded: bool,
 ) -> Vec<&'static str> {
     let mut resources = Vec::new();
     if agent_command_exposed(categories) {
@@ -36,6 +33,9 @@ pub(super) fn model_resources_with_catalog(
         ("automation", "schedule"),
         ("automation", "event-source"),
     ] {
+        if resource == "agent-target" && tenant_bounded {
+            continue;
+        }
         if categories.contains(category) {
             resources.push(resource);
         }
@@ -57,7 +57,7 @@ pub(super) fn model_resources_with_catalog(
         resources.push("cleanup");
         resources.push("batch");
     }
-    if categories.contains("tools") {
+    if categories.contains("tools") && !tenant_bounded {
         resources.push("discovery");
     }
     if categories.contains("node") {
@@ -366,7 +366,7 @@ mod scope_tests {
         .into_iter()
         .map(str::to_owned)
         .collect();
-        let resources = model_resources(&granted, true);
+        let resources = model_resources_with_catalog(&granted, true, true, false);
         let unique: BTreeSet<&str> = resources.iter().copied().collect();
         assert_eq!(
             resources.len(),
@@ -376,5 +376,31 @@ mod scope_tests {
         assert!(unique.contains("ux"));
         assert!(unique.contains("pack"));
         assert!(unique.contains("plugin"));
+        assert!(unique.contains("agent-target"));
+        assert!(unique.contains("discovery"));
+    }
+
+    #[test]
+    fn model_resources_hides_agent_target_and_discovery_when_tenant_bounded() {
+        let granted: BTreeSet<String> = ["agent", "tools", "automation", "policy"]
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let node_resources = model_resources_with_catalog(&granted, false, true, false);
+        assert!(
+            node_resources.contains(&"agent-target") && node_resources.contains(&"discovery"),
+            "non-tenant agent with tools category should see agent-target and discovery: {node_resources:?}"
+        );
+        let tenant_resources = model_resources_with_catalog(&granted, false, true, true);
+        assert!(
+            !tenant_resources.contains(&"agent-target"),
+            "tenant-bounded agent must not be advertised agent-target: {tenant_resources:?}"
+        );
+        assert!(
+            !tenant_resources.contains(&"discovery"),
+            "tenant-bounded agent must not be advertised discovery: {tenant_resources:?}"
+        );
+        assert!(tenant_resources.contains(&"tools"));
+        assert!(tenant_resources.contains(&"datastore"));
     }
 }

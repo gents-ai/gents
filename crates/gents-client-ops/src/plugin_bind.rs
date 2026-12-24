@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use gents_pack::plugin::install::set_model_binding;
-use gents_pack::plugin::model_binding::{AccessModels, ModelResolver};
+use gents_pack::plugin::model_binding::AccessModels;
 use gents_protocol::operations::pack::ModelBinding;
 use serde_json::json;
 
@@ -27,7 +27,7 @@ pub async fn bind_value(args: PluginBindArgs) -> Result<serde_json::Value> {
         profile_id: args.profile,
     };
     AccessModels(access)
-        .resolve(&binding, None)
+        .validate_binding(&binding)
         .await
         .with_context(|| format!("profile {:?} cannot serve {coordinate}", binding.profile_id))?;
     let record = set_model_binding(&home, &coordinate, Some(binding))?;

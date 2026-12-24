@@ -45,6 +45,7 @@ pub async fn submit_pending_user_edit(
         edit,
         replacements,
         &files,
+        None,
     )
     .await
 }
@@ -52,6 +53,7 @@ pub async fn submit_pending_user_edit(
 /// The queued message a steer delivers first, and the request id its
 /// replacement takes when the caller chose one.
 pub struct SteeredMessage<'a> {
+    pub expected_turn_doc_id: Option<&'a str>,
     pub request_doc_id: &'a str,
     pub request_id: Option<&'a str>,
 }
@@ -67,6 +69,7 @@ pub async fn submit_pending_user_steer(
 ) -> Result<SessionInputEditReceipt> {
     let (edit, files) = edit.freeze()?;
     let SteeredMessage {
+        expected_turn_doc_id,
         request_doc_id,
         request_id,
     } = steered;
@@ -110,10 +113,12 @@ pub async fn submit_pending_user_steer(
         edit,
         replacements,
         &files,
+        expected_turn_doc_id,
     )
     .await
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn submit_prepared_edit(
     access: &ConfigAccess,
     signer: &dyn NodeIdentity,
@@ -122,6 +127,7 @@ async fn submit_prepared_edit(
     edit: PendingQueueEdit,
     replacements: Vec<gents_protocol::request_admission::AgentRequestCreate>,
     files: &[AttachmentFile],
+    expected_turn_doc_id: Option<&str>,
 ) -> Result<SessionInputEditReceipt> {
     let requester_did = signer.did();
     anyhow::ensure!(
@@ -175,6 +181,7 @@ async fn submit_prepared_edit(
     }
     let now = access.home_now().await;
     let mut command = SessionInputEdit {
+        expected_turn_doc_id: expected_turn_doc_id.map(str::to_owned),
         version: SESSION_INPUT_EDIT_VERSION,
         command_id: uuid::Uuid::new_v4().to_string(),
         requester_did: requester_did.to_owned(),

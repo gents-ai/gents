@@ -188,6 +188,12 @@ def sessionCases : List CaseInput :=
        row 2 101 .terminal (replacedBy := some 3),
        row 3 102 .terminal (replacedBy := some 4),
        row 4 103 .terminal (foldedInto := some 1)] 2,
+    selectedCase "preferred_sibling_waits_for_the_claimed_owner"
+      [row 1 100 .terminal, row 2 101 .active (queuedAfter := some 100),
+       row 3 102 .unclaimed (queuedAfter := some 100)] 3,
+    selectedCase "active_sibling_does_not_cross_requester_scope"
+      [row 1 100 .terminal, row 2 101 .active (requester := 2),
+       row 3 102 .unclaimed (queuedAfter := some 100)] 3,
     selectedCase "older_active_row_does_not_revive_a_newer_terminal_turn"
       [row 1 100 .active, row 2 101 .terminal] 2]
 

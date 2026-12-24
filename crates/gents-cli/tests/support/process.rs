@@ -140,6 +140,7 @@ fn spawn_server_with_ready_json_inner(
         command
             .env("HOME", home_dir)
             .env("RUST_LOG", "error")
+            .env_remove("GENTS_P2P_TRANSPORT")
             .current_dir(home_dir)
             .arg("server")
             .arg("--http-port")

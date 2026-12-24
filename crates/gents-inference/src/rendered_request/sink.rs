@@ -659,6 +659,9 @@ const CREATE_RENDERED_REQUEST_BLOCKS_MUTATION: &str = "mutation($input: \
 [RenderedRequestBlockMutationInputArg!]!) { create_RenderedRequestBlock(input: $input) { _docID content_key } }";
 
 pub const CAPTURE_BLOCK_CREATE_BATCH: usize = 32;
+/// Maximum exact-match aliases per statement in [`stored_block_doc_ids_in_txn`],
+/// under DefraDB's per-level field width guardrail.
+pub const CAPTURE_BLOCK_LOOKUP_BATCH: usize = 32;
 
 pub struct BlockScope {
     pub session_doc_id: String,
@@ -671,24 +674,60 @@ impl BlockScope {
     }
 }
 
+#[derive(Debug, Clone, serde::Deserialize)]
+pub(crate) struct StoredBlockRow {
+    #[serde(rename = "_docID")]
+    pub(crate) doc_id: String,
+    pub(crate) content_key: String,
+}
+
+/// Exact-match composite lookup for a single `(session_doc_id, content_key)`
+/// block. Exact equality on both fields plans `ExactMatch` on both fresh
+/// `(content_key, session_doc_id)` and migrated `(session_doc_id, content_key)`
+/// unique indexes without falling back to a session-wide `PrefixScan` when
+/// Sagax selects by shape or `_in` ties at `ESTIMATE_CAP`.
+pub(crate) struct StoredBlockByKey<'a> {
+    session_doc_id: &'a str,
+    content_key: &'a str,
+}
+
+impl gents_protocol::views::View for StoredBlockByKey<'_> {
+    type Collection = gents_protocol::document_query::fields::rendered_request_block::Doc;
+    type Row = StoredBlockRow;
+
+    fn query(&self, _reader_did: &str) -> gents_protocol::document_query::Query<Self::Collection> {
+        use gents_protocol::document_query::{
+            fields::rendered_request_block as fields, Filter, Query, Selection,
+        };
+        Query::select(Selection::doc_id().field(fields::CONTENT_KEY))
+            .filter(Filter::eq(fields::CONTENT_KEY, self.content_key))
+            .filter(Filter::eq(fields::SESSION_DOC_ID, self.session_doc_id))
+            .limit(2)
+    }
+}
+
+pub(crate) fn stored_block_views<'a>(
+    scope: &'a BlockScope,
+    keys: &[&'a str],
+) -> Vec<StoredBlockByKey<'a>> {
+    keys.iter()
+        .map(|key| {
+            let (session_doc_id, content_key) = scope.key(key);
+            StoredBlockByKey {
+                session_doc_id,
+                content_key,
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
 pub(crate) fn stored_blocks_query(
     scope: &BlockScope,
     keys: &[&str],
 ) -> gents_protocol::document_query::Rendered {
-    use gents_protocol::document_query::{
-        fields::rendered_request_block as fields, Filter, Query, Selection,
-    };
-    let (session_doc_id, _) = scope.key("");
-    // Composite unique index `(content_key, session_doc_id)` plans `_in` on
-    // `content_key` + `_eq` on `session_doc_id` as exact composite lookups
-    // (`InScan { values, suffix_values }` / `ExactMatch`).
-    Query::select(Selection::doc_id().field(fields::CONTENT_KEY))
-        .filter(Filter::any_of(
-            fields::CONTENT_KEY,
-            keys.iter().map(|key| scope.key(key).1),
-        ))
-        .filter(Filter::eq(fields::SESSION_DOC_ID, session_doc_id))
-        .render()
+    use gents_store::views::ViewSet as _;
+    stored_block_views(scope, keys).render("")
 }
 
 async fn stored_block_doc_ids_in_txn(
@@ -700,23 +739,24 @@ async fn stored_block_doc_ids_in_txn(
     if keys.is_empty() {
         return Ok(stored);
     }
-    let query = stored_blocks_query(scope, keys);
-    let response = txn.run(&query).await?;
-    let rows = response
-        .get("data")
-        .and_then(|data| data.get(RENDERED_REQUEST_BLOCK_COLLECTION))
-        .and_then(Value::as_array)
-        .context("reading stored capture blocks returned an unexpected shape")?;
-    for row in rows {
-        let content_key = row
-            .get("content_key")
-            .and_then(Value::as_str)
-            .context("stored capture block row lacks content_key")?;
-        let doc_id = row
-            .get("_docID")
-            .and_then(Value::as_str)
-            .context("stored capture block row lacks _docID")?;
-        stored.insert(content_key.to_owned(), doc_id.to_owned());
+    for chunk in keys.chunks(CAPTURE_BLOCK_LOOKUP_BATCH) {
+        let views = stored_block_views(scope, chunk);
+        let batches = txn.read_views(&views).await?;
+        for (expected_key, rows) in chunk.iter().zip(batches) {
+            anyhow::ensure!(
+                rows.len() <= 1,
+                "capture block key {expected_key} matched {} RenderedRequestBlock rows in session {}; the unique index is not enforcing",
+                rows.len(),
+                scope.session_doc_id,
+            );
+            if let Some(row) = rows.into_iter().next() {
+                anyhow::ensure!(
+                    row.content_key == *expected_key,
+                    "stored capture block lookup returned unexpected content_key"
+                );
+                stored.insert(row.content_key, row.doc_id);
+            }
+        }
     }
     Ok(stored)
 }

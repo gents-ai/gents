@@ -118,6 +118,9 @@ export function createLocalServer({ api, store, client }: LocalServerParams) {
       get autostart() {
         return Boolean(api.setManagedServerAutoStart);
       },
+      get reach() {
+        return Boolean(api.managedServerReach && api.setManagedServerReach);
+      },
       get loginItems() {
         return Boolean(api.openManagedServerLoginItems);
       },
@@ -191,6 +194,22 @@ export function createLocalServer({ api, store, client }: LocalServerParams) {
       return operate("autostart", () => set(enabled), `autostart:${enabled}`).then(
         settled,
       );
+    },
+    readLocalServerReach() {
+      const read = api.managedServerReach;
+      if (!read) return unavailable("Other devices");
+      return read();
+    },
+    /** Listens on `address` for other devices, or on this computer only for
+        `null`; the bridge restarts the node to apply it. */
+    setLocalServerReach(address: string | null) {
+      const set = api.setManagedServerReach;
+      if (!set) return unavailable("Other devices");
+      return operate(
+        "restart",
+        () => observeManagedServerOperation(api, () => set(address), publishWait),
+        `reach:${address ?? "this-computer"}`,
+      ).then(settled);
     },
     commitLocalServerAutoStart(nodeName: string) {
       const commit = api.commitManagedServerAutoStart;

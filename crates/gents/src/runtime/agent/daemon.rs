@@ -182,6 +182,10 @@ enum HandleRequestOutcome {
     /// A transient store failure (timeout, abandonment, or contention) stopped
     /// execution; the request pauses in a resumable wait instead of failing.
     StoreUnavailable(anyhow::Error),
+    /// Graceful runtime shutdown stopped execution after durable partial-turn
+    /// drain; the request parks for the next process to resume (or fails
+    /// honestly if parking is refused, e.g. while a foreground tool is active).
+    Shutdown(anyhow::Error),
     Interrupted(RequestInterruptionSource),
 }
 

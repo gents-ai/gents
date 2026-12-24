@@ -261,13 +261,16 @@ async fn generated_session_control_cases_drive_native_interrupt_stop_and_resume(
 
         for pending_doc in pending_docs {
             let lifecycle = access.execute(&format!(
-            r#"{{AgentRequest(filter: {{_docID: {{_eq: "{}"}}}}, limit: 1) {{lifecycle_state}}}}"#,
+            r#"{{AgentRequest(filter: {{_docID: {{_eq: "{}"}}}}, limit: 1) {{lifecycle_state terminal_output}}}}"#,
             escape_graphql_string(&pending_doc)
         ))
         .await;
             assert_eq!(
-                lifecycle.unwrap()["data"]["AgentRequest"][0]["lifecycle_state"],
-                "interrupted"
+                lifecycle.unwrap()["data"]["AgentRequest"][0],
+                serde_json::json!({
+                    "lifecycle_state": "interrupted",
+                    "terminal_output": {"kind": "no_message"},
+                })
             );
         }
         let pending_rows = access.execute(&format!(

@@ -51,6 +51,7 @@ help:
 	@echo "  make fmt                   Format Rust and desktop UI code"
 	@echo "  make fmt-check             Check Rust and desktop UI formatting"
 	@echo "  make lint                  Check the product build, then clippy all targets (-D warnings)"
+	@echo "  make lint-scripts          Check all tracked shell and Python scripts (shellcheck, procsub guard, ruff)"
 	@echo "  make check-variants        Run CI lint-variants checks locally (live-e2e, vera, wasi, desktop-capabilities)"
 	@echo "  make proofs                Build Lean proofs"
 	@echo "  make lean-packages         Provision Lean proofs/.lake/packages from cache or Mathlib"
@@ -462,7 +463,7 @@ dist-docs:
 	@rm -rf "$(DIST_DIR)/$(DOCS_ARTIFACT)"
 	@ls -lh "$(DIST_DIR)/$(DOCS_ARTIFACT).tar.gz" "$(DIST_DIR)/SHA256SUMS-docs.txt"
 
-.PHONY: fmt fmt-check lint check-variants proofs lean-packages lean-regen
+.PHONY: fmt fmt-check lint lint-scripts check-variants proofs lean-packages lean-regen
 fmt:
 	$(GENTS_CARGO) fmt --all
 	$(NPM) --prefix $(DESKTOP_DIR) run format
@@ -474,6 +475,9 @@ fmt-check:
 lint:
 	$(GENTS_CARGO) check --workspace $(CARGO_PROFILE_FLAG)
 	$(GENTS_CARGO) clippy --workspace --all-targets $(CARGO_PROFILE_FLAG) -- -D warnings
+
+lint-scripts:
+	python3 .github/scripts/check-repo-scripts.py --require-shellcheck
 
 check-variants:
 	$(GENTS_CARGO) clippy -p gents -p gents-cli --tests --features gents/live-e2e,gents-cli/live-e2e $(CARGO_PROFILE_FLAG) -- -D warnings

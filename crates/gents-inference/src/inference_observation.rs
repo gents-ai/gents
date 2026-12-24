@@ -23,6 +23,7 @@ pub struct InferenceKey {
 #[serde(rename_all = "snake_case")]
 pub enum InferenceActivity {
     AwaitingProvider,
+    Compacting,
     Waiting,
     Working,
     Retrying,
@@ -55,6 +56,7 @@ struct Entry {
     /// The refusal that stood when the observed attempt began.
     carried_refusal: Option<String>,
     tools: RapidHashMap<String, std::time::Instant>,
+    compaction: std::sync::Weak<CompactionObservation>,
 }
 
 impl Entry {
@@ -98,6 +100,7 @@ impl InferenceObservationRegistry {
                 observation: None,
                 carried_refusal: None,
                 tools: Default::default(),
+                compaction: Default::default(),
             },
         );
         Some(InferenceObservationGuard {
@@ -123,11 +126,14 @@ impl InferenceObservationRegistry {
     pub fn snapshot(&self, key: &InferenceKey) -> Option<InferenceSnapshot> {
         let mut entries = self.0.lock().unwrap_or_else(|p| p.into_inner());
         let entry = entries.get_mut(key)?;
+        let compacting = entry.compaction.strong_count() > 0;
         let refused_model = entry
             .refusal()
-            .filter(|_| entry.tools.is_empty())
+            .filter(|_| !compacting && entry.tools.is_empty())
             .map(str::to_owned);
-        let activity = if !entry.tools.is_empty() {
+        let activity = if compacting {
+            InferenceActivity::Compacting
+        } else if !entry.tools.is_empty() {
             if entry
                 .tools
                 .values()
@@ -185,7 +191,23 @@ impl Drop for ToolObservationGuard {
     }
 }
 
+pub struct CompactionObservation;
+
 impl InferenceObservationGuard {
+    #[must_use]
+    pub fn begin_compaction(&self) -> Arc<CompactionObservation> {
+        let mut entries = self.registry.0.lock().unwrap_or_else(|p| p.into_inner());
+        let entry = entries
+            .get_mut(&self.key)
+            .expect("live request owns its observation");
+        if let Some(active) = entry.compaction.upgrade() {
+            return active;
+        }
+        let active = Arc::new(CompactionObservation);
+        entry.compaction = Arc::downgrade(&active);
+        active
+    }
+
     pub fn begin_tool(self: &Arc<Self>, id: &str) -> ToolObservationGuard {
         let mut entries = self.registry.0.lock().unwrap_or_else(|p| p.into_inner());
         if let Some(entry) = entries.get_mut(&self.key) {
@@ -293,6 +315,8 @@ mod tests {
         let registry = InferenceObservationRegistry::default();
         let mut requests: RapidHashMap<u64, Arc<InferenceObservationGuard>> =
             RapidHashMap::default();
+        let mut compactions: RapidHashMap<u64, Vec<Arc<CompactionObservation>>> =
+            RapidHashMap::default();
         let mut tools: RapidHashMap<(u64, String), ToolObservationGuard> = RapidHashMap::default();
         let mut attempts: RapidHashMap<(u64, usize, u32), Arc<ProviderActivity>> =
             RapidHashMap::default();
@@ -309,6 +333,17 @@ mod tests {
                 }
                 "close_request" => {
                     requests.remove(&step.request);
+                }
+                "begin_compaction" => {
+                    if let Some(request) = requests.get(&step.request) {
+                        compactions
+                            .entry(step.request)
+                            .or_default()
+                            .push(request.begin_compaction());
+                    }
+                }
+                "end_compaction" => {
+                    compactions.entry(step.request).or_default().pop();
                 }
                 "open_tool" => {
                     if let Some(request) = requests.get(&step.request) {

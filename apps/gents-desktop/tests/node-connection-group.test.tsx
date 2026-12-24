@@ -98,6 +98,50 @@ describe("a node's Connection group", () => {
     expect(within(rowOf(group, "Operator access")).getByText("No")).toBeVisible();
     expect(group.queryByRole("link", { name: "Open Sharing" })).toBeNull();
   });
+
+  it("shares a reachable remote node's address, identity and a code a phone scans", () => {
+    const group = nodePage(JOINED, { runtimeConnection: "connected" });
+    expect(within(rowOf(group, "Status")).getByText("Connected")).toBeVisible();
+    expect(
+      within(rowOf(group, "Address")).getByRole("button", {
+        name: "Copy node address",
+      }),
+    ).toBeVisible();
+    const identity = within(rowOf(group, "Node DID"));
+    expect(identity.getByText(JOINED)).toBeVisible();
+    expect(identity.getByRole("button", { name: "Copy node DID" })).toBeVisible();
+    expect(
+      within(rowOf(group, "Connect a phone")).getByRole("img", {
+        name: "QR code for https://amy.example/api/v0/graphql",
+      }),
+    ).toBeVisible();
+  });
+
+  it("shows no code for a remote node this app can't reach", () => {
+    const group = nodePage(JOINED, { runtimeConnection: "disconnected" });
+    const phone = within(rowOf(group, "Connect a phone"));
+    expect(
+      phone.getByText("The code appears once this app reaches the node."),
+    ).toBeVisible();
+    expect(phone.queryByRole("img")).toBeNull();
+    expect(within(rowOf(group, "Node DID")).getByText(JOINED)).toBeVisible();
+  });
+
+  it("shows no code for a remote node reached through an address only this computer has", () => {
+    const group = nodePage(JOINED, {
+      runtimeConnection: "connected",
+      graphql: "http://127.0.0.1:19191/api/v0/graphql",
+    });
+    const phone = within(rowOf(group, "Connect a phone"));
+    expect(phone.getByText(/a phone can't use it/)).toBeVisible();
+    expect(phone.queryByRole("img")).toBeNull();
+  });
+
+  it("leaves connecting a phone to this computer's node to Other devices", () => {
+    const group = nodePage(HOME);
+    expect(within(rowOf(group, "Node DID")).getByText(HOME)).toBeVisible();
+    expect(group.queryByText("Connect a phone")).toBeNull();
+  });
 });
 
 describe("a node's connection state", () => {

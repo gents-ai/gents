@@ -15,6 +15,10 @@ struct RequestedSource {
 
 impl ConfigCommandTool {
     pub(super) async fn discovery(&self, argv: &[String]) -> Result<String> {
+        anyhow::ensure!(
+            !self.tenant_bounded,
+            "configuration discovery is forbidden by the tenant tool ceiling"
+        );
         self.ensure_resource("tools")?;
         let requested = parse_sources(argv)?;
         let effective = self

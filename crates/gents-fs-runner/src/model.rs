@@ -3,6 +3,7 @@ use serde::Serialize;
 pub(crate) const DEFAULT_IGNORED_NAMES: &[&str] = &[
     ".cache",
     ".direnv",
+    ".gents-tmp",
     ".git",
     ".next",
     ".turbo",

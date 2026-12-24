@@ -18,6 +18,11 @@ rustflags = ["-C", "debuginfo=0"]
 [target.x86_64-apple-ios]
 rustflags = ["-C", "debuginfo=0"]
 
+# Android 15+ devices may run 16 KB memory pages and refuse to load a library
+# whose LOAD segments are 4 KB aligned, the default of NDKs before r28.
+[target.aarch64-linux-android]
+rustflags = ["-C", "link-arg=-Wl,-z,max-page-size=16384"]
+
 [target.x86_64-unknown-linux-gnu]
 linker = "./scripts/linux-lld.sh"
 

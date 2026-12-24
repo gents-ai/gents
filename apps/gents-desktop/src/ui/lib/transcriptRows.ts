@@ -46,8 +46,6 @@ export type HeldRows = {
   /* the message numbers read, inclusive; null before any read */
   from: number | null;
   through: number | null;
-  /* the read reached the newest message the session had then */
-  reachesNewest: boolean;
   hasOlder: boolean;
   /* every read came from a source that had the whole session */
   complete: boolean;
@@ -58,7 +56,6 @@ export const noRows = (sessionId: string | null): HeldRows => ({
   rows: [],
   from: null,
   through: null,
-  reachesNewest: true,
   hasOlder: true,
   complete: true,
 });
@@ -94,6 +91,14 @@ export function applyRowsRead(
 ): HeldRows {
   if (read.sessionId !== held.sessionId) return held;
   const complete = read.complete && (window.kind === "around" || held.complete);
+  /* An exhausted read reached the end at that instant only. A later tip
+     must still meet its last observed sequence before it can be joined. */
+  const through =
+    read.coveredThrough ??
+    read.rows.reduce<number | null>((high, item) => {
+      const at = sequenceOf(item);
+      return at !== null && (high === null || at > high) ? at : high;
+    }, null);
   switch (window.kind) {
     case "tip":
     case "around":
@@ -101,8 +106,7 @@ export function applyRowsRead(
         sessionId: held.sessionId,
         rows: ordered(read.rows),
         from: read.coveredFrom,
-        through: read.coveredThrough,
-        reachesNewest: read.coveredThrough === null,
+        through,
         hasOlder: read.hasOlder,
         complete,
       };
@@ -120,8 +124,7 @@ export function applyRowsRead(
         ...held,
         rows: ordered([...held.rows, ...read.rows]),
         from: held.from ?? read.coveredFrom,
-        through: read.coveredThrough,
-        reachesNewest: read.coveredThrough === null,
+        through,
         complete,
       };
   }
@@ -144,17 +147,20 @@ export function drawnRows(
   held: HeldRows,
   newest: RenderedTimelineItem[],
   newestHasOlder: boolean,
+  oldestItemKey?: string | null,
 ): DrawnRows {
   let first: number | null = null;
   for (const item of newest) {
     const at = sequenceOf(item);
     if (at !== null && (first === null || at < first)) first = at;
   }
-  const joined =
-    held.reachesNewest ||
-    held.through === null ||
-    first === null ||
-    held.through >= first - 1;
+  /* When no durable item is drawn (e.g. only result deliveries), the
+     bridge supplies its physical sequence as a synthetic tools cursor. */
+  if (first === null && newestHasOlder && oldestItemKey) {
+    const cursor = /^tools-(\d+)$/.exec(oldestItemKey);
+    if (cursor && Number.isSafeInteger(Number(cursor[1]))) first = Number(cursor[1]);
+  }
+  const joined = held.through === null || first === null || held.through >= first - 1;
   if (!joined) {
     return {
       items: held.rows,

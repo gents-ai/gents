@@ -22,6 +22,7 @@ structure ValidationInput where
   speechUrl : String
   speechModel : String
   sampleRate : Nat
+  speechOptionKeys : List String
   pauseMillis : Nat
   quickPauseMillis : Nat
   echoGuardMillis : Nat
@@ -43,6 +44,7 @@ private def toFacts (i : ValidationInput) : ProfileFacts :=
     transcriptionUrlValid := fixtureUrlValid i.transcriptionUrl
     speechUrlValid := fixtureUrlValid i.speechUrl
     sampleRate := i.sampleRate
+    speechOptionKeys := i.speechOptionKeys
     turn :=
       { pauseMillis := i.pauseMillis
         quickPauseMillis := i.quickPauseMillis
@@ -60,6 +62,7 @@ private def base (name : String) : ValidationInput :=
     speechUrl := "https://voice.example.com/v1/audio/speech"
     speechModel := "tts-1"
     sampleRate := 24000
+    speechOptionKeys := ["stream", "instruct"]
     pauseMillis := defaultTurn.pauseMillis
     quickPauseMillis := defaultTurn.quickPauseMillis
     echoGuardMillis := defaultTurn.echoGuardMillis
@@ -91,6 +94,13 @@ def validationCases : List ValidationInput :=
   , { base "relative_transcription_url" with transcriptionUrl := "/v1/audio/transcriptions" }
   , { base "sample_rate_below_min" with sampleRate := 7999 }
   , { base "sample_rate_above_max" with sampleRate := 48001 }
+  , { base "valid_no_speech_options" with speechOptionKeys := [] }
+  , { base "reserved_speech_option_model" with speechOptionKeys := ["stream", "model"] }
+  , { base "reserved_speech_option_input" with speechOptionKeys := ["input"] }
+  , { base "reserved_speech_option_voice" with speechOptionKeys := ["voice"] }
+  , { base "reserved_speech_option_response_format" with speechOptionKeys := ["response_format"] }
+  , { base "reserved_speech_options_reported_once" with speechOptionKeys := ["model", "voice"] }
+  , { base "reserved_speech_option_is_case_sensitive" with speechOptionKeys := ["Model", " voice"] }
   , { base "pause_below_min" with pauseMillis := 199, quickPauseMillis := 150 }
   , { base "pause_above_max" with pauseMillis := 5001 }
   , { base "quick_pause_below_min" with quickPauseMillis := 99 }
@@ -104,6 +114,7 @@ def validationCases : List ValidationInput :=
   , { base "multiple_violations_reported_together" with
       language := ""
       sampleRate := 123
+      speechOptionKeys := ["response_format"]
       echoGuardMillis := 9000
       dictionaryIds := ["a", "a", ""] }
   ]

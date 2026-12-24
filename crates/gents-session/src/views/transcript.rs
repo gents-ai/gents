@@ -56,6 +56,7 @@ impl Scope {
 pub enum SequenceRange {
     #[default]
     All,
+    Missing,
     At(i64),
     Before(i64),
     After(i64),
@@ -69,6 +70,7 @@ impl SequenceRange {
     fn filter<C>(self, field: Field<C, kind::Int>) -> Option<Filter<C>> {
         match self {
             Self::All => None,
+            Self::Missing => Some(Filter::is_null(field)),
             Self::At(sequence) => Some(Filter::eq(field, sequence)),
             Self::Before(sequence) => Some(Filter::lt(field, sequence)),
             Self::After(sequence) => Some(Filter::gt(field, sequence)),
@@ -159,6 +161,7 @@ pub struct MessageRows {
     pub sequence: SequenceRange,
     pub direction: Direction,
     pub limit: Option<u64>,
+    pub offset: Option<u64>,
 }
 
 impl MessageRows {
@@ -173,6 +176,7 @@ impl MessageRows {
             sequence: SequenceRange::All,
             direction: Direction::Asc,
             limit: None,
+            offset: None,
         }
     }
 
@@ -207,6 +211,9 @@ impl MessageRows {
         }
         if let Some(filter) = self.sequence.filter(message::SEQUENCE) {
             query = query.filter(filter);
+        }
+        if let Some(offset) = self.offset {
+            query = query.offset(offset);
         }
         if let Some(limit) = self.limit {
             query = query.limit(limit);
@@ -295,14 +302,43 @@ const SOURCE_KIND: JsonPath<segment::Doc, kind::Str> = JsonPath::new(segment::SO
 const SOURCE_SCOPE: JsonPath<segment::Doc, kind::Str> = JsonPath::new(segment::SOURCE, &["scope"]);
 const SOURCE_TURN: JsonPath<segment::Doc, kind::Int> =
     JsonPath::new(segment::SOURCE, &["turn_index"]);
+const SOURCE_ATTEMPT: JsonPath<segment::Doc, kind::Int> =
+    JsonPath::new(segment::SOURCE, &["attempt"]);
 const SOURCE_TOOL: JsonPath<segment::Doc, kind::Str> =
     JsonPath::new(segment::SOURCE, &["tool_call_doc_id"]);
 const SOURCE_KEY: JsonPath<segment::Doc, kind::Str> = JsonPath::new(segment::SOURCE, &["key"]);
+
+// DefraDB uses the first JSON leaf for the request/source index. Put
+// the selective coordinate before shared values such as the source kind.
+fn source_filter(source: &OutputSource) -> Filter<segment::Doc> {
+    match source {
+        OutputSource::ProviderTurn {
+            scope,
+            turn_index,
+            attempt,
+        } => Filter::json_eq(SOURCE_TURN, *turn_index)
+            .and(Filter::json_eq(SOURCE_ATTEMPT, *attempt))
+            .and(Filter::json_eq(SOURCE_SCOPE, scope.to_string()))
+            .and(Filter::json_eq(SOURCE_KIND, "provider_turn")),
+        OutputSource::ToolCall { tool_call_doc_id } => {
+            Filter::json_eq(SOURCE_TOOL, tool_call_doc_id)
+                .and(Filter::json_eq(SOURCE_KIND, "tool_call"))
+        }
+        OutputSource::ToolEffectArguments { tool_call_doc_id } => {
+            Filter::json_eq(SOURCE_TOOL, tool_call_doc_id)
+                .and(Filter::json_eq(SOURCE_KIND, "tool_effect_arguments"))
+        }
+        OutputSource::Authored { key } => {
+            Filter::json_eq(SOURCE_KEY, key).and(Filter::json_eq(SOURCE_KIND, "authored"))
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct SegmentRows {
     pub scope: Scope,
     pub document_ids: Option<Vec<String>>,
+    pub exclude_document_ids: Vec<String>,
     pub request_doc_ids: Option<Vec<String>>,
     pub sources: Vec<OutputSource>,
     pub provider_live_only: bool,
@@ -314,6 +350,7 @@ impl SegmentRows {
         Self {
             scope,
             document_ids: None,
+            exclude_document_ids: Vec::new(),
             request_doc_ids: None,
             sources: Vec::new(),
             provider_live_only: false,
@@ -355,20 +392,14 @@ impl View for SegmentRows {
         if let Some(ids) = &self.request_doc_ids {
             query = query.filter(Filter::any_of(segment::REQUEST_DOC_ID, ids));
         }
-        if !self.sources.is_empty() {
-            query = query.filter(Filter::any(self.sources.iter().map(
-                |source| match source {
-                    OutputSource::ProviderTurn { turn_index, .. } => {
-                        Filter::json_eq(SOURCE_TURN, *turn_index)
-                    }
-                    OutputSource::ToolCall { tool_call_doc_id }
-                    | OutputSource::ToolEffectArguments { tool_call_doc_id } => {
-                        Filter::json_eq(SOURCE_TOOL, tool_call_doc_id)
-                    }
-                    OutputSource::Authored { key } => Filter::json_eq(SOURCE_KEY, key),
-                },
-            )));
+        if !self.exclude_document_ids.is_empty() {
+            query = query.filter(Filter::none_of(segment::DOC_ID, &self.exclude_document_ids));
         }
+        query = match self.sources.as_slice() {
+            [] => query,
+            [source] => query.filter(source_filter(source)),
+            sources => query.filter(Filter::any(sources.iter().map(source_filter))),
+        };
         if self.provider_live_only {
             query = query.filter(
                 Filter::json_eq(SOURCE_KIND, "provider_turn")

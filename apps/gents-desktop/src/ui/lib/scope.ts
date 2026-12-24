@@ -58,11 +58,15 @@ export function knownNodeIds(
 const agentPasses = (scope: Scope, agentDid: string | null | undefined) =>
   scope.agents.length === 0 || (agentDid != null && scope.agents.includes(agentDid));
 
-export function sessionsInScope(scope: Scope, ctx: ScopeContext): SessionSummary[] {
-  return nodesInScope(scope, ctx).flatMap((n) =>
-    (ctx.fleet.sessionsOf[nodeDidOf(n)] ?? []).filter((s) =>
-      agentPasses(scope, s.agentDid),
-    ),
+export function sessionsInScope(
+  scope: Scope,
+  ctx: ScopeContext,
+): readonly SessionSummary[] {
+  const nodes = nodesInScope(scope, ctx);
+  const sessionsOf = (n: NodeLike) => ctx.fleet.sessionsOf[nodeDidOf(n)] ?? [];
+  if (nodes.length === 1 && !scope.agents.length) return sessionsOf(nodes[0]!);
+  return nodes.flatMap((n) =>
+    sessionsOf(n).filter((s) => agentPasses(scope, s.agentDid)),
   );
 }
 
@@ -74,12 +78,13 @@ export function mailboxInScope(scope: Scope, ctx: ScopeContext): MailboxItemView
   );
 }
 
+export const newestFirst = (a: SessionSummary, b: SessionSummary) =>
+  (b.updatedAt ?? "").localeCompare(a.updatedAt ?? "");
+
 export function recentInScope(
   scope: Scope,
   ctx: ScopeContext,
   limit: number,
 ): SessionSummary[] {
-  return sessionsInScope(scope, ctx)
-    .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))
-    .slice(0, limit);
+  return [...sessionsInScope(scope, ctx)].sort(newestFirst).slice(0, limit);
 }

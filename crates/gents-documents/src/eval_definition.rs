@@ -55,7 +55,7 @@ pub enum EvalSubjectKind {
 }
 
 #[cfg(feature = "typescript")]
-struct TsUnknown;
+pub(crate) struct TsUnknown;
 
 #[cfg(feature = "typescript")]
 impl ts_rs::TS for TsUnknown {

@@ -196,7 +196,10 @@ where
         }
         match decoder.finish() {
             Ok(items) => {
-                for item in items {
+                for mut item in items {
+                    if let RawStreamingChoice::FinalResponse(end) = &mut item {
+                        end.token_limit_reached = evidence.token_limit_reached;
+                    }
                     yield Ok(item);
                 }
             }

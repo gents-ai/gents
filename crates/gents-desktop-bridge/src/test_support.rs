@@ -1,6 +1,7 @@
 pub struct CountingRead {
     inner: gents_store::config_client::ConfigAccess,
     queries: std::sync::atomic::AtomicUsize,
+    response_bytes: std::sync::atomic::AtomicUsize,
 }
 
 impl CountingRead {
@@ -8,11 +9,24 @@ impl CountingRead {
         Self {
             inner,
             queries: std::sync::atomic::AtomicUsize::new(0),
+            response_bytes: std::sync::atomic::AtomicUsize::new(0),
         }
     }
 
     pub fn queries(&self) -> usize {
         self.queries.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub fn response_bytes(&self) -> usize {
+        self.response_bytes
+            .load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    fn count_bytes(&self, response: &serde_json::Value) {
+        self.response_bytes.fetch_add(
+            serde_json::to_vec(response).unwrap().len(),
+            std::sync::atomic::Ordering::SeqCst,
+        );
     }
 }
 
@@ -28,7 +42,10 @@ impl gents_store::config_client::ConfigRead for CountingRead {
     ) -> Result<serde_json::Value, gents_store::config_client::ConfigClientError> {
         self.queries
             .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.inner.execute_read(document).await
+        self.inner
+            .execute_read(document)
+            .await
+            .inspect(|response| self.count_bytes(response))
     }
 
     async fn execute_read_with_variables(
@@ -41,6 +58,7 @@ impl gents_store::config_client::ConfigRead for CountingRead {
         self.inner
             .execute_read_with_variables(document, variables)
             .await
+            .inspect(|response| self.count_bytes(response))
     }
 }
 

@@ -141,6 +141,34 @@ pub async fn runtime_connection_at(
     })
 }
 
+pub async fn runtime_connection_from_invite(
+    link: &str,
+) -> std::result::Result<RuntimeConnection, gents_store::client_error::BridgeError> {
+    use gents_store::client_error::BridgeError;
+    let invite = gents_protocol::runtime_invite::RuntimeInviteRecord::parse_link(link)
+        .map_err(|error| BridgeError::untyped(error.to_string()))?;
+    invite
+        .validate_at(chrono::Utc::now())
+        .map_err(|error| BridgeError::untyped(error.to_string()))?;
+    let verified = gents_store::identity::verify_did_signature(
+        &invite.node_did,
+        &invite.signing_payload(),
+        &invite.signature,
+    )
+    .unwrap_or(false);
+    if !verified {
+        return Err(BridgeError::untyped("the invitation signature is invalid"));
+    }
+    Ok(RuntimeConnection {
+        node_did: invite.node_did,
+        label: invite.label,
+        graphql: invite.graphql,
+        local_node_home: None,
+        access_request: None,
+        access_state: None,
+    })
+}
+
 /// Why the User could not read a co-hosted runtime's private status. The read
 /// never falls back to the runtime's node key or to an unsigned request, so
 /// each cause is reported to the caller instead of being masked.
@@ -522,4 +550,62 @@ fn validate_runtime_identity(runtime: &StoredRuntimeState, init: &StoredInitConf
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{Duration, Utc};
+    use gents_store::identity::{KeyIdentity, NodeIdentity};
+
+    use super::*;
+
+    async fn signed_invite(graphql: &str) -> gents_protocol::runtime_invite::RuntimeInviteRecord {
+        let node = KeyIdentity::generate().unwrap();
+        let admin = KeyIdentity::generate().unwrap();
+        let issued = Utc::now();
+        let mut invite = gents_protocol::runtime_invite::RuntimeInviteRecord {
+            version: gents_protocol::runtime_invite::RUNTIME_INVITE_VERSION,
+            invite_id: "invite-1".into(),
+            node_did: node.did().to_owned(),
+            admin_did: admin.did().to_owned(),
+            graphql: graphql.into(),
+            label: "Workshop node".into(),
+            scope: gents_protocol::runtime_invite::RUNTIME_INVITE_SCOPE_NODE.into(),
+            issued_at: issued.to_rfc3339(),
+            expires_at: (issued + Duration::hours(1)).to_rfc3339(),
+            signature: Vec::new(),
+        };
+        invite.signature = node.sign(&invite.signing_payload()).await.unwrap();
+        invite
+    }
+
+    #[nuclei::test]
+    async fn invitation_join_does_not_fetch_runtime_status() {
+        let invite = signed_invite("http://127.0.0.1:9/api/v0/graphql").await;
+        let connection = runtime_connection_from_invite(&invite.to_link().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(connection.node_did, invite.node_did);
+        assert_eq!(connection.label, invite.label);
+        assert_eq!(connection.graphql, invite.graphql);
+        assert!(connection.local_node_home.is_none());
+    }
+
+    #[nuclei::test]
+    async fn invitation_join_refuses_tampering_and_expiry() {
+        let invite = signed_invite("http://127.0.0.1:9/api/v0/graphql").await;
+        let mut tampered = invite.clone();
+        tampered.label = "Another node".into();
+        assert!(runtime_connection_from_invite(&tampered.to_link().unwrap())
+            .await
+            .is_err());
+
+        let mut expired = invite;
+        let issued = Utc::now() - Duration::hours(2);
+        expired.issued_at = issued.to_rfc3339();
+        expired.expires_at = (issued + Duration::hours(1)).to_rfc3339();
+        assert!(runtime_connection_from_invite(&expired.to_link().unwrap())
+            .await
+            .is_err());
+    }
 }

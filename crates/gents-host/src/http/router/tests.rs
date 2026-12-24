@@ -36,7 +36,7 @@ fn desktop_endpoint(
 pub(crate) fn state() -> RuntimeHttpState {
     let (activation_runtime, activation_observation) = empty_activation_state();
     RuntimeHttpState::new(RuntimeHttpStateInner {
-        client_access_decisions: Default::default(),
+        advertised_graphql: None,
         graphql: gents_store::config_client::GraphqlEndpoint::anonymous(
             "http://127.0.0.1:9181/api/v0/graphql",
         ),
@@ -410,6 +410,7 @@ async fn recycle_pack_services_authorizes_native_admin_user_on_local_and_vera() 
         let graphql = format!("http://{addr}/api/v0/graphql");
         let app = runtime_contract_router(
             RouterIdentity {
+                advertised_graphql: None,
                 graphql: graphql.clone(),
                 p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
                 node_name: "recycle-auth".into(),
@@ -851,6 +852,7 @@ async fn a_client_wires_a_plugin_through_the_runtime_signing_each_write_itself()
         let graphql = format!("http://{addr}/api/v0/graphql");
         let app = runtime_contract_router(
             RouterIdentity {
+                advertised_graphql: None,
                 graphql: graphql.clone(),
                 p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
                 node_name: "client-wire".into(),
@@ -1753,6 +1755,36 @@ async fn a_status_read_with_a_nonce_says_whether_the_node_key_signed_it() {
 }
 
 #[nuclei::test]
+async fn public_status_names_the_address_other_devices_reach_the_node_at() {
+    let mut state = state();
+    state.inner_mut().advertised_graphql =
+        Some("http://192.168.99.26:9191/api/v0/graphql".to_owned());
+    let app = Router::new()
+        .route("/status", get(super::status::status_route))
+        .with_state(state);
+    let (listener, address) = gents_store::http_server::bind_loopback().await.unwrap();
+    let _server = nuclei::spawn(async move {
+        gents_store::http_server::serve_router(listener, app)
+            .await
+            .unwrap();
+    });
+
+    let status: Value = net::http::Client::new(gents_store::test_support::test_edge())
+        .get(format!("http://{address}/status"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    assert_eq!(
+        status["advertised_graphql"], "http://192.168.99.26:9191/api/v0/graphql",
+        "{status}"
+    );
+}
+
+#[nuclei::test]
 async fn hosted_documents_release_conforms_to_lean() {
     use gents_store::identity::KeyIdentity;
     use gents_store::local::document_acp::DocumentAcp;
@@ -1912,6 +1944,7 @@ async fn hosted_documents_release_conforms_to_lean() {
         let graphql = format!("http://{addr}/api/v0/graphql");
         let app = runtime_contract_router(
             RouterIdentity {
+                advertised_graphql: None,
                 graphql: graphql.clone(),
                 p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
                 node_name: "hosted-release".into(),
@@ -2157,6 +2190,7 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
     let graphql = format!("http://{addr}/api/v0/graphql");
     let app = runtime_contract_router(
         RouterIdentity {
+            advertised_graphql: None,
             graphql: graphql.clone(),
             p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
             node_name: "hosted-remove".into(),
@@ -2467,6 +2501,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
     let graphql = format!("http://{addr}/api/v0/graphql");
     let app = runtime_contract_router(
         RouterIdentity {
+            advertised_graphql: None,
             graphql: graphql.clone(),
             p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
             node_name: "hosted-release-guards".into(),

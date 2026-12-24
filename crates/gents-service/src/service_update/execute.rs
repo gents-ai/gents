@@ -100,8 +100,10 @@ pub(super) async fn apply(
             .with_client_signing_capability(identity.client_signing_capability()?)?;
         let deadline = deadline(&directory, "drain", plan.intent.drain_timeout_secs).await?;
         let peers_path = directory.join("expected-peers.json");
+        let capture_prior_peers = plan.p2p_enabled
+            && plan.target_p2p_transport != Some(crate::args::P2pTransportArg::None);
         if !nuclei::fs::try_exists(&peers_path).await? {
-            let peers = if plan.p2p_enabled {
+            let peers = if capture_prior_peers {
                 active_peers(&client, &authorization).await?
             } else {
                 Vec::new()
@@ -312,11 +314,23 @@ pub(super) async fn apply(
             );
             if observed.lifecycle == ServeLifecycle::Ready && !observed.retiring {
                 ready_seen = true;
-                let connected = if plan.p2p_enabled {
-                    active_peers(&client, &authorization).await
-                } else {
-                    Ok(Vec::new())
+                let probe_restarted_peers = match plan.target_p2p_transport {
+                    Some(crate::args::P2pTransportArg::Pinc) => true,
+                    Some(crate::args::P2pTransportArg::None) => false,
+                    None => files::read_json_async::<crate::state::StoredRuntimeState>(
+                        &plan
+                            .home
+                            .join(gents_store::local::home::RUNTIME_STATE_FILE_NAME),
+                    )
+                    .await
+                    .is_ok_and(|state| {
+                        state.p2p_transport != crate::args::P2pTransportArg::None.as_str()
+                    }),
                 };
+                if !probe_restarted_peers {
+                    break;
+                }
+                let connected = active_peers(&client, &authorization).await;
                 if peers_reconnected(&expected_peers, connected) {
                     break;
                 }
@@ -352,16 +366,68 @@ pub(super) async fn apply(
             .join(gents_store::local::home::RUNTIME_STATE_FILE_NAME),
     )
     .await?;
-    anyhow::ensure!(
-        state.p2p_peer_id == plan.prior_peer_id,
-        "runtime P2P identity changed during update"
-    );
+    verify_p2p_transition(
+        plan.p2p_enabled,
+        plan.prior_peer_id.as_deref(),
+        plan.target_p2p_transport,
+        &state,
+    )?;
     let message = if peers_pending {
         "Updated build ready; previously connected peers are still pending or unobservable. No store rollback is needed.".to_owned()
     } else {
         "Updated build ready with the original node identity and expected peers reconnected; cold backup retained".into()
     };
     receipt.transition(Action::Verify(true), &message).await
+}
+
+pub(super) fn verify_p2p_transition(
+    prior_p2p_enabled: bool,
+    prior_peer_id: Option<&str>,
+    target_transport: Option<crate::args::P2pTransportArg>,
+    restarted: &crate::state::StoredRuntimeState,
+) -> Result<()> {
+    let observed_transport = crate::args::P2pTransportArg::parse_strict(&restarted.p2p_transport)
+        .map_err(|err| {
+        anyhow::anyhow!("restarted runtime reported invalid P2P transport: {err}")
+    })?;
+    let expected = target_transport.unwrap_or(observed_transport);
+    match expected {
+        crate::args::P2pTransportArg::None => {
+            anyhow::ensure!(
+                observed_transport == crate::args::P2pTransportArg::None,
+                "restarted runtime reported P2P transport {:?} despite target \"none\"",
+                restarted.p2p_transport
+            );
+            anyhow::ensure!(
+                restarted.p2p_peer_id.is_none(),
+                "restarted runtime reported a P2P peer ID despite target transport \"none\""
+            );
+        }
+        crate::args::P2pTransportArg::Pinc => {
+            anyhow::ensure!(
+                observed_transport == crate::args::P2pTransportArg::Pinc,
+                "restarted runtime reported P2P transport {:?} despite target \"pinc\"",
+                restarted.p2p_transport
+            );
+            let restarted_peer_id = restarted
+                .p2p_peer_id
+                .as_deref()
+                .map(str::trim)
+                .filter(|peer_id| !peer_id.is_empty())
+                .context("restarted PINC runtime reported no P2P peer ID")?;
+            if prior_p2p_enabled {
+                let expected_peer_id = prior_peer_id
+                    .map(str::trim)
+                    .filter(|peer_id| !peer_id.is_empty())
+                    .context("prior PINC runtime had no P2P peer ID")?;
+                anyhow::ensure!(
+                    restarted_peer_id == expected_peer_id,
+                    "runtime P2P identity changed during update"
+                );
+            }
+        }
+    }
+    Ok(())
 }
 
 async fn client() -> Result<net::http::Client> {

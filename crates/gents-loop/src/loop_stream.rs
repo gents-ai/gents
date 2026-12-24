@@ -124,6 +124,9 @@ pub const OUTPUT_LIMIT_REMINDER: &str = "Your last reply hit the model's output 
 /// owners beside it render theirs.
 pub const NO_PROGRESS_PREFIX: &str = "no_progress: ";
 
+/// Lean `TurnProgress.Streak.outOfReads` renders this prefix.
+pub const NO_WRITE_PREFIX: &str = "no_write: ";
+
 fn no_progress_reminder() -> String {
     format!(
         "Your last {} turns repeated calls you had already made and changed nothing. If you \
@@ -133,12 +136,20 @@ fn no_progress_reminder() -> String {
     )
 }
 
-fn no_write_reminder() -> String {
-    format!(
+fn no_write_reminder(limit: Option<usize>) -> String {
+    let interval = turn_progress::interval(limit);
+    let base = format!(
         "You have made {} tool calls without writing anything. If you already have what you \
          need, write your result now; if you are stuck, say what is blocking you.",
-        turn_progress::NUDGE_EVERY
-    )
+        interval
+    );
+    match limit {
+        Some(n) => format!(
+            "{base} This request ends after {} tool calls without a write.",
+            2 * n
+        ),
+        None => base,
+    }
 }
 
 /// The wrap-up turn's instruction: the run reports what it did, with no tool
@@ -421,6 +432,17 @@ fn owned_loop_stream(
                     ),
                 ))?;
             }
+            if turn_progress.out_of_reads(config.write_within) {
+                let limit = config.write_within.unwrap_or_default();
+                Err(loop_verdict_error(
+                    crate::error::LoopVerdict::NoWrite,
+                    format!(
+                        "{NO_WRITE_PREFIX}{} tool calls without a write; limit={}",
+                        turn_progress.calls(),
+                        2 * limit
+                    ),
+                ))?;
+            }
             let wrap_up = wrap_up_turn.is_some_and(|wrap_up| wrap_up == current_turn);
             if config.no_progress_stop {
                 let (reminded, nudged) = turn_progress.take_notices();
@@ -431,7 +453,7 @@ fn owned_loop_stream(
                 }
                 if nudged {
                     new_messages.push(TaggedMessage::unassociated(crate::prompt::system_reminder(
-                        &no_write_reminder(),
+                        &no_write_reminder(config.write_within),
                     )));
                 }
             }
@@ -691,6 +713,7 @@ fn owned_loop_stream(
                                 error: classified,
                                 text: error_text,
                                 report,
+                                capture,
                                 ..
                             } = failure;
                             match directive {
@@ -817,8 +840,9 @@ fn owned_loop_stream(
                                             terminal_reason,
                                         ))?;
                                     } else {
-                                        Err(StreamingError::Completion(
-                                            CompletionError::ProviderError(terminal_reason),
+                                        Err(crate::provider::error::terminal_completion_error(
+                                            capture,
+                                            terminal_reason,
                                         ))?;
                                     }
                                     unreachable!("Err(..)? above ends the stream");
@@ -982,6 +1006,7 @@ fn owned_loop_stream(
                             error: classified,
                             text: error_text,
                             report,
+                            capture,
                             ..
                         } = failure;
                         if let Some(directive) = directive {
@@ -1115,8 +1140,9 @@ fn owned_loop_stream(
                                             terminal_reason,
                                         ))?;
                                     } else {
-                                        Err(StreamingError::Completion(
-                                            CompletionError::ProviderError(terminal_reason),
+                                        Err(crate::provider::error::terminal_completion_error(
+                                            capture,
+                                            terminal_reason,
                                         ))?;
                                     }
                                     unreachable!("Err(..)? above ends the stream");
@@ -1181,8 +1207,9 @@ fn owned_loop_stream(
                                         terminal_reason,
                                     ))?;
                                 } else {
-                                    Err(StreamingError::Completion(
-                                        CompletionError::ProviderError(terminal_reason),
+                                    Err(crate::provider::error::terminal_completion_error(
+                                        capture,
+                                        terminal_reason,
                                     ))?;
                                 }
                                 unreachable!("Err(..)? above ends the stream");
@@ -1975,7 +2002,7 @@ fn owned_loop_stream(
                                 covered_by_prune_cursor: false,
                             });
                         }
-                        turn_progress.record(Vec::new(), true, std::time::Duration::ZERO);
+                        turn_progress.record(config.write_within, Vec::new(), true, std::time::Duration::ZERO);
                         new_messages.extend(committed);
                         continue 'turns;
                     }
@@ -2001,7 +2028,7 @@ fn owned_loop_stream(
                                 covered_by_prune_cursor: false,
                             });
                         }
-                        turn_progress.record(Vec::new(), rebound_now || turn_repaired || steered_now, std::time::Duration::ZERO);
+                        turn_progress.record(config.write_within, Vec::new(), rebound_now || turn_repaired || steered_now, std::time::Duration::ZERO);
                         let reminder = Message::user(
                             crate::output_obligation::continuation_message(&unmet),
                         );
@@ -2042,7 +2069,7 @@ fn owned_loop_stream(
                                     covered_by_prune_cursor: false,
                                 });
                             }
-                            turn_progress.record(Vec::new(), true, std::time::Duration::ZERO);
+                            turn_progress.record(config.write_within, Vec::new(), true, std::time::Duration::ZERO);
                             new_messages.extend(inputs);
                             continue 'turns;
                         }
@@ -2062,7 +2089,7 @@ fn owned_loop_stream(
                     .then_with(|| left.arguments.cmp(&right.arguments))
                     .then_with(|| left.result.cmp(&right.result))
             });
-            turn_progress.record(prints, rebound_now || turn_repaired || steered_now, dispatch_started.elapsed());
+            turn_progress.record(config.write_within, prints, rebound_now || turn_repaired || steered_now, dispatch_started.elapsed());
             for item in close_streaming_turn(
                 &mut new_messages,
                 &mut accumulator,

@@ -68,6 +68,8 @@ mod enrollment_renewal;
 
 #[path = "e2e_runtime/goal_stop_conditions.rs"]
 mod goal_stop_conditions;
+#[path = "e2e_runtime/graceful_restart_resume.rs"]
+mod graceful_restart_resume;
 #[path = "e2e_runtime/lease_renewal_starvation.rs"]
 mod lease_renewal_starvation;
 #[path = "e2e_runtime/queued_user_turns.rs"]

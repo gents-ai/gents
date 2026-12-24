@@ -73,8 +73,10 @@ function viewOf(inputs: ViewInputs): ShellView {
       loadingStatus && rereadingShown
         ? { ...loadingStatus, quiet: true }
         : loadingStatus,
-    pendingTurn: turn,
-    sentTurns: inputs.sentTurns,
+    pendingTurn: !turn?.nodeDid || turn.nodeDid === selection.nodeDid ? turn : null,
+    sentTurns: inputs.sentTurns.filter(
+      (t) => !t.nodeDid || t.nodeDid === selection.nodeDid,
+    ),
     draftKey: selection.sessionId
       ? sessionDraftKey(selection.nodeDid, selection.sessionId)
       : newSessionDraftKey(selection.nodeDid, projection.agentReadiness.agentDid),

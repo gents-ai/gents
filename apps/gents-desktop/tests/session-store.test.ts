@@ -132,6 +132,12 @@ describe("whether the bridge holds a sent request", () => {
     expect(holdsRequest(read("r2", [user("r1")]), sent)).toBe(true);
   });
 
+  it("retains queued optimism until that request is observed", () => {
+    const queued = { ...sent, queued: true };
+    expect(holdsRequest(read("r3", [user("r1")]), queued)).toBe(false);
+    expect(holdsRequest(read("r3", [user("r2")]), queued)).toBe(true);
+  });
+
   it("once the latest request has moved past the one there when it was sent", () => {
     expect(holdsRequest(read("r3", [user("r1")]), sent)).toBe(true);
   });

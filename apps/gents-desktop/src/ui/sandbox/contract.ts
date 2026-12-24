@@ -73,9 +73,9 @@ export interface UxShell {
   send: (content: string) => Promise<void>;
 }
 
-/** one call's answer from a data surface: a query's rows, or a create's or an upsert's receipt */
+/** one call's answer from a data surface: a query's rows, or a create's, upsert's, or update's receipt */
 export interface UxDataCallResult {
-  kind: "query" | "create" | "upsert";
+  kind: "query" | "create" | "upsert" | "update";
   output: unknown;
 }
 
@@ -86,7 +86,7 @@ export type UxDataWatchEvent =
 
 /** one tool of a surface, as the node declares it */
 export interface UxDataToolDecl {
-  kind: "query" | "create" | "upsert";
+  kind: "query" | "create" | "upsert" | "update";
   tool_name: string;
   collection: string;
   description?: string;

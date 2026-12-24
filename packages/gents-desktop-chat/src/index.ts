@@ -12,3 +12,9 @@ export {
 } from "./components/transcript/TranscriptNavigation.js";
 
 export { CapturedContextItems } from "./components/transcript/CapturedContextItems.js";
+export {
+  TurnTargetItem,
+  isRoutineTarget,
+} from "./components/transcript/TurnTargetItem.js";
+export { ContextReduction } from "./components/transcript/ContextReduction.js";
+export { readableReasoning } from "./components/transcript/readableReasoning.js";

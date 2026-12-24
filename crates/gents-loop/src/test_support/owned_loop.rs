@@ -53,6 +53,7 @@ pub fn test_loop_config() -> LoopConfig {
         max_turns: 8,
         summary_at_limit: false,
         no_progress_stop: false,
+        write_within: None,
         max_invalid_tool_calls: crate::loop_stream::DEFAULT_MAX_INVALID_TOOL_CALLS,
         repeated_tool_failure_limit: crate::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
         output_obligation_gate: None,

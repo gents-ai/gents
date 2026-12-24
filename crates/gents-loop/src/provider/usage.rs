@@ -90,8 +90,8 @@ pub fn stream_end(usage: Option<&Value>) -> StreamEnd {
     StreamEnd {
         usage: charged_usage(token_usage),
         token_usage,
-        request_id: None,
         cached_input_tokens: responses_cached_input_tokens(usage),
+        ..StreamEnd::default()
     }
 }
 

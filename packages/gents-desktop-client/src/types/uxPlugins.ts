@@ -45,7 +45,7 @@ export interface UxDataCallRequest {
 }
 
 export interface UxDataCallResult {
-  kind: "query" | "create" | "upsert";
+  kind: "query" | "create" | "upsert" | "update";
   output: unknown;
 }
 

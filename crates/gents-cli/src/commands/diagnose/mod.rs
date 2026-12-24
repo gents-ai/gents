@@ -11,7 +11,7 @@ use crate::cli::args::DiagnoseArgs;
 use crate::{
     build_config_export_bundle, graphql_endpoint_available, print_json, resolve_config_access_for,
 };
-use gents_host::args::P2pTransportArg;
+use gents_service::args::P2pTransportArg;
 use gents_service::home_state::read_init_config;
 use gents_service::home_state::read_runtime_state;
 use gents_service::home_state::resolve_home_dir;
@@ -230,10 +230,7 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
         }
         None => gents_host::p2p_status::persisted_p2p_status(matching_runtime_state),
     };
-    let p2p_transport = p2p_status
-        .get("p2p_transport")
-        .and_then(Value::as_str)
-        .unwrap_or(P2pTransportArg::None.as_str());
+    let p2p_transport = p2p_status.get("p2p_transport").and_then(Value::as_str);
     let p2p_peer_id = p2p_status
         .get("p2p_peer_id")
         .and_then(Value::as_str)
@@ -247,10 +244,12 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
         .get("p2p_error")
         .and_then(Value::as_str)
         .map(ToOwned::to_owned);
-    let p2p_ok = if p2p_transport == P2pTransportArg::None.as_str() {
+    let p2p_ok = if p2p_error.is_some() {
+        false
+    } else if p2p_transport.is_none_or(|transport| transport == P2pTransportArg::None.as_str()) {
         true
     } else {
-        p2p_peer_id.is_some() && p2p_error.is_none()
+        p2p_peer_id.is_some()
     };
     let schemas_ok = schema_checks
         .iter()

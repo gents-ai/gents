@@ -25,13 +25,15 @@ def fixture (sessionOwner requestOwner : DID) : State :=
       ⟨"agents", "agent-doc", "administrator", .entitySet "nodes" "node" "administrator"⟩,
       ⟨"sessions", "session-doc", "parent", .object "agents" "agent-doc"⟩,
       ⟨"sessions", "session-doc", "working_agent", .actor "agent"⟩,
+      ⟨"agents", "agent-doc", "archive_worker", .actor "worker"⟩,
+      ⟨"sessions", "session-doc", "archive", .entitySet "agents" "agent-doc" "archive_worker"⟩,
       ⟨"session_interrupts", "marker", "parent", .object "sessions" "session-doc"⟩,
       ⟨"delivered_requests", "request-doc", "parent", .object "agents" "agent-doc"⟩,
       ⟨"delivered_requests", "request-doc", "session", .object "sessions" "session-doc"⟩,
       ⟨"delivered_requests", "request-doc", "working_agent", .actor "agent"⟩]
     enrolled := [] }
 
-def actors : List DID := ["user", "agent", "node-admin", "other"]
+def actors : List DID := ["user", "agent", "node-admin", "other", "worker"]
 
 def mayInterrupt (state : State) (actor : DID) : Bool :=
   allowed 8 state actor "session_interrupts" "marker" "update"
@@ -45,7 +47,7 @@ do neither. -/
 theorem a_user_session_is_interrupted_by_who_latches_its_request :
     actors.map (mayInterrupt (fixture "user" "user")) =
       actors.map (mayLatchRequest (fixture "user" "user")) ∧
-    actors.map (mayInterrupt (fixture "user" "user")) = [true, true, true, false] := by
+    actors.map (mayInterrupt (fixture "user" "user")) = [true, true, true, false, false] := by
   native_decide
 
 /-- The same on a session an Agent created and published into. -/

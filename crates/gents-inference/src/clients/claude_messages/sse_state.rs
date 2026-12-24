@@ -10,6 +10,7 @@ use gents_loop::provider::streaming::{
     RawStreamingChoice, RawStreamingToolCall, ToolCallDeltaContent,
 };
 use gents_loop::provider_audit::{ClaudeAuditEvent, ClaudeBlockKind};
+use gents_loop::provider_stream::{ProviderStreamProtocol, TerminalEvidence};
 
 /// Incremental SSE parser for one Messages response.
 ///
@@ -28,6 +29,7 @@ pub struct MessagesSseState {
     usage: Option<Usage>,
     usage_fields: serde_json::Map<String, Value>,
     data: String,
+    evidence: TerminalEvidence,
     finished: bool,
     /// `request-id` response header, carried into stream-error messages only.
     request_id: Option<String>,
@@ -45,6 +47,7 @@ impl MessagesSseState {
             usage: None,
             usage_fields: serde_json::Map::new(),
             data: String::new(),
+            evidence: TerminalEvidence::new(ProviderStreamProtocol::Anthropic),
             finished: false,
             request_id: None,
             audit_open: None,
@@ -118,6 +121,7 @@ impl MessagesSseState {
             events.push(RawStreamingChoice::FinalResponse(StreamEnd {
                 usage: self.usage.take(),
                 token_usage: messages_token_usage(&self.usage_fields, false)?,
+                token_limit_reached: self.evidence.token_limit_reached,
                 request_id: self.request_id.clone(),
                 cached_input_tokens: Default::default(),
             }));
@@ -142,8 +146,9 @@ impl MessagesSseState {
             return Ok(Vec::new());
         }
         let raw = std::mem::take(&mut self.data);
-        let payload: Value = match serde_json::from_str(&raw) {
-            Ok(value) => value,
+        let payload = match self.evidence.read(&raw) {
+            Ok(Some(value)) => value,
+            Ok(None) => return Ok(Vec::new()),
             Err(_) => {
                 tracing::debug!(
                     len = raw.len(),
@@ -529,12 +534,7 @@ impl MessagesSseState {
                 // loop would retract an empty turn and resample until its
                 // transport budget ran out, reporting an opaque "no visible
                 // output" failure. Surface it as a distinct, permanent error.
-                if payload
-                    .get("delta")
-                    .and_then(|delta| delta.get("stop_reason"))
-                    .and_then(Value::as_str)
-                    == Some("refusal")
-                {
+                if self.evidence.finish_reason.as_deref() == Some("refusal") {
                     let request_id = self.request_id.as_deref().unwrap_or("-").to_owned();
                     return Err(MessagesParseError::ProviderRefusal { request_id });
                 }
@@ -551,6 +551,7 @@ impl MessagesSseState {
                     events.push(RawStreamingChoice::FinalResponse(StreamEnd {
                         usage: self.usage,
                         token_usage: messages_token_usage(&self.usage_fields, true)?,
+                        token_limit_reached: self.evidence.token_limit_reached,
                         request_id: self.request_id.clone(),
                         cached_input_tokens: Default::default(),
                     }));

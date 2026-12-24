@@ -54,7 +54,6 @@ fn recovery_accesses(
 #[derive(Debug, Default)]
 pub struct ToolCallRecoveryReport {
     pub tool_calls_recovered: usize,
-    pub notifications_repaired: usize,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -241,14 +240,9 @@ impl super::ToolCallLifecycle {
                 )
                 .await?
                 .tool_calls_terminalized;
-        let notifications_repaired =
-            Self::reconcile_background_completion_side_effects(node, node_did, identities)
-                .await?
-                .side_effects_converged;
 
         Ok(ToolCallRecoveryReport {
             tool_calls_recovered,
-            notifications_repaired,
         })
     }
 

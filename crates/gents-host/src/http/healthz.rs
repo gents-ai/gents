@@ -206,7 +206,7 @@ mod tests {
         let (activation_runtime, activation_observation) =
             crate::http::router::empty_activation_state();
         RuntimeHttpState::new(crate::http::router::RuntimeHttpStateInner {
-            client_access_decisions: Default::default(),
+            advertised_graphql: None,
             graphql: gents_store::config_client::GraphqlEndpoint::anonymous(
                 "http://localhost:9181/api/v0/graphql",
             ),

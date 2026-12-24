@@ -218,6 +218,15 @@ pub(crate) fn abandon(data: &Path) -> Result<()> {
     })
 }
 
+/// A refused follow does not cancel an earlier outgoing handover.
+#[cfg(feature = "vera")]
+pub(crate) fn abandon_follow(data: &Path) -> Result<()> {
+    rewrite(data, |deployment| {
+        deployment.pending = None;
+        Ok(())
+    })
+}
+
 /// Read any journaled handover certificate awaiting confirmed delivery.
 #[cfg(feature = "vera")]
 pub(crate) fn pending_handover(data: &Path) -> Result<Option<PendingHandover>> {

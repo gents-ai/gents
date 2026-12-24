@@ -263,6 +263,11 @@ pub enum ClientCommand {
     RequestRuntimeAccess {
         request: RuntimeAccessConnectRequest,
     },
+    #[serde(rename = "desktop_runtime_invite_create")]
+    CreateRuntimeInvite {
+        #[serde(rename = "nodeDid")]
+        node_did: String,
+    },
     #[serde(rename = "desktop_runtime_access_list")]
     ListRuntimeAccess {
         #[serde(rename = "nodeDid")]
@@ -383,6 +388,7 @@ impl ClientCommand {
         "client_plugin_approval_pending",
         "client_plugin_approval_decide",
         "desktop_client_snapshot",
+        "desktop_runtime_invite_create",
         "desktop_runtime_access_request",
         "desktop_runtime_access_list",
         "desktop_runtime_access_decide",

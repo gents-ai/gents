@@ -159,7 +159,7 @@ export function toolSummary(t: RenderedToolCallView): {
             ? "agents"
             : p.action === "sessions"
               ? "sessions"
-              : (p.name ?? p.sessionId ?? "agent"),
+              : (p.name ?? (p.sessionId ? "session" : "agent")),
         secondary: compact(p.description),
       };
     case "process":
@@ -220,28 +220,11 @@ export function diffTally(diff: readonly ToolDiffLineView[]) {
     .join(" ");
 }
 
-const WITHHELD = /^\s*\[(encrypted|redacted) reasoning\]\s*$/;
-
-export function readableReasoning(reasoning: string | null | undefined): string | null {
-  if (!reasoning) return null;
-  const kept = reasoning
-    .split("\n")
-    .filter((line) => !WITHHELD.test(line))
-    .join("\n")
-    .trim();
-  return kept || null;
-}
-
-export function reasoningWithheld(reasoning: string | null | undefined): boolean {
-  if (!reasoning) return false;
-  return reasoning.split("\n").some((line) => WITHHELD.test(line));
-}
-
 export const stepStatus = (tool: RenderedToolCallView): ToolStepStatus => {
   if (tool.denial || tool.cancelCause) return "stopped";
   const kind = tool.statusKind;
   if (kind === "running") return "running";
-  if (kind === "error") return "failed";
+  if (kind === "error" || kind === "failed") return "failed";
   if (tool.presentation.kind === "command" && tool.presentation.failed) return "failed";
   return kind === "success" ? "done" : "pending";
 };

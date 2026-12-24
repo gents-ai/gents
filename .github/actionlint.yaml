@@ -5,6 +5,7 @@ self-hosted-runner:
     - ARM64
     - Linux
     - X64
+    - ci-arm64
     - ci-browser
     - ci-cli
     - ci-desktop

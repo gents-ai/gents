@@ -8,6 +8,7 @@ use defra_p2p_adapter::P2POperations;
 use gents_protocol::enrollment::{
     derive_enrollment_id, encode_offer, enrollment_schema_fingerprint, linkable_offer_length,
     renewal_challenge, EnrollmentOfferRecord, ENROLLMENT_PROTOCOL_VERSION,
+    INVITE_DEFAULT_LIFETIME_SECONDS, INVITE_MAX_LIFETIME_SECONDS,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -17,10 +18,11 @@ use gents_store::identity::NodeIdentity;
 /// The `/status` offer keeps a short window, because each holder can file a
 /// pending request until it expires; an approver relaying offers by hand may
 /// ask for up to [`MAX_OFFER_VALIDITY`]. Approval remains the only grant.
-pub const DEFAULT_OFFER_VALIDITY: Duration = Duration::hours(1);
+pub const DEFAULT_OFFER_VALIDITY: Duration =
+    Duration::seconds(INVITE_DEFAULT_LIFETIME_SECONDS as i64);
 /// Issuers and candidates enforce the same cap on the time an offer holder may
 /// file pending requests; approval is still required to grant access.
-pub const MAX_OFFER_VALIDITY: Duration = Duration::hours(24);
+pub const MAX_OFFER_VALIDITY: Duration = Duration::seconds(INVITE_MAX_LIFETIME_SECONDS as i64);
 
 #[derive(Clone)]
 pub struct EnrollmentOfferIssuer {

@@ -182,6 +182,23 @@ pub fn plan_owing(
         .collect()
 }
 
+/// The receipts whose owed restoration a withdrawal that removes the Node
+/// `administrator` relation closes (Lean `clearRestoreWhen`).
+fn plan_closed_restorations(
+    member: &str,
+    receipts: &[EnrollmentGrantReceipt],
+    removed: &[EnrollmentGrantTuple],
+) -> Vec<String> {
+    if !removed.contains(&EnrollmentGrantTuple::NodeAdministrator) {
+        return Vec::new();
+    }
+    receipts
+        .iter()
+        .filter(|receipt| receipt.restore && receipt.member_did == member)
+        .map(|receipt| receipt.doc_id.clone())
+        .collect()
+}
+
 fn decode_receipt(row: &Value) -> Result<EnrollmentGrantReceipt, EnrollmentGrantError> {
     let malformed = EnrollmentGrantError::MalformedReceipt;
     let field = |name: &str| {
@@ -468,7 +485,7 @@ impl TupleChanges for NativeTuples<'_> {
         match tuple {
             EnrollmentGrantTuple::NodeAdministrator => {
                 self.owner
-                    .add_actor_relationship(
+                    .add_enrollment_relationship(
                         "Node",
                         self.node_doc_id,
                         NODE_ADMINISTRATOR_RELATION,
@@ -654,11 +671,13 @@ where
 /// The withdrawal one revocation owes (Lean `revoke`): the live receipt it
 /// retires and the tuples only that receipt accounted for. When the runtime
 /// runs it, the retired receipts in `owing_doc_ids` owe the Node
-/// `administrator` relation's withdrawal instead (Lean `oweRevoke`).
+/// `administrator` relation's withdrawal instead (Lean `oweRevoke`). Those in
+/// `restoring_doc_ids` stop owing the restoration of a relation this withdraws.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnrollmentGrantWithdrawal {
     pub receipt_doc_ids: Vec<String>,
     pub owing_doc_ids: Vec<String>,
+    pub restoring_doc_ids: Vec<String>,
     pub member: identity::Did,
     pub tuples: Vec<EnrollmentGrantTuple>,
 }
@@ -679,6 +698,7 @@ impl EnrollmentGrantWithdrawal {
         Ok(Some(Self {
             receipt_doc_ids: vec![revoked.doc_id.clone()],
             owing_doc_ids: plan_owing(&revoked.member_did, &[revoked], &tuples),
+            restoring_doc_ids: plan_closed_restorations(&revoked.member_did, receipts, &tuples),
             member: identity::Did::new(&revoked.member_did)
                 .map_err(EnrollmentGrantError::MemberIdentity)?,
             tuples,
@@ -703,6 +723,7 @@ impl EnrollmentGrantWithdrawal {
         Ok(Some(Self {
             receipt_doc_ids: live.iter().map(|receipt| receipt.doc_id.clone()).collect(),
             owing_doc_ids: plan_owing(member, &live, &tuples),
+            restoring_doc_ids: plan_closed_restorations(member, receipts, &tuples),
             member: identity::Did::new(member).map_err(EnrollmentGrantError::MemberIdentity)?,
             tuples,
         }))
@@ -786,6 +807,14 @@ impl EnrollmentGrantWithdrawal {
                 false => input,
             };
             update_receipt_in_txn(txn, receipt_doc_id, input).await?;
+        }
+        for receipt_doc_id in &self.restoring_doc_ids {
+            update_receipt_in_txn(
+                txn,
+                receipt_doc_id,
+                Input::new().set_null(fields::RESTORATION_OWED_AT),
+            )
+            .await?;
         }
         Ok(())
     }

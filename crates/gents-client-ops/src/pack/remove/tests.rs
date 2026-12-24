@@ -1016,6 +1016,7 @@ async fn wire_through_a_served_endpoint_reads_its_plan_before_reaching_the_runti
             p2p_peer_id: None,
             p2p_listen_addresses: vec![],
             p2p_admission: None,
+            p2p_hub_count: 0,
         },
     )
     .unwrap();

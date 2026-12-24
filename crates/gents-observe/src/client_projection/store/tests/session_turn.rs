@@ -89,23 +89,35 @@ fn modeled_rows(rows: &[family::Row<String>]) -> Vec<AgentRequestRow> {
 
 #[test]
 fn session_turn_selection_matches_the_lean_model() {
-    family::replay::<String>(|input| {
-        let rows = modeled_rows(&input.rows);
-        let selected = rows
-            .iter()
-            .find(|row| row.doc_id.as_deref() == Some(doc_id(input.selected_doc).as_str()))
-            .expect("selected case row");
-        let refs = rows.iter().collect::<Vec<_>>();
-        family::SelectionOutput {
-            display_turn_doc: doc_number(crate::client_projection::store::session_display_request(
-                &refs, selected,
-            )),
-            turn_doc: doc_number(crate::client_projection::store::session_turn_request(
-                &refs, selected,
-            )),
-            answer_doc: doc_number(crate::client_projection::store::request_answer_owner(
-                &refs, selected,
-            )),
-        }
-    });
+    for active in [
+        RequestLifecycleState::Claimed,
+        RequestLifecycleState::Processing,
+        RequestLifecycleState::WaitingForBackend,
+        RequestLifecycleState::ResumingBackend,
+    ] {
+        family::replay::<String>(|input| {
+            let mut rows = modeled_rows(&input.rows);
+            for row in &mut rows {
+                if row.lifecycle_state == Some(RequestLifecycleState::Processing) {
+                    row.lifecycle_state = Some(active);
+                }
+            }
+            let selected = rows
+                .iter()
+                .find(|row| row.doc_id.as_deref() == Some(doc_id(input.selected_doc).as_str()))
+                .expect("selected case row");
+            let refs = rows.iter().collect::<Vec<_>>();
+            family::SelectionOutput {
+                display_turn_doc: doc_number(
+                    crate::client_projection::store::session_display_request(&refs, selected),
+                ),
+                turn_doc: doc_number(crate::client_projection::store::session_turn_request(
+                    &refs, selected,
+                )),
+                answer_doc: doc_number(crate::client_projection::store::request_answer_owner(
+                    &refs, selected,
+                )),
+            }
+        });
+    }
 }

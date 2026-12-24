@@ -304,4 +304,54 @@ async fn retained_call_selection_pages_the_scoped_requests() {
     assert_eq!(rows[0]["call_id"], "last-physical-request");
 }
 
+#[nuclei::test]
+async fn retained_branches_truncate_to_latest_before_validating_older_rows() {
+    let db = gents_store::test_support::TestStore::start(
+        "retained-merge-before-validate",
+        crate::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let access = gents_store::config_client::ConfigAccess::local_as(
+        db.node.clone(),
+        db.node_identity.did().parse().unwrap(),
+    );
+    let own = request(&access, "session", None, "2026-10-01T00:00:00Z").await;
+    // 10 newer valid rows in the empty-string retained branch.
+    for i in 0..CONTEXT_CALL_LIMIT {
+        call(
+            &access,
+            &own,
+            &format!("empty-valid-{i:02}"),
+            Some(""),
+            Some(&format!("2026-10-02T00:00:{i:02}Z")),
+            Some(i as i64),
+        )
+        .await;
+    }
+    // 1 older malformed row (mismatched logical request_id) in the null retained branch.
+    let older_malformed = gents_protocol::graphql::graphql_input_literal(&json!({
+        "call_id": "null-older-malformed",
+        "request_id": "mismatched-logical-id",
+        "request_doc_id": own,
+        "node_did": "did:test:accounting",
+        "call_kind": "inference",
+        "queued_at": "2026-10-01T00:00:00Z",
+    }))
+    .unwrap();
+    access
+        .write(
+            "context_accounting.older_malformed_fixture",
+            &format!("mutation {{ create_InferenceCall(input: {older_malformed}) {{ _docID }} }}"),
+        )
+        .await
+        .unwrap();
+
+    let rows = load_latest_session_context_calls(&access, "did:test:accounting", None, "session")
+        .await
+        .expect("older malformed row outside top CONTEXT_CALL_LIMIT must not poison newer rows");
+    assert_eq!(rows.len(), CONTEXT_CALL_LIMIT);
+    assert_eq!(rows[0]["call_id"], "empty-valid-09");
+    assert_eq!(rows[CONTEXT_CALL_LIMIT - 1]["call_id"], "empty-valid-00");
+}
+
 mod query_cost;
