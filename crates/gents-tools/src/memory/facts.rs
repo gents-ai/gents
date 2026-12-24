@@ -1021,6 +1021,35 @@ mod tests {
 
     #[nuclei::test]
     async fn empty_memory_store_short_circuits_without_initializing_embedder() {
+        // Other tests can warm the process-wide OnceCell before or during the empty probe.
+        const CHILD: &str = "GENTS_EMPTY_MEMORY_COLD_PROCESS";
+        if std::env::var_os(CHILD).is_none() {
+            let mut command = nuclei::process::Command::new(std::env::current_exe().unwrap());
+            command
+                .args([
+                    "--exact",
+                    "memory::facts::tests::empty_memory_store_short_circuits_without_initializing_embedder",
+                ])
+                .env(CHILD, "1")
+                .kill_on_drop(true);
+            let output =
+                nuclei::time::timeout(gents_store::test_support::STALL_CEILING, command.output())
+                    .await
+                    .expect("cold memory probe stalled")
+                    .expect("start isolated memory probe");
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("test result: ok. 1 passed;"),
+                "isolated memory probe failed: {}\n{stdout}\n{}",
+                output.status,
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return;
+        }
+        assert!(
+            !crate::memory::embedder_initialized(),
+            "expected a cold process"
+        );
         let db = gents_session::test_support::AgentHome::start("memory-empty-short-circuit").await;
         assert_eq!(
             probe_memory_store(&db.agent_access, db.node_did(), db.agent_did())
