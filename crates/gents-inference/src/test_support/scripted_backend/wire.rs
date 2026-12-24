@@ -16,6 +16,7 @@ pub(super) enum Wire {
     ChatCompletions,
     Messages,
     Responses,
+    Interactions,
 }
 
 /// How one completion is answered: the wire its route speaks, whether it
@@ -316,13 +317,19 @@ fn complete_reply(state: &StreamingState, reply: Reply, script: &StreamScript) -
             )
             .to_string();
         }
+        Wire::Interactions => json!({
+            "id": format!("interaction_{}", reply.ordinal),
+            "status": "completed",
+            "outputs": [{ "type": "text", "text": text }],
+            "usage": interactions_usage()
+        }),
     };
     without_usage(state, value).to_string()
 }
 
 fn start_events(state: &StreamingState, reply: Reply) -> Vec<WireEvent> {
     match reply.wire {
-        Wire::ChatCompletions | Wire::Responses => Vec::new(),
+        Wire::ChatCompletions | Wire::Responses | Wire::Interactions => Vec::new(),
         Wire::Messages => {
             let message = without_usage(
                 state,
@@ -354,6 +361,7 @@ fn chunk_events(
     match reply.wire {
         Wire::ChatCompletions => vec![data(chat_chunk(index, chunk))],
         Wire::Messages => messages_chunk(index, chunk),
+        Wire::Interactions => interactions_chunk(index, chunk),
         Wire::Responses => {
             let items = responses_items(script, reply.ordinal);
             let Some(output_index) = items.iter().position(|(first, _)| *first == index) else {
@@ -434,6 +442,36 @@ fn messages_chunk(index: usize, chunk: &StreamChunk) -> Vec<WireEvent> {
     events
 }
 
+fn interactions_chunk(index: usize, chunk: &StreamChunk) -> Vec<WireEvent> {
+    let (step, delta) = match chunk {
+        StreamChunk::Text(text) => (
+            json!({ "type": "model_output" }),
+            json!({ "type": "text", "text": text }),
+        ),
+        StreamChunk::Reasoning(reasoning) | StreamChunk::VllmReasoning(reasoning) => (
+            json!({ "type": "thought", "signature": "scripted" }),
+            json!({ "type": "thought_summary", "content": { "type": "text", "text": reasoning } }),
+        ),
+        StreamChunk::ToolCall {
+            id,
+            name,
+            arguments,
+        } => (
+            json!({ "type": "function_call", "id": id, "name": name, "arguments": {} }),
+            json!({ "type": "arguments_delta", "arguments": arguments }),
+        ),
+    };
+    vec![
+        data(json!({ "event_type": "step.start", "index": index, "step": step })),
+        data(json!({ "event_type": "step.delta", "index": index, "delta": delta })),
+        data(json!({ "event_type": "step.stop", "index": index })),
+    ]
+}
+
+fn interactions_usage() -> Value {
+    json!({ "total_input_tokens": 8, "total_output_tokens": 3, "total_tokens": 11 })
+}
+
 fn chat_chunk(index: usize, chunk: &StreamChunk) -> Value {
     let delta = match chunk {
         StreamChunk::Text(content) => json!({ "content": content, "tool_calls": [] }),
@@ -495,6 +533,24 @@ fn finish_events(state: &StreamingState, reply: Reply, script: &StreamScript) ->
                 named("message_stop", json!({ "type": "message_stop" })),
             ]
         }
+        Wire::Interactions => {
+            let status = if script.ends_with_tool_call() {
+                "requires_action"
+            } else {
+                "completed"
+            };
+            let interaction = without_usage(
+                state,
+                json!({
+                    "id": format!("interaction_{}", reply.ordinal),
+                    "status": status,
+                    "usage": interactions_usage()
+                }),
+            );
+            vec![data(
+                json!({ "event_type": "interaction.completed", "interaction": interaction }),
+            )]
+        }
         Wire::Responses => {
             let items = responses_items(script, reply.ordinal);
             let mut events = items
@@ -530,5 +586,8 @@ fn error_events(wire: Wire, message: &str) -> Vec<WireEvent> {
         Wire::Responses => vec![typed(json!({
             "type": "error", "code": "server_error", "message": message,
         }))],
+        Wire::Interactions => vec![data(
+            json!({ "event_type": "error", "error": { "message": message } }),
+        )],
     }
 }

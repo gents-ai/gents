@@ -380,6 +380,14 @@ impl ScriptedBackendBuilder {
             .route("/messages", post(handle_messages))
             .route("/v1/responses", post(handle_responses))
             .route("/responses", post(handle_responses))
+            .route(
+                "/v1/interactions:createPerUserQuota",
+                post(handle_interactions),
+            )
+            .route(
+                "/interactions:createPerUserQuota",
+                post(handle_interactions),
+            )
             .fallback(handle_fallback)
             .with_state(state.clone());
 
@@ -1251,6 +1259,20 @@ async fn handle_responses(
 ) -> Response {
     let request = Request {
         wire: Wire::Responses,
+        peer: peer.0,
+    };
+    handle_completion(state, request, uri, headers, body).await
+}
+
+async fn handle_interactions(
+    State(state): State<Arc<StreamingState>>,
+    Extension(peer): Extension<PeerAddr>,
+    uri: Uri,
+    headers: HeaderMap,
+    body: String,
+) -> Response {
+    let request = Request {
+        wire: Wire::Interactions,
         peer: peer.0,
     };
     handle_completion(state, request, uri, headers, body).await

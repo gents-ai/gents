@@ -209,6 +209,56 @@ async fn the_responses_client_reads_a_reasoning_tool_turn() {
         .all(|request| request.path == "/v1/responses"));
 }
 
+#[cfg(feature = "provider-clients")]
+async fn google(backend: &ScriptedBackend, model: &str, tool: bool) -> Result<Streamed, String> {
+    let client = crate::clients::google_interactions::GoogleInteractionsClient::new(
+        backend.endpoint(),
+        ProviderHttpClient::default(),
+        Default::default(),
+    )
+    .unwrap();
+    stream(client.completion_model(model), tool).await
+}
+
+#[cfg(feature = "provider-clients")]
+#[nuclei::test]
+async fn the_google_interactions_client_reads_a_reasoning_tool_turn() {
+    let backend = ScriptedBackend::builder("model")
+        .unscripted(Unscripted::ReasoningToolTurn)
+        .start()
+        .unwrap();
+    let turn = google(&backend, "gemini-4-hydrogen", true).await.unwrap();
+    assert_eq!(turn.calls, ["lookup"]);
+    assert!(turn.reasoning, "{turn:?}");
+    assert_eq!(
+        google(&backend, "gemini-4-hydrogen", false)
+            .await
+            .unwrap()
+            .text,
+        DEFAULT_REPLY
+    );
+    assert!(backend
+        .recorded_requests()
+        .iter()
+        .all(|request| request.path == "/v1/interactions:createPerUserQuota"));
+}
+
+#[cfg(feature = "provider-clients")]
+#[nuclei::test]
+async fn the_google_interactions_client_reads_a_model_off_the_plan() {
+    let zero_limit = json!({"error": {
+        "message": "Rate limit exceeded for model gemini-4-neon (limit: 0 input tokens per minute on Free Tier). Please upgrade your tier at https://aistudio.google.com/rate-limit.",
+        "code": "too_many_requests"
+    }});
+    let backend = ScriptedBackend::builder("model")
+        .respond(move |_| Some(StreamResponse::status(429, zero_limit.to_string())))
+        .start()
+        .unwrap();
+    let error = google(&backend, "gemini-4-neon", false).await.unwrap_err();
+    assert!(error.contains("is not available"), "{error}");
+    assert_eq!(backend.observed_completion_requests(), 1, "not retried");
+}
+
 #[nuclei::test]
 async fn a_gated_reply_streams_its_chunks_around_the_release() {
     let backend = ScriptedBackend::builder("model")
