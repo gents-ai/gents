@@ -25,9 +25,14 @@ export function createProviderAccountCommands(
       invokeDesktop("desktop_provider_account_rename", {
         request: { nodeDid, credentialId, label },
       }),
-    removeProviderAccount: (nodeDid, credentialId) =>
+    removeProviderAccount: async (nodeDid, credentialId) => {
+      await invokeDesktop("desktop_provider_account_remove", {
+        request: { nodeDid, credentialId, disconnect: false },
+      });
+    },
+    disconnectGoogleAccount: (nodeDid, credentialId) =>
       invokeDesktop("desktop_provider_account_remove", {
-        request: { nodeDid, credentialId },
+        request: { nodeDid, credentialId, disconnect: true },
       }),
     readProviderUsage: (nodeDid, refresh, provider) =>
       invokeDesktop("desktop_provider_usage_read", {

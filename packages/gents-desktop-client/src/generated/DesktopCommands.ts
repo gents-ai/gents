@@ -299,7 +299,7 @@ export type DesktopCommands = {
   desktop_probe_mcp_service: { args: { request: DesktopProbeMcpServiceRequest }; result: McpServiceProbeResult };
   desktop_process_control: { args: { request: OperatorProcessControlRequest }; result: ProcessControlOutcome };
   desktop_provider_account_disconnect: { args: { request: ProviderAccountDisconnectRequest }; result: void };
-  desktop_provider_account_remove: { args: { request: ProviderAccountRemoveRequest }; result: void };
+  desktop_provider_account_remove: { args: { request: ProviderAccountRemoveRequest }; result: string | null };
   desktop_provider_account_rename: { args: { request: ProviderAccountRenameRequest }; result: void };
   desktop_provider_account_retry_save: { args: { request: ProviderAccountRetrySaveRequest }; result: ProviderAccountView };
   desktop_provider_accounts_list: { args: { request: ProviderAccountsRequest }; result: Array<ProviderAccountView> };

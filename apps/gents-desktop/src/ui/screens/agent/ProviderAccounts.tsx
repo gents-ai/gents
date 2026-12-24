@@ -109,7 +109,7 @@ export function accountWarnings(
 }
 
 export type AccountAction = {
-  action: "rename" | "disconnect" | "remove";
+  action: "rename" | "disconnect" | "disconnectGoogle" | "remove";
   account: ProviderAccountView;
 };
 
@@ -162,6 +162,26 @@ export function AccountDialogs({
       setBusy(false);
     }
   };
+  const disconnectGoogle = async () => {
+    if (!account) return;
+    setBusy(true);
+    try {
+      const refused = await actions.disconnectGoogleAccount(
+        deployment.nodeDid,
+        account.credentialId,
+      );
+      toast(
+        refused
+          ? `Signed out on this device, but Google did not confirm the disconnect (${refused}). Remove the app in Google Account > Third-party apps & services.`
+          : "Disconnected Google Account",
+      );
+      onClose();
+    } catch (error) {
+      toast(`Disconnect failed: ${setupErrorMessage(error)}`);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <>
       <RenameDialog
@@ -189,6 +209,28 @@ export function AccountDialogs({
             </Button>
             <Button variant="destructive" disabled={busy} onClick={disconnect}>
               {busy ? "Disconnecting…" : "Disconnect now"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={acting?.action === "disconnectGoogle"}
+        onOpenChange={(open) => !open && !busy && onClose()}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Disconnect Google Account?</DialogTitle>
+            <DialogDescription>
+              Google stops this app's requests on your Google AI Ultra plan, and this
+              device signs out of {account?.label}. {warnings?.remove}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" disabled={busy} onClick={onClose}>
+              Keep connected
+            </Button>
+            <Button variant="destructive" disabled={busy} onClick={disconnectGoogle}>
+              {busy ? "Disconnecting…" : "Disconnect Google Account"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -305,19 +305,14 @@ impl ClientHost {
                             "Connect this local runtime before managing its accounts.",
                         )
                     })?;
-                gents_inference::accounts::remove_account(
-                    &access,
-                    &request.node_did,
-                    &request.credential_id,
-                    None,
-                    true,
-                )
-                .await
-                .map_err(|error| backend_error(error.into()))?;
+                let revoke_failure = request
+                    .run(&access, &request.node_did)
+                    .await
+                    .map_err(|error| backend_error(error.into()))?;
                 if self.core.refresh_node(&request.node_did).await.is_err() {
                     tracing::warn!("Account removed; its client observation is unavailable");
                 }
-                encode(())
+                encode(revoke_failure)
             }
             ClientCommand::AccountRetrySave { request } => {
                 self.require_configured_runtime(&request.node_did).await?;

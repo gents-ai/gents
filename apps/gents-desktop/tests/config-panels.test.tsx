@@ -700,7 +700,8 @@ describe("configuration panels", () => {
       const row = (
         backendId: string,
         name: string,
-        providerKind: "ClaudeCliSubscription" | "XaiGrokOAuth" | "ChatGptCodex",
+        providerKind:
+          "ClaudeCliSubscription" | "XaiGrokOAuth" | "ChatGptCodex" | "GoogleAiUltra",
         accountRef: string | null,
       ) => ({ ...claudeBackend(backendId, accountRef), name, providerKind });
       const keyed = (backendId: string, fields: object) => ({
@@ -1141,6 +1142,61 @@ describe("configuration panels", () => {
             "Deletes its unused backends: Work spare",
           );
         });
+      });
+
+      it("offers the Google AI Ultra plan's sign-out and disconnect, and says when Google refuses the revoke", async () => {
+        const { api, app } = harness();
+        api.listProviderAccounts.mockResolvedValue([
+          ...accounts,
+          account("google-ai-ultra", null, "Gemini"),
+        ]);
+        api.disconnectGoogleAccount = vi
+          .fn()
+          .mockResolvedValue("Google revoke failed: 400 invalid_token");
+        renderIn(
+          app,
+          <>
+            <Toaster />
+            <InferencePanel
+              deployment={{
+                ...rowsDeployment,
+                inferenceBackends: [
+                  ...rowsDeployment.inferenceBackends,
+                  row("google", "Google", "GoogleAiUltra", null),
+                ],
+              }}
+            />
+          </>,
+        );
+        const user = userEvent.setup();
+        await user.click(
+          (await screen.findAllByRole("button", { name: "More for Google" }))[0]!,
+        );
+        expect(await screen.findByText("Google AI Ultra plan")).toBeVisible();
+        expect(
+          screen.getByRole("menuitem", { name: "Sign out on this device…" }),
+        ).toBeVisible();
+        expect(
+          screen.queryByRole("menuitem", { name: "Remove account…" }),
+        ).not.toBeInTheDocument();
+        await user.click(
+          screen.getByRole("menuitem", { name: "Disconnect Google Account…" }),
+        );
+        const dialog = await screen.findByRole("dialog");
+        await user.click(
+          within(dialog).getByRole("button", { name: "Disconnect Google Account" }),
+        );
+        await waitFor(() =>
+          expect(api.disconnectGoogleAccount).toHaveBeenCalledWith(
+            deployment.nodeDid,
+            "private-credential-id-Gemini",
+          ),
+        );
+        expect(
+          await screen.findByText(
+            /Signed out on this device, but Google did not confirm the disconnect/,
+          ),
+        ).toBeVisible();
       });
 
       describe("rows draw reported usage only, read on open and on Refresh", () => {

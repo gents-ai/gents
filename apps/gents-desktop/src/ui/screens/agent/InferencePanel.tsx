@@ -21,6 +21,7 @@ import {
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@gents/ui/components/dropdown-menu";
 import { Plus } from "lucide-react";
@@ -298,11 +299,26 @@ export function InferencePanel({
                           Disconnect…
                         </DropdownMenuItem>
                       )}
+                      {b.providerKind === "GoogleAiUltra" && (
+                        <>
+                          <DropdownMenuLabel>Google AI Ultra plan</DropdownMenuLabel>
+                          <DropdownMenuItem
+                            variant="destructive"
+                            onClick={() =>
+                              setActing({ action: "disconnectGoogle", account: stored })
+                            }
+                          >
+                            Disconnect Google Account…
+                          </DropdownMenuItem>
+                        </>
+                      )}
                       <DropdownMenuItem
                         variant="destructive"
                         onClick={() => setActing({ action: "remove", account: stored })}
                       >
-                        Remove account…
+                        {b.providerKind === "GoogleAiUltra"
+                          ? "Sign out on this device…"
+                          : "Remove account…"}
                       </DropdownMenuItem>
                     </>
                   )}

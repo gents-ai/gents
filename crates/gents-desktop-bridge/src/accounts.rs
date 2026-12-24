@@ -359,6 +359,27 @@ pub struct ProviderAccountRenameRequest {
 pub struct ProviderAccountRemoveRequest {
     pub node_did: String,
     pub credential_id: String,
+    pub disconnect: bool,
+}
+
+impl ProviderAccountRemoveRequest {
+    /// Signs the account out of the node, after revoking its access at its
+    /// provider when `disconnect`. Answers why a revoke failed; the account is
+    /// removed either way.
+    pub(crate) async fn run(
+        &self,
+        access: &gents_store::config_client::ConfigAccess,
+        node_did: &str,
+    ) -> Result<Option<String>, gents_inference::accounts::RemoveAccountError> {
+        let account = self.credential_id.as_str();
+        let report = if self.disconnect {
+            gents_inference::accounts::disconnect_account(access, node_did, account, None, true)
+                .await?
+        } else {
+            gents_inference::accounts::remove_account(access, node_did, account, None, true).await?
+        };
+        Ok(report["revoke"]["error"].as_str().map(str::to_owned))
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]

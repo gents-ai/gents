@@ -429,7 +429,7 @@ pub(crate) async fn desktop_provider_account_remove<R>(
     app: AppHandle<R>,
     request: ProviderAccountRemoveRequest,
     state: State<'_, DesktopAppState>,
-) -> Result<(), BridgeError>
+) -> Result<Option<String>, BridgeError>
 where
     R: Runtime,
 {
@@ -437,25 +437,19 @@ where
         .ok_or_else(|| BridgeError::untyped("desktop client is not running"))?;
     let run_core = std::sync::Arc::clone(&core);
     let node_did = request.node_did.trim().to_owned();
-    let credential_id = request.credential_id;
     let run_node_did = node_did.clone();
-    crate::runtime_setup::run_bridge_on_edge(async move {
+    let revoke_failure = crate::runtime_setup::run_bridge_on_edge(async move {
         let access = run_core
             .operator_access(&run_node_did)
             .map_err(|error| BridgeError::untyped(error.to_string()))?;
-        gents_inference::accounts::remove_account(
-            &access,
-            &run_node_did,
-            &credential_id,
-            None,
-            true,
-        )
-        .await
-        .map_err(|error| BridgeError::untyped(error.to_string()))
+        request
+            .run(&access, &run_node_did)
+            .await
+            .map_err(|error| BridgeError::untyped(error.to_string()))
     })
     .await?;
     notify_config_changed(&app, &core, &node_did).await;
-    Ok(())
+    Ok(revoke_failure)
 }
 
 #[tauri::command]

@@ -473,6 +473,12 @@ export type DesktopApiAdapter = {
     nodeDid: string,
     credentialId: string,
   ) => Promise<void>;
+  /** Revokes the account's grant at Google, then removes it from the node
+   * either way; answers why Google refused the revoke. */
+  disconnectGoogleAccount?: (
+    nodeDid: string,
+    credentialId: string,
+  ) => Promise<string | null>;
   readProviderUsage?: (
     nodeDid: string,
     refresh: boolean,

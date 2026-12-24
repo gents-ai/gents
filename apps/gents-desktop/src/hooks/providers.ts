@@ -186,6 +186,13 @@ export function createProviders({ api, store, client }: ProviderParams) {
         await api.removeProviderAccount?.(nodeDid, credentialId);
       });
     },
+    disconnectGoogleAccount(nodeDid: string, credentialId: string) {
+      return thenReload(nodeDid, async () => {
+        if (!api.disconnectGoogleAccount)
+          throw new Error("Disconnecting a Google Account is not available");
+        return api.disconnectGoogleAccount(nodeDid, credentialId);
+      });
+    },
     discoverInferenceModels: (request: InferenceDiscoveryRequest) =>
       api.discoverInferenceModels(request),
     probeInferenceEndpoint: (endpoint: string) => api.probeInferenceEndpoint(endpoint),
