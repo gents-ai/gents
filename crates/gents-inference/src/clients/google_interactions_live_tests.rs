@@ -3,7 +3,8 @@
 //! key: the plan's per-user-quota method answers only an approved client.
 //! Run with `GEMINI_API_KEY` set and `--ignored`; `GEMINI_LIVE_MODELS`, a
 //! comma-separated list, narrows the catalog to the models the key can use
-//! (the free tier refuses some).
+//! (the free tier refuses some and caps each model's daily requests), and its
+//! first model runs the tool-call and structured-output turns.
 
 use std::sync::{Arc, Mutex};
 
@@ -23,10 +24,21 @@ use gents_loop::test_support::owned_loop::{test_loop_config, EchoTool};
 use gents_loop::tool::ToolDyn;
 use serde_json::{json, Value};
 
-use super::google_interactions::{
-    default_backend_endpoint, default_model_name, GoogleInteractionsClient,
-};
+use super::google_interactions::{default_backend_endpoint, GoogleInteractionsClient};
 use crate::test_support::doubles::GoogleApiKeyTransport;
+
+/// The catalog models `GEMINI_LIVE_MODELS` names, in its order, or the whole
+/// catalog, default model first.
+fn live_models() -> Vec<&'static str> {
+    let catalog = GOOGLE_AI_ULTRA_MODELS.iter().map(|model| model.id);
+    match std::env::var("GEMINI_LIVE_MODELS") {
+        Ok(list) => list
+            .split(',')
+            .filter_map(|id| catalog.clone().find(|known| *known == id.trim()))
+            .collect(),
+        Err(_) => catalog.collect(),
+    }
+}
 
 fn config(model: &str, effort: &str) -> LoopConfig {
     let mut config = test_loop_config();
@@ -83,25 +95,18 @@ async fn run(
 #[nuclei::test]
 #[ignore = "calls Google's Interactions API; set GEMINI_API_KEY and pass --ignored"]
 async fn every_catalog_model_answers_at_its_lowest_and_highest_thinking_level() {
-    let wanted = std::env::var("GEMINI_LIVE_MODELS").ok();
-    let models = GOOGLE_AI_ULTRA_MODELS.iter().filter(|model| {
-        wanted
-            .as_deref()
-            .is_none_or(|list| list.split(',').any(|id| id.trim() == model.id))
-    });
-    for model in models {
+    for model in live_models() {
         for effort in ["minimal", "max"] {
             let answer = run(
-                model.id,
+                model,
                 "Reply with one word.",
                 Vec::new(),
-                config(model.id, effort),
+                config(model, effort),
             )
             .await;
             assert!(
                 answer.as_ref().is_ok_and(|text| !text.trim().is_empty()),
-                "{} at {effort}: {answer:?}",
-                model.id
+                "{model} at {effort}: {answer:?}"
             );
         }
     }
@@ -110,7 +115,7 @@ async fn every_catalog_model_answers_at_its_lowest_and_highest_thinking_level() 
 #[nuclei::test]
 #[ignore = "calls Google's Interactions API; set GEMINI_API_KEY and pass --ignored"]
 async fn a_tool_call_round_trips_with_its_signed_thoughts() {
-    let model = default_model_name();
+    let model = live_models()[0];
     let calls = Arc::new(Mutex::new(Vec::new()));
     let tool = EchoTool {
         calls: calls.clone(),
@@ -133,7 +138,7 @@ async fn a_tool_call_round_trips_with_its_signed_thoughts() {
 #[nuclei::test]
 #[ignore = "calls Google's Interactions API; set GEMINI_API_KEY and pass --ignored"]
 async fn a_structured_output_turn_answers_in_the_schema() {
-    let model = default_model_name();
+    let model = live_models()[0];
     let mut config = config(model, "low");
     config.structured_output = Some(StructuredOutputConfig::with_schema::<Value>(json!({
         "type": "object",
