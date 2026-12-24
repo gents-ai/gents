@@ -330,12 +330,16 @@ async fn pending_interrupt_and_expiry_cannot_release_a_claimed_workspace_binding
 
 #[nuclei::test]
 async fn an_interrupt_or_drain_of_a_pending_request_releases_its_workspace_binding() {
-    for drained in [true, false] {
+    for (drained, by_user) in [(true, true), (true, false), (false, true), (false, false)] {
         let fixture = Fixture::new().await;
+        let access = if by_user {
+            &fixture.user_access
+        } else {
+            &fixture.access
+        };
         let request = &fixture.request;
         if drained {
-            fixture
-                .access
+            access
                 .transact_write("test.pending_workspace_drain", |txn| {
                     Box::pin(async move {
                         gents_session::request::lifecycle::queue::drain_all_pending_session_requests_in_txn(
@@ -352,7 +356,7 @@ async fn an_interrupt_or_drain_of_a_pending_request_releases_its_workspace_bindi
                 .unwrap();
         } else {
             gents_session::request::interrupt::interrupt_request_by_doc_id_with_access(
-                &fixture.access,
+                access,
                 &request.doc_id,
                 &request.node_did,
                 request.requester_did.as_deref(),
@@ -363,11 +367,11 @@ async fn an_interrupt_or_drain_of_a_pending_request_releases_its_workspace_bindi
         let observed = fixture.observe().await;
         assert_eq!(
             observed["AgentRequest"][0]["lifecycle_state"], "interrupted",
-            "drained: {drained}"
+            "drained: {drained}, by user: {by_user}"
         );
         assert_eq!(
             observed["WorkspaceBinding"][0]["lifecycle_state"], "released",
-            "drained: {drained}"
+            "drained: {drained}, by user: {by_user}"
         );
     }
 }

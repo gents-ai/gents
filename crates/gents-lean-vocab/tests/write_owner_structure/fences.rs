@@ -129,6 +129,11 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "CommonWrite(AgentSession): every wake publication and redrive of a session writes the session document (touch_wake_session_in_txn)",
     ),
     (
+        "crates/gents-session/src/request/workspace_binding.rs::release_writer_binding_in_txn",
+        1,
+        "Idempotent(each release is a filtered update of one active binding by document id; a binding the scan misses belongs to a request that ended, which the next exclusive admission releases)",
+    ),
+    (
         "crates/gents-session/src/request/lifecycle/queue/draining.rs::drain_pending_session_requests_where_in_txn",
         1,
         "Idempotent(a pending request the scan misses is drained by its own claim, which reads the session's stop; each drained request is a filtered update on its pending state)",
