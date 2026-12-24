@@ -861,7 +861,7 @@ mod tests {
         assert_eq!(google.default_endpoint, GOOGLE_AI_ULTRA_ENDPOINT);
 
         let models = crate::backends::provider::google_ai_ultra_advertised_models();
-        assert_eq!(models.len(), 4);
+        assert_eq!(models.len(), 5);
         let rec = recommendation_for_model(
             InferenceProviderId::Google,
             InferenceAuthMethod::GoogleAiUltraOauth,
