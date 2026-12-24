@@ -166,6 +166,7 @@ pub(crate) fn loop_config(
         // on the reminder instead of its task.
         summary_at_limit: capture_scope == CaptureScopeKind::Inference,
         no_progress_stop: true,
+        write_within: None,
         max_invalid_tool_calls: agent_config.max_invalid_tool_calls,
         repeated_tool_failure_limit: agent_config.repeated_tool_failure_limit,
         output_obligation_gate: None,
@@ -236,6 +237,7 @@ pub(crate) fn loop_config_for_request(
     // The request narrows the agent's ceiling through the owner's rule, so
     // enforcement and the reported budget name the same value.
     config.max_turns = request_turn_budget(agent_config, request)?.turns;
+    config.write_within = request.input.write_within.map(|n| n as usize);
     Ok(config)
 }
 
