@@ -189,6 +189,28 @@ fn id_token_validation_checks_issuer_audience_nonce_and_expiry() {
 }
 
 #[nuclei::test]
+async fn refresh_names_the_clock_when_google_keeps_refusing_the_proof() {
+    let refused = || ScriptedResponse {
+        status: 400,
+        headers: vec![("Date".into(), "Wed, 25 Nov 2026 12:00:00 GMT".into())],
+        body: json!({"error": "invalid_dpop_proof"}).to_string(),
+    };
+    let (token_url, recorded) = scripted_token_server(vec![refused(), refused()]).await;
+
+    let key = EcPrivateJwk::generate();
+    let http = crate::login_http_client().expect("http client");
+    let error = refresh_tokens(&http, &token_url, &test_client(), "ref-1", &key, None)
+        .await
+        .expect_err("the proof stays refused");
+    assert_eq!(error.to_string(), crate::token::CHECK_CLOCK);
+    assert_eq!(
+        recorded.lock().unwrap().len(),
+        2,
+        "one retry at Google's clock"
+    );
+}
+
+#[nuclei::test]
 async fn refresh_handles_nonce_and_clock_skew_retries_in_one_call() {
     let server_date = "Wed, 25 Nov 2026 12:00:00 GMT";
     let (token_url, recorded) = scripted_token_server(vec![

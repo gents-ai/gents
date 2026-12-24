@@ -167,7 +167,15 @@ pub(crate) async fn post_token(
     })
 }
 
+/// External premise: Google answers `invalid_dpop_proof` when a proof's `iat`
+/// falls outside its window. A proof re-sent at Google's `Date` that is still
+/// refused points at this device's clock.
+pub const CHECK_CLOCK: &str = "Google rejected this device's sign-in proof, which usually means its clock is wrong. Check the date, time and time zone, then run `gents accounts login google` if it still fails.";
+
 fn describe_token_error(prefix: &str, status: u16, body: &TokenResponse) -> GoogleOAuthError {
+    if body.error.as_deref() == Some("invalid_dpop_proof") {
+        return GoogleOAuthError::Endpoint(CHECK_CLOCK.to_owned());
+    }
     let err = body.error.as_deref().unwrap_or("");
     let desc = body.error_description.as_deref().unwrap_or("");
     let detail = format!("{prefix}: {status} {err} {desc}").trim().to_owned();
