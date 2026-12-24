@@ -39,7 +39,7 @@
 (* `redrive_in_transaction`), which takes no gate: it reads the pending     *)
 (* wakes, coalesces into one it saw, else creates a successor wake and      *)
 (* writes the session document. `SessionWrite` is the notifier writing the  *)
-(* session document when it creates a wake (`touch_wake_session_in_txn`),  *)
+(* session document (`touch_wake_session_in_txn`; reuse: BackgroundWakeClaim),*)
 (* so a notifier and a redrive conflict as writers of one document          *)
 (* (Lean `TransactionFence.commonWrite`). The gate is an in-process mutex;  *)
 (* it orders the notifiers of one process, and the store admits one         *)
@@ -56,7 +56,7 @@ CONSTANTS
   Deadline,        \* ticks from the claim to the accepted tool deadline
   ObserveAtClaim,  \* the fixture appends observed at the claim instant
   Redrive,         \* a failed wake's redrive runs beside the notifiers
-  SessionWrite     \* a notifier creating a wake writes the session document
+  SessionWrite     \* a notifier writes the session document
 
 VARIABLES
   clock,     \* ticks since the parent's claim
@@ -149,7 +149,7 @@ Commit(n) ==
        ELSE /\ LET w == IF snapWake[n] = -1 THEN Cardinality(wakes) ELSE snapWake[n]
                IN /\ wakes' = wakes \cup {w}
                   /\ got' = [got EXCEPT ![n] = w]
-                  /\ sver' = IF SessionWrite /\ snapWake[n] = -1 THEN sver + 1 ELSE sver
+                  /\ sver' = IF SessionWrite THEN sver + 1 ELSE sver
             /\ version' = version + 1
             /\ st' = [st EXCEPT ![n] = "done"]
             /\ Release(n)
