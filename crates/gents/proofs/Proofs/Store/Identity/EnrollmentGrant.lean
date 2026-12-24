@@ -1009,7 +1009,7 @@ the next pass finds the removal closed, so none overtakes it
 `ConfigAccess::add_actor_relationship` on the Node `administrator` relation,
 under `client_access_gate`. The tuples an enrollment issues are not deliberate
 grants: its receipt write takes the owed removal over, and a removal owed after
-it stays owed (`ConfigAccess::issue_accounted_relationship`). -/
+it stays owed (`ConfigAccess::add_enrollment_relationship`). -/
 def grantOther (s : State) (a : Held) : State :=
   match a.tuple with
   | .permission _ =>
