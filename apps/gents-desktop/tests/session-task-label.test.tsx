@@ -71,6 +71,7 @@ describe("the task on a session's header", () => {
   it.each([
     ["event", "· by an event"],
     ["manual", "· by hand"],
+    ["goal", "· by a goal"],
   ])("says what started a %s run", (kind, words) => {
     render(<StartedByAutomation summary={ranTask("Review", kind)} />);
     expect(screen.getByText(words)).toBeInTheDocument();
@@ -140,6 +141,11 @@ describe("the task on a session's row", () => {
     expect(
       screen.getByRole("img", { name: "Started by Review · on a schedule" }),
     ).toBeInTheDocument();
+  });
+
+  it("adds no words for a kind of run it does not know", () => {
+    showSessions([ranTask("Review", "toString")]);
+    expect(screen.getByRole("img", { name: "Started by Review" })).toBeInTheDocument();
   });
 
   it("leaves a session no task started unmarked", () => {

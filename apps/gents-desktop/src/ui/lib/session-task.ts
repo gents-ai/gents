@@ -9,11 +9,12 @@ export type SessionTask = {
   task: { nodeDid: string; taskId: string } | null;
 };
 
-const HOW: Record<string, string> = {
-  schedule: "on a schedule",
-  event: "by an event",
-  manual: "by hand",
-};
+const HOW = new Map([
+  ["schedule", "on a schedule"],
+  ["event", "by an event"],
+  ["manual", "by hand"],
+  ["goal", "by a goal"],
+]);
 
 export function sessionTask(
   summary: SessionSummary,
@@ -23,7 +24,7 @@ export function sessionTask(
   if (!origin && !summary.taskId) return null;
   const lead = inherited ? "From task" : "Started by";
   const name = origin?.taskName ?? summary.taskName ?? "a task";
-  const how = (summary.triggerKind && HOW[summary.triggerKind]) || null;
+  const how = (summary.triggerKind && HOW.get(summary.triggerKind)) || null;
   return {
     lead,
     name,
