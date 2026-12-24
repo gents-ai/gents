@@ -10,13 +10,17 @@ import {
 import { href } from "../src/ui/lib/router";
 import { UxPluginsPanel } from "../src/ui/screens/agent/UxPluginsPanel";
 import { renderIn, testApp } from "./app-fixture";
-import { deployment } from "./config-panel-wiring/fixtures";
 
+const NODE = "did:key:listed";
+const packsOn = (nodeDid: string) => href({ name: "agent", nodeDid, section: "packs" });
+
+/* a pack's plugin is a page document, kept under the node it was listed on */
 const plugin = (id: string, over: Partial<UxPluginRecord> = {}): UxPluginRecord => ({
   id,
   name: `Plugin ${id}`,
-  door: over.pack ? "pack" : "bundled",
+  door: over.pack ? "document" : "bundled",
   status: "loaded",
+  ...(over.pack ? { scope: `${NODE}/page/${id}` } : {}),
   ...over,
 });
 
@@ -35,7 +39,7 @@ describe("UX plugins from packs", () => {
     resetUxPluginStore();
     vi.unstubAllGlobals();
   });
-  const show = () => renderIn(testApp(), <UxPluginsPanel deployment={deployment} />);
+  const show = () => renderIn(testApp(), <UxPluginsPanel />);
 
   it("lists the device's own first and folds each pack's under its header", async () => {
     const user = userEvent.setup();
@@ -58,11 +62,9 @@ describe("UX plugins from packs", () => {
         .getAllByRole("button", { name: /from this pack/ })
         .map((header) => header.textContent),
     ).toEqual(["acme/board· 2 from this pack", "zeta/charts· 1 from this pack"]);
-    for (const link of screen.getAllByRole("link", { name: /Packs/ }))
-      expect(link).toHaveAttribute(
-        "href",
-        href({ name: "agent", nodeDid: deployment.nodeDid, section: "packs" }),
-      );
+    expect(
+      screen.getAllByRole("link", { name: /Packs/ }).map((a) => a.getAttribute("href")),
+    ).toEqual([packsOn(NODE), packsOn(NODE)]);
 
     await user.click(screen.getByRole("button", { name: /acme\/board/ }));
     expect(screen.getByText("Plugin board")).toBeInTheDocument();
@@ -72,6 +74,31 @@ describe("UX plugins from packs", () => {
     expect(JSON.parse(store.get("gents.config.packGroups.ux-plugins")!)).toEqual({
       "acme/board": true,
     });
+  });
+
+  it("links a pack to the node its plugins were listed on, and not at all where that is unknown", () => {
+    publishUxPlugin(plugin("here", { pack: "acme/here" }));
+    publishUxPlugin(
+      plugin("there", { pack: "acme/there", scope: "did:key:other/page/there" }),
+    );
+    /* a row for a listing that never loaded names no node */
+    publishUxPlugin(plugin("lost", { pack: "acme/unknown", scope: undefined }));
+    /* one pack's pages on two nodes: neither is the one place to go */
+    publishUxPlugin(plugin("one", { pack: "acme/two" }));
+    publishUxPlugin(
+      plugin("two", { pack: "acme/two", scope: "did:key:other/page/two" }),
+    );
+    show();
+
+    const linkOf = (pack: string) =>
+      screen
+        .getByRole("button", { name: new RegExp(pack) })
+        .parentElement!.querySelector("a")
+        ?.getAttribute("href") ?? null;
+    expect(linkOf("acme/here")).toBe(packsOn(NODE));
+    expect(linkOf("acme/there")).toBe(packsOn("did:key:other"));
+    expect(linkOf("acme/unknown")).toBeNull();
+    expect(linkOf("acme/two")).toBeNull();
   });
 
   it("says where a plugin came from on its row, except for a pack's under its header", async () => {

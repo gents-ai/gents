@@ -7,7 +7,7 @@ import { Switch } from "@gents/ui/components/switch";
 import { toast } from "sonner";
 import { revealInFolder } from "../../../lib/nativeShell";
 import { revealInFolderLabel } from "../../../lib/shellPlatform";
-import { reloadRuntimeUxPlugins } from "@/contrib/runtime-door";
+import { listedOn, reloadRuntimeUxPlugins } from "@/contrib/runtime-door";
 import {
   setUxPluginEnabled,
   uxDecisionKey,
@@ -16,7 +16,6 @@ import {
   type UxPluginRecord,
 } from "@/contrib/plugins-store";
 import { href } from "@/lib/router";
-import type { NodeView } from "../../../hooks/fleetStore";
 import { PackGrouped } from "./ListDetail";
 import { Group, Row } from "./rows";
 
@@ -34,7 +33,19 @@ function describe(record: UxPluginRecord): string | undefined {
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
-export function UxPluginsPanel({ deployment }: { deployment: NodeView }) {
+/* Plugins are the device's, listed from whichever node the window had
+   selected, so a pack's link leads to the node its pages were listed on,
+   which may not be the one this page is open on; none where that is not
+   known or not one node. */
+function packsOf(records: UxPluginRecord[]): string | null {
+  const nodes = new Set(records.map(listedOn).filter((node) => node !== null));
+  const [nodeDid] = nodes;
+  return nodes.size === 1 && nodeDid
+    ? href({ name: "agent", nodeDid, section: "packs" })
+    : null;
+}
+
+export function UxPluginsPanel() {
   const records = useUxPluginRecords();
   const [busy, setBusy] = useState(false);
   const rows = Object.values(records).sort((a, b) => a.id.localeCompare(b.id));
@@ -77,11 +88,7 @@ export function UxPluginsPanel({ deployment }: { deployment: NodeView }) {
           section="ux-plugins"
           items={rows}
           packOf={(record) => record.pack}
-          packsHref={href({
-            name: "agent",
-            nodeDid: deployment.nodeDid,
-            section: "packs",
-          })}
+          packsHref={packsOf}
           as="div"
           startsOpen={(entries) => entries.some((record) => record.status === "error")}
         >

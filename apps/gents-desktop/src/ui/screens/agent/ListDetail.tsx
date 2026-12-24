@@ -263,9 +263,7 @@ export function splitByPack<T>(
 }
 
 /** A list's entries with each pack's under a foldable header that names the
-    pack, counts its entries and links to Packs. A pack's entries start
-    folded under the person's own, so packs don't flood the list; with none
-    of their own showing, the groups are the list, so they start open. */
+    pack, counts its entries and links to Packs. */
 export function PackGrouped<T>({
   section,
   items,
@@ -280,7 +278,9 @@ export function PackGrouped<T>({
   section: string;
   items: readonly T[];
   packOf: (item: T) => string | null | undefined;
-  packsHref: string;
+  /** where a header's Packs link leads: one place for every pack, or each
+      pack's own from its entries, with no link where there is none */
+  packsHref: string | ((entries: T[]) => string | null);
   /** the header's element, to suit the list it sits in */
   as?: "li" | "div";
   /** every group open whatever was chosen, as while searching */
@@ -296,7 +296,11 @@ export function PackGrouped<T>({
     <>
       {own.map((item) => children(item, false))}
       {packs.map(({ pack, entries }) => {
+        /* a pack's entries start folded under the person's own, so packs
+           don't flood the list; with none of their own showing, the groups
+           are the list, so they start open */
         const byDefault = own.length === 0 || Boolean(startsOpen?.(entries));
+        const packs = typeof packsHref === "string" ? packsHref : packsHref(entries);
         const open = forceOpen || groups.isOpen(pack, byDefault);
         return (
           <Fragment key={`pack:${pack}`}>
@@ -315,12 +319,14 @@ export function PackGrouped<T>({
                 <span className="truncate font-medium text-foreground">{pack}</span>
                 <span className="shrink-0">· {entries.length} from this pack</span>
               </button>
-              <a
-                href={packsHref}
-                className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground"
-              >
-                Packs <ArrowUpRight aria-hidden className="size-3" />
-              </a>
+              {packs && (
+                <a
+                  href={packs}
+                  className="inline-flex shrink-0 items-center gap-0.5 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  Packs <ArrowUpRight aria-hidden className="size-3" />
+                </a>
+              )}
             </Header>
             {open && entries.map((item) => children(item, true))}
           </Fragment>

@@ -159,7 +159,7 @@ describe("a node whose pages cannot be read", () => {
       },
     });
     await door.scanRuntimeUxPlugins();
-    renderIn(testApp(), <UxPluginsPanel deployment={deployment} />);
+    renderIn(testApp(), <UxPluginsPanel />);
     expect(await screen.findByText("Pages on this node")).toBeInTheDocument();
     expect(screen.getByText("the node refused the read")).toBeInTheDocument();
     expect(
