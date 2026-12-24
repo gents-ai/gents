@@ -1,7 +1,9 @@
 //! Premises the Google Interactions wire rests on, checked through the
 //! production client against Google's public Interactions API with an API
 //! key: the plan's per-user-quota method answers only an approved client.
-//! Run with `GEMINI_API_KEY` set and `--ignored`.
+//! Run with `GEMINI_API_KEY` set and `--ignored`; `GEMINI_LIVE_MODELS`, a
+//! comma-separated list, narrows the catalog to the models the key can use
+//! (the free tier refuses some).
 
 use std::sync::{Arc, Mutex};
 
@@ -81,7 +83,13 @@ async fn run(
 #[nuclei::test]
 #[ignore = "calls Google's Interactions API; set GEMINI_API_KEY and pass --ignored"]
 async fn every_catalog_model_answers_at_its_lowest_and_highest_thinking_level() {
-    for model in GOOGLE_AI_ULTRA_MODELS {
+    let wanted = std::env::var("GEMINI_LIVE_MODELS").ok();
+    let models = GOOGLE_AI_ULTRA_MODELS.iter().filter(|model| {
+        wanted
+            .as_deref()
+            .is_none_or(|list| list.split(',').any(|id| id.trim() == model.id))
+    });
+    for model in models {
         for effort in ["minimal", "max"] {
             let answer = run(
                 model.id,
