@@ -107,6 +107,9 @@ fn convert_tool(tool: &ToolDefinition) -> Value {
     Value::Object(item)
 }
 
+/// External premise: the Interactions API refuses `top_k` (400, unknown
+/// parameter) and ignores an in-range `temperature` and `top_p`, so the
+/// request's sampling settings are not sent.
 fn build_generation_config(model: &str, request: &CompletionRequest) -> Option<Map<String, Value>> {
     let mut config = Map::new();
     if let Some(requested) = requested_thinking_level(request.additional_params.as_ref()) {
