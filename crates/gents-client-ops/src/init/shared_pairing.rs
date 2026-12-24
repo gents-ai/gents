@@ -10,6 +10,8 @@ use gents_store::local::home::{StoreLock, JOINING_MARKER_FILE_NAME};
 
 use super::*;
 
+const JOIN_STAGE: &str = ".joining-shared-home.store-";
+
 pub struct JoiningHome {
     home: PathBuf,
     data: PathBuf,
@@ -83,6 +85,23 @@ fn require_fresh_home(home: &Path, node_name: &str, destination: &str) -> Result
                     anyhow::ensure!(kind.is_file() && entry.metadata()?.len() == 0, "{message}");
                 } else if path == config_path && recorded_init {
                     anyhow::ensure!(kind.is_file(), "{message}");
+                } else if recorded_init
+                    && entry
+                        .file_name()
+                        .to_str()
+                        .is_some_and(|name| name.starts_with(JOIN_STAGE))
+                {
+                    anyhow::ensure!(kind.is_dir(), "{message}");
+                } else if recorded_init
+                    && path == gents_service::network_settings::network_settings_path(home)
+                {
+                    anyhow::ensure!(kind.is_file(), "{message}");
+                    let settings = NetworkSettings::read(home)?;
+                    let address = SocketAddr::new(
+                        settings.p2p_bind_addr.context(message)?,
+                        settings.p2p_port.context(message)?,
+                    );
+                    anyhow::ensure!(settings == pairing_settings(address), "{message}");
                 } else if path == data {
                     anyhow::ensure!(
                         kind.is_dir() && std::fs::read_dir(path)?.next().is_none(),
@@ -234,7 +253,7 @@ impl JoiningHome {
         listen: SocketAddr,
         custody: gents_store::local::store_key::StoreKeyCustodyChoice,
     ) -> Result<JoinedHome> {
-        let fresh = FreshBackendStore::observe(&self.data, &self.lock).await?;
+        FreshBackendStore::observe(&self.data, &self.lock).await?;
         // The destination marker and empty data directory were verified while
         // holding this home lock. A crash immediately after reservation can
         // resume the same join without clearing that durable reservation.
@@ -247,12 +266,23 @@ impl JoiningHome {
             reserve_fresh_bootstrap(&self.home).await?;
         }
         let key = initialize_home_store(&self.home, &self.data, custody, &mut self.stored).await?;
+        let mut builder = tempfile::Builder::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            builder.permissions(std::fs::Permissions::from_mode(0o700));
+        }
+        let stage = Arc::new(builder.prefix(JOIN_STAGE).tempdir_in(&self.home)?);
+        let staged = default_data_dir(stage.path());
+        let mut stage_lock = lock_init_store(stage.path(), &staged, false).await?;
+        stage_lock.hold_until_released(stage.clone());
+        let fresh = FreshBackendStore::observe(&staged, &stage_lock).await?;
         gents_shared_home::initialize_paired(fresh, &key, &self.identity, pairing).await?;
+        drop(stage_lock);
         let config_home = self.home.clone();
-        nuclei::task::spawn_blocking(move || {
-            retain_pairing_address(&config_home, listen)?;
-            std::fs::remove_file(config_home.join(JOINING_MARKER_FILE_NAME))?;
-            clear_init_pending(&config_home)
+        let lock = self.lock;
+        self.lock = nuclei::task::spawn_blocking(move || {
+            publish_join(&config_home, stage.path(), listen).map(|()| lock)
         })
         .await?;
         let node = start_joined(
@@ -340,6 +370,26 @@ async fn start_joined(
     Ok(node)
 }
 
+fn pairing_settings(listen: SocketAddr) -> NetworkSettings {
+    NetworkSettings {
+        p2p_bind_addr: Some(listen.ip()),
+        p2p_port: Some(listen.port()),
+        ..Default::default()
+    }
+}
+
+fn publish_join(home: &Path, stage: &Path, listen: SocketAddr) -> Result<()> {
+    let data = default_data_dir(home);
+    std::fs::remove_dir(&data)?;
+    pairing_settings(listen).persist(home)?;
+    std::fs::rename(default_data_dir(stage), data)?;
+    #[cfg(unix)]
+    std::fs::File::open(home)?.sync_all()?;
+    clear_init_pending(home)?;
+    std::fs::remove_file(home.join(JOINING_MARKER_FILE_NAME))?;
+    Ok(())
+}
+
 pub fn retain_pairing_address(home: &Path, listen: SocketAddr) -> Result<()> {
     let mut settings = NetworkSettings::read(home)?;
     settings.p2p_bind_addr = Some(listen.ip());
@@ -376,8 +426,29 @@ mod tests {
         drop(key);
         let node = joining.identity.did().to_owned();
         drop(joining);
-        let resumed = JoiningHome::prepare(home, "joining".to_owned(), &account, &active).await?;
+        let abandoned = tempfile::Builder::new()
+            .prefix(JOIN_STAGE)
+            .tempdir_in(&home)?
+            .keep();
+        std::fs::write(abandoned.join("partial"), b"partial")?;
+        let listen = "127.0.0.1:8844".parse()?;
+        pairing_settings(listen).persist(&home)?;
+        let resumed =
+            JoiningHome::prepare(home.clone(), "joining".to_owned(), &account, &active).await?;
         assert_eq!(resumed.identity.did(), node);
+        assert_eq!(std::fs::read(abandoned.join("partial"))?, b"partial");
+        let live = resumed.data.join("existing");
+        std::fs::write(&live, b"existing")?;
+        let stage = tempfile::tempdir_in(&home)?;
+        std::fs::create_dir(default_data_dir(stage.path()))?;
+        assert!(publish_join(&home, stage.path(), listen).is_err());
+        assert_eq!(std::fs::read(&live)?, b"existing");
+        std::fs::remove_file(live)?;
+        std::fs::write(default_data_dir(stage.path()).join("complete"), b"ready")?;
+        publish_join(&home, stage.path(), listen)?;
+        assert_eq!(std::fs::read(resumed.data.join("complete"))?, b"ready");
+        assert!(!home.join(JOINING_MARKER_FILE_NAME).exists());
+        assert!(gents_service::home_state::read_finished_init_config(&home)?.is_some());
         Ok(())
     }
 
