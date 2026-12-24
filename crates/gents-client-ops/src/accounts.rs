@@ -42,10 +42,26 @@ pub async fn remove_account(
 ) -> Result<Value> {
     gents_inference::accounts::remove_account(access, node_did, account, provider, confirmed)
         .await
-        .map_err(|error| match error {
-            RemoveAccountError::Operation(error) => {
-                InferenceFailure::new(error, InferenceDocument::Backend, "update").into()
-            }
-            RemoveAccountError::Other(error) => error,
-        })
+        .map_err(account_failure)
+}
+
+pub async fn disconnect_account(
+    access: &ConfigAccess,
+    node_did: &str,
+    account: &str,
+    provider: Option<&str>,
+    confirmed: bool,
+) -> Result<Value> {
+    gents_inference::accounts::disconnect_account(access, node_did, account, provider, confirmed)
+        .await
+        .map_err(account_failure)
+}
+
+fn account_failure(error: RemoveAccountError) -> anyhow::Error {
+    match error {
+        RemoveAccountError::Operation(error) => {
+            InferenceFailure::new(error, InferenceDocument::Backend, "update").into()
+        }
+        RemoveAccountError::Other(error) => error,
+    }
 }

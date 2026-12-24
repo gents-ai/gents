@@ -339,6 +339,21 @@ pub async fn set_account_enabled(
         .await
 }
 
+/// Revokes the stored account's grant at Google AI Ultra's `revoke_url` with
+/// its refresh token.
+pub async fn revoke_account_grant(
+    access: &gents_store::config_client::ConfigAccess,
+    credential_id: &str,
+    revoke_url: &str,
+) -> Result<()> {
+    let credential = super::rows::lookup_oauth_credential_by_id_on(access, credential_id)
+        .await?
+        .ok_or_else(|| account_not_found(credential_id))?;
+    let http = gents_google_login::login_http_client()?;
+    gents_google_login::revoke_token(&http, revoke_url, &credential.refresh_token).await?;
+    Ok(())
+}
+
 pub async fn remove_account_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     node_did: &str,

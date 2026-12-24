@@ -27,8 +27,8 @@ use url::Url;
 
 pub use dpop::{create_dpop_proof, DpopError, EcPrivateJwk};
 pub use token::{
-    check_id_token, refresh_tokens, GoogleOAuthError, IdTokenClaims, RefreshedGoogleTokens,
-    SIGN_IN_AGAIN,
+    check_id_token, refresh_tokens, revoke_token, GoogleOAuthError, IdTokenClaims,
+    RefreshedGoogleTokens, SIGN_IN_AGAIN,
 };
 
 const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -369,7 +369,7 @@ async fn handle_callback_request(
     }
 }
 
-fn login_http_client() -> Result<net::http::Client, GoogleOAuthError> {
+pub fn login_http_client() -> Result<net::http::Client, GoogleOAuthError> {
     let edge = gents_protocol::graphql::process_edge()
         .map_err(|error| GoogleOAuthError::Transport(error.to_string()))?;
     net::http::Client::builder(edge)

@@ -247,3 +247,45 @@ async fn signed_account_delete_requires_user_document_delete_permission() {
         .await
         .is_empty());
 }
+
+/// Disconnecting revokes the grant at Google with the stored refresh token,
+/// then removes the account; a refused revoke still removes it and says so.
+#[nuclei::test]
+async fn disconnecting_google_revokes_then_removes_whatever_google_answers() {
+    use crate::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER;
+    for (status, revoked) in [(200, true), (400, false)] {
+        let (db, _user, access) = access().await;
+        let node_did = db.node_identity.did();
+        store(&access, crate::test_support::google_credential(node_did)).await;
+        let [credential] = rows(&access, node_did, GOOGLE_AI_ULTRA_PROVIDER)
+            .await
+            .try_into()
+            .expect("one Google account");
+        let (revoke_url, request) =
+            super::test_support::one_shot_token_server(status, r#"{"error":"invalid_token"}"#)
+                .await;
+
+        let report = crate::accounts::leave_account(
+            &access,
+            node_did,
+            &credential.credential_id,
+            None,
+            true,
+            |_| Some(revoke_url),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(report["revoke"]["revoked"], revoked, "{report}");
+        let request = request.await;
+        assert!(request.starts_with("POST "), "{request}");
+        assert!(
+            request.ends_with("token=scripted-google-refresh"),
+            "{request}"
+        );
+        assert_eq!(report["removed"], credential.credential_id.as_str());
+        assert!(rows(&access, node_did, GOOGLE_AI_ULTRA_PROVIDER)
+            .await
+            .is_empty());
+    }
+}

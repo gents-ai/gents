@@ -8,6 +8,7 @@
 
 pub const AUTHORIZE_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 pub const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+pub const REVOKE_URL: &str = "https://oauth2.googleapis.com/revoke";
 pub const QUOTA_SCOPE: &str = "https://www.googleapis.com/auth/generative-language.peruserquota";
 pub const SCOPES: &str =
     "openid email profile https://www.googleapis.com/auth/generative-language.peruserquota";

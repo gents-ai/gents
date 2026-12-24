@@ -350,6 +350,31 @@ theorem account_change_needs_person_evidence (signer : Signer) (did : ActingDid)
   | person => rfl
   | agent => rw [hk] at h; exact absurd (agent_changes_no_account operation h) hop
 
+/-- A step of disconnecting a signed-in account. -/
+inductive DisconnectStep where
+  /-- Ask the provider to revoke the account's grant. -/
+  | revokeAtProvider
+  /-- Remove the account's tokens, and the backends no profile selects, on
+  this node. -/
+  | removeLocally
+  deriving DecidableEq, Repr
+
+/-- `revokes` says the node can revoke the account's grant at its provider.
+Revoking comes first, while the stored refresh token it sends still exists.
+Removal follows whatever the provider answered, so a refused or unreachable
+revoke never keeps tokens the person asked to drop. -/
+def disconnectSteps (revokes : Bool) : List DisconnectStep :=
+  if revokes then [.revokeAtProvider, .removeLocally] else [.removeLocally]
+
+theorem disconnect_removes_locally_last (revokes : Bool) :
+    (disconnectSteps revokes).getLast? = some .removeLocally := by
+  cases revokes <;> rfl
+
+theorem disconnect_revokes_once_and_first (revokes : Bool) :
+    (disconnectSteps revokes).count .revokeAtProvider = (if revokes then 1 else 0) ∧
+      (revokes = true → (disconnectSteps revokes).head? = some .revokeAtProvider) := by
+  cases revokes <;> decide
+
 /-- No input lacking the person evidence introduces or changes a secret, an
 OAuth account or a pool on a backend. -/
 theorem credential_write_needs_person_evidence (signer : Signer) (did : ActingDid)

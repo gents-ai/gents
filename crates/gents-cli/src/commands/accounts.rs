@@ -1,7 +1,7 @@
 use std::io::{IsTerminal, Write};
 
 use anyhow::Result;
-pub(crate) use gents_client_ops::accounts::remove_account;
+pub(crate) use gents_client_ops::accounts::{disconnect_account, remove_account};
 use gents_documents::InferenceBackend;
 pub(crate) use gents_inference::accounts::{
     request_usage_reads, snapshot, AccountSnapshot as Snapshot, UsageReads,
@@ -94,35 +94,41 @@ pub(crate) async fn dispatch(command: AccountsCommand) -> Result<()> {
             target,
             account,
             yes,
-        } => {
-            let (access, did) = target_access(&target).await?;
-            warn_profiles(
-                &access,
-                &did,
-                &account,
-                target.provider.as_deref(),
-                &mut std::io::stderr(),
-            )
-            .await?;
-            let confirmed = yes
-                || (std::io::stdin().is_terminal()
-                    && std::io::stderr().is_terminal()
-                    && crate::interactive_backend::confirm(
-                        &format!("Remove account {account:?} from this node?"),
-                        false,
-                    )
-                    .await);
-            let result = remove_account(
-                &access,
-                &did,
-                &account,
-                target.provider.as_deref(),
-                confirmed,
-            )
-            .await?;
-            print_json(&result)
-        }
+        } => leave(&target, &account, yes, false).await,
+        AccountsCommand::Disconnect {
+            target,
+            account,
+            yes,
+        } => leave(&target, &account, yes, true).await,
     }
+}
+
+/// Removes an account from this node; `disconnect` first revokes its access at
+/// its provider.
+async fn leave(
+    target: &AccountsTargetArgs,
+    account: &str,
+    yes: bool,
+    disconnect: bool,
+) -> Result<()> {
+    let (access, did) = target_access(target).await?;
+    let provider = target.provider.as_deref();
+    warn_profiles(&access, &did, account, provider, &mut std::io::stderr()).await?;
+    let question = if disconnect {
+        format!("Disconnect account {account:?} at its provider and remove it from this node?")
+    } else {
+        format!("Remove account {account:?} from this node?")
+    };
+    let confirmed = yes
+        || (std::io::stdin().is_terminal()
+            && std::io::stderr().is_terminal()
+            && crate::interactive_backend::confirm(&question, false).await);
+    let result = if disconnect {
+        disconnect_account(&access, &did, account, provider, confirmed).await?
+    } else {
+        remove_account(&access, &did, account, provider, confirmed).await?
+    };
+    print_json(&result)
 }
 
 async fn target_access(

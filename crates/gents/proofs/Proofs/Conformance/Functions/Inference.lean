@@ -7,7 +7,7 @@ import Proofs.Conformance.Family
 namespace InferenceOperations
 
 deriving instance Lean.ToJson for Actor, Signer, ActingDid, AuthClass, BackendDecision, CurrentBackend,
-  ChoiceDecision, ProfileRoute, DiscoveryAnswer, AccountOperation, BackendNameMatch
+  ChoiceDecision, ProfileRoute, DiscoveryAnswer, AccountOperation, BackendNameMatch, DisconnectStep
 
 attribute [conformance_function]
   actorKind
@@ -17,6 +17,7 @@ attribute [conformance_function]
   profileWriteDecision
   discoveryAnswer
   accountOperationAdmitted
+  disconnectSteps
 
 end InferenceOperations
 

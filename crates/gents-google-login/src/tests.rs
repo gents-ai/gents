@@ -11,7 +11,7 @@ use p256::ecdsa::{Signature, VerifyingKey};
 use serde_json::{json, Value};
 
 use crate::dpop::{create_dpop_proof, EcPrivateJwk};
-use crate::token::{check_id_token, refresh_tokens, GoogleOAuthError};
+use crate::token::{check_id_token, refresh_tokens, revoke_token, GoogleOAuthError};
 use crate::{parse_pasted_callback, run_loopback_login, LoginOptions};
 
 fn test_client() -> GoogleAiUltraClient {
@@ -186,6 +186,38 @@ fn id_token_validation_checks_issuer_audience_nonce_and_expiry() {
         check_id_token(Some(&wrong_nonce), "n1", "app-client", now),
         Err(GoogleOAuthError::InvalidIdToken)
     ));
+}
+
+#[nuclei::test]
+async fn revoke_posts_the_token_and_reports_a_refusal() {
+    let (revoke_url, recorded) = scripted_token_server(vec![
+        ScriptedResponse {
+            status: 200,
+            headers: Vec::new(),
+            body: "{}".into(),
+        },
+        ScriptedResponse {
+            status: 400,
+            headers: Vec::new(),
+            body:
+                json!({"error": "invalid_token", "error_description": "Token expired or revoked"})
+                    .to_string(),
+        },
+    ])
+    .await;
+    let http = crate::login_http_client().expect("http client");
+
+    revoke_token(&http, &revoke_url, "ref-1")
+        .await
+        .expect("Google revoked the token");
+    let error = revoke_token(&http, &revoke_url, "ref-1")
+        .await
+        .expect_err("Google refused the token");
+
+    assert!(error.to_string().contains("invalid_token"), "{error}");
+    let recorded = recorded.lock().unwrap();
+    assert!(recorded[0].starts_with("POST "), "{}", recorded[0]);
+    assert!(recorded[0].ends_with("token=ref-1"), "{}", recorded[0]);
 }
 
 #[nuclei::test]

@@ -201,6 +201,8 @@ pub enum RemoveAccountError {
     Other(#[from] anyhow::Error),
 }
 
+/// Signs an account out of this node: its tokens go, and the backends of it
+/// no profile selects.
 pub async fn remove_account(
     access: &ConfigAccess,
     node_did: &str,
@@ -208,6 +210,38 @@ pub async fn remove_account(
     provider: Option<&str>,
     confirmed: bool,
 ) -> std::result::Result<Value, RemoveAccountError> {
+    leave_account(access, node_did, account, provider, confirmed, |_| None).await
+}
+
+/// Disconnects an account: revokes its grant at a provider the node can
+/// revoke at (Google AI Ultra), then removes it like [`remove_account`]
+/// whatever the provider answered, and reports the revoke under `revoke`.
+pub async fn disconnect_account(
+    access: &ConfigAccess,
+    node_did: &str,
+    account: &str,
+    provider: Option<&str>,
+    confirmed: bool,
+) -> std::result::Result<Value, RemoveAccountError> {
+    leave_account(access, node_did, account, provider, confirmed, |provider| {
+        (provider == crate::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER)
+            .then(|| gents_protocol::google_ai_ultra_oauth::REVOKE_URL.to_owned())
+    })
+    .await
+}
+
+pub(crate) async fn leave_account<R>(
+    access: &ConfigAccess,
+    node_did: &str,
+    account: &str,
+    provider: Option<&str>,
+    confirmed: bool,
+    revoke_url: R,
+) -> std::result::Result<Value, RemoveAccountError>
+where
+    R: FnOnce(&str) -> Option<String>,
+{
+    use gents_protocol::operations::inference::{AccountOperation, DisconnectStep};
     let snapshot = snapshot(access, node_did).await?;
     let account = snapshot.pick(account, provider)?.clone();
     if !confirmed {
@@ -215,13 +249,45 @@ pub async fn remove_account(
             "removing an account asks for confirmation; pass --yes when not running in a terminal"
         )));
     }
-    let removal = crate::operations::remove_account(access, node_did, &account).await?;
-    Ok(json!({
-        "removed": account.credential_id,
-        "provider": account.provider,
-        "label": account.label,
-        "profiles": snapshot.account_profiles(&account),
-        "deleted_backends": removal.deleted_backends,
-        "kept_backends": removal.kept_backends,
-    }))
+    let revoke_url = revoke_url(&account.provider);
+    let mut revoke = None;
+    let mut report = Value::Null;
+    for step in crate::operations::disconnect_steps(revoke_url.is_some()) {
+        match step {
+            DisconnectStep::RevokeAtProvider => {
+                crate::operations::admit_account_operation_on(
+                    access,
+                    node_did,
+                    AccountOperation::Remove,
+                )
+                .await
+                .map_err(InferenceOperationError::from)?;
+                let revoked = crate::auth::credential::revoke_account_grant(
+                    access,
+                    &account.credential_id,
+                    revoke_url.as_deref().unwrap_or_default(),
+                )
+                .await;
+                revoke = Some(match revoked {
+                    Ok(()) => json!({"revoked": true}),
+                    Err(error) => json!({"revoked": false, "error": format!("{error:#}")}),
+                });
+            }
+            DisconnectStep::RemoveLocally => {
+                let removal = crate::operations::remove_account(access, node_did, &account).await?;
+                report = json!({
+                    "removed": account.credential_id,
+                    "provider": account.provider,
+                    "label": account.label,
+                    "profiles": snapshot.account_profiles(&account),
+                    "deleted_backends": removal.deleted_backends,
+                    "kept_backends": removal.kept_backends,
+                });
+            }
+        }
+    }
+    if let Some(revoke) = revoke {
+        report["revoke"] = revoke;
+    }
+    Ok(report)
 }

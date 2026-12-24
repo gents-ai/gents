@@ -1,6 +1,7 @@
 use gents_documents::{BackendAuth, InferenceBackend};
 use gents_protocol::operations::inference::{
-    AccountOperation, BackendDecision, ChoiceDecision, DiscoveryAnswer, InferenceActor,
+    AccountOperation, BackendDecision, ChoiceDecision, DisconnectStep, DiscoveryAnswer,
+    InferenceActor,
 };
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 use serde::{Deserialize, Serialize};
@@ -300,6 +301,18 @@ pub fn account_operation_admitted(actor: InferenceActor, operation: AccountOpera
     actor == InferenceActor::Person || operation == AccountOperation::List
 }
 
+/// Lean `InferenceOperations.disconnectSteps`.
+pub fn disconnect_steps(revokes: bool) -> &'static [DisconnectStep] {
+    if revokes {
+        &[
+            DisconnectStep::RevokeAtProvider,
+            DisconnectStep::RemoveLocally,
+        ]
+    } else {
+        &[DisconnectStep::RemoveLocally]
+    }
+}
+
 #[cfg(test)]
 mod conformance {
     use super::*;
@@ -566,6 +579,15 @@ mod conformance {
                     .collect();
                 assert!(answers.windows(2).all(|pair| pair[0] == pair[1]));
                 answers[0]
+            },
+        );
+    }
+
+    #[test]
+    fn a_disconnect_takes_the_steps_the_model_orders() {
+        families::inference_operations_disconnect_steps::replay(
+            |i: &families::inference_operations_disconnect_steps::Input| {
+                disconnect_steps(i.revokes).to_vec()
             },
         );
     }

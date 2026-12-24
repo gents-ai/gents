@@ -205,8 +205,17 @@ pub mod scripted_backend;
 /// A Google AI Ultra sign-in stored for `home`'s node through the production
 /// login path, its token valid past the end of any test.
 pub async fn sign_in_google(home: &gents_documents::test_support::SignedHome) {
-    use crate::auth::google_refresh::{credential_from_login_tokens, GOOGLE_AI_ULTRA_PROVIDER};
     let node_did = home.node_did();
+    let access = crate::auth::credential::runtime_credential_access(&home.node, node_did).unwrap();
+    crate::auth::credential::store_sign_in(&access, google_credential(node_did), None)
+        .await
+        .unwrap();
+}
+
+/// A Google AI Ultra sign-in for `node_did` whose refresh token is
+/// `scripted-google-refresh`.
+pub fn google_credential(node_did: &str) -> crate::auth::credential::OAuthCredential {
+    use crate::auth::google_refresh::{credential_from_login_tokens, GOOGLE_AI_ULTRA_PROVIDER};
     let tokens = gents_google_login::LoginTokens {
         access_token: "scripted-google-access".to_owned(),
         refresh_token: "scripted-google-refresh".to_owned(),
@@ -219,15 +228,11 @@ pub async fn sign_in_google(home: &gents_documents::test_support::SignedHome) {
         dpop_key: gents_google_login::EcPrivateJwk::generate(),
         dpop_nonce: None,
     };
-    let credential = credential_from_login_tokens(
+    credential_from_login_tokens(
         node_did,
         GOOGLE_AI_ULTRA_PROVIDER,
         &tokens,
         chrono::Utc::now(),
     )
-    .unwrap();
-    let access = crate::auth::credential::runtime_credential_access(&home.node, node_did).unwrap();
-    crate::auth::credential::store_sign_in(&access, credential, None)
-        .await
-        .unwrap();
+    .unwrap()
 }

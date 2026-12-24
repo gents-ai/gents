@@ -181,6 +181,14 @@ pub enum AccountOperation {
     Remove,
 }
 
+/// Lean `InferenceOperations.DisconnectStep`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DisconnectStep {
+    RevokeAtProvider,
+    RemoveLocally,
+}
+
 impl AccountOperation {
     pub const ALL: [Self; 6] = [
         Self::List,

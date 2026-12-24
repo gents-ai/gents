@@ -87,6 +87,17 @@ pub(crate) enum AccountsCommand {
         #[arg(long, help = "Remove without asking")]
         yes: bool,
     },
+    #[command(
+        about = "Revoke an account's access at its provider (a Google AI Ultra account; other providers offer no revoke), then remove it like `remove`, even when the provider refuses"
+    )]
+    Disconnect {
+        #[command(flatten)]
+        target: AccountsTargetArgs,
+        #[arg(help = ACCOUNT_HELP)]
+        account: String,
+        #[arg(long, help = "Disconnect without asking")]
+        yes: bool,
+    },
 }
 
 const LOGIN_LABEL_HELP: &str = "Name for the account signed in to: names a new account or renames a stored one (default: the product name, numbered for a second account)";

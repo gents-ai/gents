@@ -182,6 +182,40 @@ fn describe_token_error(prefix: &str, status: u16, body: &TokenResponse) -> Goog
     GoogleOAuthError::Endpoint(detail)
 }
 
+/// Revokes a refresh token, and the grant it carries, at Google.
+///
+/// External premise: Google's revoke endpoint takes the token as a form
+/// parameter and answers 200 once it is revoked, or 400 with an error code
+/// (developers.google.com/identity/protocols/oauth2/web-server, token
+/// revocation). Whether it also wants a DPoP proof for a plan token is not
+/// documented and not yet observed.
+pub async fn revoke_token(
+    http: &net::http::Client,
+    revoke_url: &str,
+    token: &str,
+) -> Result<(), GoogleOAuthError> {
+    let response = http
+        .post(revoke_url)
+        .header("Accept", "application/json")
+        .form(&[("token", token)])
+        .send()
+        .await
+        .map_err(|error| GoogleOAuthError::Transport(transport_kind(&error).to_owned()))?;
+    let status = response.status().as_u16();
+    if status == 200 {
+        return Ok(());
+    }
+    let text = response.text().await.unwrap_or_default();
+    let body = serde_json::from_str::<TokenResponse>(&text).unwrap_or_default();
+    let err = body.error.as_deref().unwrap_or("");
+    let desc = body.error_description.as_deref().unwrap_or("");
+    Err(GoogleOAuthError::Endpoint(
+        format!("Google revoke failed: {status} {err} {desc}")
+            .trim()
+            .to_owned(),
+    ))
+}
+
 /// Validates the ID token returned directly from Google's token endpoint over
 /// TLS (`OpenID Connect Core 3.1.3.7`).
 pub fn check_id_token(
