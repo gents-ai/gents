@@ -26,6 +26,34 @@ def resolveAgentDelivery (delivery : Option AgentDelivery) : AgentDelivery :=
 def agentDeliveryCases : List (Option AgentDelivery) :=
   [none, some .queue, some .steer, some .interrupt]
 
+inductive LifetimeFlag where
+  | absent | disabled | chosen
+  deriving DecidableEq, Repr
+
+inductive SubmittedLifetime where
+  | defaultLimit | unlimited | chosen
+  deriving DecidableEq, Repr
+
+/-- A steer waits for the turn it targets, whose length its sender cannot know. -/
+def submittedLifetime (steer : Bool) : LifetimeFlag → SubmittedLifetime
+  | .absent => if steer then .unlimited else .defaultLimit
+  | .disabled => .unlimited
+  | .chosen => .chosen
+
+def submittedLifetimeCases : List (Bool × LifetimeFlag) :=
+  [(false, .absent), (false, .disabled), (false, .chosen)
+  , (true, .absent), (true, .disabled), (true, .chosen)]
+
+theorem absent_flag_never_limits_a_steer :
+    submittedLifetime true .absent = .unlimited := by rfl
+
+theorem absent_flag_limits_a_non_steer :
+    submittedLifetime false .absent = .defaultLimit := by rfl
+
+theorem chosen_flag_is_kept_for_both (steer : Bool) :
+    submittedLifetime steer .chosen = .chosen := by
+  cases steer <;> rfl
+
 /-- Select the physical active head before publishing the delivered request.
 The request created by this publication cannot become its own interrupt target. -/
 def interruptDeliveryTarget (_planned activeBefore : Option Nat) : Option Nat := activeBefore
