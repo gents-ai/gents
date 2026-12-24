@@ -1,9 +1,9 @@
 //! The hub an always-on device runs for its account's other devices, and
 //! which hubs a node names.
 //!
-//! Topic messages, among them the key exchange of encrypted documents, reach
-//! peers only through a hub, and two devices that cannot reach each other
-//! directly meet through one. An always-on device runs one in process with
+//! Directly connected devices can exchange document keys without a hub.
+//! Devices that cannot reach each other directly meet through a hub.
+//! An always-on device runs one in process with
 //! the relay role, and a shared home's device list names it, so the
 //! account's other devices use it without configuration. A hub named on the
 //! command line replaces the listed ones.

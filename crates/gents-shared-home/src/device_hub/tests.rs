@@ -1,6 +1,4 @@
-//! Two devices of an account that name only the hub a third, always-on
-//! device lists complete the key exchange of an encrypted document through
-//! it.
+//! Two devices exchange document keys directly or through their account's hub.
 
 use std::net::{Ipv4Addr, SocketAddr};
 
@@ -130,20 +128,6 @@ async fn decrypted(node: &Node) -> bool {
         })
 }
 
-async fn has_note(node: &Node, name: &str, age: i64) -> bool {
-    let response = node.execute("query { SecretNote { name age } }").await;
-    assert!(response.errors.is_empty(), "{:?}", response.errors);
-    response
-        .data
-        .as_ref()
-        .and_then(|data| data["SecretNote"].as_array())
-        .is_some_and(|notes| {
-            notes
-                .iter()
-                .any(|note| note["name"] == name && note["age"] == age)
-        })
-}
-
 /// The two devices, both naming `hubs`, with `laptop`'s encrypted document
 /// written and replicating one way to `phone`.
 struct Exchange {
@@ -167,7 +151,7 @@ impl Exchange {
         }
     }
 
-    async fn write(&self) {
+    async fn verify_exchange(self) {
         let response = self
             .laptop
             .execute(r#"mutation { create_SecretNote(encrypt: true, input: {name: "classified", age: 7}) { _docID } }"#)
@@ -177,19 +161,12 @@ impl Exchange {
             decrypted(&self.laptop).await,
             "the writer reads its own document"
         );
-    }
-
-    async fn write_plaintext_sentinel(&self) {
-        let response = self
-            .laptop
-            .execute(
-                r#"mutation { create_SecretNote(input: {name: "sentinel", age: 1}) { _docID } }"#,
-            )
-            .await;
-        assert!(response.errors.is_empty(), "{:?}", response.errors);
-    }
-
-    async fn stop(self) {
+        found_on_node(
+            &self.phone,
+            "the phone reads the laptop's encrypted document",
+            async || decrypted(&self.phone).await.then_some(()),
+        )
+        .await;
         self.laptop.shutdown().await.expect("laptop stops");
         self.phone.shutdown().await.expect("phone stops");
     }
@@ -246,33 +223,18 @@ async fn two_devices_exchange_document_keys_through_the_always_on_devices_hub() 
     let hubs = node_hubs(&[], &listed);
     assert_eq!(hubs, vec![hub.ticket().to_owned()]);
 
-    let exchange = Exchange::start(directory, hubs).await;
-    exchange.write().await;
-    found_on_node(
-        &exchange.phone,
-        "the phone reads the laptop's encrypted document",
-        async || decrypted(&exchange.phone).await.then_some(()),
-    )
-    .await;
-    exchange.stop().await;
+    Exchange::start(directory, hubs)
+        .await
+        .verify_exchange()
+        .await;
 }
 
 #[nuclei::test(threads = 4)]
-async fn without_a_hub_two_devices_exchange_no_document_keys() {
-    let exchange = Exchange::start(tempfile::tempdir().expect("tempdir"), Vec::new()).await;
-    exchange.write().await;
-    exchange.write_plaintext_sentinel().await;
-    found_on_node(
-        &exchange.phone,
-        "direct replication delivers the unencrypted sentinel note",
-        async || has_note(&exchange.phone, "sentinel", 1).await.then_some(()),
-    )
-    .await;
-    assert!(
-        !decrypted(&exchange.phone).await,
-        "the phone read the laptop's encrypted document without a hub"
-    );
-    exchange.stop().await;
+async fn directly_connected_devices_exchange_document_keys_without_a_hub() {
+    Exchange::start(tempfile::tempdir().expect("tempdir"), Vec::new())
+        .await
+        .verify_exchange()
+        .await;
 }
 
 #[nuclei::test(threads = 2)]
