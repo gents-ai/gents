@@ -41,7 +41,7 @@ structure Support where
 /-- The plan's models. External premise: the Google AI Ultra plan endpoint
 lists no models; Google's partner specification fixes them. -/
 inductive Model where
-  | hydrogen | neon | carbon | flashLite
+  | hydrogen | neon | carbon | flashLite | helium
   deriving DecidableEq, Repr
 
 def Model.id : Model → String
@@ -49,15 +49,18 @@ def Model.id : Model → String
   | .neon => "gemini-4-neon"
   | .carbon => "gemini-4-carbon"
   | .flashLite => "gemini-3.5-flash-lite"
+  | .helium => "gemini-helium"
 
-def Model.all : List Model := [.hydrogen, .neon, .carbon, .flashLite]
+def Model.all : List Model := [.hydrogen, .neon, .carbon, .flashLite, .helium]
 
-/-- External premise: Google's partner specification gives Hydrogen and Neon
-`low` to `xhigh`, Carbon `low` to `high` and Flash-Lite `minimal` to `high`. -/
+/-- External premise: Google's partner specification and thinking guide give
+Hydrogen and Neon `low` to `xhigh`, Carbon `low` to `high`, Flash-Lite `minimal`
+to `high` and Helium `minimal` to `xhigh`. -/
 def Model.support : Model → Support
   | .hydrogen | .neon => ⟨.low, .xhigh⟩
   | .carbon => ⟨.low, .high⟩
   | .flashLite => ⟨.minimal, .high⟩
+  | .helium => ⟨.minimal, .xhigh⟩
 
 /-- A model outside the catalog is held to the Gemini 4 range. -/
 def supportOf (model : String) : Support :=

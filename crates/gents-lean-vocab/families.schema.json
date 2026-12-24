@@ -2057,7 +2057,7 @@
   "managed_exec_stop_outcome_vocabulary": {"enum":"StopOutcome","values":["stopped","alreadyExited","stillRunning","notOwned"]},
   "persistence_state_failure_policy_vocabulary": {"enum":"FailurePolicy","values":["failOpen","failClosed"]},
   "process_state_vocabulary": {"enum":"ProcessState","values":["uninitialized","recovering","ready","shuttingDown","shutdown"]},
-  "prompt_assembly_google_thinking_model_vocabulary": {"enum":"Model","values":["gemini-4-hydrogen","gemini-4-neon","gemini-4-carbon","gemini-3.5-flash-lite"]},
+  "prompt_assembly_google_thinking_model_vocabulary": {"enum":"Model","values":["gemini-4-hydrogen","gemini-4-neon","gemini-4-carbon","gemini-3.5-flash-lite","gemini-helium"]},
   "prompt_assembly_responses_storage_family_vocabulary": {"enum":"Family","values":["OpenAiCompatible","XaiGrokOAuth","ChatGptCodex","OpenRouter"]},
   "prompt_assembly_service_tier_tier_vocabulary": {"enum":"Tier","values":["default","fast"]},
   "reconcile_phase_vocabulary": {"enum":"ReconcilePhase","values":["idle","debouncing","resolving","diffing","applying"]},

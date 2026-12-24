@@ -1,9 +1,10 @@
 //! Fixed Google AI Ultra model catalog and per-model thinking-level clamping.
 //!
 //! External premise: the Google AI Ultra plan endpoint has no model-list
-//! endpoint; its four models and supported `thinking_level` values are fixed
-//! by Google's partner specification (Neon/Hydrogen `low..xhigh`, Carbon
-//! `low..high`, Flash-Lite `minimal..high`; 1M context, 64K max output).
+//! endpoint; its five models and supported `thinking_level` values are fixed
+//! by Google's partner specification and thinking guide (Neon/Hydrogen
+//! `low..xhigh`, Carbon `low..high`, Flash-Lite `minimal..high`, Helium
+//! `minimal..xhigh`; 1M context, 64K max output).
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GoogleAiUltraModel {
@@ -17,6 +18,7 @@ pub struct GoogleAiUltraModel {
 const GEMINI_4_XHIGH: &[&str] = &["low", "medium", "high", "xhigh"];
 const GEMINI_4: &[&str] = &["low", "medium", "high"];
 const FLASH_LITE: &[&str] = &["minimal", "low", "medium", "high"];
+const HELIUM: &[&str] = &["minimal", "low", "medium", "high", "xhigh"];
 
 pub const GOOGLE_AI_ULTRA_MODELS: &[GoogleAiUltraModel] = &[
     GoogleAiUltraModel {
@@ -46,6 +48,13 @@ pub const GOOGLE_AI_ULTRA_MODELS: &[GoogleAiUltraModel] = &[
         context_window: 1_048_576,
         max_output_tokens: 65_536,
         thinking_levels: FLASH_LITE,
+    },
+    GoogleAiUltraModel {
+        id: "gemini-helium",
+        display_name: "Gemini Helium",
+        context_window: 1_048_576,
+        max_output_tokens: 65_536,
+        thinking_levels: HELIUM,
     },
 ];
 
