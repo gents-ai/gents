@@ -109,6 +109,17 @@ enum Enrollment {
     Unenrolled,
 }
 
+pub(crate) async fn announced_address(backup: &Node) -> anyhow::Result<std::net::SocketAddr> {
+    let hosted = backup.embedded_vera().context("backup Vera")?;
+    nuclei::time::timeout(
+        gents_store::test_support::STALL_CEILING,
+        hosted.wait_for_active_address(),
+    )
+    .await
+    .context("the active device did not announce its address")?
+    .context("the backup stopped before receiving an announcement")
+}
+
 impl Paired {
     /// Create the home on its active device, pair a second device with it
     /// and run both, the backup caught up with the block that listed it.
@@ -238,15 +249,7 @@ impl Paired {
     /// a connection between them.
     pub(crate) async fn connected(&self) -> anyhow::Result<()> {
         let active = self.active_home.listen()?;
-        let hosted = self.backup.embedded_vera().context("backup Vera")?;
-        let announced = nuclei::time::timeout(
-            gents_store::test_support::STALL_CEILING,
-            hosted.wait_for_active_address(),
-        )
-        .await
-        .context("the active device did not announce its address")?
-        .context("the backup stopped before receiving an announcement")?;
-        assert_eq!(announced, active);
+        assert_eq!(announced_address(&self.backup).await?, active);
         Ok(())
     }
 

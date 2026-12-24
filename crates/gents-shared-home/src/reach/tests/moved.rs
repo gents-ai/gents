@@ -9,7 +9,7 @@ use anyhow::Context as _;
 use gents_store::local::document_acp::{recorded_deployment, SharedDevice, VeraConnection};
 use gents_store::test_support::found_on_node;
 
-use crate::pairing::tests::{users, Paired, POLICY};
+use crate::pairing::tests::{announced_address, users, Paired, POLICY};
 use crate::reach::active_reach;
 use crate::test_support::shared_home::{free_listen, DeviceHome};
 
@@ -81,14 +81,11 @@ async fn a_backup_follows_its_active_device_to_a_new_address_across_restarts() -
         async || backup.add_collection(&users(&policy)).await.ok(),
     )
     .await;
-    found_on_node(
-        &backup,
-        "the restarted backup reports the moved address",
-        async || {
-            (active_reach(&backup_home.data, &backup).await.ok()? == Some(address)).then_some(())
-        },
-    )
-    .await;
+    assert_eq!(announced_address(&backup).await?, address);
+    assert_eq!(
+        active_reach(&backup_home.data, &backup).await?,
+        Some(address)
+    );
     assert!(
         recorded_deployment(&backup_home.data)?.is_some_and(|deployment| {
             matches!(
