@@ -25,6 +25,7 @@ pub enum ProviderWire {
     Chat,
     Responses,
     Claude,
+    Google,
 }
 
 /// A signed home whose default Agent's inference profile names one backend at
@@ -97,6 +98,16 @@ impl AgentRuntimeHome {
                 });
                 let endpoint = endpoint.trim_end_matches("/v1");
                 return Self::start_with_provider(name, None, endpoint, 1, healthy, provider).await;
+            }
+            ProviderWire::Google => {
+                let provider = serde_json::json!({
+                    "provider_kind": "GoogleAiUltra",
+                    "auth": {"kind": "node_oauth"},
+                });
+                let home =
+                    Self::start_with_provider(name, None, endpoint, 1, healthy, provider).await;
+                gents_inference::test_support::sign_in_google(&home.home).await;
+                return home;
             }
         };
         Self::start_with_wire_api(name, None, endpoint, 1, healthy, Some(wire_api)).await
@@ -367,6 +378,11 @@ impl AgentRuntimeHome {
         use gents_store::collection::Collection;
         let node_did = self.home.node_did();
         let backend_id = self.backend_id.as_str();
+        let model = if self.provider["provider_kind"] == "GoogleAiUltra" {
+            gents_loop::google_interactions_wire::default_model_name()
+        } else {
+            "default"
+        };
         let mut backend = self.provider.clone();
         backend["node_did"] = node_did.into();
         backend["backend_id"] = backend_id.into();
@@ -378,7 +394,7 @@ impl AgentRuntimeHome {
                 Collection::InferenceProfile,
                 serde_json::json!({
                     "node_did": node_did, "profile_id": format!("{}:inference", self.binding.agent_did),
-                    "backend_id": backend_id, "model_name": "default"
+                    "backend_id": backend_id, "model_name": model
                 }),
             ),
             (Collection::InferenceBackend, backend),

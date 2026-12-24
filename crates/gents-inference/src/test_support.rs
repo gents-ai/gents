@@ -201,3 +201,33 @@ pub fn resolved_agent(
 
 pub mod document_fixtures;
 pub mod scripted_backend;
+
+/// A Google AI Ultra sign-in stored for `home`'s node through the production
+/// login path, its token valid past the end of any test.
+pub async fn sign_in_google(home: &gents_documents::test_support::SignedHome) {
+    use crate::auth::google_refresh::{credential_from_login_tokens, GOOGLE_AI_ULTRA_PROVIDER};
+    let node_did = home.node_did();
+    let tokens = gents_google_login::LoginTokens {
+        access_token: "scripted-google-access".to_owned(),
+        refresh_token: "scripted-google-refresh".to_owned(),
+        id_token: None,
+        expires_in: Some(
+            i64::try_from(gents_store::test_support::UNREACHED_DEADLINE.as_secs()).unwrap(),
+        ),
+        account_key: Some("scripted-google-account".to_owned()),
+        account_email: None,
+        dpop_key: gents_google_login::EcPrivateJwk::generate(),
+        dpop_nonce: None,
+    };
+    let credential = credential_from_login_tokens(
+        node_did,
+        GOOGLE_AI_ULTRA_PROVIDER,
+        &tokens,
+        chrono::Utc::now(),
+    )
+    .unwrap();
+    let access = crate::auth::credential::runtime_credential_access(&home.node, node_did).unwrap();
+    crate::auth::credential::store_sign_in(&access, credential, None)
+        .await
+        .unwrap();
+}
