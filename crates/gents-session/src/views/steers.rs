@@ -163,9 +163,10 @@ fn receipt(row: &AgentRequestRow, messages: &[SteerHeadMessageRow]) -> SteerRece
         .unwrap_or(RequestLifecycleState::Pending);
     let status = steer_status(state, ending(row));
     let settled_at = match status {
-        SteerStatus::Folded | SteerStatus::Replaced | SteerStatus::Removed | SteerStatus::Expired => {
-            row.terminalized_at.clone()
-        }
+        SteerStatus::Folded
+        | SteerStatus::Replaced
+        | SteerStatus::Removed
+        | SteerStatus::Expired => row.terminalized_at.clone(),
         SteerStatus::Pending | SteerStatus::Ran => None,
     };
     let by_request = match status {
@@ -238,6 +239,7 @@ mod tests {
         gents_lean_vocab::families::contracts_steer_status::replay::<
             RequestLifecycleState,
             SteerEnding,
+            SteerStatus,
         >(|input| steer_status(input.state, input.ending));
     }
 }
