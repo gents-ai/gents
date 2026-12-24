@@ -10,6 +10,7 @@ use gents_session::session::tool_presentation::{
 };
 use gents_session::session::TxnCanonicalReader;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
+#[cfg(any(test, feature = "test-fixtures"))]
 use gents_store::graphql::escape_graphql_string;
 use rapidhash::RapidHashMap;
 
@@ -98,6 +99,7 @@ struct Cursor {
     indexed_offset: Option<usize>,
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
 pub fn quoted(value: &str) -> String {
     format!("\"{}\"", escape_graphql_string(value))
 }

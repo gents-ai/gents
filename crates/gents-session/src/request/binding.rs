@@ -2,10 +2,12 @@
 //! become half-bound writes.
 
 use anyhow::Result;
+#[cfg(any(test, feature = "test-fixtures"))]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::row::AgentRequestRow;
 
 use gents_protocol::row::AgentRequest;
+#[cfg(any(test, feature = "test-fixtures"))]
 use gents_store::graphql::{read_rendered, rows};
 
 pub async fn load_agent_request_by_doc_id_with_access(

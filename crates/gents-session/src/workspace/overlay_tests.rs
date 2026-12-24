@@ -932,7 +932,6 @@ async fn existing_workspace_cleanup_removes_artifacts_without_grant_drop_authori
     );
 }
 
-#[cfg(target_os = "macos")]
 /// Opens `session_id` through the production owner as `did`, the runtime
 /// standing for its own Agent.
 async fn open_artifact_session(
@@ -948,6 +947,7 @@ async fn open_artifact_session(
     crate::test_support::create_agent_owned_session(&access, did, session_id, Some(did)).await;
 }
 
+#[cfg(target_os = "macos")]
 pub async fn artifact_alternate_owner(
     fx: &ArtifactTestFixture,
     name: &str,
