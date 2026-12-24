@@ -252,6 +252,7 @@
             "OpenRouter",
             "ChatGptCodex",
             "XaiGrokOAuth",
+            "GoogleAiUltra",
             "ClaudeCliSubscription",
             "AnthropicApiKey",
             "AnthropicCompatible",

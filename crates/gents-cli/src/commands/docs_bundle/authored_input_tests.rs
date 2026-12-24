@@ -758,6 +758,28 @@ fn interpolated_input_validates_exactly_where_the_loader_substitutes() {
     }
 }
 
+#[test]
+fn every_provider_kind_the_loader_decodes_validates_against_the_export_schema() {
+    let validator =
+        jsonschema::validator_for(&authored_node_export_config_schema()).expect("compiles");
+    for kind in gents_inference::backends::provider::BackendProviderKind::ALL {
+        let config = backend(json!({"provider_kind": kind.as_str()}));
+        assert!(
+            decodes(&config, Path::new("."), None),
+            "the loader accepts {config}"
+        );
+        let errors: Vec<_> = validator
+            .iter_errors(&config)
+            .map(|error| format!("{error} at {}", error.instance_path()))
+            .collect();
+        assert!(
+            errors.is_empty(),
+            "{} is rejected: {errors:?}",
+            kind.as_str()
+        );
+    }
+}
+
 /// Every string over a small alphabet up to six characters: the pattern must
 /// match exactly those the loader performs a substitution in.
 #[test]
