@@ -26,6 +26,7 @@ function setup(
     "codexLogin",
     "claudeLogin",
     "grokLogin",
+    "googleLogin",
     "applyConfigComponents",
   ] as const)
     vi.spyOn(api, name);
@@ -38,15 +39,22 @@ const login = (api: DesktopApiAdapter, provider: ProviderId) =>
     ? api.codexLogin
     : provider === "anthropic"
       ? api.claudeLogin
-      : api.grokLogin;
+      : provider === "google"
+        ? api.googleLogin
+        : api.grokLogin;
+
+const googleCatalog = createDesktopUiHarness({
+  scenario: "empty-fleet",
+  googleAiUltra: true,
+}).adapter.getInferenceSetupCatalog;
 
 afterEach(() => vi.useRealTimers());
 
 describe("setup provider sign-in", () => {
-  it.each(["openai", "anthropic", "grok"] as const)(
+  it.each(["openai", "anthropic", "grok", "google"] as const)(
     "starts the %s sign-in when its add-backend form opens",
     async (provider) => {
-      const { api, app } = setup();
+      const { api, app } = setup({ getInferenceSetupCatalog: googleCatalog });
       renderIn(
         app,
         <SetupScreen
@@ -123,6 +131,24 @@ describe("setup provider sign-in", () => {
       expect(screen.getByRole("button", { name: "Cancel" })).toBeVisible();
     },
   );
+
+  it("cancels a Google sign-in under way through its cancel command", async () => {
+    const { api, app } = setup({
+      getInferenceSetupCatalog: googleCatalog,
+      cancelGoogleLogin: vi.fn().mockResolvedValue(undefined),
+    });
+    vi.mocked(api.googleLogin).mockImplementation(() => new Promise(() => {}));
+    renderIn(
+      app,
+      <SetupScreen initialStep="inference" nodeDid={NODE_DID} onDone={vi.fn()} />,
+    );
+    await userEvent.click(await screen.findByTestId("setup-provider-google"));
+    await waitFor(() => expect(api.googleLogin).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(api.cancelGoogleLogin).toHaveBeenCalledTimes(1);
+    expect(api.codexLogin).not.toHaveBeenCalled();
+    expect(api.grokLogin).not.toHaveBeenCalled();
+  });
 
   it("starts sign-in when the first listed provider is chosen", async () => {
     const { api, app } = setup();
@@ -534,6 +560,7 @@ describe("add another account", () => {
     openai: "chatgpt-codex",
     anthropic: "claude-subscription",
     grok: "xai-oauth",
+    google: "google-ai-ultra",
   } as const;
   const stored = (provider: string) => ({
     credentialId: "credential-personal",
@@ -747,7 +774,7 @@ describe("add another account", () => {
     expect(api.claudeLogin).not.toHaveBeenCalled();
   });
 
-  it.each(["openai", "anthropic", "grok"] as const)(
+  it.each(["openai", "anthropic", "grok", "google"] as const)(
     "adds another %s account",
     async (provider) => {
       const name =
@@ -755,8 +782,13 @@ describe("add another account", () => {
           ? "codexLogin"
           : provider === "anthropic"
             ? "claudeLogin"
-            : "grokLogin";
-      const { api, onDone } = addForm(provider, { [name]: signedIn("added") });
+            : provider === "google"
+              ? "googleLogin"
+              : "grokLogin";
+      const { api, onDone } = addForm(provider, {
+        [name]: signedIn("added"),
+        getInferenceSetupCatalog: googleCatalog,
+      });
       await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
       await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
       expect(login(api, provider)).toHaveBeenCalledWith(NODE_DID, null, null);
@@ -766,6 +798,51 @@ describe("add another account", () => {
 });
 
 describe("setup save", () => {
+  it("saves a Google AI Ultra sign-in as a node OAuth backend", async () => {
+    const harness = createDesktopUiHarness({
+      scenario: "empty-fleet",
+      googleAiUltra: true,
+    });
+    const initialized = await harness.adapter.initLocalStandardRuntime({
+      label: "Forge",
+      dangerouslyOverwrite: false,
+      reset: false,
+    });
+    const { api, app } = setup({}, harness);
+    const onDone = vi.fn();
+    renderIn(
+      app,
+      <SetupScreen
+        initialStep="inference"
+        nodeDid={initialized.nodeDid}
+        onDone={onDone}
+      />,
+    );
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId("setup-provider-google"));
+    expect(await screen.findByText("Account connected")).toBeVisible();
+    await user.click(await screen.findByRole("option", { name: "gemini-4-hydrogen" }));
+    await user.click(screen.getByTestId("setup-save-inference"));
+    await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1));
+    expect(api.googleLogin).toHaveBeenCalledWith(initialized.nodeDid, null, null);
+    expect(api.applyConfigComponents).toHaveBeenCalledTimes(1);
+    expect(api.applyConfigComponents).toHaveBeenCalledWith({
+      document: expect.objectContaining({
+        inference_backends: [
+          expect.objectContaining({
+            provider_kind: "GoogleAiUltra",
+            openai_wire_api: null,
+            endpoint: "https://generativelanguage.googleapis.com/v1beta",
+            auth: { kind: "node_oauth" },
+          }),
+        ],
+        inference_profiles: [
+          expect.objectContaining({ model_name: "gemini-4-hydrogen" }),
+        ],
+      }),
+    });
+  });
+
   it("completes on the first click when readiness arrives after five seconds", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     let appliedAt: number | null = null;

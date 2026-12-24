@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@tauri-apps/api/event", () => ({
@@ -179,5 +179,72 @@ describe("InferenceSetupWizard", () => {
     const saveOrder = vi.mocked(props.onPatchConfigComponents).mock
       .invocationCallOrder[0]!;
     expect(loginOrder).toBeLessThan(saveOrder);
+  });
+
+  it("offers Google only with its login, and signs in before writing the Google AI Ultra backend", async () => {
+    renderWizard();
+    expect(screen.queryByTestId("inference-option-google")).not.toBeInTheDocument();
+    cleanup();
+
+    const onGoogleLogin = vi.fn(async (nodeDid: string) => ({
+      docId: "doc-google",
+      credentialId: "credential-google",
+      nodeDid,
+      provider: "google-ai-ultra",
+      accessTokenExpiresAt: "2026-08-01T00:00:00Z",
+      enabled: true,
+      signIn: {
+        result: "added" as const,
+        label: "Personal",
+        accountRef: null,
+        hint: null,
+      },
+    }));
+    const props = renderWizard({ onGoogleLogin });
+    fireEvent.click(screen.getByTestId("inference-option-google"));
+    fireEvent.click(screen.getByTestId("inference-google-signin"));
+
+    await waitFor(() => {
+      expect(props.onPatchConfigComponents).toHaveBeenCalledWith({
+        nodeDid: deployment.nodeDid,
+        patches: [
+          {
+            collection: "InferenceBackend",
+            id: "backend-a",
+            changes: expect.objectContaining({
+              provider_kind: "GoogleAiUltra",
+              endpoint: "https://generativelanguage.googleapis.com/v1beta",
+              auth: { kind: "node_oauth" },
+            }),
+          },
+          {
+            collection: "InferenceProfile",
+            id: "profile-a",
+            changes: {
+              display_name: "Backend A · gemini-4-hydrogen",
+              model_name: "gemini-4-hydrogen",
+            },
+          },
+        ],
+      });
+    });
+    expect(onGoogleLogin).toHaveBeenCalledWith("did:key:z6MkAgent");
+    expect(onGoogleLogin.mock.invocationCallOrder[0]!).toBeLessThan(
+      vi.mocked(props.onPatchConfigComponents).mock.invocationCallOrder[0]!,
+    );
+  });
+
+  it("cancels a Google sign-in under way through its cancel command", async () => {
+    const props = renderWizard({
+      onGoogleLogin: vi.fn(() => new Promise<never>(() => {})),
+      onCancelGoogleLogin: vi.fn(async () => undefined),
+    });
+    fireEvent.click(screen.getByTestId("inference-option-google"));
+    fireEvent.click(screen.getByTestId("inference-google-signin"));
+    fireEvent.click(await screen.findByTestId("inference-google-cancel"));
+
+    expect(props.onCancelGoogleLogin).toHaveBeenCalledTimes(1);
+    expect(props.onClose).toHaveBeenCalledTimes(1);
+    expect(props.onPatchConfigComponents).not.toHaveBeenCalled();
   });
 });

@@ -140,6 +140,25 @@ test.describe("first-run install", () => {
     await expect(page.getByText(/Bombadil harness response/)).toBeVisible();
   });
 
+  test("signs in with Google AI Ultra when the setup catalog offers it", async ({
+    page,
+  }) => {
+    await page.goto(
+      "/tests/ui-harness/harness.html?scenario=empty-fleet&googleAiUltra",
+    );
+    await page.getByTestId("setup-next").click();
+    await page.getByTestId("setup-provider-google").click();
+    await expect(page.getByText("Account connected", { exact: true })).toBeVisible();
+    await page.getByRole("option", { name: "gemini-4-hydrogen", exact: true }).click();
+    await page.getByTestId("setup-save-inference").click();
+    await expect(page.getByTestId("session-screen")).toBeVisible();
+    await openConfig(page);
+    await openConfigSection(page, /Providers/);
+    await expect(
+      page.getByRole("switch", { name: /^Google AI Ultra is on/ }),
+    ).toBeVisible();
+  });
+
   test("creates a local agent, adds inference, and starts a conversation", async ({
     page,
   }) => {

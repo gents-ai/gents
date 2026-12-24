@@ -21,6 +21,7 @@ it.each([
   ["openai", "desktop://codex-login-url"],
   ["anthropic", "desktop://claude-login-url"],
   ["grok", "desktop://grok-login-url"],
+  ["google", "desktop://google-login-url"],
 ] as const)(
   "%s leaves automatic browser opening to native",
   async (provider, event) => {

@@ -365,6 +365,8 @@ export type DesktopUiHarnessOptions = {
   compactionUnmarked?: boolean;
   /* offer the starter packs in a scenario that has none of its own */
   starterPacks?: boolean;
+  /* list Google AI Ultra in the setup catalog, as a build with its OAuth client does */
+  googleAiUltra?: boolean;
 };
 
 export type MobilePerformanceBridgeCall = {
@@ -3086,6 +3088,27 @@ export function createDesktopUiHarness(
             defaultAuthMethod: "grok_oauth" as const,
             defaultEndpoint: "https://cli-chat-proxy.grok.com/v1",
           },
+          ...(options.googleAiUltra
+            ? [
+                {
+                  id: "google" as const,
+                  displayName: "Google AI Ultra",
+                  description:
+                    "Use Gemini 4 models on your personal Google AI Ultra plan.",
+                  authMethods: ["google_ai_ultra_oauth" as const],
+                  authOptions: [
+                    {
+                      method: "google_ai_ultra_oauth" as const,
+                      displayName: "Sign in with Google (AI Ultra)",
+                      defaultEndpoint:
+                        "https://generativelanguage.googleapis.com/v1beta",
+                    },
+                  ],
+                  defaultAuthMethod: "google_ai_ultra_oauth" as const,
+                  defaultEndpoint: "https://generativelanguage.googleapis.com/v1beta",
+                },
+              ]
+            : []),
           {
             id: "local" as const,
             displayName: "Local",
@@ -3127,7 +3150,9 @@ export function createDesktopUiHarness(
             ? "claude-sonnet-5"
             : request.provider === "grok"
               ? "grok-4.6"
-              : "gpt-5.6-sol";
+              : request.provider === "google"
+                ? "gemini-4-hydrogen"
+                : "gpt-5.6-sol";
       const recommendation = await adapter.getInferenceModelRecommendation({
         provider: request.provider,
         authMethod: request.authMethod,
@@ -3155,7 +3180,9 @@ export function createDesktopUiHarness(
                 ? request.authMethod === "api_key"
                   ? "xAI"
                   : "Grok"
-                : "ChatGPT",
+                : request.provider === "google"
+                  ? "Google AI Ultra"
+                  : "ChatGPT",
         providerKind:
           request.provider === "local"
             ? "OpenAiCompatible"
@@ -3167,9 +3194,11 @@ export function createDesktopUiHarness(
                 ? request.authMethod === "api_key"
                   ? "OpenAiCompatible"
                   : "XaiGrokOAuth"
-                : "ChatGptCodex",
+                : request.provider === "google"
+                  ? "GoogleAiUltra"
+                  : "ChatGptCodex",
         openaiWireApi:
-          request.provider === "anthropic"
+          request.provider === "anthropic" || request.provider === "google"
             ? null
             : request.provider === "local" ||
                 (request.provider === "grok" && request.authMethod === "grok_oauth")

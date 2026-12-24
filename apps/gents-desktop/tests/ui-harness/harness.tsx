@@ -28,6 +28,7 @@ const harness =
         scenario: params.get("scenario"),
         compactionUnmarked: params.has("compactionUnmarked"),
         starterPacks: params.has("packs"),
+        googleAiUltra: params.has("googleAiUltra"),
         compactionAt: params.has("compactionAt")
           ? Number(params.get("compactionAt"))
           : undefined,
