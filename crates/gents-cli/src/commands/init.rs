@@ -37,6 +37,7 @@ impl InitHooks for CliInitHooks {
         let codex = maybe_inline_codex_login(access, node_did, summary).await;
         let grok = maybe_inline_grok_login(access, node_did, summary).await;
         let claude = maybe_inline_claude_login(access, node_did, summary).await;
+        let google = maybe_inline_google_login(access, node_did, summary).await;
         InlineLoginOutcomes {
             codex_login: codex
                 .outcome()
@@ -50,6 +51,9 @@ impl InitHooks for CliInitHooks {
                 .outcome()
                 .map(crate::commands::claude_login::claude_login_result_json),
             claude_authenticated: claude.is_authenticated(),
+            google_login: google
+                .as_ref()
+                .map(crate::commands::google_login::google_login_result_json),
         }
     }
 
@@ -180,6 +184,73 @@ async fn maybe_inline_grok_login(
         Err(error) => {
             eprintln!("Grok login failed: {error:#}");
             InlineGrokLoginState::Unauthenticated
+        }
+    }
+}
+
+/// The Google sign-in `gents init` ran for a Google AI Ultra backend; none
+/// when it was not asked for, an account is stored, or the sign-in failed.
+async fn maybe_inline_google_login(
+    access: &ConfigAccess,
+    node_did: &str,
+    summary: &InitSummary,
+) -> Option<crate::commands::google_login::GoogleLoginOutcome> {
+    use crate::commands::google_login::{
+        print_google_sign_in_url, run_google_login, GoogleLoginOptions,
+    };
+    use gents_inference::auth::google_refresh::GOOGLE_AI_ULTRA_PROVIDER;
+    if summary.provider_kind
+        != gents_inference::backends::provider::BackendProviderKind::GoogleAiUltra
+        || !std::io::stdin().is_terminal()
+        || !std::io::stderr().is_terminal()
+    {
+        return None;
+    }
+    match gents_inference::auth::credential::resolve_oauth_credential(
+        access,
+        node_did,
+        GOOGLE_AI_ULTRA_PROVIDER,
+        gents_inference::auth::credential::AccountPick::Reference(None),
+    )
+    .await
+    {
+        Ok(Some(_)) => return None,
+        Ok(None) => {}
+        Err(error) => {
+            eprintln!("Could not check for an existing Google AI Ultra credential: {error:#}");
+        }
+    }
+    if !crate::interactive_backend::confirm("Sign in to Google AI Ultra now to finish setup?", true)
+        .await
+    {
+        return None;
+    }
+    let options = GoogleLoginOptions {
+        provider: GOOGLE_AI_ULTRA_PROVIDER.to_owned(),
+        label: None,
+        manual: false,
+        open_browser: true,
+    };
+    let cancel = nuclei::sync::CancellationToken::new();
+    match run_google_login(
+        access,
+        node_did,
+        &options,
+        print_google_sign_in_url,
+        &cancel,
+    )
+    .await
+    {
+        Ok(outcome) => {
+            crate::commands::login_wait::print_sign_in_notes(&outcome.sign_in);
+            if let Some(note) = added_account_note(&outcome.sign_in) {
+                eprintln!("{note}");
+            }
+            Some(outcome)
+        }
+        Err(error) => {
+            eprintln!("Google AI Ultra login failed: {error:#}");
+            None
         }
     }
 }

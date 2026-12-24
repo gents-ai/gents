@@ -36,10 +36,7 @@ pub(crate) async fn google_login(args: GoogleLoginArgs) -> Result<()> {
             manual: args.manual,
             open_browser: !args.no_browser,
         },
-        |url| {
-            eprintln!("Open this URL to sign in with Google (AI Ultra):\n{url}");
-            eprintln!("\n{SIGN_IN_TERMS_NOTICE}");
-        },
+        print_google_sign_in_url,
         &CancellationToken::new(),
     )
     .await?;
@@ -47,6 +44,11 @@ pub(crate) async fn google_login(args: GoogleLoginArgs) -> Result<()> {
     connect_first_sign_in(&access, &node_did, &mut outcome.sign_in).await;
     print_json(&google_login_result_json(&outcome))?;
     Ok(())
+}
+
+pub(crate) fn print_google_sign_in_url(url: &str) {
+    eprintln!("Open this URL to sign in with Google (AI Ultra):\n{url}");
+    eprintln!("\n{SIGN_IN_TERMS_NOTICE}");
 }
 
 pub(crate) async fn run_google_login<O>(

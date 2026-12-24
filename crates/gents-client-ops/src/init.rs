@@ -66,6 +66,7 @@ pub struct InlineLoginOutcomes {
     pub grok_authenticated: bool,
     pub claude_login: Option<Value>,
     pub claude_authenticated: bool,
+    pub google_login: Option<Value>,
 }
 
 #[async_trait::async_trait(?Send)]
@@ -672,6 +673,7 @@ pub async fn init_home_with_core_packs(
             "codex_login": logins.codex_login,
             "grok_login": logins.grok_login,
             "claude_login": logins.claude_login,
+            "google_login": logins.google_login,
             "next_steps": init_next_steps(
                 &summary,
                 &home_dir,
