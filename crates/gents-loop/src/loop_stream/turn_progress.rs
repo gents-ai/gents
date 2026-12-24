@@ -31,6 +31,11 @@ const WAITING_CAP_MILLIS: u64 = 1_800_000;
 /// Lean `Runtime.TurnProgress.nudgeEvery`.
 pub(super) const NUDGE_EVERY: usize = 150;
 
+/// Lean `Runtime.TurnProgress.interval`.
+pub(super) fn interval(limit: Option<usize>) -> usize {
+    limit.unwrap_or(NUDGE_EVERY)
+}
+
 /// Lean `Runtime.TurnProgress.canonicalText`.
 fn canonical_text(text: &str) -> String {
     text.split([' ', '\t', '\r', '\n'])
@@ -67,7 +72,13 @@ impl TurnProgress {
     }
 
     /// Lean `Runtime.TurnProgress.Streak.record`.
-    pub(super) fn record(&mut self, calls: Vec<Print>, committed: bool, elapsed: Duration) {
+    pub(super) fn record(
+        &mut self,
+        limit: Option<usize>,
+        calls: Vec<Print>,
+        committed: bool,
+        elapsed: Duration,
+    ) {
         if committed || calls.iter().any(|call| is_write_tool(&call.tool)) {
             *self = Self::default();
             return;
@@ -95,7 +106,8 @@ impl TurnProgress {
         }
         let total = self.calls + calls.len();
         self.reminded = without == NO_PROGRESS_LIMIT && without != self.without;
-        self.nudged = self.calls / NUDGE_EVERY < total / NUDGE_EVERY;
+        let every = interval(limit);
+        self.nudged = self.calls / every < total / every;
         if waiting {
             self.waited += millis;
         }
@@ -106,6 +118,16 @@ impl TurnProgress {
     /// Lean `Runtime.TurnProgress.Streak.stopped`.
     pub(super) fn stopped(&self) -> bool {
         STOP_LIMIT <= self.without
+    }
+
+    /// Lean `Runtime.TurnProgress.Streak.outOfReads`.
+    pub(super) fn out_of_reads(&self, limit: Option<usize>) -> bool {
+        limit.is_some_and(|n| 0 < n && 2 * n <= self.calls)
+    }
+
+    /// The calls made since the last write or commit.
+    pub(super) fn calls(&self) -> usize {
+        self.calls
     }
 
     /// The reminder and the nudge the last turn made due, each given once.
@@ -149,13 +171,20 @@ mod tests {
                             result: print.result.clone(),
                         })
                         .collect();
-                    progress.record(calls, turn.committed, Duration::from_millis(turn.millis));
+                    progress.record(
+                        turn.limit.map(|limit| limit as usize),
+                        calls,
+                        turn.committed,
+                        Duration::from_millis(turn.millis),
+                    );
                     let (reminded, nudged) = (progress.reminded, progress.nudged);
                     Step {
                         without: progress.without as u64,
                         reminded,
                         nudged,
                         stopped: progress.stopped(),
+                        out_of_reads: progress
+                            .out_of_reads(turn.limit.map(|limit| limit as usize)),
                     }
                 })
                 .collect()
@@ -167,7 +196,7 @@ mod tests {
         let mut progress = TurnProgress::new();
         let same = vec![call("read", "{}", "1")];
         for _ in 0..=NO_PROGRESS_LIMIT {
-            progress.record(same.clone(), false, Duration::ZERO);
+            progress.record(None, same.clone(), false, Duration::ZERO);
         }
         assert_eq!(progress.take_notices(), (true, false));
         assert_eq!(progress.take_notices(), (false, false));

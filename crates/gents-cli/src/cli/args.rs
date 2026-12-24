@@ -142,6 +142,14 @@ fn parse_max_turns(value: &str) -> Result<u32, String> {
     }
 }
 
+fn parse_write_within(value: &str) -> Result<u32, String> {
+    match value.parse::<u32>() {
+        Ok(0) => Err("calls must be a positive number".to_string()),
+        Ok(calls) => Ok(calls),
+        Err(_) => Err(format!("`{value}` is not a number of calls")),
+    }
+}
+
 fn parse_agent_handle(value: &str) -> Result<String, String> {
     crate::require_non_empty("agent", value)
         .map(str::to_string)
@@ -170,6 +178,9 @@ pub(crate) struct Cli {
     /// Turns this run may take. Lower than the agent's ceiling; a higher value is clamped to it.
     #[arg(long = "max-turns", value_name = "TURNS", value_parser = parse_max_turns, requires = "print")]
     pub(crate) max_turns: Option<u32>,
+    /// Tool calls this run may make without a file write: it is reminded at this many and ended at twice as many. Writes made through bash do not count
+    #[arg(long = "write-within", value_name = "CALLS", value_parser = parse_write_within, requires = "print")]
+    pub(crate) write_within: Option<u32>,
     /// Steer the running turn instead of queueing after it
     #[arg(long, requires = "print")]
     pub(crate) steer: bool,

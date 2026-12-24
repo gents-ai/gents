@@ -106,6 +106,9 @@ pub(crate) struct RequestSubmitArgs {
     /// higher value is clamped to it.
     #[arg(long = "max-turns", value_name = "TURNS")]
     pub(crate) max_turns: Option<u32>,
+    /// Tool calls this run may make without a file write: it is reminded at this many and ended at twice as many. Writes made through bash do not count
+    #[arg(long = "write-within", value_name = "CALLS")]
+    pub(crate) write_within: Option<u32>,
     #[arg(
         long = "valid-until",
         help = "TTL for this request (e.g. 30s, 5m, 2h, 1d). Default: 5m. Use \"none\" or 0 to disable."

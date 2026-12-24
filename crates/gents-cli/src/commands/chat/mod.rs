@@ -40,6 +40,7 @@ pub(crate) struct PrintReply<'a> {
     pub(crate) session: Option<&'a str>,
     pub(crate) message: &'a str,
     pub(crate) max_turns: Option<u32>,
+    pub(crate) write_within: Option<u32>,
     pub(crate) steer: bool,
     pub(crate) detach: bool,
     pub(crate) unrestricted_run: bool,
@@ -65,6 +66,7 @@ where
         session,
         message,
         max_turns,
+        write_within,
         steer,
         detach,
         unrestricted_run,
@@ -99,6 +101,7 @@ where
         input: RequestInput {
             unrestricted_run,
             max_turns,
+            write_within,
             ..Default::default()
         },
         delivery: DeliveryChoice::steer_when(steer),

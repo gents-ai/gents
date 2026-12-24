@@ -184,6 +184,8 @@ pub enum LoopVerdict {
     AggregateTokenBudgetExhausted,
     /// Consecutive provider turns made no progress (`Runtime.TurnProgress`).
     NoProgress,
+    /// Too many tool calls without a write (`Runtime.TurnProgress.Streak.outOfReads`).
+    NoWrite,
 }
 
 #[derive(Debug)]
