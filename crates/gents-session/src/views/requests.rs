@@ -297,6 +297,33 @@ impl View for RequestDocIds {
     }
 }
 
+/// Where one request stands.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct RequestStateRow {
+    pub request_id: String,
+    pub session_id: Option<String>,
+    pub lifecycle_state: Option<RequestLifecycleState>,
+    pub created_at: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RequestStates(pub RequestRows);
+
+impl View for RequestStates {
+    type Collection = request::Doc;
+    type Row = RequestStateRow;
+
+    fn query(&self, reader_did: &str) -> Query<Self::Collection> {
+        self.0.query(reader_did).select_fields(
+            Selection::new()
+                .field(request::REQUEST_ID)
+                .field(request::SESSION_ID)
+                .field(request::LIFECYCLE_STATE)
+                .field(request::CREATED_AT),
+        )
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CausedRequests {
     parent_document_ids: Vec<String>,

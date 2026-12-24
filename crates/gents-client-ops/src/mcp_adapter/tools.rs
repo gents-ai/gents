@@ -28,7 +28,7 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use super::decision::{closing, wait_step, WaitStep};
-use super::events::{current_turn, state_name, EventLog};
+use super::events::{current_turn, state_name, stop_order, EventLog};
 
 /// Claude ends a tool call at 240 seconds.
 const LONGEST_WAIT_SECS: u64 = 220;
@@ -130,7 +130,7 @@ pub(super) fn is_wait(tool: &str) -> bool {
 pub(super) fn tools() -> Vec<Tool> {
     let request_id = json!({
         "type": "string",
-        "description": "Any ID you choose for this message. A repeat with the same ID returns the first result instead of sending twice.",
+        "description": "An ID you make up for this one message, such as a UUID. Repeat the call with the same ID and it returns the first result instead of sending twice.",
     });
     let session_id = json!({"type": "string", "description": "The session, from `status`."});
     [
@@ -179,7 +179,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         (
             "close",
-            "Stops a session's running turn and drops its queued messages. With `archive` it also leaves the session list. The history stays.",
+            "Stops a session's running turn and drops its queued messages. With `archive` it also leaves the session list. The history stays. `still_preparing` lists requests whose workspace is not ready, which cannot be stopped yet: call again.",
             false,
             json!({"session_id": session_id, "archive": {"type": "boolean"}}),
             &["session_id"][..],
@@ -537,16 +537,11 @@ impl Adapter {
         let running = current_turn(&rows);
         let close = closing(running.is_some_and(|row| !row.is_terminal()), input.archive);
         let mut stopped = Vec::new();
+        let mut preparing = Vec::new();
         if close.interrupt {
-            let running = running.map(|row| row.request_id.as_str());
-            let queued = rows
-                .iter()
-                .filter(|row| Some(row.request_id.as_str()) != running)
-                .chain(
-                    rows.iter()
-                        .filter(|row| Some(row.request_id.as_str()) == running),
-                );
-            for row in queued {
+            let order = stop_order(&rows);
+            preparing.extend(order.preparing.iter().map(|row| row.request_id.clone()));
+            for row in order.stop {
                 request::interrupt(
                     &self.access,
                     RequestInterruptInput {
@@ -572,6 +567,7 @@ impl Adapter {
         Ok(json!({
             "session_id": session_id,
             "stopped_requests": stopped,
+            "still_preparing": preparing,
             "archived": close.archive,
         }))
     }
