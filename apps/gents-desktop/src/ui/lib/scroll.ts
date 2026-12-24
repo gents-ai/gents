@@ -30,7 +30,7 @@ const editing = (target: EventTarget | null) =>
       'input, textarea, select, [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
     ) !== null);
 
-export function scrollKey(event: KeyboardEvent): "up" | "down" | "end" | null {
+export function scrollKeyOf(event: KeyboardEvent): "up" | "down" | "end" | null {
   if (
     event.defaultPrevented ||
     event.metaKey ||
@@ -45,7 +45,7 @@ export function scrollKey(event: KeyboardEvent): "up" | "down" | "end" | null {
   return DOWN_KEYS.has(event.key) ? "down" : null;
 }
 
-export const onScrollbar = (event: Event) =>
+export const inScrollbar = (event: Event) =>
   (event.target as Element | null)?.closest("[data-slot=scroll-area-scrollbar]") !=
   null;
 
@@ -77,32 +77,40 @@ export function useFollowNewest(
   { rows, paused, enabled }: { rows: number; paused: boolean; enabled: boolean },
 ) {
   const stick = useRef(true);
+  /* where the hook last put the box, until the scroll that write makes is seen */
+  const wrote = useRef<number | null>(null);
   useEffect(() => {
     const box = owner.current;
     const viewport = scrollViewport(box);
     if (!box || !viewport) return;
     let inputAt = -Infinity;
-    let dragging = false;
+    let held = false;
     const input = () => {
       inputAt = performance.now();
     };
     const onKey = (event: KeyboardEvent) => {
-      if (scrollKey(event)) input();
+      if (scrollKeyOf(event)) input();
     };
-    const onPointerDown = (event: PointerEvent) => {
-      if (onScrollbar(event)) dragging = true;
+    /* a pointer held in the box scrolls it for as long as it is down: on the
+       scrollbar, or dragging a selection past an edge */
+    const onPointerDown = () => {
+      held = true;
     };
-    const onPointerUp = () => {
-      if (!dragging) return;
-      dragging = false;
+    const onPointerEnd = () => {
+      if (!held) return;
+      held = false;
       input();
     };
     /* a scroll the browser makes, as what is below shrinks or the layout
        shifts, neither drops nor regains the follow. A wheel or fling moves
        the view for frames after the reader's last input, so each of their
-       scrolls counts as input for the next */
+       scrolls counts as input for the next; the scroll the hook's own write
+       makes does not */
     const onScroll = () => {
-      if (!dragging && performance.now() - inputAt >= INTENT_MS) return;
+      const mine = wrote.current === viewport.scrollTop;
+      wrote.current = null;
+      if (mine) return;
+      if (!held && performance.now() - inputAt >= INTENT_MS) return;
       input();
       stick.current = distanceFromFoot(viewport) < EDGE_PX;
     };
@@ -111,16 +119,22 @@ export function useFollowNewest(
     viewport.addEventListener("touchstart", input, { passive: true });
     viewport.addEventListener("touchmove", input, { passive: true });
     box.addEventListener("keydown", onKey);
+    /* focus moved to a step, by Tab or a screen reader's cursor, brings it
+       into view */
+    box.addEventListener("focusin", input);
     box.addEventListener("pointerdown", onPointerDown, true);
-    window.addEventListener("pointerup", onPointerUp, true);
+    window.addEventListener("pointerup", onPointerEnd, true);
+    window.addEventListener("pointercancel", onPointerEnd, true);
     return () => {
       viewport.removeEventListener("scroll", onScroll);
       viewport.removeEventListener("wheel", input);
       viewport.removeEventListener("touchstart", input);
       viewport.removeEventListener("touchmove", input);
       box.removeEventListener("keydown", onKey);
+      box.removeEventListener("focusin", input);
       box.removeEventListener("pointerdown", onPointerDown, true);
-      window.removeEventListener("pointerup", onPointerUp, true);
+      window.removeEventListener("pointerup", onPointerEnd, true);
+      window.removeEventListener("pointercancel", onPointerEnd, true);
     };
   }, [owner]);
   const wasPaused = useRef(paused);
@@ -133,8 +147,11 @@ export function useFollowNewest(
       stick.current = distanceFromFoot(viewport) < EDGE_PX;
       return;
     }
-    if (stick.current)
-      viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight;
+    if (!stick.current) return;
+    const was = viewport.scrollTop;
+    viewport.scrollTop = viewport.scrollHeight - viewport.clientHeight;
+    /* a write that moves the box is followed by its scroll event */
+    if (viewport.scrollTop !== was) wrote.current = viewport.scrollTop;
   }, [owner, rows, paused, enabled]);
 }
 

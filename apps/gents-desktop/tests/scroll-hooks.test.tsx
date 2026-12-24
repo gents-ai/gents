@@ -70,6 +70,14 @@ const READER_INPUTS = [
       now += INTENT_MS;
     },
   },
+  {
+    by: "a pointer held on its text",
+    input: (v: HTMLElement) => {
+      fireEvent.pointerDown(v.firstElementChild!);
+      now += INTENT_MS;
+    },
+  },
+  { by: "focus moving in it", input: (v: HTMLElement) => fireEvent.focusIn(v) },
 ];
 
 describe("a capped box that follows its newest row", () => {
@@ -122,6 +130,39 @@ describe("a capped box that follows its newest row", () => {
     scrollTo(viewport, 400);
     sized(viewport, 700);
     view.rerender(<Box rows={3} />);
+    expect(viewport.scrollTop).toBe(400);
+  });
+
+  it("does not take the scroll its own write makes as the reader's", () => {
+    const { view, viewport } = renderBox({ rows: 1 });
+    view.rerender(<Box rows={2} />);
+    /* the reader's wheel at the foot */
+    fireEvent.wheel(viewport, { deltaY: 20 });
+    let height = 500;
+    for (let rows = 3; rows < 8; rows++) {
+      /* a row arrives: the box is put at its foot, and the browser says so */
+      now += INTENT_MS / 2;
+      height += 100;
+      sized(viewport, height);
+      view.rerender(<Box rows={rows} />);
+      expect(viewport.scrollTop).toBe(height - 100);
+      act(() => void viewport.dispatchEvent(new Event("scroll")));
+      /* then a scroll nobody made, sooner after that than a reader's would be */
+      now += INTENT_MS / 2;
+      scrollTo(viewport, 50);
+    }
+    sized(viewport, height + 100);
+    view.rerender(<Box rows={8} />);
+    expect(viewport.scrollTop).toBe(height);
+  });
+
+  it("lets go of a pointer the system took away", () => {
+    const { view, viewport } = renderBox({ rows: 1 });
+    fireEvent.pointerDown(scrollbar(viewport));
+    fireEvent.pointerCancel(window);
+    now += INTENT_MS;
+    scrollTo(viewport, 0);
+    view.rerender(<Box rows={2} />);
     expect(viewport.scrollTop).toBe(400);
   });
 

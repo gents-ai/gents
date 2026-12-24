@@ -27,7 +27,7 @@ import {
   observeElementRect,
   useVirtualizer,
 } from "@tanstack/react-virtual";
-import { INTENT_MS, onScrollbar, scrollKey } from "./scroll";
+import { INTENT_MS, inScrollbar, scrollKeyOf } from "./scroll";
 import { REST_MS, STILL_FRAMES, viewRests } from "./viewRest";
 import { reducedMotion } from "@/motion";
 
@@ -729,7 +729,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
     };
     const onKey = (event: KeyboardEvent) => {
       clearWheel();
-      const key = scrollKey(event);
+      const key = scrollKeyOf(event);
       if (key === "up") release();
       else if (key === "end") {
         setMode({ kind: "follow" });
@@ -742,7 +742,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
     };
     const onPointerDown = (event: PointerEvent) => {
       clearWheel();
-      if (onScrollbar(event)) {
+      if (inScrollbar(event)) {
         dragging = true;
         readerScrolling = true;
         lastInputAt = performance.now();
@@ -834,6 +834,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
         window.addEventListener("keydown", onKey);
         window.addEventListener("pointerdown", onPointerDown, true);
         window.addEventListener("pointerup", onPointerUp, true);
+        window.addEventListener("pointercancel", onPointerUp, true);
         return () => {
           s.removeEventListener("scroll", onScrollEvent);
           s.removeEventListener("wheel", onWheel);
@@ -846,6 +847,7 @@ export function useTranscriptList<E>(options: TranscriptListOptions<E>) {
           window.removeEventListener("keydown", onKey);
           window.removeEventListener("pointerdown", onPointerDown, true);
           window.removeEventListener("pointerup", onPointerUp, true);
+          window.removeEventListener("pointercancel", onPointerUp, true);
           window.clearTimeout(restTimer);
           window.clearTimeout(awaitingPlace);
         };
