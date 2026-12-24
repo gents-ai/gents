@@ -1276,6 +1276,7 @@ async fn write_terminal_dependents(
     crate::request::hooks::points::request_terminal(
         txn,
         agent,
+        request_doc_id,
         &row.request_id,
         effective_outcome.request_state(),
         outcome_reason,

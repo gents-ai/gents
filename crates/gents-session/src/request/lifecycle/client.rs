@@ -164,7 +164,7 @@ async fn stage_client_request_checked_in_txn(
         "client request requires its valid signed receipt"
     );
     /* the session check and the held-identity check below are one read */
-    let observed = {
+    let mut observed = {
         use gents_protocol::document_query::{
             fields::{agent_request as request_fields, agent_session as session_fields},
             Filter, Query, QuerySet, Selection,
@@ -182,8 +182,7 @@ async fn stage_client_request_checked_in_txn(
             &reads
                 .plain(
                     &Query::select(Selection::doc_id())
-                        .filter(Filter::eq(request_fields::REQUEST_ID, &create.request_id))
-                        .limit(1),
+                        .filter(Filter::eq(request_fields::REQUEST_ID, &create.request_id)),
                 )
                 .render(),
         )
@@ -201,7 +200,9 @@ async fn stage_client_request_checked_in_txn(
         );
     }
     // `AgentRequest.request_id` is only `@index`: a client create never adds
-    // a second request under an identity the actor can already read.
+    // a second request of its own under one identity.
+    txn.retain_rows_owned_by_actor(&mut observed, "AgentRequest")
+        .await?;
     anyhow::ensure!(
         observed["data"]["AgentRequest"]
             .as_array()
@@ -634,7 +635,7 @@ async fn prepare_client_targets(
     let Some(existing) = existing else {
         let session = access
             .client_signed_create_doc_id(
-                &new_request_session(create).create_input(false),
+                &new_request_session(create).create_input(Some(&agent), false),
                 gents_protocol::schemas::AGENT_SESSION,
             )
             .await
@@ -1120,19 +1121,19 @@ pub async fn held_client_request(
     }))
 }
 
-/// A signed client request the actor can read under one lookup field.
+/// A request the actor owns under one lookup field.
 enum SignedClientRow {
-    /// Created and natively owned by the actor, with a valid creation receipt.
+    /// The actor's own client request, with a valid creation receipt.
     Owned {
         row: Box<gents_protocol::row::AgentRequestRow>,
         relationships_pending: Option<bool>,
     },
-    /// Another signer's or owner's request, or more than one request.
+    /// Not a client request of the actor, or more than one request.
     Conflict(&'static str),
 }
 
-/// The one signed client request under `field = value`, verified against its
-/// creation receipt and its native document owner. `field` is a code-owned
+/// The one signed client request the actor owns under `field = value`,
+/// verified against its creation receipt. `field` is a code-owned
 /// `AgentRequest` field name.
 async fn find_signed_client_request(
     access: &ConfigAccess,
@@ -1141,12 +1142,26 @@ async fn find_signed_client_request(
     actor: &str,
 ) -> anyhow::Result<Option<SignedClientRow>> {
     let escaped = gents_store::graphql::escape_graphql_string(value);
-    let response = access
-        .execute(&format!(
-            r#"{{ AgentRequest(filter: {{ {field}: {{ _eq: "{escaped}" }} }}, limit: 2) {{ {} relationships_pending }} }}"#,
-            gents_protocol::request_admission::SIGNED_REQUEST_FIELDS,
-        ))
-        .await?;
+    let query = format!(
+        r#"{{ AgentRequest(filter: {{ {field}: {{ _eq: "{escaped}" }} }}) {{ {} relationships_pending }} }}"#,
+        gents_protocol::request_admission::SIGNED_REQUEST_FIELDS,
+    );
+    let mut response = access.execute(&query).await?;
+    if response["data"]["AgentRequest"]
+        .as_array()
+        .is_some_and(|rows| !rows.is_empty())
+    {
+        response = access
+            .transact_readonly("request.client.held_owner", |txn| {
+                let mut response = response.clone();
+                Box::pin(async move {
+                    txn.retain_rows_owned_by_actor(&mut response, "AgentRequest")
+                        .await?;
+                    Ok::<_, anyhow::Error>(response)
+                })
+            })
+            .await?;
+    }
     let rows = response["data"]["AgentRequest"]
         .as_array()
         .context("client request lookup omitted rows")?;
@@ -1166,32 +1181,6 @@ async fn find_signed_client_request(
     {
         return Ok(Some(SignedClientRow::Conflict(
             "it is held by another signer's request",
-        )));
-    }
-    let doc = row
-        .doc_id
-        .clone()
-        .context("client request lookup omitted document identity")?;
-    let owned = access
-        .transact_readonly("request.client.held_owner", |txn| {
-            let doc = doc.as_str();
-            Box::pin(async move {
-                let owners = txn
-                    .document_owners("AgentRequest", &[doc.to_owned()])
-                    .await?;
-                Ok::<_, anyhow::Error>(
-                    owners.len() == 1
-                        && owners[0]
-                            .owner
-                            .as_ref()
-                            .is_some_and(|owner| owner.as_str() == actor),
-                )
-            })
-        })
-        .await?;
-    if !owned {
-        return Ok(Some(SignedClientRow::Conflict(
-            "its request is owned by another identity",
         )));
     }
     Ok(Some(SignedClientRow::Owned {
@@ -2469,7 +2458,7 @@ mod tests {
                         Box::pin(async move {
                             let created = txn.execute_client_signed_create(
                                 "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                                &serde_json::json!({"input": input}),
+                                &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(input)).await}),
                                 gents_protocol::schemas::AGENT_REQUEST,
                             )
                             .await?;
@@ -2819,7 +2808,32 @@ mod tests {
             forged.caused_by_parent_request_doc_id = Some("missing-parent-doc".to_owned());
             forged.caused_by_parent_tool_call_id = Some("missing-tool-call".to_owned());
             forged.caused_by_parent_tool_call_doc_id = Some("missing-tool-doc".to_owned());
-            let (session, agent) = reserve_client_targets(&access, &forged).await.unwrap();
+            let (session, agent) = access
+                .transact_write("test.other_delegated_session", |txn| {
+                    let forged = &forged;
+                    Box::pin(async move {
+                        crate::session::ensure_session_in_txn(txn, new_request_session(forged))
+                            .await?;
+                        let session = load_session_owner_with_pending_in_txn(
+                            txn,
+                            &forged.node_did,
+                            &forged.session_id,
+                        )
+                        .await?
+                        .context("created session is not visible")?;
+                        let (agent, _) = gents_documents::read_desired_state_record_in_txn(
+                            txn,
+                            gents_store::collection::Collection::Agent,
+                            &forged.node_did,
+                            &forged.agent_did,
+                        )
+                        .await?
+                        .context("selected Agent is not visible")?;
+                        Ok::<_, anyhow::Error>((session.0.doc_id, agent))
+                    })
+                })
+                .await
+                .unwrap();
             forged.session_doc_id = Some(session);
             forged.agent_doc_id = Some(agent);
             crate::request::admission::sign_agent_request_create(signer.as_ref(), &mut forged)
@@ -2837,7 +2851,7 @@ mod tests {
                             input["relationships_pending"] = true.into();
                             txn.execute_client_signed_create(
                                 "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                                &serde_json::json!({"input": input}),
+                                &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(input)).await}),
                                 gents_protocol::schemas::AGENT_REQUEST,
                             )
                             .await
@@ -2939,7 +2953,7 @@ mod tests {
                         let created = txn
                             .execute_client_signed_create(
                                 "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                                &serde_json::json!({"input": item}),
+                                &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(item)).await}),
                                 gents_protocol::schemas::AGENT_REQUEST,
                             )
                             .await?;

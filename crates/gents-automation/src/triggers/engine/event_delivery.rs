@@ -10,7 +10,7 @@ use gents_documents::automation::{ResolvedEventTrigger, MAX_EVENT_TRIGGER_GROUP_
 use gents_documents::{CallbackBinding, EventGroupCount, EventSource};
 use gents_store::graphql::escape_graphql_string;
 
-pub(crate) const GROUP_RECOVERY_PAGE_SIZE: usize = 256;
+const GROUP_RECOVERY_PAGE_SIZE: usize = 256;
 
 #[cfg(test)]
 #[path = "event_delivery/ownership_tests.rs"]
@@ -257,39 +257,6 @@ pub(crate) async fn batch_admitted_arrivals(
         .await
 }
 
-/// Callback result creation and its ACP1 parent grant are separate commits.
-/// Missing and unlinked rows remain pending until the agent can observe the
-/// marked revision; a permanently hidden or deleted row blocks that cursor.
-pub(crate) async fn callback_result_ready(
-    access: &gents_store::config_client::ConfigAccess,
-    collection: &str,
-    doc_id: &str,
-) -> Result<bool> {
-    if collection != "CallbackResult" {
-        return Ok(true);
-    }
-    anyhow::ensure!(
-        access.actor_did().is_some(),
-        "callback result readiness requires an explicit actor identity"
-    );
-    use gents_protocol::document_query::{
-        fields::callback_result as fields, Filter, Query, Selection,
-    };
-    let query = Query::select(Selection::new().field(fields::PARENT_LINKED))
-        .filter(Filter::eq(fields::DOC_ID, doc_id))
-        .limit(2)
-        .render();
-    let response = access.read(&query).await?;
-    let rows = response["data"]["CallbackResult"]
-        .as_array()
-        .context("callback result readiness omitted its rows")?;
-    anyhow::ensure!(
-        rows.len() <= 1,
-        "callback result readiness returned duplicate rows"
-    );
-    Ok(rows.first().and_then(|row| row["parent_linked"].as_bool()) == Some(true))
-}
-
 pub(crate) struct GroupRecord {
     pub(crate) doc_id: String,
     pub(crate) state: EventGroupState,
@@ -325,9 +292,58 @@ fn decode_group(
 }
 fn group_query(delivery: Delivery<'_>, correlation: &str) -> String {
     format!(
-        "{{EventGroupState(filter:{{node_did:{{_eq:\"{}\"}},group_key:{{_eq:\"{}\"}}}},limit:2){{_docID {GROUP_FIELDS}}}}}",
+        "{{EventGroupState(filter:{{node_did:{{_eq:\"{}\"}},group_key:{{_eq:\"{}\"}}}}){{_docID {GROUP_FIELDS}}}}}",
         escape_graphql_string(delivery.owner()),
         escape_graphql_string(&delivery.group_key(correlation))
+    )
+}
+
+/// The transaction's rows of `query`, which selects `_docID`, that its Agent
+/// created: another author's row may name the same Node and key.
+async fn own_groups_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    query: &str,
+) -> Result<Value> {
+    let mut response = txn.execute(query).await?;
+    txn.retain_rows_owned_by_actor(&mut response, "EventGroupState")
+        .await?;
+    Ok(response)
+}
+
+/// Which of the group keys `keys` the Agent of `access` recorded as quiesced.
+pub(crate) async fn quiesced_groups(
+    access: &gents_store::config_client::ConfigAccess,
+    delivery: Delivery<'_>,
+    keys: &[&str],
+) -> Result<rapidhash::RapidHashSet<String>> {
+    use gents_protocol::document_query::{
+        fields::event_group_state as fields, Filter, Query, Selection,
+    };
+    let query = Query::select(
+        Selection::doc_id()
+            .field(fields::GROUP_KEY)
+            .field(fields::QUIESCED_AT),
+    )
+    .filter(Filter::eq(fields::NODE_DID, delivery.owner()))
+    .filter(Filter::any_of(fields::GROUP_KEY, keys.iter().copied()))
+    .render();
+    let response = access
+        .transact_readonly("event.quiesced_groups", |txn| {
+            let query = &query;
+            Box::pin(async move {
+                let mut response = txn.run(query).await?;
+                txn.retain_rows_owned_by_actor(&mut response, "EventGroupState")
+                    .await?;
+                Ok::<_, anyhow::Error>(response)
+            })
+        })
+        .await?;
+    Ok(
+        gents_protocol::graphql::graphql_rows_from_response(&response, "EventGroupState")
+            .iter()
+            .filter(|row| row["quiesced_at"].as_str().is_some())
+            .filter_map(|row| row["group_key"].as_str().map(str::to_owned))
+            .collect(),
     )
 }
 
@@ -347,17 +363,17 @@ pub(crate) async fn load_or_create_group(
     );
     access.transact_write("event.group_clock",|txn| Box::pin(async move {
         let query=group_query(delivery,correlation);
-        if let Some(row)=decode_group(&txn.execute(&query).await?,delivery,correlation)? {return Ok(row);}
+        if let Some(row)=decode_group(&own_groups_in_txn(txn,&query).await?,delivery,correlation)? {return Ok(row);}
         let actor = delivery.actor()?.context("event group Agent is missing")?;
         anyhow::ensure!(txn.actor_did() == Some(actor.as_str()), "event group actor mismatch");
         let (parent, _) = gents_documents::read_desired_state_record_in_txn(
             txn, gents_store::collection::Collection::Agent, delivery.owner(), actor.as_str(),
         ).await?.context("event group Agent is unavailable")?;
         let state=EventGroupState {group_key:delivery.group_key(correlation),node_did:delivery.owner().into(),consumer:delivery.consumer(),correlation:correlation.into(),consumer_config_key:delivery.config_key(),first_seen_at:Utc::now().to_rfc3339_opts(SecondsFormat::Millis,true),quiesced_at:None,quiesced_reason:None};
-        let created = txn.execute_with_variables("mutation($input:EventGroupStateMutationInputArg!){create_EventGroupState(input:$input){_docID}}",&json!({"input":state})).await?;
-        let doc = gents_store::graphql::created_doc_id(&created, "EventGroupState")?;
-        txn.add_resource_relationship("EventGroupState", &doc, "parent", "agents", &parent).await?;
-        decode_group(&txn.execute(&query).await?,delivery,correlation)?.context("created event group disappeared")
+        let mut input = serde_json::to_value(state)?;
+        input["_agentID"] = parent.into();
+        txn.execute_with_variables("mutation($input:EventGroupStateMutationInputArg!){create_EventGroupState(input:$input){_docID}}",&json!({"input":input})).await?;
+        decode_group(&own_groups_in_txn(txn,&query).await?,delivery,correlation)?.context("created event group disappeared")
     })).await
 }
 
@@ -821,13 +837,17 @@ mod tests {
         )
         .await
         .unwrap();
-        owner_access
-            .add_collection(
-                &gents_protocol::schemas::HomePolicyIds::node_store()
-                    .render(gents_protocol::schemas::AGENT),
-            )
-            .await
-            .unwrap();
+        for schema in [
+            gents_protocol::schemas::NODE,
+            gents_protocol::schemas::AGENT,
+        ] {
+            owner_access
+                .add_collection(
+                    &gents_protocol::schemas::HomePolicyIds::node_store().render(schema),
+                )
+                .await
+                .unwrap();
+        }
         for (owner, identity, nonce) in [
             (root.did(), agent.did(), &binding_identity.creation_nonce),
             ("owner-b", other_agent.did(), &other_binding.creation_nonce),

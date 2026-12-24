@@ -95,8 +95,10 @@ pub async fn load_scope_allocations(
 ) -> anyhow::Result<Vec<CaptureScope>> {
     use anyhow::Context;
     let doc = gents_store::graphql::escape_graphql_string(&request.doc_id);
+    let filed_under =
+        gents_protocol::session::filed_under_filter(&request.node_did, &request.session_id);
     let response = access
-        .execute(&format!(r#"{{ RenderedRequest(filter: {{ request_doc_id: {{ _eq: "{doc}" }} }}) {{ request_doc_id node_did requester_did session_id capture_scope }} }}"#))
+        .execute(&format!(r#"{{ RenderedRequest(filter: {{ request_doc_id: {{ _eq: "{doc}" }}, {filed_under} }}) {{ request_doc_id node_did requester_did session_id capture_scope }} }}"#))
         .await?;
     let rows = response
         .pointer("/data/RenderedRequest")
@@ -124,6 +126,12 @@ pub async fn load_scope_allocations(
 mod tests {
     use super::*;
 
+    fn fixture_node_did(node: &defra_node::Node) -> String {
+        node.node_identity_did()
+            .expect("a fixture node has an identity")
+            .to_owned()
+    }
+
     #[nuclei::test]
     async fn manifest_block_batch_reads_only_requested_physical_documents() {
         use gents_store::config_client::ConfigAccess;
@@ -139,15 +147,20 @@ mod tests {
             .await
             .unwrap();
 
+        let session =
+            gents_store::test_support::bare_session(&node, &fixture_node_did(&node), "session")
+                .await;
+
         async fn create_block(
             node: &std::sync::Arc<defra_node::Node>,
+            session: &str,
             text: &str,
         ) -> (String, Vec<u8>) {
             let bytes = text.as_bytes().to_vec();
             let key = encoding::block_content_key(&bytes);
             let mutation = format!(
                 r#"mutation {{ create_RenderedRequestBlock(input: {{
-                    content_key: "{key}", payload: "{}", byte_len: {}
+                    _filed_underID: "{session}", content_key: "{key}", payload: "{}", byte_len: {}
                 }}) {{ _docID }} }}"#,
                 escape_graphql_string(text),
                 bytes.len(),
@@ -163,8 +176,9 @@ mod tests {
             (doc_id, bytes)
         }
 
-        let (requested_id, requested_bytes) = create_block(&node, "requested block").await;
-        let (unrequested_id, _) = create_block(&node, "unrequested block").await;
+        let (requested_id, requested_bytes) =
+            create_block(&node, &session, "requested block").await;
+        let (unrequested_id, _) = create_block(&node, &session, "unrequested block").await;
         let requested_entry = encoding::ManifestEntry {
             doc_id: requested_id.clone(),
             content_key: encoding::block_content_key(&requested_bytes),
@@ -667,16 +681,13 @@ mod tests {
 
         async fn seed_block(
             node: &std::sync::Arc<defra_node::Node>,
-            session_doc_id: Option<&str>,
+            session_doc_id: &str,
             text: &str,
         ) -> (String, String) {
             let key = encoding::block_content_key(text.as_bytes());
-            let session_field = session_doc_id
-                .map(|id| format!(r#"session_doc_id: "{}","#, escape_graphql_string(id)))
-                .unwrap_or_default();
             let mutation = format!(
                 r#"mutation {{ create_RenderedRequestBlock(input: {{
-                    {session_field}
+                    _filed_underID: "{session_doc_id}", session_doc_id: "{session_doc_id}",
                     content_key: "{key}",
                     payload: "{}",
                     byte_len: {}
@@ -696,16 +707,16 @@ mod tests {
             (doc_id, key)
         }
 
-        let session_a = "bae-session-a";
-        let session_b = "bae-session-b";
+        let node_did = fixture_node_did(&node);
+        let session_a = gents_store::test_support::bare_session(&node, &node_did, "a").await;
+        let session_b = gents_store::test_support::bare_session(&node, &node_did, "b").await;
         for index in 0..24 {
-            seed_block(&node, Some(session_a), &format!("unrelated-block-{index}")).await;
+            seed_block(&node, &session_a, &format!("unrelated-block-{index}")).await;
         }
-        let (doc_a1, key_1) = seed_block(&node, Some(session_a), "shared-system-prompt").await;
-        let (doc_a2, key_2) = seed_block(&node, Some(session_a), "shared-tool-schema").await;
-        let (_doc_b1, _) = seed_block(&node, Some(session_b), "shared-system-prompt").await;
-        let (_doc_b2, _) = seed_block(&node, Some(session_b), "shared-tool-schema").await;
-        let (_unbound, _) = seed_block(&node, None, "shared-system-prompt").await;
+        let (doc_a1, key_1) = seed_block(&node, &session_a, "shared-system-prompt").await;
+        let (doc_a2, key_2) = seed_block(&node, &session_a, "shared-tool-schema").await;
+        let (_doc_b1, _) = seed_block(&node, &session_b, "shared-system-prompt").await;
+        let (_doc_b2, _) = seed_block(&node, &session_b, "shared-tool-schema").await;
 
         fn sum_metric(value: &Value, key: &str) -> u64 {
             match value {
@@ -734,13 +745,13 @@ mod tests {
 
         let access = ConfigAccess::local(node.clone());
         let scope = sink::BlockScope {
-            session_doc_id: session_a.to_owned(),
+            session_doc_id: session_a.clone(),
             agent_did: String::new(),
         };
 
-        // Multi-key lookup: exact composite `(content_key, session_doc_id)`
-        // `ExactMatch` per alias — neither the 24 unrelated session_a blocks,
-        // nor session_b's copies, nor the unbound row are fetched.
+        // Multi-key lookup: exact composite `(content_key, _filed_underID)`
+        // `ExactMatch` per alias — neither the 24 unrelated session_a blocks
+        // nor session_b's copies are fetched.
         let multi = sink::stored_blocks_query(&scope, &[key_1.as_str(), key_2.as_str()]);
         let rows = access.read(&multi).await.unwrap();
         let data = rows["data"].as_object().unwrap();
@@ -792,79 +803,6 @@ mod tests {
         );
 
         node.shutdown().await.expect("node shutdown");
-
-        // Legacy migrated home with `(session_doc_id, content_key)` unique
-        // index plus the reconciled ordinary `(content_key, session_doc_id)`
-        // index: exact-match aliases must STILL use `ExactMatch` (1 fetch per
-        // key), never a session-wide `PrefixScan`.
-        let legacy = std::sync::Arc::new(
-            gents_store::test_support::node_builder()
-                .build()
-                .await
-                .unwrap(),
-        );
-        for policy in gents_protocol::schemas::BuiltInPolicy::ALL {
-            legacy
-                .add_dac_policy_with_counter(policy.definition(), 0)
-                .await
-                .unwrap();
-        }
-        let ids = gents_protocol::schemas::HomePolicyIds::node_store();
-        legacy
-            .add_collection(
-                &ids.render(gents_store::test_support::LEGACY_RENDERED_REQUEST_BLOCK_SDL),
-            )
-            .await
-            .unwrap();
-        gents_store::schema::ensure_runtime_schemas(&legacy)
-            .await
-            .unwrap();
-        for index in 0..48 {
-            seed_block(
-                &legacy,
-                Some(session_a),
-                &format!("legacy-unrelated-{index}"),
-            )
-            .await;
-        }
-        let (legacy_doc_1, legacy_key_1) =
-            seed_block(&legacy, Some(session_a), "legacy-shared-1").await;
-        let (legacy_doc_2, legacy_key_2) =
-            seed_block(&legacy, Some(session_a), "legacy-shared-2").await;
-        let legacy_access = ConfigAccess::local(legacy.clone());
-        let legacy_query =
-            sink::stored_blocks_query(&scope, &[legacy_key_1.as_str(), legacy_key_2.as_str()]);
-        let legacy_rows = legacy_access.read(&legacy_query).await.unwrap();
-        let legacy_data = legacy_rows["data"].as_object().unwrap();
-        let legacy_found: std::collections::BTreeMap<String, String> = ["view_0", "view_1"]
-            .into_iter()
-            .flat_map(|alias| legacy_data[alias].as_array().unwrap().iter())
-            .map(|row| {
-                (
-                    row["content_key"].as_str().unwrap().to_owned(),
-                    row["_docID"].as_str().unwrap().to_owned(),
-                )
-            })
-            .collect();
-        assert_eq!(
-            legacy_found,
-            std::collections::BTreeMap::from([
-                (legacy_key_1, legacy_doc_1),
-                (legacy_key_2, legacy_doc_2),
-            ])
-        );
-        let legacy_explained = legacy_access
-            .execute_with_variables(&explain_document(&legacy_query), &legacy_query.variables)
-            .await
-            .unwrap();
-        let legacy_explain = &legacy_explained["data"]["explain"];
-        let legacy_docs = sum_metric(legacy_explain, "docFetches");
-        let legacy_idx = sum_metric(legacy_explain, "indexFetches");
-        assert!(
-            legacy_docs == 2 && legacy_idx == 2,
-            "legacy migrated home must fetch only 2 exact entries without scanning session blocks (docFetches={legacy_docs}, indexFetches={legacy_idx}): {legacy_explain:#}"
-        );
-        legacy.shutdown().await.expect("legacy node shutdown");
     }
 }
 

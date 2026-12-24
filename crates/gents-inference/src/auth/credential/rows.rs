@@ -20,16 +20,66 @@ pub fn runtime_credential_access(
     ))
 }
 
+/// [`stored_rows_in_txn`] of the rows the reader may use.
+pub(super) async fn usable_rows_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    query: &str,
+) -> Result<Value> {
+    let mut response = txn.execute_for_use(query, "OAuthCredential").await?;
+    txn.retain_node_records(node_did, &mut response, "OAuthCredential")
+        .await?;
+    Ok(response)
+}
+
+/// The rows of `query` that the Node or its administrator stored, selected
+/// before any is decoded (Lean `only_the_node_side_stores_an_account`).
+pub(super) async fn stored_rows_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    query: &str,
+) -> Result<Value> {
+    let mut response = txn.execute(query).await?;
+    txn.retain_node_records(node_did, &mut response, "OAuthCredential")
+        .await?;
+    Ok(response)
+}
+
+pub(super) async fn usable_rows(
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    query: &str,
+) -> Result<Value> {
+    access
+        .transact_readonly("oauth_credential.read", |txn| {
+            Box::pin(usable_rows_in_txn(txn, node_did, query))
+        })
+        .await
+}
+
+pub(super) async fn stored_rows(
+    access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    query: &str,
+) -> Result<Value> {
+    access
+        .transact_readonly("oauth_credential.list", |txn| {
+            Box::pin(stored_rows_in_txn(txn, node_did, query))
+        })
+        .await
+}
+
 pub(super) async fn lookup_oauth_credential_by_id_on(
     access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
     credential_id: &str,
 ) -> Result<Option<OAuthCredential>> {
-    let response = access
-        .execute_for_use(
-            &oauth_credential_by_id_query(credential_id),
-            "OAuthCredential",
-        )
-        .await?;
+    let response = usable_rows(
+        access,
+        node_did,
+        &oauth_credential_by_id_query(credential_id),
+    )
+    .await?;
     oauth_credentials_from_response(&response)
         .into_iter()
         .next()
@@ -49,12 +99,12 @@ pub async fn list_oauth_credentials_on(
     access: &gents_store::config_client::ConfigAccess,
     node_did: &str,
 ) -> Result<Vec<OAuthCredential>> {
-    let response = access
-        .execute_for_use(
-            &oauth_credentials_for_node_query(node_did),
-            "OAuthCredential",
-        )
-        .await?;
+    let response = usable_rows(
+        access,
+        node_did,
+        &oauth_credentials_for_node_query(node_did),
+    )
+    .await?;
     let mut rows = oauth_credentials_from_response(&response)
         .into_iter()
         .collect::<Result<Vec<_>>>()?;
@@ -71,25 +121,12 @@ pub async fn lookup_oauth_credential_by_doc_id(
         .node_identity_did()
         .context("credential lookup requires a runtime identity")?;
     let access = runtime_credential_access(node, node_did)?;
-    let response = access
-        .execute_for_use(&oauth_credential_by_doc_id_query(doc_id), "OAuthCredential")
-        .await?;
+    let response =
+        usable_rows(&access, node_did, &oauth_credential_by_doc_id_query(doc_id)).await?;
     oauth_credentials_from_response(&response)
         .into_iter()
         .next()
         .transpose()
-}
-
-#[cfg(feature = "embedded-node")]
-pub async fn upsert_oauth_credential(
-    node: &std::sync::Arc<EmbeddedNode>,
-    credential: &OAuthCredential,
-) -> Result<String> {
-    upsert_oauth_credential_on(
-        &runtime_credential_access(node, &credential.node_did)?,
-        credential,
-    )
-    .await
 }
 
 pub(super) fn credential_input(credential: &OAuthCredential, omitted: &[&str]) -> Result<Value> {
@@ -111,7 +148,10 @@ pub(super) async fn create_credential_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     credential: &OAuthCredential,
 ) -> Result<String> {
-    let input = credential_input(credential, &[])?;
+    let mut input = credential_input(credential, &[])?;
+    input["_nodeID"] = Value::String(
+        gents_documents::registered_node_doc_in_txn(txn, &credential.node_did).await?,
+    );
     let response = txn.execute_client_signed_create(
         "mutation($input: OAuthCredentialMutationInputArg!) { create_OAuthCredential(input: $input) { _docID } }",
         &json!({"input": input}),
@@ -170,9 +210,11 @@ pub async fn upsert_oauth_credential_on(
 ) -> Result<String> {
     access.transact_write("oauth_credential.upsert", |txn| {
         Box::pin(async move {
+            let node_doc = gents_documents::registered_node_doc_in_txn(txn, &credential.node_did).await?;
+            let node = gents_store::graphql::escape_graphql_string(&node_doc);
             let id = gents_store::graphql::escape_graphql_string(&credential.credential_id);
             let existing = txn.execute(&format!(
-                r#"{{ OAuthCredential(filter: {{credential_id: {{_eq: "{id}"}}}}, limit: 2) {{_docID node_did}} }}"#
+                r#"{{ OAuthCredential(filter: {{_nodeID: {{_eq: "{node}"}}, credential_id: {{_eq: "{id}"}}}}, limit: 2) {{_docID node_did}} }}"#
             )).await?;
             let rows = gents_protocol::graphql::graphql_rows_from_response(&existing, "OAuthCredential");
             anyhow::ensure!(rows.len() <= 1, "ambiguous OAuthCredential identity");
@@ -194,9 +236,12 @@ pub(super) async fn provider_rows_in_txn(
     node_did: &str,
     provider: &str,
 ) -> Result<Vec<OAuthCredential>> {
-    let response = txn
-        .execute(&oauth_credentials_of_provider_query(node_did, provider))
-        .await?;
+    let response = stored_rows_in_txn(
+        txn,
+        node_did,
+        &oauth_credentials_of_provider_query(node_did, provider),
+    )
+    .await?;
     let mut rows = oauth_credentials_from_response(&response)
         .into_iter()
         .collect::<Result<Vec<_>>>()?;

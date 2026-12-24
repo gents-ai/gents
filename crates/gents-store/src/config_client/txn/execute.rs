@@ -34,6 +34,34 @@ use super::{graphql, graphql_api_base, retry, ConfigApplyTxn, ConfigClientError,
 #[cfg(feature = "embedded-node")]
 use crate::config_client::write_telemetry::{record_slow_native_statement, ConflictSource};
 
+type IdentifiedRows<'a> = (&'a mut Vec<Value>, Vec<String>);
+
+/// The `collection` rows of `response` with the document each one is, or
+/// nothing when it has none.
+fn identified_rows<'a>(
+    response: &'a mut Value,
+    collection: &str,
+) -> Result<Option<IdentifiedRows<'a>>> {
+    let Some(rows) = response
+        .get_mut("data")
+        .and_then(|data| data.get_mut(collection))
+        .and_then(Value::as_array_mut)
+        .filter(|rows| !rows.is_empty())
+    else {
+        return Ok(None);
+    };
+    let doc_ids = rows
+        .iter()
+        .map(|row| {
+            row["_docID"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or(ConfigClientError::InvalidOwnerObservation)
+        })
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Some((rows, doc_ids)))
+}
+
 impl ConfigApplyTxn<'_> {
     #[cfg(feature = "embedded-node")]
     pub async fn delete_verified_configuration_document(
@@ -1543,6 +1571,72 @@ impl ConfigApplyTxn<'_> {
             .await
     }
 
+    /// Reads what is committed now, as the transaction's actor but outside its
+    /// snapshot, so nothing the read returned is validated at commit. Only a
+    /// fact no later write changes may be read here, such as the document an
+    /// immutable unique key names; a document this transaction staged is not
+    /// seen.
+    ///
+    /// External premise (the pinned DefraDB): a filtered read inside the
+    /// transaction validates the fields it read, and the first write of a field
+    /// its document did not hold yet counts as a change of them.
+    pub async fn run_committed(
+        &self,
+        rendered: &gents_protocol::document_query::Rendered,
+    ) -> Result<Value> {
+        graphql::ensure_query_document(&rendered.document)?;
+        #[cfg(any(test, feature = "test-fixtures"))]
+        super::fault_injection::record_statement(self.operation, &rendered.document);
+        match &self.backend {
+            TxnBackend::Http { endpoint, .. } => {
+                super::super::post_graphql_with_variables(
+                    endpoint,
+                    &rendered.document,
+                    &rendered.variables,
+                )
+                .await
+            }
+            #[cfg(feature = "embedded-node")]
+            TxnBackend::Embedded {
+                node,
+                identity,
+                agent_signer,
+                native_operations,
+                ..
+            } => {
+                let node = Arc::clone(node);
+                let rendered = rendered.clone();
+                let context = self.request_context(identity.clone());
+                let managed_agent = agent_signer.is_some();
+                let operation = self.operation.unwrap_or_default();
+                let response = execute_owned_native(
+                    async move {
+                        super::super::ConfigAccess::execute_local_read(
+                            &node,
+                            &rendered.document,
+                            Some(rendered.variables),
+                            operation,
+                            context,
+                            managed_agent,
+                        )
+                        .await
+                    },
+                    Arc::clone(native_operations),
+                    self.operation,
+                )
+                .await??;
+                if response.has_errors() {
+                    return Err(retry::transaction_storage_failure(
+                        ConfigClientError::EmbeddedGraphqlErrors {
+                            errors: response.errors,
+                        },
+                    ));
+                }
+                Ok(crate::graphql::into_data_envelope(response.data))
+            }
+        }
+    }
+
     /// Execute with typed GraphQL variables. JSON scalar payloads retain
     /// arbitrary keys and nested empty arrays; ordinary nillable list fields
     /// remain the caller's responsibility.
@@ -1734,6 +1828,102 @@ impl ConfigApplyTxn<'_> {
         };
         self.observe_document_owners(collection, doc_ids, Some(actor))
             .await
+    }
+
+    /// The documents among `doc_ids` this transaction's actor created. A
+    /// transaction without an actor reads only documents nobody owns, so all
+    /// of them count as its own.
+    pub async fn documents_owned_by_actor(
+        &self,
+        collection: &str,
+        doc_ids: &[String],
+    ) -> Result<rapidhash::RapidHashSet<String>> {
+        let Some(actor) = self.actor_did() else {
+            return Ok(doc_ids.iter().cloned().collect());
+        };
+        let mut owned = rapidhash::RapidHashSet::default();
+        for batch in doc_ids.chunks(query::owners::MAX_OWNER_OBSERVATIONS) {
+            owned.extend(
+                self.document_owners(collection, batch)
+                    .await?
+                    .into_iter()
+                    .filter(|observed| {
+                        observed.owner.as_ref().map(identity::Did::as_str) == Some(actor)
+                    })
+                    .map(|observed| observed.doc_id),
+            );
+        }
+        Ok(owned)
+    }
+
+    /// Drops from `response`'s `collection` rows, before any of them is
+    /// decoded, those [`Self::documents_owned_by_actor`] does not count as this
+    /// transaction's own: another creator's row only names the identifiers it
+    /// carries. Each row must select `_docID`.
+    pub async fn retain_rows_owned_by_actor(
+        &self,
+        response: &mut Value,
+        collection: &str,
+    ) -> Result<()> {
+        let Some((rows, doc_ids)) = identified_rows(response, collection)? else {
+            return Ok(());
+        };
+        let owned = self.documents_owned_by_actor(collection, &doc_ids).await?;
+        rows.retain(|row| row["_docID"].as_str().is_some_and(|id| owned.contains(id)));
+        Ok(())
+    }
+
+    /// Who created each of `doc_ids` this transaction reads: the owner it
+    /// observes or, where it observes none, the signer of the document's
+    /// creation. DefraDB tells a client only whether it owns a document
+    /// itself, so a client learns another creator from that signature. A
+    /// document whose creator is unknown is absent.
+    pub async fn document_creators(
+        &self,
+        collection: &str,
+        doc_ids: &[String],
+    ) -> Result<rapidhash::RapidHashMap<String, String>> {
+        let mut creators = rapidhash::RapidHashMap::default();
+        let mut unobserved = Vec::new();
+        if self.actor_did().is_some() {
+            for batch in doc_ids.chunks(query::owners::MAX_OWNER_OBSERVATIONS) {
+                for observed in self.document_owners(collection, batch).await? {
+                    match observed.owner {
+                        _ if !observed.visible => {}
+                        Some(owner) => {
+                            creators.insert(observed.doc_id, owner.as_str().to_owned());
+                        }
+                        None => unobserved.push(observed.doc_id),
+                    }
+                }
+            }
+        } else {
+            unobserved.extend_from_slice(doc_ids);
+        }
+        creators.extend(crate::provenance::document_creators(self, &unobserved).await?);
+        Ok(creators)
+    }
+
+    /// Drops from `response`'s `collection` rows, before any of them is
+    /// decoded, those [`Self::document_creators`] does not attribute to one of
+    /// `creators`. Each row must select `_docID`.
+    pub async fn retain_rows_created_by(
+        &self,
+        response: &mut Value,
+        collection: &str,
+        creators: &[&str],
+    ) -> Result<()> {
+        let Some((rows, doc_ids)) = identified_rows(response, collection)? else {
+            return Ok(());
+        };
+        let created = self.document_creators(collection, &doc_ids).await?;
+        rows.retain(|row| {
+            row["_docID"]
+                .as_str()
+                .and_then(|id| created.get(id))
+                .is_some_and(|creator| creators.contains(&creator.as_str()))
+        });
+        Ok(())
     }
 
     /// Checks a separately authenticated reader against known documents in this

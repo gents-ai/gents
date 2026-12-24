@@ -350,12 +350,14 @@ async fn operator_delta_uses_fresh_rows_with_a_payload_free_observer_and_snapsho
     append.segment.node_did = node_did.clone();
     append.segment.requester_did = Some(node_did.clone());
     rows.output_segments.push(append);
+    let filed_under = serde_json::json!({"node_did": node_did, "session_id": "session"});
     let segments: Vec<_> = rows
         .output_segments
         .iter()
         .map(|row| {
             let mut value = serde_json::to_value(&row.segment).unwrap();
             value["_docID"] = serde_json::json!(row.doc_id);
+            value["filed_under"] = filed_under.clone();
             value
         })
         .collect();
@@ -364,6 +366,7 @@ async fn operator_delta_uses_fresh_rows_with_a_payload_free_observer_and_snapsho
         "AgentOutputSegment": segments,
     });
     held["AgentRequest"][0]["_docID"] = serde_json::json!(full.requests[0].doc_id);
+    held["AgentRequest"][0]["filed_under"] = filed_under;
     fn tip(
         held: serde_json::Value,
     ) -> impl Fn(&mock_server::Request) -> ResponseTemplate + Send + Sync + 'static {

@@ -10,7 +10,6 @@ use gents_protocol::file_inventory::{
 use gents_protocol::tool_call::ToolCallState;
 use gents_session::tool_call::query::result::load_tool_call_read_in_txn;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
-use gents_store::graphql::required_rows;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -148,6 +147,53 @@ async fn observed_session_owner(
         .map(|owner| owner.as_str().to_owned()))
 }
 
+/// The projections in `response` that `owner` owns, decided before any row is
+/// decoded: only the expected owner's own rows count (Lean `FileInventory.toolFact`, `copiedFacts`).
+async fn owned_projections(
+    txn: &ConfigApplyTxn<'_>,
+    reader: Option<&identity::Did>,
+    owner: Option<&str>,
+    mut response: serde_json::Value,
+) -> Result<Vec<Projection>> {
+    let rows = response["data"]["ToolFileInventory"]
+        .as_array_mut()
+        .context("file inventory omitted its projections")?;
+    let ids = rows
+        .iter()
+        .map(|row| {
+            row["_docID"]
+                .as_str()
+                .map(str::to_owned)
+                .context("file inventory projection omitted its identity")
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let mut owned = Vec::new();
+    for chunk in ids.chunks(query::owners::MAX_OWNER_OBSERVATIONS) {
+        let owners = if let Some(reader) = reader {
+            txn.document_owners_as(reader, "ToolFileInventory", chunk)
+                .await?
+        } else {
+            txn.document_owners("ToolFileInventory", chunk).await?
+        };
+        anyhow::ensure!(
+            owners.len() == chunk.len()
+                && owners.iter().zip(chunk).all(|(row, id)| row.doc_id == *id),
+            InventoryRejection("file inventory owner observation lost its projection binding")
+        );
+        owned.extend(owners.iter().map(|row| {
+            owner.is_some() && row.owner.as_ref().map(|observed| observed.as_str()) == owner
+        }));
+    }
+    rows.iter_mut()
+        .zip(owned)
+        .filter(|(_, owned)| *owned)
+        .map(|(row, _)| {
+            serde_json::from_value(row.take())
+                .context("file inventory projection could not be decoded")
+        })
+        .collect()
+}
+
 struct CopiedFactsInput<'a> {
     reader: Option<&'a identity::Did>,
     owner: &'a str,
@@ -196,71 +242,36 @@ async fn load_copied_facts(
     if named.is_empty() {
         return Ok(Vec::new());
     }
-    let response = {
+    let mut response = {
         use gents_protocol::document_query::{
             fields::tool_file_inventory as fields, Filter, Query, Selection,
         };
-        let value = txn
-            .run(
-                &Query::select(
-                    Selection::doc_id()
-                        .field(fields::TOOL_CALL_DOC_ID)
-                        .field(fields::OBSERVATION_DOC_ID)
-                        .field(fields::REQUEST_DOC_ID)
-                        .field(fields::NODE_DID)
-                        .field(fields::SESSION_ID)
-                        .field(fields::REQUESTER_DID)
-                        .field(fields::CHANGES)
-                        .field(fields::VERIFIED_UNCHANGED),
-                )
-                .filter(Filter::eq(fields::SESSION_ID, session_id))
-                .filter(Filter::eq(fields::NODE_DID, &input.scope.node_did))
-                .render(),
+        txn.run(
+            &Query::select(
+                Selection::doc_id()
+                    .field(fields::TOOL_CALL_DOC_ID)
+                    .field(fields::OBSERVATION_DOC_ID)
+                    .field(fields::REQUEST_DOC_ID)
+                    .field(fields::NODE_DID)
+                    .field(fields::SESSION_ID)
+                    .field(fields::REQUESTER_DID)
+                    .field(fields::CHANGES)
+                    .field(fields::VERIFIED_UNCHANGED),
             )
-            .await?;
-        query::QueryResponse::success(
-            value
-                .get("data")
-                .cloned()
-                .unwrap_or(serde_json::Value::Null),
+            .filter(Filter::eq(fields::SESSION_ID, session_id))
+            .filter(Filter::eq(fields::NODE_DID, &input.scope.node_did))
+            .render(),
         )
+        .await?
     };
-    let candidates = required_rows::<Projection>(&response, "ToolFileInventory")?
-        .into_iter()
-        .filter(|projection| named.contains(&projection.tool_call_doc_id))
-        .collect::<Vec<_>>();
-    let mut owned = Vec::new();
-    for chunk in candidates.chunks(query::owners::MAX_OWNER_OBSERVATIONS) {
-        let ids = chunk
-            .iter()
-            .map(|projection| projection.doc_id.clone())
-            .collect::<Vec<_>>();
-        let owners = if let Some(reader) = input.reader {
-            txn.document_owners_as(reader, "ToolFileInventory", &ids)
-                .await?
-        } else {
-            txn.document_owners("ToolFileInventory", &ids).await?
-        };
-        anyhow::ensure!(
-            owners.len() == ids.len() && owners.iter().zip(&ids).all(|(row, id)| row.doc_id == *id),
-            InventoryRejection("file inventory owner observation lost its projection binding")
-        );
-        owned.extend(
-            chunk
-                .iter()
-                .zip(owners)
-                .filter(|(_, row)| {
-                    row.owner
-                        .as_ref()
-                        .is_some_and(|owner| owner.as_str() == input.owner)
-                })
-                .map(|(projection, _)| projection.doc_id.clone()),
-        );
+    if let Some(rows) = response["data"]["ToolFileInventory"].as_array_mut() {
+        rows.retain(|row| {
+            row["tool_call_doc_id"]
+                .as_str()
+                .is_some_and(|tool| named.contains(tool))
+        });
     }
-    let copies = candidates
-        .into_iter()
-        .filter(|projection| owned.contains(&projection.doc_id))
-        .collect::<Vec<_>>();
+    let copies = owned_projections(txn, input.reader, Some(input.owner), response).await?;
     let mut facts = Vec::with_capacity(copies.len());
     for projection in &copies {
         anyhow::ensure!(
@@ -542,33 +553,36 @@ impl FileInventorySnapshot {
                 use gents_protocol::document_query::{
                     fields::tool_file_inventory as fields, Filter, Query, Selection,
                 };
-                let value = txn
-                    .run(
-                        &Query::select(
-                            Selection::doc_id()
-                                .field(fields::TOOL_CALL_DOC_ID)
-                                .field(fields::OBSERVATION_DOC_ID)
-                                .field(fields::REQUEST_DOC_ID)
-                                .field(fields::NODE_DID)
-                                .field(fields::SESSION_ID)
-                                .field(fields::REQUESTER_DID)
-                                .field(fields::CHANGES)
-                                .field(fields::VERIFIED_UNCHANGED),
-                        )
-                        .filter(Filter::eq(fields::TOOL_CALL_DOC_ID, &document.doc_id))
-                        .filter(Filter::eq(fields::SESSION_ID, &request.session_id))
-                        .limit(2)
-                        .render(),
+                txn.run(
+                    &Query::select(
+                        Selection::doc_id()
+                            .field(fields::TOOL_CALL_DOC_ID)
+                            .field(fields::OBSERVATION_DOC_ID)
+                            .field(fields::REQUEST_DOC_ID)
+                            .field(fields::NODE_DID)
+                            .field(fields::SESSION_ID)
+                            .field(fields::REQUESTER_DID)
+                            .field(fields::CHANGES)
+                            .field(fields::VERIFIED_UNCHANGED),
                     )
-                    .await?;
-                query::QueryResponse::success(
-                    value
-                        .get("data")
-                        .cloned()
-                        .unwrap_or(serde_json::Value::Null),
+                    .filter(Filter::eq(fields::TOOL_CALL_DOC_ID, &document.doc_id))
+                    .filter(Filter::eq(fields::SESSION_ID, &request.session_id))
+                    .render(),
                 )
+                .await?
             };
-            let mut projections = required_rows::<Projection>(&response, "ToolFileInventory")?;
+            let expected_owner = if inherited {
+                if session_owner.is_none() {
+                    session_owner =
+                        Some(observed_session_owner(txn, reader.as_ref(), &session.doc_id).await?);
+                }
+                session_owner.clone().flatten()
+            } else {
+                Some(agent_did.clone())
+            };
+            let mut projections =
+                owned_projections(txn, reader.as_ref(), expected_owner.as_deref(), response)
+                    .await?;
             anyhow::ensure!(
                 projections.len() <= 1,
                 InventoryRejection("file inventory has ambiguous projections")
@@ -599,36 +613,6 @@ impl FileInventorySnapshot {
                         },
                     InventoryRejection(
                         "file inventory projection conflicts with its accepted physical tool"
-                    )
-                );
-                let ids = std::slice::from_ref(&projection.doc_id);
-                let owners = if let Some(reader) = &reader {
-                    txn.document_owners_as(reader, "ToolFileInventory", ids)
-                        .await?
-                } else {
-                    txn.document_owners("ToolFileInventory", ids).await?
-                };
-                let expected_owner = if inherited {
-                    if session_owner.is_none() {
-                        session_owner = Some(
-                            observed_session_owner(txn, reader.as_ref(), &session.doc_id).await?,
-                        );
-                    }
-                    session_owner.clone().flatten()
-                } else {
-                    Some(agent_did.clone())
-                };
-                anyhow::ensure!(
-                    owners.len() == 1
-                        && owners[0].doc_id == projection.doc_id
-                        && expected_owner.as_deref().is_some_and(|expected| {
-                            owners[0]
-                                .owner
-                                .as_ref()
-                                .is_some_and(|owner| owner.as_str() == expected)
-                        }),
-                    InventoryRejection(
-                        "file inventory projection is not owned by its session's owner"
                     )
                 );
                 let entry_scope = FileImageScope {

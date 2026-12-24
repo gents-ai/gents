@@ -142,7 +142,8 @@ async fn persist_request(
     let response = access
         .write(
             "test.signed_history_request",
-            &request.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(access, &request.graphql_mutation().unwrap())
+                .await,
         )
         .await
         .unwrap();
@@ -221,6 +222,7 @@ async fn persisted_history(
                         &json!({"doc":[doc],"input":value})).await?;
                     Ok(doc)
                 } else {
+                    let value = gents_store::test_support::filed_input_in_txn(txn, "Goal", value).await;
                     let response = txn.execute_with_variables("mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}",
                         &json!({"input":value})).await?;
                     gents_store::graphql::created_doc_id(&response,"Goal")

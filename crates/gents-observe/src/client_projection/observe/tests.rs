@@ -230,6 +230,24 @@ struct ObservedRuntime {
 }
 
 impl ObservedRuntime {
+    /// An Agent the runtime holds, as its creator published it.
+    async fn seed_agent(&self, agent_did: &str) -> String {
+        let input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+            "node_did": self.runtime_did, "agent_did": agent_did, "creation_nonce": agent_did,
+            "inference_profile_id": "fixture",
+        }))
+        .unwrap();
+        let created = self
+            .access
+            .write(
+                "test.observer.seed_agent",
+                &format!("mutation {{ create_Agent(input: {input}) {{ _docID }} }}"),
+            )
+            .await
+            .unwrap();
+        gents_store::graphql::created_doc_id(&created, "Agent").unwrap()
+    }
+
     async fn start() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let key_path = directory.path().join("client.key");
@@ -338,11 +356,13 @@ async fn a_committed_reduction_invalidates_the_authenticated_transcript() {
     );
     let session_id = "compaction-live";
     let created_at = "2026-11-04T00:00:00Z";
+    let agent_doc = fixture.seed_agent(&fixture.runtime_did).await;
     let session_create = Create::new(
         Input::new()
             .set(session::SESSION_ID, session_id)
             .set(session::NODE_DID, &fixture.runtime_did)
             .set(session::AGENT_DID, &fixture.runtime_did)
+            .set(session::AGENT_ID, agent_doc)
             .set(session::REQUESTER_DID, &fixture.runtime_did)
             .set(session::CREATED_AT, created_at),
     )
@@ -388,6 +408,7 @@ async fn a_committed_reduction_invalidates_the_authenticated_transcript() {
                 .set(reduction::REQUESTER_DID, &fixture.runtime_did)
                 .set(reduction::SESSION_ID, session_id)
                 .set(reduction::SESSION_DOC_ID, &session_doc)
+                .set(reduction::FILED_UNDER_ID, &session_doc)
                 .set(reduction::SUMMARY, "retained summary")
                 .set(
                     reduction::CHECKPOINT_MESSAGES_JSON,
@@ -621,10 +642,9 @@ async fn authenticated_runtime_reconnect_reloads_and_resubscribes() {
         .unwrap();
     let session = access
         .write(
-            "test.observer.visible_session",
-            &format!(
+            "test.observer.visible_session", &gents_store::test_support::filed_rows_as(&access, &format!(
                 r#"mutation {{ create_AgentSession(input: {{ node_did: "{did}", session_id: "unrelated-visible", requester_did: "{did}", agent_did: "{did}", created_at: "2026-11-04T00:00:00Z" }}) {{ _docID }} }}"#,
-            ),
+            )).await,
         )
         .await
         .unwrap();
@@ -1178,7 +1198,11 @@ async fn session_and_request_change_events_name_their_session_scope() {
         .access
         .write(
             "test.observer.session",
-            &format!("mutation {{ create_AgentSession(input: {session}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows_as(
+                &fixture.access,
+                &format!("mutation {{ create_AgentSession(input: {session}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -1218,10 +1242,9 @@ async fn session_and_request_change_events_name_their_session_scope() {
     let created = fixture
         .access
         .write(
-            "test.observer.request",
-            &format!(
+            "test.observer.request", &gents_store::test_support::filed_rows_as(&fixture.access, &format!(
                 "mutation {{ create_AgentRequest(input: {{request_id: \"request\", purpose: \"normal\", node_did: \"{node}\", requester_did: \"did:test:requester\", session_id: \"session\", lifecycle_state: \"pending\", caused_by_trigger_id: \"trigger\"}}) {{ _docID }} }}"
-            ),
+            )).await,
         )
         .await
         .unwrap();
@@ -1290,7 +1313,10 @@ async fn a_node_filtered_change_subscription_names_the_session_scope() {
         let access = fixture.access.clone();
         async move {
             access
-                .write("test.observer.scope", &mutation)
+                .write(
+                    "test.observer.scope",
+                    &gents_store::test_support::filed_rows_as(&access, &mutation).await,
+                )
                 .await
                 .unwrap()
         }
@@ -1394,7 +1420,11 @@ async fn session_reload_leaves_the_requests_a_full_load_shows() {
             let created = access
                 .write(
                     "test.observer.seed",
-                    &format!("mutation {{ create_{collection}(input: {input}) {{ _docID }} }}"),
+                    &gents_store::test_support::filed_rows_as(
+                        &access,
+                        &format!("mutation {{ create_{collection}(input: {input}) {{ _docID }} }}"),
+                    )
+                    .await,
                 )
                 .await
                 .unwrap();
@@ -1415,25 +1445,30 @@ async fn session_reload_leaves_the_requests_a_full_load_shows() {
             "latest_request": {"request_doc_id": doc, "request_id": id, "lifecycle_state": state},
         })
     };
-    let session = |id: &str, observation: serde_json::Value| {
+    let session = |id: &str| {
         serde_json::json!({
             "session_id": id, "node_did": node, "requester_did": requester,
             "agent_did": "default", "created_at": "2026-11-01T00:00:00Z",
-            "observation": observation,
         })
     };
+    let observe = |session: &str, observation: serde_json::Value| {
+        let access = fixture.access.clone();
+        let observation = gents_protocol::graphql::graphql_input_literal(
+            &serde_json::json!({ "observation": observation }),
+        )
+        .unwrap();
+        let update = format!(
+            "mutation {{ update_AgentSession(docID: \"{session}\", input: {observation}) {{ _docID }} }}"
+        );
+        async move { access.write("test.observer.seed", &update).await.unwrap() }
+    };
+    fixture.seed_agent("default").await;
+    let other_session = create("AgentSession", session("other")).await;
     let other = create("AgentRequest", request("other", "other-a", "completed", 1)).await;
-    create(
-        "AgentSession",
-        session("other", head(&other, "other-a", "completed")),
-    )
-    .await;
+    observe(&other_session, head(&other, "other-a", "completed")).await;
+    let chat = create("AgentSession", session("chat")).await;
     let first = create("AgentRequest", request("chat", "first", "completed", 1)).await;
-    let chat = create(
-        "AgentSession",
-        session("chat", head(&first, "first", "completed")),
-    )
-    .await;
+    observe(&chat, head(&first, "first", "completed")).await;
     let ids = |store: &ClientStore| {
         store
             .requests
@@ -1449,18 +1484,7 @@ async fn session_reload_leaves_the_requests_a_full_load_shows() {
     let store = stores.insert_for_test(&node, before);
 
     let second = create("AgentRequest", request("chat", "second", "processing", 2)).await;
-    let moved = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
-        "observation": head(&second, "second", "processing"),
-    }))
-    .unwrap();
-    fixture
-        .access
-        .write(
-            "test.observer.seed",
-            &format!("mutation {{ update_AgentSession(docID: \"{chat}\", input: {moved}) {{ _docID }} }}"),
-        )
-        .await
-        .unwrap();
+    observe(&chat, head(&second, "second", "processing")).await;
     let read = PartialRead {
         scopes: BTreeSet::from([SessionScope {
             node_did: node.clone(),
@@ -2631,6 +2655,7 @@ async fn triggered_request_updates_patch_narrowly_without_full_resync() {
         .add_actor_relationship("Trigger", &trigger_doc, "reader", &reader)
         .await
         .unwrap();
+    fixture.seed_agent("default").await;
     let req_input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
         "request_id": "req-trg-1",
         "purpose": "normal",
@@ -2648,11 +2673,22 @@ async fn triggered_request_updates_patch_narrowly_without_full_resync() {
         .access
         .write(
             "test.observer.trg_req_create",
-            &format!("mutation {{ create_AgentRequest(input: {req_input}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows_as(
+                &fixture.access,
+                &format!("mutation {{ create_AgentRequest(input: {req_input}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await
         .unwrap();
     let req_doc = gents_store::graphql::created_doc_id(&created, "AgentRequest").unwrap();
+    let session =
+        gents_store::test_support::bare_session(&fixture.runtime, &fixture.runtime_did, "sess-trg")
+            .await;
+    owner
+        .add_actor_relationship("AgentSession", &session, "reader", &reader)
+        .await
+        .unwrap();
     owner
         .add_actor_relationship("AgentRequest", &req_doc, "reader", &reader)
         .await
@@ -2784,7 +2820,7 @@ async fn compaction_stream_excludes_normal_inference_and_wakes_on_both_edges() {
         .unwrap();
     let create = async |kind: &str| {
         let input = gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
-            "node_did": fixture.runtime_did, "call_id": kind,
+            "node_did": fixture.runtime_did, "session_id": "observed-calls", "call_id": kind,
             "call_kind": kind, "call_state": "running",
         }))
         .unwrap();
@@ -2792,7 +2828,11 @@ async fn compaction_stream_excludes_normal_inference_and_wakes_on_both_edges() {
             .access
             .write(
                 "test.observer.call",
-                &format!("mutation {{ create_InferenceCall(input: {input}) {{ _docID }} }}"),
+                &gents_store::test_support::filed_rows_as(
+                    &fixture.access,
+                    &format!("mutation {{ create_InferenceCall(input: {input}) {{ _docID }} }}"),
+                )
+                .await,
             )
             .await
             .unwrap();

@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use serde_json::Value;
 
+use gents_store::collection::Collection;
 use gents_store::config_client::{ConfigAccess, NodePermission};
 use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
@@ -300,24 +301,46 @@ enum AuthorAuthority {
     Holds,
 }
 
+/// The one admitted configuration row of `node_did` that `id` names.
+async fn configured_row(
+    access: &ConfigAccess,
+    node_did: &str,
+    collection: Collection,
+    id: &str,
+    fields: &str,
+) -> anyhow::Result<Option<Value>> {
+    let name = collection.graphql_type();
+    let response = access
+        .execute_configuration(
+            node_did,
+            &format!(
+                r#"{{ {name}(filter: {{{}: {{_eq: "{}"}}, node_did: {{_eq: "{}"}}}}) {{ _docID tenant_id {fields} }} }}"#,
+                collection.unique_field(),
+                escape_graphql_string(id),
+                escape_graphql_string(node_did)
+            ),
+            &[name],
+        )
+        .await?;
+    let mut rows = gents_protocol::graphql::graphql_rows_from_response(&response, name);
+    Ok(rows.pop().filter(|_| rows.is_empty()))
+}
+
 async fn author_authority(
     access: &ConfigAccess,
     node_did: &str,
     runtime: Option<&dyn NodeIdentity>,
     author: &str,
 ) -> anyhow::Result<AuthorAuthority> {
-    let agents = access
-        .execute(&format!(
-            r#"{{ Agent(filter: {{agent_did: {{_eq: "{}"}}, node_did: {{_eq: "{}"}}}}) {{ _docID enabled context_id creation_nonce }} }}"#,
-            escape_graphql_string(author),
-            escape_graphql_string(node_did)
-        ))
-        .await?;
-    let agents = agents["data"]["Agent"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let [agent] = agents.as_slice() else {
+    let Some(agent) = configured_row(
+        access,
+        node_did,
+        Collection::Agent,
+        author,
+        "enabled context_id creation_nonce",
+    )
+    .await?
+    else {
         return Ok(AuthorAuthority::NotAgent);
     };
     if agent["enabled"].as_bool() == Some(false) {
@@ -338,42 +361,31 @@ async fn author_authority(
     let Some(context_id) = agent["context_id"].as_str().filter(|id| !id.is_empty()) else {
         return Ok(AuthorAuthority::LacksGrant);
     };
-    let contexts = access
-        .execute(&format!(
-            r#"{{ AgentContext(filter: {{context_id: {{_eq: "{}"}}, node_did: {{_eq: "{}"}}}}) {{ _docID node_did context_id tools_id }} }}"#,
-            escape_graphql_string(context_id),
-            escape_graphql_string(node_did)
-        ))
-        .await?;
-    let contexts = contexts["data"]["AgentContext"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let [context] = contexts.as_slice() else {
+    let Some(context) = configured_row(
+        access,
+        node_did,
+        Collection::AgentContext,
+        context_id,
+        "tools_id",
+    )
+    .await?
+    else {
         return Ok(AuthorAuthority::LacksGrant);
     };
-    let Some(tools_id) = context[gents_store::collection::Collection::Tools.unique_field()]
+    let Some(tools_id) = context[Collection::Tools.unique_field()]
         .as_str()
         .filter(|id| !id.is_empty())
         .map(str::to_owned)
     else {
         return Ok(AuthorAuthority::LacksGrant);
     };
-    let tools = access
-        .execute(&format!(
-            r#"{{ Tools(filter: {{tools_id: {{_eq: "{}"}}, node_did: {{_eq: "{}"}}}}) {{ _docID }} }}"#,
-            escape_graphql_string(&tools_id),
-            escape_graphql_string(node_did)
-        ))
-        .await?;
-    let tools = tools["data"]["Tools"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let ([tools], Some(context_doc)) = (tools.as_slice(), context["_docID"].as_str()) else {
+    let Some(tools) = configured_row(access, node_did, Collection::Tools, &tools_id, "").await?
+    else {
         return Ok(AuthorAuthority::LacksGrant);
     };
-    let Some(tools_doc) = tools["_docID"].as_str() else {
+    let (Some(tools_doc), Some(context_doc)) =
+        (tools["_docID"].as_str(), context["_docID"].as_str())
+    else {
         return Ok(AuthorAuthority::LacksGrant);
     };
     let source = gents_store::local::tool_permission_projection::tool_source(

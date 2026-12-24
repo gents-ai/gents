@@ -13,6 +13,7 @@ structure ChildScopeInput where
   authenticated : Option String
   grantOk : Bool
   markOk : Bool
+  creatorMayFile : Bool
   committed : Bool
   initialParentGranted : Bool
   initialParentLinked : Bool
@@ -21,8 +22,9 @@ structure ChildScopeInput where
 def ChildScopeInput.ofCase (c : ChildScopeCase) : ChildScopeInput :=
   { name := c.name, binding := c.binding, nativeOwner := c.nativeOwner, creator := c.creator
     authenticated := c.authenticated, grantOk := c.grantOk, markOk := c.markOk
-    committed := c.committed, initialParentGranted := c.parentGranted
-    initialParentLinked := c.parentLinked }
+    creatorMayFile := c.creatorMayFile, committed := c.committed
+    initialParentGranted := c.initial.parentGranted
+    initialParentLinked := c.initial.parentLinked }
 
 structure BindingOutput where
   allowed : Bool
@@ -34,7 +36,8 @@ structure RepairOutput where
   deriving ToJson
 
 def repaired (i : ChildScopeInput) : RepairOutput :=
-  let result := recoverBoundSessionChild ⟨i.committed, i.initialParentGranted, i.initialParentLinked⟩
+  let result := recoverBoundSessionChild
+    ⟨i.creatorMayFile && i.committed, i.initialParentGranted, i.initialParentLinked⟩
     i.binding i.nativeOwner i.creator i.authenticated i.grantOk i.markOk
   { parentGranted := result.parentGranted, parentLinked := result.parentLinked }
 

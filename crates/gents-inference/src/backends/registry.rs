@@ -273,7 +273,7 @@ pub fn backend_observations_query_root(node_did: &str) -> Result<String> {
         "backend owner DID must not be blank"
     );
     Ok(format!(
-        r#"InferenceBackendObservation(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ {BACKEND_OBSERVATION_FIELDS} }}"#,
+        r#"InferenceBackendObservation(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ _docID {BACKEND_OBSERVATION_FIELDS} }}"#,
         escape_graphql_string(node_did)
     ))
 }
@@ -295,9 +295,13 @@ pub fn decode_backend_observations_from_data(
             metadata_doc,
             rows,
         )? {
+            let mut row = row.clone();
+            if let Some(fields) = row.as_object_mut() {
+                fields.remove("_docID");
+            }
             observations.insert(
                 backend_id.clone(),
-                decode_backend_observation(row.clone()).context("decoding backend observation")?,
+                decode_backend_observation(row).context("decoding backend observation")?,
             );
         }
     }
@@ -327,9 +331,9 @@ pub async fn lookup_backend_observation_in_txn(
     backend_id: &str,
 ) -> Result<Option<InferenceBackendObservation>> {
     let filter = scope_filter(node_did, backend_id)?;
-    let response = txn.execute(&format!(
-        "query {{ InferenceBackendMetadata(filter: {filter}, limit: 2) {{ _docID }} InferenceBackendObservation(filter: {filter}) {{ {BACKEND_OBSERVATION_FIELDS} }} }}"
-    )).await?;
+    let response = txn.execute_configuration(node_did, &format!(
+        "query {{ InferenceBackendMetadata(filter: {filter}, limit: 2) {{ _docID }} InferenceBackendObservation(filter: {filter}) {{ _docID {BACKEND_OBSERVATION_FIELDS} }} }}"
+    ), &["InferenceBackendMetadata", "InferenceBackendObservation"]).await?;
     let rows = response
         .get("data")
         .and_then(|data| data.get("InferenceBackendObservation"))
@@ -456,7 +460,7 @@ async fn write_probe_observation(
                         "backend connection changed during probe");
                 }
                 let filter = scope_filter(node_did, backend_id)?;
-                let response = txn.execute(&format!("{{ InferenceBackendObservation(filter: {filter}, limit: 2) {{ _docID metadata_doc_id }} }}")).await?;
+                let response = txn.execute_configuration(node_did, &format!("{{ InferenceBackendObservation(filter: {filter}, limit: 2) {{ _docID metadata_doc_id }} }}"), &["InferenceBackendObservation"]).await?;
                 let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "InferenceBackendObservation");
                 anyhow::ensure!(rows.len() == 1, "backend observation is missing or ambiguous");
                 anyhow::ensure!(rows[0]["metadata_doc_id"] == metadata_doc, "backend observation does not match current metadata");
@@ -574,9 +578,9 @@ async fn record_model_catalog_for_document_in_txn(
         );
     }
     let filter = scope_filter(&backend.node_did, &backend.backend_id)?;
-    let response = txn.execute(&format!(
+    let response = txn.execute_configuration(&backend.node_did, &format!(
                     "{{ InferenceBackendMetadata(filter: {filter}, limit: 2) {{ _docID {BACKEND_CONFIG_FIELDS} }} InferenceBackendObservation(filter: {filter}, limit: 2) {{ _docID node_did metadata_doc_id backend_id catalogs catalog_freshness }} }}"
-                )).await?;
+                ), &["InferenceBackendMetadata", "InferenceBackendObservation"]).await?;
     let rows = response
         .get("data")
         .and_then(|data| data.get("InferenceBackendMetadata"))
@@ -739,7 +743,7 @@ pub async fn record_connection_catalog_on(
                         {
                             let credential =
                                 gents_documents::backend_credential::backend_credential_in_txn(
-                                    txn, id,
+                                    txn, owner, id,
                                 )
                                 .await?;
                             credential.matches_binding(

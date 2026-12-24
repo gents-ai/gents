@@ -71,7 +71,6 @@ pub(crate) use resolve::{
 #[cfg(feature = "embedded-node")]
 pub use rows::{
     list_oauth_credentials, lookup_oauth_credential_by_doc_id, runtime_credential_access,
-    upsert_oauth_credential,
 };
 pub use rows::{list_oauth_credentials_on, upsert_oauth_credential_on};
 use rows::{lookup_oauth_credential_by_id_on, provider_rows_in_txn};
@@ -219,6 +218,8 @@ pub fn oauth_credential_id(node_did: &str, provider: &str) -> String {
     format!("{provider}:{node_did}")
 }
 
+#[cfg(test)]
+mod admission_tests;
 #[cfg(test)]
 mod serving_account_tests;
 #[cfg(test)]

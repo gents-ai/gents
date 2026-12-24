@@ -695,8 +695,20 @@ impl Fixture {
             .await
             .unwrap();
         let agent_access = self.agent_access();
+        // A signed target other than this session cannot be where the row is
+        // filed: the row is under this session and only claims the other.
+        let mut mutation = create.graphql_mutation().unwrap();
+        if let Some(target) = &create.session_doc_id {
+            let filed =
+                |doc: &str| format!("{}: \"{doc}\"", gents_protocol::session::FILED_UNDER_ID);
+            assert!(mutation.contains(&filed(target)));
+            mutation = mutation.replace(&filed(target), &filed(&self.session_doc_id));
+        }
         agent_access
-            .write("test.goal.seed_child", &create.graphql_mutation().unwrap())
+            .write(
+                "test.goal.seed_child",
+                &gents_store::test_support::filed_rows_as(&agent_access, &mutation).await,
+            )
             .await
             .unwrap();
         let child = request_row_by_id(&agent_access, &create.request_id).await;
@@ -1007,7 +1019,7 @@ impl Fixture {
                 anyhow::ensure!(updates.len() == 1, "failed request update lost its physical identity");
                 let response = txn.execute_with_variables(
                     "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }",
-                    &json!({"input": input}),
+                    &gents_store::test_support::filed_under(input, session_doc),
                 ).await?;
                 let call_doc = gents_store::graphql::created_doc_id(&response, "InferenceCall")?;
                 txn.add_resource_relationship("InferenceCall", &call_doc, "parent", "sessions", session_doc).await?;
@@ -1208,7 +1220,7 @@ pub(crate) async fn session_request_rows(
     let session_id = escape_graphql_string(session_id);
     let response = access
         .execute(&format!(
-            r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{session_id}" }} }}, order: [{{ created_at: DESC }}, {{ request_id: DESC }}]) {{ {SIGNED_REQUEST_FIELDS} }} }}"#
+            r#"{{ AgentRequest(filter: {{ filed_under: {{ session_id: {{ _eq: "{session_id}" }} }}, session_id: {{ _eq: "{session_id}" }} }}, order: [{{ created_at: DESC }}, {{ request_id: DESC }}]) {{ {SIGNED_REQUEST_FIELDS} }} }}"#
         ))
         .await
         .unwrap();

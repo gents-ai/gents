@@ -428,6 +428,7 @@ async fn modeled_inference_selection_changes_stage_shared_native_edges() -> anyh
     )
     .await?;
     for schema in [
+        gents_protocol::schemas::NODE,
         gents_protocol::schemas::INFERENCE_PROFILE,
         gents_protocol::schemas::INFERENCE_SAMPLING,
         gents_protocol::schemas::INFERENCE_EXECUTION,

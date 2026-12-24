@@ -732,7 +732,11 @@ async fn cold_transcript_scope_distinguishes_null_requester_from_absent_session(
         access
             .write(
                 "test.cold_transcript_scope",
-                &format!("mutation {{ create_AgentSession(input: {input}) {{ _docID }} }}"),
+                &gents_store::test_support::filed_rows_as(
+                    &access,
+                    &format!("mutation {{ create_AgentSession(input: {input}) {{ _docID }} }}"),
+                )
+                .await,
             )
             .await
             .unwrap();

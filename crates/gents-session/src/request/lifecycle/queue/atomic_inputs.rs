@@ -242,6 +242,7 @@ pub async fn persist_background_completion_with_message_waking_with_access(
                         .run(
                             &Create::new(
                                 Input::new()
+                                    .set(agent_tool_call::FILED_UNDER_ID, &session_doc_id)
                                     .set(agent_tool_call::SESSION_DOC_ID, &session_doc_id)
                                     .set(agent_tool_call::AGENT_DID, &agent_did)
                                     .set(agent_tool_call::CREATOR_DID, &agent_did)
@@ -389,8 +390,9 @@ async fn background_completion_transaction_attempt(
     let notification_filter = match existing_notification_doc_id {
         Some(doc_id) => format!("_docID: {{ _eq: \"{}\" }}", escape_graphql_string(doc_id)),
         None => format!(
-            "message_key: {{ _eq: \"{}\" }}",
-            escape_graphql_string(message_key)
+            "message_key: {{ _eq: \"{}\" }}, {}",
+            escape_graphql_string(message_key),
+            gents_protocol::session::filed_under_filter(&parent.node_did, &parent.session_id)
         ),
     };
     let mut scope_hasher = Sha256::new();
@@ -413,7 +415,7 @@ async fn background_completion_transaction_attempt(
                 }}
                 pending: AgentRequest(
                     filter: {{
-                        session_id: {{ _eq: "{escaped_session_id}" }},
+                        filed_under: {{ node_did: {{ _eq: "{escaped_node_did}" }}, session_id: {{ _eq: "{escaped_session_id}" }} }}, session_id: {{ _eq: "{escaped_session_id}" }},
                         node_did: {{ _eq: "{escaped_node_did}" }},
                         lifecycle_state: {{ _eq: "{pending}" }}
                     }},
@@ -424,7 +426,7 @@ async fn background_completion_transaction_attempt(
                 }}
                 generations: AgentRequest(
                     filter: {{
-                        session_id: {{ _eq: "{escaped_session_id}" }},
+                        filed_under: {{ node_did: {{ _eq: "{escaped_node_did}" }}, session_id: {{ _eq: "{escaped_session_id}" }} }}, session_id: {{ _eq: "{escaped_session_id}" }},
                         node_did: {{ _eq: "{escaped_node_did}" }},
                         retry_key: {{ _ge: "{escaped_retry_key_min}", _lt: "{escaped_retry_key_max}" }}
                     }},
@@ -803,6 +805,7 @@ async fn background_completion_transaction_attempt(
                     crate::request::hooks::points::request_terminal(
                         txn,
                         &parent.node_did,
+                        lower_doc_id,
                         &lower.request_id,
                         RequestLifecycleState::Superseded,
                         "raised to the hop of a later completion",
@@ -883,7 +886,9 @@ async fn publish_native_tool_notification(
         SessionChildCollection,
     };
 
-    use gents_protocol::document_query::{fields::agent_tool_call, Filter, Query, Selection};
+    use gents_protocol::document_query::{
+        fields::agent_tool_call, filed_under_session, Filter, Query, Selection,
+    };
     let facts = txn
         .run(
             &Query::select(Selection::doc_id().field(agent_tool_call::LIFECYCLE_STATE))
@@ -892,6 +897,7 @@ async fn publish_native_tool_notification(
                     &native.tool_call_doc_id,
                 ))
                 .filter(Filter::eq(agent_tool_call::REQUEST_DOC_ID, &parent.doc_id))
+                .filter(filed_under_session(&parent.node_did, &parent.session_id))
                 .filter(Filter::eq(agent_tool_call::AWAIT_MODE, "background"))
                 .limit(2)
                 .render(),
@@ -1026,6 +1032,14 @@ pub(super) async fn steering_transaction_attempt(
     })
 }
 
+/// A session whose stored sequences leave no next one.
+#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[error("session {session_id} holds a {collection} sequence with no successor, so nothing more can be appended to it")]
+pub struct SequenceExhausted {
+    pub session_id: String,
+    pub collection: &'static str,
+}
+
 pub async fn next_append_sequence_in_transaction(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
@@ -1034,28 +1048,45 @@ pub async fn next_append_sequence_in_transaction(
     let response = txn
         .execute(&append_sequence_query(node_did, session_id))
         .await?;
+    let exhausted = |collection| SequenceExhausted {
+        session_id: session_id.to_owned(),
+        collection,
+    };
+    let stored = |value: &serde_json::Value, collection| match value {
+        serde_json::Value::Null => Ok(None),
+        value => value
+            .as_u64()
+            .and_then(|value| u32::try_from(value).ok())
+            .map(Some)
+            .ok_or_else(|| exhausted(collection)),
+    };
     let message_max = response["data"]["AgentMessage"]
         .as_array()
         .and_then(|rows| rows.first())
-        .and_then(|row| row["sequence"].as_u64())
-        .unwrap_or(0) as u32;
+        .map(|row| stored(&row["sequence"], "AgentMessage"))
+        .transpose()?
+        .flatten()
+        .unwrap_or(0);
     let mut reserved_counts = std::collections::BTreeMap::<u32, u32>::new();
     if let Some(rows) = response["data"]["AgentToolCall"].as_array() {
         for row in rows {
-            if let Some(sequence) = row["message_sequence"]
-                .as_u64()
-                .and_then(|value| u32::try_from(value).ok())
-            {
+            if let Some(sequence) = stored(&row["message_sequence"], "AgentToolCall")? {
                 *reserved_counts.entry(sequence).or_default() += 1;
             }
         }
     }
-    let reserved_max = reserved_counts
-        .into_iter()
-        .map(|(sequence, count)| sequence + count)
-        .max()
-        .unwrap_or(0);
-    Ok(message_max.max(reserved_max) + 1)
+    let mut reserved_max = 0;
+    for (sequence, count) in reserved_counts {
+        reserved_max = reserved_max.max(
+            sequence
+                .checked_add(count)
+                .ok_or_else(|| exhausted("AgentToolCall"))?,
+        );
+    }
+    Ok(message_max
+        .max(reserved_max)
+        .checked_add(1)
+        .ok_or_else(|| exhausted("AgentMessage"))?)
 }
 
 pub(super) fn append_sequence_query(node_did: &str, session_id: &str) -> String {
@@ -1064,13 +1095,13 @@ pub(super) fn append_sequence_query(node_did: &str, session_id: &str) -> String 
     format!(
         r#"{{
                 AgentMessage(
-                    filter: {{ session_id: {{ _eq: "{escaped_session_id}" }}, node_did: {{ _eq: "{escaped_node_did}" }} }},
+                    filter: {{ filed_under: {{ node_did: {{ _eq: "{escaped_node_did}" }}, session_id: {{ _eq: "{escaped_session_id}" }} }}, session_id: {{ _eq: "{escaped_session_id}" }}, node_did: {{ _eq: "{escaped_node_did}" }} }},
                     order: [{{ node_did: DESC }}, {{ session_id: DESC }}, {{ sequence: DESC }}],
                     limit: 1
                 ) {{ sequence }}
                 AgentToolCall(
                     filter: {{
-                        session_id: {{ _eq: "{escaped_session_id}" }},
+                        filed_under: {{ node_did: {{ _eq: "{escaped_node_did}" }}, session_id: {{ _eq: "{escaped_session_id}" }} }}, session_id: {{ _eq: "{escaped_session_id}" }},
                         node_did: {{ _eq: "{escaped_node_did}" }},
                         await_mode: {{ _eq: "background" }}
                     }}

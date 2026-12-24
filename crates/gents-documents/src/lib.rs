@@ -136,6 +136,7 @@ pub use lsp_catalog::{builtin_catalog, CatalogServer};
 pub use lsp_config::{apply_overrides, LspConfigDocument};
 pub use node_document_publication::publish_node_child_in_txn;
 pub use node_document_publication::publish_secret_configuration_in_txn;
+pub use node_document_publication::registered_node_doc_in_txn;
 pub use pack_config::{NodeExportConfig, PackConfig};
 pub use references::references_of;
 pub(crate) use references::RequiredReference;
@@ -266,6 +267,8 @@ mod tests;
 mod claude_platform_tests;
 #[cfg(test)]
 mod config_model_tests;
+#[cfg(all(test, feature = "embedded-node"))]
+mod create_gate_tests;
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub mod test_support;
 

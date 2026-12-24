@@ -256,7 +256,7 @@ async fn publish_observation(
                 let response = txn
                     .execute_with_variables(
                         "mutation($input: GoalObservationMutationInputArg!) { create_GoalObservation(input: $input) { _docID } }",
-                        &json!({"input": input}),
+                        &gents_store::test_support::filed_under(input, session_doc),
                     )
                     .await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "GoalObservation")?;

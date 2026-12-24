@@ -230,9 +230,41 @@ pub async fn load_settled_run_timeline_rows(
     request_id: &str,
     bound: std::time::Duration,
 ) -> Result<RunTimelineRows> {
+    load_settled_run_timeline_rows_in_session(access, request_id, None, bound).await
+}
+
+/// [`load_settled_run_timeline_rows`] of the request document `request_doc_id`.
+pub async fn load_settled_run_timeline_rows_of_document(
+    access: &ConfigAccess,
+    request_doc_id: &str,
+    bound: std::time::Duration,
+) -> Result<RunTimelineRows> {
+    settled_rows(access, RootRequest::Document(request_doc_id), bound).await
+}
+
+/// [`load_settled_run_timeline_rows`] of the request `request_id` names in the
+/// session `session_id`, or in whichever session holds the only one.
+pub async fn load_settled_run_timeline_rows_in_session(
+    access: &ConfigAccess,
+    request_id: &str,
+    session_id: Option<&str>,
+    bound: std::time::Duration,
+) -> Result<RunTimelineRows> {
+    let root = match session_id {
+        Some(session_id) => RootRequest::IdInSession(request_id, session_id),
+        None => RootRequest::Id(request_id),
+    };
+    settled_rows(access, root, bound).await
+}
+
+async fn settled_rows(
+    access: &ConfigAccess,
+    root: RootRequest<'_>,
+    bound: std::time::Duration,
+) -> Result<RunTimelineRows> {
     let deadline = nuclei::time::Instant::now() + bound;
     loop {
-        match load_run_timeline_rows(access, request_id).await {
+        match root_timeline_rows(access, root).await {
             Err(error)
                 if reconstruction_incomplete(&error) && nuclei::time::Instant::now() < deadline =>
             {
@@ -247,7 +279,14 @@ pub async fn load_run_timeline_rows(
     access: &ConfigAccess,
     request_id: &str,
 ) -> Result<RunTimelineRows> {
-    let request = load_timeline_request_by_id(access, request_id).await?;
+    root_timeline_rows(access, RootRequest::Id(request_id)).await
+}
+
+async fn root_timeline_rows(
+    access: &ConfigAccess,
+    root: RootRequest<'_>,
+) -> Result<RunTimelineRows> {
+    let request = load_timeline_root_request(access, root).await?;
     let root_session_id = request.session_id.clone();
 
     let mut requests = match root_session_id.as_deref() {
@@ -275,23 +314,31 @@ pub async fn load_run_timeline_rows(
         if child.caused_by_parent_request_doc_id.as_deref() != Some(request_doc_id) {
             continue;
         }
-        if child.caused_by_parent_request_id.as_deref() != Some(request.request_id.as_str()) {
-            anyhow::bail!(
-                "child AgentRequest {} physical parent is {}, but logical parent is {:?}",
-                child.request_id,
+        /* A child's cause is its author's text: one that does not fit this
+        timeline is left out of it. */
+        if child.caused_by_parent_request_id.as_deref() != Some(request.request_id.as_str())
+            || requests
+                .iter()
+                .any(|held| held.request_id == child.request_id && held.doc_id != child.doc_id)
+        {
+            tracing::warn!(
                 request_doc_id,
-                child.caused_by_parent_request_id
+                child_doc_id = ?child.doc_id,
+                "leaving out a caused request that does not fit its cause"
             );
+            continue;
         }
         merge_timeline_request(&mut requests, child)?;
     }
 
-    let rendered_request_refs = match request.doc_id.as_deref() {
-        Some(request_doc_id) => load_timeline_rendered_request_refs(access, request_doc_id).await?,
-        None => Vec::new(),
+    let rendered_request_refs = match (request.node_did.as_deref(), request.session_id.as_deref()) {
+        (Some(node_did), Some(session_id)) => {
+            load_timeline_rendered_request_refs(access, node_did, session_id, request_doc_id)
+                .await?
+        }
+        _ => Vec::new(),
     };
 
-    let session_ids = timeline_session_ids(&requests);
     let mut session_scopes = BTreeSet::new();
     for request in &requests {
         if let Some(session_id) = request.session_id.as_deref() {
@@ -394,11 +441,6 @@ pub async fn load_run_timeline_rows(
         load_timeline_inference_calls_for_requests(access, &request_doc_ids).await?;
     let mut provider_context_reductions =
         load_timeline_provider_context_reductions_for_requests(access, &request_doc_ids).await?;
-    if session_ids.is_empty() || root_session_id.is_none() {
-        rendered_requests.extend(
-            load_timeline_rendered_requests_for_request(access, &request.request_id).await?,
-        );
-    }
 
     let request_bindings = timeline_request_bindings(&requests, &request)?;
     messages.retain(|row| {
@@ -502,6 +544,8 @@ mod goal_history;
 mod query_helpers;
 mod request_loaders;
 #[cfg(test)]
+mod request_tests;
+#[cfg(test)]
 mod tool_payload_tests;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod validation;
@@ -512,19 +556,19 @@ use context_loaders::load_timeline_session;
 pub use event_loaders::load_timeline_inference_calls_for_requests;
 use event_loaders::{
     load_timeline_compactions_for_requests, load_timeline_provider_context_reductions_for_requests,
-    load_timeline_rendered_request_refs, load_timeline_rendered_requests_for_request,
-    load_timeline_rendered_requests_for_requests, load_timeline_tool_observations_for_requests,
-    resolve_timeline_messages_for_requests,
+    load_timeline_rendered_request_refs, load_timeline_rendered_requests_for_requests,
+    load_timeline_tool_observations_for_requests, resolve_timeline_messages_for_requests,
 };
 use goal_history::load_timeline_goal_versions_for_session;
 use query_helpers::load_rows;
 use request_loaders::{
-    load_timeline_child_requests, load_timeline_request_by_id, load_timeline_requests_for_session,
+    load_timeline_child_requests, load_timeline_requests_for_session, load_timeline_root_request,
+    RootRequest,
 };
 use validation::{
     ensure_unique_timeline_request_ids, merge_timeline_request, request_scoped_row_is_in_timeline,
-    timeline_request_bindings, timeline_request_doc_ids, timeline_session_ids,
-    validate_child_tool_bridges, validate_request_scoped_rows,
+    timeline_request_bindings, timeline_request_doc_ids, validate_child_tool_bridges,
+    validate_request_scoped_rows,
 };
 
 #[cfg(test)]

@@ -734,7 +734,7 @@ pub fn answer(intent: &Intent) -> Vec<Update> {
             tab: *tab,
             image: Err(NOT_WIRED.to_string()),
         }],
-        Intent::ReadSentImages { tab, request } => vec![Update::SentImages {
+        Intent::ReadSentImages { tab, request, .. } => vec![Update::SentImages {
             tab: *tab,
             request: request.clone(),
             images: Err(NOT_WIRED.to_string()),

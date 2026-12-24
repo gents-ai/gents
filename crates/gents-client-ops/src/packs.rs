@@ -242,6 +242,7 @@ pub async fn dynamic_workflows(home: PathBuf) -> Result<Value> {
             .expect("a group has a run");
         let agent_did = gents_session::session::origin::load_session(
             &access,
+            &latest.scope.node_did,
             &latest.session_id,
             latest.scope.requester_did.as_deref(),
         )

@@ -407,6 +407,7 @@ pub(crate) async fn consume_folded_in_txn(
     crate::request::hooks::points::request_terminal(
         txn,
         &consumption.node_did,
+        &consumption.folded_request_doc_id,
         &request_id,
         RequestLifecycleState::Superseded,
         FOLDED_REASON,
@@ -462,7 +463,7 @@ pub async fn load_consumed_folded_inputs(
         return Ok(Vec::new());
     }
     use gents_protocol::document_query::{
-        fields::agent_request as fields, Filter, Query, Selection,
+        fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
     };
     let query = Query::select(
         Selection::doc_id()
@@ -472,6 +473,7 @@ pub async fn load_consumed_folded_inputs(
     )
     .filter(Filter::eq(fields::NODE_DID, head.node_did.as_str()))
     .filter(Filter::eq(fields::SESSION_ID, head.session_id.as_str()))
+    .filter(filed_under_session(&head.node_did, &head.session_id))
     .filter(Filter::eq(
         fields::SUPERSEDED_BY_REQUEST_DOC_ID,
         head.doc_id.as_str(),

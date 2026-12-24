@@ -137,6 +137,9 @@ mod user_write_conformance;
 pub use acp::nac::NodePermission;
 pub use pack_effect::{PackApprovalError, PackEffectApprover, PackReplayTransport};
 pub use subscription::{GraphqlSubscription, SubscriptionEnd, SUBSCRIPTION_RENEWAL_PERIOD};
+pub use txn::configuration_admission;
+#[cfg(feature = "embedded-node")]
+pub use txn::configuration_rows::ConfigurationRows;
 #[cfg(feature = "embedded-node")]
 pub use txn::reconcile_tool_permissions_as_node;
 pub use txn::TRACING_TARGET as TXN_TRACING_TARGET;
@@ -253,8 +256,8 @@ pub use txn::{
     actor_admitted, check_runtime_actor_authority, ensure_access_for_runtime_path,
     is_runtime_actor_authority_error, required_authority, ActingPrincipal, CallbackAgentSelection,
     ConfigApplyTxn, ConfigCursor, EventCursorSeedOutcome, IdempotentTransactionRetry,
-    NativeOperationAbandoned, ReceiptWriteError, ReentrantEmbeddedWrite, RequiredAuthority,
-    RuntimeActorAuthorityError, RuntimePath, TransactionFinalityError,
+    NativeOperationAbandoned, OwnedRows, OwnedRowsQuery, ReceiptWriteError, ReentrantEmbeddedWrite,
+    RequiredAuthority, RuntimeActorAuthorityError, RuntimePath, TransactionFinalityError,
 };
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use txn::{arm_node_operation_commit_timeout, NodeOperationFaultHandle};
@@ -861,10 +864,31 @@ pub trait ConfigRead: Send + Sync {
     ) -> Result<Value> {
         Err(ConfigClientError::ReadVariablesUnsupported)
     }
+
+    /// Configuration rows of `node_did`, admitted as
+    /// [`ConfigApplyTxn::execute_configuration`] admits them.
+    async fn execute_configuration_read(
+        &self,
+        _node_did: &str,
+        _document: &str,
+        _collections: &[&str],
+    ) -> Result<Value> {
+        Err(ConfigClientError::ConfigurationReadUnsupported)
+    }
 }
 
 #[async_trait::async_trait]
 impl ConfigRead for ConfigAccess {
+    async fn execute_configuration_read(
+        &self,
+        node_did: &str,
+        document: &str,
+        collections: &[&str],
+    ) -> Result<Value> {
+        self.execute_configuration(node_did, document, collections)
+            .await
+    }
+
     async fn execute_read(&self, document: &str) -> Result<Value> {
         self.execute(document).await
     }
@@ -884,6 +908,16 @@ impl ConfigRead for ConfigAccess {
 
 #[async_trait::async_trait]
 impl ConfigRead for ConfigApplyTxn<'_> {
+    async fn execute_configuration_read(
+        &self,
+        node_did: &str,
+        document: &str,
+        collections: &[&str],
+    ) -> Result<Value> {
+        self.execute_configuration(node_did, document, collections)
+            .await
+    }
+
     async fn execute_read(&self, document: &str) -> Result<Value> {
         graphql::ensure_query_document(document)?;
         self.execute(document).await
@@ -924,6 +958,17 @@ impl ConfigAccess {
         Self::Local(Box::new(
             LocalConfigAccess::new(node).with_identity(identity),
         ))
+    }
+
+    /// Reads as the Node `node` serves: what it configures is its own key's to
+    /// read, and an anonymous read finds no document that has an owner.
+    #[cfg(feature = "embedded-node")]
+    pub fn local_as_served_node(node: &Arc<Node>) -> Result<Self> {
+        let Some(did) = node.node_identity_did() else {
+            return Ok(Self::local(Arc::clone(node)));
+        };
+        let did = identity::Did::new(did).map_err(ConfigClientError::RelationshipTargetIdentity)?;
+        Ok(Self::local_as(Arc::clone(node), did))
     }
 
     /// Carry the Vera delegation the direct request this access serves

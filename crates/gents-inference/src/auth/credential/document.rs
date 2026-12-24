@@ -8,17 +8,18 @@ use super::*;
 pub(super) const OAUTH_CREDENTIAL_FIELDS: &str = "_docID credential_id node_did provider access_token refresh_token id_token account_id chatgpt_plan_type is_fedramp access_token_expires_at last_refresh enabled account_ref connected_at provider_account_key label";
 /// What an account listing selects: no token, which only the runtime that
 /// holds the account reads (Lean `AccountListing.summaryFields`).
-pub(super) const OAUTH_SUMMARY_FIELDS: &str = "credential_id node_did provider account_id account_email chatgpt_plan_type access_token_expires_at last_refresh enabled account_ref connected_at provider_account_key label";
+pub(super) const OAUTH_SUMMARY_FIELDS: &str = "_docID credential_id node_did provider account_id account_email chatgpt_plan_type access_token_expires_at last_refresh enabled account_ref connected_at provider_account_key label";
 pub(super) const OAUTH_PICK_FIELDS: &str =
     "_docID credential_id node_did provider enabled account_ref connected_at provider_account_key";
 
+/// Every row that names `credential_id`: the ID is unique only within one
+/// Node, so the reader admits the rows before it picks one.
 pub fn oauth_credential_by_id_query(credential_id: &str) -> String {
     let credential_id = gents_store::graphql::escape_graphql_string(credential_id);
     format!(
         r#"query {{
             OAuthCredential(
-                filter: {{ credential_id: {{ _eq: "{credential_id}" }} }},
-                limit: 1
+                filter: {{ credential_id: {{ _eq: "{credential_id}" }} }}
             ) {{
                 {OAUTH_CREDENTIAL_FIELDS}
             }}

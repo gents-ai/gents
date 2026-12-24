@@ -319,20 +319,18 @@ mod tests {
         let node_did = escape_graphql_string(home.did());
         let trial_req = ConfigAccess::write_local(
             &home.node,
-            "eval.test.live_request",
-            &format!(
+            "eval.test.live_request", &gents_store::test_support::filed_rows(&home.node, &format!(
                 r#"mutation {{ create_AgentRequest(input: {{ request_id: "trial-req", purpose: "normal", node_did: "{node_did}", requester_did: "{node_did}", agent_did: "trial-agent", session_id: "trial-session", content: "x", execution_origin: "interactive", lifecycle_state: "processing", created_at: "2026-01-01T00:00:00Z" }}) {{ _docID }} }}"#
-            ),
+            )).await,
         )
         .await
         .unwrap();
         let trial_req_doc = created_doc_id(&trial_req, "AgentRequest").unwrap();
         let foreign_req = ConfigAccess::write_local(
             &home.node,
-            "eval.test.foreign_request",
-            &format!(
+            "eval.test.foreign_request", &gents_store::test_support::filed_rows(&home.node, &format!(
                 r#"mutation {{ create_AgentRequest(input: {{ request_id: "foreign-req", purpose: "normal", node_did: "{node_did}", requester_did: "did:key:foreign", agent_did: "foreign-agent", session_id: "foreign-session", content: "y", execution_origin: "interactive", lifecycle_state: "processing", created_at: "2026-01-01T00:00:00Z" }}) {{ _docID }} }}"#
-            ),
+            )).await,
         )
         .await
         .unwrap();
@@ -349,6 +347,7 @@ mod tests {
                 r#"mutation {{ create_InferenceCall(input: {{ call_id: "foreign", request_id: "foreign-req", request_doc_id: "{foreign_req_doc}", node_did: "{node_did}", call_seq: 0, call_state: "completed", prompt_tokens: 9999, completion_tokens: 8888 }}) {{ _docID }} }}"#
             ),
         ] {
+            let mutation = gents_store::test_support::filed_rows(&home.node, &mutation).await;
             ConfigAccess::write_local(&home.node, "eval.test.live_usage", &mutation)
                 .await
                 .unwrap();

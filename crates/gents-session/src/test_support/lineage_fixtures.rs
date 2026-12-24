@@ -16,73 +16,66 @@ pub async fn started_node(name: &str) -> gents_store::test_support::TestStore {
 /// A fixed test key, so fixture rows can name its DID as a constant.
 pub fn fixture_signer() -> gents_store::identity::KeyIdentity {
     use gents_store::identity::NodeIdentity as _;
-    use std::io::Write as _;
-    // A named temporary file is created private to its owner, as a key must be.
-    let mut key = tempfile::NamedTempFile::new().unwrap();
-    key.write_all(&crypto::ed25519_key_from_seed(&[7; 32]).unwrap())
-        .unwrap();
-    let signer = gents_store::identity::KeyIdentity::load_existing(key.path(), None).unwrap();
+    let signer = fixture_key(7);
     assert_eq!(signer.did(), FIXTURE_DID);
     signer
 }
 
+/// The test key `seed` always derives.
+pub fn fixture_key(seed: u8) -> gents_store::identity::KeyIdentity {
+    use std::io::Write as _;
+    // A named temporary file is created private to its owner, as a key must be.
+    let mut key = tempfile::NamedTempFile::new().unwrap();
+    key.write_all(&crypto::ed25519_key_from_seed(&[seed; 32]).unwrap())
+        .unwrap();
+    gents_store::identity::KeyIdentity::load_existing(key.path(), None).unwrap()
+}
+
 /// Write `session` as creation writes a started session: the immutable
-/// starter index at create, then the receipt [`fixture_signer`] signs for
+/// starter index at create, then the receipt `signer`, its requester, signs for
 /// the created physical document, binding `source`, `parent` and `opening`.
 pub async fn create_started_session(
     node: &defra_node::Node,
-    mut session: gents_protocol::session::AgentSession,
+    signer: &gents_store::identity::KeyIdentity,
+    session: gents_protocol::session::AgentSession,
     source: gents_protocol::session::SessionReference,
     parent: &str,
     opening: &str,
     cause: gents_protocol::session::SessionCreationCause,
 ) -> String {
-    use gents_protocol::session::{
-        SessionCreationReceipt, SessionCreationStarter, SessionProvenance,
-    };
-    use gents_store::identity::NodeIdentity as _;
-    assert_eq!(
-        session.node_did, FIXTURE_DID,
-        "the fixture key signs receipts"
-    );
-    let mut provenance = session.provenance.take().unwrap_or_default();
-    provenance.parent_request_doc_id = Some(parent.to_owned());
-    provenance.opening_request_doc_id = Some(opening.to_owned());
-    provenance.started_by = Some(source.clone());
-    session.provenance = Some(provenance);
-    let mut input = serde_json::to_value(&session).unwrap();
-    input["started_by_node_did"] = source.node_did.clone().into();
-    input["started_by_session_id"] = source.session_id.clone().into();
+    let doc_id = open_session(node, &session, Some(&source)).await;
+    record_start(
+        node, signer, &doc_id, session, source, parent, opening, cause,
+    )
+    .await;
+    doc_id
+}
+
+/// Create `session`, indexed under the session that starts it.
+pub async fn open_session(
+    node: &defra_node::Node,
+    session: &gents_protocol::session::AgentSession,
+    source: Option<&gents_protocol::session::SessionReference>,
+) -> String {
+    let mut input = serde_json::to_value(session).unwrap();
+    if let Some(source) = source {
+        input["started_by_node_did"] = source.node_did.clone().into();
+        input["started_by_session_id"] = source.session_id.clone().into();
+    }
     let input = gents_protocol::graphql::graphql_input_literal(&input).unwrap();
-    let doc_id = run(
+    run(
         node,
         format!("mutation {{ create_AgentSession(input: {input}) {{ _docID }} }}"),
         "AgentSession",
     )
-    .await;
-    let mut receipt = SessionCreationReceipt {
-        node_did: session.node_did.clone(),
-        session_id: session.session_id.clone(),
-        session_doc_id: doc_id.clone(),
-        requester_did: session.requester_did.clone(),
-        agent_did: session.agent_did.clone(),
-        opening_request_doc_id: opening.to_owned(),
-        cause,
-        cause_binding: "fixture-call".to_owned(),
-        starter: Some(SessionCreationStarter {
-            source,
-            parent_request_doc_id: parent.to_owned(),
-        }),
-        signature: Vec::new(),
-    };
-    receipt.signature = fixture_signer()
-        .sign(&receipt.signing_payload())
-        .await
-        .unwrap();
-    let provenance = SessionProvenance {
-        creation_receipt: Some(receipt),
-        ..session.provenance.unwrap()
-    };
+    .await
+}
+
+async fn update_provenance(
+    node: &defra_node::Node,
+    doc_id: &str,
+    provenance: &gents_protocol::session::SessionProvenance,
+) {
     let input = gents_protocol::graphql::graphql_input_literal(
         &serde_json::json!({ "provenance": provenance }),
     )
@@ -90,20 +83,79 @@ pub async fn create_started_session(
     let response = node
         .execute(&format!(
             r#"mutation {{ update_AgentSession(docID: "{}", input: {input}) {{ _docID }} }}"#,
-            escape_graphql_string(&doc_id)
+            escape_graphql_string(doc_id)
         ))
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
-    doc_id
 }
 
-/// A fixture session with no provenance.
+#[allow(clippy::too_many_arguments)]
+async fn record_start(
+    node: &defra_node::Node,
+    signer: &gents_store::identity::KeyIdentity,
+    doc_id: &str,
+    session: gents_protocol::session::AgentSession,
+    source: gents_protocol::session::SessionReference,
+    parent: &str,
+    opening: &str,
+    cause: gents_protocol::session::SessionCreationCause,
+) {
+    let provenance =
+        started_provenance(signer, doc_id, session, source, parent, opening, cause).await;
+    update_provenance(node, doc_id, &provenance).await;
+}
+
+/// `session`'s provenance once `opening` is written: started by `source`'s
+/// request `parent`, as the receipt `signer`, its requester, signs says.
+pub async fn started_provenance(
+    signer: &dyn gents_store::identity::NodeIdentity,
+    doc_id: &str,
+    session: gents_protocol::session::AgentSession,
+    source: gents_protocol::session::SessionReference,
+    parent: &str,
+    opening: &str,
+    cause: gents_protocol::session::SessionCreationCause,
+) -> gents_protocol::session::SessionProvenance {
+    use gents_protocol::session::{
+        SessionCreationReceipt, SessionCreationStarter, SessionProvenance,
+    };
+    assert_eq!(
+        session.requester_did.as_deref(),
+        Some(signer.did()),
+        "the requester signs the receipt"
+    );
+    let mut receipt = SessionCreationReceipt {
+        node_did: session.node_did,
+        session_id: session.session_id,
+        session_doc_id: doc_id.to_owned(),
+        requester_did: session.requester_did,
+        agent_did: session.agent_did,
+        opening_request_doc_id: opening.to_owned(),
+        cause,
+        cause_binding: "fixture-call".to_owned(),
+        starter: Some(SessionCreationStarter {
+            source: source.clone(),
+            parent_request_doc_id: parent.to_owned(),
+        }),
+        signature: Vec::new(),
+    };
+    receipt.signature = signer.sign(&receipt.signing_payload()).await.unwrap();
+    SessionProvenance {
+        parent_request_doc_id: Some(parent.to_owned()),
+        opening_request_doc_id: Some(opening.to_owned()),
+        started_by: Some(source),
+        creation_receipt: Some(receipt),
+        ..session.provenance.unwrap_or_default()
+    }
+}
+
+/// A fixture session of the Agent `did` with no provenance.
 pub fn fixture_session(did: &str, session_id: &str) -> gents_protocol::session::AgentSession {
     gents_protocol::session::AgentSession {
         session_id: session_id.into(),
         node_did: did.into(),
         requester_did: Some(did.into()),
-        agent_did: "worker".into(),
+        agent_did: did.into(),
         created_at: "2026-09-26T00:00:00Z".into(),
         closed_at: None,
         archived_at: None,
@@ -117,7 +169,9 @@ pub fn fixture_session(did: &str, session_id: &str) -> gents_protocol::session::
 }
 
 async fn run(node: &defra_node::Node, mutation: String, collection: &str) -> String {
-    let response = node.execute(&mutation).await;
+    let response = node
+        .execute(&gents_store::test_support::filed_rows(node, &mutation).await)
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
     gents_store::graphql::single_mutation_document(&response, &format!("create_{collection}"))
         .unwrap()
@@ -139,7 +193,8 @@ fn request_input(
     let mut input = vec![
         format!("node_did: {}", quoted(did)),
         format!("requester_did: {}", quoted(did)),
-        r#"agent_did: "worker", content: "work", lifecycle_state: "completed", backend_id: "", execution_origin: "interactive", failure_reason: "", retry_count: 0"#.to_owned(),
+        format!("agent_did: {}", quoted(did)),
+        r#"content: "work", lifecycle_state: "completed", backend_id: "", execution_origin: "interactive", failure_reason: "", retry_count: 0"#.to_owned(),
         format!("execution_lease_secs: {nonce}"),
     ];
     for (field, value) in row.as_object().expect("case row") {
@@ -223,6 +278,20 @@ pub async fn seed_lineage_case(
     let model_id = |row: &Value| text(row, "_docID").expect("row _docID");
     let case_ids: Vec<String> = rows.iter().map(model_id).collect();
     let case_ids: Vec<&str> = case_ids.iter().map(String::as_str).collect();
+    let mut session_docs = BTreeMap::<&str, String>::new();
+    for row in rows {
+        let session = row["session_id"].as_str().expect("row session_id");
+        if session_docs.contains_key(session) {
+            continue;
+        }
+        let start = SessionStart::of(rows, session);
+        let source = start
+            .opening
+            .and(start.source)
+            .map(|source| session_reference(did, source));
+        let doc = open_session(node, &fixture_session(did, session), source.as_ref()).await;
+        session_docs.insert(session, doc);
+    }
     let mut ids = BTreeMap::<String, String>::new();
     loop {
         let next = rows
@@ -265,79 +334,71 @@ pub async fn seed_lineage_case(
         "plan_contradiction: a lineage row is caused by a row that is never written"
     );
     let mapped = |id: &str| ids.get(id).cloned().unwrap_or_else(|| id.to_owned());
-    let mut sessions = Vec::<&str>::new();
-    for row in rows {
-        let session = row["session_id"].as_str().expect("row session_id");
-        if sessions.contains(&session) {
-            continue;
+    for (session, doc) in session_docs {
+        let start = SessionStart::of(rows, session);
+        // A recorded opening is creation evidence; its receipt names the starter.
+        if let (Some(parent), Some(source), Some(opening)) =
+            (start.parent, start.source, start.opening)
+        {
+            record_start(
+                node,
+                &fixture_signer(),
+                &doc,
+                fixture_session(did, session),
+                session_reference(did, source),
+                &mapped(parent),
+                &mapped(opening),
+                gents_protocol::session::SessionCreationCause::AgentNew,
+            )
+            .await;
+        } else if start.parent.is_some() || start.opening.is_some() {
+            let provenance = gents_protocol::session::SessionProvenance {
+                parent_request_doc_id: start.parent.map(mapped),
+                opening_request_doc_id: start.opening.map(mapped),
+                ..Default::default()
+            };
+            update_provenance(node, &doc, &provenance).await;
         }
-        sessions.push(session);
-        let own: Vec<&Value> = rows
-            .iter()
-            .filter(|other| other["session_id"].as_str() == Some(session))
-            .collect();
-        let mut openings: Vec<&str> = own
-            .iter()
-            .filter_map(|other| other["opening_request_doc_id"].as_str())
+    }
+    ids
+}
+
+/// What a case's rows record of how `session` began.
+struct SessionStart<'a> {
+    parent: Option<&'a str>,
+    source: Option<&'a str>,
+    opening: Option<&'a str>,
+}
+
+impl<'a> SessionStart<'a> {
+    fn of(rows: &'a [Value], session: &str) -> Self {
+        let own = || rows.iter().filter(|row| row["session_id"] == session);
+        let mut openings: Vec<&str> = own()
+            .filter_map(|row| row["opening_request_doc_id"].as_str())
             .collect();
         openings.dedup();
         assert!(
             openings.len() <= 1,
             "plan_contradiction: {session} records two opening requests"
         );
-        let parent = own
-            .iter()
-            .find_map(|other| other["caused_by_parent_request_doc_id"].as_str());
+        let parent = own().find_map(|row| row["caused_by_parent_request_doc_id"].as_str());
         let source = parent.and_then(|parent| {
             rows.iter()
-                .find(|other| other["_docID"].as_str() == Some(parent))?["session_id"]
+                .find(|row| row["_docID"].as_str() == Some(parent))?["session_id"]
                 .as_str()
         });
-        // A recorded opening is creation evidence; its receipt names the starter.
-        if let (Some(parent), Some(source), Some(opening)) = (parent, source, openings.first()) {
-            create_started_session(
-                node,
-                fixture_session(did, session),
-                gents_protocol::session::SessionReference {
-                    node_did: did.to_owned(),
-                    session_id: source.to_owned(),
-                    requester_did: Some(did.to_owned()),
-                },
-                &mapped(parent),
-                &mapped(opening),
-                gents_protocol::session::SessionCreationCause::AgentNew,
-            )
-            .await;
-            continue;
+        Self {
+            parent,
+            source,
+            opening: openings.first().copied(),
         }
-        let mut provenance = Vec::new();
-        if let Some(parent) = parent {
-            provenance.push(format!(
-                r#"parent_request_doc_id: "{}""#,
-                escape_graphql_string(&mapped(parent))
-            ));
-        }
-        if let Some(opening) = openings.first() {
-            provenance.push(format!(
-                r#"opening_request_doc_id: "{}""#,
-                escape_graphql_string(&mapped(opening))
-            ));
-        }
-        let provenance = if provenance.is_empty() {
-            String::new()
-        } else {
-            format!(", provenance: {{ {} }}", provenance.join(", "))
-        };
-        let session = escape_graphql_string(session);
-        let did = escape_graphql_string(did);
-        run(
-            node,
-            format!(
-                r#"mutation {{ create_AgentSession(input: {{ session_id: "{session}", node_did: "{did}", requester_did: "{did}", agent_did: "worker", created_at: "2026-09-26T00:00:00Z"{provenance} }}) {{ _docID }} }}"#
-            ),
-            "AgentSession",
-        )
-        .await;
     }
-    ids
+}
+
+pub fn session_reference(did: &str, session: &str) -> gents_protocol::session::SessionReference {
+    gents_protocol::session::SessionReference {
+        node_did: did.to_owned(),
+        session_id: session.to_owned(),
+        requester_did: Some(did.to_owned()),
+    }
 }

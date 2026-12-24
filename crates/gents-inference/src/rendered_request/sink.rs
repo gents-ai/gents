@@ -143,7 +143,7 @@ impl DefraRenderedRequestSink {
                             .field(fields::REQUEST_JSON)
                             .field(fields::PROVENANCE_JSON),
                     )
-                    .filter(Filter::eq(fields::SESSION_DOC_ID, session_doc_id.as_str()))
+                    .filter(Filter::eq(fields::FILED_UNDER_ID, session_doc_id.as_str()))
                     .filter(Filter::eq(fields::CAPTURE_KEY, capture_key))
                     .limit(2)
                     .render();
@@ -194,6 +194,7 @@ impl DefraRenderedRequestSink {
             };
             Create::new(
                 Input::new()
+                    .set(fields::FILED_UNDER_ID, session_doc_id)
                     .set(fields::CAPTURE_KEY, &rendered.capture_key)
                     .set(fields::REQUEST_DOC_ID, &rendered.request_doc_id)
                     .set(fields::REQUEST_COMMIT_CID, &rendered.request_commit_cid)
@@ -260,13 +261,16 @@ impl DefraRenderedRequestSink {
 
     async fn persist_inference_call_context_accounting_in_txn(
         txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+        rendered: &RenderedCompletionRequest,
         call_id: &str,
         accounting_json: &str,
     ) -> Result<()> {
         let call_id = escape_graphql_string(call_id);
+        let filed_under =
+            gents_protocol::session::filed_under_filter(&rendered.node_did, &rendered.session_id);
         let query = format!(
             r#"query {{
-                InferenceCall(filter: {{ call_id: {{ _eq: "{call_id}" }} }}, limit: 2) {{
+                InferenceCall(filter: {{ call_id: {{ _eq: "{call_id}" }}, {filed_under} }}, limit: 2) {{
                     _docID
                     context_accounting_json
                 }}
@@ -308,8 +312,7 @@ impl DefraRenderedRequestSink {
         let mutation = format!(
             r#"mutation {{
                 update_InferenceCall(
-                    docID: "{doc_id}",
-                    filter: {{ call_id: {{ _eq: "{call_id}" }} }},
+                    filter: {{ _docID: {{ _eq: "{doc_id}" }}, call_id: {{ _eq: "{call_id}" }}, {filed_under} }},
                     input: {{
                         context_accounting_json: "{accounting_json}"
                     }}
@@ -412,6 +415,7 @@ impl DefraRenderedRequestSink {
                     if let Some((call_id, accounting_json)) = context_accounting {
                         Self::persist_inference_call_context_accounting_in_txn(
                             txn,
+                            rendered,
                             call_id,
                             accounting_json,
                         )
@@ -447,6 +451,7 @@ impl DefraRenderedRequestSink {
                         .transact_write("rendered_request.reconcile_context_accounting", |txn| {
                             Box::pin(Self::persist_inference_call_context_accounting_in_txn(
                                 txn,
+                                &rendered,
                                 call_id,
                                 accounting_json,
                             ))
@@ -681,11 +686,10 @@ pub(crate) struct StoredBlockRow {
     pub(crate) content_key: String,
 }
 
-/// Exact-match composite lookup for a single `(session_doc_id, content_key)`
-/// block. Exact equality on both fields plans `ExactMatch` on both fresh
-/// `(content_key, session_doc_id)` and migrated `(session_doc_id, content_key)`
-/// unique indexes without falling back to a session-wide `PrefixScan` when
-/// Sagax selects by shape or `_in` ties at `ESTIMATE_CAP`.
+/// Exact-match composite lookup for a single block filed under a session.
+/// Exact equality on both fields plans `ExactMatch` on the unique index
+/// `(content_key, _filed_underID)` without falling back to a session-wide
+/// `PrefixScan` when Sagax selects by shape or `_in` ties at `ESTIMATE_CAP`.
 pub(crate) struct StoredBlockByKey<'a> {
     session_doc_id: &'a str,
     content_key: &'a str,
@@ -701,7 +705,7 @@ impl gents_protocol::views::View for StoredBlockByKey<'_> {
         };
         Query::select(Selection::doc_id().field(fields::CONTENT_KEY))
             .filter(Filter::eq(fields::CONTENT_KEY, self.content_key))
-            .filter(Filter::eq(fields::SESSION_DOC_ID, self.session_doc_id))
+            .filter(Filter::eq(fields::FILED_UNDER_ID, self.session_doc_id))
             .limit(2)
     }
 }
@@ -777,6 +781,7 @@ async fn create_blocks_in_txn(
                     "capture block bytes must be valid UTF-8; chunk boundaries land on character boundaries",
                 )?;
                 Ok(serde_json::json!({
+                    "_filed_underID": scope.session_doc_id,
                     "session_doc_id": scope.session_doc_id,
                     "agent_did": scope.agent_did,
                     "content_key": block.content_key,

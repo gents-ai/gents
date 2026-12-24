@@ -47,15 +47,14 @@ async fn watched_collections_resolves_grouped_event_group_state_to_event_source_
         .unwrap();
     access
         .write(
-            "test.seed_grouped_fires",
-            &format!(
+            "test.seed_grouped_fires", &gents_store::test_support::filed_rows_as(&access, &format!(
                 r#"mutation {{
                     create_TriggerFire(input: [
-                        {{ owner_did: "{escaped}", fire_key: "fk-group", fire_sequence: 1, trigger_id: "quorum-trigger", task_id: "t1", source_collection: "EventGroupState", source_doc_id: "grp-1", request_id: "req-group" }},
-                        {{ owner_did: "{escaped}", fire_key: "fk-direct", fire_sequence: 2, trigger_id: "direct-trigger", task_id: "t2", source_collection: "DirectDoc", source_doc_id: "doc-1", request_id: "req-direct" }}
+                        {{ owner_did: "{escaped}", session_id: "fk-group", fire_key: "fk-group", fire_sequence: 1, trigger_id: "quorum-trigger", task_id: "t1", source_collection: "EventGroupState", source_doc_id: "grp-1", request_id: "req-group" }},
+                        {{ owner_did: "{escaped}", session_id: "fk-direct", fire_key: "fk-direct", fire_sequence: 2, trigger_id: "direct-trigger", task_id: "t2", source_collection: "DirectDoc", source_doc_id: "doc-1", request_id: "req-direct" }}
                     ]) {{ _docID }}
                 }}"#,
-            ),
+            )).await,
         )
         .await
         .unwrap();
@@ -81,14 +80,13 @@ async fn watched_collections_resolves_grouped_event_group_state_to_event_source_
     let escaped_other = escape_graphql_string(other_node.did());
     access
         .write(
-            "test.seed_other_node_trigger",
-            &format!(
+            "test.seed_other_node_trigger", &gents_store::test_support::filed_rows_as(&access, &format!(
                 r#"mutation {{
                     create_EventSource(input: {{ node_did: "{escaped_other}", event_source_id: "foreign-src", source_collection: "ForeignCollection", event_kind: "created" }}) {{ _docID }}
                     create_Trigger(input: {{ node_did: "{escaped_other}", trigger_id: "foreign-only-trigger", task_id: "t1", source: {{ kind: "event", event_source_id: "foreign-src" }}, enabled: true }}) {{ _docID }}
-                    create_TriggerFire(input: {{ owner_did: "{escaped}", fire_key: "fk-foreign", fire_sequence: 3, trigger_id: "foreign-only-trigger", task_id: "t1", source_collection: "EventGroupState", source_doc_id: "grp-2", request_id: "req-foreign" }}) {{ _docID }}
+                    create_TriggerFire(input: {{ owner_did: "{escaped}", session_id: "fk-foreign", fire_key: "fk-foreign", fire_sequence: 3, trigger_id: "foreign-only-trigger", task_id: "t1", source_collection: "EventGroupState", source_doc_id: "grp-2", request_id: "req-foreign" }}) {{ _docID }}
                 }}"#,
-            ),
+            )).await,
         )
         .await
         .unwrap();

@@ -21,13 +21,12 @@ struct World {
 async fn session(access: &ConfigAccess, node_did: &str, agent_did: &str, id: &str) -> String {
     let created = access
         .write(
-            "test.change_fault.session",
-            &format!(
+            "test.change_fault.session", &crate::test_support::filed_rows_as(access, &format!(
                 r#"mutation {{ create_AgentSession(input: {{node_did: "{}", session_id: "{}", agent_did: "{}", created_at: "2026-11-04T00:00:00Z"}}) {{_docID}} }}"#,
                 escape_graphql_string(node_did),
                 escape_graphql_string(id),
                 escape_graphql_string(agent_did)
-            ),
+            )).await,
         )
         .await
         .unwrap();
@@ -84,7 +83,7 @@ impl World {
                     txn.execute_with_variables(
                         "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
                         &json!({"input": {"node_did": self.node_did, "session_id": "own",
-                            "session_doc_id": self.own_session, "agent_did": self.agent_did,
+                            "_filed_underID": self.own_session, "session_doc_id": self.own_session, "agent_did": self.agent_did,
                             "creator_did": self.agent_did, "parent_linked": false, "message_key": key,
                             "sequence": 1, "role": "assistant", "created_at": "2026-11-04T00:00:00Z"}}),
                     )

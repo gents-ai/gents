@@ -35,7 +35,6 @@ pub(super) const CALLBACK_CONFIG_COLLECTIONS: &[&str] =
 pub(super) const CALLBACK_LIFECYCLE_COLLECTIONS: &[&str] = &[
     "CallbackBinding",
     "CallbackInvocation",
-    "CallbackResult",
     "Callback",
     "EventSource",
 ];
@@ -118,7 +117,6 @@ impl CallbackEngine {
             lifecycle_subscription: None,
             config_collection_ids: RapidHashSet::new(),
             invocation_collection_id: None,
-            result_collection_id: None,
             desired_collections: RapidHashSet::new(),
             active_binding_agents: RapidHashSet::new(),
             loaded_bindings: Vec::new(),
@@ -171,12 +169,6 @@ impl CallbackEngine {
         self.invocation_collection_id = self
             .node
             .get_collection("CallbackInvocation")
-            .ok()
-            .flatten()
-            .map(|def| def.collection_id);
-        self.result_collection_id = self
-            .node
-            .get_collection("CallbackResult")
             .ok()
             .flatten()
             .map(|def| def.collection_id);
@@ -279,8 +271,7 @@ impl CallbackEngine {
     }
 
     pub(super) async fn reconcile_bindings(&mut self) {
-        let bindings = match load_enabled_binding_records(self.node.as_ref(), &self.node_did).await
-        {
+        let bindings = match load_enabled_binding_records(&self.node, &self.node_did).await {
             Ok(bindings) => bindings,
             Err(error) => {
                 tracing::warn!(%error, "callback engine failed to load CallbackBinding rows");
@@ -458,18 +449,16 @@ impl CallbackEngine {
             let rows = nuclei::select! {
                 biased;
                 _ = self.cancel.cancelled() => return Ok(()),
-                rows = load_source_rows(&access, collection, (collection == "CallbackResult").then_some("parent_linked"), None) => rows?,
+                rows = load_source_rows(&access, collection, None, None) => rows?,
             };
             let mut ids = RapidHashSet::new();
             for row in rows {
-                if collection != "CallbackResult" || row["parent_linked"].as_bool() == Some(true) {
-                    ids.insert(
-                        row["_docID"]
-                            .as_str()
-                            .context("callback source seed lacks document ID")?
-                            .to_owned(),
-                    );
-                }
+                ids.insert(
+                    row["_docID"]
+                        .as_str()
+                        .context("callback source seed lacks document ID")?
+                        .to_owned(),
+                );
             }
             self.seen_docs
                 .entry(collection.to_string())
@@ -1111,9 +1100,6 @@ impl CallbackEngine {
             return Ok(MaterializeOutcome::Inactive);
         }
         let access = self.access_for_agent(&binding.agent_did)?;
-        if !event_delivery::callback_result_ready(&access, collection, doc_id).await? {
-            return Ok(MaterializeOutcome::Unreadable);
-        }
         anyhow::ensure!(
             event.event_kind.as_deref().unwrap_or("created") == "created",
             "callback EventSource requires supported created event kind"

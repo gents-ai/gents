@@ -23,6 +23,36 @@ pub(super) async fn try_persist_command(
     Ok(document)
 }
 
+/// Persists `command` for a requester who may not write its session. The
+/// session's create gate refuses it first; filing it while `owner` briefly
+/// lets the requester work the session leaves the runtime a command to refuse.
+pub(super) async fn persist_unauthorized_command(
+    access: &gents_store::config_client::ConfigAccess,
+    owner: &gents_store::config_client::ConfigAccess,
+    command: &SessionGoalControl,
+) -> String {
+    use gents_store::config_client::TransactionFailure as _;
+    let refused = try_persist_command(access, command).await.unwrap_err();
+    assert!(
+        refused
+            .config_client_error()
+            .is_some_and(|error| error.is_create_refused()),
+        "{refused:#}"
+    );
+    let session = command.session_doc_id.as_deref().unwrap();
+    let requester = ::identity::Did::new(&command.requester_did).unwrap();
+    owner
+        .add_actor_relationship("AgentSession", session, "working_agent", &requester)
+        .await
+        .unwrap();
+    let document = persist_command(access, command).await;
+    owner
+        .delete_actor_relationship("AgentSession", session, "working_agent", &requester)
+        .await
+        .unwrap();
+    document
+}
+
 pub(super) async fn receipt(
     access: &gents_store::config_client::ConfigAccess,
     doc_id: &str,
@@ -312,7 +342,11 @@ async fn drive_signed_command(node: &FixtureNode, modeled_case: &SignedTransacti
         .sign(&command.signing_payload().unwrap())
         .await
         .unwrap();
-    let doc_id = persist_command(&access, &command).await;
+    let doc_id = if case.facts.authorized {
+        persist_command(&access, &command).await
+    } else {
+        persist_unauthorized_command(&access, &fixture.user_access(), &command).await
+    };
     let identity: Arc<dyn NodeIdentity> = fixture.identity.clone();
     assert_eq!(
         process_command(

@@ -430,6 +430,52 @@ async fn exact_capture_source_binds_canonical_assistant_across_request_versions(
 }
 
 #[nuclei::test]
+async fn a_capture_filed_under_another_session_leaves_the_turn_its_evidence() {
+    let replay = fixture().await;
+    replay
+        .insert_capture(RenderedRequestSource::ClaudeCliSubscription)
+        .await
+        .unwrap();
+    let candidate = replay.candidates().await.unwrap().remove(0);
+    let elsewhere = crate::test_support::create_agent_owned_session(
+        &replay.access,
+        &replay.node_did,
+        "elsewhere",
+        Some(&replay.requester_did),
+    )
+    .await;
+    let captured = fixture_query(
+        &replay.access,
+        "{ RenderedRequest { capture_key capture_version request_doc_id request_commit_cid request_id session_id node_did requester_did agent_did capture_scope turn_index attempt source request_json provenance_json } }",
+    )
+    .await;
+    let twin = &captured.data.as_ref().unwrap()["RenderedRequest"][0];
+    fixture_write(
+        &replay.access,
+        "mutation($input: RenderedRequestMutationInputArg!) { create_RenderedRequest(input: $input) { _docID } }",
+        &gents_store::test_support::filed_under(twin, &elsewhere),
+    )
+    .await
+    .unwrap();
+    let evidence = super::output::replay_tags::resolve_canonical_replay_tag(
+        &replay.access,
+        replay.scope(),
+        &replay.boundary,
+        &ReplayTag {
+            request_doc_id: replay.request_doc_id.clone(),
+            source: OutputSource::ProviderTurn {
+                scope: candidate.coordinate.scope,
+                turn_index: candidate.coordinate.turn_index,
+                attempt: candidate.coordinate.attempt,
+            },
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(evidence.len(), 1);
+}
+
+#[nuclei::test]
 async fn authored_assistant_is_history_not_provider_continuation() {
     let mut observed = fixture().await;
     observed.insert_authored_assistant().await;
@@ -551,7 +597,12 @@ async fn replay_resolution_reads_shared_request_once_and_keeps_every_physical_ca
             Box::pin(async move {
                 txn.execute_with_variables(
                     CREATE_AGENT_MESSAGE_MUTATION,
-                    &transcript_message_create_variables(&duplicate)?,
+                    &gents_store::test_support::filed_variables_in_txn(
+                        txn,
+                        "AgentMessage",
+                        transcript_message_create_variables(&duplicate)?,
+                    )
+                    .await,
                 )
                 .await
                 .map_err(anyhow::Error::from)
@@ -1028,7 +1079,7 @@ async fn a_capture_pinning_a_block_that_does_not_hash_drops_only_its_own_turn() 
         &fixture.access,
         "mutation($input: RenderedRequestBlockMutationInputArg!) { create_RenderedRequestBlock(input: $input) { _docID } }",
         &serde_json::json!({"input": {
-            "session_doc_id": session_doc_id,
+            "_filed_underID": session_doc_id, "session_doc_id": session_doc_id,
             "agent_did": fixture.agent.did(),
             "content_key": chunks[index].content_key,
             "payload": String::from_utf8(poisoned.clone()).unwrap(),

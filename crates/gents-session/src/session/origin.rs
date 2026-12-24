@@ -6,7 +6,8 @@ use serde_json::Value;
 use crate::session::public_request_filter;
 use gents_protocol::row::AgentRequestRow;
 use gents_protocol::session::{
-    decode_session_row, session_scope_filter, AgentSession, SessionScope, AGENT_SESSION_FIELDS,
+    decode_session_row, filed_session_scope_filter, filed_under_named_session,
+    session_scope_filter, AgentSession, SessionScope, AGENT_SESSION_FIELDS, FILED_UNDER_SELECTION,
 };
 use gents_store::config_client::{ConfigAccess, ConfigRead};
 use gents_store::graphql::{escape_graphql_string, graphql_string_list_literal};
@@ -41,6 +42,8 @@ pub struct SessionLineage {
     /// The DID whose signature verified the creation receipt that names
     /// `started_by`: the starting Agent for an `agent_new` or plugin-job cause.
     pub started_by_signer: Option<String>,
+    /// The sessions this session's own Agent proved it started
+    /// ([`proven_start`]).
     pub started: Vec<SessionLink>,
     pub sent: Vec<SessionLink>,
     pub received: Vec<SessionLink>,
@@ -99,6 +102,12 @@ fn decode_indexed_session(row: &Value) -> Result<gents_protocol::session::Sessio
         fields.remove("started_by_session_id");
     }
     Ok(decode_session_row(&row)?)
+}
+
+/// Whether a receipt `signer` signed proves that a session of `starting_agent`
+/// started another (Lean `SessionPartition.provenStart`).
+pub fn proven_start(signer: Option<&str>, starting_agent: Option<&str>) -> bool {
+    starting_agent.is_some_and(|agent| !agent.is_empty() && signer == Some(agent))
 }
 
 /// The verified starter of one `AgentSession` row selected with
@@ -167,6 +176,19 @@ async fn signed_verified_starter<R>(
 where
     R: ConfigRead + ?Sized,
 {
+    Ok(observed_session(access, scope)
+        .await?
+        .and_then(|(_, starter)| starter))
+}
+
+/// `scope`'s session and its [`signed_recorded_starter`].
+async fn observed_session<R>(
+    access: &R,
+    scope: &SessionScope,
+) -> Result<Option<(AgentSession, Option<(SessionLink, String)>)>>
+where
+    R: ConfigRead + ?Sized,
+{
     let filter = session_scope_filter(
         &scope.node_did,
         &scope.session_id,
@@ -182,8 +204,7 @@ where
     Ok(rows.first().and_then(|row| {
         let owner = decode_indexed_session(row).ok()?;
         (SessionScope::from(&owner.session) == *scope)
-            .then(|| signed_recorded_starter(row))
-            .flatten()
+            .then(|| (owner.session, signed_recorded_starter(row)))
     }))
 }
 
@@ -192,6 +213,8 @@ where
 pub struct ObservedStarter {
     pub session: AgentSession,
     pub starter: Option<SessionLink>,
+    /// The DID whose signature verified the receipt that names `starter`.
+    pub signer: Option<String>,
 }
 
 /// [`verified_recorded_starter`] for many scopes in batched reads. A scope
@@ -229,8 +252,10 @@ where
             };
             let scope = SessionScope::from(&owner.session);
             if wanted.contains(&scope) {
+                let (starter, signer) = signed_recorded_starter(&row).unzip();
                 found.entry(scope).or_default().push(ObservedStarter {
-                    starter: recorded_starter(&row),
+                    starter,
+                    signer,
                     session: owner.session,
                 });
             }
@@ -273,13 +298,29 @@ where
     Ok(scopes)
 }
 
+/// The sessions `requester_did` opened under the id `session_id`, on any Node.
+pub(crate) async fn load_sessions_named(
+    access: &ConfigAccess,
+    session_id: &str,
+    requester_did: &str,
+) -> Result<Vec<AgentSession>> {
+    let filter = format!(
+        r#"session_id: {{ _eq: "{}" }}, requester_did: {{ _eq: "{}" }}"#,
+        escape_graphql_string(session_id),
+        escape_graphql_string(requester_did)
+    );
+    sessions(access, &filter).await
+}
+
 pub async fn load_session(
     access: &ConfigAccess,
+    node_did: &str,
     session_id: &str,
     requester_did: Option<&str>,
 ) -> Result<Option<AgentSession>> {
     let mut filter = format!(
-        r#"session_id: {{ _eq: "{}" }}"#,
+        r#"node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }}"#,
+        escape_graphql_string(node_did),
         escape_graphql_string(session_id)
     );
     if let Some(requester) = requester_did {
@@ -488,7 +529,7 @@ pub async fn starting_request(
 ) -> Result<Option<AgentRequestRow>> {
     let filter = public_request_filter(&format!(
         r#"{}, caused_by_parent_request_doc_id: {{ _eq: "{}" }}"#,
-        session_scope_filter(
+        filed_session_scope_filter(
             &link.scope.node_did,
             &link.scope.session_id,
             link.scope.requester_did.as_deref(),
@@ -598,15 +639,15 @@ pub async fn requests_caused_by_calls<'a>(
         return Ok(Default::default());
     }
     let query = format!(
-        "{{AgentRequest(filter: {{{}}}) {{{SCOPE_FIELDS} request_id created_at caused_by_parent_tool_call_doc_id}}}}",
+        "{{AgentRequest(filter: {{{}}}) {{_docID requester_did {FILED_UNDER_SELECTION} request_id created_at caused_by_parent_tool_call_doc_id}}}}",
         public_request_filter(&format!(
             "caused_by_parent_tool_call_doc_id: {{ _in: {} }}",
             graphql_string_list_literal(call_doc_ids)
         ))
     );
-    Ok(group_caused(
-        &collection(access, &query, "AgentRequest").await?,
-    ))
+    let mut rows = collection(access, &query, "AgentRequest").await?;
+    rows.retain(filed_under_named_session);
+    Ok(group_caused(&rows))
 }
 
 /// The single-request projection, for session-message calls (`agent_new`,
@@ -632,12 +673,16 @@ pub async fn caused_requests<'a>(
 }
 
 pub async fn lineage(access: &ConfigAccess, scope: &SessionScope) -> Result<SessionLineage> {
-    let own_filter = session_scope_filter(
+    let own_filter = filed_session_scope_filter(
         &scope.node_did,
         &scope.session_id,
         scope.requester_did.as_deref(),
     );
-    let (started_by, started_by_signer) = signed_verified_starter(access, scope).await?.unzip();
+    let (agent, starter) = observed_session(access, scope)
+        .await?
+        .map(|(session, starter)| (session.agent_did, starter))
+        .unzip();
+    let (started_by, started_by_signer) = starter.flatten().unzip();
 
     let own_requests = collection(
         access,
@@ -718,8 +763,10 @@ pub async fn lineage(access: &ConfigAccess, scope: &SessionScope) -> Result<Sess
     )
     .await?;
     for row in indexed {
-        if let (Some(source), Ok(owner)) = (recorded_starter(&row), decode_indexed_session(&row)) {
-            if source.scope == *scope {
+        if let (Some((source, signer)), Ok(owner)) =
+            (signed_recorded_starter(&row), decode_indexed_session(&row))
+        {
+            if source.scope == *scope && proven_start(Some(&signer), agent.as_deref()) {
                 started.push(SessionLink {
                     scope: SessionScope::from(&owner.session),
                     cause_request_doc_id: source.cause_request_doc_id,
@@ -740,13 +787,15 @@ pub async fn lineage(access: &ConfigAccess, scope: &SessionScope) -> Result<Sess
 
     let mut sent = Vec::new();
     let query = format!(
-        "{{AgentRequest(filter: {{{}}}) {{{SCOPE_FIELDS} caused_by_parent_request_doc_id}}}}",
+        "{{AgentRequest(filter: {{{}}}) {{_docID requester_did {FILED_UNDER_SELECTION} caused_by_parent_request_doc_id}}}}",
         public_request_filter(&format!(
             "caused_by_parent_request_doc_id: {{ _in: {} }}",
             graphql_string_list_literal(own_doc_ids.iter().map(String::as_str))
         ))
     );
-    for row in collection(access, &query, "AgentRequest").await? {
+    let mut caused = collection(access, &query, "AgentRequest").await?;
+    caused.retain(filed_under_named_session);
+    for row in caused {
         let (Some(target), Some(cause)) = (
             scope_of_row(&row),
             row.get("caused_by_parent_request_doc_id")
@@ -1693,8 +1742,10 @@ where
         return Ok(None);
     }
     let fires = collection(access, &format!(
-        "{{TriggerFire(filter: {{owner_did: {{_eq: \"{}\"}}, request_id: {{_eq: \"{}\"}}}}, limit: 2) {{fire_key trigger_id task_id session_id source_collection source_doc_id}}}}",
-        escape_graphql_string(node), escape_graphql_string(&request.request_id),
+        "{{TriggerFire(filter: {{owner_did: {{_eq: \"{node}\"}}, filed_under: {{node_did: {{_eq: \"{node}\"}}, session_id: {{_eq: \"{session}\"}}}}, request_id: {{_eq: \"{}\"}}}}, limit: 2) {{fire_key trigger_id task_id session_id source_collection source_doc_id}}}}",
+        escape_graphql_string(&request.request_id),
+        node = escape_graphql_string(node),
+        session = escape_graphql_string(session),
     ), "TriggerFire").await?;
     let [fire] = fires.as_slice() else {
         return Ok(None);

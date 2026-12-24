@@ -821,14 +821,17 @@ impl App {
                     })
                     .collect();
                 opens.into_iter().for_each(|open| next.emit(open));
-                let shown = next.tabs.iter().filter(|tab| tab.session.is_some());
-                let lines = shown.flat_map(|tab| &tab.lines);
-                let requests: Vec<String> = lines
-                    .filter_map(|line| transcript::own_request(line).map(str::to_owned))
+                let watches: Vec<_> = next
+                    .tabs
+                    .iter()
+                    .filter_map(|tab| {
+                        let session = tab.session.clone()?;
+                        let own = tab.lines.iter().filter_map(transcript::own_request);
+                        let requests: Vec<_> = own.map(str::to_owned).collect();
+                        (!requests.is_empty()).then_some(Intent::Watch { session, requests })
+                    })
                     .collect();
-                if !requests.is_empty() {
-                    next.emit(Intent::Watch { requests });
-                }
+                watches.into_iter().for_each(|watch| next.emit(watch));
                 next.activate_tab(active);
             }
             None => {

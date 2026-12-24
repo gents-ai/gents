@@ -5,6 +5,7 @@ use crate::goal::test_helpers::grant_node_permissions;
 use gents_protocol::goal_control::{
     GoalControlOutcome, GoalOperation, GoalRevision, SESSION_GOAL_CONTROL_VERSION,
 };
+use gents_store::config_client::TransactionFailure as _;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -330,19 +331,21 @@ async fn user_without_session_access_receives_the_modeled_refusal() {
             ),
         )
         .await;
-        let (_, receipt) =
-            submit_while_runtime_answers(&fixture, &access, requester.as_ref(), &command).await;
-        let observed = match receipt.outcome {
-            GoalControlOutcome::Applied { .. } => {
-                Some(serde_json::from_value(fixture.control_snapshot(&revision).await).unwrap())
-            }
-            GoalControlOutcome::Rejected { reason } => {
-                assert_eq!(reason, "permission denied or session unavailable");
-                assert_unchanged(&fixture, &before, &objective, &revision).await;
-                None
-            }
-        };
-        case.check(observed);
+        let commands = "{ AgentSessionGoalControl { _docID } AgentSessionGoalReceipt { _docID } }";
+        let published = owner_access.execute(commands).await.unwrap();
+        let refused =
+            submit_prepared_session_goal_control(&access, requester.as_ref(), &command, &[])
+                .await
+                .unwrap_err();
+        assert!(
+            refused
+                .config_client_error()
+                .is_some_and(|error| error.is_create_refused()),
+            "{refused:#}"
+        );
+        assert_eq!(owner_access.execute(commands).await.unwrap(), published);
+        assert_unchanged(&fixture, &before, &objective, &revision).await;
+        case.check(None);
         fixture.node.shutdown().await.expect("node shutdown");
     }
 }

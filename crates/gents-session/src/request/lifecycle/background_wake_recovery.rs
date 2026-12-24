@@ -71,7 +71,7 @@ pub async fn load_background_wake_retry(
     failed: &AgentRequestRow,
 ) -> Result<Option<String>, BackgroundWakeRetryReadError> {
     use gents_protocol::document_query::{
-        fields::agent_request as fields, Filter, Query, Selection,
+        fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
     };
     let (Some(doc), Some(node), Some(session), Some(requester), Some(agent)) = (
         failed.doc_id.as_deref(),
@@ -91,6 +91,7 @@ pub async fn load_background_wake_retry(
     ))
     .filter(Filter::eq(fields::NODE_DID, node))
     .filter(Filter::eq(fields::SESSION_ID, session))
+    .filter(filed_under_session(node, session))
     .filter(Filter::eq(fields::REQUESTER_DID, requester))
     .filter(Filter::eq(fields::AGENT_DID, agent))
     .limit(2)
@@ -128,7 +129,9 @@ impl RequestLifecycle {
         };
         let successor_parents = successors
             .into_iter()
-            .filter_map(|row: AgentRequestRow| clean(row.retry_parent_request_doc_id))
+            .filter_map(|row: AgentRequestRow| {
+                clean(row.retry_parent_request_doc_id).zip(row.session_id)
+            })
             .collect::<BTreeSet<_>>();
         let pending_keys = pending
             .into_iter()
@@ -144,7 +147,10 @@ impl RequestLifecycle {
                 report.ineligible += 1;
                 continue;
             };
-            if successor_parents.contains(required_str(candidate.doc_id.as_deref(), "_docID")?) {
+            if successor_parents.contains(&(
+                required_str(candidate.doc_id.as_deref(), "_docID")?.to_owned(),
+                required_str(candidate.session_id.as_deref(), "session_id")?.to_owned(),
+            )) {
                 report.already_redriven += 1;
                 continue;
             }
@@ -277,6 +283,7 @@ fn failed_candidates_query(node_did: &str, agent_did: &str) -> String {
                 execution_origin: {{ _eq: "scheduled" }}
             }}, order: [{{ terminalized_at: ASC }}, {{ request_id: ASC }}]) {{
                 _docID request_id node_did requester_did agent_did session_id
+                filed_under {{ node_did session_id }}
                 retry_root_request input
                 request_hop retry_count
                 created_at terminalized_at
@@ -310,13 +317,13 @@ fn actor_wake_context_query(
                 node_did: {{ _eq: "{node_did}" }},
                 agent_did: {{ _eq: "{agent_did}" }},
                 retry_parent_request_doc_id: {{ _in: [{doc_ids}] }}
-            }}) {{ _docID request_id retry_parent_request_doc_id }}
+            }}) {{ _docID request_id node_did session_id filed_under {{ node_did session_id }} retry_parent_request_doc_id }}
             pending: AgentRequest(filter: {{
                 node_did: {{ _eq: "{node_did}" }},
                 agent_did: {{ _eq: "{agent_did}" }},
                 lifecycle_state: {{ _eq: "{pending}" }},
                 session_id: {{ _in: [{sessions}] }}
-            }}) {{ _docID request_id session_id requester_did input }}
+            }}) {{ _docID request_id node_did session_id filed_under {{ node_did session_id }} requester_did input }}
         }}"#,
         pending = RequestLifecycleState::Pending.as_str(),
     )
@@ -462,7 +469,7 @@ fn append_unique_rows(
     seen: &mut BTreeSet<String>,
     rows: Vec<AgentRequestRow>,
 ) -> Result<()> {
-    for row in rows {
+    for row in rows.into_iter().filter(|row| !row.names_another_session()) {
         let doc_id = row
             .doc_id
             .as_ref()
@@ -954,10 +961,10 @@ fn precondition_query(candidate: &AgentRequestRow, retry_key: &str) -> Result<St
                 execution_origin: {{ _eq: "scheduled" }}
             }}, limit: 2) {{ {request_fields} retry_count retry_root_request }}
             successor: AgentRequest(
-                filter: {{ retry_key: {{ _eq: "{retry_key}" }} }}, limit: 1
+                filter: {{ filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }}, retry_key: {{ _eq: "{retry_key}" }} }}, limit: 1
             ) {{ request_id _docID }}
             pending: AgentRequest(filter: {{
-                session_id: {{ _eq: "{session_id}" }}, node_did: {{ _eq: "{node_did}" }},
+                filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }}, session_id: {{ _eq: "{session_id}" }}, node_did: {{ _eq: "{node_did}" }},
                 lifecycle_state: {{ _eq: "{pending}" }}
             }}) {{ request_id input }}
         }}"#,

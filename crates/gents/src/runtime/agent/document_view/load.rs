@@ -1,14 +1,19 @@
+use super::admission::admit_view;
 use super::{DocumentRecord, DocumentRuntimeView, TenantScopedMap};
 use anyhow::{Context, Result};
 use defra_node::Node as EmbeddedNode;
-use gents_documents::{config_projection, PlacementDocument, PlacementDocuments};
+use gents_documents::{
+    config_projection, InferenceBackend, InferenceBackendObservation, PlacementDocument,
+    PlacementDocuments,
+};
 use gents_store::collection::Collection;
-use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
+use gents_store::config_client::configuration_admission::{observation_fault, ObservationFault};
+use gents_store::config_client::{ConfigAccess, ConfigurationRows};
 use gents_store::graphql::escape_graphql_string;
-use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
+use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde::de::DeserializeOwned;
 
-const VIEW_COLLECTIONS: [Collection; 19] = [
+pub(super) const VIEW_COLLECTIONS: [Collection; 19] = [
     Collection::Node,
     Collection::DefaultAgentSelection,
     Collection::Agent,
@@ -58,17 +63,33 @@ pub(crate) async fn load_document_runtime_view_as(
             let owner = owner.clone();
             let query = query.clone();
             Box::pin(async move {
-                let response = txn.execute(&query).await?;
+                let mut response = txn.execute(&query).await?;
+                let nothing_contained = RapidHashSet::new();
+                let principal: DocumentRecord<gents_documents::Node> = ViewDecoder {
+                    data: response.get("data"),
+                    owner: &owner,
+                    contained: &nothing_contained,
+                    unknown_kind_backends: RapidHashMap::new(),
+                    bodies: PlacementDocuments::new(),
+                }
+                .records(Collection::Node)?
+                .remove(&owner)
+                .context("scoped principal is missing")?;
+                let contained = match (
+                    ConfigurationRows::begin(txn, &owner, &principal.doc_id)
+                    .await?,
+                    response.get_mut("data"),
+                ) {
+                    (Some(mut admission), Some(data)) => admit_view(&mut admission, data).await?,
+                    _ => RapidHashSet::new(),
+                };
                 let mut decode = ViewDecoder {
                     data: response.get("data"),
                     owner: &owner,
+                    contained: &contained,
                     unknown_kind_backends: RapidHashMap::new(),
                     bodies: PlacementDocuments::new(),
                 };
-                let principal = decode
-                    .records(Collection::Node)?
-                    .remove(&owner)
-                    .context("scoped principal is missing")?;
                 let workspace_root_revision =
                     gents_session::surface_root::root_publication::read_workspace_root_revision_in_txn(
                         txn, &owner,
@@ -132,18 +153,8 @@ pub(crate) async fn load_document_runtime_view_as(
                     event_sources,
                     tool_services,
                 );
-                filter_unauthorized_node_tier_records(txn, &owner, &mut view).await?;
-                let metadata_docs = view
-                    .backends
-                    .iter()
-                    .map(|(backend_id, record)| (backend_id.clone(), record.doc_id.clone()))
-                    .collect::<RapidHashMap<_, _>>();
                 view.backend_observations =
-                    gents_inference::backends::registry::decode_backend_observations_from_data(
-                        decode.data,
-                        &owner,
-                        &metadata_docs,
-                    )?;
+                    backend_observations(decode.data, &owner, &contained, &mut view.backends)?;
                 let agents = view
                     .agents
                     .iter()
@@ -177,9 +188,75 @@ where
     T::deserialize(canonical).with_context(|| format!("decoding {name} {id:?}"))
 }
 
+/// The observation of each backend, and the backends left out because of
+/// theirs (Lean `Identity.ConfigurationAdmission.observationFault`).
+fn backend_observations(
+    data: Option<&serde_json::Value>,
+    owner: &str,
+    contained: &RapidHashSet<String>,
+    backends: &mut RapidHashMap<String, DocumentRecord<InferenceBackend>>,
+) -> Result<RapidHashMap<String, InferenceBackendObservation>> {
+    let name = gents_protocol::schemas::INFERENCE_BACKEND_OBSERVATION_NAME;
+    let rows = data
+        .and_then(|data| data.get(name))
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let is_contained = |row: &serde_json::Value| {
+        row["_docID"]
+            .as_str()
+            .is_some_and(|doc_id| contained.contains(doc_id))
+    };
+    let mut observations = RapidHashMap::new();
+    let mut unreadable = Vec::new();
+    for (backend_id, record) in backends.iter() {
+        let metadata_doc = RapidHashMap::from_iter([(backend_id.clone(), record.doc_id.clone())]);
+        let decode = |data: Option<&serde_json::Value>| {
+            gents_inference::backends::registry::decode_backend_observations_from_data(
+                data,
+                owner,
+                &metadata_doc,
+            )
+        };
+        let of_backend =
+            |row: &&serde_json::Value| row["backend_id"].as_str() == Some(backend_id.as_str());
+        let backend_contained = contained.contains(&record.doc_id);
+        let mut found = decode(data);
+        if let Err(error) = &found {
+            let observation_contained = rows.iter().filter(of_backend).any(is_contained);
+            if observation_fault(observation_contained, backend_contained)
+                == ObservationFault::LeaveObservation
+            {
+                tracing::warn!(%error, backend_id, "leaving out an observation that does not describe its backend");
+                let kept = rows
+                    .iter()
+                    .filter(|row| of_backend(row) && !is_contained(row))
+                    .collect::<Vec<_>>();
+                found = decode(Some(&serde_json::json!({ name: kept })));
+            }
+        }
+        match found {
+            Ok(found) => observations.extend(found),
+            Err(error)
+                if observation_fault(false, backend_contained)
+                    == ObservationFault::LeaveBackend =>
+            {
+                tracing::warn!(%error, backend_id, "leaving out a backend with an unreadable observation");
+                unreadable.push(backend_id.clone());
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    for backend_id in unreadable {
+        backends.remove(&backend_id);
+    }
+    Ok(observations)
+}
+
 struct ViewDecoder<'a> {
     data: Option<&'a serde_json::Value>,
     owner: &'a str,
+    contained: &'a RapidHashSet<String>,
     unknown_kind_backends: RapidHashMap<String, String>,
     bodies: PlacementDocuments,
 }
@@ -196,6 +273,7 @@ impl ViewDecoder<'_> {
             self.data,
             self.owner,
             collection,
+            self.contained,
             &mut self.unknown_kind_backends,
             Some(&mut self.bodies),
         )?;
@@ -219,6 +297,7 @@ impl ViewDecoder<'_> {
             self.data,
             self.owner,
             collection,
+            self.contained,
             &mut self.unknown_kind_backends,
             Some(&mut self.bodies),
         )
@@ -248,18 +327,20 @@ pub(super) fn decode_collection_records<T>(
     data: Option<&serde_json::Value>,
     owner: &str,
     collection: Collection,
+    contained: &RapidHashSet<String>,
     unknown_kinds: &mut RapidHashMap<String, String>,
 ) -> Result<TenantScopedMap<T>>
 where
     T: DeserializeOwned,
 {
-    decode_collection_records_with_bodies(data, owner, collection, unknown_kinds, None)
+    decode_collection_records_with_bodies(data, owner, collection, contained, unknown_kinds, None)
 }
 
 fn decode_collection_records_with_bodies<T>(
     data: Option<&serde_json::Value>,
     owner: &str,
     collection: Collection,
+    contained: &RapidHashSet<String>,
     unknown_kinds: &mut RapidHashMap<String, String>,
     mut bodies: Option<&mut PlacementDocuments>,
 ) -> Result<TenantScopedMap<T>>
@@ -273,389 +354,127 @@ where
         .with_context(|| format!("{name} query did not return rows"))?;
     let mut result = TenantScopedMap::new();
     for row in rows {
-        let version =
-            gents_store::graphql::document_composite_version(row, "runtime configuration")?
-                .context("runtime configuration has no composite version")?
-                .cid;
-        let mut row = row.clone();
-        row.as_object_mut()
-            .context("config row is not an object")?
-            .remove("_version");
         let doc_id = row
-            .as_object_mut()
-            .context("config row is not an object")?
-            .remove("_docID")
-            .and_then(|id| id.as_str().map(str::to_owned))
-            .context("config row missing physical ID")?;
-        anyhow::ensure!(!doc_id.is_empty(), "config row has empty physical ID");
-        let tenant_id = row
-            .as_object_mut()
-            .and_then(|obj| obj.remove("tenant_id"))
-            .and_then(|value| value.as_str().map(str::to_owned))
-            .unwrap_or_else(|| gents_store::identity::DEFAULT_TENANT_ID.to_owned());
-        anyhow::ensure!(
-            row.get("node_did").and_then(serde_json::Value::as_str) == Some(owner),
-            "foreign {name} row escaped owner filter"
-        );
-        let id = row
-            .get(collection.unique_field())
+            .get("_docID")
             .and_then(serde_json::Value::as_str)
-            .filter(|id| !id.trim().is_empty())
-            .with_context(|| format!("{name} missing logical key"))?
-            .to_owned();
-        if collection == Collection::InferenceBackend {
-            if let Some(kind) = gents_inference::backends::registry::unknown_provider_kind(&row) {
+            .unwrap_or_default();
+        let decoded = match decode_row::<T>(row, owner, collection, unknown_kinds) {
+            Ok(Some(decoded)) => decoded,
+            Ok(None) => continue,
+            Err(error) if contained.contains(doc_id) => {
                 tracing::warn!(
-                    backend_id = id,
-                    provider_kind = kind,
-                    "skipping backend of a provider kind this build does not know"
+                    collection = name,
+                    doc_id,
+                    %error,
+                    "leaving out a configuration row that cannot be decoded"
                 );
-                unknown_kinds.insert(id, kind.to_owned());
                 continue;
             }
+            Err(error) => return Err(error),
+        };
+        let DecodedRow {
+            id,
+            record,
+            canonical,
+        } = decoded;
+        let tenant_id = record.tenant_id.clone();
+        if let Some(existing) = result.get_for_tenant(&tenant_id, &id) {
+            if contained.contains(&record.doc_id) {
+                tracing::warn!(
+                    collection = name,
+                    doc_id,
+                    "leaving out a repeated configuration row"
+                );
+                continue;
+            }
+            anyhow::ensure!(
+                contained.contains(&existing.doc_id),
+                "ambiguous {name} reference {id:?} for {owner:?} in tenant {tenant_id:?}"
+            );
         }
-        if collection == Collection::InferenceBackend {
-            let metadata: gents_documents::InferenceBackendMetadata = serde_json::from_value(row)?;
-            row = serde_json::to_value(metadata.into_backend()?)?;
-        }
-        let (_, canonical) = config_projection(collection, Some(&row))?;
-        let canonical = canonical.context("missing canonical config")?;
-        let value = decode_record(name, &id, &canonical)?;
         if let Some(bodies) = bodies.as_deref_mut() {
             if tenant_id.is_empty() {
                 bodies.insert(
                     (collection, id.clone()),
                     PlacementDocument {
-                        doc_id: doc_id.clone(),
-                        head: version.clone(),
+                        doc_id: record.doc_id.clone(),
+                        head: record.version.clone().unwrap_or_default(),
                         value: canonical,
                     },
                 );
             }
         }
-        anyhow::ensure!(
-            result
-                .insert_scoped(
-                    tenant_id.clone(),
-                    id.clone(),
-                    DocumentRecord {
-                        doc_id,
-                        tenant_id: tenant_id.clone(),
-                        value,
-                        version: Some(version)
-                    }
-                )
-                .is_none(),
-            "ambiguous {name} reference {id:?} for {owner:?} in tenant {tenant_id:?}"
-        );
+        result.insert_scoped(tenant_id, id, record);
     }
     Ok(result)
 }
 
-/// Drops any node-tier (`tenant_id == ""`) record in a tenant-scoped
-/// collection whose cryptographic DefraDB `owner` is neither the hosting
-/// Node DID, a `nodes#update` holder (`owner`/`administrator`), nor (for
-/// non-`Agent`/non-`DefaultAgentSelection`/non-host-command config rows) a
-/// verified node-tier `Agent`. Prevents a tenant actor from injecting raw
-/// GraphQL documents with `tenant_id: ""` into node-tier runtime views.
-async fn filter_unauthorized_node_tier_records(
-    txn: &ConfigApplyTxn<'_>,
-    node_did: &str,
-    view: &mut DocumentRuntimeView,
-) -> Result<()> {
-    let node_doc_id = view.node.doc_id.clone();
-    let node_owners = txn
-        .document_owners("Node", std::slice::from_ref(&node_doc_id))
-        .await?;
-    let node_has_acp = node_owners.iter().any(|obs| obs.owner.is_some());
-    if !node_has_acp {
-        return Ok(());
-    }
+struct DecodedRow<T> {
+    id: String,
+    record: DocumentRecord<T>,
+    canonical: serde_json::Value,
+}
 
-    let mut admin_cache: RapidHashMap<String, bool> = RapidHashMap::new();
-    fn owner_is_node_admin(
-        node_did: &str,
-        admin_cache: &RapidHashMap<String, bool>,
-        owner_did: Option<&identity::Did>,
-    ) -> bool {
-        let Some(did) = owner_did else {
-            return false;
-        };
-        if did.as_str() == node_did {
-            return true;
-        }
-        admin_cache.get(did.as_str()).copied().unwrap_or(false)
-    }
-
-    // Helper: populate `admin_cache` for every distinct owner DID observed in a batch.
-    async fn resolve_owners_admin_standing<'a, I>(
-        txn: &ConfigApplyTxn<'_>,
-        node_did: &str,
-        node_doc_id: &str,
-        owners: I,
-        admin_cache: &mut RapidHashMap<String, bool>,
-    ) -> Result<()>
-    where
-        I: Iterator<Item = &'a identity::Did>,
-    {
-        let node_doc = node_doc_id.to_owned();
-        for did in owners {
-            if did.as_str() == node_did || admin_cache.contains_key(did.as_str()) {
-                continue;
-            }
-            let allowed = match txn
-                .actor_holds_document_permission(
-                    did,
-                    "Node",
-                    std::slice::from_ref(&node_doc),
-                    defra_node::DocumentAccessMode::Named {
-                        permission: "update".to_owned(),
-                        node_permission: defra_node::NodePermission::DocumentUpdate,
-                    },
-                )
-                .await
-            {
-                Ok(allowed) => allowed,
-                Err(error) if error.is_transient_store_failure() => return Err(error.into()),
-                Err(_) => false,
-            };
-            admin_cache.insert(did.as_str().to_owned(), allowed);
-        }
-        Ok(())
-    }
-
-    // DefraDB caps each `document_owners` observation batch at 64 doc IDs.
-    const OWNER_OBSERVATION_BATCH_SIZE: usize = 64;
-    async fn observe_owners_batched(
-        txn: &ConfigApplyTxn<'_>,
-        collection: &str,
-        doc_ids: &[String],
-    ) -> Result<RapidHashMap<String, Option<identity::Did>>> {
-        let mut by_doc = RapidHashMap::with_capacity(doc_ids.len());
-        for chunk in doc_ids.chunks(OWNER_OBSERVATION_BATCH_SIZE) {
-            let obs = txn.document_owners(collection, chunk).await?;
-            for entry in obs {
-                by_doc.insert(entry.doc_id, entry.owner);
-            }
-        }
-        Ok(by_doc)
-    }
-
-    // 1. Filter `Agent` (`tenant_id == ""` requires node admin or hosting node).
-    let node_agent_doc_ids: Vec<String> = view
-        .agents
-        .values()
-        .filter(|r| r.tenant_id.is_empty())
-        .map(|r| r.doc_id.clone())
-        .collect();
-    if !node_agent_doc_ids.is_empty() {
-        let owner_by_doc =
-            observe_owners_batched(txn, Collection::Agent.graphql_type(), &node_agent_doc_ids)
-                .await?;
-        resolve_owners_admin_standing(
-            txn,
-            node_did,
-            &node_doc_id,
-            owner_by_doc.values().filter_map(|o| o.as_ref()),
-            &mut admin_cache,
-        )
-        .await?;
-        view.agents.retain(|agent_did, record| {
-            if !record.tenant_id.is_empty() {
-                return true;
-            }
-            let allowed = owner_is_node_admin(
-                node_did,
-                &admin_cache,
-                owner_by_doc
-                    .get(record.doc_id.as_str())
-                    .and_then(Option::as_ref),
+/// `None` for a backend of a provider kind this build does not know.
+fn decode_row<T>(
+    row: &serde_json::Value,
+    owner: &str,
+    collection: Collection,
+    unknown_kinds: &mut RapidHashMap<String, String>,
+) -> Result<Option<DecodedRow<T>>>
+where
+    T: DeserializeOwned,
+{
+    let name = collection.graphql_type();
+    let version = gents_store::graphql::document_composite_version(row, "runtime configuration")?
+        .context("runtime configuration has no composite version")?
+        .cid;
+    let mut row = row.clone();
+    let fields = row.as_object_mut().context("config row is not an object")?;
+    fields.remove("_version");
+    let doc_id = fields
+        .remove("_docID")
+        .and_then(|id| id.as_str().map(str::to_owned))
+        .context("config row missing physical ID")?;
+    let tenant_id = fields
+        .remove("tenant_id")
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_else(|| gents_store::identity::DEFAULT_TENANT_ID.to_owned());
+    anyhow::ensure!(!doc_id.is_empty(), "config row has empty physical ID");
+    anyhow::ensure!(
+        row.get("node_did").and_then(serde_json::Value::as_str) == Some(owner),
+        "foreign {name} row escaped owner filter"
+    );
+    let id = row
+        .get(collection.unique_field())
+        .and_then(serde_json::Value::as_str)
+        .filter(|id| !id.trim().is_empty())
+        .with_context(|| format!("{name} missing logical key"))?
+        .to_owned();
+    if collection == Collection::InferenceBackend {
+        if let Some(kind) = gents_inference::backends::registry::unknown_provider_kind(&row) {
+            tracing::warn!(
+                backend_id = id,
+                provider_kind = kind,
+                "skipping backend of a provider kind this build does not know"
             );
-            if !allowed {
-                tracing::warn!(
-                    agent_did = %agent_did,
-                    doc_id = %record.doc_id,
-                    "dropping node-tier Agent owned by non-Node-admin actor"
-                );
-            }
-            allowed
-        });
-    }
-
-    let authorized_node_agents: RapidHashSet<String> = view
-        .agents
-        .iter()
-        .filter(|(_, record)| record.tenant_id.is_empty())
-        .map(|(agent_did, _)| agent_did.clone())
-        .collect();
-
-    // 2. Filter `DefaultAgentSelection` (`tenant_id == ""` requires node admin or hosting node).
-    if let Some(selection) = view.default_selection.as_ref() {
-        if selection.tenant_id.is_empty() {
-            let obs = txn
-                .document_owners(
-                    "DefaultAgentSelection",
-                    std::slice::from_ref(&selection.doc_id),
-                )
-                .await?;
-            resolve_owners_admin_standing(
-                txn,
-                node_did,
-                &node_doc_id,
-                obs.iter().filter_map(|o| o.owner.as_ref()),
-                &mut admin_cache,
-            )
-            .await?;
-            let owner = obs.first().and_then(|o| o.owner.as_ref());
-            if !owner_is_node_admin(node_did, &admin_cache, owner) {
-                tracing::warn!(
-                    doc_id = %selection.doc_id,
-                    "dropping node-tier DefaultAgentSelection owned by non-Node-admin actor"
-                );
-                view.default_selection = None;
-            }
+            unknown_kinds.insert(id, kind.to_owned());
+            return Ok(None);
         }
+        let metadata: gents_documents::InferenceBackendMetadata = serde_json::from_value(row)?;
+        row = serde_json::to_value(metadata.into_backend()?)?;
     }
-
-    // 3. Filter remaining tenant-scoped collections.
-    struct NodeTierFilter<'a, 't> {
-        txn: &'a ConfigApplyTxn<'t>,
-        node_did: &'a str,
-        node_doc_id: &'a str,
-        authorized_node_agents: &'a RapidHashSet<String>,
-        admin_cache: &'a mut RapidHashMap<String, bool>,
-    }
-
-    impl NodeTierFilter<'_, '_> {
-        async fn retain_authorized<T, F>(
-            &mut self,
-            collection: Collection,
-            map: &mut TenantScopedMap<T>,
-            require_node_admin: F,
-        ) -> Result<()>
-        where
-            F: Fn(&T) -> bool,
-        {
-            let collection_name = collection.graphql_type();
-            let doc_ids: Vec<String> = map
-                .values()
-                .filter(|r| r.tenant_id.is_empty())
-                .map(|r| r.doc_id.clone())
-                .collect();
-            if doc_ids.is_empty() {
-                return Ok(());
-            }
-            let owner_by_doc = observe_owners_batched(self.txn, collection_name, &doc_ids).await?;
-            resolve_owners_admin_standing(
-                self.txn,
-                self.node_did,
-                self.node_doc_id,
-                owner_by_doc.values().filter_map(|o| o.as_ref()),
-                self.admin_cache,
-            )
-            .await?;
-            map.retain(|id, record| {
-                if !record.tenant_id.is_empty() {
-                    return true;
-                }
-                let owner = owner_by_doc
-                    .get(record.doc_id.as_str())
-                    .and_then(Option::as_ref);
-                let allowed = match owner {
-                    None => false,
-                    Some(did) if did.as_str() == self.node_did => true,
-                    Some(did) if self.admin_cache.get(did.as_str()).copied().unwrap_or(false) => {
-                        true
-                    }
-                    Some(did) if !require_node_admin(&record.value) => {
-                        self.authorized_node_agents.contains(did.as_str())
-                    }
-                    Some(_) => false,
-                };
-                if !allowed {
-                    tracing::warn!(
-                        collection = %collection_name,
-                        logical_id = %id,
-                        doc_id = %record.doc_id,
-                        "dropping node-tier config document owned by unauthorized actor"
-                    );
-                }
-                allowed
-            });
-            Ok(())
-        }
-    }
-
-    let mut filter = NodeTierFilter {
-        txn,
-        node_did,
-        node_doc_id: &node_doc_id,
-        authorized_node_agents: &authorized_node_agents,
-        admin_cache: &mut admin_cache,
-    };
-    filter
-        .retain_authorized(Collection::AgentContext, &mut view.contexts, |_| false)
-        .await?;
-    filter
-        .retain_authorized(Collection::Compaction, &mut view.compactions, |_| false)
-        .await?;
-    filter
-        .retain_authorized(Collection::Tools, &mut view.tools, |_| false)
-        .await?;
-    filter
-        .retain_authorized(Collection::AgentTarget, &mut view.agent_targets, |_| false)
-        .await?;
-    filter
-        .retain_authorized(Collection::Skill, &mut view.skills, |_| false)
-        .await?;
-    filter
-        .retain_authorized(
-            Collection::DatastoreToolSurface,
-            &mut view.datastore_tool_surfaces,
-            |_| false,
-        )
-        .await?;
-    filter
-        .retain_authorized(
-            Collection::InferenceProfile,
-            &mut view.inference_profiles,
-            |_| false,
-        )
-        .await?;
-    filter
-        .retain_authorized(
-            Collection::InferenceSampling,
-            &mut view.inference_sampling,
-            |_| false,
-        )
-        .await?;
-    filter
-        .retain_authorized(
-            Collection::InferenceExecution,
-            &mut view.inference_execution,
-            |_| false,
-        )
-        .await?;
-    filter
-        .retain_authorized(
-            Collection::InferenceRetryPolicy,
-            &mut view.inference_retry_policies,
-            |_| false,
-        )
-        .await?;
-    filter
-        .retain_authorized(Collection::Task, &mut view.tasks, |task| {
-            task.command.is_some() || !task.hooks.is_empty()
-        })
-        .await?;
-    filter
-        .retain_authorized(Collection::Schedule, &mut view.schedules, |_| false)
-        .await?;
-    filter
-        .retain_authorized(Collection::Trigger, &mut view.triggers, |_| false)
-        .await?;
-    filter
-        .retain_authorized(Collection::EventSource, &mut view.event_sources, |_| false)
-        .await?;
-    Ok(())
+    let (_, canonical) = config_projection(collection, Some(&row))?;
+    let canonical = canonical.context("missing canonical config")?;
+    let value = decode_record(name, &id, &canonical)?;
+    Ok(Some(DecodedRow {
+        id,
+        record: DocumentRecord {
+            doc_id,
+            tenant_id,
+            value,
+            version: Some(version),
+        },
+        canonical,
+    }))
 }

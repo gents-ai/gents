@@ -1,4 +1,6 @@
-use gents_protocol::document_query::{fields, Direction, Filter, Query, Selection};
+use gents_protocol::document_query::{
+    fields, filed_under_sessions, Direction, Filter, Query, Selection,
+};
 use gents_protocol::views::View;
 
 #[derive(Debug, Clone)]
@@ -32,6 +34,14 @@ impl View for GoalRows {
     type Collection = fields::goal::Doc;
     type Row = gents_protocol::row::GoalRow;
 
+    /// A Goal that names another session than the one it is filed under
+    /// belongs to neither.
+    fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
+        let mut rows: Vec<serde_json::Value> = serde_json::from_value(rows)?;
+        rows.retain(gents_protocol::session::filed_under_named_session);
+        serde_json::from_value(rows.into())
+    }
+
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         use fields::goal as f;
         let mut query = Query::select(
@@ -60,7 +70,8 @@ impl View for GoalRows {
                 .field(f::COMPLETION_EVIDENCE)
                 .field(f::AUTO_RESUME_AT_RESET)
                 .field(f::CREATED_AT)
-                .field(f::UPDATED_AT),
+                .field(f::UPDATED_AT)
+                .filed_session(),
         )
         .filter(Filter::eq(f::NODE_DID, &self.node_did))
         .order_by(f::GOAL_ID, Direction::Asc);
@@ -68,7 +79,9 @@ impl View for GoalRows {
             query = query.filter(Filter::any_of(f::DOC_ID, ids));
         }
         if let Some(ids) = &self.session_ids {
-            query = query.filter(Filter::any_of(f::SESSION_ID, ids));
+            query = query
+                .filter(Filter::any_of(f::SESSION_ID, ids))
+                .filter(filed_under_sessions(&self.node_did, ids));
         }
         query
     }

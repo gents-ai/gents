@@ -1,4 +1,5 @@
-type AgentToolControl @policy(id: "$household", resource: "children") @index(fields: ["client_did", "intent_id"], unique: true) {
+type AgentToolControl @governed(root: "gents") @policy(id: "$household", resource: "children") @index(fields: ["client_did", "intent_id", "_filed_underID"], unique: true) {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
     client_did: String @index @immutable
     intent_id: String @index @immutable
     intent_json: String @immutable

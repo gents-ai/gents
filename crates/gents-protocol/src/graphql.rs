@@ -25,7 +25,7 @@ pub use transport::{
 };
 pub use transport::{GraphqlRequestOptions, POOLED_CONNECTION_IDLE_LIMIT};
 pub use turn_state::{
-    parse_session_shape_response, parse_turn_state_response, session_shape_query, turn_state_query,
+    parse_session_shape_response, parse_turn_state_response, session_shape_query,
     GraphqlSessionShape, GraphqlSubmittedRequest, GraphqlTurnState,
 };
 pub use validate::{

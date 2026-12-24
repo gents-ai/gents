@@ -73,41 +73,29 @@ fn background_wake_input(session_id: &str) -> gents_protocol::request_input::Req
     }
 }
 
+/// A request whose session its Agent's administrator deleted after the
+/// request was filed there.
 async fn create_request_without_session(
     actors: &RequestActors,
     create: &gents_protocol::request_admission::AgentRequestCreate,
 ) -> String {
-    let mut create = create.clone();
-    create.agent_doc_id = Some(actors.agent_doc.clone());
-    gents_session::request::admission::sign_agent_request_create(
-        actors.agent().as_ref(),
-        &mut create,
-    )
-    .await
-    .unwrap();
-    let mutation = create.graphql_mutation().unwrap();
-    let agent_doc = actors.agent_doc.clone();
+    let session_id = create.session_id.clone();
+    let doc = actors.create_signed(create.clone()).await;
+    let session = actors
+        .session_doc(&session_id)
+        .await
+        .expect("the request's session");
     actors
-        .agent_access
-        .transact_write("test.create_request_without_session", |txn| {
-            let mutation = &mutation;
-            let agent_doc = &agent_doc;
-            Box::pin(async move {
-                let response = txn.execute(mutation).await?;
-                let doc_id = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
-                txn.add_resource_relationship(
-                    "AgentRequest",
-                    &doc_id,
-                    "parent",
-                    "agents",
-                    agent_doc,
-                )
-                .await?;
-                Ok::<_, anyhow::Error>(doc_id)
-            })
+        .fixture
+        .access
+        .transact_write("test.delete_wake_session", |txn| {
+            let session = &session;
+            Box::pin(async move { txn.delete_session_for_native_fixture(session).await })
         })
         .await
-        .expect("create AgentRequest without AgentSession")
+        .expect("the administrator deletes the session");
+    assert_eq!(actors.session_doc(&session_id).await, None);
+    doc
 }
 
 /// Seeds a durable background-completion notification `AgentMessage` bound to
@@ -800,8 +788,10 @@ async fn consumed_notifications_never_redrive_or_claim_duplicate_wake() {
     let user_msg_b = access
         .write(
             "test.interactive_user_msg_b",
-            &format!(
-                r#"mutation {{ create_AgentMessage(input: {{
+            &gents_store::test_support::filed_rows_as(
+                access,
+                &format!(
+                    r#"mutation {{ create_AgentMessage(input: {{
                     message_key: "user-continue-msg-b",
                     session_id: "{}",
                     node_did: "{}",
@@ -811,11 +801,13 @@ async fn consumed_notifications_never_redrive_or_claim_duplicate_wake() {
                     role: "user",
                     created_at: "2026-01-01T00:00:03Z"
                 }}) {{ _docID }} }}"#,
-                gents_store::graphql::escape_graphql_string(session_b),
-                gents_store::graphql::escape_graphql_string(&node_did),
-                gents_store::graphql::escape_graphql_string(actors.agent().did()),
-                gents_store::graphql::escape_graphql_string(&interactive_b_doc),
-            ),
+                    gents_store::graphql::escape_graphql_string(session_b),
+                    gents_store::graphql::escape_graphql_string(&node_did),
+                    gents_store::graphql::escape_graphql_string(actors.agent().did()),
+                    gents_store::graphql::escape_graphql_string(&interactive_b_doc),
+                ),
+            )
+            .await,
         )
         .await
         .unwrap();

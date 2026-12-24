@@ -3,10 +3,12 @@ use gents_protocol::document_query::{
         agent_message as message, agent_output_segment as segment, agent_tool_call as tool,
         compaction_entry as compaction,
     },
-    kind, Direction, Field, Filter, JsonPath, Query, Selection,
+    filed_under_session, filed_under_sessions, kind, Direction, Field, Filter, JsonPath, Query,
+    Selection,
 };
 use gents_protocol::output::{OutputSegment, OutputSource, TranscriptMessage};
-use gents_protocol::session::SessionScope;
+use gents_protocol::schemas::FiledUnderSession;
+use gents_protocol::session::{filed_under_named_session, SessionScope};
 use gents_protocol::views::View;
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -34,7 +36,10 @@ impl Scope {
         node: Field<C, kind::Str>,
         session: Field<C, kind::Str>,
         requester: Field<C, kind::Str>,
-    ) -> Filter<C> {
+    ) -> Filter<C>
+    where
+        C: FiledUnderSession,
+    {
         let filter = Filter::eq(node, self.node_did());
         let requester_did = match self {
             Self::Node(_) => return filter,
@@ -46,10 +51,31 @@ impl Scope {
             None => Filter::is_null(requester),
         });
         match self {
-            Self::Session(scope) => filter.and(Filter::eq(session, &scope.session_id)),
+            Self::Session(scope) => filter
+                .and(Filter::eq(session, &scope.session_id))
+                .and(filed_under_session(&scope.node_did, &scope.session_id)),
             Self::Node(_) | Self::Origin { .. } => filter,
         }
     }
+}
+
+/// Decodes the rows [`filed_rows`] keeps.
+pub(crate) fn decode_filed_rows<T>(rows: serde_json::Value) -> serde_json::Result<Vec<T>>
+where
+    T: serde::de::DeserializeOwned,
+{
+    serde_json::from_value(filed_rows(rows)?)
+}
+
+/// The rows filed under the session they name, without that relation; a row
+/// that names another session belongs to no session's history.
+pub(crate) fn filed_rows(rows: serde_json::Value) -> serde_json::Result<serde_json::Value> {
+    let mut rows = Vec::<serde_json::Value>::deserialize(rows)?;
+    rows.retain(filed_under_named_session);
+    for row in rows.iter_mut().filter_map(serde_json::Value::as_object_mut) {
+        row.remove("filed_under");
+    }
+    Ok(rows.into())
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -193,7 +219,9 @@ impl MessageRows {
             query = query.filter(Filter::any_of(message::DOC_ID, ids));
         }
         if let Some(session) = &self.session_id {
-            query = query.filter(Filter::eq(message::SESSION_ID, session));
+            query = query
+                .filter(Filter::eq(message::SESSION_ID, session))
+                .filter(filed_under_session(self.scope.node_did(), session));
         }
         if let Some(ids) = &self.request_doc_ids {
             query = query.filter(Filter::any_of(message::REQUEST_DOC_ID, ids));
@@ -226,6 +254,10 @@ impl View for MessageRows {
     type Collection = message::Doc;
     type Row = MessageRow;
 
+    fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
+        decode_filed_rows(rows)
+    }
+
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         self.select(
             Selection::new()
@@ -241,7 +273,8 @@ impl View for MessageRows {
                 .field(message::ROLE)
                 .field(message::NATIVE_ID)
                 .field(message::BLOCKS)
-                .field(message::CREATED_AT),
+                .field(message::CREATED_AT)
+                .filed_session(),
         )
     }
 }
@@ -266,6 +299,10 @@ impl View for MessageIdentities {
     type Collection = message::Doc;
     type Row = MessageIdentityRow;
 
+    fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
+        decode_filed_rows(rows)
+    }
+
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         self.0.select(
             Selection::new()
@@ -276,7 +313,8 @@ impl View for MessageIdentities {
                 .field(message::REQUESTER_DID)
                 .field(message::MESSAGE_KEY)
                 .field(message::ROLE)
-                .field(message::SEQUENCE),
+                .field(message::SEQUENCE)
+                .filed_session(),
         )
     }
 }
@@ -363,6 +401,10 @@ impl View for SegmentRows {
     type Collection = segment::Doc;
     type Row = SegmentRow;
 
+    fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
+        decode_filed_rows(rows)
+    }
+
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         let mut query = Query::select(
             Selection::new()
@@ -377,7 +419,8 @@ impl View for SegmentRows {
                 .field(segment::RUNS)
                 .field(segment::PAYLOAD)
                 .field(segment::CLOSE)
-                .field(segment::CREATED_AT),
+                .field(segment::CREATED_AT)
+                .filed_session(),
         )
         .filter(self.scope.filter(
             segment::NODE_DID,
@@ -479,6 +522,10 @@ impl View for ToolCallRows {
     type Collection = tool::Doc;
     type Row = gents_protocol::row::AgentToolCallRow;
 
+    fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
+        decode_filed_rows(rows)
+    }
+
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         let mut query = Query::select(
             Selection::new()
@@ -516,7 +563,8 @@ impl View for ToolCallRows {
                 .field(tool::JOB_PROGRESS)
                 .field(tool::SPAWNED_BY_TOOL_CALL_DOC_ID)
                 .field(tool::PLUGIN_PARENT_TOOL_CALL_DOC_ID)
-                .field(tool::TERMINAL_OUTPUT),
+                .field(tool::TERMINAL_OUTPUT)
+                .filed_session(),
         )
         .filter(
             self.scope
@@ -532,7 +580,9 @@ impl View for ToolCallRows {
             query = query.filter(Filter::any_of(tool::DOC_ID, ids));
         }
         if let Some(id) = &self.session_id {
-            query = query.filter(Filter::eq(tool::SESSION_ID, id));
+            query = query
+                .filter(Filter::eq(tool::SESSION_ID, id))
+                .filter(filed_under_session(self.scope.node_did(), id));
         }
         if let Some(ids) = &self.request_doc_ids {
             query = query.filter(Filter::any_of(tool::REQUEST_DOC_ID, ids));
@@ -605,6 +655,10 @@ impl View for CompactionRows {
     type Collection = compaction::Doc;
     type Row = gents_protocol::row::CompactionEntryRow;
 
+    fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
+        decode_filed_rows(rows)
+    }
+
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
         let mut query = Query::select(
             Selection::new()
@@ -621,7 +675,9 @@ impl View for CompactionRows {
                 .field(compaction::SOURCE_MESSAGE_VERSIONS)
                 .field(compaction::ORIGINAL_TOKENS)
                 .field(compaction::COMPACTED_TOKENS)
-                .field(compaction::CREATED_AT),
+                .field(compaction::CREATED_AT)
+                .field(compaction::NODE_DID)
+                .filed_session(),
         )
         .filter(self.scope.filter(
             compaction::NODE_DID,
@@ -637,7 +693,9 @@ impl View for CompactionRows {
             query = query.filter(Filter::any_of(compaction::COMPACTION_KEY, keys));
         }
         if let Some(ids) = &self.session_ids {
-            query = query.filter(Filter::any_of(compaction::SESSION_ID, ids));
+            query = query
+                .filter(Filter::any_of(compaction::SESSION_ID, ids))
+                .filter(filed_under_sessions(self.scope.node_did(), ids));
         }
         if let Some(ids) = &self.request_doc_ids {
             query = query.filter(Filter::any_of(compaction::REQUEST_DOC_ID, ids));

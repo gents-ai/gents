@@ -166,12 +166,14 @@ fn describe(document: &str) -> String {
 
 async fn create(runtime: &ServedRuntimeHome, collection: &str, value: serde_json::Value) -> String {
     let input = gents_protocol::graphql::graphql_input_literal(&value).unwrap();
-    let response = runtime
-        .user_graphql_access()
-        .write(
-            "test.snapshot_wire.seed",
-            &format!("mutation {{ create_{collection}(input: {input}) {{ _docID }} }}"),
-        )
+    let access = runtime.user_graphql_access();
+    let mutation = gents_store::test_support::filed_rows_as(
+        &access,
+        &format!("mutation {{ create_{collection}(input: {input}) {{ _docID }} }}"),
+    )
+    .await;
+    let response = access
+        .write("test.snapshot_wire.seed", &mutation)
         .await
         .unwrap();
     gents_store::graphql::created_doc_id(&response, collection).unwrap()
@@ -192,12 +194,12 @@ async fn create_many(
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let response = runtime
-        .user_graphql_access()
-        .write(
-            "test.snapshot_wire.seed",
-            &format!("mutation {{ {creates} }}"),
-        )
+    let access = runtime.user_graphql_access();
+    let mutation =
+        gents_store::test_support::filed_rows_as(&access, &format!("mutation {{ {creates} }}"))
+            .await;
+    let response = access
+        .write("test.snapshot_wire.seed", &mutation)
         .await
         .unwrap();
     let data = response.get("data").unwrap_or(&response);
@@ -228,6 +230,20 @@ async fn seed(runtime: &ServedRuntimeHome) {
             "created_at": format!("2026-11-01T00:00:{at:02}Z"),
         })
     };
+    let session = |index: usize| {
+        json!({
+            "session_id": format!("session-{index}"), "node_did": node, "requester_did": requester,
+            "agent_did": "default",
+            "title": {"text": format!("session-{index}"), "source": "user"},
+            "created_at": format!("2026-11-01T01:{:02}:{:02}Z", index / 60, index % 60),
+        })
+    };
+    let session_docs = create_many(
+        runtime,
+        "AgentSession",
+        &(0..8 + PLAIN_SESSIONS).map(session).collect::<Vec<_>>(),
+    )
+    .await;
     let mut heads = Vec::new();
     let plain = (0..4).chain(8..8 + PLAIN_SESSIONS).collect::<Vec<_>>();
     let docs = create_many(
@@ -311,25 +327,29 @@ async fn seed(runtime: &ServedRuntimeHome) {
         "superseded",
     ));
 
-    let sessions = (0..8 + PLAIN_SESSIONS)
-        .map(|index| {
-            let session = format!("session-{index}");
-            let head = heads.iter().find(|(id, ..)| *id == session);
-            let mut value = json!({
-                "session_id": session, "node_did": node, "requester_did": requester,
-                "agent_did": "default", "title": {"text": session, "source": "user"},
-                "created_at": format!("2026-11-01T01:{:02}:{:02}Z", index / 60, index % 60),
-            });
-            if let Some((_, doc, id, state)) = head {
-                value["observation"] = json!({
-                    "last_activity_at": "2026-11-01T00:01:00Z",
-                    "latest_request": {"request_doc_id": doc, "request_id": id, "lifecycle_state": state},
-                });
-            }
-            value
+    let observations = heads
+        .iter()
+        .enumerate()
+        .map(|(at, (session, doc, id, state))| {
+            let index: usize = session["session-".len()..].parse().unwrap();
+            let input = gents_protocol::graphql::graphql_input_literal(&json!({"observation": {
+                "last_activity_at": "2026-11-01T00:01:00Z",
+                "latest_request": {"request_doc_id": doc, "request_id": id, "lifecycle_state": state},
+            }}))
+            .unwrap();
+            let session_doc = &session_docs[index];
+            format!(r#"u{at}: update_AgentSession(docID: "{session_doc}", input: {input}) {{ _docID }}"#)
         })
-        .collect::<Vec<_>>();
-    create_many(runtime, "AgentSession", &sessions).await;
+        .collect::<Vec<_>>()
+        .join("\n");
+    runtime
+        .user_graphql_access()
+        .write(
+            "test.snapshot_wire.seed",
+            &format!("mutation {{ {observations} }}"),
+        )
+        .await
+        .unwrap();
 
     create(
         runtime,
@@ -341,7 +361,7 @@ async fn seed(runtime: &ServedRuntimeHome) {
     )
     .await;
     for index in 0..9 {
-        let mut fire = request("task-session", &format!("fire-{index}"), "completed", index);
+        let mut fire = request("session-7", &format!("fire-{index}"), "completed", index);
         fire["caused_by_trigger_id"] = "trigger-1".into();
         create(runtime, "AgentRequest", fire).await;
     }

@@ -20,7 +20,7 @@ async fn fixture_session(
                 "relationships_pending": false, "created_at": "2026-11-04T00:00:00Z"});
             let created = txn.execute_client_signed_create(
                 "mutation($input: AgentSessionMutationInputArg!) {create_AgentSession(input: $input) {_docID}}",
-                &serde_json::json!({"input": input}), gents_protocol::schemas::AGENT_SESSION,
+                &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!(input)).await}), gents_protocol::schemas::AGENT_SESSION,
             ).await?;
             let doc = gents_store::graphql::created_doc_id(&created, "AgentSession")?;
             txn.add_resource_relationship("AgentSession", &doc, "parent", "agents", agent_doc).await?;

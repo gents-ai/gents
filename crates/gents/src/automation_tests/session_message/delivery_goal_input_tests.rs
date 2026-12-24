@@ -320,7 +320,11 @@ async fn generated_deliveries_capture_destination_goal_in_the_admission_transact
             let created = access
                 .write(
                     "test.delivery.opening",
-                    &opening.graphql_mutation().unwrap(),
+                    &gents_store::test_support::filed_rows_as(
+                        &access,
+                        &opening.graphql_mutation().unwrap(),
+                    )
+                    .await,
                 )
                 .await
                 .unwrap();
@@ -337,9 +341,14 @@ async fn generated_deliveries_capture_destination_goal_in_the_admission_transact
         if case["existing"] == true {
             observe_goal(&f, &session, first_assignment).await;
         } else if let Some(orphan) = first_assignment {
-            access.write("test.delivery.orphan", &format!(r#"mutation {{ create_Goal(input: {{goal_id: "{}", node_did: "{}", agent_did: "{}", session_id: "{}", objective: "Orphan", status: "active"}}) {{_docID}} }}"#,
+            access.write("test.delivery.orphan", &gents_store::test_support::filed_rows_as(&access, &format!(r#"mutation {{ create_Goal(input: {{goal_id: "{}", node_did: "{}", agent_did: "{}", session_id: "{}", objective: "Orphan", status: "active"}}) {{_docID}} }}"#,
                 escape_graphql_string(&orphan.goal_id), escape_graphql_string(f.identity.did()),
-                escape_graphql_string(f.agent.did()), escape_graphql_string(&session))).await.unwrap();
+                escape_graphql_string(f.agent.did()), escape_graphql_string(&session))).await).await.unwrap();
+        }
+        if case["existing"] != true {
+            /* the rows above outlive the session they were filed under */
+            access.write("test.delivery.session_gone", &format!(r#"mutation {{ delete_AgentSession(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+                escape_graphql_string(&session))).await.unwrap();
         }
         // A delivery's source is the caller's pinned job row in its own
         // session; the delivered request's provenance and job keys name it.

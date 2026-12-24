@@ -1,4 +1,6 @@
-use super::contract_tests::{persist_command, receipt, try_persist_command};
+use super::contract_tests::{
+    persist_command, persist_unauthorized_command, receipt, try_persist_command,
+};
 use super::*;
 use crate::goal::session_goal_control::process_command;
 use crate::goal::test_helpers::grant_node_permissions;
@@ -351,7 +353,7 @@ async fn drive_start(case: &StartInput<String>) -> bool {
                 "mutation($input: GoalCreationClaimMutationInputArg!) { create_GoalCreationClaim(input: $input) { _docID } }",
                 &json!({"input": {"creation_key": creation_key, "goal_id": existing.goal_id,
                     "node_did": identity.did(), "session_id": SESSION,
-                    "session_doc_id": session_before.as_ref().unwrap().doc_id, "agent_did": actor,
+                    "_filed_underID": session_before.as_ref().unwrap().doc_id, "session_doc_id": session_before.as_ref().unwrap().doc_id, "agent_did": actor,
                     "objective": objective.trim(), "token_budget": budget,
                     "created_at": "2026-01-01T00:00:00Z"}}),
             ).await?;
@@ -682,7 +684,11 @@ async fn drive_start(case: &StartInput<String>) -> bool {
             .await
             .unwrap();
     }
-    let doc_id = persist_command(&access, &command).await;
+    let doc_id = if case.name == "foreign_requester" {
+        persist_unauthorized_command(&access, &foreign_access, &command).await
+    } else {
+        persist_command(&access, &command).await
+    };
     let revoke = |relation: &'static str| {
         let foreign_access = &foreign_access;
         let agent_doc = &command.agent_doc_id;
@@ -1313,7 +1319,7 @@ async fn client_goal_control_cannot_publish_user_graph_as_the_agent() {
                 Box::pin(async move {
                     let result = txn.execute_client_signed_create(
                         "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                        &json!({"input": input}), gents_protocol::schemas::AGENT_REQUEST,
+                        &json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(input)).await}), gents_protocol::schemas::AGENT_REQUEST,
                     ).await?;
                     gents_store::graphql::created_doc_id(&result, "AgentRequest")
                 })

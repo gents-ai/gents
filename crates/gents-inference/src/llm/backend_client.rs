@@ -823,15 +823,15 @@ mod tests {
     }
 
     async fn seed_oauth_credential(
-        node: &std::sync::Arc<EmbeddedNode>,
+        owner: &gents_store::config_client::ConfigAccess,
         agent: &ResolvedAgent,
         provider: &str,
     ) {
-        seed_oauth_account(node, agent, provider, None).await;
+        seed_oauth_account(owner, agent, provider, None).await;
     }
 
     async fn seed_oauth_account(
-        node: &std::sync::Arc<EmbeddedNode>,
+        owner: &gents_store::config_client::ConfigAccess,
         agent: &ResolvedAgent,
         provider: &str,
         account_ref: Option<&str>,
@@ -860,7 +860,7 @@ mod tests {
             provider_account_key: None,
             label: None,
         };
-        crate::auth::credential::upsert_oauth_credential(node, &credential)
+        crate::auth::credential::upsert_oauth_credential_on(owner, &credential)
             .await
             .expect("test OAuthCredential must persist");
     }
@@ -897,8 +897,8 @@ mod tests {
             ),
         ] {
             let mut agent = held_test_agent(&db, &binding, kind, wire);
-            seed_oauth_account(&node, &agent, provider, None).await;
-            seed_oauth_account(&node, &agent, provider, Some("acct-b")).await;
+            seed_oauth_account(&db.user_access, &agent, provider, None).await;
+            seed_oauth_account(&db.user_access, &agent, provider, Some("acct-b")).await;
             agent.backend_auth = gents_documents::BackendAuth::NodeOAuth {
                 account_ref: Some("acct-b".into()),
             };
@@ -964,8 +964,8 @@ mod tests {
             ),
         ] {
             let on_a = held_test_agent(&db, &binding, kind, wire);
-            seed_oauth_account(&node, &on_a, provider, None).await;
-            seed_oauth_account(&node, &on_a, provider, Some("acct-b")).await;
+            seed_oauth_account(&db.user_access, &on_a, provider, None).await;
+            seed_oauth_account(&db.user_access, &on_a, provider, Some("acct-b")).await;
             let mut on_b = on_a.clone();
             on_b.backend_auth = gents_documents::BackendAuth::NodeOAuth {
                 account_ref: Some("acct-b".into()),
@@ -1009,7 +1009,7 @@ mod tests {
             gents_loop::openai_wire::OpenAiWireApi::Responses,
         );
         seed_oauth_credential(
-            &node,
+            &db.user_access,
             &codex,
             crate::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER,
         )
@@ -1052,7 +1052,7 @@ mod tests {
             gents_loop::openai_wire::OpenAiWireApi::Responses,
         );
         seed_oauth_credential(
-            &node,
+            &db.user_access,
             &codex,
             crate::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER,
         )
@@ -1079,7 +1079,7 @@ mod tests {
             gents_loop::openai_wire::OpenAiWireApi::ChatCompletions,
         );
         seed_oauth_credential(
-            &node,
+            &db.user_access,
             &xai_chat,
             crate::clients::xai_grok::XAI_OAUTH_PROVIDER,
         )
@@ -1106,7 +1106,7 @@ mod tests {
             gents_loop::openai_wire::OpenAiWireApi::Responses,
         );
         seed_oauth_credential(
-            &node,
+            &db.user_access,
             &xai_responses,
             crate::clients::xai_grok::XAI_OAUTH_PROVIDER,
         )
@@ -1132,7 +1132,12 @@ mod tests {
             BackendProviderKind::ClaudeCliSubscription,
             gents_loop::openai_wire::OpenAiWireApi::ChatCompletions,
         );
-        seed_oauth_credential(&node, &claude, crate::auth::claude::CLAUDE_OAUTH_PROVIDER).await;
+        seed_oauth_credential(
+            &db.user_access,
+            &claude,
+            crate::auth::claude::CLAUDE_OAUTH_PROVIDER,
+        )
+        .await;
         let client = build_backend_client(
             std::sync::Arc::default(),
             node.clone(),
@@ -1189,7 +1194,7 @@ mod tests {
             "{missing:#}"
         );
         seed_oauth_credential(
-            &node,
+            &db.user_access,
             &gateway,
             crate::claude_gateway_login::CLAUDE_GATEWAY_PROVIDER,
         )

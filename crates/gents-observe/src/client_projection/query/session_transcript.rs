@@ -4,6 +4,7 @@ use super::*;
 use gents_protocol::document_query::Direction;
 use gents_protocol::output::rows::{OutputSegmentRow, TranscriptMessageRow};
 use gents_protocol::output::{MessagePublication, OutputSource};
+use gents_protocol::session::SessionScope;
 use gents_session::views::requests::RequestRows;
 use gents_session::views::transcript::{
     CompactionRows, MessageRows, MessageSequences, Scope, SegmentRows, SequenceRange, ToolCallRows,
@@ -23,7 +24,7 @@ fn scoped_session(
     node_did: Option<&str>,
     requester_did: Option<&str>,
 ) -> Result<Scope> {
-    Ok(Scope::Session(gents_protocol::session::SessionScope {
+    Ok(Scope::Session(SessionScope {
         node_did: node_did
             .context("session read requires a node DID")?
             .to_owned(),
@@ -338,6 +339,14 @@ struct SourceRead {
     closure_ids: Vec<String>,
 }
 
+fn segment_scope(segment: &gents_protocol::output::OutputSegment) -> SessionScope {
+    SessionScope {
+        node_did: segment.node_did.clone(),
+        session_id: segment.session_id.clone(),
+        requester_did: segment.requester_did.clone(),
+    }
+}
+
 #[derive(Default)]
 struct RequestSources {
     sources: BTreeMap<String, SourceRead>,
@@ -542,7 +551,7 @@ async fn load_page_canonical_dependencies(
         }
     }
 
-    let mut sources_by_request = BTreeMap::new();
+    let mut sources_by_request = BTreeMap::<(String, SessionScope), RequestSources>::new();
     for tool in page_tools.iter().filter(|tool| {
         tool.lifecycle_state.as_deref()
             == Some(gents_protocol::tool_call::ToolCallState::Running.as_str())
@@ -552,20 +561,24 @@ async fn load_page_canonical_dependencies(
                 )
                 .is_terminal())
     }) {
-        let (Some(tool_doc_id), Some(request_doc_id), Some(node_did)) = (
+        let (Some(tool_doc_id), Some(request_doc_id), Some(node_did), Some(session_id)) = (
             tool.doc_id.as_deref(),
             tool.request_doc_id.as_deref(),
             tool.node_did.as_deref(),
+            tool.session_id.as_deref(),
         ) else {
             continue;
         };
         sources_by_request
             .entry((
                 request_doc_id.to_owned(),
-                node_did.to_owned(),
-                tool.requester_did.clone(),
+                SessionScope {
+                    node_did: node_did.to_owned(),
+                    session_id: session_id.to_owned(),
+                    requester_did: tool.requester_did.clone(),
+                },
             ))
-            .or_insert_with(RequestSources::default)
+            .or_default()
             .include(OutputSource::ToolCall {
                 tool_call_doc_id: tool_doc_id.to_owned(),
             });
@@ -574,8 +587,7 @@ async fn load_page_canonical_dependencies(
         let group = sources_by_request
             .entry((
                 closure.segment.request_doc_id.clone(),
-                closure.segment.node_did.clone(),
-                closure.segment.requester_did.clone(),
+                segment_scope(&closure.segment),
             ))
             .or_default();
         group.include_closure(closure.segment.source.clone(), closure.doc_id.clone());
@@ -588,7 +600,7 @@ async fn load_page_canonical_dependencies(
     // each subsequent wave's limit by the rows already read for that request,
     // keeping each request's materialized rows bounded by
     // `MAX_CANONICAL_DEPENDENCY_ROWS + 1` and each batch capped at 8 views.
-    let mut rows_per_request = BTreeMap::<&(String, String, Option<String>), usize>::new();
+    let mut rows_per_request = BTreeMap::<&(String, SessionScope), usize>::new();
     let mut pending_waves = Vec::new();
     for (request_scope, group) in &sources_by_request {
         if group.closure_count > MAX_CANONICAL_DEPENDENCY_ROWS {
@@ -611,10 +623,7 @@ async fn load_page_canonical_dependencies(
                 .iter()
                 .map(|(request_scope, source_read)| {
                     let seen = rows_per_request[request_scope];
-                    let mut view = SegmentRows::new(Scope::Origin {
-                        node_did: request_scope.1.clone(),
-                        requester_did: request_scope.2.clone(),
-                    });
+                    let mut view = SegmentRows::new(Scope::Session(request_scope.1.clone()));
                     view.request_doc_ids = Some(vec![request_scope.0.clone()]);
                     view.sources = vec![source_read.source.clone()];
                     // Only the immutable closures already read for this source
@@ -640,8 +649,7 @@ async fn load_page_canonical_dependencies(
                 for row in rows {
                     anyhow::ensure!(
                         row.segment.request_doc_id == request_scope.0
-                            && row.segment.node_did == request_scope.1
-                            && row.segment.requester_did == request_scope.2,
+                            && segment_scope(&row.segment) == request_scope.1,
                         "canonical output source crossed its authorized request scope"
                     );
                     if row.segment.source == source_read.source {
@@ -1255,7 +1263,7 @@ mod dependency_identity_tests {
             gents_store::config_client::ConfigAccess::write_local(
                 &node,
                 "test.context.compaction",
-                &mutation,
+                &gents_store::test_support::filed_rows(&node, &mutation).await,
             )
             .await?;
         }

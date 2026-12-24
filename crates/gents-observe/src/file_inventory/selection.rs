@@ -166,8 +166,8 @@ pub(super) async fn load_canonical_selection_in_txn(
             .flatten()
             .is_some_and(|binding| parents.contains(binding.parent_tool_call_doc_id.as_str()))
         })
-        .map(|row| row.request_doc_id.clone())
-        .filter(|id| {
+        .map(|row| (row.document.session_id.clone(), row.request_doc_id.clone()))
+        .filter(|(_, id)| {
             !output_segments
                 .iter()
                 .any(|segment| &segment.segment.request_doc_id == id)
@@ -343,7 +343,12 @@ async fn load_referenced_segments(
 ) -> Result<()> {
     let request_ids = headers
         .iter()
-        .filter_map(|row| row.message.request_doc_id.clone())
+        .filter_map(|row| {
+            Some((
+                row.message.session_id.clone(),
+                row.message.request_doc_id.clone()?,
+            ))
+        })
         .chain(headers.iter().flat_map(|row| {
             row.message
                 .payload_references()
@@ -352,7 +357,12 @@ async fn load_referenced_segments(
                     segments
                         .iter()
                         .find(|segment| segment.doc_id == reference.close_doc_id)
-                        .map(|segment| segment.segment.request_doc_id.clone())
+                        .map(|segment| {
+                            (
+                                segment.segment.session_id.clone(),
+                                segment.segment.request_doc_id.clone(),
+                            )
+                        })
                 })
         }))
         .collect::<BTreeSet<_>>();
@@ -361,13 +371,19 @@ async fn load_referenced_segments(
 
 async fn load_request_segments(
     txn: &ConfigApplyTxn<'_>,
-    request_ids: BTreeSet<String>,
+    requests: BTreeSet<(String, String)>,
     segments: &mut Vec<gents_protocol::output::rows::OutputSegmentRow>,
     node_did: &str,
     requester_did: &str,
 ) -> Result<()> {
-    for request_id in request_ids {
-        let filter = gents_protocol::output::rows::request_output_segments_filter(&request_id);
+    for (session_id, request_doc_id) in requests {
+        let filter = gents_protocol::output::rows::request_output_segments_filter(
+            gents_protocol::output::rows::RequestOutputScope {
+                node_did,
+                session_id: &session_id,
+                request_doc_id: &request_doc_id,
+            },
+        );
         let values = pages::load_rows(
             txn,
             crate::file_inventory::SessionCollection::AgentOutputSegment,
@@ -377,7 +393,7 @@ async fn load_request_segments(
         for row in gents_protocol::output::rows::decode_scoped_request_output_segments(
             &values,
             node_did,
-            None,
+            Some(&session_id),
             Some(requester_did),
         )? {
             if !segments.iter().any(|known| known.doc_id == row.doc_id) {

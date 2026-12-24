@@ -8,8 +8,7 @@ use std::sync::Arc;
 #[cfg(feature = "embedded-node")]
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::document_query::{
-    fields::agent_request as request_fields, fields::owed_delivery as fields, Delete, Filter,
-    Input, Query, Selection, Update,
+    fields::owed_delivery as fields, Delete, Filter, Input, Query, Selection, Update,
 };
 use gents_protocol::owed_delivery::{
     delivery_key, OwedDeliveryRow, OwedSettlement, OwedSubject, OWED_DELIVERY_FIELDS,
@@ -298,6 +297,7 @@ pub(super) struct Owing<'a> {
     pub point: &'static str,
     pub subject: OwedSubject,
     pub subject_id: &'a str,
+    pub subject_doc_id: &'a str,
     pub subject_node_did: &'a str,
     pub owner: Option<&'a str>,
     pub terminal_state: Option<&'a str>,
@@ -356,16 +356,15 @@ pub(super) fn owe(txn: &ConfigApplyTxn<'_>, owing: &Owing<'_>, staged: &[Staged]
                 owing.point,
                 plugin,
                 owing.subject,
-                owing.subject_id,
+                owing.subject_doc_id,
                 occurrence,
             ),
             node_did: owing.subject_node_did.to_owned(),
-            node_doc_id: None,
-            parent_linked: Some(false),
             point: owing.point.to_owned(),
             plugin: (*plugin).to_owned(),
             subject_kind: owing.subject,
             subject_id: owing.subject_id.to_owned(),
+            subject_doc_id: owing.subject_doc_id.to_owned(),
             subject_node_did: owing.subject_node_did.to_owned(),
             actor_did: actor.map(str::to_owned),
             runner_did: runner,
@@ -382,34 +381,58 @@ pub(super) fn owe(txn: &ConfigApplyTxn<'_>, owing: &Owing<'_>, staged: &[Staged]
     }
 }
 
-/// The Agent that owns the session a request belongs to, as `txn` sees it.
-pub(super) async fn request_session_owner(
-    txn: &ConfigApplyTxn<'_>,
-    request_id: &str,
-) -> anyhow::Result<Option<SessionOwnerRow>> {
-    let response = txn
-        .run(
-            &Query::select(
-                Selection::doc_id()
-                    .field(request_fields::SESSION_ID)
-                    .field(request_fields::NODE_DID)
-                    .field(request_fields::LIFECYCLE_STATE),
-            )
-            .filter(Filter::eq(request_fields::REQUEST_ID, request_id))
-            .limit(2)
-            .render(),
+/// One request document and the session it is filed under, whatever session
+/// its own text names.
+pub(super) struct ObservedRequest {
+    pub session_doc_id: String,
+    node_did: String,
+    session_id: String,
+    lifecycle_state: Option<String>,
+}
+
+impl ObservedRequest {
+    /// The Agent that owns the session the request is filed under, as `txn`
+    /// sees it.
+    pub async fn session_owner(
+        &self,
+        txn: &ConfigApplyTxn<'_>,
+    ) -> anyhow::Result<Option<SessionOwnerRow>> {
+        Ok(
+            load_agent_session_owner_in_txn(txn, &self.node_did, &self.session_id)
+                .await?
+                .filter(|session| session.doc_id == self.session_doc_id),
         )
+    }
+}
+
+/// `None` when the document or the session it is filed under is not visible
+/// to `txn`.
+pub(super) async fn observed_request(
+    txn: &ConfigApplyTxn<'_>,
+    request_doc_id: &str,
+) -> anyhow::Result<Option<ObservedRequest>> {
+    let response = txn
+        .execute(&format!(
+            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{}" }} }}, limit: 1) {{ _docID lifecycle_state filed_under {{ _docID node_did session_id }} }} }}"#,
+            escape_graphql_string(request_doc_id)
+        ))
         .await?;
     let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "AgentRequest");
-    let [request] = rows.as_slice() else {
+    let Some(request) = rows.first() else {
         return Ok(None);
     };
-    let (Some(session_id), Some(node_did)) =
-        (request["session_id"].as_str(), request["node_did"].as_str())
+    let filed = |field: &str| request["filed_under"][field].as_str().map(str::to_owned);
+    let (Some(session_doc_id), Some(node_did), Some(session_id)) =
+        (filed("_docID"), filed("node_did"), filed("session_id"))
     else {
         return Ok(None);
     };
-    load_agent_session_owner_in_txn(txn, node_did, session_id).await
+    Ok(Some(ObservedRequest {
+        session_doc_id,
+        node_did,
+        session_id,
+        lifecycle_state: request["lifecycle_state"].as_str().map(str::to_owned),
+    }))
 }
 
 /// Why one redrive could not settle or count its record.
@@ -460,46 +483,25 @@ async fn observe_request(
     row: &OwedDeliveryRow,
     kind: Kind,
 ) -> anyhow::Result<(Observation, Option<RequestTerminal>)> {
-    let response = txn
-        .run(
-            &Query::select(
-                Selection::doc_id()
-                    .field(request_fields::LIFECYCLE_STATE)
-                    .field(request_fields::SESSION_ID)
-                    .field(request_fields::NODE_DID),
-            )
-            .filter(Filter::eq(
-                request_fields::REQUEST_ID,
-                row.subject_id.as_str(),
-            ))
-            .limit(2)
-            .render(),
-        )
-        .await?;
-    let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "AgentRequest");
-    let [request] = rows.as_slice() else {
+    let Some(request) = observed_request(txn, &row.subject_doc_id).await? else {
         return Ok((unowned(), None));
     };
-    if kind == Kind::Staging {
-        let owned = match (request["session_id"].as_str(), request["node_did"].as_str()) {
-            (Some(session_id), Some(node_did)) => {
-                load_agent_session_owner_in_txn(txn, node_did, session_id)
-                    .await?
-                    .is_some_and(|session| session.session.agent_did == row.runner_did)
-            }
-            _ => false,
-        };
-        if !owned {
-            return Ok((unowned(), None));
-        }
+    if kind == Kind::Staging
+        && !request
+            .session_owner(txn)
+            .await?
+            .is_some_and(|session| session.session.agent_did == row.runner_did)
+    {
+        return Ok((unowned(), None));
     }
     let current = request_current(
         row.terminal_state.as_deref(),
-        request["lifecycle_state"].as_str(),
+        request.lifecycle_state.as_deref(),
     );
     let event = match (current, row.terminal_state.as_deref()) {
         (true, Some(state)) => Some(RequestTerminal {
             node_did: row.subject_node_did.clone(),
+            session_doc_id: request.session_doc_id.clone(),
             request_id: row.subject_id.clone(),
             state: RequestLifecycleState::parse(state)?,
             reason: row.reason.clone().unwrap_or_default(),
@@ -531,7 +533,7 @@ async fn newest_request(
     );
     let response = txn
         .execute(&format!(
-            r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{session}" }}, node_did: {{ _eq: "{node}" }} }}, order: {{ created_at: DESC }}, limit: 1) {{ _docID created_at }} }}"#
+            r#"{{ AgentRequest(filter: {{ filed_under: {{ node_did: {{ _eq: "{node}" }}, session_id: {{ _eq: "{session}" }} }}, session_id: {{ _eq: "{session}" }}, node_did: {{ _eq: "{node}" }} }}, order: {{ created_at: DESC }}, limit: 1) {{ _docID created_at }} }}"#
         ))
         .await?;
     let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "AgentRequest");
@@ -555,7 +557,9 @@ async fn observe_session(
     kind: Kind,
 ) -> anyhow::Result<(Observation, Option<SessionHalt>)> {
     let Some(session) =
-        load_agent_session_owner_in_txn(txn, &row.subject_node_did, &row.subject_id).await?
+        load_agent_session_owner_in_txn(txn, &row.subject_node_did, &row.subject_id)
+            .await?
+            .filter(|session| session.doc_id == row.subject_doc_id)
     else {
         return Ok((unowned(), None));
     };
@@ -758,41 +762,27 @@ pub async fn redrive_pending(
     })
 }
 
-/// Rows of `query` whose native owner is the runtime.
+/// Rows of `query` the runtime itself created. Any other row is left out before
+/// it is decoded.
 async fn runtime_owned_rows(
     runtime: &identity::Did,
     runtime_access: &ConfigAccess,
     query: &gents_protocol::document_query::Rendered,
 ) -> Result<Vec<OwedDeliveryRow>, RedriveError> {
-    let (rows, owners) = runtime_access
+    Ok(runtime_access
         .transact_readonly("hooks.owed_delivery.read", |txn| {
             Box::pin(async move {
-                let response = txn.run(query).await?;
-                let rows: Vec<OwedDeliveryRow> =
-                    gents_protocol::graphql::graphql_rows_from_response(&response, "OwedDelivery")
-                        .into_iter()
-                        .map(serde_json::from_value)
-                        .collect::<Result<_, _>>()?;
-                let ids: Vec<String> = rows.iter().filter_map(|row| row.doc_id.clone()).collect();
-                let owners = if ids.is_empty() {
-                    Vec::new()
-                } else {
-                    txn.document_owners("OwedDelivery", &ids).await?
-                };
-                Ok::<_, anyhow::Error>((rows, owners))
+                txn.validate_runtime_actor(runtime)?;
+                let mut response = txn.run(query).await?;
+                txn.retain_rows_owned_by_actor(&mut response, "OwedDelivery")
+                    .await?;
+                gents_protocol::graphql::graphql_rows_from_response(&response, "OwedDelivery")
+                    .into_iter()
+                    .map(|row| serde_json::from_value(row).map_err(anyhow::Error::from))
+                    .collect::<anyhow::Result<Vec<_>>>()
             })
         })
-        .await?;
-    Ok(rows
-        .into_iter()
-        .filter(|row| {
-            owners.iter().any(|owner| {
-                Some(owner.doc_id.as_str()) == row.doc_id.as_deref()
-                    && owner.visible
-                    && owner.owner.as_ref() == Some(runtime)
-            })
-        })
-        .collect())
+        .await?)
 }
 
 #[cfg(feature = "embedded-node")]
@@ -1214,6 +1204,67 @@ mod halted_sessions_tests {
             "expired stopped sessions must not be queried individually alongside recent halts"
         );
 
+        db.node.shutdown().await.expect("shut down test node");
+    }
+
+    /// A sweep reads the records this Node owns.
+    #[nuclei::test]
+    async fn a_sweep_reads_the_nodes_own_records() {
+        let db = AgentHome::start("owed-foreign").await;
+        let unrelated = nuclei::task::spawn_blocking(|| {
+            gents_store::test_support::test_identity("owed-foreign-unrelated")
+        })
+        .await;
+        gents_store::identity::GrantSet::AgentBaseline
+            .grant(&db.node_access(), &unrelated.did().parse().unwrap())
+            .await
+            .unwrap();
+        let foreign = db.client_access(&unrelated);
+        gents_documents::test_support::bootstrap_signed_test_node(&foreign, unrelated.did()).await;
+        let node_doc = foreign
+            .transact_readonly("test.owed.node", |txn| {
+                let unrelated = &unrelated;
+                Box::pin(async move {
+                    gents_documents::registered_node_doc_in_txn(txn, unrelated.did()).await
+                })
+            })
+            .await
+            .unwrap();
+        foreign
+            .add_actor_relationship(
+                "Node",
+                &node_doc,
+                "administrator",
+                &db.node_did().parse().unwrap(),
+            )
+            .await
+            .unwrap();
+        foreign
+            .transact_write("test.owed.foreign", |txn| {
+                let input = serde_json::json!({"input": {
+                    "delivery_key": "foreign", "node_did": db.node_did(), "settlement": "pending",
+                    "_nodeID": node_doc
+                }});
+                Box::pin(async move {
+                    txn.execute_client_signed_create(
+                            "mutation($input: OwedDeliveryMutationInputArg!) { create_OwedDelivery(input: $input) { _docID } }",
+                            &input,
+                            gents_protocol::schemas::OWED_DELIVERY,
+                        )
+                        .await?;
+                    Ok::<_, anyhow::Error>(())
+                })
+            })
+            .await
+            .unwrap();
+        let seen = db
+            .node_access()
+            .execute("{ OwedDelivery { delivery_key } }")
+            .await
+            .unwrap();
+        assert_eq!(seen["data"]["OwedDelivery"][0]["delivery_key"], "foreign");
+        let report = redrive_pending(&db.node, db.node_did(), &[]).await.unwrap();
+        assert!(report.is_noop(), "{report:?}");
         db.node.shutdown().await.expect("shut down test node");
     }
 }

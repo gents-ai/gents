@@ -26,12 +26,12 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-observe/src/goal/observation.rs::project_session_goal_for_agent::transact_idempotent",
         1,
-        "UniqueIndex(GoalObservation(session_doc_id)): a session's observation is created only under its unique session document id, otherwise updated by document id",
+        "UniqueIndex(GoalObservation(_filed_underID)): a session's observation is created only under its unique session document id, otherwise updated by document id",
     ),
     (
         "crates/gents-observe/src/goal/session_goal_control.rs::process_command_with_clock::transact_idempotent",
         1,
-        "UniqueIndex(AgentSessionGoalControl(command_id)): no twin of the command can exist, so the twin scan only reads; the receipt is unique on command_doc_id",
+        "UniqueIndex(AgentSessionGoalControl(command_id, _filed_underID)): no twin of the command can exist in its session, so the twin scan only reads; the receipt is unique on its command document",
     ),
     (
         "crates/gents-observe/src/operations/goal.rs::apply_set_in_txn",
@@ -39,7 +39,7 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "CommonWrite(Goal): the change is a filtered update of the Goal on its status and continuation_sequence",
     ),
     (
-        "crates/gents-observe/src/triggers/engine/durable.rs::stage_fire_receipt",
+        "crates/gents-observe/src/triggers/engine/durable.rs::create_fire_receipt",
         1,
         "UniqueIndex(TriggerFire(owner_did, trigger_id, actor_did, fire_sequence)): each receipt takes the sequence one past the admitting actor's receipts its admission counted",
     ),
@@ -69,9 +69,19 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "CommonWrite(Trigger): reads the Trigger document under (node_did, trigger_id) and writes its runtime observation fields by document id",
     ),
     (
-        "crates/gents-documents/src/node_document_publication.rs::publish_node_child_in_txn",
+        "crates/gents-documents/src/inference_backend/metadata.rs::write_backend_metadata_in_txn",
         1,
-        "PointRead(Node(node_did)): reads the unique Node document and adds the idempotent parent and selection_manager relationships by document id",
+        "UniqueIndex(InferenceBackendMetadata(node_did, backend_id)): a backend is created only under its unique identity on the registered Node, otherwise updated by document id",
+    ),
+    (
+        "crates/gents-inference/src/rendered_request/sink.rs::persist_inference_call_context_accounting_in_txn",
+        1,
+        "CommonWrite(InferenceCall): reads the call by its unique (call_id, _filed_underID) and writes its accounting on that document",
+    ),
+    (
+        "crates/gents-observe/src/triggers/engine/durable.rs::stage_outcome",
+        1,
+        "UniqueIndex(FireOutcome(handoff_id, _filed_underID)): an outcome is created only under its unique handoff in its session",
     ),
     (
         "crates/gents-documents/src/source_workspace/store.rs::delete_in",
@@ -107,6 +117,21 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "crates/gents-session/src/request/lifecycle/backend_wait.rs::park_in_txn",
         1,
         "SingleWriter(the request's execution lease holder starts its foreground tool calls and parks the request; the park is a filtered update on the request's lifecycle state)",
+    ),
+    (
+        "crates/gents-session/src/request/lifecycle/backend_wait.rs::repark_expired_resume::transact_idempotent",
+        1,
+        "CommonWrite(AgentRequest): the repark is a filtered update of the request on the state, generation and lease expiry it observed; its wait is read by the unique (request_doc_id, _filed_underID)",
+    ),
+    (
+        "crates/gents-session/src/request/lifecycle/backend_wait.rs::wake_in_txn",
+        1,
+        "CommonWrite(AgentRequest): the wake is a filtered update of the request on the waiting state it observed; its wait is read by the unique (request_doc_id, _filed_underID)",
+    ),
+    (
+        "crates/gents-session/src/tool_control/client.rs::submit::transact_signed_conflict_rebuild",
+        1,
+        "UniqueIndex(AgentToolControl(client_did, intent_id, _filed_underID)): an intent is created only under its unique identity in its session",
     ),
     (
         "crates/gents-session/src/request/lifecycle/canonical_recovery.rs::recover_expired_generation_with_access_and_facts::transact_idempotent",
@@ -146,12 +171,12 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-session/src/request/streaming/canonical/publish.rs::publish_provider_turn_with_time::transact_idempotent",
         1,
-        "UniqueIndex(AgentToolCall(tool_call_key)): the turn's tool calls are created under their unique keys, and a replay finds the published turn",
+        "UniqueIndex(AgentToolCall(tool_call_key, _filed_underID)): the turn's tool calls are created under their unique keys, and a replay finds the published turn",
     ),
     (
         "crates/gents-session/src/session/compaction_entries.rs::save_compaction_entry_with_access::transact_idempotent",
         1,
-        "UniqueIndex(CompactionEntry(compaction_key)): the entry is created under its unique key; the ordered message read only bounds the range it summarizes",
+        "UniqueIndex(CompactionEntry(compaction_key, _filed_underID)): the entry is created under its unique key; the ordered message read only bounds the range it summarizes",
     ),
     (
         "crates/gents-session/src/session/prune_entries.rs::save_prune_entry_with_access::transact_idempotent",
@@ -191,7 +216,7 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-toolcalls/src/call/lifecycle/delivery/spawned.rs::admit_spawned_background_child_with_time::transact_idempotent",
         1,
-        "UniqueIndex(AgentToolCall(tool_call_key)): the child is created only under its stable key",
+        "UniqueIndex(AgentToolCall(tool_call_key, _filed_underID)): the child is created only under its stable key",
     ),
     (
         "crates/gents-toolcalls/src/call/lifecycle/delivery/terminal_effects.rs::retain_file_changes",
@@ -201,12 +226,12 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-toolcalls/src/call/lifecycle/plugin_effect.rs::admit_plugin_effect_with_mode::transact_idempotent",
         1,
-        "UniqueIndex(AgentToolCall(tool_call_key)): the effect's call is created only under its stable key",
+        "UniqueIndex(AgentToolCall(tool_call_key, _filed_underID)): the effect's call is created only under its stable key",
     ),
     (
         "crates/gents-tools/src/external_import/session_apply.rs::sync_imported_inference_call_batch_in_txn",
         1,
-        "UniqueIndex(InferenceCall(call_id)): each imported call is created only under its unique call_id, so a concurrent import conflicts and rebuilds its lookup",
+        "UniqueIndex(InferenceCall(call_id, _filed_underID)): each imported call is created only under its unique call_id, so a concurrent import conflicts and rebuilds its lookup",
     ),
     (
         "crates/gents-tools/src/external_import/watermark.rs::upsert_cursor_in_txn",
@@ -256,6 +281,21 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents/src/runtime/agent/session_input_edit.rs::process_command_with_now::transact_idempotent",
         1,
-        "UniqueIndex(AgentSessionInputEdit(command_id)): no twin of the command can exist, so the twin scan only reads",
+        "UniqueIndex(AgentSessionInputEdit(command_id, _filed_underID)): no twin of the command can exist in its session, so the twin scan only reads",
+    ),
+    (
+        "crates/gents-automation/src/triggers/callback/documents.rs::update_invocation_in_txn",
+        1,
+        "CommonWrite(CallbackInvocation): the transition writes, by document id, the invocation whose state it read, which every other transition of the invocation also writes",
+    ),
+    (
+        "crates/gents-automation/src/triggers/engine/event_delivery.rs::load_or_create_group::transact_write",
+        1,
+        "UniqueIndex(EventGroupState(node_did, group_key, _agentID)): a group is created only under its unique key in its Agent, so a concurrent create of the group conflicts and reads the committed row again",
+    ),
+    (
+        "crates/gents-store/src/config_client/owed_delivery.rs::create_unless_present",
+        1,
+        "UniqueIndex(OwedDelivery(delivery_key, _nodeID)): a delivery is created only under its unique key in the runtime's Node, so a concurrent record of it conflicts and finds the committed row",
     ),
 ];

@@ -18,7 +18,7 @@ use super::{
     CanonicalReplayScope, ReconstructedScopedMessage,
 };
 use gents_protocol::output::rows::{decode_transcript_message_row, AGENT_MESSAGE_FIELDS};
-use gents_protocol::session::session_scope_filter;
+use gents_protocol::session::filed_session_scope_filter;
 
 /// Resolve physical assistant origins reachable from the bounded session view.
 /// Forks retain their origin's request/session scope; an arbitrary historical
@@ -83,7 +83,7 @@ pub(super) async fn load_canonical_assistant_candidates_using(
     let mut capture_cache = gents_inference::rendered_request::CaptureReadCache::default();
 
     let session_filter =
-        session_scope_filter(scope.node_did, scope.session_id, scope.requester_did);
+        filed_session_scope_filter(scope.node_did, scope.session_id, scope.requester_did);
     let query = format!(
         r#"{{ AgentMessage(filter: {{ {session_filter}, sequence: {{ _le: {} }} }}, order: {{ sequence: ASC }}) {{ {AGENT_MESSAGE_FIELDS} }} }}"#,
         high_water.sequence
@@ -131,6 +131,7 @@ pub(super) async fn load_canonical_assistant_candidates_using(
         access,
         &replay_output_requests,
         scope.node_did,
+        scope.session_id,
         scope.requester_did,
         &mut cache,
     )

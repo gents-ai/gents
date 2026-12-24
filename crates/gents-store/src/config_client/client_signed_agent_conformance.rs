@@ -18,8 +18,17 @@ fn signed_update_uses_one_physical_target_with_additional_scope_predicates() {
     assert!(super::client_signed_agent::update_target(scoped, &variables, "AgentMessage").is_err());
 }
 
+fn bundled_collections() -> Vec<::schema::CollectionVersion> {
+    query::parse_sdl(
+        &gents_protocol::schemas::HomePolicyIds::node_store()
+            .render(&gents_protocol::schemas::ALL.join("\n")),
+    )
+    .unwrap()
+}
+
 #[test]
 fn client_goal_graphs_use_the_bundled_canonical_lineage() {
+    let bundled = bundled_collections();
     for (name, sdl) in [
         (
             gents_protocol::schemas::AGENT_REQUEST_NAME,
@@ -36,7 +45,10 @@ fn client_goal_graphs_use_the_bundled_canonical_lineage() {
             gents_protocol::schemas::HomePolicyIds::node_store(),
         )
         .unwrap();
-        let bundled = query::parse_sdl(sdl).unwrap().remove(0);
+        let bundled = bundled
+            .iter()
+            .find(|collection| collection.name == name)
+            .unwrap();
         assert_eq!(schema.collection_id, bundled.collection_id);
         assert_eq!(schema.version_id, bundled.version_id);
     }
@@ -209,7 +221,11 @@ fn modeled_configuration_create_collections_use_trusted_schemas() {
         let route = super::client_signed_agent::update_route(true, collection, true);
         assert_ne!(route, CreateRoute::Native);
         if let Some(schema) = actual {
-            let definitions = query::parse_sdl(schema).expect("trusted schema parses");
+            let definitions = super::client_signed_agent::parse_signing_sdl(
+                schema,
+                gents_protocol::schemas::HomePolicyIds::node_store(),
+            )
+            .expect("trusted schema parses");
             assert_eq!(definitions.len(), 1);
             assert_eq!(definitions[0].name, input.collection);
         }
@@ -233,9 +249,6 @@ fn modeled_configuration_delete_collections_use_trusted_schemas() {
         let name = input.collection.as_str();
         let schema = super::client_signed_agent::trusted_delete_schema(name);
         if let Some(schema) = schema {
-            let parsed = query::parse_sdl(schema).unwrap();
-            assert_eq!(parsed.len(), 1);
-            assert_eq!(parsed[0].name, name);
             match name {
                 "Goal" => assert_eq!(schema, gents_protocol::schemas::GOAL),
                 "GoalCreationClaim" => {
@@ -389,6 +402,10 @@ async fn client_configuration_creates_are_signed_by_the_authenticated_principal(
             .await?;
     }
     node.add_collection(
+        &gents_protocol::schemas::HomePolicyIds::node_store().render(gents_protocol::schemas::NODE),
+    )
+    .await?;
+    node.add_collection(
         &gents_protocol::schemas::HomePolicyIds::node_store()
             .render(gents_protocol::schemas::AGENT),
     )
@@ -489,6 +506,19 @@ async fn client_configuration_creates_are_signed_by_the_authenticated_principal(
         blocked,
         Err(super::ConfigClientError::ClientUnsignedMutationUnsupported)
     ));
+    let node_response = access
+        .transact_write("test.client_signed_node", |txn| {
+            Box::pin(async move {
+                txn.execute_client_signed_create(
+                    "mutation($input: NodeMutationInputArg!) { create_Node(input: $input) { _docID } }",
+                    &json!({"input": {"node_did": "did:key:node"}}),
+                    gents_protocol::schemas::NODE,
+                )
+                .await
+            })
+        })
+        .await?;
+    let node_doc = crate::graphql::created_doc_id(&node_response, "Node")?;
     for (collection, mutation, input, update, patch) in [
         (crate::collection::Collection::Agent,
          "mutation($input: AgentMutationInputArg!) { create_Agent(input: $input) { _docID _version { cid } } }",
@@ -523,7 +553,7 @@ async fn client_configuration_creates_are_signed_by_the_authenticated_principal(
          json!({"display_name": "updated"})),
         (crate::collection::Collection::InferenceBackend,
          "mutation($input: InferenceBackendMetadataMutationInputArg!) { create_InferenceBackendMetadata(input: $input) { _docID _version { cid } } }",
-         json!({"node_did": "did:key:node", "backend_id": "backend", "name": "Local", "provider_kind": "OpenAiCompatible", "endpoint": "http://127.0.0.1:8000/v1", "auth_kind": "unauthenticated", "max_concurrent": 2, "enabled": true, "updated_at": "2026-11-05T18:02:46Z"}),
+         json!({"_nodeID": node_doc, "node_did": "did:key:node", "backend_id": "backend", "name": "Local", "provider_kind": "OpenAiCompatible", "endpoint": "http://127.0.0.1:8000/v1", "auth_kind": "unauthenticated", "max_concurrent": 2, "enabled": true, "updated_at": "2026-11-05T18:02:46Z"}),
          "mutation($id: [ID!], $input: InferenceBackendMetadataMutationInputArg!) { update_InferenceBackendMetadata(docID: $id, input: $input) { _docID _version { cid } } }",
          json!({"name": "updated"})),
         (crate::collection::Collection::Tools,

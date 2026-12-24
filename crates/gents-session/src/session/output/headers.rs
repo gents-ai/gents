@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use super::access::{rows_value, ReadAccess, ReadCache, SessionHeaderRows};
 use super::CanonicalOutputReadError;
 use gents_protocol::output::rows::{decode_transcript_message_row, AGENT_MESSAGE_FIELDS};
-use gents_protocol::session::session_scope_filter;
+use gents_protocol::session::filed_session_scope_filter;
 
 pub(super) async fn load_header(
     access: ReadAccess<'_, '_>,
@@ -68,11 +68,10 @@ async fn find_header(
             // A pinned physical ID does not make a second header at the same
             // logical coordinate harmless. Include visible key/sequence twins
             // in the shared identity validator before caching the observation.
-            let mut observed =
-                coordinate_twins(access, &header, node_did, requester_did, cache).await?;
-            observed.push(header.clone());
-            let facts = observed
+            let twins = coordinate_twins(access, &header, node_did, requester_did, cache).await?;
+            let facts = twins
                 .iter()
+                .chain(std::iter::once(&header))
                 .map(|row| gents_protocol::output::origin::ObservedMessage {
                     doc_id: &row.doc_id,
                     message: &row.message,
@@ -86,6 +85,10 @@ async fn find_header(
                 requester_did,
             )
             .map_err(anyhow::Error::new)?;
+            anyhow::ensure!(
+                twins.iter().any(|row| row.doc_id == header.doc_id),
+                "canonical header {header_doc_id} is filed under another session than it names"
+            );
             cache.headers.insert(header.doc_id.clone(), header.clone());
             Ok(Some(header))
         }
@@ -105,7 +108,7 @@ async fn coordinate_twins(
     cache: &mut ReadCache,
 ) -> Result<Vec<gents_protocol::output::rows::TranscriptMessageRow>> {
     let session_id = &header.message.session_id;
-    let scope = session_scope_filter(node_did, session_id, requester_did);
+    let scope = filed_session_scope_filter(node_did, session_id, requester_did);
     let key = &header.message.message_key;
     let sequence = header.message.sequence;
     if cache.sessions.is_none() {

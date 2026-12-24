@@ -14,7 +14,7 @@ use crate::request_lifecycle::RequestLifecycleState;
 mod agent_request;
 pub use agent_request::{
     normalize_optional_string, validate_agent_request, AgentRequest, AgentRequestRowError,
-    ExecutedInferenceBinding, ExecutedInferenceSettings, AGENT_REQUEST_FIELDS,
+    ExecutedInferenceBinding, ExecutedInferenceSettings, FiledSession, AGENT_REQUEST_FIELDS,
 };
 
 pub use crate::node_readiness::{
@@ -123,6 +123,8 @@ pub struct AgentRequestRow {
     pub session_id: Option<String>,
     #[serde(default)]
     pub session_doc_id: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub filed_under: Option<FiledSession>,
     #[serde(default)]
     pub agent_doc_id: Option<String>,
     #[serde(default)]

@@ -542,6 +542,7 @@ async fn rehydrates_aggregate_budget_from_durable_inference_calls() {
             let seed = format!(
                 r#"mutation {{
                 create_InferenceCall(input: {{
+                    _filed_underID: "{session_doc_id}"
                     call_id: "{call_id}"
                     runtime_instance_id: "runtime-rehydrate"
                     request_id: "req-budget"
@@ -860,7 +861,7 @@ async fn session_calibration_seeds_from_durable_inference_calls() {
         .add_actor_relationship(
             "AgentSession",
             &sessions[0],
-            "reader",
+            "working_agent",
             &identity::Did::new(other.did()).unwrap(),
         )
         .await
@@ -910,12 +911,18 @@ async fn session_calibration_seeds_from_durable_inference_calls() {
     .into_iter()
     .enumerate()
     {
+        let session_doc_id = if session_id == session {
+            &sessions[0]
+        } else {
+            &sessions[1]
+        };
         let accounting = escape_graphql_string(&calibration_accounting(estimator, 10_000, ratio));
         let escaped_agent_did = escape_graphql_string(agent_did);
         let escaped_session_id = escape_graphql_string(session_id);
         let seed = format!(
             r#"mutation {{
             create_InferenceCall(input: {{
+                _filed_underID: "{session_doc_id}"
                 call_id: "calibration-{index}"
                 runtime_instance_id: "runtime-calibration"
                 request_id: "req-calibration"
@@ -948,11 +955,6 @@ async fn session_calibration_seeds_from_durable_inference_calls() {
             &other_access
         } else {
             &access
-        };
-        let session_doc_id = if session_id == session {
-            &sessions[0]
-        } else {
-            &sessions[1]
         };
         writer
             .transact_write("test.calibration_call", |txn| {

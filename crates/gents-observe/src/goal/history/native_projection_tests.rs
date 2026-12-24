@@ -69,10 +69,11 @@ async fn native_goal_projection_matches_full_history_with_fewer_reconstructions(
     let access =
         ConfigAccess::local_managed_agent(node.clone(), agent_did, agent.as_ref()).unwrap();
     let id = access.transact_write("test.goal_projection.seed", |txn| {
+        let agent = &agent;
         Box::pin(async move {
             let response = txn.execute_with_variables(
                 "mutation($input: GoalMutationInputArg!) {create_Goal(input:$input) {_docID}}",
-                &serde_json::json!({"input":{"goal_id":"goal","node_did":owner,"session_id":"chat", "status":"active","objective":"retained objective","assignment_root_request_doc_id":"physical-root"}}),
+                &gents_store::test_support::filed_variables_in_txn(txn, "Goal", serde_json::json!({"input":{"goal_id":"goal","node_did":owner,"agent_did":agent.did(),"session_id":"chat", "status":"active","objective":"retained objective","assignment_root_request_doc_id":"physical-root"}})).await,
             ).await?;
             gents_store::graphql::created_doc_id(&response,"Goal")
         })

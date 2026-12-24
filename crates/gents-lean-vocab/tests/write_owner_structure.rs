@@ -1,3 +1,5 @@
+#[path = "write_owner_structure/captured_rows.rs"]
+mod captured_rows;
 #[path = "write_owner_structure/classifiers.rs"]
 mod classifiers;
 #[path = "write_owner_structure/client_credentials.rs"]
@@ -20,6 +22,8 @@ mod error_holders;
 mod executables;
 #[path = "write_owner_structure/fences.rs"]
 mod fences;
+#[path = "write_owner_structure/filed_session.rs"]
+mod filed_session;
 #[path = "write_owner_structure/fixtures.rs"]
 mod fixtures;
 #[path = "write_owner_structure/layers.rs"]
@@ -36,6 +40,8 @@ mod one_owner;
 mod owner_errors;
 #[path = "write_owner_structure/rapidhash.rs"]
 mod rapidhash;
+#[path = "write_owner_structure/raw_row_selections.rs"]
+mod raw_row_selections;
 #[path = "write_owner_structure/rig.rs"]
 mod rig;
 #[path = "write_owner_structure/session_binding.rs"]

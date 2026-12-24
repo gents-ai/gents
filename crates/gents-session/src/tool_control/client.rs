@@ -174,6 +174,7 @@ pub async fn submit(
             let prior = {
                 use gents_protocol::document_query::{fields::agent_tool_control as fields, Filter, Query, Selection};
                 let query = Query::select(Selection::doc_id().field(fields::INTENT_JSON))
+                    .filter(Filter::eq(fields::FILED_UNDER_ID, &intent.session_doc_id))
                     .filter(Filter::eq(fields::INTENT_ID, &intent.intent_id))
                     .filter(Filter::eq(fields::CLIENT_DID, actor.as_str()))
                     .render();
@@ -211,7 +212,7 @@ pub async fn submit(
             let created = txn.execute_client_signed_create(
                 "mutation($input: AgentToolControlMutationInputArg!) { create_AgentToolControl(input: $input) { _docID } }",
                 &serde_json::json!({"input": {
-                    "intent_id": intent.intent_id, "intent_json": signed, "client_did": intent.client_did,
+                    "_filed_underID": intent.session_doc_id, "intent_id": intent.intent_id, "intent_json": signed, "client_did": intent.client_did,
                     "agent_did": intent.agent_did, "node_did": intent.node_did, "session_id": intent.session_id,
                     "session_doc_id": intent.session_doc_id, "requester_did": intent.requester_did,
                     "request_doc_id": intent.request_doc_id, "tool_call_id": intent.tool_call_id,
@@ -269,10 +270,7 @@ async fn read_receipt_inner(
         .context("control receipt requires an authenticated actor")?;
     let query = {
         use gents_protocol::document_query::{
-            fields::{
-                agent_tool_call as tool_call, agent_tool_control as control,
-                agent_tool_control_claim as control_claim,
-            },
+            fields::{agent_tool_call as tool_call, agent_tool_control as control},
             Filter, Query, QuerySet, Selection,
         };
         let control_row = Query::select(
@@ -301,16 +299,9 @@ async fn read_receipt_inner(
         )
         .filter(Filter::eq(tool_call::DOC_ID, tool_call_doc_id))
         .limit(2);
-        let claim_rows = Query::select(
-            Selection::new()
-                .field(control_claim::AGENT_DID)
-                .field(control_claim::RECEIPT_JSON),
-        )
-        .filter(Filter::eq(control_claim::INTENT_DOC_ID, intent_doc_id));
         QuerySet::new()
             .plain(&control_row)
             .plain(&tool_row)
-            .plain(&claim_rows)
             .render()
     };
     let response = access.read(&query).await?;
@@ -329,10 +320,6 @@ async fn read_receipt_inner(
             .with_context(|| format!("control observation omitted {name}"))?
             .to_owned())
     };
-    let claims = response["data"]["AgentToolControlClaim"]
-        .as_array()
-        .context("control claim observation omitted rows")?;
-
     anyhow::ensure!(
         field(intent, "_docID")? == intent_doc_id
             && field(intent, "client_did")? == actor.as_str()
@@ -383,21 +370,7 @@ async fn read_receipt_inner(
         );
         Ok(receipt)
     };
-    if let Some(raw) = intent["outcome_json"].as_str() {
-        return Ok(Some(validate(raw)?));
-    }
-    for claim in claims {
-        if claim["agent_did"].as_str() != tool["agent_did"].as_str() {
-            continue;
-        }
-        if let Some(receipt) = claim["receipt_json"]
-            .as_str()
-            .and_then(|raw| validate(raw).ok())
-        {
-            return Ok(Some(receipt));
-        }
-    }
-    Ok(None)
+    intent["outcome_json"].as_str().map(validate).transpose()
 }
 
 #[cfg(test)]

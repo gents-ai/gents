@@ -8,6 +8,7 @@ use gents_loop::claude_messages_body::{prepare_replay_checkpoint, ReplayTag, Tag
 use gents_loop::compaction::history::StubReceipt;
 use gents_loop::loop_stream::TaggedMessage;
 use gents_protocol::message::Message;
+use gents_protocol::output::rows::{request_output_segments_filter, RequestOutputScope};
 use gents_protocol::transcript::{SourceBoundary, TranscriptFactRef};
 use gents_store::graphql::escape_graphql_string;
 
@@ -343,7 +344,15 @@ impl StagedProviderContextReduction {
             actor,
             signer.clone(),
         )?;
-        match load_by_key(&access, &reduction_key).await?.as_slice() {
+        match load_by_key(
+            &access,
+            &intended.node_did,
+            &intended.session_id,
+            &reduction_key,
+        )
+        .await?
+        .as_slice()
+        {
             [] => {}
             [existing] => {
                 intended.ensure_matches(existing)?;
@@ -397,6 +406,7 @@ impl StagedProviderContextReduction {
                         };
                         Create::new(
                             Input::new()
+                                .set(fields::FILED_UNDER_ID, &block_scope.session_doc_id)
                                 .set(fields::REDUCTION_KEY, &intended.reduction_key)
                                 .set(fields::NODE_DID, &intended.node_did)
                                 .set_optional(fields::REQUESTER_DID, intended.requester_did.as_deref())
@@ -456,7 +466,13 @@ impl StagedProviderContextReduction {
             .await
             .with_context(|| format!("creating ProviderContextReduction {reduction_key}"))?;
 
-        let rows = load_by_key(&access, &reduction_key).await?;
+        let rows = load_by_key(
+            &access,
+            &intended.node_did,
+            &intended.session_id,
+            &reduction_key,
+        )
+        .await?;
         if rows.len() != 1 {
             anyhow::bail!(
                 "provider-context reduction key {reduction_key} has {} visible logical twins after create",
@@ -494,7 +510,7 @@ pub async fn capture_source_boundary(
     request_commit_cid: &str,
 ) -> Result<SourceBoundary> {
     let session_scope =
-        gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
+        gents_protocol::session::filed_session_scope_filter(node_did, session_id, requester_did);
     let query = format!(
         r#"{{
             AgentMessage(
@@ -653,16 +669,17 @@ pub fn stage_exact(
 
 pub async fn load_for_request(
     access: &gents_store::config_client::ConfigAccess,
-    request_doc_id: &str,
+    scope: RequestOutputScope<'_>,
 ) -> Result<Vec<ProviderContextReduction>> {
+    let request_doc_id = scope.request_doc_id;
     let query = format!(
         r#"{{
             ProviderContextReduction(
-                filter: {{ request_doc_id: {{ _eq: "{}" }} }},
+                filter: {{ {} }},
                 order: [{{ reduction_index: ASC }}, {{ created_at: ASC }}]
             ) {{ {} }}
         }}"#,
-        escape_graphql_string(request_doc_id),
+        request_output_segments_filter(scope),
         REDUCTION_FIELDS
     );
     let response = access.execute(&query).await.with_context(|| {
@@ -686,9 +703,10 @@ pub async fn load_for_request(
 /// instead of pretending the call outcome is known.
 pub async fn load_unconsumed_for_request(
     access: &gents_store::config_client::ConfigAccess,
-    request_doc_id: &str,
+    scope: RequestOutputScope<'_>,
 ) -> Result<Option<(ProviderContextReduction, Vec<String>)>> {
-    let reductions = load_for_request(access, request_doc_id).await?;
+    let request_doc_id = scope.request_doc_id;
+    let reductions = load_for_request(access, scope).await?;
     let Some(latest) = reductions.last() else {
         return Ok(None);
     };
@@ -699,7 +717,7 @@ pub async fn load_unconsumed_for_request(
     let rendered = format!(
         r#"{{ RenderedRequest(
             filter: {{
-                request_doc_id: {{ _eq: "{}" }}
+                {}
                 capture_scope: {{ _like: "inference.%" }}
                 turn_index: {{ _ge: {} }}
                 provenance_json: {{ _like: "%{}%" }}
@@ -707,7 +725,7 @@ pub async fn load_unconsumed_for_request(
             order: [{{ turn_index: DESC }}, {{ attempt: DESC }}],
             limit: 64
         ) {{ capture_scope turn_index provenance_json }} }}"#,
-        escape_graphql_string(request_doc_id),
+        request_output_segments_filter(scope),
         latest.turn_index,
         escape_graphql_string(&latest.reduction_key)
     );
@@ -792,6 +810,8 @@ const REDUCTION_FIELDS: &str = "_docID reduction_key node_did requester_did sess
 /// index.
 pub async fn resolve_prior_reduction_keys(
     access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    session_id: &str,
     prior_keys: &[String],
     uncertain_keys: &[String],
 ) -> Result<(Vec<String>, Vec<String>)> {
@@ -801,7 +821,10 @@ pub async fn resolve_prior_reduction_keys(
         if effective_prior.contains(key) {
             continue;
         }
-        match load_by_key(access, key).await?.as_slice() {
+        match load_by_key(access, node_did, session_id, key)
+            .await?
+            .as_slice()
+        {
             [] => {}
             [existing] => {
                 effective_prior.push(existing.reduction_key.clone());
@@ -818,13 +841,16 @@ pub async fn resolve_prior_reduction_keys(
 
 async fn load_by_key(
     access: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    session_id: &str,
     reduction_key: &str,
 ) -> Result<Vec<ProviderContextReduction>> {
     use gents_protocol::document_query::{
-        fields::provider_context_reduction as fields, Filter, Query, Selection,
+        fields::provider_context_reduction as fields, filed_under_session, Filter, Query, Selection,
     };
     let query = Query::select(Selection::owned(REDUCTION_FIELDS))
         .filter(Filter::eq(fields::REDUCTION_KEY, reduction_key))
+        .filter(filed_under_session(node_did, session_id))
         .render();
     let response = access
         .read(&query)
@@ -1233,6 +1259,19 @@ fn required_str<'a>(row: &'a Value, field: &str) -> Result<&'a str> {
 }
 
 #[cfg(test)]
+fn request_scope<'a>(
+    node_did: &'a str,
+    session_id: &'a str,
+    request_doc_id: &'a str,
+) -> RequestOutputScope<'a> {
+    RequestOutputScope {
+        node_did,
+        session_id,
+        request_doc_id,
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
@@ -1519,10 +1558,15 @@ mod tests {
             retained_rows: vec![one_block_row(source_tag.clone())],
         };
         let source = boundary("request-doc");
-        let boundary_compaction = node
-            .execute(
-                r#"mutation { create_CompactionEntry(input: {
+        reader
+            .write(
+                "test.boundary_compaction",
+                &gents_store::test_support::filed_rows_as(
+                    &reader,
+                    &format!(
+                        r#"mutation {{ create_CompactionEntry(input: {{
                     compaction_key: "session:1"
+                    node_did: "{}"
                     session_id: "session"
                     request_id: "earlier-request"
                     sequence: 1
@@ -1531,14 +1575,14 @@ mod tests {
                     original_tokens: 200
                     compacted_tokens: 50
                     created_at: "2026-08-13T00:00:00Z"
-                }) { _docID } }"#,
+                }}) {{ _docID }} }}"#,
+                        gents_store::graphql::escape_graphql_string(&node_did)
+                    ),
+                )
+                .await,
             )
-            .await;
-        assert!(
-            !boundary_compaction.has_errors(),
-            "request-boundary compaction seed failed: {:?}",
-            boundary_compaction.errors
-        );
+            .await
+            .expect("request-boundary compaction seed failed");
 
         let first = persist(
             &node,
@@ -1626,10 +1670,13 @@ mod tests {
         .unwrap_err();
         assert!(conflict.to_string().contains("conflicting immutable facts"));
 
-        let restored = load_unconsumed_for_request(&reader, "request-doc")
-            .await
-            .unwrap()
-            .expect("persisted checkpoint is unconsumed");
+        let restored = load_unconsumed_for_request(
+            &reader,
+            request_scope(&node_did, "session", "request-doc"),
+        )
+        .await
+        .unwrap()
+        .expect("persisted checkpoint is unconsumed");
         assert_eq!(restored.0.checkpoint_messages().unwrap(), checkpoint);
         let tagged = restored.0.checkpoint_tagged_messages().unwrap();
         assert_eq!(tagged.len(), checkpoint.len());
@@ -1674,16 +1721,21 @@ mod tests {
         )
         .await
         .unwrap();
-        let chain = load_for_request(&reader, "request-doc").await.unwrap();
+        let chain = load_for_request(&reader, request_scope(&node_did, "session", "request-doc"))
+            .await
+            .unwrap();
         assert_eq!(chain.len(), 2);
         assert_eq!(
             chain[1].parent_reduction_key.as_deref(),
             Some(first.reduction_key.as_str())
         );
-        let restored = load_unconsumed_for_request(&reader, "request-doc")
-            .await
-            .unwrap()
-            .unwrap();
+        let restored = load_unconsumed_for_request(
+            &reader,
+            request_scope(&node_did, "session", "request-doc"),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(restored.0.reduction_key, second.reduction_key);
         assert_eq!(
             restored.0.active_reduction_keys(),
@@ -1727,13 +1779,19 @@ mod tests {
             }}) {{ _docID }} }}"#
         );
         reader
-            .write("test.title_capture", &title_capture)
+            .write(
+                "test.title_capture",
+                &gents_store::test_support::filed_rows_as(&reader, &title_capture).await,
+            )
             .await
             .expect("title seed failed");
-        assert!(load_unconsumed_for_request(&reader, "request-doc")
-            .await
-            .unwrap()
-            .is_some());
+        assert!(load_unconsumed_for_request(
+            &reader,
+            request_scope(&node_did, "session", "request-doc")
+        )
+        .await
+        .unwrap()
+        .is_some());
 
         let unsupported_provenance = escape_graphql_string(
             &json!({
@@ -1763,12 +1821,13 @@ mod tests {
                 created_at: "2026-08-14T00:00:00Z"
             }}) {{ _docID }} }}"#
         );
-        let response = node.execute(&unsupported_capture).await;
-        assert!(
-            !response.has_errors(),
-            "unsupported inference seed failed: {:?}",
-            response.errors
-        );
+        reader
+            .write(
+                "test.unsupported_capture",
+                &gents_store::test_support::filed_rows_as(&reader, &unsupported_capture).await,
+            )
+            .await
+            .expect("unsupported inference seed failed");
         let missing_provenance_capture = r#"mutation { create_RenderedRequest(input: {
             capture_key: "missing-provenance-after-reduction"
             request_doc_id: "request-doc"
@@ -1791,30 +1850,30 @@ mod tests {
         reader
             .write(
                 "test.missing_provenance_capture",
-                &missing_provenance_capture,
+                &gents_store::test_support::filed_rows_as(&reader, &missing_provenance_capture)
+                    .await,
             )
             .await
             .expect("missing-provenance inference seed failed");
         assert!(
-            load_unconsumed_for_request(&reader, "request-doc")
-                .await
-                .unwrap()
-                .is_some(),
+            load_unconsumed_for_request(
+                &reader,
+                request_scope(&node_did, "session", "request-doc")
+            )
+            .await
+            .unwrap()
+            .is_some(),
             "unsupported and incomplete captures are not consumption evidence"
         );
 
-        let compactions = node
+        let compactions = reader
             .execute(
                 r#"{ CompactionEntry(filter: { session_id: { _eq: "session" } }) { compaction_key } }"#,
             )
-            .await;
-        assert!(
-            !compactions.has_errors(),
-            "coexistence query failed: {:?}",
-            compactions.errors
-        );
+            .await
+            .unwrap();
         assert_eq!(
-            compactions.data.unwrap()["CompactionEntry"]
+            compactions["data"]["CompactionEntry"]
                 .as_array()
                 .unwrap()
                 .len(),
@@ -1867,20 +1926,32 @@ mod tests {
             }}) {{ _docID }} }}"#
         );
         reader
-            .write("test.rendered_capture", &rendered)
+            .write(
+                "test.rendered_capture",
+                &gents_store::test_support::filed_rows_as(&reader, &rendered).await,
+            )
             .await
             .expect("rendered seed failed");
-        assert!(load_unconsumed_for_request(&reader, "request-doc")
-            .await
-            .unwrap()
-            .is_none());
-        let durable_lineage = load_for_request(&reader, "request-doc").await.unwrap();
+        assert!(load_unconsumed_for_request(
+            &reader,
+            request_scope(&node_did, "session", "request-doc")
+        )
+        .await
+        .unwrap()
+        .is_none());
+        let durable_lineage =
+            load_for_request(&reader, request_scope(&node_did, "session", "request-doc"))
+                .await
+                .unwrap();
         assert_eq!(durable_lineage.len(), 2);
 
-        assert!(load_for_request(&reader, "fork-request-doc")
-            .await
-            .unwrap()
-            .is_empty());
+        assert!(load_for_request(
+            &reader,
+            request_scope(&node_did, "session", "fork-request-doc")
+        )
+        .await
+        .unwrap()
+        .is_empty());
         assert_ne!(
             reduction_key(&node_did, "session", "request-doc", 3, 1).unwrap(),
             reduction_key(&node_did, "session", "concurrent-request-doc", 3, 1).unwrap()
@@ -1970,8 +2041,11 @@ mod tests {
                     .requester
                     .map_or("null".to_owned(), |n| format!("\"did:test:requester-{n}\""));
                 let response = node
-                    .execute(&format!(
-                        r#"mutation {{ create_AgentMessage(input: {{
+                    .execute(
+                        &gents_store::test_support::filed_rows(
+                            &node,
+                            &format!(
+                                r#"mutation {{ create_AgentMessage(input: {{
                             message_key: "boundary:{index}"
                             node_did: "did:test:node-{}"
                             requester_did: {requester}
@@ -1979,8 +2053,11 @@ mod tests {
                             sequence: {}
                             role: "user"
                         }}) {{ _docID }} }}"#,
-                        message.node, message.session, message.sequence,
-                    ))
+                                message.node, message.session, message.sequence,
+                            ),
+                        )
+                        .await,
+                    )
                     .await;
                 assert!(
                     !response.has_errors(),
@@ -2256,7 +2333,10 @@ mod tests {
         assert_ne!(second.doc_id, first.doc_id);
         assert_eq!(block_ids().await, blocks);
         for request_doc_id in ["request-doc", "request-doc-2"] {
-            let loaded = load_for_request(&reader, request_doc_id).await.unwrap();
+            let loaded =
+                load_for_request(&reader, request_scope(&node_did, "session", request_doc_id))
+                    .await
+                    .unwrap();
             assert_eq!(loaded[0].compacted_prefix_json, first.compacted_prefix_json);
             assert_eq!(loaded[0].retained_suffix_json, first.retained_suffix_json);
         }
@@ -2280,6 +2360,10 @@ mod tests {
             )
             .await
             .unwrap();
-        assert!(load_for_request(&reader, "request-doc").await.is_err());
+        assert!(
+            load_for_request(&reader, request_scope(&node_did, "session", "request-doc"))
+                .await
+                .is_err()
+        );
     }
 }

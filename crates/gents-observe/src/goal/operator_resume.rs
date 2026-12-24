@@ -122,10 +122,11 @@ async fn existing_resume_receipt_in_txn(
     from_request_id: &str,
 ) -> Result<Option<GoalResumeReceipt>> {
     use gents_protocol::document_query::{
-        fields::agent_request as request, Filter, Query, Selection,
+        fields::agent_request as request, filed_under_session, Filter, Query, Selection,
     };
     let key = goal_continuation_identity(&goal.goal_id, from_request_id, 1)?.retry_key;
     let rendered = Query::select(Selection::owned(SIGNED_REQUEST_FIELDS))
+        .filter(filed_under_session(&goal.node_did, &goal.session_id))
         .filter(Filter::eq(request::RETRY_KEY, &key))
         .render();
     let response = txn.run(&rendered).await?;
@@ -195,11 +196,9 @@ where
         "goal resume signer must match the authenticated client actor"
     );
     let (accounts, references, request, call) =
-        stopped_request(access, node_did, from_request_id).await?;
-    anyhow::ensure!(
-        request.session_id.as_deref() == Some(session_id),
-        "resume predecessor must uniquely belong to the goal owner and session"
-    );
+        stopped_request(access, node_did, session_id, from_request_id)
+            .await?
+            .context("resume predecessor must uniquely belong to the goal owner and session")?;
     if let Some(resume) =
         existing_goal_resume_receipt(access, node_did, session_id, from_request_id).await?
     {
@@ -327,10 +326,14 @@ async fn stage_resume_inner(
 
     if let Some(target_backend_id) = required_backend {
         let references = gents_documents::ConfigReferences::load_in_txn(txn, node_did).await?;
-        let mut call =
-            crate::goal::blocked_turn::last_failed_call_in_txn(txn, node_did, from_request_id)
-                .await?
-                .context("resume predecessor has no failed call")?;
+        let mut call = crate::goal::blocked_turn::last_failed_call_in_txn(
+            txn,
+            node_did,
+            session_id,
+            from_request_id,
+        )
+        .await?
+        .context("resume predecessor has no failed call")?;
         call.backend_id = Some(target_backend_id.to_owned());
         let agent_did = call
             .agent_did

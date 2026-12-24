@@ -115,7 +115,7 @@ pub(super) async fn plugin_receipt_field(
         session,
         tool_id,
         name,
-        requester_filter,
+        filed_scope,
         ..
     } = terminalization;
     let plugin_receipt_field = if let Some(receipt) = plugin_receipt {
@@ -125,7 +125,7 @@ pub(super) async fn plugin_receipt_field(
                 request_doc_id: {{ _eq: "{request}" }}, session_id: {{ _eq: "{session}" }},
                 node_did: {{ _eq: "{agent}" }}, tool_call_id: {{ _eq: "{tool_id}" }},
                 tool_name: {{ _eq: "{name}" }}, message_sequence: {{ _eq: {message_sequence} }}
-                {requester_filter} }}, limit: 2) {{ lifecycle_state plugin_execution_receipt }} }}"#
+                {filed_scope} }}, limit: 2) {{ lifecycle_state plugin_execution_receipt }} }}"#
             ))
             .await?;
         let rows = rows["data"]["AgentToolCall"]
@@ -183,13 +183,13 @@ pub(super) async fn resolve_native_publication(
         plugin_effect,
         agent,
         session,
-        requester_filter,
+        filed_scope,
         ..
     } = terminalization;
     let receipt_key = format!("{session_id}:background-receipt:{tool_doc_id}");
     let receipt_key_escaped = escape_graphql_string(&receipt_key);
     let receipt_rows = txn.execute(&format!(
-        r#"{{ AgentMessage(filter: {{ message_key: {{ _eq: "{receipt_key_escaped}" }}, session_id: {{ _eq: "{session}" }}, node_did: {{ _eq: "{agent}" }}{requester_filter} }}, limit: 2) {{ _docID }} }}"#
+        r#"{{ AgentMessage(filter: {{ message_key: {{ _eq: "{receipt_key_escaped}" }}, session_id: {{ _eq: "{session}" }}, node_did: {{ _eq: "{agent}" }}{filed_scope} }}, limit: 2) {{ _docID }} }}"#
     )).await?;
     let receipt_rows = receipt_rows["data"]["AgentMessage"]
         .as_array()

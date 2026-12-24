@@ -371,6 +371,14 @@ inductive Error where
 def validScope (scope : FileImages.Scope) : Bool :=
   [scope.requester, scope.node, scope.session].all (fun value => !value.isEmpty)
 
+/-- The one owner whose projection describes `tool` in `session`: the tool's
+Agent in its own session, and the session's owner for an inherited tool. A
+session's review lists its own tools, and retained images stay bound to the
+producing tool's session, so for both, and for a retry of the capture, only the
+Agent's own rows count. -/
+def Projection.expectedOwner (tool : Tool) (session sessionOwner : String) : String :=
+  if tool.scope.session == session then tool.agentDid else sessionOwner
+
 /-- A published fork is self-contained (user decision): it carries copies of
 the file-inventory projections of the selected tools it inherits, published in
 the fork's creating transaction, scoped to the fork session and owned by the
@@ -384,18 +392,18 @@ An inherited tool's fact is the copy in the admission's session, with the
 origin's node and requester (forks never cross them), owned by the observed
 `sessionOwner`. Copy contents are the fork writer's obligation: it copies the
 exact source-scope projection its signed actor can read in that transaction,
-and rejects one whose observed owner is neither the source's Agent nor the
-source session's owner. DefraDB's HTTP owner observation only reports whether
-the caller owns a document, so an Agent's ownership is unobservable to a
-client fork; the destination owner is the trust root for its own copies, and
+and leaves out one that neither the source's Agent nor the source session's
+owner created. DefraDB's HTTP owner observation only reports whether the
+caller owns a document, so a client learns another creator from the signature
+of the document's creation; the destination owner is the trust root for its own copies, and
 the reader cannot re-check a deleted source. A copy is metadata only and grants no image read:
 retained images stay bound to the producing tool's scope. -/
 def Projection.matches (projection : Projection) (tool : Tool) (session sessionOwner : String) :
     Bool :=
   projection.tool == tool.id && projection.request == tool.request &&
     projection.scope == { tool.scope with session := session } && !tool.agentDid.isEmpty &&
-    (if tool.scope.session == session then projection.owner == tool.agentDid
-     else !sessionOwner.isEmpty && projection.owner == sessionOwner) &&
+    !projection.owner.isEmpty &&
+    projection.owner == Projection.expectedOwner tool session sessionOwner &&
     (if projection.verifiedUnchanged then
       projection.observation.isNone && projection.changes.isEmpty
      else projection.observation.isSome && !projection.changes.isEmpty) &&
@@ -405,7 +413,9 @@ def Projection.matches (projection : Projection) (tool : Tool) (session sessionO
 /-- Only projections in the admission's own session are its facts. Another
 session's projection of the same tool, such as a fork's copy or the origin of
 an inherited tool, belongs to that session's inventory and is neither evidence
-nor a conflict here. -/
+nor a conflict here. Nor is a projection of any other owner than the tool's
+(`Projection.expectedOwner`): only that owner's own rows count. A tool with no projection of its owner is
+unknown, whoever else described it. -/
 def toolFact (source : Source) (session : String) (id : DocId) : Except Error ToolFact := do
   let tool ← match source.tools.filter (fun tool => tool.id == id) with
     | [] => .error .unknown
@@ -413,7 +423,8 @@ def toolFact (source : Source) (session : String) (id : DocId) : Except Error To
     | _ => .error .rejected
   if !tool.accepted || !validScope tool.scope then .error .rejected else pure ()
   let projections := source.projections.filter (fun projection =>
-    projection.tool == id && projection.scope.session == session)
+    projection.tool == id && projection.scope.session == session &&
+      projection.owner == Projection.expectedOwner tool session source.sessionOwner)
   if !decide (HasTerminal.isTerminal tool.state) then
     if projections.isEmpty then .ok ⟨tool, .pending⟩ else .error .rejected
   else match projections with

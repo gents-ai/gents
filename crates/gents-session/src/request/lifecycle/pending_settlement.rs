@@ -127,6 +127,7 @@ pub(crate) async fn expire_pending_in_txn(
             crate::request::hooks::points::request_terminal(
                 txn,
                 node_did,
+                doc_id,
                 request_id,
                 transition.to(),
                 "Stale",

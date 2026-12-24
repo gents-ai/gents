@@ -76,8 +76,13 @@ async fn create_call_in_txn(
         agent_did == call.agent_did,
         "inference call agent differs from session agent"
     );
-    let response = txn.execute_local_response(mutation).await?;
-    let doc_id = extract_inference_call_doc_id(response.data.as_ref())?;
+    let response = txn
+        .execute_with_variables(
+            mutation,
+            &serde_json::json!({"filed_under": session_doc_id}),
+        )
+        .await?;
+    let doc_id = extract_inference_call_doc_id(response.get("data"))?;
     txn.add_resource_relationship(
         "InferenceCall",
         &doc_id,
@@ -144,11 +149,12 @@ pub(super) async fn persist_existing_call_running(
     let now = chrono::Utc::now().to_rfc3339();
     let call_id = escape_graphql_string(&call.call_id);
     let doc_id = escape_graphql_string(doc_id);
+    let request_doc_id = escape_graphql_string(&call.request_doc_id);
     let started_at = escape_graphql_string(&now);
     let mutation = format!(
         r#"mutation {{ update_InferenceCall(
             docID: "{doc_id}",
-            filter: {{ call_id: {{ _eq: "{call_id}" }}, call_state: {{ _eq: "{START_SOURCE}" }} }},
+            filter: {{ call_id: {{ _eq: "{call_id}" }}, request_doc_id: {{ _eq: "{request_doc_id}" }}, call_state: {{ _eq: "{START_SOURCE}" }} }},
             input: {{ call_state: "running", started_at: "{started_at}" }}
         ) {{ _docID }} }}"#
     );
@@ -219,6 +225,7 @@ pub async fn persist_existing_call_terminal(
     );
     let call_id = escape_graphql_string(&call.call_id);
     let doc_id = escape_graphql_string(doc_id);
+    let request_doc_id = escape_graphql_string(&call.request_doc_id);
     let ended_at = escape_graphql_string(&chrono::Utc::now().to_rfc3339());
     let failure_reason = optional_graphql_string("failure_reason", failure_reason);
     let provider_limit = provider_limit_fields(provider_limit);
@@ -229,7 +236,7 @@ pub async fn persist_existing_call_terminal(
     let mutation = format!(
         r#"mutation {{ update_InferenceCall(
             docID: "{doc_id}",
-            filter: {{ call_id: {{ _eq: "{call_id}" }}, call_state: {live_source} }},
+            filter: {{ call_id: {{ _eq: "{call_id}" }}, request_doc_id: {{ _eq: "{request_doc_id}" }}, call_state: {live_source} }},
             input: {{ call_state: "{call_state}", {failure_reason} {provider_limit} ended_at: "{ended_at}",
                 {prompt_tokens} {completion_tokens} {cached_input_tokens} {first_token_at} {wire_fields} }}
         ) {{ _docID }} }}"#
@@ -247,7 +254,7 @@ pub async fn persist_existing_call_terminal(
     }
 
     let terminal_filter = format!(
-        r#"_docID: {{ _eq: "{doc_id}" }}, call_id: {{ _eq: "{call_id}" }}, call_state: {{ _in: ["completed", "failed", "cancelled"] }}"#
+        r#"_docID: {{ _eq: "{doc_id}" }}, call_id: {{ _eq: "{call_id}" }}, request_doc_id: {{ _eq: "{request_doc_id}" }}, call_state: {{ _in: ["completed", "failed", "cancelled"] }}"#
     );
     let exists = if usage.is_some() {
         let mutation = format!(
@@ -305,8 +312,9 @@ fn add_call_mutation(
     let (prompt_tokens, completion_tokens, cached_input_tokens) =
         usage_fields(usage, CachedInputTokensObservation::NotAvailable)?;
     Ok(format!(
-        r#"mutation {{
+        r#"mutation($filed_under: ID!) {{
             add_InferenceCall(input: {{
+                _filed_underID: $filed_under,
                 call_id: "{call_id}",
                 runtime_instance_id: "{runtime_instance_id}",
                 request_id: "{request_id}",

@@ -1625,18 +1625,25 @@ async fn terminal_repair_sweep_follows_the_lean_scope_model() {
                     "created_at": created_at,
                     "retry_count": 0,
                 });
+                if row.interrupt_requested {
+                    actors
+                        .create_session_with(json!({
+                            "node_did": gents_store::identity::NodeIdentity::did(&foreign),
+                            "session_id": session_id,
+                            "agent_did": actors.agent_did(),
+                            "created_at": created_at,
+                            "relationships_pending": false,
+                        }))
+                        .await;
+                }
                 let agent = ::identity::Did::new(actors.agent_did()).unwrap();
-                let doc = gents_store::config_client::ConfigAccess::local_as(
-                    db.node.clone(),
-                    ::identity::Did::new(db.node_identity.did()).unwrap(),
-                )
-                .transact_write("test.foreign_claim_replica", |txn| {
+                let doc = actors.agent_access.transact_write("test.foreign_claim_replica", |txn| {
                     let (value, agent) = (&value, &agent);
                     Box::pin(async move {
                         let response = txn
                             .execute_with_variables(
                                 "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                                &json!({"input": value}),
+                                &json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(value)).await}),
                             )
                             .await?;
                         let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
@@ -1650,17 +1657,6 @@ async fn terminal_repair_sweep_follows_the_lean_scope_model() {
                 actors
                     .set_lifecycle_state(&doc, RequestLifecycleState::Claimed)
                     .await;
-                if row.interrupt_requested {
-                    actors
-                        .create_session_with(json!({
-                            "node_did": gents_store::identity::NodeIdentity::did(&foreign),
-                            "session_id": session_id,
-                            "agent_did": actors.agent_did(),
-                            "created_at": created_at,
-                            "relationships_pending": false,
-                        }))
-                        .await;
-                }
                 doc
             };
             if row.lease_expired || !row.own_node {

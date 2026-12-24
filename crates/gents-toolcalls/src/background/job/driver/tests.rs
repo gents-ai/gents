@@ -1388,7 +1388,7 @@ pub(crate) async fn idle(driver: &JobDriver) {
 /// A child request of `step`'s row that is still processing.
 /// A live child of the job row, created by the job's Agent as a spawn is.
 async fn live_child(step: &Stepper, node_did: &str) -> String {
-    let doc = insert_as(
+    let doc = super::super::input::tests::insert_filed(
         &step.job.access,
         "AgentRequest",
         json!({

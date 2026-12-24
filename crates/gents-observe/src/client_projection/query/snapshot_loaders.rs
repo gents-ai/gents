@@ -156,13 +156,17 @@ pub(super) async fn complete_access_snapshot_requests<'a>(
         }
         anyhow::ensure!(rows.len() == 8, "task candidate page exceeded its limit");
         let boundary = rows.last().expect("nonempty candidate page");
+        let session_id = boundary
+            .session_id
+            .clone()
+            .context("task request lacks its session")?;
         boundaries.push(
             RequestRows::new(Scope::Node(node.to_owned()))
                 .public()
                 .trigger(trigger)
                 .created_at(boundary.created_at.clone())
                 .request_ids(vec![boundary.request_id.clone()])
-                .session_id(boundary.session_id.clone())
+                .session_id(session_id)
                 .order(RequestOrder::Physical)
                 .limit(8),
         );

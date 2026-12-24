@@ -7,9 +7,11 @@ use gents_loop::provider_usage::{sum_charged_from_persisted_parts, sum_persisted
 use gents_protocol::job::keys::decode_job_retry_key;
 use gents_protocol::job::{JobChildState, JobChildView, JobPin, JobUsage};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+use gents_protocol::session::{filed_under_named_session, SessionScope, FILED_UNDER_SELECTION};
+use gents_session::session::origin::{proven_start, verified_recorded_starters};
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ConfigRead};
 use gents_store::graphql::{escape_graphql_string, graphql_string_list_literal};
-use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
+use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -165,7 +167,8 @@ struct ChildRead {
 
 impl ChildRead {
     fn new(rows: Vec<Stored>, result_bytes: u64) -> Result<Self> {
-        let caused: RapidHashSet<String> = rows.iter().map(|row| row.request_id.clone()).collect();
+        let caused: RapidHashSet<String> =
+            rows.iter().filter_map(|row| row.doc_id.clone()).collect();
         let mut attempts: BTreeMap<(String, u32), Attempt> = BTreeMap::new();
         let mut sessions: RapidHashMap<String, (String, u32)> = RapidHashMap::new();
         for row in rows {
@@ -214,7 +217,11 @@ impl ChildRead {
                 if row.request_id == attempt.spawn.request_id {
                     continue;
                 }
-                if self.caused.contains(&row.request_id) {
+                if row
+                    .doc_id
+                    .as_ref()
+                    .is_some_and(|doc_id| self.caused.contains(doc_id))
+                {
                     attempt.messages.push(row.clone());
                 } else {
                     attempt.usage_only.push(row.request_id.clone());
@@ -225,6 +232,134 @@ impl ChildRead {
     }
 }
 
+/// The requests of `rows` their jobs caused, dropped before any is decoded:
+/// each is filed under the session it names, and either one owner created the
+/// job and the request, or, for a client that observes only its own documents,
+/// the job's Agent signed that session's creation from the job's request.
+async fn caused_by_their_job(
+    txn: &ConfigApplyTxn<'_>,
+    jobs: &BTreeSet<&String>,
+    mut rows: Vec<Value>,
+) -> Result<Vec<Stored>> {
+    rows.retain(filed_under_named_session);
+    if txn.actor_did().is_some() && !rows.is_empty() {
+        let jobs: Vec<String> = jobs.iter().map(|job| (*job).clone()).collect();
+        let requests = rows
+            .iter()
+            .map(|row| {
+                row["_docID"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .context("caused request omitted _docID")
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let owners = [
+            owners(txn, "AgentToolCall", &jobs).await?,
+            owners(txn, "AgentRequest", &requests).await?,
+        ];
+        let owner = |collection: usize, doc: &Value| {
+            doc.as_str()
+                .and_then(|doc| owners[collection].get(doc))
+                .and_then(Option::as_ref)
+        };
+        let job = |row: &Value| row["caused_by_parent_tool_call_doc_id"].clone();
+        let unowned: Vec<Value> = rows
+            .iter()
+            .filter(|row| owner(0, &job(row)).is_none())
+            .cloned()
+            .collect();
+        let signed = sessions_signed_by_their_job(txn, &unowned).await?;
+        rows.retain(|row| match owner(0, &job(row)) {
+            Some(creator) => owner(1, &row["_docID"]) == Some(creator),
+            None => row["_docID"]
+                .as_str()
+                .is_some_and(|doc| signed.contains(doc)),
+        });
+    }
+    rows.into_iter()
+        .map(serde_json::from_value)
+        .collect::<Result<_, _>>()
+        .context("decoding AgentRequest child rows")
+}
+
+/// The documents of `rows` whose session carries a creation receipt their
+/// job's Agent signed, naming the job's session and request as its starter.
+async fn sessions_signed_by_their_job(
+    txn: &ConfigApplyTxn<'_>,
+    rows: &[Value],
+) -> Result<RapidHashSet<String>> {
+    if rows.is_empty() {
+        return Ok(RapidHashSet::new());
+    }
+    #[derive(Deserialize)]
+    struct Job {
+        #[serde(rename = "_docID")]
+        doc_id: String,
+        node_did: Option<String>,
+        session_id: Option<String>,
+        agent_did: Option<String>,
+        request_doc_id: Option<String>,
+    }
+    let list = graphql_string_list_literal(
+        rows.iter()
+            .filter_map(|row| row["caused_by_parent_tool_call_doc_id"].as_str())
+            .collect::<BTreeSet<_>>(),
+    );
+    let document = format!(
+        "{{ AgentToolCall(filter: {{ _docID: {{ _in: {list} }} }}) {{ _docID node_did session_id agent_did request_doc_id }} }}"
+    );
+    let jobs: Vec<Job> = read(txn, &document, "AgentToolCall").await?;
+    let scope = |row: &Value| {
+        Some(SessionScope {
+            node_did: row["node_did"].as_str()?.to_owned(),
+            session_id: row["session_id"].as_str()?.to_owned(),
+            requester_did: row["requester_did"].as_str().map(str::to_owned),
+        })
+    };
+    let scopes: Vec<SessionScope> = rows.iter().filter_map(scope).collect();
+    let sessions = verified_recorded_starters(txn, &scopes).await?;
+    let signed_by = |row: &Value, job: &Job| {
+        sessions.iter().any(|session| {
+            Some(SessionScope::from(&session.session)) == scope(row)
+                && proven_start(session.signer.as_deref(), job.agent_did.as_deref())
+                && session.starter.as_ref().is_some_and(|starter| {
+                    Some(&starter.scope.node_did) == job.node_did.as_ref()
+                        && Some(&starter.scope.session_id) == job.session_id.as_ref()
+                        && Some(&starter.cause_request_doc_id) == job.request_doc_id.as_ref()
+                })
+        })
+    };
+    Ok(rows
+        .iter()
+        .filter(|row| {
+            jobs.iter().any(|job| {
+                row["caused_by_parent_tool_call_doc_id"] == job.doc_id.as_str()
+                    && signed_by(row, job)
+            })
+        })
+        .filter_map(|row| row["_docID"].as_str().map(str::to_owned))
+        .collect())
+}
+
+/// The owner this transaction's actor observes for each document; a client
+/// observes only its own.
+async fn owners(
+    txn: &ConfigApplyTxn<'_>,
+    collection: &str,
+    doc_ids: &[String],
+) -> Result<RapidHashMap<String, Option<identity::Did>>> {
+    let mut owners = RapidHashMap::new();
+    for batch in doc_ids.chunks(query::owners::MAX_OWNER_OBSERVATIONS) {
+        owners.extend(
+            txn.document_owners(collection, batch)
+                .await?
+                .into_iter()
+                .map(|observed| (observed.doc_id, observed.owner)),
+        );
+    }
+    Ok(owners)
+}
+
 async fn derive_scoped_children_in_txn(
     txn: &ConfigApplyTxn<'_>,
     scopes: &[(&[String], u64)],
@@ -233,11 +368,12 @@ async fn derive_scoped_children_in_txn(
     if chain_rows.is_empty() {
         return Ok(scopes.iter().map(|_| Vec::new()).collect());
     }
-    let list = graphql_string_list_literal(chain_rows.into_iter().map(String::as_str));
+    let list = graphql_string_list_literal(chain_rows.iter().map(|row| row.as_str()));
     let document = format!(
-        "{{ AgentRequest(filter: {{ caused_by_parent_tool_call_doc_id: {{ _in: {list} }} }}) {{ {FIELDS} }} }}"
+        "{{ AgentRequest(filter: {{ caused_by_parent_tool_call_doc_id: {{ _in: {list} }} }}) {{ {FIELDS} requester_did filed_under {{ node_did session_id }} }} }}"
     );
-    let rows: Vec<Stored> = read(txn, &document, "AgentRequest").await?;
+    let rows: Vec<Value> = read(txn, &document, "AgentRequest").await?;
+    let rows = caused_by_their_job(txn, &chain_rows, rows).await?;
     let mut by_parent: RapidHashMap<String, Vec<Stored>> = RapidHashMap::new();
     for row in rows {
         let parent = row
@@ -265,9 +401,16 @@ async fn derive_scoped_children_in_txn(
         return Ok(reads.into_iter().map(|_| Vec::new()).collect());
     }
     let list = graphql_string_list_literal(sessions.into_iter().map(String::as_str));
-    let document =
-        format!("{{ AgentRequest(filter: {{ session_id: {{ _in: {list} }} }}) {{ {FIELDS} }} }}");
-    let rows: Vec<Stored> = read(txn, &document, "AgentRequest").await?;
+    let document = format!(
+        "{{ AgentRequest(filter: {{ session_id: {{ _in: {list} }} }}) {{ {FIELDS} filed_under {{ node_did session_id }} }} }}"
+    );
+    let rows: Vec<Value> = read(txn, &document, "AgentRequest").await?;
+    let rows = rows
+        .into_iter()
+        .filter(filed_under_named_session)
+        .map(serde_json::from_value)
+        .collect::<Result<Vec<Stored>, _>>()
+        .context("decoding AgentRequest child rows")?;
     let mut by_session: RapidHashMap<String, Vec<Stored>> = RapidHashMap::new();
     for row in rows {
         if let Some(session) = row.session_id.as_ref() {
@@ -279,11 +422,17 @@ async fn derive_scoped_children_in_txn(
     }
     drop(by_session);
     let mut request_ids = Vec::new();
+    let mut request_sessions = RapidHashMap::new();
     let mut latest_docs = Vec::new();
     for attempt in reads.iter().flat_map(|read| read.attempts.values()) {
-        request_ids.push(attempt.spawn.request_id.clone());
-        request_ids.extend(attempt.messages.iter().map(|row| row.request_id.clone()));
-        request_ids.extend(attempt.usage_only.iter().cloned());
+        let session = attempt.spawn.session_id.as_deref().unwrap_or_default();
+        for request_id in std::iter::once(&attempt.spawn.request_id)
+            .chain(attempt.messages.iter().map(|row| &row.request_id))
+            .chain(&attempt.usage_only)
+        {
+            request_ids.push(request_id.clone());
+            request_sessions.insert(request_id.clone(), session.to_owned());
+        }
         latest_docs.push(
             latest(attempt)?
                 .doc_id
@@ -291,7 +440,7 @@ async fn derive_scoped_children_in_txn(
                 .context("child request omitted _docID")?,
         );
     }
-    let usage = usage_by_request(txn, &request_ids).await?;
+    let usage = usage_by_request(txn, &request_ids, &request_sessions).await?;
     let terminals = caused_request_terminals_in_txn(txn, &latest_docs).await?;
     reads
         .into_iter()
@@ -438,6 +587,7 @@ fn stamp(value: Option<&str>) -> Option<i64> {
 async fn usage_by_request(
     reader: &dyn ConfigRead,
     request_ids: &[String],
+    request_sessions: &RapidHashMap<String, String>,
 ) -> Result<UsageByRequest> {
     let mut grouped: UsageByRequest = RapidHashMap::new();
     if request_ids.is_empty() {
@@ -445,19 +595,29 @@ async fn usage_by_request(
     }
     let list = graphql_string_list_literal(request_ids.iter().map(String::as_str));
     let document = format!(
-        "{{ InferenceCall(filter: {{ request_id: {{ _in: {list} }} }}) {{ request_id prompt_tokens completion_tokens }} }}"
+        "{{ InferenceCall(filter: {{ request_id: {{ _in: {list} }} }}) {{ {FILED_UNDER_SELECTION} request_id prompt_tokens completion_tokens }} }}"
     );
     #[derive(Deserialize)]
     struct UsageRow {
         #[serde(default)]
         request_id: Option<String>,
         #[serde(default)]
+        session_id: Option<String>,
+        #[serde(default)]
         prompt_tokens: Option<i64>,
         #[serde(default)]
         completion_tokens: Option<i64>,
     }
-    for row in read::<UsageRow>(reader, &document, "InferenceCall").await? {
-        let Some(request_id) = row.request_id else {
+    for value in read::<Value>(reader, &document, "InferenceCall").await? {
+        if !filed_under_named_session(&value) {
+            continue;
+        }
+        let row: UsageRow =
+            serde_json::from_value(value).context("decoding InferenceCall child rows")?;
+        let Some(request_id) = row
+            .request_id
+            .filter(|id| request_sessions.get(id) == row.session_id.as_ref())
+        else {
             continue;
         };
         grouped

@@ -67,7 +67,8 @@ transaction stages the target's session under the parent's authority, so a
 parent without invoke on the target Agent has its commit refused rather than
 its claim denied later. A failed transaction leaves the publication unchanged.
 A lost acknowledgement is not failure; it is represented by `committed` with
-`observed = false`. -/
+`observed = false`. Both documents name their parent in an immutable field, so
+the parent relationships are created with them; the working Agent is not. -/
 def commit (s : Publication) (starterVerified creationReceipt transactionCommitted : Bool) : Publication :=
   if !s.attempted && signedBinding s.binding && invokeHeld s && starterVerified && creationReceipt &&
       transactionCommitted &&
@@ -76,7 +77,9 @@ def commit (s : Publication) (starterVerified creationReceipt transactionCommitt
     let withSession := directCreate s.household s.binding.parentAgent "sessions" s.binding.sessionDoc true true
     let withRequest := directCreate withSession s.binding.parentAgent "delivered_requests" s.binding.requestDoc true true
     { s with
-      household := withRequest
+      household := { withRequest with relations := withRequest.relations ++
+        [⟨"sessions", s.binding.sessionDoc, "parent", .object "agents" s.binding.agentDoc⟩,
+         ⟨"delivered_requests", s.binding.requestDoc, "session", .object "sessions" s.binding.sessionDoc⟩] }
       attempted := true
       committed := true
       toolRunning := true

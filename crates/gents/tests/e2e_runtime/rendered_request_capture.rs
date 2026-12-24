@@ -8,7 +8,7 @@ use gents_inference::compaction::CompactionStrategy;
 use gents_inference::llm::message::Message;
 use gents_inference::rendered_request::RenderedCompletionRequest;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
-use gents_store::graphql::{escape_graphql_string, graphql_with_transaction_retry};
+use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::NodeIdentity;
 use gents_tools::surface::ToolCeiling;
 use serde_json::Value;
@@ -222,17 +222,10 @@ async fn a_failing_capture_sink_issues_no_provider_request() {
 }
 
 async fn write_stored_capture(
-    db: &gents_store::test_support::TestStore,
-    agent: &dyn NodeIdentity,
+    access: &gents_store::config_client::ConfigAccess,
     session_doc: &str,
     mutation: &str,
 ) {
-    let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-        db.node.clone(),
-        agent.did().parse().unwrap(),
-        agent,
-    )
-    .unwrap();
     access
         .transact_write("test.capture.seed_stored", |txn| {
             Box::pin(async move {
@@ -255,7 +248,8 @@ async fn write_stored_capture(
 
 #[nuclei::test]
 async fn a_retired_capture_version_is_refused_and_left_untouched() {
-    let (db, agent, session) = stored_capture_fixture("rendered-request-retired-version").await;
+    let (db, agent, requester, session) =
+        stored_capture_fixture("rendered-request-retired-version").await;
     let sink = gents_inference::rendered_request::DefraRenderedRequestSink::new_managed(
         db.node.clone(),
         agent.as_ref(),
@@ -264,6 +258,7 @@ async fn a_retired_capture_version_is_refused_and_left_untouched() {
     let rendered = rendered_fixture(
         &db,
         agent.as_ref(),
+        &requester,
         serde_json::json!({
             "model": "m", "messages": [{"role": "user", "content": "retired λ"}]
         }),
@@ -280,6 +275,7 @@ async fn a_retired_capture_version_is_refused_and_left_untouched() {
         ("request_commit_cid", rendered.request_commit_cid.as_str()),
         ("request_id", rendered.request_id.as_str()),
         ("session_id", rendered.session_id.as_str()),
+        ("_filed_underID", session.as_str()),
         ("session_doc_id", session.as_str()),
         ("node_did", rendered.node_did.as_str()),
         ("requester_did", rendered.requester_did.as_str()),
@@ -298,8 +294,14 @@ async fn a_retired_capture_version_is_refused_and_left_untouched() {
     let mutation = format!(
         "mutation {{ create_RenderedRequest(input: {{{fields}, capture_version:1, turn_index:0, attempt:0}}) {{ _docID }} }}"
     );
-    write_stored_capture(&db, agent.as_ref(), &session, &mutation).await;
-    let before = commit_set(db.node.as_ref(), &rendered.capture_key).await;
+    let reader = gents_store::config_client::ConfigAccess::local_managed_agent(
+        db.node.clone(),
+        agent.did().parse().unwrap(),
+        agent.as_ref(),
+    )
+    .unwrap();
+    write_stored_capture(&reader, &session, &mutation).await;
+    let before = commit_set(&reader, &rendered.capture_key).await;
     assert!(!before.is_empty());
     let error = sink
         .capture(rendered.clone())
@@ -309,20 +311,14 @@ async fn a_retired_capture_version_is_refused_and_left_untouched() {
         format!("{error:#}").contains("capture version 1"),
         "{error:#}"
     );
-    assert_eq!(
-        commit_set(db.node.as_ref(), &rendered.capture_key).await,
-        before
-    );
+    assert_eq!(commit_set(&reader, &rendered.capture_key).await, before);
     let mut unsupported = rendered.clone();
     unsupported.capture_version = 1;
     assert!(
         sink.capture(unsupported).await.is_err(),
         "the writer stamps only the current version"
     );
-    assert_eq!(
-        commit_set(db.node.as_ref(), &rendered.capture_key).await,
-        before
-    );
+    assert_eq!(commit_set(&reader, &rendered.capture_key).await, before);
     let mut missing_version = rendered.clone();
     missing_version.capture_key.push_str("-missing-version");
     let malformed = mutation
@@ -331,8 +327,8 @@ async fn a_retired_capture_version_is_refused_and_left_untouched() {
             &escape_graphql_string(&missing_version.capture_key),
         )
         .replace("capture_version:1,", "");
-    write_stored_capture(&db, agent.as_ref(), &session, &malformed).await;
-    let malformed_commits = commit_set(db.node.as_ref(), &missing_version.capture_key).await;
+    write_stored_capture(&reader, &session, &malformed).await;
+    let malformed_commits = commit_set(&reader, &missing_version.capture_key).await;
     let error = sink
         .capture(missing_version.clone())
         .await
@@ -342,7 +338,7 @@ async fn a_retired_capture_version_is_refused_and_left_untouched() {
         "{error:#}"
     );
     assert_eq!(
-        commit_set(db.node.as_ref(), &missing_version.capture_key).await,
+        commit_set(&reader, &missing_version.capture_key).await,
         malformed_commits
     );
 }
@@ -1013,7 +1009,9 @@ async fn model_backed_compaction_is_captured_like_every_other_provider_call() {
             let fixture = &fixture;
             let session_doc = &session_doc;
             Box::pin(async move {
-                let result = txn.execute(fixture).await?;
+                let result = txn
+                    .execute(&gents_store::test_support::filed_rows_in_txn(txn, fixture).await)
+                    .await?;
                 let doc =
                     gents_store::graphql::created_doc_id(&result, "ProviderContextReduction")?;
                 txn.add_resource_relationship(
@@ -1670,6 +1668,7 @@ async fn stored_capture_fixture(
     gents_store::test_support::TestStore,
     Arc<dyn NodeIdentity>,
     String,
+    String,
 ) {
     use gents_protocol::request_admission::{AgentRequestAdmissionRecord, RequestPurpose};
     use gents_session::request::lifecycle::{
@@ -1677,37 +1676,38 @@ async fn stored_capture_fixture(
         RequestSigner, RequestSpec,
     };
     let db = trial_store(name).await;
-    let agent = crate::support::managed_agent_fixture(&db).await.agent;
-    let root = db.node_identity.as_ref();
-    let access = gents_store::config_client::ConfigAccess::local_as(
-        db.node.clone(),
-        root.did().parse().unwrap(),
-    );
+    let crate::support::ManagedAgentFixture {
+        user,
+        access,
+        agent,
+        ..
+    } = crate::support::managed_agent_fixture(&db).await;
     let spec = RequestSpec::new(
         RequestPurpose::Normal,
         RequestIdentity {
             request_id: "capture-fixture-request".into(),
-            node_did: root.did().into(),
-            requester_did: Some(root.did().into()),
+            node_did: db.node_identity.did().into(),
+            requester_did: Some(user.did().into()),
             agent_did: agent.did().into(),
             session_id: "session-idem".into(),
             content: "capture fixture".into(),
             execution_origin: ExecutionOrigin::Interactive,
             created_at: chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
         },
-        AgentRequestAdmissionRecord::client(root.did()),
+        AgentRequestAdmissionRecord::client(user.did()),
     );
-    let create = build_signed_client_request(&access, spec, RequestSigner::Identity(root))
+    let create = build_signed_client_request(&access, spec, RequestSigner::Identity(&user))
         .await
         .unwrap();
     submit_client_request(&access, &create).await.unwrap();
     let session = create.session_doc_id.expect("published session identity");
-    (db, agent, session)
+    (db, agent, user.did().to_owned(), session)
 }
 
 fn rendered_fixture(
     db: &gents_store::test_support::TestStore,
     agent: &dyn NodeIdentity,
+    requester_did: &str,
     request_json: Value,
 ) -> RenderedCompletionRequest {
     let node_did = db.node_identity.did().to_owned();
@@ -1737,7 +1737,7 @@ fn rendered_fixture(
         turn_index: 0,
         attempt: 0,
         node_did,
-        requester_did: db.node_identity.did().to_owned(),
+        requester_did: requester_did.to_owned(),
         agent_did: agent.did().to_owned(),
         session_id,
         model_name: "m".to_string(),
@@ -1834,7 +1834,10 @@ pub(super) async fn rendered_requests_as(
     rows
 }
 
-async fn commit_set(node: &EmbeddedNode, capture_key: &str) -> Vec<(String, String)> {
+async fn commit_set(
+    access: &gents_store::config_client::ConfigAccess,
+    capture_key: &str,
+) -> Vec<(String, String)> {
     let doc_id_query = format!(
         r#"query {{
             RenderedRequest(filter: {{ capture_key: {{ _eq: "{capture_key}" }} }}, limit: 1) {{
@@ -1843,21 +1846,10 @@ async fn commit_set(node: &EmbeddedNode, capture_key: &str) -> Vec<(String, Stri
         }}"#,
         capture_key = escape_graphql_string(capture_key),
     );
-    let response = graphql_with_transaction_retry(node, &doc_id_query, "test.capture_doc_id")
-        .await
-        .unwrap();
-    assert!(
-        !response.has_errors(),
-        "RenderedRequest _docID query failed: {:?}",
-        response.errors
-    );
-    let doc_id = response
-        .data
-        .and_then(|data| data.get("RenderedRequest").cloned())
-        .and_then(|value| value.as_array().cloned())
-        .unwrap_or_default()
-        .first()
-        .and_then(|row| row["_docID"].as_str().map(ToOwned::to_owned))
+    let response = access.execute(&doc_id_query).await.unwrap();
+    let doc_id = response["data"]["RenderedRequest"][0]["_docID"]
+        .as_str()
+        .map(ToOwned::to_owned)
         .unwrap_or_else(|| panic!("no RenderedRequest row for capture key {capture_key}"));
 
     let commits_query = format!(
@@ -1869,15 +1861,11 @@ async fn commit_set(node: &EmbeddedNode, capture_key: &str) -> Vec<(String, Stri
         }}"#,
         doc_id = escape_graphql_string(&doc_id),
     );
-    let response = graphql_with_transaction_retry(node, &commits_query, "test.capture_commits")
-        .await
-        .unwrap();
-    let mut commits = response
-        .data
-        .and_then(|data| data.get("_commits").cloned())
-        .and_then(|value| value.as_array().cloned())
-        .unwrap_or_default()
+    let response = access.execute(&commits_query).await.unwrap();
+    let mut commits = response["data"]["_commits"]
+        .as_array()
         .into_iter()
+        .flatten()
         .map(|commit| {
             (
                 commit["fieldName"].as_str().unwrap_or("").to_string(),

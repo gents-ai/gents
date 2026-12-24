@@ -1,5 +1,5 @@
-//! Every caller shares this limit-two lookup so missing and ambiguous labels
-//! cannot become half-bound writes.
+//! Every caller shares this lookup so missing and ambiguous labels cannot
+//! become half-bound writes.
 
 use anyhow::Result;
 use defra_node::Node as EmbeddedNode;
@@ -43,13 +43,14 @@ pub async fn load_agent_request_with_access(
     use gents_protocol::document_query::{
         fields::agent_request as fields, Filter, Query, Selection,
     };
-    let query = Query::select(Selection::owned(gents_protocol::row::AGENT_REQUEST_FIELDS))
-        .filter(Filter::eq(fields::REQUEST_ID, request_id))
-        .limit(2)
-        .render();
+    let query =
+        Query::select(Selection::owned(gents_protocol::row::AGENT_REQUEST_FIELDS).filed_session())
+            .filter(Filter::eq(fields::REQUEST_ID, request_id))
+            .render();
     let response = access.read(&query).await?;
-    let mut matches: Vec<AgentRequestRow> =
-        serde_json::from_value(response["data"]["AgentRequest"].clone())?;
+    let mut matches =
+        gents_protocol::graphql::graphql_rows_from_response(&response, "AgentRequest");
+    matches.retain(gents_protocol::session::filed_under_named_session);
     anyhow::ensure!(
         matches.len() <= 1,
         "AgentRequest logical binding is ambiguous"
@@ -57,6 +58,7 @@ pub async fn load_agent_request_with_access(
     let Some(row) = matches.pop() else {
         return Ok(None);
     };
+    let row: AgentRequestRow = serde_json::from_value(row)?;
     let request = AgentRequest::try_from(row)?;
     anyhow::ensure!(
         request.request_id == request_id,
@@ -65,6 +67,7 @@ pub async fn load_agent_request_with_access(
     Ok(Some(request))
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
 pub async fn resolve_request_doc_id(
     node: &EmbeddedNode,
     request_id: &str,

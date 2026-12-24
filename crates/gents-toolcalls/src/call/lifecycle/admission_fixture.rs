@@ -512,7 +512,11 @@ pub async fn claimed_signed_request_create_as_agent(
     actor_access
         .write(
             "fixture.create_request",
-            &create.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(
+                &actor_access,
+                &create.graphql_mutation().unwrap(),
+            )
+            .await,
         )
         .await
         .expect("create agent-owned local request");
@@ -1172,6 +1176,28 @@ pub async fn started(
     .unwrap();
     materialize_session(&message.admission.tool.access().unwrap(), &caused).await;
     (message, caller, caused)
+}
+
+/// Holds the Agent of another runtime as sync leaves it here, one whose
+/// sessions `message`'s Agent may open.
+pub async fn hold_remote_agent(message: &PublishedSessionMessage, node_did: &str, agent_did: &str) {
+    let agent = gents_session::test_support::ensure_fixture_agent(
+        &message.admission.client,
+        node_did,
+        agent_did,
+    )
+    .await;
+    message
+        .admission
+        .client
+        .add_actor_relationship(
+            "Agent",
+            &agent,
+            "session_writer",
+            message.admission.tool.actor(),
+        )
+        .await
+        .unwrap();
 }
 
 pub fn owner(message: &PublishedSessionMessage) -> gents_store::config_client::ConfigAccess {

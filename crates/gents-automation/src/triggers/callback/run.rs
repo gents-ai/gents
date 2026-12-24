@@ -269,7 +269,7 @@ async fn load_planner_module(
         .await
         .map_err(|e| e.to_string())?
         .ok_or_else(|| format!("CallbackModule {module_id} not found for callback owner"))?;
-    let trusted = load_trusted_callback_signers(node)
+    let trusted = load_trusted_callback_signers(node, &callback.node_did)
         .await
         .map_err(|e| e.to_string())?;
     validate_callback_module(&module, &trusted)?;
@@ -1042,10 +1042,9 @@ pub(crate) async fn recover_local_invocations(
     plugins: &PluginExecutor,
     engine: &mut super::CallbackEngine,
 ) -> Result<RecoverySweepOutcome> {
-    let (mut invocations, any_repair_failed) =
-        super::documents::list_recoverable_invocations_with_repair_status(node, node_did, engine)
-            .await?;
-    let mut has_open_work = any_repair_failed || !invocations.is_empty();
+    let mut invocations =
+        super::documents::list_recoverable_invocations(node, node_did, engine).await?;
+    let mut has_open_work = !invocations.is_empty();
     if let Some(workers) = engine.workers.as_ref() {
         workers.prioritize(&mut invocations);
     }
@@ -1057,19 +1056,6 @@ pub(crate) async fn recover_local_invocations(
                 continue;
             }
         };
-        if let Err(error) = super::documents::ensure_callback_parent(
-            node,
-            &access,
-            "CallbackInvocation",
-            &invocation.invocation_id,
-            &invocation.owner_node_did,
-            &invocation.agent_did,
-        )
-        .await
-        {
-            tracing::warn!(invocation_id = %invocation.invocation_id, %error, "callback parent repair failed");
-            continue;
-        }
         if engine
             .workers
             .as_ref()
@@ -1133,9 +1119,8 @@ pub(crate) async fn recover_changed_invocations(
     plugins: &PluginExecutor,
     engine: &mut super::CallbackEngine,
     changed_invocation_doc_ids: &[String],
-    changed_result_doc_ids: &[String],
 ) -> Result<RecoverySweepOutcome> {
-    if changed_invocation_doc_ids.is_empty() && changed_result_doc_ids.is_empty() {
+    if changed_invocation_doc_ids.is_empty() {
         return Ok(RecoverySweepOutcome {
             has_open_work: false,
             next_retry_at: None,
@@ -1147,42 +1132,7 @@ pub(crate) async fn recover_changed_invocations(
     let mut claimable = Vec::new();
 
     for (agent, access) in engine.watcher_agent_accesses()? {
-        if !changed_result_doc_ids.is_empty() {
-            match super::documents::load_unlinked_result_invocations_by_doc_ids(
-                node,
-                node_did,
-                &agent,
-                changed_result_doc_ids,
-            )
-            .await
-            {
-                Ok(invocation_ids) => {
-                    for invocation_id in invocation_ids {
-                        if let Err(error) = super::documents::ensure_callback_parent(
-                            node,
-                            &access,
-                            "CallbackResult",
-                            &invocation_id,
-                            node_did,
-                            &agent,
-                        )
-                        .await
-                        {
-                            has_open_work = true;
-                            tracing::warn!(%invocation_id, %error, "scoped callback result parent repair failed");
-                        }
-                    }
-                }
-                Err(error) => {
-                    has_open_work = true;
-                    tracing::warn!(agent_did = %agent, %error, "scoped callback result query failed");
-                }
-            }
-        }
-        if changed_invocation_doc_ids.is_empty() {
-            continue;
-        }
-        let rows = match super::documents::load_invocations_by_doc_ids(
+        let invocations = match super::documents::load_invocations_by_doc_ids(
             node,
             node_did,
             &agent,
@@ -1190,7 +1140,7 @@ pub(crate) async fn recover_changed_invocations(
         )
         .await
         {
-            Ok(rows) => rows,
+            Ok(invocations) => invocations,
             Err(error) => {
                 has_open_work = true;
                 tracing::warn!(agent_did = %agent, %error, "scoped callback invocation query failed");
@@ -1198,24 +1148,7 @@ pub(crate) async fn recover_changed_invocations(
             }
         };
         let mut succeeded_candidates = Vec::new();
-        for row in rows {
-            let invocation = row.invocation;
-            if row.parent_linked != Some(true) {
-                if let Err(error) = super::documents::ensure_callback_parent(
-                    node,
-                    &access,
-                    "CallbackInvocation",
-                    &invocation.invocation_id,
-                    &invocation.owner_node_did,
-                    &invocation.agent_did,
-                )
-                .await
-                {
-                    has_open_work = true;
-                    tracing::warn!(invocation_id = %invocation.invocation_id, %error, "callback parent repair failed");
-                    continue;
-                }
-            }
+        for invocation in invocations {
             if engine
                 .workers
                 .as_ref()
@@ -1253,7 +1186,6 @@ pub(crate) async fn recover_changed_invocations(
         if !succeeded_candidates.is_empty() {
             let completed = super::documents::load_callback_results_for_invocations(
                 node,
-                &access,
                 succeeded_candidates
                     .iter()
                     .map(|row| row.invocation_id.as_str()),

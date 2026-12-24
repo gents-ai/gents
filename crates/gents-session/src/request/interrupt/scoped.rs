@@ -12,9 +12,10 @@ pub async fn observe_request_interrupted_at_with_access(
     access: &gents_store::config_client::ConfigAccess,
     request_id: &str,
     node_did: &str,
+    session_id: &str,
     requester_did: Option<&str>,
 ) -> Result<ScopedInterruptObservation> {
-    let filter = super::scoped_request_filter(request_id, node_did, requester_did)?;
+    let filter = super::scoped_request_filter(request_id, node_did, session_id, requester_did)?;
     let query = format!(
         r#"{{ AgentRequest(filter: {{{filter}}}, limit: 2) {{ _docID node_did session_id requester_did lifecycle_state interrupt_generation terminalized_at }} }}"#
     );

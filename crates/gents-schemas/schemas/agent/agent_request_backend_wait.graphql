@@ -1,5 +1,6 @@
-type AgentRequestBackendWait @policy(id: "$household", resource: "children") {
-    request_doc_id: String @index(unique: true) @immutable
+type AgentRequestBackendWait @governed(root: "gents") @policy(id: "$household", resource: "children") @index(fields: ["request_doc_id", "_filed_underID"], unique: true) {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
+    request_doc_id: String @index @immutable
     node_did: String @index @immutable
     claim_cid: String @immutable
     attempts: Int

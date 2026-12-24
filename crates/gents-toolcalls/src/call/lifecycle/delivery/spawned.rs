@@ -92,6 +92,10 @@ impl ToolCallLifecycle {
                             ))
                             .filter(Filter::eq(fields::REQUEST_DOC_ID, &request_doc_id))
                             .filter(Filter::eq(fields::SESSION_ID, &session_id))
+                            .filter(gents_protocol::document_query::filed_under_session(
+                                &node_did,
+                                &session_id,
+                            ))
                             .filter(Filter::eq(fields::NODE_DID, &node_did))
                             .filter(requester)
                             .limit(2)
@@ -154,6 +158,10 @@ impl ToolCallLifecycle {
                                 ))
                                 .and(Filter::eq(fields::REQUEST_DOC_ID, &request_doc_id))
                                 .and(Filter::eq(fields::SESSION_ID, &session_id))
+                                .and(gents_protocol::document_query::filed_under_session(
+                                    &node_did,
+                                    &session_id,
+                                ))
                                 .and(Filter::eq(fields::NODE_DID, &node_did))
                                 .and(Filter::eq(fields::TOOL_CALL_ID, &tool_call_id))
                                 .and(Filter::eq(fields::TOOL_NAME, &tool_name))
@@ -301,6 +309,10 @@ impl ToolCallLifecycle {
                         let filter = Filter::eq(fields::SPAWNED_BY_TOOL_CALL_DOC_ID, &parent_doc_id)
                             .and(Filter::eq(fields::REQUEST_DOC_ID, &request_doc_id))
                             .and(Filter::eq(fields::SESSION_ID, &session_id))
+                            .and(gents_protocol::document_query::filed_under_session(
+                                &node_did,
+                                &session_id,
+                            ))
                             .and(Filter::eq(fields::NODE_DID, &node_did))
                             .and(requester);
                         let rendered = Query::select(
@@ -376,6 +388,10 @@ impl ToolCallLifecycle {
                         let filter = Filter::eq(fields::DOC_ID, &parent_doc_id)
                             .and(Filter::eq(fields::REQUEST_DOC_ID, &request_doc_id))
                             .and(Filter::eq(fields::SESSION_ID, &session_id))
+                            .and(gents_protocol::document_query::filed_under_session(
+                                &node_did,
+                                &session_id,
+                            ))
                             .and(Filter::eq(fields::NODE_DID, &node_did))
                             .and(Filter::eq(fields::TOOL_CALL_ID, &parent_tool_call_id))
                             .and(Filter::eq(
@@ -437,6 +453,7 @@ impl ToolCallLifecycle {
                             fields::agent_tool_call as fields, Create, Input,
                         };
                         let mut input = Input::new()
+                            .set(fields::FILED_UNDER_ID, &session_doc_id)
                             .set(fields::SESSION_DOC_ID, &session_doc_id)
                             .set(fields::AGENT_DID, &selected_agent)
                             .set(fields::CREATOR_DID, &selected_agent)

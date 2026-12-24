@@ -20,7 +20,9 @@ async fn fixture_insert_child(
         .transact_write("test.canonical_stream.insert_child", |txn| {
             let session_doc = &session_doc;
             Box::pin(async move {
-                let response = txn.execute_with_variables(document, variables).await?;
+                let mut variables = variables.clone();
+                variables["input"]["_filed_underID"] = session_doc.as_str().into();
+                let response = txn.execute_with_variables(document, &variables).await?;
                 let doc = gents_store::graphql::created_doc_id(&response, collection)?;
                 txn.add_resource_relationship(collection, &doc, "parent", "sessions", session_doc)
                     .await?;
@@ -324,7 +326,11 @@ async fn publication_and_replay_read_only_the_selected_source() {
     assert_eq!(source_queries, 1);
     assert_eq!(published.message_doc_id, replayed.unwrap().message_doc_id);
     let query = gents_protocol::output::rows::source_output_segments_query(
-        &lifecycle.request().doc_id,
+        gents_protocol::output::rows::RequestOutputScope {
+            node_did: &lifecycle.request().node_did,
+            session_id: &lifecycle.request().session_id,
+            request_doc_id: &lifecycle.request().doc_id,
+        },
         &gents_protocol::output::OutputSource::ProviderTurn {
             scope: "inference.1".parse().unwrap(),
             turn_index: 0,
@@ -352,7 +358,11 @@ async fn publication_and_replay_read_only_the_selected_source() {
             _ => 0,
         }
     }
-    assert_eq!(document_fetches(&explained["data"]["explain"]), 1);
+    assert_eq!(
+        document_fetches(&explained["data"]["explain"]),
+        2,
+        "the selected source and the session it is filed under"
+    );
     let history = crate::session::load_history_with_access(
         &fixture_access(&node, &lifecycle),
         &lifecycle.request().session_id,
@@ -2119,7 +2129,11 @@ async fn provider_flush_preserves_output_and_replay_identity() {
     let rows = fixture_query(
         &access,
         &gents_protocol::output::rows::source_output_segments_query(
-            &lifecycle.request().doc_id,
+            gents_protocol::output::rows::RequestOutputScope {
+                node_did: &lifecycle.request().node_did,
+                session_id: &lifecycle.request().session_id,
+                request_doc_id: &lifecycle.request().doc_id,
+            },
             &source,
         )
         .unwrap(),

@@ -652,7 +652,12 @@ pub async fn artifact_test_fixture(files: &[(&str, &str)]) -> ArtifactTestFixtur
     crate::request::admission::sign_agent_request_create(&identity, &mut create)
         .await
         .unwrap();
-    execute(&node, &create.graphql_mutation().unwrap()).await;
+    open_artifact_session(&node, &did, "artifact-session").await;
+    execute(
+        &node,
+        &gents_store::test_support::filed_rows(&node, &create.graphql_mutation().unwrap()).await,
+    )
+    .await;
     let result = node
         .execute(&format!(
             "{{ AgentRequest {{ {} }} }}",
@@ -928,6 +933,21 @@ async fn existing_workspace_cleanup_removes_artifacts_without_grant_drop_authori
 }
 
 #[cfg(target_os = "macos")]
+/// Opens `session_id` through the production owner as `did`, the runtime
+/// standing for its own Agent.
+async fn open_artifact_session(
+    node: &std::sync::Arc<defra_node::Node>,
+    did: &str,
+    session_id: &str,
+) {
+    let access = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(did).unwrap(),
+    );
+    crate::test_support::ensure_fixture_agent(&access, did, did).await;
+    crate::test_support::create_agent_owned_session(&access, did, session_id, Some(did)).await;
+}
+
 pub async fn artifact_alternate_owner(
     fx: &ArtifactTestFixture,
     name: &str,
@@ -976,7 +996,14 @@ pub async fn artifact_alternate_owner(
         };
     }
     crate::request::admission::sign_agent_request_create(&identity, &mut create).await?;
-    let mutation = fx.node.execute(&create.graphql_mutation().unwrap()).await;
+    open_artifact_session(&fx.node, did, &create.session_id).await;
+    let mutation = fx
+        .node
+        .execute(
+            &gents_store::test_support::filed_rows(&fx.node, &create.graphql_mutation().unwrap())
+                .await,
+        )
+        .await;
     assert!(!mutation.has_errors(), "{:?}", mutation.errors);
     let id = gents_store::graphql::escape_graphql_string(name);
     let result = fx

@@ -158,7 +158,7 @@ impl DocumentViewEnv {
             provider_account_key: None,
             label: None,
         };
-        gents_inference::auth::credential::upsert_oauth_credential(&self.node, &credential)
+        gents_inference::auth::credential::upsert_oauth_credential_on(&self.access, &credential)
             .await
             .expect("publish OAuthCredential")
     }
@@ -1773,7 +1773,7 @@ async fn claude_subscription_behavior_requires_enabled_credential() {
         },
         chrono::Utc::now(),
     );
-    gents_inference::auth::credential::upsert_oauth_credential(&env.node, &credential)
+    gents_inference::auth::credential::upsert_oauth_credential_on(&env.access, &credential)
         .await
         .expect("upsert credential");
 

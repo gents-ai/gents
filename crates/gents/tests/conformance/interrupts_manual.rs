@@ -31,7 +31,6 @@ async fn interrupt_request_follows_the_lean_drain_model() {
             }))
             .await;
         let parent_doc = create_pending_queue_row(
-            &db,
             &actors,
             "drain-parent",
             session_id,
@@ -47,7 +46,6 @@ async fn interrupt_request_follows_the_lean_drain_model() {
         for (index, row) in case.input.rows.iter().enumerate() {
             let request_id = format!("drain-row-{index}");
             let doc = create_pending_queue_row(
-                &db,
                 &actors,
                 &request_id,
                 session_id,
@@ -121,10 +119,9 @@ async fn interrupt_request_follows_the_lean_drain_model() {
     }
 }
 
-/// The runtime root writes the queued replica for the fixture Agent and grants
+/// The fixture Agent writes the queued row in its own session and is related to
 /// it as working Agent; only the node scope and execution origin differ.
 async fn create_pending_queue_row(
-    db: &gents_store::test_support::TestStore,
     actors: &support::agent_requests::RequestActors,
     request_id: &str,
     session_id: &str,
@@ -149,17 +146,13 @@ async fn create_pending_queue_row(
         "interrupt_generation": 0,
     });
     let agent = ::identity::Did::new(actors.agent_did()).unwrap();
-    gents_store::config_client::ConfigAccess::local_as(
-        db.node.clone(),
-        ::identity::Did::new(db.node_identity.did()).unwrap(),
-    )
-    .transact_write("test.interrupt.queue_row", |txn| {
+    actors.agent_access.transact_write("test.interrupt.queue_row", |txn| {
         let (value, agent) = (&value, &agent);
         Box::pin(async move {
             let response = txn
                 .execute_with_variables(
                     "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                    &json!({"input": value}),
+                    &json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(value)).await}),
                 )
                 .await?;
             let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
@@ -169,7 +162,7 @@ async fn create_pending_queue_row(
         })
     })
     .await
-    .expect("create pending queue row as runtime root")
+    .expect("create pending queue row as its Agent")
 }
 
 /// Runs the production claim of an own pending row as the working Agent: a

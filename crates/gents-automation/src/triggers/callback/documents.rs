@@ -9,9 +9,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use gents_documents::callback::validate_callback_binding;
-use gents_store::graphql::{
-    escape_graphql_string, first_row, graphql_with_transaction_retry, rows,
-};
+use gents_store::config_client::OwnedRowsQuery;
+use gents_store::graphql::{escape_graphql_string, graphql_string_list_literal};
 
 use gents_session::workspace::{
     read_isolated_workspace_doc, read_workspace_placement_doc, IsolatedWorkspaceDoc,
@@ -140,13 +139,6 @@ pub struct CallbackResultDoc {
     pub route: gents_protocol::trigger_delivery::HandoffRoute,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub(super) struct CallbackResultInvocationRow {
-    pub invocation_id: String,
-    #[serde(default)]
-    pub parent_linked: bool,
-}
-
 async fn load_config<T>(
     node: &std::sync::Arc<EmbeddedNode>,
     collection: gents_store::collection::Collection,
@@ -212,7 +204,7 @@ where
 }
 
 pub(super) async fn load_enabled_binding_records(
-    node: &EmbeddedNode,
+    node: &std::sync::Arc<EmbeddedNode>,
     owner: &str,
 ) -> Result<Vec<(String, String, CallbackBindingDoc)>> {
     let (fields, _) = gents_documents::config_projection(
@@ -224,8 +216,15 @@ pub(super) async fn load_enabled_binding_records(
         escape_graphql_string(owner),
         fields.join(" ")
     );
-    let response = graphql_with_transaction_retry(node, &query, "query CallbackBinding").await?;
-    let raw_rows: Vec<Value> = rows(&response, "CallbackBinding")?;
+    let (response, contained) = gents_store::config_client::ConfigAccess::transact_local_readonly(
+        node,
+        None,
+        "callback.read_bindings",
+        |txn| Box::pin(txn.admitted_configuration(owner, &query, &["CallbackBinding"])),
+    )
+    .await?;
+    let raw_rows =
+        gents_protocol::graphql::graphql_rows_from_response(&response, "CallbackBinding");
     let mut records = Vec::with_capacity(raw_rows.len());
     let mut ids = RapidHashSet::new();
     for mut row in raw_rows {
@@ -241,13 +240,21 @@ pub(super) async fn load_enabled_binding_records(
             .remove("tenant_id")
             .and_then(|v| v.as_str().map(str::to_owned))
             .unwrap_or_default();
-        let binding: CallbackBindingDoc = serde_json::from_value(row)?;
+        let binding = match serde_json::from_value::<CallbackBindingDoc>(row)
+            .map_err(anyhow::Error::from)
+            .and_then(|binding| validate_callback_binding(&binding).map(|()| binding))
+        {
+            Err(error) if contained.contains(&doc_id) => {
+                tracing::warn!(%error, doc_id, "leaving out an unreadable CallbackBinding");
+                continue;
+            }
+            binding => binding?,
+        };
         anyhow::ensure!(
             binding.node_did == owner
                 && ids.insert((tenant_id.clone(), binding.binding_id.clone())),
             "ambiguous or foreign CallbackBinding"
         );
-        validate_callback_binding(&binding)?;
         if binding.enabled
             && !gents_protocol::canonical::is_retired_reserved_id(&binding.binding_id)
         {
@@ -264,7 +271,7 @@ pub(super) async fn load_enabled_binding_records(
 
 #[cfg(test)]
 pub async fn list_enabled_bindings(
-    node: &EmbeddedNode,
+    node: &std::sync::Arc<EmbeddedNode>,
     owner: &str,
 ) -> Result<Vec<CallbackBindingDoc>> {
     Ok(load_enabled_binding_records(node, owner)
@@ -350,24 +357,33 @@ pub async fn load_event_source(
     .await
 }
 
-pub async fn load_trusted_callback_signers(node: &EmbeddedNode) -> Result<BTreeSet<String>> {
-    let query = r#"{
-        Node(filter: { enabled: { _eq: true } }) {
-            node_did
-        }
-    }"#;
-    let response =
-        graphql_with_transaction_retry(node, query, "query trusted Node signers").await?;
-    let rows: Vec<Value> = rows(&response, "Node")?;
-    Ok(rows
-        .into_iter()
-        .filter_map(|row| {
-            row.get("node_did")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|did| !did.is_empty())
-                .map(str::to_string)
+/// The DIDs of the enabled Nodes whose record this Node or its administrator
+/// wrote; a record another author shares with this Node is not one of them.
+pub async fn load_trusted_callback_signers(
+    node: &std::sync::Arc<EmbeddedNode>,
+    node_did: &str,
+) -> Result<BTreeSet<String>> {
+    let response = gents_store::config_client::ConfigAccess::local_as_served_node(node)?
+        .transact_readonly("callback.read_trusted_signers", |txn| {
+            Box::pin(async move {
+                let mut response = txn
+                    .execute("{ Node(filter: { enabled: { _eq: true } }) { _docID node_did } }")
+                    .await?;
+                txn.retain_node_records(node_did, &mut response, "Node")
+                    .await?;
+                Ok::<_, anyhow::Error>(response)
+            })
         })
+        .await
+        .context("query trusted Node signers")?;
+    Ok(response["data"]["Node"]
+        .as_array()
+        .context("trusted Node signer query omitted rows")?
+        .iter()
+        .filter_map(|row| row["node_did"].as_str())
+        .map(str::trim)
+        .filter(|did| !did.is_empty())
+        .map(str::to_string)
         .collect())
 }
 
@@ -377,24 +393,17 @@ pub async fn load_invocation(
     owner: &str,
     agent_did: &str,
 ) -> Result<Option<CallbackInvocationDoc>> {
-    let query = format!(
-        r#"{{
-            CallbackInvocation(
-                filter: {{ invocation_id: {{ _eq: "{id}" }}, owner_node_did: {{ _eq: "{owner}" }} }},
-                limit: 2
-            ) {{ {INVOCATION_FIELDS} }}
-        }}"#,
+    let filter = format!(
+        r#"invocation_id: {{ _eq: "{id}" }}, owner_node_did: {{ _eq: "{owner}" }}"#,
         id = escape_graphql_string(invocation_id),
         owner = escape_graphql_string(owner),
     );
-    let response = callback_query_as(node, agent_did, &query, "callback.read_invocation")
+    let found = OwnCallbackRows::invocations(&filter)
+        .limit(2)
+        .read(node, agent_did, "callback.read_invocation")
         .await
         .with_context(|| format!("query CallbackInvocation {invocation_id}"))?;
-    anyhow::ensure!(
-        rows::<Value>(&response, "CallbackInvocation").map(|rows| rows.len())? <= 1,
-        "ambiguous node-scoped callback/workspace document"
-    );
-    Ok(first_row(&response, "CallbackInvocation")?)
+    only_row(found)
 }
 
 pub async fn load_invocation_by_key(
@@ -403,59 +412,25 @@ pub async fn load_invocation_by_key(
     owner: &str,
     agent_did: &str,
 ) -> Result<Option<CallbackInvocationDoc>> {
-    let query = format!(
-        r#"{{
-            CallbackInvocation(
-                filter: {{ idempotency_key: {{ _eq: "{key}" }}, owner_node_did: {{ _eq: "{owner}" }}, agent_did: {{ _eq: "{agent}" }} }},
-                limit: 2
-            ) {{ {INVOCATION_FIELDS} }}
-        }}"#,
+    let filter = format!(
+        r#"idempotency_key: {{ _eq: "{key}" }}, {scope}"#,
         key = escape_graphql_string(key),
-        owner = escape_graphql_string(owner),
-        agent = escape_graphql_string(agent_did),
+        scope = callback_scope(owner, agent_did),
     );
-    let response =
-        callback_query_as(node, agent_did, &query, "callback.read_invocation_by_key").await?;
-    anyhow::ensure!(
-        rows::<Value>(&response, "CallbackInvocation").map(|rows| rows.len())? <= 1,
-        "ambiguous node-scoped callback/workspace document"
-    );
-    Ok(first_row(&response, "CallbackInvocation")?)
+    let found = OwnCallbackRows::invocations(&filter)
+        .limit(2)
+        .read(node, agent_did, "callback.read_invocation_by_key")
+        .await?;
+    only_row(found)
 }
 
-#[cfg(test)]
 pub(super) async fn list_recoverable_invocations(
     node: &std::sync::Arc<EmbeddedNode>,
     owner_node_did: &str,
     engine: &super::CallbackEngine,
 ) -> Result<Vec<CallbackInvocationDoc>> {
-    list_recoverable_invocations_with_repair_status(node, owner_node_did, engine)
-        .await
-        .map(|(invocations, _)| invocations)
-}
-
-pub(super) async fn list_recoverable_invocations_with_repair_status(
-    node: &std::sync::Arc<EmbeddedNode>,
-    owner_node_did: &str,
-    engine: &super::CallbackEngine,
-) -> Result<(Vec<CallbackInvocationDoc>, bool)> {
     let mut invocations = Vec::new();
-    let mut any_repair_failed = false;
-    for (agent, access) in engine.watcher_agent_accesses()? {
-        let mut repair_failed = false;
-        for collection in ["CallbackInvocation", "CallbackResult"] {
-            if let Err(error) =
-                repair_unlinked_children(node, &access, owner_node_did, &agent, collection).await
-            {
-                tracing::warn!(agent_did = %agent, %collection, %error, "callback parent repair remains pending");
-                repair_failed = true;
-                any_repair_failed = true;
-                break;
-            }
-        }
-        if repair_failed {
-            continue;
-        }
+    for (agent, _access) in engine.watcher_agent_accesses()? {
         invocations.extend(
             query_owner_invocations(
                 node,
@@ -465,77 +440,10 @@ pub(super) async fn list_recoverable_invocations_with_repair_status(
             )
             .await?,
         );
-        invocations.extend(
-            list_recent_succeeded_missing_result(node, &access, owner_node_did, &agent).await?,
-        );
+        invocations
+            .extend(list_recent_succeeded_missing_result(node, owner_node_did, &agent).await?);
     }
-    Ok((invocations, any_repair_failed))
-}
-
-pub(super) async fn repair_unlinked_children(
-    node: &std::sync::Arc<EmbeddedNode>,
-    access: &gents_store::config_client::ConfigAccess,
-    owner: &str,
-    agent_did: &str,
-    collection: &str,
-) -> Result<()> {
-    anyhow::ensure!(
-        matches!(collection, "CallbackInvocation" | "CallbackResult"),
-        "invalid callback child collection"
-    );
-    const PAGE: usize = 64;
-    let limit = PAGE + 1;
-    let filter = format!(
-        r#"owner_node_did: {{ _eq: "{}" }}, agent_did: {{ _eq: "{}" }}, parent_linked: {{ _eq: false }}"#,
-        escape_graphql_string(owner),
-        escape_graphql_string(agent_did),
-    );
-    let mut seen_doc_ids: Vec<String> = Vec::new();
-    loop {
-        let seek = if seen_doc_ids.is_empty() {
-            String::new()
-        } else {
-            let quoted = seen_doc_ids
-                .iter()
-                .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
-                .collect::<Vec<_>>()
-                .join(", ");
-            format!(r#", _docID: {{ _nin: [{quoted}] }}"#)
-        };
-        let query = format!(
-            "{{ {collection}(filter: {{ {filter}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID invocation_id }} }}"
-        );
-        let response = callback_query_as(node, agent_did, &query, "callback.list_unlinked").await?;
-        let mut page: Vec<Value> = rows(&response, collection)?;
-        let more = page.len() > PAGE;
-        page.truncate(PAGE);
-        let mut advanced = false;
-        for row in &page {
-            let doc_id = row["_docID"]
-                .as_str()
-                .filter(|id| !id.is_empty())
-                .context("callback parent repair lacks document ID")?;
-            let invocation_id = row["invocation_id"]
-                .as_str()
-                .filter(|id| !id.is_empty())
-                .context("callback parent repair lacks invocation ID")?;
-            ensure_callback_parent(node, access, collection, invocation_id, owner, agent_did)
-                .await?;
-            seen_doc_ids.push(doc_id.to_owned());
-            advanced = true;
-        }
-        if !more || !advanced {
-            return Ok(());
-        }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub(super) struct ScopedCallbackInvocationRow {
-    #[serde(flatten)]
-    pub invocation: CallbackInvocationDoc,
-    #[serde(default)]
-    pub parent_linked: Option<bool>,
+    Ok(invocations)
 }
 
 pub(super) async fn load_invocations_by_doc_ids(
@@ -543,110 +451,44 @@ pub(super) async fn load_invocations_by_doc_ids(
     owner_node_did: &str,
     agent_did: &str,
     doc_ids: &[String],
-) -> Result<Vec<ScopedCallbackInvocationRow>> {
-    const CHUNK: usize = 64;
+) -> Result<Vec<CallbackInvocationDoc>> {
     let mut found = Vec::new();
-    for chunk in doc_ids.chunks(CHUNK) {
-        let quoted = chunk
-            .iter()
-            .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let query = format!(
-            r#"{{
-                CallbackInvocation(
-                    filter: {{
-                        _docID: {{ _in: [{quoted}] }},
-                        owner_node_did: {{ _eq: "{owner}" }},
-                        agent_did: {{ _eq: "{agent}" }}
-                    }}
-                ) {{ parent_linked {INVOCATION_FIELDS} }}
-            }}"#,
-            owner = escape_graphql_string(owner_node_did),
-            agent = escape_graphql_string(agent_did),
+    for chunk in doc_ids.chunks(CALLBACK_ROW_CHUNK) {
+        let filter = format!(
+            "_docID: {{ _in: {} }}, {}",
+            graphql_string_list_literal(chunk.iter().map(String::as_str)),
+            callback_scope(owner_node_did, agent_did),
         );
-        let response =
-            callback_query_as(node, agent_did, &query, "callback.scoped_invocations").await?;
-        found.extend(rows::<ScopedCallbackInvocationRow>(
-            &response,
-            "CallbackInvocation",
-        )?);
+        found.extend(
+            OwnCallbackRows::invocations(&filter)
+                .read(node, agent_did, "callback.scoped_invocations")
+                .await?,
+        );
     }
     Ok(found)
 }
 
-pub(super) async fn load_unlinked_result_invocations_by_doc_ids(
-    node: &std::sync::Arc<EmbeddedNode>,
-    owner_node_did: &str,
-    agent_did: &str,
-    doc_ids: &[String],
-) -> Result<Vec<String>> {
-    const CHUNK: usize = 64;
-    let mut invocation_ids = Vec::new();
-    for chunk in doc_ids.chunks(CHUNK) {
-        let quoted = chunk
-            .iter()
-            .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let query = format!(
-            r#"{{
-                CallbackResult(
-                    filter: {{
-                        _docID: {{ _in: [{quoted}] }},
-                        owner_node_did: {{ _eq: "{owner}" }},
-                        agent_did: {{ _eq: "{agent}" }},
-                        parent_linked: {{ _eq: false }}
-                    }}
-                ) {{ invocation_id }}
-            }}"#,
-            owner = escape_graphql_string(owner_node_did),
-            agent = escape_graphql_string(agent_did),
-        );
-        let response =
-            callback_query_as(node, agent_did, &query, "callback.scoped_unlinked_results").await?;
-        for row in rows::<Value>(&response, "CallbackResult")? {
-            if let Some(id) = row["invocation_id"].as_str().filter(|id| !id.is_empty()) {
-                invocation_ids.push(id.to_owned());
-            }
-        }
-    }
-    Ok(invocation_ids)
-}
-
 async fn list_recent_succeeded_missing_result(
     node: &std::sync::Arc<EmbeddedNode>,
-    access: &gents_store::config_client::ConfigAccess,
     owner_node_did: &str,
     agent_did: &str,
 ) -> Result<Vec<CallbackInvocationDoc>> {
     let cutoff = succeeded_repair_cutoff(chrono::Utc::now());
-    let query = format!(
-        r#"{{
-            CallbackInvocation(
-                filter: {{
-                    owner_node_did: {{ _eq: "{owner}" }},
-                    agent_did: {{ _eq: "{agent}" }},
-                    lifecycle_state: {{ _eq: "succeeded" }},
-                    created_at: {{ _ge: "{cutoff}" }}
-                }},
-                order: {{ created_at: DESC }},
-                limit: {limit}
-            ) {{ {INVOCATION_FIELDS} }}
-        }}"#,
-        owner = escape_graphql_string(owner_node_did),
-        agent = escape_graphql_string(agent_did),
+    let filter = format!(
+        r#"{scope}, lifecycle_state: {{ _eq: "succeeded" }}, created_at: {{ _ge: "{cutoff}" }}"#,
+        scope = callback_scope(owner_node_did, agent_did),
         cutoff = escape_graphql_string(&cutoff),
-        limit = SUCCEEDED_REPAIR_LIMIT,
     );
-    let response = callback_query_as(node, agent_did, &query, "callback.recent_succeeded").await?;
-    let succeeded: Vec<CallbackInvocationDoc> = rows(&response, "CallbackInvocation")?;
+    let succeeded: Vec<CallbackInvocationDoc> = OwnCallbackRows::invocations(&filter)
+        .order("created_at: DESC")
+        .limit(SUCCEEDED_REPAIR_LIMIT as usize)
+        .read(node, agent_did, "callback.recent_succeeded")
+        .await?;
     if succeeded.is_empty() {
         return Ok(Vec::new());
     }
     let results = load_callback_results_for_invocations(
         node,
-        access,
         succeeded.iter().map(|row| row.invocation_id.as_str()),
         owner_node_did,
         agent_did,
@@ -663,29 +505,18 @@ pub(super) async fn list_recent_failed(
     let cutoff = succeeded_repair_cutoff(chrono::Utc::now());
     let mut failed = Vec::new();
     for (agent, _access) in engine.watcher_agent_accesses()? {
-        let query = format!(
-            r#"{{
-            CallbackInvocation(
-                filter: {{
-                    owner_node_did: {{ _eq: "{owner}" }},
-                    agent_did: {{ _eq: "{agent}" }},
-                    lifecycle_state: {{ _eq: "failed" }},
-                    created_at: {{ _ge: "{cutoff}" }}
-                }},
-                order: {{ created_at: DESC }},
-                limit: {limit}
-            ) {{ {INVOCATION_FIELDS} }}
-        }}"#,
-            owner = escape_graphql_string(owner_node_did),
-            agent = escape_graphql_string(&agent),
+        let filter = format!(
+            r#"{scope}, lifecycle_state: {{ _eq: "failed" }}, created_at: {{ _ge: "{cutoff}" }}"#,
+            scope = callback_scope(owner_node_did, &agent),
             cutoff = escape_graphql_string(&cutoff),
-            limit = SUCCEEDED_REPAIR_LIMIT,
         );
-        let response = callback_query_as(node, &agent, &query, "callback.list_failed").await?;
-        failed.extend(rows::<CallbackInvocationDoc>(
-            &response,
-            "CallbackInvocation",
-        )?);
+        failed.extend(
+            OwnCallbackRows::invocations(&filter)
+                .order("created_at: DESC")
+                .limit(SUCCEEDED_REPAIR_LIMIT as usize)
+                .read(node, &agent, "callback.list_failed")
+                .await?,
+        );
     }
     Ok(failed)
 }
@@ -709,49 +540,31 @@ pub(crate) fn succeeded_missing_result(
 
 pub(super) async fn load_callback_results_for_invocations(
     node: &std::sync::Arc<EmbeddedNode>,
-    access: &gents_store::config_client::ConfigAccess,
     invocation_ids: impl IntoIterator<Item = &str>,
     owner: &str,
     agent_did: &str,
 ) -> Result<RapidHashSet<String>> {
-    let ids: Vec<String> = invocation_ids
-        .into_iter()
-        .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
-        .collect();
+    let ids: Vec<&str> = invocation_ids.into_iter().collect();
     if ids.is_empty() {
         return Ok(RapidHashSet::new());
     }
-    let query = format!(
-        r#"{{
-            CallbackResult(
-                filter: {{ invocation_id: {{ _in: [{ids}] }}, owner_node_did: {{ _eq: "{owner}" }}, agent_did: {{ _eq: "{agent}" }} }},
-                limit: {limit}
-            ) {{ invocation_id parent_linked }}
-        }}"#,
-        ids = ids.join(", "),
-        owner = escape_graphql_string(owner),
-        agent = escape_graphql_string(agent_did),
-        limit = SUCCEEDED_REPAIR_LIMIT,
+    let filter = format!(
+        "invocation_id: {{ _in: {} }}, {}",
+        graphql_string_list_literal(ids),
+        callback_scope(owner, agent_did),
     );
-    let response =
-        callback_query_as(node, agent_did, &query, "callback.results_for_repair").await?;
-    let rows: Vec<CallbackResultInvocationRow> = rows(&response, "CallbackResult")?;
-    let mut complete = RapidHashSet::new();
-    for row in rows {
-        if !row.parent_linked {
-            ensure_callback_parent(
-                node,
-                access,
-                "CallbackResult",
-                &row.invocation_id,
-                owner,
-                agent_did,
-            )
-            .await?;
-        }
-        complete.insert(row.invocation_id);
-    }
-    Ok(complete)
+    let rows: Vec<Value> = OwnCallbackRows::new("CallbackResult", &filter, "invocation_id")
+        .limit(SUCCEEDED_REPAIR_LIMIT as usize)
+        .read(node, agent_did, "callback.results_for_repair")
+        .await?;
+    rows.iter()
+        .map(|row| {
+            row["invocation_id"]
+                .as_str()
+                .map(str::to_owned)
+                .context("CallbackResult names no invocation")
+        })
+        .collect()
 }
 
 async fn query_owner_invocations(
@@ -760,41 +573,154 @@ async fn query_owner_invocations(
     agent_did: &str,
     states: &str,
 ) -> Result<Vec<CallbackInvocationDoc>> {
-    let query = format!(
-        r#"{{
-            CallbackInvocation(
-                filter: {{
-                    owner_node_did: {{ _eq: "{owner}" }},
-                    agent_did: {{ _eq: "{agent}" }},
-                    lifecycle_state: {{ _in: {states} }}
-                }},
-                order: {{ created_at: ASC }}
-            ) {{ {INVOCATION_FIELDS} }}
-        }}"#,
-        owner = escape_graphql_string(owner_node_did),
-        agent = escape_graphql_string(agent_did),
-        states = states,
+    let filter = format!(
+        "{}, lifecycle_state: {{ _in: {states} }}",
+        callback_scope(owner_node_did, agent_did),
     );
-    let response = callback_query_as(node, agent_did, &query, "callback.list_invocations")
+    OwnCallbackRows::invocations(&filter)
+        .order("created_at: ASC")
+        .read(node, agent_did, "callback.list_invocations")
         .await
-        .with_context(|| format!("query CallbackInvocation states {states}"))?;
-    Ok(rows(&response, "CallbackInvocation")?)
+        .with_context(|| format!("query CallbackInvocation states {states}"))
 }
 
-async fn callback_query_as(
-    node: &std::sync::Arc<EmbeddedNode>,
-    agent_did: &str,
-    query: &str,
-    operation: &'static str,
-) -> Result<defra_node::QueryResponse> {
-    gents_store::config_client::ConfigAccess::transact_local_readonly(
-        node,
-        Some(identity::Did::new(agent_did.to_owned())?),
-        operation,
-        |txn| Box::pin(async move { txn.execute_local_response(query).await }),
+const CALLBACK_ROW_CHUNK: usize = 64;
+
+fn callback_scope(owner_node_did: &str, agent_did: &str) -> String {
+    format!(
+        r#"owner_node_did: {{ _eq: "{}" }}, agent_did: {{ _eq: "{}" }}"#,
+        escape_graphql_string(owner_node_did),
+        escape_graphql_string(agent_did),
     )
-    .await
-    .map_err(Into::into)
+}
+
+/// Callback documents filed under the Agent the transaction acts for that it
+/// created itself. The callback owner acts as the Agent on every one of them,
+/// so only its own rows count: another creator's is left out before it is
+/// decoded or counted against `limit`.
+struct OwnCallbackRows<'a> {
+    collection: &'a str,
+    filter: &'a str,
+    fields: &'a str,
+    order: &'a str,
+    limit: Option<usize>,
+}
+
+impl<'a> OwnCallbackRows<'a> {
+    fn new(collection: &'a str, filter: &'a str, fields: &'a str) -> Self {
+        Self {
+            collection,
+            filter,
+            fields,
+            order: "_docID: ASC",
+            limit: None,
+        }
+    }
+
+    fn invocations(filter: &'a str) -> Self {
+        Self::new("CallbackInvocation", filter, INVOCATION_FIELDS)
+    }
+
+    fn order(self, order: &'a str) -> Self {
+        Self { order, ..self }
+    }
+
+    fn limit(self, limit: usize) -> Self {
+        Self {
+            limit: Some(limit),
+            ..self
+        }
+    }
+
+    async fn read<T>(
+        &self,
+        node: &std::sync::Arc<EmbeddedNode>,
+        agent_did: &str,
+        operation: &'static str,
+    ) -> Result<Vec<T>>
+    where
+        T: serde::de::DeserializeOwned,
+    {
+        let rows = gents_store::config_client::ConfigAccess::transact_local_readonly(
+            node,
+            Some(identity::Did::new(agent_did.to_owned())?),
+            operation,
+            |txn| Box::pin(self.read_in_txn(txn)),
+        )
+        .await?;
+        rows.into_iter()
+            .map(|row| {
+                serde_json::from_value(row)
+                    .with_context(|| format!("decoding {} row", self.collection))
+            })
+            .collect()
+    }
+
+    async fn read_in_txn(
+        &self,
+        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    ) -> Result<Vec<Value>> {
+        let Self {
+            collection,
+            filter,
+            fields,
+            order,
+            limit,
+        } = *self;
+        let Some(agent) = callback_agent_document(txn).await? else {
+            return Ok(Vec::new());
+        };
+        let filter = format!(
+            r#"{filter}, _agentID: {{ _eq: "{}" }}"#,
+            escape_graphql_string(&agent)
+        );
+        if let Some(limit) = limit {
+            let query = OwnedRowsQuery {
+                collection,
+                filter: &filter,
+                order,
+                fields,
+            };
+            return Ok(txn.first_owned_rows(query, limit).await?.own);
+        }
+        let mut rows = txn
+            .execute(&format!(
+                "{{ {collection}(filter: {{ {filter} }}, order: [{{ {order} }}]) {{ _docID {fields} }} }}"
+            ))
+            .await?;
+        txn.retain_rows_owned_by_actor(&mut rows, collection)
+            .await?;
+        match rows["data"][collection].take() {
+            Value::Array(rows) => Ok(rows),
+            _ => anyhow::bail!("{collection} query omitted rows"),
+        }
+    }
+}
+
+/// The document of the Agent `txn` acts for, `None` when it holds none.
+async fn callback_agent_document(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+) -> Result<Option<String>> {
+    let agent = txn
+        .actor_did()
+        .context("callback documents are read as their Agent")?;
+    let response = txn
+        .execute(&format!(
+            r#"{{ Agent(filter: {{ agent_did: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+            escape_graphql_string(agent)
+        ))
+        .await?;
+    Ok(response["data"]["Agent"][0]["_docID"]
+        .as_str()
+        .map(str::to_owned))
+}
+
+fn only_row<T>(mut found: Vec<T>) -> Result<Option<T>> {
+    anyhow::ensure!(
+        found.len() <= 1,
+        "ambiguous node-scoped callback/workspace document"
+    );
+    Ok(found.pop())
 }
 
 pub async fn load_callback_result(
@@ -803,23 +729,16 @@ pub async fn load_callback_result(
     owner: &str,
     agent_did: &str,
 ) -> Result<Option<CallbackResultDoc>> {
-    let query = format!(
-        r#"{{
-            CallbackResult(
-                filter: {{ invocation_id: {{ _eq: "{id}" }}, owner_node_did: {{ _eq: "{owner}" }}, agent_did: {{ _eq: "{agent}" }} }},
-                limit: 2
-            ) {{ {RESULT_FIELDS} }}
-        }}"#,
+    let filter = format!(
+        r#"invocation_id: {{ _eq: "{id}" }}, {scope}"#,
         id = escape_graphql_string(invocation_id),
-        owner = escape_graphql_string(owner),
-        agent = escape_graphql_string(agent_did),
+        scope = callback_scope(owner, agent_did),
     );
-    let response = callback_query_as(node, agent_did, &query, "callback.read_result").await?;
-    anyhow::ensure!(
-        rows::<Value>(&response, "CallbackResult").map(|rows| rows.len())? <= 1,
-        "ambiguous node-scoped callback/workspace document"
-    );
-    Ok(first_row(&response, "CallbackResult")?)
+    let found = OwnCallbackRows::new("CallbackResult", &filter, RESULT_FIELDS)
+        .limit(2)
+        .read(node, agent_did, "callback.read_result")
+        .await?;
+    only_row(found)
 }
 
 pub async fn create_pending_invocation(
@@ -831,23 +750,15 @@ pub async fn create_pending_invocation(
         access.actor_did().as_deref() == Some(invocation.agent_did.as_str()),
         "callback invocation actor mismatch"
     );
-    if let Some(existing) = load_invocation_by_key(
-        node,
-        &invocation.idempotency_key,
-        &invocation.owner_node_did,
-        &invocation.agent_did,
-    )
-    .await?
-    {
-        ensure_callback_parent(
+    let existing = || {
+        load_invocation_by_key(
             node,
-            access,
-            "CallbackInvocation",
-            &existing.invocation_id,
-            &existing.owner_node_did,
-            &existing.agent_did,
+            &invocation.idempotency_key,
+            &invocation.owner_node_did,
+            &invocation.agent_did,
         )
-        .await?;
+    };
+    if let Some(existing) = existing().await? {
         return Ok(existing);
     }
     let now = invocation
@@ -865,76 +776,32 @@ pub async fn create_pending_invocation(
         "caused_by_correlation": invocation.caused_by_correlation,
         "lifecycle_state": "pending", "attempts": 0,
         "action_plan": null, "action_journal": "[]", "error": null, "claimed_at": null,
-        "created_at": now, "parent_linked": true
+        "created_at": now
     });
     let mutation = "mutation($input: CallbackInvocationMutationInputArg!) { create_CallbackInvocation(input: $input) { _docID } }";
     let written = access
         .transact_write("callback.create_invocation", |txn| {
             let input = &input;
             Box::pin(async move {
-                let parent = callback_agent_parent_in_txn(
+                let mut variables = serde_json::json!({"input": input});
+                variables["input"]["_agentID"] = callback_agent_parent_in_txn(
                     txn,
                     &invocation.owner_node_did,
                     &invocation.agent_did,
                 )
-                .await?;
-                let mut variables = serde_json::json!({"input": input});
-                variables["input"]["agent_doc_id"] = parent.clone().into();
-                let response = txn.execute_with_variables(mutation, &variables).await?;
-                stage_callback_child_parent(txn, "CallbackInvocation", &response, &parent).await?;
-                Ok::<_, anyhow::Error>(response)
+                .await?
+                .into();
+                txn.execute_with_variables(mutation, &variables)
+                    .await
+                    .map_err(anyhow::Error::from)
             })
         })
         .await;
-    let stored = match written {
-        Ok(_) => load_invocation_by_key(
-            node,
-            &invocation.idempotency_key,
-            &invocation.owner_node_did,
-            &invocation.agent_did,
-        )
-        .await?
-        .ok_or_else(|| anyhow!("created CallbackInvocation missing after write")),
-        Err(error) => {
-            if let Some(existing) = load_invocation_by_key(
-                node,
-                &invocation.idempotency_key,
-                &invocation.owner_node_did,
-                &invocation.agent_did,
-            )
-            .await?
-            {
-                ensure_callback_parent(
-                    node,
-                    access,
-                    "CallbackInvocation",
-                    &existing.invocation_id,
-                    &existing.owner_node_did,
-                    &existing.agent_did,
-                )
-                .await?;
-                return Ok(existing);
-            }
-            Err(error).context("create_CallbackInvocation")
-        }
-    }?;
-    Ok(stored)
-}
-
-pub(super) async fn stage_callback_child_parent(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    collection: &str,
-    response: &Value,
-    parent: &str,
-) -> Result<()> {
-    anyhow::ensure!(
-        matches!(collection, "CallbackInvocation" | "CallbackResult"),
-        "invalid callback child collection"
-    );
-    let doc = gents_store::graphql::created_doc_id(response, collection)?;
-    txn.add_resource_relationship(collection, &doc, "parent", "agents", parent)
-        .await?;
-    Ok(())
+    match (written, existing().await?) {
+        (_, Some(stored)) => Ok(stored),
+        (Ok(_), None) => Err(anyhow!("created CallbackInvocation missing after write")),
+        (Err(error), None) => Err(error).context("create_CallbackInvocation"),
+    }
 }
 
 /// Resolve the configured Agent while writing as its runtime-managed actor.
@@ -947,90 +814,15 @@ pub(super) async fn callback_agent_parent_in_txn(
         txn.actor_did() == Some(agent_did),
         "callback creation requires the selected agent as its authenticated actor"
     );
-    use gents_protocol::document_query::{fields::agent as fields, Filter, Query, Selection};
-    let rendered = Query::select(Selection::doc_id())
-        .filter(
-            Filter::eq(fields::NODE_DID, node_did).and(Filter::eq(fields::AGENT_DID, agent_did)),
-        )
-        .limit(2)
-        .render();
-    let response = txn.run(&rendered).await?;
-    let rows = response["data"]["Agent"]
-        .as_array()
-        .context("callback Agent lookup omitted its result")?;
-    let [agent] = rows.as_slice() else {
-        anyhow::bail!("callback requires one visible physical Agent");
-    };
-    Ok(agent["_docID"]
-        .as_str()
-        .filter(|id| !id.is_empty())
-        .context("callback Agent has no physical document ID")?
-        .to_owned())
-}
-
-/// ACP1 creates the document before its owner grants the parent relation.
-/// The marker schedules idempotent repair after interruption; authorization is
-/// always decided by DefraDB. This trial assumes node-admitted writers are
-/// trusted because ACP1 does not bind the creator to the authored agent field.
-pub(super) async fn ensure_callback_parent(
-    node: &std::sync::Arc<EmbeddedNode>,
-    access: &gents_store::config_client::ConfigAccess,
-    collection: &str,
-    invocation_id: &str,
-    owner: &str,
-    agent_did: &str,
-) -> Result<()> {
-    anyhow::ensure!(
-        matches!(collection, "CallbackInvocation" | "CallbackResult"),
-        "invalid callback child collection"
-    );
-    let query = format!(
-        "{{ {collection}(filter: {{invocation_id: {{_eq: \"{}\"}}, owner_node_did: {{_eq: \"{}\"}}, agent_did: {{_eq: \"{}\"}}}}, limit: 2) {{_docID agent_doc_id parent_linked}} }}",
-        escape_graphql_string(invocation_id), escape_graphql_string(owner), escape_graphql_string(agent_did),
-    );
-    let response = callback_query_as(node, agent_did, &query, "callback.read_parent_link").await?;
-    let rows: Vec<Value> = rows(&response, collection)?;
-    let [row] = rows.as_slice() else {
-        anyhow::bail!("callback child is missing or ambiguous");
-    };
-    if row["parent_linked"].as_bool() == Some(true) {
-        return Ok(());
-    }
-    let doc_id = row["_docID"]
-        .as_str()
-        .filter(|id| !id.is_empty())
-        .context("callback child has no document ID")?;
-    let parent = row["agent_doc_id"]
-        .as_str()
-        .filter(|id| !id.is_empty())
-        .context("callback child has no Agent parent")?;
-    anyhow::ensure!(
-        access.actor_did().as_deref() == Some(agent_did),
-        "callback parent actor mismatch"
-    );
-    // The Agent creator grants and marks in one native transaction, so
-    // neither commits without the other (`Identity.Household.recoverParent`).
-    access
-        .transact_write("callback.publish_parent", |txn| {
-            Box::pin(async move {
-                let expected = callback_agent_parent_in_txn(txn, owner, agent_did).await?;
-                anyhow::ensure!(parent == expected, "callback Agent parent changed");
-                txn.add_resource_relationship(collection, doc_id, "parent", "agents", parent)
-                    .await?;
-                let marked = txn.execute(&format!(
-                    "mutation {{ update_{collection}(docID: \"{}\", input: {{parent_linked: true}}) {{ _docID }} }}",
-                    escape_graphql_string(doc_id),
-                )).await?;
-                anyhow::ensure!(
-                    marked["data"][format!("update_{collection}")]
-                        .as_array()
-                        .is_some_and(|rows| rows.len() == 1),
-                    "callback child disappeared before parent repair was recorded"
-                );
-                Ok::<_, anyhow::Error>(())
-            })
-        })
-        .await
+    let (agent, _) = gents_documents::read_desired_state_record_in_txn(
+        txn,
+        gents_store::collection::Collection::Agent,
+        node_did,
+        agent_did,
+    )
+    .await?
+    .context("callback Agent is unavailable")?;
+    Ok(agent)
 }
 
 pub(super) fn update_invocation_mutation(
@@ -1067,25 +859,26 @@ pub(super) fn update_invocation_mutation(
     )
 }
 
-/// Looks up the invocation by its unique `(owner_node_did, invocation_id)` key
-/// so concurrent workers never scan the shared `(owner, agent, state, created)`
-/// index and conflict on each other's rows, then applies the CAS state check
-/// and updates by `docID` within the same transaction snapshot.
+/// Looks up the Agent's own invocation by its unique `(owner_node_did,
+/// invocation_id, _agentID)` key so concurrent workers never scan the shared `(owner,
+/// agent, state, created)` index and conflict on each other's rows, then applies
+/// the CAS state check and updates by `docID` within the same transaction
+/// snapshot.
 pub(super) async fn update_invocation_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     invocation: &CallbackInvocationDoc,
     expected_state: Option<&str>,
 ) -> Result<bool> {
-    let lookup = format!(
-        r#"{{ CallbackInvocation(filter: {{ owner_node_did: {{ _eq: "{owner}" }}, invocation_id: {{ _eq: "{id}" }} }}, limit: 1) {{ _docID agent_did lifecycle_state }} }}"#,
+    let filter = format!(
+        r#"owner_node_did: {{ _eq: "{owner}" }}, invocation_id: {{ _eq: "{id}" }}"#,
         owner = escape_graphql_string(&invocation.owner_node_did),
         id = escape_graphql_string(&invocation.invocation_id),
     );
-    let found = txn.execute(&lookup).await?;
-    let Some(row) = found
-        .pointer("/data/CallbackInvocation/0")
-        .filter(|row| row.is_object())
-    else {
+    let found = OwnCallbackRows::new("CallbackInvocation", &filter, "agent_did lifecycle_state")
+        .limit(2)
+        .read_in_txn(txn)
+        .await?;
+    let Some(row) = only_row(found)? else {
         return Ok(false);
     };
     if row.get("agent_did").and_then(Value::as_str) != Some(invocation.agent_did.as_str()) {
@@ -1132,7 +925,6 @@ pub async fn update_invocation(
 pub(super) fn create_callback_result_mutation(
     result: &CallbackResultDoc,
     agent_doc_id: &str,
-    parent_linked: bool,
 ) -> String {
     let now = result
         .created_at
@@ -1146,8 +938,7 @@ pub(super) fn create_callback_result_mutation(
                 {binding_id}
                 owner_node_did: "{owner}",
                 agent_did: "{agent}",
-                agent_doc_id: "{agent_doc_id}",
-                parent_linked: {parent_linked},
+                _agentID: "{agent_doc_id}",
                 {workspace}
                 {work_unit_id}
                 {correlation}
@@ -1182,72 +973,39 @@ pub async fn create_callback_result(
         access.actor_did().as_deref() == Some(result.agent_did.as_str()),
         "callback result actor mismatch"
     );
-    if let Some(existing) = load_callback_result(
-        node,
-        &result.invocation_id,
-        &result.owner_node_did,
-        &result.agent_did,
-    )
-    .await?
-    {
-        ensure_callback_parent(
-            node,
-            access,
-            "CallbackResult",
-            &existing.invocation_id,
-            &existing.owner_node_did,
-            &existing.agent_did,
-        )
-        .await?;
-        return Ok(existing);
-    }
-    let stored = match access
-        .transact_write("callback.create_result", |txn| {
-            Box::pin(async move {
-                let parent =
-                    callback_agent_parent_in_txn(txn, &result.owner_node_did, &result.agent_did)
-                        .await?;
-                let response = txn
-                    .execute(&create_callback_result_mutation(result, &parent, true))
-                    .await?;
-                stage_callback_child_parent(txn, "CallbackResult", &response, &parent).await?;
-                Ok::<_, anyhow::Error>(response)
-            })
-        })
-        .await
-    {
-        Ok(_) => load_callback_result(
+    let existing = || {
+        load_callback_result(
             node,
             &result.invocation_id,
             &result.owner_node_did,
             &result.agent_did,
         )
-        .await?
-        .ok_or_else(|| anyhow!("created CallbackResult missing after write")),
-        Err(error) => {
-            if let Some(existing) = load_callback_result(
-                node,
-                &result.invocation_id,
-                &result.owner_node_did,
-                &result.agent_did,
-            )
-            .await?
-            {
-                ensure_callback_parent(
-                    node,
-                    access,
-                    "CallbackResult",
-                    &existing.invocation_id,
-                    &existing.owner_node_did,
-                    &existing.agent_did,
-                )
-                .await?;
-                return Ok(existing);
-            }
-            Err(error).context("create_CallbackResult")
-        }
-    }?;
-    Ok(stored)
+    };
+    if let Some(existing) = existing().await? {
+        return Ok(existing);
+    }
+    let written = access
+        .transact_write("callback.create_result", |txn| {
+            Box::pin(async move { create_callback_result_in_txn(txn, result).await })
+        })
+        .await;
+    match (written, existing().await?) {
+        (_, Some(stored)) => Ok(stored),
+        (Ok(()), None) => Err(anyhow!("created CallbackResult missing after write")),
+        (Err(error), None) => Err(error).context("create_CallbackResult"),
+    }
+}
+
+/// Files `result` under the Agent it names, which is the transaction's actor.
+pub(super) async fn create_callback_result_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    result: &CallbackResultDoc,
+) -> Result<()> {
+    let agent =
+        callback_agent_parent_in_txn(txn, &result.owner_node_did, &result.agent_did).await?;
+    txn.execute(&create_callback_result_mutation(result, &agent))
+        .await?;
+    Ok(())
 }
 
 pub async fn load_repository_placement(
@@ -1336,7 +1094,83 @@ mod tenant_decode_tests {
         apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan,
     };
     use gents_store::collection::Collection;
+    use gents_store::identity::NodeIdentity;
     use serde_json::json;
+
+    /// The Node's bindings are those its own authors filed. One another author
+    /// filed is left out before it is decoded.
+    #[nuclei::test]
+    async fn an_unreadable_binding_of_another_author_stops_no_binding_of_the_node() -> Result<()> {
+        let home = SignedHome::start(
+            "callback-foreign-binding",
+            gents_store::node_extension::Extensions::none(),
+        )
+        .await;
+        let node_did = home.node_did().to_owned();
+        let agent = home.create_agent("ordinary", &AdmitAllProfiles).await;
+        let participant = nuclei::task::spawn_blocking(|| {
+            gents_store::test_support::test_identity("callback-participant")
+        })
+        .await;
+        gents_store::identity::GrantSet::AgentBaseline
+            .grant(&home.node_access(), &participant.did().parse()?)
+            .await?;
+        let node_doc = home.node_access().execute("{ Node { _docID } }").await?["data"]["Node"][0]
+            ["_docID"]
+            .as_str()
+            .context("fixture Node")?
+            .to_owned();
+        let own = json!({
+            "node_did": node_did, "binding_id": "own", "agent_did": agent.agent_did,
+            "event_source_id": "source", "callback_id": "callback", "input_fields": ["kind"],
+        });
+        for (access, input) in [
+            (home.user_access.clone(), own),
+            (home.agent_access(&agent), json!({"node_did": node_did})),
+            (
+                home.client_access(&participant),
+                json!({"node_did": node_did}),
+            ),
+        ] {
+            access
+                .transact_write("test.callback.file", |txn| {
+                    let input = json!({ "input": input });
+                    let node_doc = &node_doc;
+                    Box::pin(async move {
+                        let created = txn
+                            .execute_client_signed_create(
+                                "mutation($input: CallbackBindingMutationInputArg!) { create_CallbackBinding(input: $input) { _docID } }",
+                                &input,
+                                gents_protocol::schemas::CALLBACK_BINDING,
+                            )
+                            .await?;
+                        let doc = gents_store::graphql::created_doc_id(&created, "CallbackBinding")?;
+                        txn.add_resource_relationship("CallbackBinding", &doc, "parent", "nodes", node_doc)
+                            .await?;
+                        Ok::<_, anyhow::Error>(())
+                    })
+                })
+                .await?;
+        }
+        let held = home
+            .node_access()
+            .execute("{ CallbackBinding { _docID } }")
+            .await?;
+        assert_eq!(
+            held["data"]["CallbackBinding"].as_array().map(Vec::len),
+            Some(3)
+        );
+
+        let bindings = list_enabled_bindings(&home.node, &node_did).await?;
+        assert_eq!(
+            bindings
+                .iter()
+                .map(|binding| binding.binding_id.as_str())
+                .collect::<Vec<_>>(),
+            ["own"]
+        );
+        Ok(())
+    }
 
     #[nuclei::test]
     async fn tenant_tagged_callback_documents_decode_cleanly() -> Result<()> {

@@ -282,7 +282,7 @@ async fn send_as_an_earlier_version(
     .unwrap();
     let mut input = gents_store::config_client::client_request_input(&create).unwrap();
     input["input"] = serde_json::json!({"attachments": [image()]});
-    let variables = serde_json::json!({"input": input});
+    let variables = serde_json::json!({"input": gents_store::test_support::filed_input_as(&access, "AgentRequest", input).await});
     access
         .transact_write("test.attachment_paths.earlier_version", |txn| {
             let (variables, session, agent) = (&variables, &session, &agent);

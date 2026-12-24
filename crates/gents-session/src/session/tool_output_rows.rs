@@ -1,7 +1,7 @@
 use anyhow::{Context, Result};
 use gents_protocol::output::reconstruction::{reconstruct_stream, ObservedSegment};
 use gents_protocol::output::rows::{
-    decode_scoped_request_output_segments, request_output_segments_query,
+    decode_scoped_request_output_segments, filed_request_output_segments_query, RequestOutputScope,
 };
 use gents_protocol::output::{OutputSource, OutputWriter, PayloadRef};
 use serde::Deserialize;
@@ -20,7 +20,11 @@ pub async fn canonical_tool_output(
 ) -> Result<String> {
     let response = gents_store::graphql::graphql_with_transaction_retry(
         node,
-        &request_output_segments_query(request_doc_id),
+        &filed_request_output_segments_query(RequestOutputScope {
+            node_did,
+            session_id,
+            request_doc_id,
+        }),
         "query canonical tool output",
     )
     .await?;
@@ -58,7 +62,11 @@ pub async fn observe_canonical_tool_output_with_access(
     requester_did: Option<&str>,
 ) -> Result<CanonicalToolOutputObservation> {
     let response = access
-        .execute(&request_output_segments_query(request_doc_id))
+        .execute(&filed_request_output_segments_query(RequestOutputScope {
+            node_did,
+            session_id,
+            request_doc_id,
+        }))
         .await?;
     let values = response
         .pointer("/data/AgentOutputSegment")

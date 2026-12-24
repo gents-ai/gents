@@ -142,14 +142,24 @@ async fn claimed(node: &Arc<EmbeddedNode>, name: &str) -> RequestLifecycle {
     // later lifecycle and output write is the Agent's own signed write.
     ConfigAccess::local_as(node.clone(), node_did.parse().unwrap())
         .transact_write("test.auxiliary_request", |txn| {
-            let (mutation, agent_did) = (&mutation, &agent_did);
+            let (mutation, agent_did, node_did, session_id) =
+                (&mutation, &agent_did, &node_did, &session_id);
             Box::pin(async move {
-                let response = txn.execute(mutation).await?;
+                let response = txn
+                    .execute(&gents_store::test_support::filed_rows_in_txn(txn, mutation).await)
+                    .await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                 txn.add_actor_relationship(
                     "AgentRequest",
                     &doc,
                     "working_agent",
+                    &::identity::Did::new(agent_did)?,
+                )
+                .await?;
+                gents_session::test_support::grant_session_worker_in_txn(
+                    txn,
+                    node_did,
+                    session_id,
                     &::identity::Did::new(agent_did)?,
                 )
                 .await?;

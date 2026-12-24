@@ -17,20 +17,17 @@ async fn title_transitions_preserve_session_and_request_observation() {
     gents_store::test_support::acp_policies::install_identity_acp_policies(&node)
         .await
         .unwrap();
-    node.add_collection(
-        &gents_protocol::schemas::HomePolicyIds::node_store()
-            .render(gents_protocol::schemas::AGENT_SESSION),
-    )
-    .await
-    .unwrap();
-    let response = node.execute(r#"mutation { create_AgentSession(input: {
+    gents_store::test_support::register_with_related(&node, gents_protocol::schemas::AGENT_SESSION)
+        .await
+        .unwrap();
+    let response = node.execute(&gents_store::test_support::filed_rows(&node, r#"mutation { create_AgentSession(input: {
             session_id: "title-session", node_did: "owner", agent_did: "agent",
             created_at: "2026-01-01T00:00:00Z", closed_at: "2026-01-02T00:00:00Z",
             title: {text: "task title", source: "task"}, tags: ["important"],
             provenance: {task_id: "task"},
             observation: {last_activity_at: "2026-01-03T00:00:00Z", preview: "keep this preview",
                 latest_request: {request_doc_id: "physical-request", request_id: "request", lifecycle_state: "completed"}}
-        }) {_docID} }"#).await;
+        }) {_docID} }"#).await).await;
     assert!(!response.has_errors(), "{:?}", response.errors);
     let before = load_agent_session(&node, "owner", "title-session", None)
         .await
@@ -132,14 +129,17 @@ async fn title_transitions_preserve_session_and_request_observation() {
         expected
     );
 
-    let response = node.execute(r#"mutation { create_AgentSession(input: {
+    let create = r#"mutation { create_AgentSession(input: {
             session_id: "generated-title-session", node_did: "owner", agent_did: "agent",
             created_at: "2026-01-01T00:00:00Z", closed_at: "2026-01-02T00:00:00Z",
             title: {text: "New session", source: "placeholder"}, tags: ["important"],
             provenance: {task_id: "task"},
             observation: {last_activity_at: "2026-01-03T00:00:00Z", preview: "keep this preview",
                 latest_request: {request_doc_id: "physical-request", request_id: "request", lifecycle_state: "completed"}}
-        }) {_docID} }"#).await;
+        }) {_docID} }"#;
+    let response = node
+        .execute(&gents_store::test_support::filed_rows(&node, create).await)
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
     let placeholder = load_agent_session(&node, "owner", "generated-title-session", None)
         .await
@@ -197,9 +197,9 @@ async fn generated_user_title_cases_drive_the_shared_session_owner() {
         gents_store::test_support::acp_policies::install_identity_acp_policies(&node)
             .await
             .unwrap();
-        node.add_collection(
-            &gents_protocol::schemas::HomePolicyIds::node_store()
-                .render(gents_protocol::schemas::AGENT_SESSION),
+        gents_store::test_support::register_with_related(
+            &node,
+            gents_protocol::schemas::AGENT_SESSION,
         )
         .await
         .unwrap();
@@ -208,7 +208,7 @@ async fn generated_user_title_cases_drive_the_shared_session_owner() {
                 Box::pin(async move {
                     txn.execute_with_variables(
                         "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) {_docID} }",
-                        &serde_json::json!({"input":before}),
+                        &serde_json::json!({"input":gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!(before)).await}),
                     ).await?;
                     Ok::<_, anyhow::Error>(())
                 })

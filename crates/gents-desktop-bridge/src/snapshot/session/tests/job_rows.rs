@@ -312,7 +312,12 @@ async fn fill_job_outcomes_batches_multiple_failed_jobs_into_one_read_and_skips_
                 let response = txn
                     .execute_with_variables(
                         gents_protocol::output::rows::CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                        &output_segment_create_variables(&segment)?,
+                        &gents_store::test_support::filed_variables_in_txn(
+                            txn,
+                            "AgentOutputSegment",
+                            output_segment_create_variables(&segment)?,
+                        )
+                        .await,
                     )
                     .await?;
                 let seg_doc =

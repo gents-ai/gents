@@ -1,8 +1,10 @@
 # Watermark and idempotency ledger for external agent data imports
 # (`~/.claude`, `~/.codex`, `~/.gemini/antigravity-cli`).
 type ExternalImportCursor
+  @governed(root: "gents")
   @policy(id: "$household", resource: "sessions")
-  @index(fields: ["node_did", "agent_did", "cursor_key"], unique: true) {
+  @index(fields: ["cursor_key", "_agentID"], unique: true) {
+    agent: Agent @immutable @policy(relation: "parent")
     cursor_key: String @index @immutable
     node_did: String @index @immutable
     agent_did: String @index @immutable

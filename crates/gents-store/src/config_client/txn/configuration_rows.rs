@@ -1,0 +1,309 @@
+use identity::Did;
+use rapidhash::{RapidHashMap, RapidHashSet};
+use serde_json::Value;
+
+use super::apply_txn::TxnBackend;
+use super::configuration_admission::{
+    admit, subject, Admission, Author, NodeStanding, Subject, Tier,
+};
+use super::{ConfigApplyTxn, ConfigClientError};
+use crate::collection::Collection;
+use crate::config_client::Result;
+use crate::graphql::escape_graphql_string;
+
+/// Decides, before any row is decoded, which configuration rows of one Node
+/// the actor that stored them may write (Lean
+/// `Identity.ConfigurationAdmission.admit`), as the Node observes their owners.
+pub struct ConfigurationRows<'a, 't> {
+    txn: &'a ConfigApplyTxn<'t>,
+    node: Did,
+    standing: NodeStanding<'a, 't>,
+    tenants: Option<RapidHashMap<String, String>>,
+    agents: RapidHashMap<(String, Did), bool>,
+}
+
+fn text<'v>(row: &'v Value, field: &str) -> &'v str {
+    row.get(field).and_then(Value::as_str).unwrap_or_default()
+}
+
+fn rows<'v>(data: &'v Value, collection: &str) -> &'v [Value] {
+    data.get(collection)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+}
+
+impl<'a, 't> ConfigurationRows<'a, 't> {
+    /// `None` on a home whose Node document has no recorded owner: it has no
+    /// document access control to decide with.
+    pub async fn begin(
+        txn: &'a ConfigApplyTxn<'t>,
+        node_did: &'a str,
+        node_doc_id: &'a str,
+    ) -> Result<Option<Self>> {
+        let node = Did::new(node_did).map_err(ConfigClientError::RelationshipTargetIdentity)?;
+        let node_doc = node_doc_id.to_owned();
+        let unowned = txn
+            .document_owners_as(&node, "Node", std::slice::from_ref(&node_doc))
+            .await?
+            .iter()
+            .any(|observed| observed.visible && observed.owner.is_none());
+        Ok((!unowned).then(|| Self {
+            txn,
+            standing: NodeStanding::new(txn, node_did, node_doc_id),
+            node,
+            tenants: None,
+            agents: RapidHashMap::default(),
+        }))
+    }
+
+    /// Removes the refused rows of `collection` from `data` and returns the
+    /// document IDs of the contained ones.
+    pub async fn admit(
+        &mut self,
+        collection: &str,
+        data: &mut Value,
+    ) -> Result<RapidHashSet<String>> {
+        let owners = self
+            .owners(collection, rows(data, collection), "_docID")
+            .await?;
+        let backends = if collection == gents_protocol::schemas::INFERENCE_BACKEND_OBSERVATION_NAME
+        {
+            self.owners(
+                Collection::InferenceBackend.graphql_type(),
+                rows(data, collection),
+                "metadata_doc_id",
+            )
+            .await?
+        } else {
+            RapidHashMap::default()
+        };
+        let mut admitted = Vec::with_capacity(rows(data, collection).len());
+        let mut contained = RapidHashSet::default();
+        for row in rows(data, collection) {
+            let doc_id = text(row, "_docID");
+            let tenant_id = text(row, "tenant_id");
+            let tenant_doc = self.tenant_document(tenant_id).await?;
+            let tier = match (&tenant_doc, tenant_id.is_empty()) {
+                (_, true) => Tier::Node,
+                (Some(_), false) => Tier::RegisteredTenant,
+                (None, false) => Tier::UnknownTenant,
+            };
+            let owner = owners.get(doc_id);
+            let filed_with_backend =
+                owner.is_some() && backends.get(text(row, "metadata_doc_id")) == owner;
+            let subject = subject(collection, row, filed_with_backend);
+            let mut author = self
+                .author_without_agents(owner, tenant_doc.as_deref())
+                .await?;
+            if let Some(owner) = owner.filter(|_| {
+                author == Author::Unrelated
+                    && !matches!(subject, Subject::AgentCatalog | Subject::NodeRecord)
+            }) {
+                if self
+                    .is_agent(owner, tenant_id, tenant_doc.as_deref())
+                    .await?
+                {
+                    author = Author::Agent;
+                }
+            }
+            let admission = admit(subject, tier, author);
+            if admission == Admission::Refused {
+                tracing::warn!(
+                    collection,
+                    doc_id,
+                    ?tier,
+                    ?author,
+                    "leaving out a configuration row whose owner may not write it"
+                );
+            } else if admission == Admission::Contained {
+                contained.insert(doc_id.to_owned());
+            }
+            admitted.push(admission != Admission::Refused);
+        }
+        if let Some(rows) = data.get_mut(collection).and_then(Value::as_array_mut) {
+            let mut admitted = admitted.into_iter();
+            rows.retain(|_| admitted.next().unwrap_or(false));
+        }
+        Ok(contained)
+    }
+
+    /// The registered owners of the documents `rows` name in `field`.
+    async fn owners(
+        &self,
+        collection: &str,
+        rows: &[Value],
+        field: &str,
+    ) -> Result<RapidHashMap<String, Did>> {
+        let doc_ids = rows
+            .iter()
+            .map(|row| text(row, field))
+            .filter(|doc_id| !doc_id.is_empty())
+            .collect::<RapidHashSet<_>>()
+            .into_iter()
+            .map(str::to_owned)
+            .collect::<Vec<_>>();
+        let mut owners = RapidHashMap::default();
+        for chunk in doc_ids.chunks(query::owners::MAX_OWNER_OBSERVATIONS) {
+            for observed in self
+                .txn
+                .document_owners_as(&self.node, collection, chunk)
+                .await?
+            {
+                if let Some(owner) = observed.owner {
+                    owners.insert(observed.doc_id, owner);
+                }
+            }
+        }
+        Ok(owners)
+    }
+
+    async fn author_without_agents(
+        &mut self,
+        owner: Option<&Did>,
+        tenant_doc: Option<&str>,
+    ) -> Result<Author> {
+        let author = self.standing.author(owner).await?;
+        let (Author::Unrelated, Some(owner), Some(tenant_doc)) = (author, owner, tenant_doc) else {
+            return Ok(author);
+        };
+        Ok(
+            if self
+                .standing
+                .holds_update(owner, "Tenant", tenant_doc)
+                .await?
+            {
+                Author::TenantManager
+            } else {
+                author
+            },
+        )
+    }
+
+    /// Whether an admitted Agent row of the same Tenant, or of the Node, names
+    /// `actor`.
+    async fn is_agent(
+        &mut self,
+        actor: &Did,
+        tenant_id: &str,
+        tenant_doc: Option<&str>,
+    ) -> Result<bool> {
+        let key = (tenant_id.to_owned(), actor.clone());
+        if let Some(known) = self.agents.get(&key) {
+            return Ok(*known);
+        }
+        let collection = Collection::Agent.graphql_type();
+        let data = self
+            .read(&format!(
+                r#"{{ {collection}(filter: {{ node_did: {{ _eq: "{}" }}, agent_did: {{ _eq: "{}" }} }}) {{ _docID tenant_id }} }}"#,
+                escape_graphql_string(self.node.as_str()),
+                escape_graphql_string(actor.as_str()),
+            ))
+            .await?;
+        let found = rows(&data, collection);
+        let owners = self.owners(collection, found, "_docID").await?;
+        let tier = if tenant_doc.is_some() {
+            Tier::RegisteredTenant
+        } else {
+            Tier::Node
+        };
+        let mut known = false;
+        for row in found
+            .iter()
+            .filter(|row| text(row, "tenant_id") == tenant_id)
+        {
+            let author = self
+                .author_without_agents(owners.get(text(row, "_docID")), tenant_doc)
+                .await?;
+            known |= admit(Subject::AgentCatalog, tier, author) != Admission::Refused;
+        }
+        self.agents.insert(key, known);
+        Ok(known)
+    }
+
+    async fn tenant_document(&mut self, tenant_id: &str) -> Result<Option<String>> {
+        if tenant_id.is_empty() {
+            return Ok(None);
+        }
+        if self.tenants.is_none() {
+            self.tenants = Some(self.registered_tenants().await?);
+        }
+        Ok(self
+            .tenants
+            .as_ref()
+            .and_then(|tenants| tenants.get(tenant_id))
+            .cloned())
+    }
+
+    async fn registered_tenants(&mut self) -> Result<RapidHashMap<String, String>> {
+        let collection = gents_protocol::schemas::TENANT_REGISTRATION_NAME;
+        let data = self
+            .read(&format!(
+                r#"{{ {collection}(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ _docID tenant_id tenant_doc_id }} }}"#,
+                escape_graphql_string(self.node.as_str())
+            ))
+            .await?;
+        let registrations = rows(&data, collection);
+        let owners = self.owners(collection, registrations, "_docID").await?;
+        let mut tenants = RapidHashMap::default();
+        for row in registrations {
+            let author = self
+                .author_without_agents(owners.get(text(row, "_docID")), None)
+                .await?;
+            if admit(subject(collection, row, false), Tier::Node, author) != Admission::Refused {
+                tenants.insert(
+                    text(row, "tenant_id").to_owned(),
+                    text(row, "tenant_doc_id").to_owned(),
+                );
+            }
+        }
+        Ok(tenants)
+    }
+
+    async fn read(&self, query: &str) -> Result<Value> {
+        let response = self
+            .txn
+            .execute_local_response_with_actor(query, None, Some(self.node.clone()), None)
+            .await?;
+        Ok(response.data.unwrap_or(Value::Null))
+    }
+}
+
+impl ConfigApplyTxn<'_> {
+    /// Removes from `response`, before decoding, the rows of `collections` whose
+    /// owner may not configure the Node this process serves, whoever reads
+    /// them. A transaction over the loopback endpoint of the served Node is a
+    /// client's: it cannot observe owners as the Node in its own snapshot. Each row must select `_docID`, `tenant_id` when its collection
+    /// has one, and `metadata_doc_id` for an observation. Returns the document
+    /// IDs of the contained rows.
+    pub(in crate::config_client) async fn retain_served_configuration(
+        &self,
+        node_did: &str,
+        response: &mut Value,
+        collections: &[&str],
+    ) -> Result<RapidHashSet<String>> {
+        let mut contained = RapidHashSet::default();
+        let Some(data) = response
+            .get_mut("data")
+            .filter(|data| collections.iter().any(|name| !rows(data, name).is_empty()))
+        else {
+            return Ok(contained);
+        };
+        let TxnBackend::Embedded { node, .. } = &self.backend else {
+            return Ok(contained);
+        };
+        if node.node_identity_did() != Some(node_did) {
+            return Ok(contained);
+        }
+        let node = Did::new(node_did).map_err(ConfigClientError::RelationshipTargetIdentity)?;
+        let Some(node_doc) = self.runtime_node_doc_id(&node).await? else {
+            return Ok(contained);
+        };
+        if let Some(mut admission) = ConfigurationRows::begin(self, node_did, &node_doc).await? {
+            for collection in collections {
+                contained.extend(admission.admit(collection, data).await?);
+            }
+        }
+        Ok(contained)
+    }
+}

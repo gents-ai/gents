@@ -281,7 +281,7 @@ async fn generated_absent_requester_process_control_uses_accepted_hook_calls() {
     input["requester_did"] = serde_json::Value::Null;
     access.transact_write("test.historical_request", |txn| {
         let input = &input;
-        Box::pin(async move { txn.execute_with_variables("mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }", &serde_json::json!({"input":input})).await })
+        Box::pin(async move { txn.execute_with_variables("mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }", &serde_json::json!({"input":gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(input)).await})).await })
     }).await.unwrap();
     let response = access.execute(&format!(r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "scope-historical" }} }}) {{ {} }} }}"#, gents_protocol::row::AGENT_REQUEST_FIELDS)).await.unwrap();
     let row: gents_protocol::row::AgentRequestRow =

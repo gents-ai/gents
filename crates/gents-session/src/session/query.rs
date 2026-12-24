@@ -349,17 +349,13 @@ async fn stop_latch_reads_as_the_selected_actor() {
     )
     .await;
     let other = gents_store::identity::resolve_agent_identity(&runtime, &sibling).unwrap();
-    // Embedded writes need the node identity or a managed Agent; the requester
-    // user is recorded as data on the session, not used as the writer.
-    let access = gents_store::config_client::ConfigAccess::local_as(
-        node.clone(),
-        ::identity::Did::new(runtime.did()).unwrap(),
-    );
+    let access = owner_access;
     let doc = access.transact_write("test.session.stop_latch", |txn| {
         Box::pin(async {
-            let response = txn.execute_with_variables(
+            let response = txn.execute_client_signed_create(
                 "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                &serde_json::json!({"input": {"node_did": runtime.did(), "session_id": "stopped", "agent_did": agent.did(), "requester_did":user.did(), "stopped_at":"2026-11-04T00:00:00Z"}}),
+                &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({"node_did": runtime.did(), "session_id": "stopped", "agent_did": agent.did(), "requester_did":user.did(), "stopped_at":"2026-11-04T00:00:00Z"})).await}),
+                gents_protocol::schemas::AGENT_SESSION,
             ).await?;
             let doc = gents_store::graphql::created_doc_id(&response, "AgentSession")?;
             Ok::<_, anyhow::Error>(doc)

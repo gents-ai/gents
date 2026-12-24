@@ -123,7 +123,7 @@ pub async fn stop_claimed_continuation_for_unavailable_agent_from_access(
                 let response = txn
                     .execute(&format!(
                         r#"{{ AgentRequest(filter: {{
-                node_did: {{ _eq: "{did}" }}, session_id: {{ _eq: "{session}" }}
+                node_did: {{ _eq: "{did}" }}, filed_under: {{ node_did: {{ _eq: "{did}" }}, session_id: {{ _eq: "{session}" }} }}, session_id: {{ _eq: "{session}" }}
             }}, order: [{{ created_at: DESC }}, {{ request_id: DESC }}]) {{ {fields} }} }}"#
                     ))
                     .await?;
@@ -192,7 +192,7 @@ pub async fn stage_claimed_continuation(
     let response = txn
         .execute(&format!(
             r#"{{ AgentRequest(filter: {{
-        node_did: {{ _eq: "{did}" }}, session_id: {{ _eq: "{session}" }}
+        node_did: {{ _eq: "{did}" }}, filed_under: {{ node_did: {{ _eq: "{did}" }}, session_id: {{ _eq: "{session}" }} }}, session_id: {{ _eq: "{session}" }}
     }}, order: [{{ created_at: DESC }}, {{ request_id: DESC }}]) {{ {fields} }} }}"#
         ))
         .await?;
@@ -243,9 +243,10 @@ pub async fn stage_claimed_continuation(
     let key = goal_continuation_identity(&goal.goal_id, parent_request_id, sequence)?.retry_key;
     let response = {
         use gents_protocol::document_query::{
-            fields::agent_request as request, Filter, Query, Selection,
+            fields::agent_request as request, filed_under_session, Filter, Query, Selection,
         };
         let query = Query::select(Selection::owned(SIGNED_REQUEST_FIELDS))
+            .filter(filed_under_session(&goal.node_did, &goal.session_id))
             .filter(Filter::eq(request::RETRY_KEY, &key))
             .render();
         txn.run(&query).await?

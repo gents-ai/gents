@@ -69,6 +69,7 @@ async fn workspace_completion_reads_keep_selected_agent_visibility() -> anyhow::
             .id(gents_protocol::schemas::BuiltInPolicy::Household)
     );
     for schema in [
+        gents_protocol::schemas::NODE,
         gents_protocol::schemas::ISOLATED_WORKSPACE,
         gents_protocol::schemas::WORKSPACE_PLACEMENT,
         gents_protocol::schemas::WORKSPACE_BINDING,
@@ -135,10 +136,27 @@ async fn workspace_completion_reads_keep_selected_agent_visibility() -> anyhow::
         host_path: directory.path().to_owned(),
         enabled: true,
     };
-    selected_access
+    admin
+        .write(
+            "test.workspace.node",
+            &format!(
+                r#"mutation {{ create_Node(input: {{ node_did: "{}" }}) {{ _docID }} }}"#,
+                gents_store::graphql::escape_graphql_string(runtime.did())
+            ),
+        )
+        .await?;
+    let placed = admin
         .write(
             "test.workspace.repository",
             &repository_placement_upsert_mutation(&repository, "2026-11-05T00:00:00Z")?,
+        )
+        .await?;
+    admin
+        .add_actor_relationship(
+            "RepositoryPlacement",
+            &gents_protocol::graphql::extract_mutation_doc_id(&placed, "RepositoryPlacement")?,
+            "reader",
+            &selected.did().parse()?,
         )
         .await?;
     let cases = gents_lean_vocab::families::workspace_completion_access::cases();
@@ -345,7 +363,8 @@ async fn runtime_seal_case(unowned: bool) {
     mutate(
         &admin,
         "test.capability.request",
-        &create.graphql_mutation().unwrap(),
+        &gents_store::test_support::filed_rows_as(&admin, &create.graphql_mutation().unwrap())
+            .await,
     )
     .await;
     let response = query(
@@ -366,6 +385,17 @@ async fn runtime_seal_case(unowned: bool) {
             "working_agent",
             &agent.did().parse().unwrap(),
         )
+        .await
+        .unwrap();
+    admin
+        .transact_write("test.capability.session_worker", |txn| {
+            let (node_did, session) = (did, &request.session_id);
+            let worker = agent.did().parse().unwrap();
+            Box::pin(async move {
+                crate::test_support::grant_session_worker_in_txn(txn, node_did, session, &worker)
+                    .await
+            })
+        })
         .await
         .unwrap();
     let lineage = WorkspaceLineage {
@@ -556,12 +586,18 @@ async fn invisible_workspace_request_cannot_release_exclusive_binding() -> anyho
         0,
     )
     .await?;
-    node.add_collection_as(
-        &context,
-        &gents_protocol::schemas::HomePolicyIds::node_store()
-            .render(gents_protocol::schemas::AGENT_REQUEST),
-    )
-    .await?;
+    for schema in [
+        gents_protocol::schemas::AGENT,
+        gents_protocol::schemas::AGENT_SESSION,
+        gents_protocol::schemas::AGENT_SESSION_INTERRUPT,
+        gents_protocol::schemas::AGENT_REQUEST,
+    ] {
+        node.add_collection_as(
+            &context,
+            &gents_protocol::schemas::HomePolicyIds::node_store().render(schema),
+        )
+        .await?;
+    }
     let admin =
         gents_store::config_client::ConfigAccess::local_as(node.clone(), runtime.did().parse()?);
     for actor in [first.did(), second.did()] {
@@ -590,7 +626,7 @@ async fn invisible_workspace_request_cannot_release_exclusive_binding() -> anyho
         let terminal = case.input.terminal;
         let state = if terminal { "completed" } else { "pending" };
         let request_id = format!("old-{visible}-{terminal}");
-        let response = second_access.write("test.workspace.foreign_request", &format!(r#"mutation {{ create_AgentRequest(input: {{request_id: "{request_id}", purpose: "normal", node_did: "{}", requester_did: "{}", agent_did: "{}", session_id: "session", content: "work", created_at: "2026-11-05T00:00:00Z", workspace_id: "workspace", workspace_owner_node_did: "{}", lifecycle_state: "{state}"}}) {{_docID}} }}"#, runtime.did(), runtime.did(), second.did(), runtime.did())).await?;
+        let response = second_access.write("test.workspace.foreign_request", &gents_store::test_support::filed_rows_as(&second_access, &format!(r#"mutation {{ create_AgentRequest(input: {{request_id: "{request_id}", purpose: "normal", node_did: "{}", requester_did: "{}", agent_did: "{}", session_id: "session", content: "work", created_at: "2026-11-05T00:00:00Z", workspace_id: "workspace", workspace_owner_node_did: "{}", lifecycle_state: "{state}"}}) {{_docID}} }}"#, runtime.did(), runtime.did(), second.did(), runtime.did())).await).await?;
         let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
         let binding = WorkspaceBindingDoc {
             workspace_doc_id: None,

@@ -608,7 +608,8 @@ async fn write_owned_request(
     let result = access
         .write(
             "test.owned_loop_request",
-            &create.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(access, &create.graphql_mutation().unwrap())
+                .await,
         )
         .await
         .unwrap();

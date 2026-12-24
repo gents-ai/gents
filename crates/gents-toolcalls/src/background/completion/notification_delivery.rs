@@ -88,7 +88,7 @@ async fn append_with_parent(
     );
     let existing =
         existing_tool_completion_notification(access, parent_request, tool_call_doc_id).await?;
-    let tool_call_id = load_tool_call_id(access, tool_call_doc_id).await?;
+    let tool_call_id = load_tool_call_id(access, parent_request, tool_call_doc_id).await?;
     let key = background_completion_notification_message_key(tool_call_doc_id, "tool");
     let (notification, presentation) = match &existing {
         Some(existing) => {
@@ -136,15 +136,10 @@ async fn append_with_parent(
         },
     )
     .await?;
-    mark_background_tool_notification_delivered(
-        access,
-        &parent_request.node_did,
-        parent_request_id,
-        tool_call_doc_id,
-    )
-    .await?;
+    mark_background_tool_notification_delivered(access, parent_request, tool_call_doc_id).await?;
     mark_background_tool_completion_side_effects_done(
         access,
+        parent_request,
         tool_call_doc_id,
         effects.settled_without_wake_reason.as_deref(),
     )
@@ -177,15 +172,30 @@ async fn stored_notification_text(
         .context("published background notification has no text")
 }
 
+/// The one call `parent` may be told of: a call of that request, filed under
+/// that request's session.
+fn call_of_parent(
+    parent: &gents_protocol::row::AgentRequest,
+    tool_call_doc_id: &str,
+) -> gents_protocol::document_query::Filter<
+    gents_protocol::document_query::fields::agent_tool_call::Doc,
+> {
+    use gents_protocol::document_query::{
+        fields::agent_tool_call as fields, filed_under_session, Filter,
+    };
+    Filter::eq(fields::DOC_ID, tool_call_doc_id)
+        .and(Filter::eq(fields::REQUEST_DOC_ID, &parent.doc_id))
+        .and(filed_under_session(&parent.node_did, &parent.session_id))
+}
+
 async fn load_tool_call_id(
     access: &gents_store::config_client::ConfigAccess,
+    parent: &gents_protocol::row::AgentRequest,
     tool_call_doc_id: &str,
 ) -> Result<String> {
-    use gents_protocol::document_query::{
-        fields::agent_tool_call as fields, Filter, Query, Selection,
-    };
+    use gents_protocol::document_query::{fields::agent_tool_call as fields, Query, Selection};
     let query = Query::select(Selection::doc_id().field(fields::TOOL_CALL_ID))
-        .filter(Filter::eq(fields::DOC_ID, tool_call_doc_id))
+        .filter(call_of_parent(parent, tool_call_doc_id))
         .limit(2)
         .render();
     let response = access.read(&query).await?;
@@ -253,8 +263,7 @@ async fn ensure_notification_delivery(
 
 async fn mark_background_tool_notification_delivered(
     access: &gents_store::config_client::ConfigAccess,
-    node_did: &str,
-    parent_request_id: &str,
+    parent: &gents_protocol::row::AgentRequest,
     tool_call_doc_id: &str,
 ) -> Result<()> {
     use gents_protocol::document_query::{
@@ -262,9 +271,9 @@ async fn mark_background_tool_notification_delivered(
     };
     let delivered_at = Utc::now().to_rfc3339();
     let mutation = Update::matching(
-        Filter::eq(fields::NODE_DID, node_did)
-            .and(Filter::eq(fields::REQUEST_ID, parent_request_id))
-            .and(Filter::eq(fields::DOC_ID, tool_call_doc_id))
+        call_of_parent(parent, tool_call_doc_id)
+            .and(Filter::eq(fields::NODE_DID, &parent.node_did))
+            .and(Filter::eq(fields::REQUEST_ID, &parent.request_id))
             .and(Filter::is_null(
                 fields::COMPLETION_NOTIFICATION_DELIVERED_AT,
             )),
@@ -279,18 +288,17 @@ async fn mark_background_tool_notification_delivered(
 
 async fn mark_background_tool_completion_side_effects_done(
     access: &gents_store::config_client::ConfigAccess,
+    parent: &gents_protocol::row::AgentRequest,
     tool_call_doc_id: &str,
     settled_without_wake_reason: Option<&str>,
 ) -> Result<()> {
-    use gents_protocol::document_query::{
-        fields::agent_tool_call as fields, Filter, Query, Selection,
-    };
+    use gents_protocol::document_query::{fields::agent_tool_call as fields, Query, Selection};
     let query = Query::select(
         Selection::doc_id()
             .field(fields::STATUS)
             .field(fields::LIFECYCLE_STATE),
     )
-    .filter(Filter::eq(fields::DOC_ID, tool_call_doc_id))
+    .filter(call_of_parent(parent, tool_call_doc_id))
     .limit(1)
     .render();
     let response = access.read(&query).await?;
@@ -346,4 +354,67 @@ async fn mark_background_tool_completion_side_effects_done(
         .write("mark_background_completion_side_effects_done", &mutation)
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[nuclei::test]
+    async fn only_a_call_naming_its_parents_node_and_request_is_marked_delivered() {
+        use gents_session::test_support::{AgentHome, ClaimedRequest, Stage};
+        let home = AgentHome::start("notification-delivery-parent").await;
+        let claimed = ClaimedRequest::client_signed(&home, &home.binding)
+            .ids("parent", "parent-session")
+            .drive(Stage::Claimed)
+            .await;
+        let (parent, access) = (claimed.lifecycle.request(), &home.agent_access);
+        for (key, node_did, request_id, marked) in [
+            ("node", "did:key:elsewhere", "parent", false),
+            ("request", home.node_did(), "elsewhere", false),
+            ("own", home.node_did(), "parent", true),
+        ] {
+            let row = serde_json::json!({
+                "tool_call_key": key, "tool_call_id": key, "request_doc_id": parent.doc_id,
+                "session_id": parent.session_id, "agent_did": parent.agent_did,
+                "node_did": parent.node_did, "requester_did": parent.requester_did,
+                "tool_name": "bash", "await_mode": "background",
+                "lifecycle_state": "completed", "status": "completed",
+            });
+            let mut input =
+                gents_store::test_support::filed_input_as(access, "AgentToolCall", row).await;
+            input["node_did"] = node_did.into();
+            input["request_id"] = request_id.into();
+            let created = access
+                .transact_write("test.call_of_parent", |txn| {
+                    let input = serde_json::json!({ "input": &input });
+                    Box::pin(async move {
+                        txn.execute_with_variables(
+                            "mutation($input: AgentToolCallMutationInputArg!) { create_AgentToolCall(input: $input) { _docID } }",
+                            &input,
+                        )
+                        .await
+                    })
+                })
+                .await
+                .unwrap();
+            let call = gents_store::graphql::created_doc_id(&created, "AgentToolCall").unwrap();
+            mark_background_tool_notification_delivered(access, parent, &call)
+                .await
+                .unwrap();
+            let read = access
+                .execute(&format!(
+                    r#"{{ AgentToolCall(filter: {{ _docID: {{ _eq: "{call}" }} }}) {{ completion_notification_delivered_at }} }}"#
+                ))
+                .await
+                .unwrap();
+            assert_eq!(
+                read["data"]["AgentToolCall"][0]["completion_notification_delivered_at"]
+                    .is_string(),
+                marked,
+                "{key}"
+            );
+        }
+        home.node.shutdown().await.unwrap();
+    }
 }

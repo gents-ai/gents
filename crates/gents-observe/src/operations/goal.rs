@@ -633,6 +633,7 @@ pub async fn apply_set_in_txn(
     crate::triggers::engine::durable::publish_goal_outcomes(
         txn,
         &updated.node_did,
+        &updated.session_id,
         &updated.goal_id,
         &updated.status,
         &now_string,

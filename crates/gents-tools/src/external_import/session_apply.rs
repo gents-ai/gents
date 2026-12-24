@@ -1031,6 +1031,7 @@ async fn write_imported_turn_batch_in_txn(
     };
     let mut segment_vars = output_segment_create_variables(&segment)?;
     if let Some(input) = segment_vars.get_mut("input").and_then(Value::as_object_mut) {
+        input.insert("_filed_underID".to_owned(), json!(target.session_doc_id));
         input.insert("session_doc_id".to_owned(), json!(target.session_doc_id));
         input.insert("agent_did".to_owned(), json!(target.agent_did));
         input.insert("creator_did".to_owned(), json!(target.creator_did));
@@ -1087,6 +1088,7 @@ async fn write_imported_turn_batch_in_txn(
         };
         let mut vars = transcript_message_create_variables(&message)?;
         if let Some(input) = vars.get_mut("input").and_then(Value::as_object_mut) {
+            input.insert("_filed_underID".to_owned(), json!(target.session_doc_id));
             input.insert("session_doc_id".to_owned(), json!(target.session_doc_id));
             input.insert("agent_did".to_owned(), json!(target.agent_did));
             input.insert("creator_did".to_owned(), json!(target.creator_did));
@@ -1222,6 +1224,7 @@ async fn write_imported_inference_call_batch_in_txn(
             &call.timestamp
         };
         let mut obj = serde_json::Map::new();
+        obj.insert("_filed_underID".to_owned(), json!(target.session_doc_id));
         obj.insert(
             "call_id".to_owned(),
             json!(imported_inference_call_id(
@@ -1460,6 +1463,7 @@ async fn load_active_grok_summary_call_doc_ids(
         .filter(Filter::all([
             Filter::eq(inference_call::NODE_DID, node_did),
             Filter::eq(inference_call::REQUEST_DOC_ID, import_coord.as_str()),
+            gents_protocol::document_query::filed_under_session(node_did, session_id),
         ]))
         .render();
     let response = access
@@ -1497,6 +1501,7 @@ async fn load_active_inference_call_doc_ids(
         .filter(Filter::all([
             Filter::eq(inference_call::NODE_DID, node_did),
             Filter::eq(inference_call::REQUEST_DOC_ID, import_coord.as_str()),
+            gents_protocol::document_query::filed_under_session(node_did, session_id),
         ]))
         .render();
     let response = access
@@ -1558,6 +1563,7 @@ async fn load_existing_sequences(
         .filter(Filter::all([
             Filter::eq(agent_message::NODE_DID, node_did),
             Filter::eq(agent_message::SESSION_ID, session_id),
+            gents_protocol::document_query::filed_under_session(node_did, session_id),
         ]))
         .render();
     let response = access

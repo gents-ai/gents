@@ -10,8 +10,9 @@ use gents_protocol::document_query::{
     fields::agent_session as session, Direction, Filter, Query, Selection,
 };
 use gents_protocol::operations::session::SessionListInput;
-use gents_protocol::session::{decode_session_row, AgentSession};
+use gents_protocol::session::{decode_session_row, AgentSession, SessionScope};
 use gents_protocol::views::View;
+use rapidhash::RapidHashMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
 #[derive(Debug, Clone, Serialize)]
@@ -183,26 +184,59 @@ impl View for SessionPage {
     }
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct RequestSessionRow {
-    pub node_did: String,
-    pub session_id: String,
-    pub requester_did: Option<String>,
+/// The sessions a view reads the rows of: the documents the rows are filed
+/// under, and the IDs they carry, which their index is ordered by.
+#[derive(Debug, Clone, Default)]
+pub struct FiledSessions {
+    scopes: RapidHashMap<String, SessionScope>,
 }
 
-impl RequestSessionRow {
-    pub fn scope(self) -> gents_protocol::session::SessionScope {
-        gents_protocol::session::SessionScope {
-            node_did: self.node_did,
-            session_id: self.session_id,
-            requester_did: self.requester_did,
+impl FiledSessions {
+    pub fn of<'a>(sessions: impl IntoIterator<Item = &'a SessionRow>) -> Self {
+        Self {
+            scopes: sessions
+                .into_iter()
+                .map(|row| (row.doc_id.clone(), SessionScope::from(&row.session)))
+                .collect(),
         }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.scopes.is_empty()
+    }
+
+    fn documents(&self) -> impl Iterator<Item = &str> {
+        self.scopes.keys().map(String::as_str)
+    }
+
+    fn session_ids(&self) -> impl Iterator<Item = &str> {
+        self.scopes.values().map(|scope| scope.session_id.as_str())
+    }
+
+    /// The session `row` belongs to: the one it is filed under, when it names
+    /// that session as its own.
+    pub fn session_of(&self, row: &RequestSessionRow) -> Option<&SessionScope> {
+        self.scopes.get(&row.filed_under).filter(|scope| {
+            row.node_did.as_ref() == Some(&scope.node_did)
+                && row.session_id.as_ref() == Some(&scope.session_id)
+                && row.requester_did == scope.requester_did
+        })
     }
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct RequestSessionRow {
+    #[serde(rename = "_filed_underID")]
+    pub filed_under: String,
+    pub node_did: Option<String>,
+    pub session_id: Option<String>,
+    pub requester_did: Option<String>,
+}
+
+/// The session of each public request of `sessions`.
 #[derive(Debug, Clone)]
 pub struct SessionRequestScopes {
-    pub scopes: Vec<gents_protocol::session::SessionScope>,
+    pub sessions: FiledSessions,
 }
 
 impl View for SessionRequestScopes {
@@ -210,9 +244,10 @@ impl View for SessionRequestScopes {
     type Row = RequestSessionRow;
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
-        use gents_protocol::document_query::{fields::agent_request as request, session_scope};
+        use gents_protocol::document_query::fields::agent_request as request;
         Query::select(
             Selection::new()
+                .field(request::FILED_UNDER_ID)
                 .field(request::NODE_DID)
                 .field(request::SESSION_ID)
                 .field(request::REQUESTER_DID),
@@ -221,13 +256,14 @@ impl View for SessionRequestScopes {
             request::PURPOSE,
             gents_protocol::request_admission::RequestPurpose::PUBLIC.as_str(),
         ))
-        .filter(Filter::any(self.scopes.iter().map(|scope| {
-            session_scope(
-                &scope.node_did,
-                &scope.session_id,
-                scope.requester_did.as_deref(),
-            )
-        })))
+        .filter(Filter::any_of(
+            request::SESSION_ID,
+            self.sessions.session_ids(),
+        ))
+        .filter(Filter::any_of(
+            request::FILED_UNDER_ID,
+            self.sessions.documents(),
+        ))
     }
 }
 

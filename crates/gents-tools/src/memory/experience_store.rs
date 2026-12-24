@@ -1,7 +1,7 @@
 use chrono::Utc;
 use gents_protocol::document_query::{
     fields::{agent_memory_alias, agent_memory_problem, agent_request},
-    Create, Filter, Input, Query, Rendered, Selection,
+    filed_under_session, Create, Filter, Input, Query, Rendered, Selection,
 };
 use serde_json::{json, Map, Value};
 
@@ -176,10 +176,11 @@ pub(super) async fn ensure_problem_in_txn(
     })
 }
 
-fn request_provenance_query(request_id: &str) -> Rendered {
+fn request_provenance_query(node_did: &str, session_id: &str, request_id: &str) -> Rendered {
     Query::select(Selection::owned(
         "executed_model_name executed_reasoning_effort executed_inference_profile_id executed_runtime_generation workspace_id session_id backend_id",
     ))
+    .filter(filed_under_session(node_did, session_id))
     .filter(Filter::eq(agent_request::REQUEST_ID, request_id))
     .limit(1)
     .render()
@@ -246,12 +247,14 @@ fn caller_context_from_row(
 /// attempt and the configuration write see the same transaction.
 pub(super) async fn caller_context_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
     request_id: Option<&str>,
     session_id: Option<&str>,
 ) -> anyhow::Result<CallerContext> {
-    let row = match request_id {
-        Some(request_id) => {
-            let value = txn.run(&request_provenance_query(request_id)).await?;
+    let row = match request_id.zip(session_id) {
+        Some((request_id, session_id)) => {
+            let query = request_provenance_query(node_did, session_id, request_id);
+            let value = txn.run(&query).await?;
             value.pointer("/data/AgentRequest/0").cloned()
         }
         None => None,
@@ -269,9 +272,10 @@ impl MemoryStore<'_> {
         request_id: Option<&str>,
         session_id: Option<&str>,
     ) -> anyhow::Result<CallerContext> {
-        let row = match request_id {
-            Some(request_id) => {
-                let value = self.read(&request_provenance_query(request_id)).await?;
+        let row = match request_id.zip(session_id) {
+            Some((request_id, session_id)) => {
+                let query = request_provenance_query(self.node_did, session_id, request_id);
+                let value = self.read(&query).await?;
                 value.pointer("/data/AgentRequest/0").cloned()
             }
             None => None,

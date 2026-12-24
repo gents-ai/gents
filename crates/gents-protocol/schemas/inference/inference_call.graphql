@@ -1,5 +1,6 @@
-type InferenceCall @policy(id: "$household", resource: "children") {
-    call_id: String @index(unique: true)
+type InferenceCall @index(fields: ["call_id", "_filed_underID"], unique: true) @governed(root: "gents") @policy(id: "$household", resource: "children") {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
+    call_id: String @index
     runtime_instance_id: String @index
     request_id: String @index
     request_doc_id: String @index @immutable

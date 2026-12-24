@@ -18,12 +18,18 @@ pub async fn enabled_services(
     service_id: Option<&str>,
 ) -> anyhow::Result<Vec<gents_documents::ToolServiceRegistry>> {
     let services = access
-        .read_view(&gents_documents::views::mcp::Services {
+        .read_configuration_view(
             node_did,
-            service_id: service_id.map(str::trim),
-            enabled_only: true,
-        })
-        .await?;
+            &gents_documents::views::mcp::ServiceInventory {
+                node_did,
+                service_id: service_id.map(str::trim),
+                enabled_only: true,
+            },
+        )
+        .await?
+        .into_iter()
+        .map(|row| row.config)
+        .collect::<Vec<_>>();
     super::registry::validate_services(&services, node_did)?;
     Ok(services)
 }

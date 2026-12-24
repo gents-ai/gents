@@ -65,7 +65,7 @@ pub(crate) async fn handle_list_background_tools_with_access(
     args: ListBackgroundToolsArgs,
 ) -> Result<ListBackgroundToolsResponse> {
     let limit = args.validated_limit() as usize;
-    let scope = gents_protocol::session::session_scope_filter(
+    let scope = gents_protocol::session::filed_session_scope_filter(
         &caller.node_did,
         &caller.session_id,
         caller.requester_did.as_deref(),
@@ -212,6 +212,10 @@ async fn read_tool_output_slice_inner(
             .field(fields::COMPLETED_AT),
     )
     .filter(Filter::eq(fields::SESSION_ID, &caller.session_id))
+    .filter(gents_protocol::document_query::filed_under_session(
+        &caller.node_did,
+        &caller.session_id,
+    ))
     .filter(Filter::eq(fields::TOOL_CALL_ID, tool_call_id))
     .limit(1)
     .render();

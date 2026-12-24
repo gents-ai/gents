@@ -145,6 +145,7 @@ pub async fn load_dynamic_run(
         .ceiling_at_pin;
     let session = gents_session::session::origin::load_session(
         access,
+        &view.scope.node_did,
         &view.session_id,
         view.scope.requester_did.as_deref(),
     )

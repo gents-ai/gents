@@ -2,9 +2,12 @@
 # Parented to AgentSession under `children` so ACP visibility matches the
 # session's `read` permission.
 type SessionSearchChunk
+  @governed(root: "gents")
   @policy(id: "$household", resource: "children")
-  @index(fields: ["node_did", "session_id", "chunk_index"], unique: true)
+  @index(fields: ["chunk_index", "_filed_underID"], unique: true)
+  @index(fields: ["node_did", "session_id", "chunk_index"])
   @index(fields: ["node_did", "session_id", "content_hash"]) {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
     chunk_key: String @index @immutable
     session_id: String @index @immutable
     session_doc_id: String @index @immutable

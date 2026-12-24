@@ -281,6 +281,7 @@ pub(in crate::request::streaming) async fn publish_provider_turn_with_time(
                 let tool_call_key = format!("{}:{}:{}", prepared.request_doc_id, message_key, tool.native_index);
                 tool_call_keys.push(tool_call_key.clone());
                 tool_inputs.push(serde_json::json!({
+                        "_filed_underID": session_doc_id,
                         "tool_call_key": tool_call_key,
                         "request_id": request.request_id,
                         "request_doc_id": prepared.request_doc_id,

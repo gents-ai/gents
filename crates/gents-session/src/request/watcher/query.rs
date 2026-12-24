@@ -14,6 +14,7 @@ const ACTIVE_SCHEDULING_FIELDS: &str = r#"
                     node_did
                     agent_did
                     session_id
+                    filed_under { node_did session_id }
                     lifecycle_state
                     execution_origin
                     execution_generation
@@ -530,6 +531,7 @@ impl DefraWatcher {
             && all_rows.iter().any(|other| {
                 other.doc_id.as_deref() != Some(doc)
                     && other.session_id == row.session_id
+                    && !other.names_another_session()
                     && !is_pending(other)
                     && !other.purpose.is_some_and(
                         gents_protocol::request_admission::RequestPurpose::is_auxiliary,
@@ -733,7 +735,11 @@ impl DefraWatcher {
                 if self
                     .terminalize_incoherent_pending_request(
                         row,
-                        "malformed valid_until",
+                        if row.names_another_session() {
+                            "filed under another session"
+                        } else {
+                            "malformed valid_until"
+                        },
                         terminalized_incoherent,
                     )
                     .await
@@ -928,7 +934,7 @@ async fn load_backend_waits(
     let ids = parked_ids.join(", ");
     let response = access
         .execute(&format!(
-            r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _in: [{ids}] }} }}) {{ request_doc_id retry_at wait_started_at wait_kind }} }}"#
+            r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _in: [{ids}] }} }}) {{ request_doc_id filed_under {{ node_did session_id }} retry_at wait_started_at wait_kind }} }}"#
         ))
         .await?;
     let string = |row: &serde_json::Value, name: &str| {
@@ -941,6 +947,13 @@ async fn load_backend_waits(
         .and_then(serde_json::Value::as_array)
         .ok_or_else(|| anyhow::anyhow!("backend wait metadata query omitted rows"))?
         .iter()
+        .filter(|row| {
+            rows.iter().any(|request| {
+                request.doc_id.as_deref() == row["request_doc_id"].as_str()
+                    && request.node_did.as_deref() == row["filed_under"]["node_did"].as_str()
+                    && request.session_id.as_deref() == row["filed_under"]["session_id"].as_str()
+            })
+        })
         .filter_map(|row| {
             let wait_kind = crate::request::lifecycle::WaitKind::from_persisted(
                 row.get("wait_kind").and_then(serde_json::Value::as_str),
@@ -1043,7 +1056,7 @@ fn select_claimable_pending_candidates<'a>(
             !row.purpose
                 .is_some_and(gents_protocol::request_admission::RequestPurpose::is_auxiliary)
         })
-        .filter(|row| !is_pending(row))
+        .filter(|row| !is_pending(row) && !row.names_another_session())
         .filter_map(|row| row.session_id.as_deref())
         .collect::<RapidHashSet<_>>();
     let mut seen_pending_sessions = RapidHashSet::new();
@@ -1059,6 +1072,10 @@ fn select_claimable_pending_candidates<'a>(
             continue;
         }
         if !is_pending(row) {
+            continue;
+        }
+        if row.names_another_session() {
+            malformed.push(row);
             continue;
         }
         let session_id = row.session_id.as_deref().unwrap_or_default();

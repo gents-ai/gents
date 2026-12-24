@@ -8,7 +8,7 @@ use gents_protocol::row::AgentRequest;
 use gents_protocol::tool_call::AwaitMode;
 use gents_session::session::message::*;
 use gents_toolcalls::call::lifecycle::admission_fixture::{
-    materialize_session, owner, publish_accepted_on_claimed_request,
+    hold_remote_agent, materialize_session, owner, publish_accepted_on_claimed_request,
     published_session_message_with_owner, set_state, signer, AcceptedFixtureCall,
     PublishedAdmissionOptions,
 };
@@ -387,9 +387,10 @@ async fn listed_session_names_its_latest_request_while_queued_running_finished_a
 /// The shared loader refuses two visible request rows with one `request_id`
 /// in a session; the listing then shows that row's two latest fields as
 /// `null` (unit-tested beside `latest_request_fields`). From this node such a
-/// pair does not arise: the owned publication path refuses the reused id, and an unowned
-/// raw row with that id is not visible to the lister, so the listing (and
-/// `agent read`) still name the original request.
+/// pair does not arise: the owned publication path refuses the reused id, and
+/// the session's create gate refuses a raw row from an actor that does not
+/// write the session, so the listing (and `agent read`) still name the
+/// original request.
 #[nuclei::test]
 async fn a_reused_request_id_does_not_reach_the_listing() {
     let (message, caller_owner) =
@@ -462,48 +463,35 @@ async fn a_reused_request_id_does_not_reach_the_listing() {
         "{refused:#}"
     );
 
-    // An unowned raw row with the same id is stored, but the lister cannot see it.
+    // The Node writes no session of an Agent, so its raw row is refused.
     let mut raw = duplicate("an unowned root with the same request id");
     gents_session::request::admission::sign_agent_request_create(&signer, &mut raw)
         .await
         .unwrap();
-    let response = gents_store::config_client::ConfigAccess::write_local_response(
-        &node,
-        "test.session_list.duplicate_root_raw",
+    let mutation = gents_store::test_support::filed_rows_as(
+        &owner(&message),
         &raw.graphql_mutation().unwrap(),
     )
-    .await
-    .unwrap();
-    gents_store::graphql::ensure_no_errors(&response, "unowned duplicate root").unwrap();
-    let by_id = format!(
-        r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
-        gents_store::graphql::escape_graphql_string(&child.request_id)
-    );
-    let stored = node.execute(&by_id).await;
-    assert_eq!(
-        stored.data.as_ref().unwrap()["AgentRequest"]
-            .as_array()
-            .map(Vec::len),
-        Some(1),
-        "the unowned row is stored: {:?}",
-        stored.data
-    );
+    .await;
+    let refused = gents_store::config_client::ConfigAccess::local(node.clone())
+        .write("test.session_list.duplicate_root_raw", &mutation)
+        .await
+        .expect_err("a raw row from the Node is refused");
+    assert!(refused.is_create_refused(), "{refused:#}");
     let seen = gents_store::config_client::ConfigAccess::local_as(
         node.clone(),
         identity::Did::new(caller.agent_did.as_str()).unwrap(),
     )
-    .execute(&by_id)
+    .execute(&format!(
+        r#"{{ AgentRequest(filter: {{ request_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+        gents_store::graphql::escape_graphql_string(&child.request_id)
+    ))
     .await
     .unwrap();
     assert_eq!(
-        seen["data"]["AgentRequest"].as_array().map(Vec::len),
-        Some(1),
-        "the lister sees one row with this id: {seen}"
-    );
-    assert_ne!(
-        seen["data"]["AgentRequest"][0]["_docID"],
-        stored.data.as_ref().unwrap()["AgentRequest"][0]["_docID"],
-        "and it is the original, not the unowned row"
+        seen["data"]["AgentRequest"],
+        json!([{ "_docID": child.doc_id }]),
+        "the lister sees the original request alone"
     );
 
     agreed_row(&node, &caller, &tools, &child, &child.request_id, "pending").await;
@@ -529,13 +517,15 @@ async fn listed_sessions_without_local_requests_have_no_latest_request() {
     .unwrap()
     .unwrap();
     let remote_node = "did:key:remote-runtime";
+    let remote_agent = "did:key:remote-worker";
+    hold_remote_agent(&message, remote_node, remote_agent).await;
     let tools = AgentToolConfig {
         enabled: true,
         targets: vec![gents_documents::AgentTargetDocument {
             target_id: "remote-worker".to_owned(),
             node_did: caller.node_did.clone(),
             target_node_did: remote_node.to_owned(),
-            agent_did: child.agent_did.clone(),
+            agent_did: remote_agent.to_owned(),
             name: "remote-worker".to_owned(),
             description: None,
             tags: Vec::new(),
@@ -551,6 +541,7 @@ async fn listed_sessions_without_local_requests_have_no_latest_request() {
     let mut remote = child.clone();
     remote.session_id = "remote-session".to_owned();
     remote.node_did = remote_node.to_owned();
+    remote.agent_did = remote_agent.to_owned();
     remote.requester_did = Some(caller.agent_did.clone());
     remote.caused_by_parent_request_doc_id = Some(caller.doc_id.clone());
     materialize_session(&owner(&message), &remote).await;

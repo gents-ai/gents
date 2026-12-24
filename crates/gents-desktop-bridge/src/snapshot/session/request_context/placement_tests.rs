@@ -38,7 +38,8 @@ async fn seed_placement_messages(
         ConfigAccess::write_local(
             node,
             "test.compaction_placement.seed",
-            &format!("mutation {{ {mutations} }}"),
+            &gents_store::test_support::filed_rows(node, &format!("mutation {{ {mutations} }}"))
+                .await,
         )
         .await
         .unwrap();

@@ -1,4 +1,5 @@
-type InferenceBackend @policy(id: "$household", resource: "secret_configuration") @index(fields: ["node_did", "backend_id"], unique: true) {
+type InferenceBackend @governed(root: "gents") @policy(id: "$household", resource: "secret_configuration") @index(fields: ["node_did", "backend_id"], unique: true) {
+    node: Node @immutable @policy(relation: "parent")
     backend_id: String
     node_did: String @index
     name: String @index

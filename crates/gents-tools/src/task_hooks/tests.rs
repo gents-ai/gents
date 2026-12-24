@@ -121,3 +121,39 @@ async fn an_interrupt_stops_a_running_hook() {
     assert_eq!(attempt.result, HookCommandResult::Interrupted);
     assert!(!finished.exists());
 }
+
+/// Task hooks come only from a fire the request's own Agent admitted: another
+/// author's fire that names the request attaches none.
+#[nuclei::test]
+async fn a_foreign_fire_attaches_no_task_hooks_to_the_request() {
+    use gents_session::test_support::{file_row, AgentHome, ClaimedRequest, Stage};
+    let home = AgentHome::start("foreign-task-hooks").await;
+    let request = ClaimedRequest::client_signed(&home, &home.binding)
+        .ids("subject", "subject-session")
+        .drive(Stage::Claimed)
+        .await;
+    for (session, owner) in [
+        ("foreign-session", home.node_did()),
+        ("subject-session", "did:key:elsewhere"),
+    ] {
+        file_row(
+            &home.user_access,
+            home.node_did(),
+            session,
+            home.agent_did(),
+            ("TriggerFire", gents_protocol::schemas::TRIGGER_FIRE),
+            serde_json::json!({
+                "fire_key": "foreign", "owner_did": owner, "task_id": "foreign-task",
+                "request_id": "subject", "session_id": "subject-session",
+                "created_at": "2026-10-01T00:00:00Z",
+            }),
+        )
+        .await;
+    }
+    let (hooks, from_task) =
+        super::resolve_request_task_hooks(&home.agent_access, request.lifecycle.request())
+            .await
+            .unwrap();
+    assert!(hooks.is_empty() && !from_task);
+    home.node.shutdown().await.expect("node shutdown");
+}

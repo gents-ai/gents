@@ -58,12 +58,12 @@ async fn seed_call(
     let owner = escape_graphql_string(signer.node_did());
     let request_doc = escape_graphql_string(request_doc_id);
     let access = agent_access(node, signer);
-    access
-        .write(
-            "test.recovery_call",
-            &format!(
-                r#"mutation {{ add_InferenceCall(input: {{
+    let call = gents_store::test_support::filed_rows_as(
+        &access,
+        &format!(
+            r#"mutation {{ create_InferenceCall(input: {{
             call_id: "recovery-cas-call", runtime_instance_id: "recovery-cas-runtime",
+            session_id: "recovery-cas-session",
             request_id: "recovery-cas-request", request_doc_id: "{request_doc}", call_seq: 1,
             backend_id: "recovery-cas-backend", agent_did: "{agent_did}", node_did: "{owner}",
             call_kind: "inference", attempt: 1, call_state: "{state}",
@@ -71,10 +71,10 @@ async fn seed_call(
             queue_depth_at_enqueue: 0, controller_generation: 0,
             backend_config_fingerprint: "test"
         }}) {{ _docID }} }}"#,
-            ),
-        )
-        .await
-        .unwrap();
+        ),
+    )
+    .await;
+    access.write("test.recovery_call", &call).await.unwrap();
     let mut snapshots = load_stale_inference_calls(&access, signer.node_did(), signer.did())
         .await
         .unwrap();

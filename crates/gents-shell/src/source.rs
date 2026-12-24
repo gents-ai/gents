@@ -50,8 +50,9 @@ pub enum Intent {
         session: String,
         agent: String,
     },
-    /// Read the end of these requests the shell sent, which this source did not send.
+    /// Read the end of these requests the shell sent in `session`, which this source did not send.
     Watch {
+        session: String,
         requests: Vec<String>,
     },
     /// With no session, the source starts one and answers `Started` for `tab`.
@@ -107,10 +108,11 @@ pub enum Intent {
         tab: u64,
         path: Option<String>,
     },
-    /// Reads the images of the message sent as `request`, for `tab`'s recall of it. Answered with
-    /// `Update::SentImages`.
+    /// Reads the images of the message sent as `request` in `session`, for `tab`'s recall of it.
+    /// Answered with `Update::SentImages`.
     ReadSentImages {
         tab: u64,
+        session: String,
         request: String,
     },
     /// The Workflows or Background view is shown.

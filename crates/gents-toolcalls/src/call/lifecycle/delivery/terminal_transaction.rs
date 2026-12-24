@@ -49,7 +49,9 @@ struct Terminalization<'a, 't> {
     session: &'a str,
     tool_id: &'a str,
     name: &'a str,
-    requester_filter: &'a str,
+    /// The rest of the session scope: the requester, and the session a row
+    /// is filed under.
+    filed_scope: &'a str,
 }
 
 fn tool_delivery_key(session_id: &str, tool_doc_id: &str) -> String {
@@ -158,6 +160,10 @@ pub(super) async fn terminalize_transaction(
             )
         })
         .unwrap_or_else(|| ", requester_did: { _eq: null }".to_owned());
+    let filed_scope = format!(
+        "{requester_filter}, {}",
+        gents_protocol::session::filed_under_filter(node_did, session_id)
+    );
     let terminalization = Terminalization {
         txn,
         tool_doc_id,
@@ -191,7 +197,7 @@ pub(super) async fn terminalize_transaction(
         session: &session,
         tool_id: &tool_id,
         name: &name,
-        requester_filter: &requester_filter,
+        filed_scope: &filed_scope,
     };
     if !replay::competing_terminal_permits(terminalization).await? {
         return Ok((false, Vec::new()));

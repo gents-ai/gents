@@ -27,7 +27,11 @@ async fn source_rows_with_access(
     let response = access
         .execute(
             &gents_protocol::output::rows::source_output_segments_query(
-                &binding.request_doc_id,
+                gents_protocol::output::rows::RequestOutputScope {
+                    node_did: &binding.node_did,
+                    session_id: &binding.session_id,
+                    request_doc_id: &binding.request_doc_id,
+                },
                 &source,
             )
             .unwrap(),

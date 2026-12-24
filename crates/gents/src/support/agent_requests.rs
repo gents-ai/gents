@@ -181,7 +181,7 @@ impl RequestActors {
                     let response = txn
                         .execute_with_variables(
                             "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) {_docID} }",
-                            &serde_json::json!({"input": input}),
+                            &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!(input)).await}),
                         )
                         .await?;
                     let session_doc =
@@ -296,7 +296,13 @@ impl RequestActors {
                 let agent_did = &agent_did;
                 Box::pin(async move {
                     let response = txn
-                        .execute(&create.graphql_mutation().map_err(anyhow::Error::msg)?)
+                        .execute(
+                            &gents_store::test_support::filed_rows_in_txn(
+                                txn,
+                                &create.graphql_mutation().map_err(anyhow::Error::msg)?,
+                            )
+                            .await,
+                        )
                         .await?;
                     let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                     txn.add_resource_relationship(
@@ -570,6 +576,7 @@ impl RequestActors {
                 let request_doc_id = &request_doc_id;
                 Box::pin(async move {
                     let bind = |mut variables: serde_json::Value| {
+                        variables["input"]["_filed_underID"] = session_doc.as_str().into();
                         variables["input"]["session_doc_id"] = session_doc.as_str().into();
                         variables["input"]["agent_did"] = agent_did.as_str().into();
                         variables["input"]["creator_did"] = agent_did.as_str().into();

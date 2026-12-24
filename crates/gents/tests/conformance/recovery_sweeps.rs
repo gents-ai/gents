@@ -370,8 +370,13 @@ async fn insert_scoped_inference_call(
 ) {
     let now = support::agent_requests::canonical_now();
     let call_id = format!("{request_id}-call");
+    let session_doc = actors
+        .session_doc(session_id)
+        .await
+        .expect("inference call session");
     let mutation = format!(
         r#"mutation {{ add_InferenceCall(input: {{
+            _filed_underID: "{}",
             call_id: "{}", runtime_instance_id: "runtime-recovery-test",
             request_id: "{}", request_doc_id: "{}", session_id: "{}", call_seq: 1,
             backend_id: "{}", agent_did: "{}", node_did: "{}",
@@ -380,6 +385,7 @@ async fn insert_scoped_inference_call(
             queue_depth_at_enqueue: 0, controller_generation: 0,
             backend_config_fingerprint: "test"
         }}) {{ _docID }} }}"#,
+        escape_graphql_string(&session_doc),
         escape_graphql_string(&call_id),
         escape_graphql_string(request_id),
         escape_graphql_string(request_doc_id),
@@ -391,10 +397,6 @@ async fn insert_scoped_inference_call(
         escape_graphql_string(&now),
         escape_graphql_string(&now),
     );
-    let session_doc = actors
-        .session_doc(session_id)
-        .await
-        .expect("inference call session");
     actors
         .agent_access
         .transact_write("test.recovery_sweeps.inference_call", |txn| {

@@ -96,8 +96,18 @@ async fn generated_session_messages_capture_target_goal_before_signing() {
         let mut goal_id = None;
         let mut root_doc = None;
         if input.observed.is_some() && !input.session_readable {
-            agent_access.write("test.goal_input.orphan", &format!(r#"mutation {{ create_Goal(input: {{ goal_id: "orphan", node_did: "{}", agent_did: "{}", session_id: "{}", objective: "Orphan", status: "active" }}) {{ _docID }} }}"#,
-                escape_graphql_string(f.identity.did()), escape_graphql_string(f.agent.did()), escape_graphql_string(&session_id))).await.unwrap();
+            agent_access.write("test.goal_input.orphan", &gents_store::test_support::filed_rows_as(&agent_access, &format!(r#"mutation {{ create_Goal(input: {{ goal_id: "orphan", node_did: "{}", agent_did: "{}", session_id: "{}", objective: "Orphan", status: "active" }}) {{ _docID }} }}"#,
+                escape_graphql_string(f.identity.did()), escape_graphql_string(f.agent.did()), escape_graphql_string(&session_id))).await).await.unwrap();
+            agent_access
+                .write(
+                    "test.goal_input.orphan_session",
+                    &format!(
+                        r#"mutation {{ delete_AgentSession(filter: {{ session_id: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+                        escape_graphql_string(&session_id)
+                    ),
+                )
+                .await
+                .unwrap();
         }
         if input.observed.is_some() && input.session_readable {
             let mut opening = AgentRequestCreate::base(
@@ -118,7 +128,11 @@ async fn generated_session_messages_capture_target_goal_before_signing() {
             let created = agent_access
                 .write(
                     "test.goal_input.opening",
-                    &opening.graphql_mutation().unwrap(),
+                    &gents_store::test_support::filed_rows_as(
+                        &agent_access,
+                        &opening.graphql_mutation().unwrap(),
+                    )
+                    .await,
                 )
                 .await
                 .unwrap();
@@ -146,8 +160,7 @@ async fn generated_session_messages_capture_target_goal_before_signing() {
         let tool_call_doc_id = {
             let created = agent_access
                 .write(
-                    "test.goal_input.tool_call",
-                    &format!(
+                    "test.goal_input.tool_call", &gents_store::test_support::filed_rows_as(&agent_access, &format!(
                         r#"mutation {{ create_AgentToolCall(input: {{ tool_call_key: "goal-input-call-{index}", request_id: "{}", request_doc_id: "{}", session_id: "{}", agent_did: "{}", node_did: "{}", requester_did: "{}", tool_name: "agent", tool_call_id: "call-{index}", status: "pending", lifecycle_state: "pending" }}) {{ _docID }} }}"#,
                         escape_graphql_string(&f.parent.request_id),
                         escape_graphql_string(&f.parent.doc_id),
@@ -155,7 +168,7 @@ async fn generated_session_messages_capture_target_goal_before_signing() {
                         escape_graphql_string(f.agent.did()),
                         escape_graphql_string(f.identity.did()),
                         escape_graphql_string(f.parent.requester_did.as_deref().unwrap()),
-                    ),
+                    )).await,
                 )
                 .await
                 .unwrap();

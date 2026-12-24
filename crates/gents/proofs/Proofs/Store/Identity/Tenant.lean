@@ -312,7 +312,7 @@ def tenantPolicy : List ResourceDefinition :=
         [ permission "read" [] [("parent", "update")]
         , permission "update" [] []
         , permission "delete" [] [] ]
-      create := some ("parent", "update") }
+      create := some ("parent", "attest") }
   , { name := "application_pairings"
       relations := [⟨"parent", ["nodes"], []⟩]
       permissions :=
@@ -426,7 +426,7 @@ def tenantPolicy : List ResourceDefinition :=
         [ permission "read" ["creator"] []
         , permission "update" ["creator"] []
         , permission "delete" ["creator"] [("parent", "session_delete")] ]
-      create := some ("parent", "invoke") }
+      create := some ("parent", "memory_write") }
   , { name := "agent_memory"
       relations :=
         [ ⟨"parent", ["tenant_agents"], []⟩

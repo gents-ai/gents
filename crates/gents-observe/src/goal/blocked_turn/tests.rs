@@ -744,7 +744,7 @@ async fn embedded() -> (
         Box::pin(async move {
             let response = txn.execute_with_variables(
                 "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }",
-                &json!({"input": input}),
+                &gents_store::test_support::filed_under(input, session_doc),
             ).await?;
             let doc = gents_store::graphql::created_doc_id(&response, "InferenceCall")?;
             txn.add_resource_relationship("InferenceCall", &doc, "parent", "sessions", session_doc).await?;
@@ -767,7 +767,41 @@ async fn embedded() -> (
 async fn wrappers_read_the_stored_turn() {
     let (db, _user, access, agents) = embedded().await;
     let node_did = db.node_identity.did();
-    let turn = blocked_turn(&access, node_did, "request-1")
+    for (kind, row) in [
+        (
+            ("AgentRequest", gents_protocol::schemas::AGENT_REQUEST),
+            json!({
+                "request_id": "request-1", "retry_key": "foreign", "purpose": "normal",
+                "node_did": node_did, "session_id": "session-1", "agent_did": agents[0],
+                "content": "foreign", "lifecycle_state": "completed",
+                "created_at": "2099-01-01T00:00:00Z",
+            }),
+        ),
+        (
+            ("InferenceCall", gents_protocol::schemas::INFERENCE_CALL),
+            json!({
+                "call_id": "foreign-call", "runtime_instance_id": "foreign",
+                "request_id": "request-1", "session_id": "session-1", "call_seq": 9,
+                "backend_id": "foreign", "agent_did": agents[0], "node_did": node_did,
+                "call_kind": "inference", "attempt": 9, "call_state": "failed",
+                "failure_reason": "foreign", "queued_at": "2099-01-01T00:00:00Z",
+                "started_at": "2099-01-01T00:00:00Z", "ended_at": "2099-01-01T00:00:01Z",
+                "priority": 0, "queue_depth_at_enqueue": 0, "controller_generation": 1,
+                "backend_config_fingerprint": "foreign",
+            }),
+        ),
+    ] {
+        gents_session::test_support::file_row(
+            &access,
+            node_did,
+            "foreign-session",
+            &agents[0],
+            kind,
+            row,
+        )
+        .await;
+    }
+    let turn = blocked_turn(&access, node_did, "session-1", "request-1")
         .await
         .unwrap()
         .expect("blocked request");
@@ -794,8 +828,10 @@ async fn wrappers_read_the_stored_turn() {
             .unwrap(),
         Some(turn)
     );
-    assert!(blocked_turn(&access, node_did, "request-unknown")
-        .await
-        .is_err());
+    assert!(
+        blocked_turn(&access, node_did, "session-1", "request-unknown")
+            .await
+            .is_err()
+    );
     db.node.shutdown().await.expect("node shutdown");
 }

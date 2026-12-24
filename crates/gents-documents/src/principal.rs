@@ -86,52 +86,50 @@ impl DefaultAgentSelection {
     }
 }
 
-/// The Node's default Agent as the reader behind `node` sees its selection
-/// document; the runtime reads it through its `runtime_reader` relation.
+/// [`load_default_agent_did_in_txn`] as the Node `node` serves.
 #[cfg(feature = "embedded-node")]
-pub async fn load_default_agent_did(node: &EmbeddedNode, node_did: &str) -> Result<Option<String>> {
-    let rendered = {
-        use gents_protocol::document_query::{
-            fields::default_agent_selection as fields, Filter, Query, Selection,
-        };
-        Query::select(Selection::new().field(fields::DEFAULT_AGENT_DID))
-            .filter(Filter::eq(fields::NODE_DID, node_did))
-            .limit(1)
-            .render()
-    };
-    let resp =
-        gents_store::graphql::read_rendered(node, &rendered, "query DefaultAgentSelection").await?;
-    Ok(selected_default(resp.data.as_ref()))
+pub async fn load_default_agent_did(
+    node: &std::sync::Arc<EmbeddedNode>,
+    node_did: &str,
+) -> Result<Option<String>> {
+    gents_store::config_client::ConfigAccess::local_as_served_node(node)?
+        .transact_readonly("default_agent.read", |txn| {
+            Box::pin(load_default_agent_did_in_txn(txn, node_did))
+        })
+        .await
 }
 
-/// The Node's default Agent as this transaction's actor sees its selection
-/// document.
+/// The Node's own default Agent as this transaction's actor sees its selection
+/// document: never a Tenant's, nor one whose owner may not choose it.
 pub async fn load_default_agent_did_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     node_did: &str,
 ) -> Result<Option<String>> {
+    const NAME: &str = "DefaultAgentSelection";
     let rendered = {
         use gents_protocol::document_query::{
             fields::default_agent_selection as fields, Filter, Query, Selection,
         };
-        Query::select(Selection::new().field(fields::DEFAULT_AGENT_DID))
-            .filter(Filter::eq(fields::NODE_DID, node_did))
-            .limit(1)
-            .render()
+        Query::select(
+            Selection::doc_id()
+                .field(fields::TENANT_ID)
+                .field(fields::DEFAULT_AGENT_DID),
+        )
+        .filter(Filter::eq(fields::NODE_DID, node_did))
+        .filter(Filter::any([
+            Filter::eq(fields::TENANT_ID, gents_store::identity::DEFAULT_TENANT_ID),
+            Filter::is_null(fields::TENANT_ID),
+        ]))
+        .render()
     };
-    let response = txn.run(&rendered).await?;
-    Ok(selected_default(response.get("data")))
-}
-
-fn selected_default(data: Option<&serde_json::Value>) -> Option<String> {
-    data?
-        .get("DefaultAgentSelection")?
-        .as_array()?
-        .first()?
-        .get("default_agent_did")?
-        .as_str()
-        .filter(|did| !did.trim().is_empty())
-        .map(str::to_owned)
+    let response = txn.run_configuration(node_did, &rendered, &[NAME]).await?;
+    Ok(
+        gents_protocol::graphql::graphql_rows_from_response(&response, NAME)
+            .iter()
+            .filter_map(|row| row["default_agent_did"].as_str())
+            .find(|did| !did.trim().is_empty())
+            .map(str::to_owned),
+    )
 }
 
 #[cfg(feature = "embedded-node")]

@@ -73,6 +73,7 @@ impl ContextCursor {
 enum Scope {
     Indexed(String),
     Retained {
+        session_id: String,
         empty: bool,
         queued_at_least: Option<String>,
     },
@@ -91,20 +92,30 @@ impl ContextCalls {
         Self::new(node_did, Scope::Indexed(session_id.into()))
     }
 
-    pub fn retained_null(node_did: impl Into<String>, queued_at_least: Option<String>) -> Self {
+    pub fn retained_null(
+        node_did: impl Into<String>,
+        session_id: impl Into<String>,
+        queued_at_least: Option<String>,
+    ) -> Self {
         Self::new(
             node_did,
             Scope::Retained {
+                session_id: session_id.into(),
                 empty: false,
                 queued_at_least,
             },
         )
     }
 
-    pub fn retained_empty(node_did: impl Into<String>, queued_at_least: Option<String>) -> Self {
+    pub fn retained_empty(
+        node_did: impl Into<String>,
+        session_id: impl Into<String>,
+        queued_at_least: Option<String>,
+    ) -> Self {
         Self::new(
             node_did,
             Scope::Retained {
+                session_id: session_id.into(),
                 empty: true,
                 queued_at_least,
             },
@@ -158,26 +169,25 @@ impl View for ContextCalls {
         .order_by(inference_call::CALL_SEQ, Direction::Desc)
         .order_by(inference_call::CALL_ID, Direction::Desc)
         .order_by(inference_call::DOC_ID, Direction::Desc);
-        query = match &self.scope {
-            Scope::Indexed(session_id) => {
-                query.filter(Filter::eq(inference_call::SESSION_ID, session_id))
-            }
+        let (session_id, named) = match &self.scope {
+            Scope::Indexed(session_id) => (session_id, Some(session_id.as_str())),
             Scope::Retained {
-                empty,
-                queued_at_least,
-            } => {
-                let query = if *empty {
-                    query.filter(Filter::eq(inference_call::SESSION_ID, ""))
-                } else {
-                    query.filter(Filter::is_null(inference_call::SESSION_ID))
-                };
-                if let Some(lower_bound) = queued_at_least {
-                    query.filter(Filter::ge(inference_call::QUEUED_AT, lower_bound))
-                } else {
-                    query
-                }
-            }
+                session_id, empty, ..
+            } => (session_id, empty.then_some("")),
         };
+        query = query
+            .filter(gents_protocol::document_query::filed_under_session(
+                &self.node_did,
+                session_id,
+            ))
+            .filter(text_equal(inference_call::SESSION_ID, named));
+        if let Scope::Retained {
+            queued_at_least: Some(lower_bound),
+            ..
+        } = &self.scope
+        {
+            query = query.filter(Filter::ge(inference_call::QUEUED_AT, lower_bound));
+        }
         if let Some(requests) = &self.requests {
             query = query.filter(Filter::any_of(inference_call::REQUEST_DOC_ID, requests));
         }

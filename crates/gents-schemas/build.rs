@@ -356,6 +356,13 @@ fn render_type(out: &mut String, def: &TypeDef) {
         write!(out, ".field({})", field.constant).unwrap();
     }
     writeln!(out, "\n        }}\n    }}").unwrap();
+    if def
+        .fields
+        .iter()
+        .any(|field| field.name == "_filed_underID")
+    {
+        writeln!(out, "    impl crate::FiledUnderSession for Doc {{}}").unwrap();
+    }
     let is_str = |name: &str| {
         def.fields
             .iter()
@@ -376,6 +383,16 @@ fn render_type(out: &mut String, def: &TypeDef) {
         writeln!(
             out,
             "        const REQUESTER_DID: Field<Doc, kind::Str> = REQUESTER_DID;"
+        )
+        .unwrap();
+        let filed_under = def
+            .fields
+            .iter()
+            .any(|field| field.name == "_filed_underID")
+            .then_some("filed_under");
+        writeln!(
+            out,
+            "        const FILED_UNDER: Option<&'static str> = {filed_under:?};"
         )
         .unwrap();
         writeln!(out, "    }}").unwrap();

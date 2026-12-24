@@ -12,6 +12,7 @@ async fn malformed_pending_request_still_rejects_without_cleanup_provenance() {
             "request_id": fixture.request.request_id,
             "node_did": fixture.request.node_did,
             "agent_did": fixture.request.agent_did,
+            "session_id": fixture.request.session_id,
             "purpose": "normal",
             "lifecycle_state": "pending",
             "workspace_id": fixture.binding.workspace_id,
@@ -23,7 +24,11 @@ async fn malformed_pending_request_still_rejects_without_cleanup_provenance() {
             .access
             .write(
                 "test.malformed_workspace_rejection",
-                &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+                &gents_store::test_support::filed_rows_as(
+                    &fixture.access,
+                    &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+                )
+                .await,
             )
             .await
             .unwrap();
@@ -167,12 +172,22 @@ async fn pending_rejection_reports_only_an_applied_update() {
     use gents_session::request::admission::PendingRejectionOutcome;
 
     let fixture = Fixture::new().await;
-    let created = fixture.access.write(
-        "test.workspace_rejection_absent_create",
-        r#"mutation { create_AgentRequest(input: { request_id: "deleted-request" }) { _docID } }"#,
-    )
-    .await
-    .unwrap();
+    let create = format!(
+        r#"mutation {{ create_AgentRequest(input: {{
+            request_id: "deleted-request", node_did: "{}", agent_did: "{}", session_id: "{}"
+        }}) {{ _docID }} }}"#,
+        escape_graphql_string(&fixture.request.node_did),
+        escape_graphql_string(&fixture.request.agent_did),
+        escape_graphql_string(&fixture.request.session_id),
+    );
+    let created = fixture
+        .access
+        .write(
+            "test.workspace_rejection_absent_create",
+            &gents_store::test_support::filed_rows_as(&fixture.access, &create).await,
+        )
+        .await
+        .unwrap();
     let absent = gents_store::graphql::created_doc_id(&created, "AgentRequest").unwrap();
     fixture
         .access

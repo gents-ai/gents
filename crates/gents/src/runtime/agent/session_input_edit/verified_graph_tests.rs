@@ -166,6 +166,19 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
                 .await
                 .is_err()
             );
+            // Only an actor who may update the session files a command under
+            // it; the selected request stays closed to the collaborator.
+            access
+                .add_actor_relationship(
+                    "AgentSession",
+                    original
+                        .session_doc_id
+                        .as_ref()
+                        .context("session missing")?,
+                    "working_agent",
+                    &::identity::Did::new(collaborator.did())?,
+                )
+                .await?;
             for replacement in &mut replacements {
                 replacement.admission = AgentRequestAdmissionRecord::client(author.did());
                 gents_session::request::admission::sign_agent_request_create(author, replacement)
@@ -271,10 +284,10 @@ async fn signed_user_graph_and_agent_effect_share_the_claim_transaction() -> any
                     })
                 })
                 .await?;
-            // A session_writer on the Agent may invoke it, but only the
-            // session's working Agent or administrator may update another
-            // User's session (Household `sessions.update`).
-            assert_eq!(observed, (false, true, false));
+            // Whoever works in the session may update it and invoke its Agent,
+            // but not another User's request there (Household
+            // `delivered_requests.update`).
+            assert_eq!(observed, (true, true, false));
         }
         let rollback = {
             let (failure, mutations) = ConfigApplyTxn::with_successful_mutation_failure_at(

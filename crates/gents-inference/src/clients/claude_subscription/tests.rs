@@ -181,9 +181,8 @@ async fn build_with_a_seeded_credential_yields_a_shared_bearer() {
     let _binding = crate::test_support::default_agent(&db).await;
     let node = db.node.clone();
     let did = db.node_identity.did();
-    let credential_access = crate::auth::credential::runtime_credential_access(&node, did).unwrap();
     seed_credential(
-        &credential_access,
+        &db.user_access,
         did,
         crate::auth::claude::CLAUDE_OAUTH_PROVIDER,
         chrono::Utc::now() + chrono::Duration::hours(8),
@@ -222,9 +221,8 @@ async fn stale_credential_refreshes_once_through_the_claude_token_endpoint() {
     let _binding = crate::test_support::default_agent(&db).await;
     let node = db.node.clone();
     let did = db.node_identity.did();
-    let credential_access = crate::auth::credential::runtime_credential_access(&node, did).unwrap();
     seed_credential(
-        &credential_access,
+        &db.user_access,
         did,
         crate::auth::claude::CLAUDE_OAUTH_PROVIDER,
         chrono::Utc::now() - chrono::Duration::minutes(1),
@@ -364,7 +362,7 @@ async fn usage_wiring_claude_built_client_holds_its_account_reporter() {
         provider_account_key: None,
         label: None,
     };
-    let doc_id = crate::auth::credential::upsert_oauth_credential(&node, &credential)
+    let doc_id = crate::auth::credential::upsert_oauth_credential_on(&db.user_access, &credential)
         .await
         .unwrap();
 

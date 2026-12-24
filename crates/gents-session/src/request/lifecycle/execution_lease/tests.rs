@@ -121,7 +121,14 @@ impl LeaseFixture {
     ) -> String {
         let response = self
             .access
-            .write(operation, &create.graphql_mutation().unwrap())
+            .write(
+                operation,
+                &gents_store::test_support::filed_rows_as(
+                    &self.access,
+                    &create.graphql_mutation().unwrap(),
+                )
+                .await,
+            )
             .await
             .unwrap();
         gents_store::graphql::created_doc_id(&response, "AgentRequest").unwrap()
@@ -1173,7 +1180,12 @@ async fn generated_renewal_invalidates_real_publication_point_read_transaction()
         let segment_result = txn
             .execute_with_variables(
                 CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                &output_segment_create_variables(&segment).unwrap(),
+                &gents_store::test_support::filed_variables_in_txn(
+                    &txn,
+                    "AgentOutputSegment",
+                    output_segment_create_variables(&segment).unwrap(),
+                )
+                .await,
             )
             .await
             .unwrap();
@@ -1206,7 +1218,12 @@ async fn generated_renewal_invalidates_real_publication_point_read_transaction()
         };
         txn.execute_with_variables(
             CREATE_AGENT_MESSAGE_MUTATION,
-            &transcript_message_create_variables(&message).unwrap(),
+            &gents_store::test_support::filed_variables_in_txn(
+                &txn,
+                "AgentMessage",
+                transcript_message_create_variables(&message).unwrap(),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -1800,8 +1817,16 @@ async fn backend_park_allows_closed_auxiliary_audit_sources_on_normal_request() 
             move |txn| {
                 let seg_vars = seg_vars.clone();
                 Box::pin(async move {
-                    txn.execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION, &seg_vars)
-                        .await?;
+                    txn.execute_with_variables(
+                        CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+                        &gents_store::test_support::filed_variables_in_txn(
+                            txn,
+                            "AgentOutputSegment",
+                            seg_vars.clone(),
+                        )
+                        .await,
+                    )
+                    .await?;
                     Ok::<(), anyhow::Error>(())
                 })
             },
@@ -1905,8 +1930,16 @@ async fn backend_park_still_rejects_unpublished_closed_inference_source() {
             move |txn| {
                 let seg_vars = seg_vars.clone();
                 Box::pin(async move {
-                    txn.execute_with_variables(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION, &seg_vars)
-                        .await?;
+                    txn.execute_with_variables(
+                        CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+                        &gents_store::test_support::filed_variables_in_txn(
+                            txn,
+                            "AgentOutputSegment",
+                            seg_vars.clone(),
+                        )
+                        .await,
+                    )
+                    .await?;
                     Ok::<(), anyhow::Error>(())
                 })
             },
@@ -2792,7 +2825,7 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
                             let resp = txn
                                 .execute_with_variables(
                                     CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                                    &output_segment_create_variables(&seg)?,
+                                    &gents_store::test_support::filed_variables_in_txn(txn, "AgentOutputSegment", output_segment_create_variables(&seg)?).await,
                                 )
                                 .await?;
                             close_doc_id = gents_store::graphql::created_doc_id(
@@ -2822,7 +2855,7 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
                             }}) {{ _docID }} }}"#,
                             escape_graphql_string(&request_doc_id),
                         );
-                        let tool_resp = txn.execute(&create_tool).await?;
+                        let tool_resp = txn.execute( &gents_store::test_support::filed_rows_in_txn(txn, &create_tool).await).await?;
                         let tool_doc_id =
                             gents_store::graphql::created_doc_id(&tool_resp, "AgentToolCall")?;
 
@@ -2856,7 +2889,7 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
                         };
                         txn.execute_with_variables(
                             CREATE_AGENT_MESSAGE_MUTATION,
-                            &transcript_message_create_variables(&assistant_header)?,
+                            &gents_store::test_support::filed_variables_in_txn(txn, "AgentMessage", transcript_message_create_variables(&assistant_header)?).await,
                         )
                         .await?;
 
@@ -2893,7 +2926,7 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
                         let seg_resp = txn
                             .execute_with_variables(
                                 CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                                &output_segment_create_variables(&tool_seg)?,
+                                &gents_store::test_support::filed_variables_in_txn(txn, "AgentOutputSegment", output_segment_create_variables(&tool_seg)?).await,
                             )
                             .await?;
                         let tool_close_id = gents_store::graphql::created_doc_id(
@@ -2935,7 +2968,7 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
                         };
                         txn.execute_with_variables(
                             CREATE_AGENT_MESSAGE_MUTATION,
-                            &transcript_message_create_variables(&delivery_header)?,
+                            &gents_store::test_support::filed_variables_in_txn(txn, "AgentMessage", transcript_message_create_variables(&delivery_header)?).await,
                         )
                         .await?;
 
@@ -2966,7 +2999,7 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
                                 }}) {{ _docID }} }}"#,
                                 escape_graphql_string(&request_doc_id),
                             );
-                            let eff_resp = txn.execute(&create_effect).await?;
+                            let eff_resp = txn.execute( &gents_store::test_support::filed_rows_in_txn(txn, &create_effect).await).await?;
                             let eff_doc_id = gents_store::graphql::created_doc_id(
                                 &eff_resp,
                                 "AgentToolCall",
@@ -3008,7 +3041,7 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
                             };
                             txn.execute_with_variables(
                                 CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                                &output_segment_create_variables(&eff_args_seg)?,
+                                &gents_store::test_support::filed_variables_in_txn(txn, "AgentOutputSegment", output_segment_create_variables(&eff_args_seg)?).await,
                             )
                             .await?;
 
@@ -3045,7 +3078,7 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
                             let eff_out_resp = txn
                                 .execute_with_variables(
                                     CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                                    &output_segment_create_variables(&eff_out_seg)?,
+                                    &gents_store::test_support::filed_variables_in_txn(txn, "AgentOutputSegment", output_segment_create_variables(&eff_out_seg)?).await,
                                 )
                                 .await?;
                             let eff_out_close_id = gents_store::graphql::created_doc_id(
@@ -3124,7 +3157,12 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
                 let seg_resp = txn
                     .execute_with_variables(
                         CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                        &output_segment_create_variables(&seg)?,
+                        &gents_store::test_support::filed_variables_in_txn(
+                            txn,
+                            "AgentOutputSegment",
+                            output_segment_create_variables(&seg)?,
+                        )
+                        .await,
                     )
                     .await?;
                 let close_id =
@@ -3157,7 +3195,12 @@ async fn large_request_with_derived_effects_terminalizes_in_bounded_statements()
                 let msg_resp = txn
                     .execute_with_variables(
                         CREATE_AGENT_MESSAGE_MUTATION,
-                        &transcript_message_create_variables(&header)?,
+                        &gents_store::test_support::filed_variables_in_txn(
+                            txn,
+                            "AgentMessage",
+                            transcript_message_create_variables(&header)?,
+                        )
+                        .await,
                     )
                     .await?;
                 gents_store::graphql::created_doc_id(&msg_resp, "AgentMessage")

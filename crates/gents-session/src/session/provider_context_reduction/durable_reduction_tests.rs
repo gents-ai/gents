@@ -1,6 +1,6 @@
 use super::ReplayAssociations;
 use crate::session::provider_context_reduction::{
-    load_for_request, persist, reduction_key, rendered_capture_cites_reduction,
+    load_for_request, persist, reduction_key, rendered_capture_cites_reduction, request_scope,
     resolve_prior_reduction_keys, NewProviderContextReduction,
 };
 use defra_node::Node as EmbeddedNode;
@@ -111,21 +111,26 @@ async fn setup_reduction_env(session_id: &str) -> ReductionTestEnv {
         agent.as_ref(),
     )
     .unwrap();
-    let create_session = {
-        use gents_protocol::document_query::{fields::agent_session as fields, Create, Input};
-        Create::new(
-            Input::new()
-                .set(fields::SESSION_ID, session_id)
-                .set(fields::NODE_DID, &node_did)
-                .set(fields::AGENT_DID, &agent_did)
-                .set(fields::CREATED_AT, "2026-01-01T00:00:00Z"),
-        )
-        .render()
-    };
     access
         .transact_write("test.reduction.session", |txn| {
-            let rendered = &create_session;
-            Box::pin(async move { txn.run(rendered).await.map(|_| ()) })
+            let (node_did, agent_did) = (&node_did, &agent_did);
+            Box::pin(async move {
+                let input = gents_store::test_support::filed_input_in_txn(
+                    txn,
+                    "AgentSession",
+                    serde_json::json!({
+                        "session_id": session_id, "node_did": node_did, "agent_did": agent_did,
+                        "created_at": "2026-01-01T00:00:00Z",
+                    }),
+                )
+                .await;
+                txn.execute_with_variables(
+                    "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
+                    &serde_json::json!({ "input": input }),
+                )
+                .await
+                .map(|_| ())
+            })
         })
         .await
         .unwrap();
@@ -289,7 +294,12 @@ async fn generated_durable_reduction_cases_pin_storage_and_capture_citations() {
             Err(error) => panic!("{name}: persist failed outside its modeled refusals: {error:#}"),
         };
 
-        let loaded = load_for_request(&access, &request_doc_id).await.unwrap();
+        let loaded = load_for_request(
+            &access,
+            request_scope(&node_did, "session-11", &request_doc_id),
+        )
+        .await
+        .unwrap();
         let durable_after = loaded.iter().any(|row| {
             row.reduction_key == key
                 && row.request_commit_cid == request_commit_cid
@@ -400,10 +410,15 @@ async fn resolve_prior_reduction_keys_adopts_landed_uncertain_row_and_preserves_
     .unwrap();
 
     let unlanded_key = reduction_key(&node_did, "session-adopt", request_doc_id, 2, 1).unwrap();
-    let (effective_prior, adopted) =
-        resolve_prior_reduction_keys(&access, &[], &[landed.reduction_key.clone(), unlanded_key])
-            .await
-            .unwrap();
+    let (effective_prior, adopted) = resolve_prior_reduction_keys(
+        &access,
+        &node_did,
+        "session-adopt",
+        &[],
+        &[landed.reduction_key.clone(), unlanded_key],
+    )
+    .await
+    .unwrap();
     assert_eq!(effective_prior, vec![landed.reduction_key.clone()]);
     assert_eq!(adopted, vec![landed.reduction_key.clone()]);
 
@@ -443,9 +458,12 @@ async fn resolve_prior_reduction_keys_adopts_landed_uncertain_row_and_preserves_
         Some(landed.reduction_key.as_str())
     );
 
-    let chain = load_for_request(&access, request_doc_id)
-        .await
-        .expect("adopted reduction chain must pass validate_chain");
+    let chain = load_for_request(
+        &access,
+        request_scope(&node_did, "session-adopt", request_doc_id),
+    )
+    .await
+    .expect("adopted reduction chain must pass validate_chain");
     assert_eq!(chain.len(), 2);
     assert_eq!(chain[0].reduction_key, landed.reduction_key);
     assert_eq!(chain[1].reduction_key, second.reduction_key);

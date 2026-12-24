@@ -159,7 +159,11 @@ impl ToolCallLifecycle {
                     tool_call_doc_id: doc.to_owned(),
                 };
                 let query = gents_protocol::output::rows::source_output_segments_query(
-                    &accepted.request_doc_id,
+                    gents_protocol::output::rows::RequestOutputScope {
+                        node_did,
+                        session_id,
+                        request_doc_id: &accepted.request_doc_id,
+                    },
                     &source,
                 )?;
                 let response = txn.execute(&query).await?;

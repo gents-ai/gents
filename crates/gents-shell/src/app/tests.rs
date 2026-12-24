@@ -657,6 +657,7 @@ fn sent_an_image() -> (App, std::sync::mpsc::Receiver<Intent>, String) {
 fn read_sent(app: &App, request: &str) -> Intent {
     Intent::ReadSentImages {
         tab: app.tabs[0].id,
+        session: "s1".to_string(),
         request: request.to_string(),
     }
 }
@@ -4393,6 +4394,7 @@ fn a_switch_back_asks_the_new_source_to_read_the_tabs_sent_requests() {
     app.apply(Update::Node(rack));
     app.apply(Update::Node(studio));
     let watch = Intent::Watch {
+        session: "s1".to_string(),
         requests: vec![request],
     };
     assert!(sent(&intents).contains(&watch));

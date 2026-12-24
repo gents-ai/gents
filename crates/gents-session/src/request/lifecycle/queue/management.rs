@@ -219,7 +219,7 @@ pub async fn pending_removal_completed_in_txn(
     }
     let rendered = {
         use gents_protocol::document_query::{
-            fields::agent_request as fields, Filter, Query, Selection,
+            fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
         };
         Query::select(
             Selection::owned(gents_protocol::request_admission::SIGNED_REQUEST_FIELDS)
@@ -227,6 +227,7 @@ pub async fn pending_removal_completed_in_txn(
         )
         .filter(Filter::eq(fields::NODE_DID, node_did))
         .filter(Filter::eq(fields::SESSION_ID, session_id))
+        .filter(filed_under_session(node_did, session_id))
         .filter(Filter::any_of(
             fields::DOC_ID,
             edit.selected_request_doc_ids.iter().map(String::as_str),
@@ -823,11 +824,12 @@ pub async fn persisted_replacements_in_txn(
     for (index, create) in creates.iter().enumerate() {
         let response = {
             use gents_protocol::document_query::{
-                fields::agent_request as fields, Filter, Query, Selection,
+                fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
             };
             txn.run(
                 &Query::select(Selection::doc_id().field(fields::ADMISSION_SIGNATURE))
                     .filter(Filter::eq(fields::NODE_DID, node_did))
+                    .filter(filed_under_session(node_did, &create.session_id))
                     .filter(Filter::eq(fields::REQUEST_ID, &create.request_id))
                     .limit(2)
                     .render(),
@@ -981,6 +983,7 @@ pub async fn apply_pending_user_edit_in_txn(
         crate::request::hooks::points::request_terminal(
             txn,
             node_did,
+            old_id,
             &old.request_id,
             if creates.is_empty() {
                 RequestLifecycleState::Interrupted

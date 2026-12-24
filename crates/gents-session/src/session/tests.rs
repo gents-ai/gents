@@ -1191,6 +1191,21 @@ async fn edit_fork_reuses_canonical_request_reads_for_the_retained_prefix() {
             .len(),
         RETAINED
     );
+    crate::test_support::file_row(
+        &client,
+        &node_did,
+        "segment-session",
+        &binding.agent_did,
+        (
+            "AgentOutputSegment",
+            gents_protocol::schemas::AGENT_OUTPUT_SEGMENT,
+        ),
+        serde_json::json!({
+            "node_did": node_did, "session_id": CHILD, "agent_did": binding.agent_did,
+            "parent_linked": false,
+        }),
+    )
+    .await;
     let committed = session_rewrite_rows(&client).await;
     assert_eq!(
         fork_edit_on(&client, params.clone(), CHILD, user.did())
@@ -2194,8 +2209,16 @@ async fn single_header_transaction_matches_bulk_coordinate_validation() {
                         noise["input"]["message_key"] =
                             serde_json::json!(format!("unrelated-{index}"));
                         noise["input"]["sequence"] = serde_json::json!(99 + index);
-                        txn.execute_with_variables(CREATE_AGENT_MESSAGE_MUTATION, &noise)
-                            .await?;
+                        txn.execute_with_variables(
+                            CREATE_AGENT_MESSAGE_MUTATION,
+                            &gents_store::test_support::filed_variables_in_txn(
+                                txn,
+                                "AgentMessage",
+                                noise.clone(),
+                            )
+                            .await,
+                        )
+                        .await?;
                     }
 
                     let mut other = original.message.clone();
@@ -2223,7 +2246,12 @@ async fn single_header_transaction_matches_bulk_coordinate_validation() {
                         let created = txn
                             .execute_with_variables(
                                 CREATE_AGENT_MESSAGE_MUTATION,
-                                &transcript_message_create_variables(&other)?,
+                                &gents_store::test_support::filed_variables_in_txn(
+                                    txn,
+                                    "AgentMessage",
+                                    transcript_message_create_variables(&other)?,
+                                )
+                                .await,
                             )
                             .await?;
                         assert_ne!(
@@ -2979,6 +3007,7 @@ async fn fork_copies_and_validates_pinned_compaction_source_message_versions() {
                 let mutation = Create::new(
                     Input::new()
                         .set(fields::COMPACTION_KEY, tampered_key)
+                        .set(fields::FILED_UNDER_ID, session_doc)
                         .set(fields::SESSION_ID, "fork-src")
                         .set(fields::NODE_DID, node_did)
                         .set(fields::REQUESTER_DID, user_did)

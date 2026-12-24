@@ -93,8 +93,11 @@ async fn create_request(node: &EmbeddedNode, id: &str, session: &str, content: &
     let session = gents_protocol::graphql::escape_graphql_string(session);
     let content = gents_protocol::graphql::escape_graphql_string(content);
     let created = node
-        .execute(&format!(
-            r#"mutation {{ created: create_AgentRequest(input: {{
+        .execute(
+            &crate::test_support::filed_rows(
+                node,
+                &format!(
+                    r#"mutation {{ created: create_AgentRequest(input: {{
                 request_id: "{id}"
                 node_did: "did:key:node-a"
                 requester_did: "did:key:requester"
@@ -102,7 +105,10 @@ async fn create_request(node: &EmbeddedNode, id: &str, session: &str, content: &
                 lifecycle_state: "pending"
                 content: "{content}"
             }}) {{ _docID }} }}"#
-        ))
+                ),
+            )
+            .await,
+        )
         .await;
     assert!(
         !created.has_errors(),
@@ -116,8 +122,11 @@ async fn create_trigger_request(node: &EmbeddedNode, id: &str, created_at: &str)
     let id = gents_protocol::graphql::escape_graphql_string(id);
     let created_at = gents_protocol::graphql::escape_graphql_string(created_at);
     let created = node
-        .execute(&format!(
-            r#"mutation {{ created: create_AgentRequest(input: {{
+        .execute(
+            &crate::test_support::filed_rows(
+                node,
+                &format!(
+                    r#"mutation {{ created: create_AgentRequest(input: {{
                 request_id: "{id}"
                 node_did: "did:key:node-a"
                 session_id: "task-session"
@@ -126,7 +135,10 @@ async fn create_trigger_request(node: &EmbeddedNode, id: &str, created_at: &str)
                 created_at: "{created_at}"
                 lifecycle_state: "completed"
             }}) {{ _docID }} }}"#
-        ))
+                ),
+            )
+            .await,
+        )
         .await;
     assert!(
         !created.has_errors(),
@@ -140,8 +152,11 @@ async fn create_retry_request(node: &EmbeddedNode, id: &str, retry_parent: &str)
     let id = gents_protocol::graphql::escape_graphql_string(id);
     let retry_parent = gents_protocol::graphql::escape_graphql_string(retry_parent);
     let created = node
-        .execute(&format!(
-            r#"mutation {{ created: create_AgentRequest(input: {{
+        .execute(
+            &crate::test_support::filed_rows(
+                node,
+                &format!(
+                    r#"mutation {{ created: create_AgentRequest(input: {{
                 request_id: "{id}"
                 node_did: "did:key:node-a"
                 requester_did: "did:key:requester"
@@ -149,7 +164,10 @@ async fn create_retry_request(node: &EmbeddedNode, id: &str, retry_parent: &str)
                 retry_parent_request: "{retry_parent}"
                 lifecycle_state: "pending"
             }}) {{ _docID }} }}"#
-        ))
+                ),
+            )
+            .await,
+        )
         .await;
     assert!(
         !created.has_errors(),
@@ -224,8 +242,7 @@ async fn existing_and_fresh_stores_reconcile_the_same_index_without_changing_doc
         .collect::<Vec<_>>();
     let catalog = catalog_with_request_index(&indexes);
     let existing = fresh_node().await;
-    existing
-        .add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(AGENT_REQUEST))
+    crate::test_support::register_with_related(&existing, AGENT_REQUEST)
         .await
         .expect("register pre-index AgentRequest schema");
     let first_doc = create_request(existing.as_ref(), "request-twin", "session-a", "first").await;
@@ -306,15 +323,21 @@ async fn existing_and_fresh_stores_reconcile_the_same_index_without_changing_doc
     .await;
     for index in 0..16 {
         let created = existing
-            .execute(&format!(
-                r#"mutation {{
+            .execute(
+                &crate::test_support::filed_rows(
+                    &existing,
+                    &format!(
+                        r#"mutation {{
             create_AgentRequest(input: {{ request_id: "legacy-{index}",
                 node_did: "did:key:node-a", session_id: "task-session",
                 caused_by_trigger_id: "trigger-a", purpose: null,
                 created_at: "2030-01-01T00:00:00Z", lifecycle_state: "completed"
             }}) {{ _docID }}
         }}"#
-            ))
+                    ),
+                )
+                .await,
+            )
             .await;
         assert!(
             !created.has_errors(),
@@ -436,6 +459,9 @@ async fn existing_and_fresh_stores_reconcile_the_same_index_without_changing_doc
     .await;
 
     let fresh = fresh_node().await;
+    crate::test_support::register_with_related(&fresh, gents_protocol::schemas::AGENT_SESSION)
+        .await
+        .expect("register what AgentRequest relates to");
     ensure(fresh.as_ref(), &catalog)
         .await
         .expect("fresh baseline and index");
@@ -524,7 +550,7 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
         .await
         .expect("reconcile MailboxItem cursor index idempotently");
 
-    node.add_collection(&ids.render(AGENT_OUTPUT_SEGMENT))
+    crate::test_support::register_with_related(&node, AGENT_OUTPUT_SEGMENT)
         .await
         .unwrap();
     let before_output = node
@@ -533,7 +559,7 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
         .unwrap();
     let mut output_inputs = (0..32)
         .map(|turn| serde_json::json!({
-            "request_doc_id": "request-a",
+            "request_doc_id": "request-a", "node_did": "n", "session_id": "s",
             "source": {"kind": "provider_turn", "scope": "inference.1", "turn_index": turn, "attempt": 0},
             "payload": format!("turn-{turn}"),
         }))
@@ -544,7 +570,7 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
         ("request-b", "foreign"),
     ] {
         output_inputs.push(serde_json::json!({
-            "request_doc_id": request,
+            "request_doc_id": request, "node_did": "n", "session_id": "s",
             "source": {"kind": "provider_turn", "scope": "inference.1", "turn_index": 17, "attempt": 0},
             "payload": payload,
         }));
@@ -552,9 +578,15 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
     let output_input =
         gents_protocol::graphql::graphql_input_literal(&Value::Array(output_inputs)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_AgentOutputSegment(input: {output_input}) {{ _docID }} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!(
+                    "mutation {{ create_AgentOutputSegment(input: {output_input}) {{ _docID }} }}"
+                ),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
     let output_index = ORDINARY_INDEXES
@@ -586,23 +618,27 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
         assert_indexed_query(node.as_ref(), query, output_index.name, 3).await;
     }
 
-    node.add_collection(&ids.render(AGENT_TOOL_CALL))
+    crate::test_support::register_with_related(&node, AGENT_TOOL_CALL)
         .await
         .unwrap();
     let before_tool = node.get_collection(AGENT_TOOL_CALL_NAME).unwrap().unwrap();
     let historical = (0..160)
         .map(|i| {
             serde_json::json!({
-                "tool_call_key": format!("old-{i}"), "node_did": "n-bg", "await_mode": "background",
+                "tool_call_key": format!("old-{i}"), "session_id": "s-bg", "node_did": "n-bg", "await_mode": "background",
                 "lifecycle_state": "completed", "status": "completed"
             })
         })
         .collect::<Vec<_>>();
     let input = gents_protocol::graphql::graphql_input_literal(&Value::Array(historical)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_AgentToolCall(input:{input}) {{_docID}} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentToolCall(input:{input}) {{_docID}} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
     let bg_catalog = catalog_for(AGENT_TOOL_CALL_NAME, "AgentToolCall_node_await_status");
@@ -616,19 +652,23 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
     )
     .await;
     let cases = serde_json::json!([
-        {"tool_call_key":"pending","node_did":"n-bg","await_mode":"background","lifecycle_state":"completed","status":"completionPending:success"},
-        {"tool_call_key":"bare-prefix","node_did":"n-bg","await_mode":"background","lifecycle_state":"failed","status":"completionPending"},
-        {"tool_call_key":"unicode","node_did":"n-bg","await_mode":"background","lifecycle_state":"cancelled","status":"completionPending:é"},
-        {"tool_call_key":"running","node_did":"n-bg","await_mode":"background","lifecycle_state":"running","status":"completionPending:success"},
-        {"tool_call_key":"foreground","node_did":"n-bg","await_mode":"foreground","lifecycle_state":"completed","status":"completionPending:success"},
-        {"tool_call_key":"foreign","node_did":"other","await_mode":"background","lifecycle_state":"completed","status":"completionPending:success"},
-        {"tool_call_key":"past-prefix","node_did":"n-bg","await_mode":"background","lifecycle_state":"completed","status":"completionPendinh"}
+        {"tool_call_key":"pending","session_id":"s-bg","node_did":"n-bg","await_mode":"background","lifecycle_state":"completed","status":"completionPending:success"},
+        {"tool_call_key":"bare-prefix","session_id":"s-bg","node_did":"n-bg","await_mode":"background","lifecycle_state":"failed","status":"completionPending"},
+        {"tool_call_key":"unicode","session_id":"s-bg","node_did":"n-bg","await_mode":"background","lifecycle_state":"cancelled","status":"completionPending:é"},
+        {"tool_call_key":"running","session_id":"s-bg","node_did":"n-bg","await_mode":"background","lifecycle_state":"running","status":"completionPending:success"},
+        {"tool_call_key":"foreground","session_id":"s-bg","node_did":"n-bg","await_mode":"foreground","lifecycle_state":"completed","status":"completionPending:success"},
+        {"tool_call_key":"foreign","session_id":"s-bg","node_did":"other","await_mode":"background","lifecycle_state":"completed","status":"completionPending:success"},
+        {"tool_call_key":"past-prefix","session_id":"s-bg","node_did":"n-bg","await_mode":"background","lifecycle_state":"completed","status":"completionPendinh"}
     ]);
     let input = gents_protocol::graphql::graphql_input_literal(&cases).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_AgentToolCall(input:{input}) {{_docID}} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentToolCall(input:{input}) {{_docID}} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
     let legacy = bg_query.replace(",_ge:\"completionPending\",_lt:\"completionPendinh\"", "");
@@ -686,9 +726,13 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
     let input =
         gents_protocol::graphql::graphql_input_literal(&Value::Array(transcript_rows)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_AgentToolCall(input:{input}) {{_docID}} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentToolCall(input:{input}) {{_docID}} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
     let transcript_query = r#"query { AgentToolCall(filter:{session_id:{_eq:"s"},node_did:{_eq:"n-transcript"},requester_did:{_eq:"r"}},order:[{message_sequence:DESC},{tool_call_key:DESC}],limit:10){_docID message_sequence tool_call_key} }"#;
@@ -805,7 +849,7 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
             .version_id
     );
 
-    node.add_collection(&ids.render(AGENT_MESSAGE))
+    crate::test_support::register_with_related(&node, AGENT_MESSAGE)
         .await
         .unwrap();
     let before_msg = node.get_collection(AGENT_MESSAGE_NAME).unwrap().unwrap();
@@ -818,9 +862,13 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
     );
     let msg_input = gents_protocol::graphql::graphql_input_literal(&msg_input).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{create_AgentMessage(input:{msg_input}){{_docID}}}}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{create_AgentMessage(input:{msg_input}){{_docID}}}}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
     let msg_query = r#"query {AgentMessage(filter:{session_id:{_eq:"s"}},order:[{sequence:DESC},{_docID:ASC}],limit:30){_docID sequence}}"#;
@@ -846,12 +894,12 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
             .version_id
     );
 
-    node.add_collection(&ids.render(INFERENCE_CALL))
+    crate::test_support::register_with_related(&node, INFERENCE_CALL)
         .await
         .unwrap();
     let call = |id: String, state: &str, ended_at: &str| {
         serde_json::json!({
-            "call_id": id, "call_kind": "inference", "call_state": state, "ended_at": ended_at
+            "call_id": id, "node_did": "n", "session_id": "s", "call_kind": "inference", "call_state": state, "ended_at": ended_at
         })
     };
     let mut calls = (0..160)
@@ -878,9 +926,13 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
     ]);
     let calls_input = gents_protocol::graphql::graphql_input_literal(&Value::Array(calls)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_InferenceCall(input:{calls_input}) {{_docID}} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_InferenceCall(input:{calls_input}) {{_docID}} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
     let call_catalog = catalog_for(INFERENCE_CALL_NAME, "InferenceCall_kind_ended_at");
@@ -900,7 +952,7 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
     assert_eq!(ids_out, ["recent-failed", "recent"]);
     assert_indexed_query(node.as_ref(), call_query, "InferenceCall_kind_ended_at", 4).await;
 
-    node.add_collection(&ids.render(RENDERED_REQUEST))
+    crate::test_support::register_with_related(&node, RENDERED_REQUEST)
         .await
         .unwrap();
     let before_rendered = node.get_collection(RENDERED_REQUEST_NAME).unwrap().unwrap();
@@ -917,9 +969,15 @@ async fn ordinary_indexes_backfill_and_bound_scans_on_existing_collections() {
     let rendered_input =
         gents_protocol::graphql::graphql_input_literal(&Value::Array(rendered_rows)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_RenderedRequest(input:{rendered_input}) {{_docID}} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!(
+                    "mutation {{ create_RenderedRequest(input:{rendered_input}) {{_docID}} }}"
+                ),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
     let rendered_catalog = catalog_for(
@@ -962,7 +1020,7 @@ async fn output_segment_tail_close_and_retry_queries_use_bounded_composite_index
 
     let node = fresh_node().await;
     let ids = gents_protocol::schemas::HomePolicyIds::node_store();
-    node.add_collection(&ids.render(AGENT_OUTPUT_SEGMENT))
+    crate::test_support::register_with_related(&node, AGENT_OUTPUT_SEGMENT)
         .await
         .unwrap();
 
@@ -970,7 +1028,7 @@ async fn output_segment_tail_close_and_retry_queries_use_bounded_composite_index
     let mut inputs = (0..64)
         .map(|ordinal| {
             serde_json::json!({
-                "request_doc_id": "request-a",
+                "request_doc_id": "request-a", "node_did": "n", "session_id": "s",
                 "source": {"kind": "tool_call", "tool_call_doc_id": "tool-a"},
                 "source_key": source_key,
                 "ordinal": ordinal,
@@ -984,7 +1042,7 @@ async fn output_segment_tail_close_and_retry_queries_use_bounded_composite_index
     // Add another source in the same request to ensure source_key isolation.
     for ordinal in 0..16 {
         inputs.push(serde_json::json!({
-            "request_doc_id": "request-a",
+            "request_doc_id": "request-a", "node_did": "n", "session_id": "s",
             "source": {"kind": "tool_call", "tool_call_doc_id": "tool-b"},
             "source_key": "tool_call:tool-b",
             "ordinal": ordinal,
@@ -996,9 +1054,13 @@ async fn output_segment_tail_close_and_retry_queries_use_bounded_composite_index
     }
     let batch = gents_protocol::graphql::graphql_input_literal(&Value::Array(inputs)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_AgentOutputSegment(input: {batch}) {{ _docID }} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentOutputSegment(input: {batch}) {{ _docID }} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
 
@@ -1091,13 +1153,17 @@ async fn output_segment_tail_close_and_retry_queries_use_bounded_composite_index
     // closure lookup finds it in <= 1 fetch and tail DESC still returns highest integer ordinals first.
     let close_created = node
         .execute(
-            r#"mutation { create_AgentOutputSegment(input: {
-                request_doc_id: "request-a",
+            &crate::test_support::filed_rows(
+                &node,
+                r#"mutation { create_AgentOutputSegment(input: {
+                request_doc_id: "request-a", node_did: "n", session_id: "s",
                 source: {kind: "tool_call", tool_call_doc_id: "tool-a"},
                 source_key: "tool_call:tool-a",
                 is_close: true,
                 created_at: "2026-10-01T00:01:00Z"
             }) { _docID } }"#,
+            )
+            .await,
         )
         .await;
     assert!(!close_created.has_errors(), "{:?}", close_created.errors);
@@ -1141,12 +1207,14 @@ async fn cluster3_tool_control_claim_job_pin_and_background_status_indexes_are_s
         .await
         .unwrap();
 
+    let session = crate::test_support::bare_session(&node, "node-a", "sess-a").await;
     let claim_rows = (0..120)
         .map(|i| {
             serde_json::json!({
                 "intent_doc_id": format!("intent-{i}"),
                 "intent_json": "{}",
                 "agent_did": "agent-a",
+                "_filed_underID": session,
                 "receipt_json": if i == 0 { serde_json::Value::Null } else { serde_json::json!("{}") },
                 "settled": i != 0,
             })
@@ -1154,9 +1222,13 @@ async fn cluster3_tool_control_claim_job_pin_and_background_status_indexes_are_s
         .collect::<Vec<_>>();
     let input = gents_protocol::graphql::graphql_input_literal(&Value::Array(claim_rows)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_AgentToolControlClaim(input:{input}) {{_docID}} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentToolControlClaim(input:{input}) {{_docID}} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
     assert_indexed_query(
@@ -1183,9 +1255,13 @@ async fn cluster3_tool_control_claim_job_pin_and_background_status_indexes_are_s
         .collect::<Vec<_>>();
     let input = gents_protocol::graphql::graphql_input_literal(&Value::Array(tool_rows)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_AgentToolCall(input:{input}) {{_docID}} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentToolCall(input:{input}) {{_docID}} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
 
@@ -1259,7 +1335,9 @@ async fn cluster_one_composite_indexes_bound_hot_path_queries() {
         (AGENT_SESSION_NAME, AGENT_SESSION),
         (INFERENCE_CALL_NAME, INFERENCE_CALL),
     ] {
-        node.add_collection(&ids.render(schema)).await.unwrap();
+        crate::test_support::register_with_related(&node, schema)
+            .await
+            .unwrap();
         let entry = baseline_entries
             .iter()
             .find(|c| c.name == collection)
@@ -1320,9 +1398,13 @@ async fn cluster_one_composite_indexes_bound_hot_path_queries() {
     let req_batch =
         gents_protocol::graphql::graphql_input_literal(&Value::Array(request_inputs)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_AgentRequest(input: {req_batch}) {{ _docID }} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentRequest(input: {req_batch}) {{ _docID }} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
 
@@ -1380,9 +1462,13 @@ async fn cluster_one_composite_indexes_bound_hot_path_queries() {
     let msg_batch =
         gents_protocol::graphql::graphql_input_literal(&Value::Array(msg_inputs)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_AgentMessage(input: {msg_batch}) {{ _docID }} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentMessage(input: {msg_batch}) {{ _docID }} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
 
@@ -1398,6 +1484,7 @@ async fn cluster_one_composite_indexes_bound_hot_path_queries() {
         .map(|i| {
             serde_json::json!({
                 "node_did": "n",
+                "agent_did": "n",
                 "session_id": format!("sess-{i:03}"),
                 "created_at": format!("2026-10-01T00:00:{i:02}Z"),
             })
@@ -1406,9 +1493,13 @@ async fn cluster_one_composite_indexes_bound_hot_path_queries() {
     let session_batch =
         gents_protocol::graphql::graphql_input_literal(&Value::Array(session_inputs)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_AgentSession(input: {session_batch}) {{ _docID }} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentSession(input: {session_batch}) {{ _docID }} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
 
@@ -1424,7 +1515,7 @@ async fn cluster_one_composite_indexes_bound_hot_path_queries() {
         .map(|i| {
             serde_json::json!({
                 "call_id": format!("call-a-{i:03}"),
-                "node_did": "n",
+                "node_did": "n", "session_id": "s",
                 "backend_id": "backend-a",
                 "model_name": "model-a",
                 "call_state": "completed",
@@ -1435,7 +1526,7 @@ async fn cluster_one_composite_indexes_bound_hot_path_queries() {
     call_inputs.extend((0..64).map(|i| {
         serde_json::json!({
             "call_id": format!("call-b-{i:03}"),
-            "node_did": "n",
+            "node_did": "n", "session_id": "s",
             "backend_id": "backend-b",
             "model_name": "model-b",
             "call_state": "completed",
@@ -1444,7 +1535,7 @@ async fn cluster_one_composite_indexes_bound_hot_path_queries() {
     }));
     call_inputs.push(serde_json::json!({
         "call_id": "call-limited",
-        "node_did": "n",
+        "node_did": "n", "session_id": "s",
         "backend_id": "backend-a",
         "model_name": "model-a",
         "call_state": "failed",
@@ -1454,9 +1545,13 @@ async fn cluster_one_composite_indexes_bound_hot_path_queries() {
     let call_batch =
         gents_protocol::graphql::graphql_input_literal(&Value::Array(call_inputs)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_InferenceCall(input: {call_batch}) {{ _docID }} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_InferenceCall(input: {call_batch}) {{ _docID }} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
 
@@ -1488,7 +1583,7 @@ async fn cluster_one_composite_indexes_bound_hot_path_queries() {
 }
 
 #[nuclei::test]
-async fn cluster_two_composite_and_parent_linked_indexes_bound_fetches() {
+async fn cluster_two_composite_indexes_bound_fetches() {
     use gents_protocol::schemas::{
         AGENT_REQUEST_NAME, CALLBACK_INVOCATION_NAME, CALLBACK_RESULT_NAME, GOAL_NAME,
         TRIGGER_FIRE_NAME,
@@ -1498,6 +1593,14 @@ async fn cluster_two_composite_and_parent_linked_indexes_bound_fetches() {
     crate::schema::ensure_runtime_schemas(node.as_ref())
         .await
         .unwrap();
+
+    let created = node
+        .execute(
+            r#"mutation { create_Agent(input: {node_did: "did:test:owner", agent_did: "did:test:agent", creation_nonce: "indexed", inference_profile_id: "fixture"}) { _docID } }"#,
+        )
+        .await;
+    assert!(!created.has_errors(), "{:?}", created.errors);
+    let agent = created.data.unwrap()["create_Agent"][0]["_docID"].clone();
 
     let mut goal_inputs = Vec::new();
     let mut request_inputs = Vec::new();
@@ -1539,6 +1642,7 @@ async fn cluster_two_composite_and_parent_linked_indexes_bound_fetches() {
             "created_at": ts,
         }));
         invocation_inputs.push(serde_json::json!({
+            "_agentID": agent,
             "invocation_id": format!("inv-{i:02}"),
             "owner_node_did": "did:test:owner",
             "agent_did": "did:test:agent",
@@ -1554,15 +1658,14 @@ async fn cluster_two_composite_and_parent_linked_indexes_bound_fetches() {
             "idempotency_key": format!("dk-{i:02}"),
             "lifecycle_state": if is_target { "pending" } else { "succeeded" },
             "attempts": 0,
-            "parent_linked": !is_target,
             "created_at": ts,
         }));
         result_inputs.push(serde_json::json!({
+            "_agentID": agent,
             "result_id": format!("res-{i:02}"),
             "invocation_id": format!("inv-{i:02}"),
             "owner_node_did": "did:test:owner",
             "agent_did": "did:test:agent",
-            "parent_linked": !is_target,
             "created_at": ts,
         }));
     }
@@ -1575,9 +1678,13 @@ async fn cluster_two_composite_and_parent_linked_indexes_bound_fetches() {
     ] {
         let batch = gents_protocol::graphql::graphql_input_literal(&Value::Array(rows)).unwrap();
         let created = node
-            .execute(&format!(
-                "mutation {{ create_{collection}(input: {batch}) {{ _docID }} }}"
-            ))
+            .execute(
+                &crate::test_support::filed_rows(
+                    &node,
+                    &format!("mutation {{ create_{collection}(input: {batch}) {{ _docID }} }}"),
+                )
+                .await,
+            )
             .await;
         assert!(!created.has_errors(), "{collection}: {:?}", created.errors);
     }
@@ -1614,20 +1721,6 @@ async fn cluster_two_composite_and_parent_linked_indexes_bound_fetches() {
         &node,
         r#"query { CallbackResult(filter: { owner_node_did: { _eq: "did:test:owner" }, agent_did: { _eq: "did:test:agent" }, created_at: { _lt: "2026-10-01T00:00:02Z" } }) { result_id } }"#,
         "CallbackResult_owner_agent_created",
-        4,
-    )
-    .await;
-    assert_indexed_query(
-        &node,
-        r#"query { CallbackInvocation(filter: { parent_linked: { _eq: false } }) { invocation_id } }"#,
-        "parent_linked",
-        4,
-    )
-    .await;
-    assert_indexed_query(
-        &node,
-        r#"query { CallbackResult(filter: { parent_linked: { _eq: false } }) { result_id } }"#,
-        "parent_linked",
         4,
     )
     .await;
@@ -1698,7 +1791,7 @@ async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexe
         )
     };
 
-    node.add_collection(&ids.render(AGENT_TOOL_CALL))
+    crate::test_support::register_with_related(&node, AGENT_TOOL_CALL)
         .await
         .unwrap();
     let before_tool = node.get_collection(AGENT_TOOL_CALL_NAME).unwrap().unwrap();
@@ -1706,7 +1799,7 @@ async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexe
         .map(|i| {
             serde_json::json!({
                 "tool_call_key": format!("other-req-{i:03}"),
-                "request_doc_id": "req-other",
+                "request_doc_id": "req-other", "session_id": "s",
                 "node_did": "did:key:node-a",
                 "started_at": format!("2026-10-22T20:{:02}:00Z", i % 60),
                 "completed_at": format!("2026-10-22T20:{:02}:30Z", i % 60),
@@ -1716,28 +1809,28 @@ async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexe
     tool_inputs.extend([
         serde_json::json!({
             "tool_call_key": "target-a",
-            "request_doc_id": "req-target",
+            "request_doc_id": "req-target", "session_id": "s",
             "node_did": "did:key:node-a",
             "started_at": "2026-10-22T21:00:00Z",
             "completed_at": "2026-10-22T21:00:10Z",
         }),
         serde_json::json!({
             "tool_call_key": "target-b",
-            "request_doc_id": "req-target",
+            "request_doc_id": "req-target", "session_id": "s",
             "node_did": "did:key:node-a",
             "started_at": "2026-10-22T21:00:00Z",
             "completed_at": null,
         }),
         serde_json::json!({
             "tool_call_key": "target-c",
-            "request_doc_id": "req-target",
+            "request_doc_id": "req-target", "session_id": "s",
             "node_did": "did:key:node-a",
             "started_at": null,
             "completed_at": "2026-10-22T21:00:20Z",
         }),
         serde_json::json!({
             "tool_call_key": "foreign-node",
-            "request_doc_id": "req-target",
+            "request_doc_id": "req-target", "session_id": "s",
             "node_did": "did:key:node-b",
             "started_at": "2026-10-22T22:00:00Z",
             "completed_at": "2026-10-22T22:00:00Z",
@@ -1746,9 +1839,13 @@ async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexe
     let tool_input =
         gents_protocol::graphql::graphql_input_literal(&Value::Array(tool_inputs)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_AgentToolCall(input: {tool_input}) {{ _docID }} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentToolCall(input: {tool_input}) {{ _docID }} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
 
@@ -1822,7 +1919,7 @@ async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexe
         "target-c"
     );
 
-    node.add_collection(&ids.render(INFERENCE_CALL))
+    crate::test_support::register_with_related(&node, INFERENCE_CALL)
         .await
         .unwrap();
     let before_call = node.get_collection(INFERENCE_CALL_NAME).unwrap().unwrap();
@@ -1830,7 +1927,7 @@ async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexe
         .map(|i| {
             serde_json::json!({
                 "call_id": format!("historic-{i:03}"),
-                "request_doc_id": "req-other",
+                "request_doc_id": "req-other", "session_id": "s",
                 "node_did": "did:key:node-a",
                 "call_kind": "inference",
                 "call_state": "completed",
@@ -1842,7 +1939,7 @@ async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexe
     call_inputs.extend([
         serde_json::json!({
             "call_id": "live-1",
-            "request_doc_id": "req-target",
+            "request_doc_id": "req-target", "session_id": "s",
             "node_did": "did:key:node-a",
             "call_kind": "inference",
             "call_state": "completed",
@@ -1851,7 +1948,7 @@ async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexe
         }),
         serde_json::json!({
             "call_id": "live-2",
-            "request_doc_id": "req-target",
+            "request_doc_id": "req-target", "session_id": "s",
             "node_did": "did:key:node-a",
             "call_kind": "scheduled",
             "call_state": "failed",
@@ -1860,7 +1957,7 @@ async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexe
         }),
         serde_json::json!({
             "call_id": "live-3",
-            "request_doc_id": "req-target",
+            "request_doc_id": "req-target", "session_id": "s",
             "node_did": "did:key:node-a",
             "call_kind": "compaction",
             "call_state": "completed",
@@ -1869,7 +1966,7 @@ async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexe
         }),
         serde_json::json!({
             "call_id": "live-4",
-            "request_doc_id": "req-target",
+            "request_doc_id": "req-target", "session_id": "s",
             "node_did": "did:key:node-a",
             "call_kind": "oneoff",
             "call_state": "running",
@@ -1880,9 +1977,13 @@ async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexe
     let call_input =
         gents_protocol::graphql::graphql_input_literal(&Value::Array(call_inputs)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_InferenceCall(input: {call_input}) {{ _docID }} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_InferenceCall(input: {call_input}) {{ _docID }} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
 
@@ -2009,8 +2110,7 @@ async fn prometheus_liveness_and_windowed_inference_queries_use_composite_indexe
 }
 
 #[nuclei::test]
-async fn rendered_request_block_content_key_session_index_reconciles_existing_homes_without_duplicating_fresh_homes(
-) {
+async fn rendered_request_blocks_are_found_by_content_key_and_session() {
     use gents_protocol::schemas::{HomePolicyIds, RENDERED_REQUEST_BLOCK_NAME};
 
     let ids = HomePolicyIds::node_store();
@@ -2018,39 +2118,15 @@ async fn rendered_request_block_content_key_session_index_reconciles_existing_ho
         .iter()
         .find(|entry| entry.name == RENDERED_REQUEST_BLOCK_NAME)
         .expect("RenderedRequestBlock baseline");
-    let block_index = ORDINARY_INDEXES
-        .iter()
-        .find(|index| index.name == "RenderedRequestBlock_content_key_session_doc_id")
-        .expect("RenderedRequestBlock ordinary index");
-    let block_catalog = Catalog {
-        baseline: std::slice::from_ref(block_baseline),
-        ordinary_indexes: std::slice::from_ref(block_index),
-    };
-    let expected_fields = vec![
-        schema::IndexedFieldDescription {
-            name: "content_key".to_owned(),
-            descending: false,
-        },
-        schema::IndexedFieldDescription {
-            name: "session_doc_id".to_owned(),
-            descending: false,
-        },
-    ];
-
-    // Existing home: created with the pre-PR `(session_doc_id, content_key)` unique index.
-    let existing_node = fresh_node().await;
-    existing_node
-        .add_collection(&ids.render(crate::test_support::LEGACY_RENDERED_REQUEST_BLOCK_SDL))
+    let node = fresh_node().await;
+    crate::test_support::register_with_related(&node, block_baseline.sdl)
         .await
         .unwrap();
-    let before = existing_node
-        .get_collection(RENDERED_REQUEST_BLOCK_NAME)
-        .unwrap()
-        .unwrap();
+    let hot = crate::test_support::bare_session(&node, "did:key:node", "sess-hot").await;
     let mut blocks: Vec<Value> = (0..64)
         .map(|i| {
             serde_json::json!({
-                "session_doc_id": "sess-hot",
+                "_filed_underID": hot,
                 "agent_did": "did:key:agent",
                 "content_key": format!("key-{i}"),
                 "payload": format!("payload-{i}"),
@@ -2060,11 +2136,14 @@ async fn rendered_request_block_content_key_session_index_reconciles_existing_ho
         })
         .collect();
     // Shared content keys in other sessions ensure single-field `content_key`
-    // is also less selective than the reconciled composite index.
+    // is less selective than the composite index.
     for other in 0..8 {
+        let session =
+            crate::test_support::bare_session(&node, "did:key:node", &format!("other-{other}"))
+                .await;
         for key in ["key-1", "key-42"] {
             blocks.push(serde_json::json!({
-                "session_doc_id": format!("sess-other-{other}"),
+                "_filed_underID": session,
                 "agent_did": "did:key:agent",
                 "content_key": key,
                 "payload": "shared",
@@ -2074,81 +2153,46 @@ async fn rendered_request_block_content_key_session_index_reconciles_existing_ho
         }
     }
     let input = gents_protocol::graphql::graphql_input_literal(&Value::Array(blocks)).unwrap();
-    let created = existing_node
-        .execute(&format!(
-            "mutation {{ create_RenderedRequestBlock(input: {input}) {{ _docID }} }}"
-        ))
+    let created = node
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_RenderedRequestBlock(input: {input}) {{ _docID }} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
 
-    let lookup = r#"query { RenderedRequestBlock(filter: { content_key: { _in: ["key-1", "key-42"] }, session_doc_id: { _eq: "sess-hot" } }) { _docID content_key } }"#;
-    for _ in 0..2 {
-        ensure(existing_node.as_ref(), &block_catalog)
-            .await
-            .unwrap();
-        let after = existing_node
-            .get_collection(RENDERED_REQUEST_BLOCK_NAME)
-            .unwrap()
-            .unwrap();
-        assert_eq!(before.version_id, after.version_id);
-        // Execution-time selectivity estimation chooses the reconciled
-        // `(content_key, session_doc_id)` index over the legacy unique
-        // `(session_doc_id, content_key)` prefix scan and single-field
-        // `content_key` index.
-        let executed = existing_node
-            .execute(&lookup.replacen("query", "query @explain(type: execute)", 1))
-            .await;
-        assert!(
-            !executed.has_errors(),
-            "executed plan: {:?}",
-            executed.errors
-        );
-        let plan = executed.data.unwrap();
-        assert!(
-            plan.to_string()
-                .contains("RenderedRequestBlock_content_key_session_doc_id"),
-            "executed query should use RenderedRequestBlock_content_key_session_doc_id: {plan}"
-        );
-        for metric in ["docFetches", "indexFetches"] {
-            let count = scan_metric(&plan, metric).expect("executed scan metric");
-            assert!(
-                count <= 4,
-                "bounded read exceeded 4: {metric}={count}: {plan}"
-            );
-        }
-        let rows = existing_node.execute(lookup).await;
-        assert!(!rows.has_errors(), "{:?}", rows.errors);
-        let mut keys: Vec<String> = rows.data.unwrap()["RenderedRequestBlock"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|row| row["content_key"].as_str().unwrap().to_owned())
-            .collect();
-        keys.sort();
-        assert_eq!(keys, ["key-1", "key-42"]);
-    }
-    existing_node.shutdown().await.expect("shut down test node");
-
-    // Fresh home: SDL already defines the unique `(content_key, session_doc_id)` index,
-    // so ordinary index reconciliation must not create a duplicate index.
-    let fresh = fresh_node().await;
-    ensure(fresh.as_ref(), &block_catalog).await.unwrap();
-    let collection = fresh
-        .get_collection(RENDERED_REQUEST_BLOCK_NAME)
-        .unwrap()
-        .unwrap();
-    let matching: Vec<_> = collection
-        .indexes
-        .iter()
-        .filter(|index| index.fields == expected_fields)
-        .collect();
-    assert_eq!(
-        matching.len(),
-        1,
-        "fresh home should not duplicate (content_key, session_doc_id) index: {matching:?}"
+    let lookup = r#"query { RenderedRequestBlock(filter: { content_key: { _in: ["key-1", "key-42"] }, _filed_underID: { _eq: "{hot}" } }) { _docID content_key } }"#
+        .replace("{hot}", &hot);
+    let executed = node
+        .execute(&lookup.replacen("query", "query @explain(type: execute)", 1))
+        .await;
+    assert!(
+        !executed.has_errors(),
+        "executed plan: {:?}",
+        executed.errors
     );
-    assert!(matching[0].resolved_unique());
-    fresh.shutdown().await.expect("shut down test node");
+    let plan = executed.data.unwrap();
+    for metric in ["docFetches", "indexFetches"] {
+        let count = scan_metric(&plan, metric).expect("executed scan metric");
+        assert!(
+            count <= 4,
+            "bounded read exceeded 4: {metric}={count}: {plan}"
+        );
+    }
+    let rows = node.execute(&lookup).await;
+    assert!(!rows.has_errors(), "{:?}", rows.errors);
+    let mut keys: Vec<String> = rows.data.unwrap()["RenderedRequestBlock"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["content_key"].as_str().unwrap().to_owned())
+        .collect();
+    keys.sort();
+    assert_eq!(keys, ["key-1", "key-42"]);
+    node.shutdown().await.expect("shut down test node");
 }
 
 #[nuclei::test]
@@ -2158,15 +2202,14 @@ async fn agent_message_request_sequence_and_inference_call_session_context_index
         HomePolicyIds, AGENT_MESSAGE_NAME, AGENT_OUTPUT_SEGMENT_NAME, INFERENCE_CALL_NAME,
     };
 
-    let ids = HomePolicyIds::node_store();
-    let base = baseline(ids);
+    let base = baseline(HomePolicyIds::node_store());
     let node = fresh_node().await;
 
     let msg_entry = base
         .iter()
         .find(|entry| entry.name == AGENT_MESSAGE_NAME)
         .expect("AgentMessage baseline");
-    node.add_collection(&ids.render(msg_entry.sdl))
+    crate::test_support::register_with_related(&node, msg_entry.sdl)
         .await
         .unwrap();
     let before_msg = node.get_collection(AGENT_MESSAGE_NAME).unwrap().unwrap();
@@ -2187,9 +2230,13 @@ async fn agent_message_request_sequence_and_inference_call_session_context_index
     let msg_input =
         gents_protocol::graphql::graphql_input_literal(&Value::Array(msg_rows)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_AgentMessage(input: {msg_input}) {{ _docID }} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentMessage(input: {msg_input}) {{ _docID }} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
 
@@ -2241,7 +2288,7 @@ async fn agent_message_request_sequence_and_inference_call_session_context_index
         .iter()
         .find(|entry| entry.name == INFERENCE_CALL_NAME)
         .expect("InferenceCall baseline");
-    node.add_collection(&ids.render(call_entry.sdl))
+    crate::test_support::register_with_related(&node, call_entry.sdl)
         .await
         .unwrap();
     let before_call = node.get_collection(INFERENCE_CALL_NAME).unwrap().unwrap();
@@ -2263,9 +2310,13 @@ async fn agent_message_request_sequence_and_inference_call_session_context_index
     let call_input =
         gents_protocol::graphql::graphql_input_literal(&Value::Array(call_rows)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_InferenceCall(input: {call_input}) {{ _docID }} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_InferenceCall(input: {call_input}) {{ _docID }} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
 
@@ -2320,9 +2371,11 @@ async fn agent_message_request_sequence_and_inference_call_session_context_index
 
     // Verify a retained row with `session_id: null` is also retrieved via the
     // composite index with bounded fetches rather than a full-node scan.
+    let hot = crate::test_support::bare_session(&node, "did:key:node", "sess-hot").await;
     let null_created = node
         .execute(
-            r#"mutation { create_InferenceCall(input: {
+            &r#"mutation { create_InferenceCall(input: {
+                _filed_underID: "{hot}",
                 call_id: "call-legacy-null",
                 node_did: "did:key:node",
                 call_kind: "inference",
@@ -2331,7 +2384,8 @@ async fn agent_message_request_sequence_and_inference_call_session_context_index
                 call_seq: 99,
                 queued_at: "2026-10-01T00:02:00Z",
                 context_accounting_json: "{}"
-            }) { _docID } }"#,
+            }) { _docID } }"#
+                .replace("{hot}", &hot),
         )
         .await;
     assert!(!null_created.has_errors(), "{:?}", null_created.errors);
@@ -2365,7 +2419,7 @@ async fn agent_message_request_sequence_and_inference_call_session_context_index
         .iter()
         .find(|entry| entry.name == AGENT_OUTPUT_SEGMENT_NAME)
         .expect("AgentOutputSegment baseline");
-    node.add_collection(&ids.render(seg_entry.sdl))
+    crate::test_support::register_with_related(&node, seg_entry.sdl)
         .await
         .unwrap();
     let seg_indexes: Vec<_> = ORDINARY_INDEXES
@@ -2412,9 +2466,15 @@ async fn agent_message_request_sequence_and_inference_call_session_context_index
     let seg_input =
         gents_protocol::graphql::graphql_input_literal(&Value::Array(seg_rows)).unwrap();
     let created = node
-        .execute(&format!(
-            "mutation {{ create_AgentOutputSegment(input: {seg_input}) {{ _docID }} }}"
-        ))
+        .execute(
+            &crate::test_support::filed_rows(
+                &node,
+                &format!(
+                    "mutation {{ create_AgentOutputSegment(input: {seg_input}) {{ _docID }} }}"
+                ),
+            )
+            .await,
+        )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
     let live_tip_query = r#"query { AgentOutputSegment(filter: {

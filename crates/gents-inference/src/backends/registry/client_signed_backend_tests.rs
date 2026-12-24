@@ -132,20 +132,22 @@ async fn user_signed_backend_separates_metadata_and_private_credential() -> anyh
         .await?;
     // The runtime observes configuration through its Node relationship, as
     // in production; native ACP has no Node fallback.
+    let node_doc = gents_store::graphql::created_doc_id(&node_response, "Node")?;
     access
         .add_actor_relationship(
             "Node",
-            &gents_store::graphql::created_doc_id(&node_response, "Node")?,
+            &node_doc,
             "runtime_reader",
             &identity::Did::new(runtime.did())?,
         )
         .await?;
     let legacy = access.transact_write("test.backend.protected_legacy", |txn| {
         let runtime_did = runtime.did();
+        let node_doc = &node_doc;
         Box::pin(async move {
             txn.execute_client_signed_create(
                 "mutation($input: InferenceBackendMutationInputArg!) { create_InferenceBackend(input:$input) { _docID _version { cid } } }",
-                &json!({"input": {"node_did":runtime_did,"backend_id":"legacy", "name":"legacy", "provider_kind":"OpenAiCompatible", "endpoint":"https://provider.example", "auth":{"kind":"api_key", "key":"legacy-secret"}}}),
+                &json!({"input": {"_nodeID":node_doc,"node_did":runtime_did,"backend_id":"legacy", "name":"legacy", "provider_kind":"OpenAiCompatible", "endpoint":"https://provider.example", "auth":{"kind":"api_key", "key":"legacy-secret"}}}),
                 gents_protocol::schemas::INFERENCE_BACKEND,
             ).await
         })

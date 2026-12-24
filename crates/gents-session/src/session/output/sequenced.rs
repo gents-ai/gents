@@ -10,7 +10,7 @@ use super::reconstruct::{preload_request_output_segments, reconstruct_scoped_mes
 use super::replay_candidates::{provider_coordinate_for_candidate, recovered_provider_provenance};
 use super::replay_violation;
 use gents_protocol::output::rows::{decode_transcript_message_row, AGENT_MESSAGE_FIELDS};
-use gents_protocol::session::session_scope_filter;
+use gents_protocol::session::filed_session_scope_filter;
 
 /// The owned loop rebuilds context, prompt and folded messages from admission
 /// input. Other publications belonging to that request (notably tool results
@@ -78,7 +78,7 @@ pub async fn load_sequenced_messages_using(
         exclude_request_doc_id,
         replay_profile,
     } = filter;
-    let session_scope = session_scope_filter(node_did, session_id, requester_did);
+    let session_scope = filed_session_scope_filter(node_did, session_id, requester_did);
     let mut bounds = Vec::new();
     if let Some(sequence) = after_sequence {
         bounds.push(format!("_gt: {sequence}"));
@@ -144,6 +144,7 @@ pub async fn load_sequenced_messages_using(
         access,
         &output_requests,
         node_did,
+        session_id,
         requester_did,
         &mut cache,
     )

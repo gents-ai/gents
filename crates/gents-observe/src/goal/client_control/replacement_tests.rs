@@ -65,21 +65,21 @@ async fn drive_replacement(c: &ReplacementInput<String, String>) -> ReplacementO
         .await
         .unwrap();
     let owner = escape_graphql_string(identity.did());
-    agent_access.write("test.replacement_usage", &format!(r#"mutation {{add_InferenceCall(input: {{
+    agent_access.write("test.replacement_usage", &gents_store::test_support::filed_rows_as(&agent_access, &format!(r#"mutation {{create_InferenceCall(input: {{
         call_id: "old-usage", runtime_instance_id: "contract", request_id: "{PARENT}",
         request_doc_id: "{}", call_seq: 1, backend_id: "contract", agent_did: "{}",
         node_did: "{owner}", call_kind: "inference", attempt: 1, call_state: "completed",
         queued_at: "2026-01-01T00:00:00Z", started_at: "2026-01-01T00:00:00Z", ended_at: "2026-01-01T00:00:01Z",
         priority: 0, queue_depth_at_enqueue: 0, controller_generation: 1, backend_config_fingerprint: "contract",
         prompt_tokens: {}, completion_tokens: 0
-    }}) {{_docID}}}}"#, escape_graphql_string(old_root), escape_graphql_string(fixture.agent.did()), c.session_usage)).await.unwrap();
+    }}) {{_docID}}}}"#, escape_graphql_string(old_root), escape_graphql_string(fixture.agent.did()), c.session_usage)).await).await.unwrap();
     let old_claim = deterministic_goal_creation_key(identity.did(), SESSION);
-    agent_access.write("test.replacement_original_claim", &format!(r#"mutation {{create_GoalCreationClaim(input: {{
+    agent_access.write("test.replacement_original_claim", &gents_store::test_support::filed_rows_as(&agent_access, &format!(r#"mutation {{create_GoalCreationClaim(input: {{
         creation_key: "{}", goal_id: "{}", node_did: "{owner}", session_id: "{SESSION}",
         session_doc_id: "{}", agent_did: "{}",
         objective: "Finish the original work", token_budget: 1000, created_at: "2026-01-01T00:00:00Z"
     }}) {{_docID}}}}"#, escape_graphql_string(&old_claim), escape_graphql_string(&fixture.goal.goal_id),
-        escape_graphql_string(&session.doc_id), escape_graphql_string(&session.session.agent_did))).await.unwrap();
+        escape_graphql_string(&session.doc_id), escape_graphql_string(&session.session.agent_did))).await).await.unwrap();
     let original = fixture.current_goal().await;
     let mut historical_doc = None;
     if !c.before.retained.is_empty() {
@@ -100,7 +100,7 @@ async fn drive_replacement(c: &ReplacementInput<String, String>) -> ReplacementO
             let input = &input;
             Box::pin(async move {
                 let created = txn.execute_with_variables(
-                    "mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}", &json!({"input":input}),
+                    "mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}", &gents_store::test_support::filed_variables_in_txn(txn, "Goal", json!({"input":input})).await,
                 ).await?;
                 Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(&created, "Goal")?)
             })
@@ -123,17 +123,21 @@ async fn drive_replacement(c: &ReplacementInput<String, String>) -> ReplacementO
         agent_access
             .write(
                 "test.replacement_conflicting_claim",
-                &format!(
-                    r#"mutation {{create_GoalCreationClaim(input: {{
+                &gents_store::test_support::filed_rows_as(
+                    &agent_access,
+                    &format!(
+                        r#"mutation {{create_GoalCreationClaim(input: {{
             creation_key: "{}", goal_id: "{}", node_did: "{owner}", session_id: "{SESSION}",
             session_doc_id: "{}", agent_did: "{}",
             objective: "earlier", token_budget: 1000, created_at: "2026-01-01T00:00:00Z"
         }}) {{_docID}}}}"#,
-                    escape_graphql_string(&fresh_identity.creation_key),
-                    escape_graphql_string(&fresh_identity.goal_id),
-                    escape_graphql_string(&session.doc_id),
-                    escape_graphql_string(&session.session.agent_did)
-                ),
+                        escape_graphql_string(&fresh_identity.creation_key),
+                        escape_graphql_string(&fresh_identity.goal_id),
+                        escape_graphql_string(&session.doc_id),
+                        escape_graphql_string(&session.session.agent_did)
+                    ),
+                )
+                .await,
             )
             .await
             .unwrap();

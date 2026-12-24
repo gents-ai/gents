@@ -11,12 +11,11 @@ async fn append_sequence_index_fetches_only_latest_header() {
     for sequence in 1..=49 {
         let response = gents_store::config_client::ConfigAccess::write_local(
             &db.node,
-            "test.sequence_index",
-            &format!(
+            "test.sequence_index", &gents_store::test_support::filed_rows(&db.node, &format!(
                 r#"mutation {{ create_AgentMessage(input: {{node_did: "{}", session_id: "{}", requester_did: "reader-{sequence}", sequence: {sequence}}}) {{_docID}} }}"#,
                 escape_graphql_string(db.node_did()),
                 escape_graphql_string(session),
-            ),
+            )).await,
         ).await.unwrap();
         gents_store::graphql::created_doc_id(&response, "AgentMessage").unwrap();
     }
@@ -26,12 +25,11 @@ async fn append_sequence_index_fetches_only_latest_header() {
     ] {
         gents_store::config_client::ConfigAccess::write_local(
             &db.node,
-            "test.sequence_index",
-            &format!(
+            "test.sequence_index", &gents_store::test_support::filed_rows(&db.node, &format!(
                 r#"mutation {{ create_AgentMessage(input: {{node_did: "{}", session_id: "{}", sequence: 700}}) {{_docID}} }}"#,
                 escape_graphql_string(owner),
                 escape_graphql_string(other_session),
-            ),
+            )).await,
         ).await.unwrap();
     }
     let latest = access.execute(&query).await.unwrap();
@@ -61,23 +59,21 @@ async fn append_sequence_index_fetches_only_latest_header() {
     ] {
         gents_store::config_client::ConfigAccess::write_local(
             &db.node,
-            "test.sequence_index",
-            &format!(
+            "test.sequence_index", &gents_store::test_support::filed_rows(&db.node, &format!(
                 r#"mutation {{ create_AgentMessage(input: {{node_did: "{}", session_id: "{}", message_key: "{}", sequence: {sequence}}}) {{_docID}} }}"#,
                 escape_graphql_string(db.node_did()),
                 escape_graphql_string(row_session),
                 escape_graphql_string(key),
-            ),
+            )).await,
         ).await.unwrap();
     }
     let duplicate = gents_store::config_client::ConfigAccess::write_local(
         &db.node,
-        "test.sequence_index_duplicate",
-        &format!(
+        "test.sequence_index_duplicate", &gents_store::test_support::filed_rows(&db.node, &format!(
             r#"mutation {{ create_AgentMessage(input: {{node_did: "{}", session_id: "{}", message_key: "duplicate-maximum", sequence: 49}}) {{_docID}} }}"#,
             escape_graphql_string(db.node_did()),
             escape_graphql_string(session),
-        ),
+        )).await,
     )
     .await
     .expect_err("a committed session sequence cannot be claimed twice");
@@ -131,7 +127,7 @@ async fn append_sequence_excludes_foreign_session_messages_and_reservations() {
         ("own-reservation", db.node_did(), 5),
         ("foreign-reservation", "did:key:foreign", 900),
     ] {
-        let response = db.node.execute(&format!(r#"mutation {{ create_AgentToolCall(input:{{tool_call_id:"{}",session_id:"{}",node_did:"{}",message_sequence:{sequence},await_mode:"background"}}){{_docID}} }}"#, escape_graphql_string(id), escape_graphql_string(session), escape_graphql_string(owner))).await;
+        let response = db.node.execute( &gents_store::test_support::filed_rows(&db.node, &format!(r#"mutation {{ create_AgentToolCall(input:{{tool_call_id:"{}",session_id:"{}",node_did:"{}",message_sequence:{sequence},await_mode:"background"}}){{_docID}} }}"#, escape_graphql_string(id), escape_graphql_string(session), escape_graphql_string(owner))).await).await;
         assert!(!response.has_errors(), "{:?}", response.errors);
     }
     let txn = ConfigApplyTxn::begin_local(&db.node, None).await.unwrap();

@@ -67,6 +67,7 @@ pub(crate) async fn trigger_config_changed(
     let doc_id_list = doc_ids.iter().cloned().collect::<Vec<_>>();
     let owner = node_did.to_owned();
     let owner_escaped = escape_graphql_string(node_did);
+    let node_doc_id = view.node.doc_id.clone();
     let queries = doc_id_list
         .chunks(TRIGGER_CHECK_CHUNK_SIZE)
         .map(|chunk| {
@@ -89,15 +90,28 @@ pub(crate) async fn trigger_config_changed(
         move |txn| {
             let queries = queries.clone();
             let owner = owner.clone();
+            let node_doc_id = node_doc_id.clone();
             Box::pin(async move {
+                let mut admission =
+                    gents_store::config_client::ConfigurationRows::begin(txn, &owner, &node_doc_id)
+                        .await?;
                 let mut rows_by_doc_id = RapidHashMap::default();
                 let mut ignored_unknown_kinds = RapidHashMap::default();
                 for query in &queries {
-                    let response = txn.execute(query).await?;
+                    let mut response = txn.execute(query).await?;
+                    let contained = match (&mut admission, response.get_mut("data")) {
+                        (Some(admission), Some(data)) => {
+                            admission
+                                .admit(Collection::Trigger.graphql_type(), data)
+                                .await?
+                        }
+                        _ => RapidHashSet::default(),
+                    };
                     let decoded = super::load::decode_collection_records::<Trigger>(
                         response.get("data"),
                         &owner,
                         Collection::Trigger,
+                        &contained,
                         &mut ignored_unknown_kinds,
                     )?;
                     for ((_, trigger_id), record) in decoded.iter() {

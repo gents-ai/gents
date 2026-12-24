@@ -280,11 +280,6 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
         ],
     },
     OrdinaryIndex {
-        collection: gents_protocol::schemas::RENDERED_REQUEST_BLOCK_NAME,
-        name: "RenderedRequestBlock_content_key_session_doc_id",
-        fields: &[asc("content_key"), asc("session_doc_id")],
-    },
-    OrdinaryIndex {
         collection: gents_protocol::schemas::AGENT_TOOL_CONTROL_CLAIM_NAME,
         name: "AgentToolControlClaim_agent_did_settled",
         fields: &[asc("agent_did"), asc("settled")],

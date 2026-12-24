@@ -116,6 +116,7 @@ pub struct RunningDesktop {
     pub core: Arc<ClientRuntime>,
     pub runtime: gents::client_test_support::ServedRuntimeHome,
     pub lead: gents_protocol::agent_identity::AgentIdentityBinding,
+    pub worker: gents_protocol::agent_identity::AgentIdentityBinding,
     pub provider: gents_inference::test_support::scripted_backend::ScriptedBackend,
     running: Option<gents::runtime::embedded::RunningRuntime>,
     _directory: TempDir,
@@ -196,6 +197,7 @@ impl RunningDesktop {
                             serde_json::json!({
                                 "node_did": runtime.node_did(),
                                 "tools_id": "worker-tools",
+                                "agents": {"enabled": true},
                                 "host": {"root": root, "files": {"mode": "ReadWrite"}},
                             }),
                         ),
@@ -216,7 +218,7 @@ impl RunningDesktop {
                 root.to_str().unwrap(),
                 None,
                 true,
-                &[lead.agent_did.clone(), worker.agent_did],
+                &[lead.agent_did.clone(), worker.agent_did.clone()],
             )
             .await
             .unwrap();
@@ -228,6 +230,7 @@ impl RunningDesktop {
             core,
             runtime,
             lead,
+            worker,
             provider,
             running: Some(running),
             _directory: directory,
@@ -337,6 +340,23 @@ impl RunningDesktop {
         )
         .await["AgentRequest"][0]
             .clone()
+    }
+
+    /// Publishes where the runtime serves, which its Agents need to start one
+    /// another's sessions.
+    pub fn publish_endpoint(&self) {
+        std::fs::write(
+            self.runtime
+                .home_path()
+                .join(gents_store::local::home::RUNTIME_STATE_FILE_NAME),
+            serde_json::json!({
+                "graphql": self.runtime.graphql(),
+                "node_name": "Served Runtime",
+                "node_did": self.node_did(),
+            })
+            .to_string(),
+        )
+        .unwrap();
     }
 
     pub async fn shutdown(mut self) {
@@ -959,7 +979,7 @@ pub async fn seed_served_job_row(
                 let response = txn
                     .execute_with_variables(
                         "mutation($input: AgentToolCallMutationInputArg!) { create_AgentToolCall(input: $input) {_docID} }",
-                        &serde_json::json!({"input": call}),
+                        &gents_store::test_support::filed_under(call, session_doc),
                     )
                     .await?;
                 let row = gents_store::graphql::created_doc_id(&response, "AgentToolCall")?;
@@ -1008,7 +1028,12 @@ pub async fn seed_served_job_row(
                     let response = txn
                         .execute_with_variables(
                             gents_protocol::output::rows::CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                            &output_segment_create_variables(&segment)?,
+                            &gents_store::test_support::filed_variables_in_txn(
+                                txn,
+                                "AgentOutputSegment",
+                                output_segment_create_variables(&segment)?,
+                            )
+                            .await,
                         )
                         .await?;
                     let doc =
@@ -1069,7 +1094,7 @@ pub async fn seed_served_tool_call(
                 let response = txn
                     .execute_with_variables(
                         "mutation($input: AgentToolCallMutationInputArg!) { create_AgentToolCall(input: $input) {_docID} }",
-                        &serde_json::json!({"input": call}),
+                        &gents_store::test_support::filed_under(call, session_doc),
                     )
                     .await?;
                 let row = gents_store::graphql::created_doc_id(&response, "AgentToolCall")?;

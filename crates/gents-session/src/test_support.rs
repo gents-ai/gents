@@ -218,16 +218,38 @@ impl ScopedWatcherFixture {
                 let input = &input;
                 let agent = &agent;
                 Box::pin(async move {
+                    if let (Some(node_did), Some(session_id)) =
+                        (input["node_did"].as_str(), input["session_id"].as_str())
+                    {
+                        crate::session::ensure_session_in_txn(
+                            txn,
+                            crate::session::NewAgentSession {
+                                session_id,
+                                node_did,
+                                agent_did: agent.as_str(),
+                                requester_did: input["requester_did"].as_str(),
+                                title: None,
+                                provenance: None,
+                                created_at: "2026-01-01T00:00:00Z",
+                            },
+                        )
+                        .await?;
+                    }
                     let created = txn
                         .execute_client_signed_create(
                             "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                            &serde_json::json!({"input": input}),
+                            &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(input)).await}),
                             gents_protocol::schemas::AGENT_REQUEST,
                         )
                         .await?;
                     let doc_id = gents_store::graphql::created_doc_id(&created, "AgentRequest")?;
                     txn.add_actor_relationship("AgentRequest", &doc_id, "working_agent", agent)
                         .await?;
+                    if let (Some(node_did), Some(session_id)) =
+                        (input["node_did"].as_str(), input["session_id"].as_str())
+                    {
+                        grant_session_worker_in_txn(txn, node_did, session_id, agent).await?;
+                    }
                     Ok::<_, anyhow::Error>(doc_id)
                 })
             })
@@ -537,6 +559,70 @@ pub async fn stage_agent_owned_session_in_txn(
     Ok(session.doc_id)
 }
 
+/// Makes `agent` the working Agent of the session its fixture created, as the
+/// session owner does for the Agent a session names.
+pub async fn grant_session_worker_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+    agent: &identity::Did,
+) -> anyhow::Result<()> {
+    let session = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+        txn, node_did, session_id,
+    )
+    .await?
+    .ok_or_else(|| anyhow::anyhow!("fixture session is not visible to its creator"))?;
+    txn.add_actor_relationship("AgentSession", &session.doc_id, "working_agent", agent)
+        .await?;
+    Ok(())
+}
+
+/// Creates `row` as `author`, filed under `session_id`, a session the author
+/// owns, whatever session the row names, and lets `reader` read it as that
+/// session's worker. Returns the row's document.
+pub async fn file_row(
+    author: &gents_store::config_client::ConfigAccess,
+    node_did: &str,
+    session_id: &str,
+    reader: &str,
+    (collection, schema): (&str, &str),
+    mut row: serde_json::Value,
+) -> String {
+    let mut filed = row.clone();
+    filed["session_id"] = session_id.into();
+    filed["node_did"] = node_did.into();
+    if filed["agent_did"].is_null() {
+        filed["agent_did"] = reader.into();
+    }
+    let filed = gents_store::test_support::filed_input_as(author, collection, filed).await;
+    row["_filed_underID"] = filed["_filed_underID"].clone();
+    let doc = author
+        .transact_write("test.file_row", |txn| {
+            let row = &row;
+            Box::pin(async move {
+                let created = txn
+                    .execute_client_signed_create(
+                        &format!("mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"),
+                        &serde_json::json!({ "input": row }),
+                        schema,
+                    )
+                    .await?;
+                Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(&created, collection)?)
+            })
+        })
+        .await
+        .expect("the author files its own row");
+    author
+        .transact_write("test.file_row_reader", |txn| {
+            Box::pin(async move {
+                grant_session_worker_in_txn(txn, node_did, session_id, &reader.parse()?).await
+            })
+        })
+        .await
+        .expect("the author lets the reader read its session");
+    doc
+}
+
 /// Makes the session owners' warnings visible to a scoped subscriber: tracing
 /// caches callsite interest globally, so a scoped subscriber sees an event only
 /// when a global default has enabled its target first.
@@ -569,6 +655,42 @@ impl tracing::Subscriber for CapturedTargetSubscriber {
     fn enter(&self, _span: &tracing::Id) {}
 
     fn exit(&self, _span: &tracing::Id) {}
+}
+
+/// The Agent `agent_did` with every field an Agent row requires, created by
+/// the caller `access` acts for when the home holds none.
+pub async fn ensure_fixture_agent(
+    access: &ConfigAccess,
+    node_did: &str,
+    agent_did: &str,
+) -> String {
+    access
+        .transact_write("test.fixture_agent", |txn| {
+            Box::pin(async move {
+                let held = txn
+                    .execute(&format!(
+                        r#"{{ Agent(filter: {{ agent_did: {{ _eq: "{}" }} }}) {{ _docID }} }}"#,
+                        gents_store::graphql::escape_graphql_string(agent_did)
+                    ))
+                    .await?;
+                if let Some(doc_id) = held["data"]["Agent"][0]["_docID"].as_str() {
+                    return Ok::<_, anyhow::Error>(doc_id.to_owned());
+                }
+                let created = txn
+                    .execute_client_signed_create(
+                        "mutation($input: AgentMutationInputArg!) { create_Agent(input: $input) { _docID } }",
+                        &serde_json::json!({"input": {
+                            "node_did": node_did, "agent_did": agent_did,
+                            "creation_nonce": agent_did, "inference_profile_id": "fixture",
+                        }}),
+                        gents_protocol::schemas::AGENT,
+                    )
+                    .await?;
+                Ok(gents_store::graphql::created_doc_id(&created, "Agent")?)
+            })
+        })
+        .await
+        .unwrap()
 }
 
 pub async fn seed_owned_agent(
@@ -758,7 +880,7 @@ pub async fn fork_reader_node(
         runtime.did(),
         "Default fixture agent",
         &binding,
-        &admin,
+        &client,
     )
     .await;
     gents_documents::test_support::set_test_default_agent_as(
@@ -980,11 +1102,11 @@ pub async fn record_running_request_as(
                         let created = txn
                             .execute_with_variables(
                                 "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                                &serde_json::json!({"input": {
+                                &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({
                                     "node_did": node_did, "session_id": session_id,
                                     "requester_did": row["requester_did"], "agent_did": row["agent_did"],
                                     "created_at": row["created_at"],
-                                }}),
+                                })).await}),
                             )
                             .await?;
                         gents_store::graphql::created_doc_id(&created, "AgentSession")?

@@ -95,19 +95,24 @@ async fn a_seed_observation_reads_its_fired_request_beside_a_failed_fire() {
         &access,
         "eval.test.seed_race_lineage",
         "AgentRequest",
-        &json!({
-            "request_id": "fired",
-            "node_did": home.did(),
-            "requester_did": home.did(),
-            "agent_did": "did:test:new-agent",
-            "session_id": "s-1",
-            "content": "x",
-            "execution_origin": "event",
-            "lifecycle_state": "completed",
-            "created_at": "2026-01-01T00:00:00Z",
-            "caused_by_trigger_id": "seed-trigger",
-            "caused_by_source_doc_id": doc_id,
-        }),
+        &gents_store::test_support::filed_input_as(
+            &access,
+            "AgentRequest",
+            json!({
+                "request_id": "fired",
+                "node_did": home.did(),
+                "requester_did": home.did(),
+                "agent_did": "did:test:new-agent",
+                "session_id": "s-1",
+                "content": "x",
+                "execution_origin": "event",
+                "lifecycle_state": "completed",
+                "created_at": "2026-01-01T00:00:00Z",
+                "caused_by_trigger_id": "seed-trigger",
+                "caused_by_source_doc_id": doc_id,
+            }),
+        )
+        .await,
         None,
     )
     .await

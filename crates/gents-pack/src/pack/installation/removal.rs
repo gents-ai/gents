@@ -329,12 +329,20 @@ async fn selected_plugin_references_excluding(
     excluded_agents: &BTreeSet<String>,
     ignored_tools: &BTreeSet<String>,
 ) -> Result<SelectedPluginReferences> {
-    let owner = escape_graphql_string(owner);
-    let response = access.execute_read(&format!(r#"{{
-        Agent(filter: {{node_did: {{_eq: "{owner}"}}}}) {{agent_did creation_nonce node_did context_id inference_profile_id}}
-        AgentContext(filter: {{node_did: {{_eq: "{owner}"}}}}) {{context_id node_did tools_id}}
-        Tools(filter: {{node_did: {{_eq: "{owner}"}}}}) {{tools_id node_did integrations}}
-    }}"#)).await?;
+    let node_did = escape_graphql_string(owner);
+    let mut response = access.execute_configuration_read(owner, &format!(r#"{{
+        Agent(filter: {{node_did: {{_eq: "{node_did}"}}}}) {{_docID tenant_id agent_did creation_nonce node_did context_id inference_profile_id}}
+        AgentContext(filter: {{node_did: {{_eq: "{node_did}"}}}}) {{_docID tenant_id context_id node_did tools_id}}
+        Tools(filter: {{node_did: {{_eq: "{node_did}"}}}}) {{_docID tenant_id tools_id node_did integrations}}
+    }}"#), &["Agent", "AgentContext", "Tools"]).await?;
+    for name in ["Agent", "AgentContext", "Tools"] {
+        for row in response["data"][name].as_array_mut().into_iter().flatten() {
+            if let Some(row) = row.as_object_mut() {
+                row.remove("_docID");
+                row.remove("tenant_id");
+            }
+        }
+    }
     let agents: Vec<Agent> = serde_json::from_value(response["data"]["Agent"].clone())
         .context("reading agents before plugin removal")?;
     let contexts: Vec<AgentContext> =

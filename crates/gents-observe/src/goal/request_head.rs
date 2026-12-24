@@ -592,12 +592,13 @@ pub(crate) async fn assignment_request_id_in_txn(
     };
     let rendered = {
         use gents_protocol::document_query::{
-            fields::agent_request as fields, Filter, Query, Selection,
+            fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
         };
         Query::select(Selection::new().field(fields::REQUEST_ID))
             .filter(Filter::eq(fields::DOC_ID, root))
             .filter(Filter::eq(fields::NODE_DID, &goal.node_did))
             .filter(Filter::eq(fields::SESSION_ID, &goal.session_id))
+            .filter(filed_under_session(&goal.node_did, &goal.session_id))
             .render()
     };
     let response = txn.run(&rendered).await?;

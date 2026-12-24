@@ -140,10 +140,12 @@ impl Fixture {
                 .await
                 .unwrap();
             if node_did == runtime.did() {
-                user_access
-                    .add_actor_relationship("Node", &created, "runtime_reader", &runtime_did)
-                    .await
-                    .unwrap();
+                for relation in ["runtime_reader", "tenant_creator"] {
+                    user_access
+                        .add_actor_relationship("Node", &created, relation, &runtime_did)
+                        .await
+                        .unwrap();
+                }
             }
         }
         let route = runtime_access
@@ -1518,6 +1520,7 @@ async fn cursor_seed_matches_lean_across_transports() {
         &runtime_access,
         "Tenant",
         serde_json::json!({
+            "_nodeID": node_doc,
             "tenant_id": "tenant-a",
             "node_did": runtime.did(),
             "display_name": "Tenant A",

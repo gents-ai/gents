@@ -42,6 +42,16 @@ async fn native_workspace_publication_and_exclusive_admission() -> anyhow::Resul
     for (name, schema, resource) in [
         ("Agent", gents_protocol::schemas::AGENT, "agents"),
         (
+            "AgentSession",
+            gents_protocol::schemas::AGENT_SESSION,
+            "sessions",
+        ),
+        (
+            "AgentSessionInterrupt",
+            gents_protocol::schemas::AGENT_SESSION_INTERRUPT,
+            "session_interrupts",
+        ),
+        (
             "AgentRequest",
             gents_protocol::schemas::AGENT_REQUEST,
             "delivered_requests",
@@ -108,6 +118,9 @@ async fn native_workspace_publication_and_exclusive_admission() -> anyhow::Resul
         let doc = gents_store::graphql::created_doc_id(&response, "Agent")?;
         admin
             .add_actor_relationship("Agent", &doc, "reader", &creator.did().parse()?)
+            .await?;
+        admin
+            .add_actor_relationship("Agent", &doc, "executor", &binding.agent_did.parse()?)
             .await?;
         agent_docs.push(doc);
     }
@@ -332,7 +345,7 @@ async fn native_workspace_publication_and_exclusive_admission() -> anyhow::Resul
     .await?;
     let mut requests = Vec::new();
     for name in ["one", "two", "three"] {
-        let response = writer_access.write("test.workspace.request", &format!(r#"mutation {{create_AgentRequest(input: {{request_id: "{name}", purpose: "normal", node_did: "{}", requester_did: "{}", agent_did: "{}", session_id: "session", content: "work", created_at: "2026-11-05T00:00:00Z", workspace_id: "workspace", workspace_owner_node_did: "{}", workspace_authority: "readWrite", lifecycle_state: "pending"}}) {{_docID}}}}"#, user.did(), user.did(), writer.did(), user.did())).await?;
+        let response = writer_access.write("test.workspace.request", &gents_store::test_support::filed_rows_as(&writer_access, &format!(r#"mutation {{create_AgentRequest(input: {{request_id: "{name}", purpose: "normal", node_did: "{}", requester_did: "{}", agent_did: "{}", session_id: "session", content: "work", created_at: "2026-11-05T00:00:00Z", workspace_id: "workspace", workspace_owner_node_did: "{}", workspace_authority: "readWrite", lifecycle_state: "pending"}}) {{_docID}}}}"#, user.did(), user.did(), writer.did(), user.did())).await).await?;
         requests.push(gents_store::graphql::created_doc_id(
             &response,
             "AgentRequest",

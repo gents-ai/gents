@@ -6,8 +6,21 @@ use gents_store::identity::{GrantSet, NodeIdentity};
 /// share as itself, while another baseline holder can do neither.
 #[nuclei::test]
 async fn an_agent_revokes_the_share_it_granted() {
+    run_session_case(false).await;
+}
+
+#[nuclei::test]
+async fn session_children_require_parent_authority() {
+    run_session_case(true).await;
+}
+
+async fn run_session_case(check_child: bool) {
     let signed_home = gents_documents::test_support::SignedHome::start(
-        "revoke-follows-grant",
+        if check_child {
+            "session-child-scope"
+        } else {
+            "revoke-follows-grant"
+        },
         crate::test_support::no_lifecycle_plugins(),
     )
     .await;
@@ -79,6 +92,40 @@ async fn an_agent_revokes_the_share_it_granted() {
         .await
         .unwrap();
     let sibling_access = db.client_access(&sibling);
+    if check_child {
+        let visible = sibling_access
+            .execute("{ AgentSession { _docID } }")
+            .await
+            .unwrap();
+        assert!(visible["data"]["AgentSession"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|row| row["_docID"] != session));
+        for filed_under in [None, Some(session.as_str())] {
+            let variables = serde_json::json!({"input": {
+                "_filed_underID": filed_under, "session_doc_id": session,
+                "session_id": "shared-session", "node_did": node_did,
+                "message_key": "scope", "sequence": 42
+            }});
+            let refused = sibling_access
+                .transact_write("test.session_child_scope", |txn| {
+                    let variables = &variables;
+                    Box::pin(async move {
+                        txn.execute_client_signed_create(
+                            "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
+                            variables,
+                            gents_protocol::schemas::AGENT_MESSAGE,
+                        )
+                        .await
+                    })
+                })
+                .await
+                .expect_err("only a writer of the session files a message");
+            assert!(refused.is_create_refused(), "{filed_under:?}: {refused:#}");
+        }
+        return;
+    }
     let grantee = key("revoke-follows-grant-grantee");
     gents_store::test_support::grant_operator_user(&node, &root, &grantee).await;
     let grantee_did = identity::Did::new(grantee.did()).unwrap();

@@ -9,7 +9,7 @@ use crate::backends::registry::backend_fields;
 
 use super::*;
 use crate::auth::credential::{
-    oauth_credential_id, resolve_oauth_credential, test_support, upsert_oauth_credential,
+    oauth_credential_id, resolve_oauth_credential, test_support, upsert_oauth_credential_on,
     AccountPick,
 };
 
@@ -49,8 +49,8 @@ fn credential(node_did: &str, account_ref: Option<&str>, key: Option<&str>) -> O
     }
 }
 
-async fn seed(node: &Arc<EmbeddedNode>, row: &OAuthCredential) -> String {
-    upsert_oauth_credential(node, row)
+async fn seed(owner: &ConfigAccess, row: &OAuthCredential) -> String {
+    upsert_oauth_credential_on(owner, row)
         .await
         .expect("seed credential")
 }
@@ -99,22 +99,21 @@ const OPENROUTER_KEY_BODY: &str =
     r#"{"data":{"limit":20,"limit_remaining":15,"limit_reset":"daily"}}"#;
 
 async fn sign_in(
-    node: &Arc<EmbeddedNode>,
+    owner: &ConfigAccess,
     node_did: &str,
     provider: &str,
     expires_at: DateTime<Utc>,
     account_id: Option<&str>,
 ) {
-    let access = crate::auth::credential::runtime_credential_access(node, node_did).unwrap();
-    test_support::seed_credential(&access, node_did, provider, expires_at).await;
+    test_support::seed_credential(owner, node_did, provider, expires_at).await;
     if let Some(account_id) = account_id {
         let mut row =
-            resolve_oauth_credential(&access, node_did, provider, AccountPick::Reference(None))
+            resolve_oauth_credential(owner, node_did, provider, AccountPick::Reference(None))
                 .await
                 .unwrap()
                 .expect("row");
         row.account_id = Some(account_id.to_string());
-        upsert_oauth_credential(node, &row).await.unwrap();
+        upsert_oauth_credential_on(owner, &row).await.unwrap();
     }
 }
 
@@ -216,7 +215,7 @@ async fn read_codex_sends_account_header_to_the_backend_host_and_stores_endpoint
     let node = db.node.clone();
     let did = db.node_identity.did();
     sign_in(
-        &node,
+        &db.user_access,
         did,
         CODEX,
         Utc::now() + Duration::hours(1),
@@ -288,7 +287,14 @@ async fn read_grok_sends_identity_headers_and_credits_query() {
     let node = db.node.clone();
     let did = db.node_identity.did();
     let provider = crate::clients::xai_grok::XAI_OAUTH_PROVIDER;
-    sign_in(&node, did, provider, Utc::now() + Duration::hours(1), None).await;
+    sign_in(
+        &db.user_access,
+        did,
+        provider,
+        Utc::now() + Duration::hours(1),
+        None,
+    )
+    .await;
     let (url, handle) = test_support::one_shot_token_server(
         200,
         r#"{"config":{"creditUsagePercent":30,"currentPeriod":{"start":"2100-01-01T00:00:00Z","end":"2100-01-08T00:00:00Z"}}}"#,
@@ -406,7 +412,14 @@ async fn read_claude_on_refresh_sends_the_oauth_beta() {
     let node = db.node.clone();
     let did = db.node_identity.did();
     let provider = crate::auth::claude::CLAUDE_OAUTH_PROVIDER;
-    sign_in(&node, did, provider, Utc::now() + Duration::hours(1), None).await;
+    sign_in(
+        &db.user_access,
+        did,
+        provider,
+        Utc::now() + Duration::hours(1),
+        None,
+    )
+    .await;
     let (url, handle) = test_support::one_shot_token_server(
         200,
         r#"{"five_hour":{"utilization":25.0,"resets_at":"2100-01-01T00:00:00Z"},"seven_day":null}"#,
@@ -467,7 +480,14 @@ async fn read_expired_sign_in_refreshes_through_the_owner_then_reads() {
     .await;
     let node = db.node.clone();
     let did = db.node_identity.did();
-    sign_in(&node, did, CODEX, Utc::now() - Duration::hours(1), None).await;
+    sign_in(
+        &db.user_access,
+        did,
+        CODEX,
+        Utc::now() - Duration::hours(1),
+        None,
+    )
+    .await;
     let token =
         test_support::unsigned_jwt(json!({ "exp": (Utc::now() + Duration::hours(1)).timestamp() }));
     let token_body: &'static str = Box::leak(
@@ -588,7 +608,7 @@ async fn read_guard_recent_open_is_skipped_but_refresh_reads_again() {
         "GET /api/v1/key HTTP/1.1"
     );
 
-    sign_in(&node, did, CODEX, now - Duration::hours(1), None).await;
+    sign_in(&db.user_access, did, CODEX, now - Duration::hours(1), None).await;
     let account = UsageAccount::Credential {
         doc_id: None,
         node_did: did.to_string(),
@@ -636,7 +656,14 @@ async fn read_guard_refresh_failure_is_sign_in_expired() {
     .await;
     let node = db.node.clone();
     let did = db.node_identity.did();
-    sign_in(&node, did, CODEX, Utc::now() - Duration::hours(1), None).await;
+    sign_in(
+        &db.user_access,
+        did,
+        CODEX,
+        Utc::now() - Duration::hours(1),
+        None,
+    )
+    .await;
     let (token_url, token_handle) =
         test_support::one_shot_token_server(401, r#"{"error":"invalid_grant"}"#).await;
     let _bearer = codex_bearer_refreshing_at(&node, did, &token_url);
@@ -700,7 +727,7 @@ async fn read_guard_disabled_account_is_not_read() {
 
     let mut row = credential(did, None, Some("acct-key-a"));
     row.enabled = false;
-    seed(&node, &row).await;
+    seed(&db.user_access, &row).await;
     let codex = backend(
         did,
         "ChatGptCodex",
@@ -833,7 +860,14 @@ async fn node_read_outcomes_hold_no_secrets() {
     .into_parts();
     let node = db.node.clone();
     let did = db.node_identity.did();
-    sign_in(&node, did, GROK, Utc::now() + Duration::hours(1), None).await;
+    sign_in(
+        &user_access,
+        did,
+        GROK,
+        Utc::now() + Duration::hours(1),
+        None,
+    )
+    .await;
     store_backends(
         &user_access,
         &[oauth_backend(
@@ -886,7 +920,7 @@ fn used_u64(stored: Option<UsageObservation>, label: &str) -> Option<u64> {
 #[nuclei::test]
 async fn usage_cache_runtime_replacement_follows_the_lean_model() {
     for case in gents_lean_vocab::families::usage_cache_runtime_replacement::cases() {
-        let (db, _user, _user_access) = gents_documents::test_support::SignedHome::start(
+        let (db, _user, user_access) = gents_documents::test_support::SignedHome::start(
             "usage-observation",
             gents_store::node_extension::Extensions::none(),
         )
@@ -896,7 +930,7 @@ async fn usage_cache_runtime_replacement_follows_the_lean_model() {
         let did = db.node_identity.did();
         let cache = UsageCache::default();
         let row = credential(did, None, Some("same-provider-account"));
-        seed(&node, &row).await;
+        seed(&user_access, &row).await;
         let access = local(&node);
         let original = resolve_oauth_credential(&access, did, CODEX, AccountPick::Reference(None))
             .await
@@ -922,7 +956,7 @@ async fn usage_cache_runtime_replacement_follows_the_lean_model() {
                 .unwrap(),
             "primary",
         );
-        access
+        user_access
             .transact_write("test.remove", |txn| {
                 let credential_id = row.credential_id.clone();
                 Box::pin(async move {
@@ -932,7 +966,7 @@ async fn usage_cache_runtime_replacement_follows_the_lean_model() {
             .await
             .unwrap();
         let replacement = crate::auth::credential::store_sign_in(
-            &access,
+            &user_access,
             credential(did, None, Some("same-provider-account")),
             Some("replacement"),
         )

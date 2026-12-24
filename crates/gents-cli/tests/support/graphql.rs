@@ -215,7 +215,8 @@ async fn execute_as(
 ) -> Result<Value> {
     let access = gents_store::config_client::ConfigAccess::Graphql(endpoint);
     if query.trim_start().starts_with("mutation") {
-        Ok(access.write("test.fixture", query).await?)
+        let query = gents_store::test_support::filed_rows_as(&access, query).await;
+        Ok(access.write("test.fixture", &query).await?)
     } else {
         Ok(access.execute(query).await?)
     }
@@ -226,6 +227,10 @@ pub async fn graphql_mutation_with_variables(
     query: &str,
     variables: &Value,
 ) -> Result<Value> {
+    let query = &gents_store::test_support::filed_rows_as(access, query).await;
+    let variables =
+        &gents_store::test_support::filed_create_variables_as(access, query, variables.clone())
+            .await;
     Ok(access
         .transact_write("test.fixture.variables", |txn| {
             let query = query.to_owned();

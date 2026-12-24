@@ -76,18 +76,22 @@ impl App {
             .sent
             .iter()
             .find(|sent| Some(&sent.request) == request.as_ref());
-        let reading = match (sent, request) {
+        let named = match (sent, tab.session.clone().zip(request.clone())) {
             _ if numbers.is_empty() => None,
             (Some(sent), _) => {
                 tab.input.fill(&numbers, sent.images.clone());
                 None
             }
-            (None, request) => request.clone().map(|request| (request, numbers)),
+            (None, named) => named,
         };
-        let read = reading.as_ref().map(|(request, _)| Intent::ReadSentImages {
-            tab: tab.id,
-            request: request.clone(),
-        });
+        let read = named
+            .clone()
+            .map(|(session, request)| Intent::ReadSentImages {
+                tab: tab.id,
+                session,
+                request,
+            });
+        let reading = named.map(|(_, request)| (request, numbers));
         tab.walk = Some(Walk {
             at: next,
             set_aside,

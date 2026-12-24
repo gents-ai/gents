@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use anyhow::Context as _;
 use defra_node::Node as EmbeddedNode;
 use gents_protocol::document_query::{
     fields::owed_delivery as fields, Create, Filter, Input, Query, Selection,
@@ -8,60 +9,47 @@ use gents_protocol::owed_delivery::OwedDeliveryRow;
 
 use super::{ConfigAccess, ConfigApplyTxn};
 
-/// Creates the record unless one with its key exists (Lean
-/// `Hooks.OwedDelivery.publishOne`). Returns the new document's ID.
+/// Creates the record under the runtime's Node unless the runtime already
+/// recorded its key (Lean `Hooks.OwedDelivery.publishOne`).
 async fn create_unless_present(
     txn: &ConfigApplyTxn<'_>,
     runtime: &identity::Did,
     row: &OwedDeliveryRow,
-) -> anyhow::Result<Option<String>> {
+) -> anyhow::Result<()> {
     txn.validate_runtime_actor(runtime)?;
-    let existing = txn
+    let mut existing = txn
         .run(
             &Query::select(Selection::doc_id())
                 .filter(Filter::eq(fields::DELIVERY_KEY, row.delivery_key.as_str()))
-                .limit(2)
                 .render(),
         )
         .await?;
+    txn.retain_rows_owned_by_actor(&mut existing, "OwedDelivery")
+        .await?;
     if !gents_protocol::graphql::graphql_rows_from_response(&existing, "OwedDelivery").is_empty() {
-        return Ok(None);
+        return Ok(());
     }
-    let input = Input::from_serialized(serde_json::to_value(row)?);
-    let created = txn.run(&Create::<fields::Doc>::new(input).render()).await?;
-    Ok(Some(gents_protocol::graphql::extract_mutation_doc_id(
-        &created,
-        "OwedDelivery",
-    )?))
+    let (node, _) = super::node_deferred_operation::published_node_in_txn(txn, runtime)
+        .await?
+        .context("the runtime has published no Node to file an owed delivery under")?;
+    let mut input = serde_json::to_value(row)?;
+    input["_nodeID"] = node.into();
+    let input = Input::from_serialized(input);
+    txn.run(&Create::<fields::Doc>::new(input).render()).await?;
+    Ok(())
 }
 
-/// Publishes one owed delivery as the runtime, in its own transaction, then
-/// links its Node parent the way a deferred operation is linked; a record left
-/// unlinked is linked by `recover_deferred_node_operations`.
+/// Publishes one owed delivery as the runtime, in its own transaction.
 async fn publish(
     access: &ConfigAccess,
     runtime: &identity::Did,
     row: &OwedDeliveryRow,
 ) -> anyhow::Result<()> {
-    let created = access
+    access
         .transact_write("hooks.owed_delivery.publish", |txn| {
             Box::pin(create_unless_present(txn, runtime, row))
         })
-        .await?;
-    let Some(doc_id) = created else {
-        return Ok(());
-    };
-    access
-        .transact_write("hooks.owed_delivery.link_parent", |txn| {
-            let doc_id = doc_id.as_str();
-            Box::pin(async move {
-                super::maybe_link_deferred_operation_in_txn(txn, "OwedDelivery", doc_id, runtime)
-                    .await
-                    .map_err(anyhow::Error::from)
-            })
-        })
-        .await?;
-    Ok(())
+        .await
 }
 
 /// Publishes the deliveries a committed transaction owes, as the runtime

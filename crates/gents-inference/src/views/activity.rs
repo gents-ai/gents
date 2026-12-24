@@ -1,4 +1,6 @@
-use gents_protocol::document_query::{fields::inference_call, Direction, Filter, Query, Selection};
+use gents_protocol::document_query::{
+    fields::inference_call, filed_under_session, Direction, Filter, Query, Selection,
+};
 use gents_protocol::usage::TokenUsageColumns;
 use gents_protocol::views::View;
 use serde::{Deserialize, Serialize};
@@ -41,12 +43,19 @@ enum CallFilter {
     Active,
     CompletedSince(String),
     Activity {
+        session_id: String,
         request_doc_id: String,
         edge: ActivityEdge,
     },
     Backend(String),
-    Contexts(Vec<String>),
-    ContextCall(String),
+    Contexts {
+        session_id: String,
+        request_doc_ids: Vec<String>,
+    },
+    ContextCall {
+        session_id: String,
+        request_id: String,
+    },
     SessionTargets(String),
 }
 
@@ -81,10 +90,12 @@ impl InferenceCalls {
 
     pub fn latest_activity(
         mut self,
+        session_id: impl Into<String>,
         request_doc_id: impl Into<String>,
         edge: ActivityEdge,
     ) -> Self {
         self.filter = CallFilter::Activity {
+            session_id: session_id.into(),
             request_doc_id: request_doc_id.into(),
             edge,
         };
@@ -97,13 +108,23 @@ impl InferenceCalls {
         self
     }
 
-    pub fn contexts(mut self, request_doc_ids: Vec<String>) -> Self {
-        self.filter = CallFilter::Contexts(request_doc_ids);
+    pub fn contexts(mut self, session_id: impl Into<String>, request_doc_ids: Vec<String>) -> Self {
+        self.filter = CallFilter::Contexts {
+            session_id: session_id.into(),
+            request_doc_ids,
+        };
         self
     }
 
-    pub fn context_call(mut self, request_id: impl Into<String>) -> Self {
-        self.filter = CallFilter::ContextCall(request_id.into());
+    pub fn context_call(
+        mut self,
+        session_id: impl Into<String>,
+        request_id: impl Into<String>,
+    ) -> Self {
+        self.filter = CallFilter::ContextCall {
+            session_id: session_id.into(),
+            request_id: request_id.into(),
+        };
         self.limit = Some(2);
         self
     }
@@ -168,7 +189,7 @@ impl View for InferenceCalls {
         }
         if matches!(
             self.filter,
-            CallFilter::Contexts(_) | CallFilter::ContextCall(_)
+            CallFilter::Contexts { .. } | CallFilter::ContextCall { .. }
         ) {
             selection = selection.field(inference_call::CONTEXT_ACCOUNTING_JSON);
         }
@@ -195,6 +216,7 @@ impl View for InferenceCalls {
                 .order_by(inference_call::ENDED_AT, Direction::Desc)
                 .order_by(inference_call::CALL_ID, Direction::Desc),
             CallFilter::Activity {
+                session_id,
                 request_doc_id,
                 edge,
             } => {
@@ -204,6 +226,7 @@ impl View for InferenceCalls {
                 };
                 query
                     .filter(Filter::eq(inference_call::REQUEST_DOC_ID, request_doc_id))
+                    .filter(filed_under_session(&self.node_did, session_id))
                     .filter(Filter::not_null(field))
                     .order_by(field, Direction::Desc)
                     .order_by(inference_call::CALL_ID, Direction::Desc)
@@ -212,7 +235,11 @@ impl View for InferenceCalls {
                 .filter(Filter::eq(inference_call::BACKEND_ID, backend_id))
                 .order_by(inference_call::QUEUED_AT, Direction::Desc)
                 .order_by(inference_call::CALL_ID, Direction::Desc),
-            CallFilter::Contexts(request_doc_ids) => query
+            CallFilter::Contexts {
+                session_id,
+                request_doc_ids,
+            } => query
+                .filter(filed_under_session(&self.node_did, session_id))
                 .filter(Filter::eq(inference_call::CALL_KIND, "inference"))
                 .filter(Filter::any_of(
                     inference_call::REQUEST_DOC_ID,
@@ -222,12 +249,17 @@ impl View for InferenceCalls {
                 .order_by(inference_call::REQUEST_DOC_ID, Direction::Asc)
                 .order_by(inference_call::CALL_SEQ, Direction::Asc)
                 .order_by(inference_call::CALL_ID, Direction::Asc),
-            CallFilter::ContextCall(request_id) => query
+            CallFilter::ContextCall {
+                session_id,
+                request_id,
+            } => query
+                .filter(filed_under_session(&self.node_did, session_id))
                 .filter(Filter::eq(inference_call::CALL_KIND, "inference"))
                 .filter(Filter::eq(inference_call::REQUEST_ID, request_id))
                 .order_by(inference_call::CALL_ID, Direction::Asc),
             CallFilter::SessionTargets(session_id) => query
                 .filter(Filter::eq(inference_call::SESSION_ID, session_id))
+                .filter(filed_under_session(&self.node_did, session_id))
                 .filter(Filter::eq(inference_call::CALL_KIND, "inference"))
                 .order_by(inference_call::QUEUED_AT, Direction::Asc)
                 .order_by(inference_call::CALL_SEQ, Direction::Asc)
@@ -299,8 +331,8 @@ mod tests {
             );
         }
         for view in [
-            InferenceCalls::new("node").contexts(vec!["req-doc-1".to_owned()]),
-            InferenceCalls::new("node").context_call("req-1"),
+            InferenceCalls::new("node").contexts("session", vec!["req-doc-1".to_owned()]),
+            InferenceCalls::new("node").context_call("session", "req-1"),
         ] {
             let rendered = view.query("reader").render();
             assert!(

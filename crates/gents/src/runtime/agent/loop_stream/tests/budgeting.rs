@@ -104,8 +104,9 @@ async fn staged_turn_reduction_commits_its_row_only_when_the_rebuilt_request_fit
         let agent = gents_store::identity::resolve_agent_identity(&root, &binding).unwrap();
         let root_did = gents_store::graphql::escape_graphql_string(root.did());
         let agent_did = gents_store::graphql::escape_graphql_string(agent.did());
-        gents_store::config_client::ConfigAccess::local_managed_agent(node.clone(), agent.did().parse().unwrap(), agent.as_ref()).unwrap()
-            .write("test.reduction.session", &format!(r#"mutation {{ create_AgentSession(input: {{ session_id: "session-3283", node_did: "{root_did}", agent_did: "{agent_did}", created_at: "2026-01-01T00:00:00Z" }}) {{ _docID }} }}"#)).await.unwrap();
+        let session_access = gents_store::config_client::ConfigAccess::local_managed_agent(node.clone(), agent.did().parse().unwrap(), agent.as_ref()).unwrap();
+        session_access
+            .write("test.reduction.session", &gents_store::test_support::filed_rows_as(&session_access, &format!(r#"mutation {{ create_AgentSession(input: {{ session_id: "session-3283", node_did: "{root_did}", agent_did: "{agent_did}", created_at: "2026-01-01T00:00:00Z" }}) {{ _docID }} }}"#)).await).await.unwrap();
         let request_doc_id = "request-doc-3283";
         let model = scripted([vec![
             RawStreamingChoice::Message("done".to_string()),
@@ -209,7 +210,7 @@ async fn staged_turn_reduction_commits_its_row_only_when_the_rebuilt_request_fit
         .unwrap();
         let rows = gents_session::session::provider_context_reduction::load_for_request(
             &agent_access,
-            request_doc_id,
+            gents_protocol::output::rows::RequestOutputScope { node_did: &root_did, session_id: "session-3283", request_doc_id },
         )
         .await
         .unwrap();

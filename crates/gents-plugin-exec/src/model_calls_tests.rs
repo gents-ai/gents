@@ -554,6 +554,9 @@ async fn modeled_plugin_profile_uses_immediate_actor_and_rechecks_each_request()
             gents_protocol::schemas::HomePolicyIds::node_store()
                 .id(gents_protocol::schemas::BuiltInPolicy::Household)
         ));
+    let node_schema =
+        gents_protocol::schemas::HomePolicyIds::node_store().render(gents_protocol::schemas::NODE);
+    node.add_collection_as(&ctx, &node_schema).await?;
     let profile_schema = gents_protocol::schemas::HomePolicyIds::node_store()
         .render(gents_protocol::schemas::INFERENCE_PROFILE)
         .replace(
@@ -600,7 +603,25 @@ async fn modeled_plugin_profile_uses_immediate_actor_and_rechecks_each_request()
     );
     let agent_did = identity::Did::new(agent.did())?;
     let fake = Fake::start(Reply::Text).await;
-    let credential_input = json!({"credential_id":"credential", "node_did":runtime.did(),
+    let node_response = access
+        .transact_write("test.plugin.node", |txn| {
+            let node_did = runtime.did();
+            Box::pin(async move {
+                txn.execute_client_signed_create(
+                    "mutation($input: NodeMutationInputArg!) { create_Node(input:$input) {_docID} }",
+                    &json!({"input":{"node_did":node_did}}),
+                    gents_protocol::schemas::NODE,
+                )
+                .await
+            })
+        })
+        .await?;
+    let node_doc = gents_store::graphql::created_doc_id(&node_response, "Node")?;
+    let runtime_did = identity::Did::new(runtime.did())?;
+    access
+        .add_actor_relationship("Node", &node_doc, "runtime_reader", &runtime_did)
+        .await?;
+    let credential_input = json!({"_nodeID":node_doc, "credential_id":"credential", "node_did":runtime.did(),
         "provider_kind":"OpenAiCompatible", "endpoint":fake.url.trim_end_matches("/chat/completions"),
         "version":"rotation", "secret":{"kind":"api_key","key":KEY}});
     let credential_response = access.transact_write("test.plugin.credential", |txn| {
@@ -612,7 +633,6 @@ async fn modeled_plugin_profile_uses_immediate_actor_and_rechecks_each_request()
     }).await?;
     let credential_doc =
         gents_store::graphql::created_doc_id(&credential_response, "BackendCredential")?;
-    let runtime_did = identity::Did::new(runtime.did())?;
     access
         .add_actor_relationship(
             "BackendCredential",
@@ -621,7 +641,7 @@ async fn modeled_plugin_profile_uses_immediate_actor_and_rechecks_each_request()
             &runtime_did,
         )
         .await?;
-    let backend_input = json!({"node_did":runtime.did(), "backend_id":"backend", "name":"test",
+    let backend_input = json!({"_nodeID":node_doc, "node_did":runtime.did(), "backend_id":"backend", "name":"test",
         "provider_kind":"OpenAiCompatible", "endpoint":fake.url.trim_end_matches("/chat/completions"),
         "auth_kind":"credential", "credential_id":"credential", "credential_version":"rotation", "enabled":true});
     let backend_response = access.transact_write("test.plugin.backend", |txn| {
@@ -642,6 +662,15 @@ async fn modeled_plugin_profile_uses_immediate_actor_and_rechecks_each_request()
             &json!({"input":input}), schema).await })
     }).await?;
     let profile_doc = gents_store::graphql::created_doc_id(&profile, "InferenceProfile")?;
+    access
+        .add_resource_relationship(
+            "InferenceProfile",
+            &profile_doc,
+            "parent",
+            "nodes",
+            &node_doc,
+        )
+        .await?;
     access
         .add_actor_relationship("InferenceProfile", &profile_doc, "reader", &agent_did)
         .await?;

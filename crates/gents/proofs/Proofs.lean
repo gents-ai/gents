@@ -7,6 +7,8 @@ import Proofs.Store.Identity.RelationshipReplay
 import Proofs.Store.Identity.DetachedGrantFence
 import Proofs.Store.Identity.RuntimeActorAuthority
 import Proofs.Store.Identity.PackIdentity
+import Proofs.Store.Identity.ParentAlternatives
+import Proofs.Store.Identity.ConfigurationCreateGates
 import Proofs.Shared.Basic
 import Proofs.Shared.ToolPolicy.CommandVerbs
 import Proofs.Automation.Process

@@ -177,7 +177,7 @@ pub async fn write_pending_agent_request_with_identity(
 }
 
 /// The request already holding `retry_key`, which must be the one `create`
-/// describes. `retry_key` is a unique key, so this read is validated at commit
+/// describes. `retry_key` is unique within a session, so this read is validated at commit
 /// like a read by id, and a concurrent insert of the key aborts the writer
 /// that commits second.
 async fn request_by_retry_key_in_txn(
@@ -186,13 +186,14 @@ async fn request_by_retry_key_in_txn(
     create: &gents_protocol::request_admission::AgentRequestCreate,
 ) -> Result<Option<String>> {
     use gents_protocol::document_query::{
-        fields::agent_request as fields, Filter, Query, Selection,
+        fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
     };
     let rendered = Query::select(
         Selection::doc_id()
             .field(fields::REQUEST_ID)
             .field(fields::SESSION_ID),
     )
+    .filter(filed_under_session(&create.node_did, &create.session_id))
     .filter(Filter::eq(fields::RETRY_KEY, retry_key))
     .limit(2)
     .render();
@@ -885,9 +886,10 @@ impl RequestLifecycle {
         super::client::submit_client_request(&access, &create).await?;
         let query = {
             use gents_protocol::document_query::{
-                fields::agent_request as fields, Filter, Query, Selection,
+                fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
             };
             Query::select(Selection::doc_id())
+                .filter(filed_under_session(&node_did, &session_id))
                 .filter(Filter::eq(fields::REQUEST_ID, &request_id))
                 .limit(2)
                 .render()
@@ -1114,7 +1116,7 @@ pub async fn created_session_provenance_in_txn(
     }
     let query = {
         use gents_protocol::document_query::{
-            fields::trigger_fire as fields, Filter, Query, Selection,
+            fields::trigger_fire as fields, filed_under_session, Filter, Query, Selection,
         };
         Query::select(
             Selection::new()
@@ -1127,6 +1129,7 @@ pub async fn created_session_provenance_in_txn(
                 .field(fields::SOURCE_COLLECTION)
                 .field(fields::SOURCE_DOC_ID),
         )
+        .filter(filed_under_session(&request.node_did, &request.session_id))
         .filter(Filter::eq(fields::OWNER_DID, &request.node_did))
         .filter(Filter::eq(fields::REQUEST_ID, &request.request_id))
         .limit(2)

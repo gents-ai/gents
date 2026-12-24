@@ -81,7 +81,9 @@ async fn resolver_reads_through_config_access() {
         row(did, PROVIDER, "xai-oauth:b", Some("b"), Some(1_000), true),
         row(did, PROVIDER, "xai-oauth:original", None, None, true),
     ] {
-        upsert_oauth_credential(&node, &credential).await.unwrap();
+        upsert_oauth_credential_on(&db.user_access, &credential)
+            .await
+            .unwrap();
     }
     for (pick, expected) in [
         (AccountPick::Reference(Some("b")), "xai-oauth:b"),
@@ -127,8 +129,8 @@ async fn resolver_missing_account_keeps_the_missing_guidance() {
     };
     assert_eq!(error.to_string(), missing);
 
-    upsert_oauth_credential(
-        &node,
+    upsert_oauth_credential_on(
+        &db.user_access,
         &row(did, PROVIDER, "xai-oauth:original", None, None, true),
     )
     .await

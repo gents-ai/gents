@@ -595,10 +595,10 @@ async fn malformed_running_row_does_not_hide_valid_orphan_recovery() {
         json!({"lifecycle_state":"interrupted"}),
     )
     .await;
-    p.access(&p.primary).await.write("test.malformed_process", &format!(
+    p.access(&p.primary).await.write("test.malformed_process", &gents_store::test_support::filed_rows_as(&p.access(&p.primary).await, &format!(
         r#"mutation {{create_AgentToolCall(input: {{tool_call_key: "malformed-recovery", node_did: "{}", lifecycle_state: "running", await_mode: "background"}}) {{_docID}}}}"#,
         escape_graphql_string(&p.live.node_did)
-    )).await.unwrap();
+    )).await).await.unwrap();
     p.sweep(false).await;
     p.state(&job, "failed").await;
     let rows = p.access(&p.primary).await.read_data(r#"{AgentToolCall(filter: {tool_call_key: {_eq: "malformed-recovery"}}) {lifecycle_state}}"#).await;
@@ -611,10 +611,10 @@ async fn malformed_running_row_does_not_hide_valid_orphan_recovery() {
 async fn list_processes_skips_malformed_legacy_rows_without_hiding_valid_jobs() {
     let mut p = Processes::new("live-malformed-process-list").await;
     let (_, job) = p.gated(&p.primary, "job", "session", true).await;
-    p.access(&p.primary).await.write("test.malformed_process", &format!(
+    p.access(&p.primary).await.write("test.malformed_process", &gents_store::test_support::filed_rows_as(&p.access(&p.primary).await, &format!(
         r#"mutation {{create_AgentToolCall(input: {{tool_call_key: "malformed-list", session_id: "session", node_did: "{}", lifecycle_state: "running", await_mode: "background"}}) {{_docID}}}}"#,
         escape_graphql_string(&p.live.node_did)
-    )).await.unwrap();
+    )).await).await.unwrap();
     let result = p
         .control("list", "session", "process", json!({"argv": ["list"]}))
         .await;

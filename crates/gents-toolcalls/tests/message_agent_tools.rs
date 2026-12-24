@@ -197,6 +197,7 @@ async fn session_list_names_the_starter_from_the_callers_own_receipt() {
             node.clone(),
             identity::Did::new(&started.agent_did).unwrap(),
         ),
+        &started.node_did,
         &started.session_id,
         started.requester_did.as_deref(),
     )
@@ -269,14 +270,50 @@ async fn session_list_names_the_starter_from_the_callers_own_receipt() {
     assert_eq!(sessions[0]["can_message"], true);
     assert_eq!(sessions[0]["can_interrupt"], true);
 
-    let unrelated = gents_toolcalls::call::lifecycle::admission_fixture::claimed_signed_request(
-        &node,
-        "request-session-list-unrelated",
-        "session-session-list-unrelated",
-        &root,
-        None,
+    let unrelated_binding = gents_store::identity::provision_agent_identity(&root).unwrap();
+    gents_inference::test_support::install_test_agent_binding_with_access(
+        &caller.node_did,
+        "unrelated worker",
+        &unrelated_binding,
+        &admission.client,
     )
     .await;
+    let unrelated_agent =
+        gents_store::identity::resolve_agent_identity(&root, &unrelated_binding).unwrap();
+    gents_session::test_support::create_agent_owned_session(
+        &gents_store::config_client::ConfigAccess::local_managed_agent(
+            node.clone(),
+            identity::Did::new(unrelated_agent.did()).unwrap(),
+            unrelated_agent.as_ref(),
+        )
+        .unwrap(),
+        &caller.node_did,
+        "session-session-list-unrelated",
+        Some(unrelated_agent.did()),
+    )
+    .await;
+    let unrelated =
+        gents_toolcalls::call::lifecycle::admission_fixture::claimed_signed_request_create_as_agent(
+            &node,
+            unrelated_agent.as_ref(),
+            gents_protocol::request_admission::AgentRequestCreate::base(
+                gents_protocol::request_admission::RequestPurpose::Normal,
+                "request-session-list-unrelated",
+                gents_protocol::request_admission::RequestScope::new(
+                    caller.node_did.as_str(),
+                    unrelated_agent.did(),
+                    unrelated_agent.did(),
+                    "session-session-list-unrelated",
+                ),
+                "spawn",
+                "interactive",
+                chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                gents_protocol::request_admission::AgentRequestAdmissionRecord::local_self(
+                    unrelated_agent.did(),
+                ),
+            ),
+        )
+        .await;
     let unrelated = unrelated.request().clone();
     assert_ne!(unrelated.agent_did, caller.agent_did);
     assert_ne!(unrelated.agent_did, started.agent_did);
@@ -322,6 +359,12 @@ async fn session_listing_discovers_unlinked_work_and_matches_send_authority() {
         enabled: true,
         targets: Vec::new(),
     };
+    gents_toolcalls::call::lifecycle::admission_fixture::hold_remote_agent(
+        &message,
+        "peer",
+        "peer-worker",
+    )
+    .await;
     let mut candidates = Vec::new();
     for (name, owner, requester, parent) in [
         // A same-node session with no parent link is messageable only when its
@@ -344,6 +387,9 @@ async fn session_listing_discovers_unlinked_work_and_matches_send_authority() {
         let mut candidate = caused.clone();
         candidate.session_id = name.to_owned();
         candidate.node_did = owner.to_owned();
+        if owner == "peer" {
+            candidate.agent_did = "peer-worker".to_owned();
+        }
         candidate.requester_did = Some(requester.to_owned());
         candidate.caused_by_parent_request_doc_id = parent;
         materialize_session(&self::owner(&message), &candidate).await;
@@ -684,6 +730,7 @@ async fn signed_creation_waits_for_its_canonical_parent_evidence() {
     let source = SessionScope::of_request(&caller);
     let session = gents_session::session::origin::load_session(
         &access,
+        &target.node_did,
         &target.session_id,
         target.requester_did.as_deref(),
     )
@@ -751,6 +798,7 @@ async fn forged_descriptive_provenance_and_altered_creation_receipt_cannot_grant
     let access = owner(&message);
     let session = gents_session::session::origin::load_session(
         &access,
+        &target_scope.node_did,
         &target_scope.session_id,
         target_scope.requester_did.as_deref(),
     )
@@ -803,9 +851,9 @@ async fn forged_descriptive_provenance_and_altered_creation_receipt_cannot_grant
         Box::pin(async move {
             txn.execute_with_variables(
                 "mutation($input: AgentSessionMutationInputArg!) {create_AgentSession(input: $input) {_docID}}",
-                &serde_json::json!({"input": {"node_did": caller.node_did, "session_id": human,
+                &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({"node_did": caller.node_did, "session_id": human,
                     "requester_did": caller.node_did, "agent_did": caller.agent_did,
-                    "created_at": created_at, "provenance": provenance}}),
+                    "created_at": created_at, "provenance": provenance})).await}),
             ).await
         })
     }).await.unwrap();
@@ -1185,6 +1233,7 @@ async fn caused_session_records_its_opening_request() {
     let provenance = || async {
         gents_session::session::origin::load_session(
             &access,
+            &caller.node_did,
             &caused.session_id,
             caused.requester_did.as_deref(),
         )

@@ -113,6 +113,10 @@ pub async fn reconcile_coalesced_pending_request_for_with_access(
             duplicate.agent_did.as_deref() == Some(agent_did),
             "coalesced request selects another agent"
         );
+        let duplicate_doc = duplicate
+            .doc_id
+            .as_deref()
+            .context("duplicate wake has no physical identity")?;
         access
             .transact_idempotent(
                 gents_store::config_client::IdempotentTransactionRetry::Standard,
@@ -129,12 +133,7 @@ pub async fn reconcile_coalesced_pending_request_for_with_access(
                             )
                             .await?;
                             if assignments.scope(survivor_doc)?
-                                != assignments.scope(
-                                    duplicate
-                                        .doc_id
-                                        .as_deref()
-                                        .context("duplicate wake has no physical identity")?,
-                                )?
+                                != assignments.scope(duplicate_doc)?
                             {
                                 return Ok::<_, anyhow::Error>(());
                             }
@@ -149,6 +148,7 @@ pub async fn reconcile_coalesced_pending_request_for_with_access(
                             crate::request::hooks::points::request_terminal(
                                 txn,
                                 node_did,
+                                duplicate_doc,
                                 &duplicate.request_id,
                                 RequestLifecycleState::Superseded,
                                 "coalesced into earlier queued request",
@@ -232,7 +232,7 @@ async fn matching_coalesced_pending_requests(
     let escaped_node_did = escape_graphql_string(node_did);
     let query = format!(
         r#"{{ AgentRequest(
-            filter: {{session_id: {{_eq: "{escaped_session_id}"}},
+            filter: {{filed_under: {{ node_did: {{ _eq: "{escaped_node_did}" }}, session_id: {{ _eq: "{escaped_session_id}" }} }}, session_id: {{_eq: "{escaped_session_id}"}},
                 node_did: {{_eq: "{escaped_node_did}"}}, lifecycle_state: {{_eq: "{pending}"}}}},
             order: [{{created_at: ASC}}, {{request_id: ASC}}]
         ) {{{}}} }}"#,

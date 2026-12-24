@@ -71,8 +71,10 @@ pub async fn insert_as(
 ) -> String {
     access
         .transact_write("test.plugin_job_children", |txn| {
-            let value = &value;
+            let value = value.clone();
             Box::pin(async move {
+                let value =
+                    gents_store::test_support::filed_input_in_txn(txn, collection, value).await;
                 let query = format!(
                     "mutation($input: {collection}MutationInputArg!) {{create_{collection}(input:$input){{_docID}}}}"
                 );

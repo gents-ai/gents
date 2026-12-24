@@ -89,7 +89,7 @@ async fn retained_control(
     command: &SessionGoalControl,
 ) -> Result<Option<serde_json::Value>> {
     use gents_protocol::document_query::{
-        fields::agent_session_goal_control as fields, Filter, Query, Selection,
+        fields::agent_session_goal_control as fields, filed_under_session, Filter, Query, Selection,
     };
     let query = Query::select(
         Selection::doc_id()
@@ -102,6 +102,7 @@ async fn retained_control(
             .field(fields::SESSION_DOC_ID)
             .field(fields::INTENT_JSON),
     )
+    .filter(filed_under_session(&command.node_did, &command.session_id))
     .filter(Filter::eq(fields::COMMAND_ID, &command.command_id))
     .limit(2)
     .render();
@@ -132,13 +133,18 @@ async fn retained_control(
     Ok(Some(row.clone()))
 }
 
-/// Whether the home holds the Goal command of this identity, answered or not.
+/// Whether the home holds the acting client's Goal command of this identity,
+/// answered or not.
 pub async fn holds_session_goal_control(access: &ConfigAccess, command_id: &str) -> Result<bool> {
     use gents_protocol::document_query::{
         fields::agent_session_goal_control as fields, Filter, Query, Selection,
     };
+    let actor = access
+        .actor_did()
+        .context("goal command observation requires its client")?;
     let query = Query::select(Selection::<fields::Doc>::doc_id())
         .filter(Filter::eq(fields::COMMAND_ID, command_id))
+        .filter(Filter::eq(fields::REQUESTER_DID, actor))
         .limit(1)
         .render();
     let response = access.read(&query).await?;
@@ -181,7 +187,7 @@ async fn receipt_row(
         fields::agent_session_goal_receipt as fields, Filter, Query, Selection,
     };
     let query = Query::select(Selection::new().field(fields::RECEIPT_JSON))
-        .filter(Filter::eq(fields::COMMAND_DOC_ID, command_doc_id))
+        .filter(Filter::eq(fields::CONTROL_ID, command_doc_id))
         .limit(2)
         .render();
     let response = access.read(&query).await?;
@@ -283,7 +289,7 @@ pub async fn submit_prepared_session_goal_control(
             fields::agent_session_goal_receipt as fields, Filter, Query, Selection,
         };
         Query::select(Selection::new().field(fields::RECEIPT_JSON))
-            .filter(Filter::eq(fields::COMMAND_DOC_ID, &document))
+            .filter(Filter::eq(fields::CONTROL_ID, &document))
             .render()
     };
     enum ReceiptWait {
@@ -425,6 +431,7 @@ pub(super) async fn publish(
         "node_did": command.node_did,
         "agent_did": command.agent_did,
         "session_id": command.session_id,
+        "_filed_underID": session,
         "session_doc_id": session,
         "intent_json": serde_json::to_string(command)?,
     });

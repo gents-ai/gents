@@ -72,7 +72,11 @@ async fn goal_completion_shares_output_gate_and_preserves_operator_override() {
     let gate = OutputObligationGate::new(
         node.clone(),
         identity::Did::new(identity.did()).unwrap(),
-        request_doc.clone(),
+        gents_protocol::output::rows::RequestOutputScope {
+            node_did: identity.did(),
+            session_id: &session,
+            request_doc_id: &request_doc,
+        },
         vec![ActiveOutputObligation {
             tool_name: "write_scan_result".into(),
             contract: WriteToolOutputObligation {
@@ -201,7 +205,11 @@ async fn goal_completion_shares_output_gate_and_preserves_operator_override() {
     let empty_gate = OutputObligationGate::new(
         node.clone(),
         identity::Did::new(identity.did()).unwrap(),
-        "operator-unwritten-request",
+        gents_protocol::output::rows::RequestOutputScope {
+            node_did: identity.did(),
+            session_id: "operator-output-session",
+            request_doc_id: "operator-unwritten-request",
+        },
         vec![ActiveOutputObligation {
             tool_name: "write_scan_result".into(),
             contract: WriteToolOutputObligation {

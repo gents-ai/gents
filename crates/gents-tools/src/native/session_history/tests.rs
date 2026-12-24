@@ -4,7 +4,7 @@ use gents_protocol::output::rows::{
     CREATE_AGENT_MESSAGE_MUTATION, CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
 };
 use gents_store::identity::{KeyIdentity, NodeIdentity};
-use gents_store::test_support::{pin_fixed_signing_identity, PIN_FIXED_DID};
+use gents_store::test_support::{filed_rows, pin_fixed_signing_identity, PIN_FIXED_DID};
 
 use super::inference::aggregate_inference_usage;
 use super::*;
@@ -43,6 +43,19 @@ fn usage_duration_requires_valid_provider_intervals_and_excludes_queue_time() {
         aggregate_inference_usage(&[]).unwrap().api_duration_ms,
         Some(0)
     );
+}
+
+/// `variables` with the created row filed under the session it names.
+async fn filed_variables(
+    node: &Arc<defra_node::Node>,
+    collection: &str,
+    mut variables: Value,
+) -> Value {
+    let access = gents_store::config_client::ConfigAccess::local(node.clone());
+    variables["input"] =
+        gents_store::test_support::filed_input_as(&access, collection, variables["input"].take())
+            .await;
+    variables
 }
 
 async fn seeded_node() -> gents_store::test_support::TestStore {
@@ -148,7 +161,9 @@ async fn seeded_node() -> gents_store::test_support::TestStore {
                 }) { _docID }
             }"#,
     ] {
-        let response = node.execute(mutation).await;
+        let response = node
+            .execute(&gents_store::test_support::filed_rows(&node, mutation).await)
+            .await;
         assert!(!response.has_errors(), "seed failed: {:?}", response.errors);
     }
 
@@ -208,7 +223,8 @@ async fn seeded_node() -> gents_store::test_support::TestStore {
         let response = gents_store::config_client::ConfigAccess::write_local_response(
             &node,
             "test.session_history.signed_request",
-            &create.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows(&node, &create.graphql_mutation().unwrap())
+                .await,
         )
         .await
         .unwrap();
@@ -349,8 +365,14 @@ async fn seeded_node() -> gents_store::test_support::TestStore {
         };
         let segment_response = node
             .execute_request(
-                defra_node::QueryRequest::new(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION)
-                    .with_variables(output_segment_create_variables(&segment).unwrap()),
+                defra_node::QueryRequest::new(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION).with_variables(
+                    filed_variables(
+                        &node,
+                        "AgentOutputSegment",
+                        output_segment_create_variables(&segment).unwrap(),
+                    )
+                    .await,
+                ),
             )
             .await;
         assert!(
@@ -396,8 +418,14 @@ async fn seeded_node() -> gents_store::test_support::TestStore {
         };
         let message_response = node
             .execute_request(
-                defra_node::QueryRequest::new(CREATE_AGENT_MESSAGE_MUTATION)
-                    .with_variables(transcript_message_create_variables(&message).unwrap()),
+                defra_node::QueryRequest::new(CREATE_AGENT_MESSAGE_MUTATION).with_variables(
+                    filed_variables(
+                        &node,
+                        "AgentMessage",
+                        transcript_message_create_variables(&message).unwrap(),
+                    )
+                    .await,
+                ),
             )
             .await;
         assert!(
@@ -468,7 +496,9 @@ async fn seeded_node() -> gents_store::test_support::TestStore {
         }}"#,
         request_doc_id = escape_graphql_string(&request_doc_id)
     );
-    let response = node.execute(&mutation).await;
+    let response = node
+        .execute(&gents_store::test_support::filed_rows(&node, &mutation).await)
+        .await;
     assert!(
         !response.has_errors(),
         "inference seed failed: {:?}",

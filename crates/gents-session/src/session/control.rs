@@ -290,9 +290,9 @@ async fn session_request_unsettled_in_txn(
         );
     let response = txn
         .execute(&format!(
-            r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }}, lifecycle_state: {{ _in: {unsettled} }} }}, limit: 1) {{ lifecycle_state }} }}"#,
-            gents_store::graphql::escape_graphql_string(node_did),
-            gents_store::graphql::escape_graphql_string(session_id),
+            r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{node}" }}, session_id: {{ _eq: "{session}" }}, filed_under: {{ node_did: {{ _eq: "{node}" }}, session_id: {{ _eq: "{session}" }} }}, lifecycle_state: {{ _in: {unsettled} }} }}, limit: 1) {{ lifecycle_state }} }}"#,
+            node = gents_store::graphql::escape_graphql_string(node_did),
+            session = gents_store::graphql::escape_graphql_string(session_id),
         ))
         .await?;
     let rows = response
@@ -326,7 +326,8 @@ async fn ensure_session_executions_settled_in_txn(
         session_id: session_id.to_owned(),
         blocker,
     };
-    let scope = gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
+    let scope =
+        gents_protocol::session::filed_session_scope_filter(node_did, session_id, requester_did);
     let terminal = gents_protocol::tool_call::ToolCallState::terminal_graphql_list();
     let unsettled = session_tool_call_exists_in_txn(
         txn,

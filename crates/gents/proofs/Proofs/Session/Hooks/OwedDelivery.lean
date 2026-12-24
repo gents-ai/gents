@@ -11,7 +11,10 @@ after the interrupt that should have paused it.
 
 The key is the point, the plugin and the physical subject: the request for
 `request.terminal.stage`, which becomes terminal once, and the session together
-with the halt's own time for `control.session.halt`, which recurs. A record
+with the halt's own time for `control.session.halt`, which recurs. `subject`
+is that request's or session's document: another author's row can carry the
+same `request_id`, so an identifier in a row's text would let that row take
+the key first or make the owed subject ambiguous. A record
 holds identifiers and the event's scalars (state, reason, time), never payload
 rows: the redrive rebuilds the event from core's durable rows. -/
 structure Key where
@@ -96,8 +99,8 @@ def Record.fresh (kind : Kind) (actor : Option String) (runner : String) (key : 
 def Record.pending (record : Record) : Bool := record.settled.isNone
 
 /-- What the redrive observes in its own transaction, which runs as `runner`:
-`authorized`, for a staging that the subject still exists and is still owned by
-the runner, for an `onBehalf` delivery that the recorded actor still holds the
+`authorized`, for a staging that the subject's document still exists and the
+session it is filed under is still owned by the runner, for an `onBehalf` delivery that the recorded actor still holds the
 authority under native ACP now; `current`, that core's rows still show the
 owing transition and nothing has superseded it (the request is terminal in the
 recorded state; the session's stop latch is as the halt left it and no later
@@ -158,8 +161,9 @@ def performs (record : Record) (observed : Observation) (attempt : Attempt)
     | .failed _ => false
 
 /-- Publication after the owing transaction commits: a record per owed key,
-unless one with that key exists, so publishing twice is inert. A rolled-back
-transaction publishes nothing.
+unless the node key already recorded that key, so publishing twice is inert.
+Another actor's record of the key counts for nothing. A rolled-back transaction
+publishes nothing.
 
 Premise (decision 2026-11-11, maintainer-approved), the publication window:
 publication is not atomic with the transition. The record is node-owned while

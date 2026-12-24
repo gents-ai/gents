@@ -299,6 +299,7 @@ async fn import_source(
                     sequence,
                 ),
             )
+            .set(fields::FILED_UNDER_ID, &session_doc)
             .set(fields::SESSION_ID, SOURCE)
             .set(fields::NODE_DID, scope.node_did)
             .set(fields::REQUESTER_DID, scope.requester_did)

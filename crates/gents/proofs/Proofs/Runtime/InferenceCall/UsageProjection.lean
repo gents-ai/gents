@@ -214,19 +214,34 @@ structure Totals where
   parentInclusiveAudit : Nat × Nat
   deriving DecidableEq, Repr
 
-/-- A receipt naming the parent's physical request must also name its logical
-request, node and session. A mismatched receipt fails the catalog rather than
-being left out: the parent's usage cannot be established while a receipt
+/-- A session files only its own requests (`Conformance.SessionFiling`), so the
+catalog reads the auxiliary requests filed under the parent's session. One filed
+under another session is somebody else's claim on the parent and is left out,
+as one naming another parent is: it neither charges the parent nor makes its
+usage unobservable. -/
+def filedWithParent (auxiliaryBinding : CanonicalOutput.DocId → Option AuxiliaryBinding)
+    (parent : ParentScope) (row : UsageRow) : Bool :=
+  (auxiliaryBinding row.physicalRequest).all fun binding =>
+    decide (binding.node = parent.node ∧ binding.session = parent.session)
+
+def filedRows (records : List (Nat × UsageRow))
+    (auxiliaryBinding : CanonicalOutput.DocId → Option AuxiliaryBinding)
+    (parent : ParentScope) : List (Nat × UsageRow) :=
+  records.filter fun entry => filedWithParent auxiliaryBinding parent entry.2
+
+/-- A receipt of the parent's session naming the parent's physical request must
+also name its logical request. A mismatched receipt fails the catalog rather
+than being left out: the parent's usage cannot be established while a receipt
 claiming it is unverifiable. -/
 def auxiliaryParentMismatch (parent : ParentScope) (binding : AuxiliaryBinding) : Bool :=
   decide (binding.parentPhysical = parent.physical) &&
-    !decide (binding.parentLogical = parent.logical ∧ binding.node = parent.node ∧
-      binding.session = parent.session)
+    !decide (binding.parentLogical = parent.logical)
 
 def validateAndProject (records : List (Nat × UsageRow))
     (purpose : CanonicalOutput.DocId → Option RequestPurpose)
     (auxiliaryBinding : CanonicalOutput.DocId → Option AuxiliaryBinding)
     (parent : ParentScope) : Except CatalogError Totals := do
+  let records := filedRows records auxiliaryBinding parent
   let unique ← validateCatalog records
   if records.any (fun (_, row) => (purpose row.physicalRequest).isNone) then
     throw .missingPurpose
@@ -266,6 +281,7 @@ def projectGoal (records : List (Nat × UsageRow))
     (auxiliaryBinding : CanonicalOutput.DocId → Option AuxiliaryBinding)
     (parent : ParentScope) : Except CatalogError Nat := do
   let records := records.filter fun (_, row) => purpose row.physicalRequest != some .titleAudit
+  let records := filedRows records auxiliaryBinding parent
   let _ ← validateAndProject records purpose auxiliaryBinding parent
   let unique ← validateCatalog records
   match unique with
@@ -282,6 +298,7 @@ def recoverBudget (records : List (Nat × UsageRow))
     (purpose : CanonicalOutput.DocId → Option RequestPurpose)
     (auxiliaryBinding : CanonicalOutput.DocId → Option AuxiliaryBinding)
     (parent : ParentScope) : Except BudgetError Nat := do
+  let records := filedRows records auxiliaryBinding parent
   let totals ← (validateAndProject records purpose auxiliaryBinding parent).mapError .catalog
   let unique ← (validateCatalog records).mapError .catalog
   match unique with
@@ -293,6 +310,24 @@ def recoverBudget (records : List (Nat × UsageRow))
           !(row.persisted.usage.any (fun usage => decide (0 < usage.chargedTotal)))) then
         throw .unreportedUsage
       pure (totals.parentInclusiveAudit.1 + totals.parentInclusiveAudit.2)
+
+/-- Whatever another session files about the parent, its usage reads the same. -/
+theorem another_sessions_receipt_changes_nothing (records : List (Nat × UsageRow))
+    (foreign : Nat × UsageRow)
+    (purpose : CanonicalOutput.DocId → Option RequestPurpose)
+    (auxiliaryBinding : CanonicalOutput.DocId → Option AuxiliaryBinding)
+    (parent : ParentScope)
+    (elsewhere : filedWithParent auxiliaryBinding parent foreign.2 = false) :
+    validateAndProject (foreign :: records) purpose auxiliaryBinding parent =
+        validateAndProject records purpose auxiliaryBinding parent ∧
+      recoverBudget (foreign :: records) purpose auxiliaryBinding parent =
+        recoverBudget records purpose auxiliaryBinding parent := by
+  have same : filedRows (foreign :: records) auxiliaryBinding parent =
+      filedRows records auxiliaryBinding parent := by
+    simp [filedRows, elsewhere]
+  constructor
+  · simp only [validateAndProject, same]
+  · simp only [recoverBudget, same]
 
 theorem parent_inclusive_decomposes (observation : Observation) (parent : ParentScope) :
     parentInclusiveAudit observation parent =

@@ -235,10 +235,13 @@ mod tests {
                     created_at: "2026-10-10T00:00:00Z", retry_count: 0
                 }}) {{ _docID }} }}"#
             );
-            let created =
-                ConfigAccess::write_local_response(node, "test.queue_position", &mutation)
-                    .await
-                    .unwrap();
+            let created = ConfigAccess::write_local_response(
+                node,
+                "test.queue_position",
+                &gents_store::test_support::filed_rows(node, &mutation).await,
+            )
+            .await
+            .unwrap();
             let data = created.data.unwrap();
             data.as_object().unwrap().values().next().unwrap()[0]["_docID"]
                 .as_str()
@@ -276,7 +279,7 @@ mod tests {
         let created = ConfigAccess::write_local_response(
             &node,
             "test.queue_position_malformed",
-            malformed_create,
+            &gents_store::test_support::filed_rows(&node, malformed_create).await,
         )
         .await
         .unwrap();

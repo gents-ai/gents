@@ -143,6 +143,7 @@ pub async fn create_runtime_request(
     let mutation = create
         .graphql_mutation()
         .expect("render canonical runtime test request");
+    let mutation = gents_store::test_support::filed_rows(node, &mutation).await;
     let response =
         execute_mutation_with_transaction_retry(node, &mutation, "create_runtime_request").await;
     assert!(

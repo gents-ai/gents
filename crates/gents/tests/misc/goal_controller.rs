@@ -814,6 +814,7 @@ async fn publish_owned_terminal_activity(
             let (generation, segment, escaped) = (&generation, &segment, &escaped);
             Box::pin(async move {
                 let bind = |mut variables: serde_json::Value| {
+                    variables["input"]["_filed_underID"] = session_doc.into();
                     variables["input"]["session_doc_id"] = session_doc.into();
                     variables["input"]["agent_did"] = agent.did().into();
                     variables["input"]["creator_did"] = agent.did().into();
@@ -1027,7 +1028,7 @@ async fn fail_request_with_usage(
                 let created = txn
                     .execute_with_variables(
                         "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input: $input) {_docID}}",
-                        &serde_json::json!({"input": input}),
+                        &gents_store::test_support::filed_under(&input, session_doc),
                     )
                     .await?;
                 let doc = gents_store::graphql::created_doc_id(&created, "InferenceCall")?;

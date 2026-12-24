@@ -464,30 +464,27 @@ async fn trial_usage_includes_child_requests_and_preserves_unknown_tokens() {
     let node_did = escape_graphql_string(home.did());
     let stage_req = ConfigAccess::write_local(
         &home.node,
-        "eval.test.usage_stage_req",
-        &format!(
+        "eval.test.usage_stage_req", &gents_store::test_support::filed_rows(&home.node, &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "stage-req", purpose: "normal", node_did: "{node_did}", requester_did: "{node_did}", agent_did: "trial-agent", session_id: "trial-session", content: "x", execution_origin: "interactive", lifecycle_state: "completed", created_at: "2026-01-01T00:00:00Z" }}) {{ _docID }} }}"#
-        ),
+        )).await,
     )
     .await
     .unwrap();
     let stage_doc = created_doc_id(&stage_req, "AgentRequest").unwrap();
     let child_req = ConfigAccess::write_local(
         &home.node,
-        "eval.test.usage_child_req",
-        &format!(
+        "eval.test.usage_child_req", &gents_store::test_support::filed_rows(&home.node, &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "child-req", purpose: "normal", node_did: "{node_did}", requester_did: "trial-agent", agent_did: "clerk-agent", session_id: "delegated-session", caused_by_parent_request_id: "stage-req", caused_by_parent_request_doc_id: "{stage_doc}", content: "y", execution_origin: "interactive", lifecycle_state: "completed", created_at: "2026-01-01T00:00:01Z" }}) {{ _docID }} }}"#
-        ),
+        )).await,
     )
     .await
     .unwrap();
     let child_doc = created_doc_id(&child_req, "AgentRequest").unwrap();
     let foreign_req = ConfigAccess::write_local(
         &home.node,
-        "eval.test.usage_foreign_req",
-        &format!(
+        "eval.test.usage_foreign_req", &gents_store::test_support::filed_rows(&home.node, &format!(
             r#"mutation {{ create_AgentRequest(input: {{ request_id: "foreign-req", purpose: "normal", node_did: "{node_did}", requester_did: "did:key:foreign", agent_did: "foreign-agent", session_id: "foreign-session", content: "z", execution_origin: "interactive", lifecycle_state: "completed", created_at: "2026-01-01T00:00:02Z" }}) {{ _docID }} }}"#
-        ),
+        )).await,
     )
     .await
     .unwrap();
@@ -510,7 +507,7 @@ async fn trial_usage_includes_child_requests_and_preserves_unknown_tokens() {
         ConfigAccess::write_local(
             &home.node,
             "eval.test.usage",
-            &format!(r#"mutation {{ create_InferenceCall(input: {{ call_id: "{id}", request_id: "{req_id}", request_doc_id: "{req_doc}", node_did: "{node_did}", call_seq: 0, call_state: "completed", prompt_tokens: {input}, completion_tokens: {output} }}) {{ _docID }} }}"#),
+            &gents_store::test_support::filed_rows(&home.node, &format!(r#"mutation {{ create_InferenceCall(input: {{ call_id: "{id}", request_id: "{req_id}", request_doc_id: "{req_doc}", node_did: "{node_did}", call_seq: 0, call_state: "completed", prompt_tokens: {input}, completion_tokens: {output} }}) {{ _docID }} }}"#)).await,
         )
         .await
         .unwrap();
@@ -526,7 +523,7 @@ async fn trial_usage_includes_child_requests_and_preserves_unknown_tokens() {
     ConfigAccess::write_local(
         &home.node,
         "eval.test.usage_missing",
-        &format!(r#"mutation {{ create_InferenceCall(input: {{ call_id: "unreported", request_id: "child-req", request_doc_id: "{child_doc_escaped}", node_did: "{node_did}", call_seq: 1, call_state: "failed", prompt_tokens: null, completion_tokens: 3 }}) {{ _docID }} }}"#),
+        &gents_store::test_support::filed_rows(&home.node, &format!(r#"mutation {{ create_InferenceCall(input: {{ call_id: "unreported", request_id: "child-req", request_doc_id: "{child_doc_escaped}", node_did: "{node_did}", call_seq: 1, call_state: "failed", prompt_tokens: null, completion_tokens: 3 }}) {{ _docID }} }}"#)).await,
     )
     .await
     .unwrap();
@@ -942,7 +939,10 @@ pub(super) async fn seed_request_with_state(home: &EmbeddedHome, request_id: &st
     let mutation = format!(
         r#"mutation {{ create_AgentRequest(input: {{ request_id: "{request_id}", purpose: "normal", node_did: "{node_did}", requester_did: "{node_did}", agent_did: "seeded-agent", session_id: "s-1", content: "x", execution_origin: "interactive", lifecycle_state: "{state}", created_at: "2026-01-01T00:00:00Z" }}) {{ _docID }} }}"#
     );
-    let response = home.node.execute(&mutation).await;
+    let response = home
+        .node
+        .execute(&gents_store::test_support::filed_rows(&home.node, &mutation).await)
+        .await;
     assert!(response.errors.is_empty(), "{:?}", response.errors);
 }
 
