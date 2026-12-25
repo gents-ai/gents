@@ -1,0 +1,78 @@
+import Proofs.Conformance.Functions.Session
+import Proofs.Conformance.Family
+
+namespace Conformance.RequestBacklogStop
+
+open Lean RequestBacklog
+
+/-- A request in the store: `session` names its session, and `opened` says
+whether that session exists when the stop runs. -/
+structure StoredRow where
+  state : RequestState
+  fired : Bool
+  trigger : Nat
+  agent : Nat
+  session : Nat
+  opened : Bool
+  deriving ToJson
+
+structure Input where
+  trigger : Option Nat
+  agent : Option Nat
+  limits : List Nat
+  rows : List StoredRow
+  deriving ToJson
+
+structure Run where
+  stopped : Nat
+  more : Bool
+  states : List RequestState
+  deriving ToJson
+
+structure Output where
+  runs : List Run
+  /-- No run writes a session, so the sessions are the ones already open. -/
+  sessions : Nat
+  deriving ToJson
+
+def StoredRow.row (r : StoredRow) : Row :=
+  { state := r.state, fired := r.fired, trigger := r.trigger, agent := r.agent }
+
+def runs (s : Selection) : List Nat → List Row → List Run
+  | [], _ => []
+  | limit :: rest, rows =>
+      let after := run s limit rows
+      { stopped := remaining s rows - remaining s after
+        more := remaining s after != 0
+        states := after.map Row.state } :: runs s rest after
+
+def fire (session : Nat) : StoredRow :=
+  { state := .pending, fired := true, trigger := 1, agent := 1, session, opened := false }
+
+/-- The runs of a stop over one backlog: each entry of `limits` is a run after
+the previous one ended, as after a cancel or a restart. -/
+@[conformance_family]
+def backlogStop : Family Input Output where
+  inputs :=
+    [ -- a flood of distinct sessions, stopped a bounded run at a time
+      ⟨some 1, none, [2, 2, 2], (List.range 5).map fire⟩
+      -- fires that share one open session, beside a person's message in it
+    , ⟨some 1, none, [10],
+        [ { fire 1 with opened := true }, { fire 1 with opened := true }
+        , { fire 1 with opened := true, fired := false } ]⟩
+      -- another trigger's fires and settled requests are left
+    , ⟨some 1, none, [10, 10],
+        [ fire 1, { fire 2 with trigger := 2 }, { fire 3 with state := .completed }
+        , { fire 4 with state := .claimed, opened := true }, fire 5 ]⟩
+      -- an Agent's whole automated backlog, across its triggers
+    , ⟨none, some 1, [10],
+        [ fire 1, { fire 2 with trigger := 2 }, { fire 3 with agent := 2 }
+        , { fire 4 with fired := false } ]⟩
+    , ⟨some 2, some 1, [1, 1],
+        [ fire 1, { fire 2 with trigger := 2 }, { fire 3 with trigger := 2, agent := 2 } ]⟩
+    , ⟨some 1, none, [5], []⟩ ]
+  model := fun i =>
+    { runs := runs ⟨i.trigger, i.agent⟩ i.limits (i.rows.map StoredRow.row)
+      sessions := ((i.rows.filter StoredRow.opened).map StoredRow.session).eraseDups.length }
+
+end Conformance.RequestBacklogStop
