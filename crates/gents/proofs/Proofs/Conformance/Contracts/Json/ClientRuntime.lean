@@ -85,6 +85,18 @@ def agentSteerDisposition :
     { active, compatible }
   model := fun i => QueuedSteering.agentSteerDisposition i.active i.compatible
 
+deriving instance Lean.ToJson for QueuedSteering.SteerEnding, QueuedSteering.SteerStatus
+
+structure SteerStatusInput where
+  state : RequestState
+  ending : QueuedSteering.SteerEnding
+  deriving Lean.ToJson
+
+@[conformance_family]
+def steerStatus : Family SteerStatusInput QueuedSteering.SteerStatus where
+  inputs := QueuedSteering.steerStatusCases.map fun (state, ending) => { state, ending }
+  model := fun i => QueuedSteering.steerStatus i.state i.ending
+
 structure AgentSteerTargetInput where
   plannedHead : Nat
   activeHead : Nat

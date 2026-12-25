@@ -54,6 +54,45 @@ theorem chosen_flag_is_kept_for_both (steer : Bool) :
     submittedLifetime steer .chosen = .chosen := by
   cases steer <;> rfl
 
+inductive SteerEnding where
+  | folded | replaced | removed | other
+  deriving DecidableEq, Repr
+
+inductive SteerStatus where
+  | pending | folded | replaced | removed | expired | ran
+  deriving DecidableEq, Repr
+
+def steerStatus (state : RequestState) (ending : SteerEnding) : SteerStatus :=
+  match state, ending with
+  | .pending, _ | .workspaceBindingPending, _ => .pending
+  | .superseded, .folded => .folded
+  | .superseded, .replaced => .replaced
+  | .superseded, _ => .removed
+  | .interrupted, .removed => .removed
+  | .interrupted, _ => .ran
+  | .dead, _ => .expired
+  | _, _ => .ran
+
+theorem folded_steer_is_superseded_and_folded (s : RequestState) (e : SteerEnding)
+    (h : steerStatus s e = .folded) : s = .superseded ∧ e = .folded := by
+  cases s <;> cases e <;> simp [steerStatus] at h ⊢
+
+def steerStatusCases : List (RequestState × SteerEnding) :=
+  [ (.workspaceBindingPending, .folded), (.workspaceBindingPending, .replaced)
+  , (.workspaceBindingPending, .removed), (.workspaceBindingPending, .other)
+  , (.pending, .folded), (.pending, .replaced), (.pending, .removed), (.pending, .other)
+  , (.claimed, .folded), (.claimed, .replaced), (.claimed, .removed), (.claimed, .other)
+  , (.processing, .folded), (.processing, .replaced), (.processing, .removed), (.processing, .other)
+  , (.waitingForBackend, .folded), (.waitingForBackend, .replaced)
+  , (.waitingForBackend, .removed), (.waitingForBackend, .other)
+  , (.resumingBackend, .folded), (.resumingBackend, .replaced)
+  , (.resumingBackend, .removed), (.resumingBackend, .other)
+  , (.completed, .folded), (.completed, .replaced), (.completed, .removed), (.completed, .other)
+  , (.failed, .folded), (.failed, .replaced), (.failed, .removed), (.failed, .other)
+  , (.superseded, .folded), (.superseded, .replaced), (.superseded, .removed), (.superseded, .other)
+  , (.dead, .folded), (.dead, .replaced), (.dead, .removed), (.dead, .other)
+  , (.interrupted, .folded), (.interrupted, .replaced), (.interrupted, .removed), (.interrupted, .other) ]
+
 /-- Select the physical active head before publishing the delivered request.
 The request created by this publication cannot become its own interrupt target. -/
 def interruptDeliveryTarget (_planned activeBefore : Option Nat) : Option Nat := activeBefore
