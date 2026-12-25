@@ -228,6 +228,12 @@ export type DesktopApiAdapter = {
     disposition?: HomeResetDisposition,
     fullReset?: boolean,
   ) => Promise<ManagedServerResetResult>;
+  /** Present where no node runs beside this app: previews, or with a
+      confirmation retires, the app's identity, node connections and history. */
+  resetClient?: (
+    confirmation?: string,
+    disposition?: HomeResetDisposition,
+  ) => Promise<ManagedServerResetResult>;
   repairManagedServer?: () => Promise<ManagedServerRepairResult>;
   quitDesktop?: () => Promise<void>;
   validateManagedServerRoot?: (path: string) => Promise<string>;

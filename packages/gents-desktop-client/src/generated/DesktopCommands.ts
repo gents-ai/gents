@@ -68,6 +68,7 @@ import type { GoalSubmissionRecovery } from "./GoalSubmissionRecovery.js";
 import type { GrokLoginRequest } from "./GrokLoginRequest.js";
 import type { GrokLoginResult } from "./GrokLoginResult.js";
 import type { HomeRecoveryRequest } from "./HomeRecoveryRequest.js";
+import type { HomeResetDisposition } from "./HomeResetDisposition.js";
 import type { InferenceBackendRecommendationRequest } from "./InferenceBackendRecommendationRequest.js";
 import type { InferenceDiscoveryRequest } from "./InferenceDiscoveryRequest.js";
 import type { InferenceDiscoveryResult } from "./InferenceDiscoveryResult.js";
@@ -205,6 +206,7 @@ export type DesktopCommands = {
   desktop_chat_send: { args: { request: ChatSendRequest }; result: ChatSendResult };
   desktop_claude_login: { args: { request: ClaudeLoginRequest }; result: ClaudeLoginResult };
   desktop_claude_login_cancel: { args: Record<string, never>; result: void };
+  desktop_client_reset: { args: { confirmation?: string | null; disposition?: HomeResetDisposition | null }; result: ManagedServerResetResult };
   desktop_client_shutdown: { args: Record<string, never>; result: DesktopClientSnapshot };
   desktop_client_snapshot: { args: Record<string, never>; result: DesktopClientSnapshot };
   desktop_client_start: { args: Record<string, never>; result: DesktopClientSnapshot };
