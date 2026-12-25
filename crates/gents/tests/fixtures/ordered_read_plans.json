@@ -1289,5 +1289,38 @@
         "backend_filter": ", { backend_id: { _eq: \"probe\" } }"
       }
     ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-session/src/request/interrupt/backlog.rs",
+      "collection": "AgentRequest",
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, lifecycle_state: { _eq: \"$GENTS_pending$\" }, execution_origin: { _eq: \"$GENTS_scheduled$\" }, caused_by_trigger_kind: { _in: [\"event\", \"schedule\"] }$GENTS_named$ }, order: [{ created_at: ASC }, { _docID: ASC }], limit: $GENTS_limit$, offset: $GENTS_skip$"
+    },
+    "bindings": [
+      {
+        "node_did": "probe",
+        "pending": "pending",
+        "scheduled": "scheduled",
+        "named": ", caused_by_trigger_id: { _eq: \"probe\" }",
+        "limit": "100",
+        "skip": "0"
+      },
+      {
+        "node_did": "probe",
+        "pending": "pending",
+        "scheduled": "scheduled",
+        "named": ", agent_did: { _eq: \"probe\" }",
+        "limit": "100",
+        "skip": "0"
+      },
+      {
+        "node_did": "probe",
+        "pending": "pending",
+        "scheduled": "scheduled",
+        "named": ", caused_by_trigger_id: { _eq: \"probe\" }, agent_did: { _eq: \"probe\" }",
+        "limit": "100",
+        "skip": "1"
+      }
+    ]
   }
 ]

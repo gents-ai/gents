@@ -3,16 +3,14 @@
 
 use anyhow::{Context, Result};
 use gents_protocol::document_query::{
-    fields::agent_request as fields, get, Direction, Filter, Query, Selection,
+    fields::agent_request as fields, get, Filter, Query, Selection,
 };
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::config_client::ConfigAccess;
+use gents_store::graphql::escape_graphql_string;
 
 use super::interrupt_before_claim_in_txn;
 use crate::request::lifecycle::ExecutionOrigin;
-
-/// The kinds of trigger that fire without a person.
-const AUTOMATIC_TRIGGER_KINDS: [&str; 2] = ["event", "schedule"];
 
 const PAGE: u64 = 100;
 
@@ -47,38 +45,36 @@ impl BacklogSelection<'_> {
     }
 
     /// Lean `RequestBacklog.Selection.selects`, of the requests still pending.
-    fn pending(&self) -> Filter<gents_protocol::document_query::fields::agent_request::Doc> {
-        let mut filter = Filter::eq(fields::NODE_DID, self.node_did)
-            .and(Filter::eq(
-                fields::LIFECYCLE_STATE,
-                RequestLifecycleState::Pending.as_str(),
-            ))
-            .and(Filter::eq(
-                fields::EXECUTION_ORIGIN,
-                ExecutionOrigin::Scheduled.as_str(),
-            ))
-            .and(Filter::any_of(
-                fields::CAUSED_BY_TRIGGER_KIND,
-                AUTOMATIC_TRIGGER_KINDS,
-            ));
-        if let Some(trigger_id) = self.trigger_id {
-            filter = filter.and(Filter::eq(fields::CAUSED_BY_TRIGGER_ID, trigger_id));
-        }
-        if let Some(agent_did) = self.agent_did {
-            filter = filter.and(Filter::eq(fields::AGENT_DID, agent_did));
-        }
-        filter
-    }
-
     async fn page(&self, access: &ConfigAccess, skip: u64, limit: u64) -> Result<Vec<String>> {
-        let query = Query::select(Selection::doc_id())
-            .filter(self.pending())
-            .order_by(fields::CREATED_AT, Direction::Asc)
-            .order_by(fields::DOC_ID, Direction::Asc)
-            .offset(skip)
-            .limit(limit)
-            .render();
-        let response = access.read(&query).await?;
+        let node_did = escape_graphql_string(self.node_did);
+        let pending = RequestLifecycleState::Pending.as_str();
+        let scheduled = ExecutionOrigin::Scheduled.as_str();
+        let mut named = String::new();
+        for (field, value) in [
+            (fields::CAUSED_BY_TRIGGER_ID.name(), self.trigger_id),
+            (fields::AGENT_DID.name(), self.agent_did),
+        ] {
+            if let Some(value) = value {
+                let value = escape_graphql_string(value);
+                named.push_str(&format!(r#", {field}: {{ _eq: "{value}" }}"#));
+            }
+        }
+        let query = format!(
+            r#"{{
+                AgentRequest(
+                    filter: {{
+                        node_did: {{ _eq: "{node_did}" }},
+                        lifecycle_state: {{ _eq: "{pending}" }},
+                        execution_origin: {{ _eq: "{scheduled}" }},
+                        caused_by_trigger_kind: {{ _in: ["event", "schedule"] }}{named}
+                    }},
+                    order: [{{ created_at: ASC }}, {{ _docID: ASC }}],
+                    limit: {limit},
+                    offset: {skip}
+                ) {{ _docID }}
+            }}"#
+        );
+        let response = access.execute(&query).await?;
         response["data"]["AgentRequest"]
             .as_array()
             .context("backlog query omitted rows")?
