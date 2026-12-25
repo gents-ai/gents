@@ -1,8 +1,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeSet;
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pSyncStatusSnapshot {
     pub push_backlog: P2pPushBacklogSnapshot,
     #[serde(default)]
@@ -80,12 +80,17 @@ pub struct P2pSyncStatusSnapshot {
     pub pending_dag_tie_reorders: u64,
     #[serde(default)]
     pub pending_dag_peer_occupancy: Vec<P2pPendingPeerOccupancySnapshot>,
+    /// Fields DefraDB reported that this snapshot does not model.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unrecognized_fields: Vec<String>,
+    /// Modelled fields DefraDB did not report; their values here are defaults, not measurements.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unavailable_fields: Vec<String>,
     pub broadcast_announced_total: u64,
     pub broadcast_failed_total: u64,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pFailureRecorderSnapshot {
     pub lane_depth: Vec<u64>,
     pub lane_depth_high_water: u64,
@@ -98,7 +103,6 @@ pub struct P2pFailureRecorderSnapshot {
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pDisconnectGateSnapshot {
     pub blocked: usize,
     pub quiet: usize,
@@ -108,7 +112,6 @@ pub struct P2pDisconnectGateSnapshot {
 }
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pMissingLinkWalkSnapshot {
     pub completed: u64,
     pub preempted: u64,
@@ -121,7 +124,6 @@ pub struct P2pMissingLinkWalkSnapshot {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pPendingDagFetchSlots {
     pub limit: usize,
     pub held: usize,
@@ -133,7 +135,6 @@ pub struct P2pPendingDagFetchSlots {
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pPendingDagFetchSlot {
     pub root_cid: String,
     pub state: String,
@@ -144,7 +145,6 @@ pub struct P2pPendingDagFetchSlot {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pInboundClassSnapshot {
     pub class: String,
     pub capacity_bytes: usize,
@@ -155,7 +155,6 @@ pub struct P2pInboundClassSnapshot {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pPeerFetchSnapshot {
     pub peer: String,
     pub fetches: u64,
@@ -185,7 +184,6 @@ pub struct P2pPeerFetchSnapshot {
 /// One source peer's share of the pending-DAG map: entries held now and a
 /// ~177 s average of them in Q8 (entries × 256).
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pPendingPeerOccupancySnapshot {
     pub peer: String,
     pub held: usize,
@@ -193,7 +191,6 @@ pub struct P2pPendingPeerOccupancySnapshot {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pPeerSummarySnapshot {
     pub peer_id: String,
     pub connected: bool,
@@ -203,7 +200,6 @@ pub struct P2pPeerSummarySnapshot {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pRequestDispatchSnapshot {
     pub request_capacity: usize,
     pub active_requests: usize,
@@ -229,7 +225,6 @@ pub struct P2pRequestDispatchSnapshot {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pPushRetryMarkerSnapshot {
     pub document_markers: usize,
     pub collection_markers: usize,
@@ -238,7 +233,6 @@ pub struct P2pPushRetryMarkerSnapshot {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pPushBacklogSnapshot {
     pub queue_item_capacity: usize,
     pub queue_byte_capacity: usize,
@@ -275,7 +269,6 @@ pub struct P2pPushBacklogSnapshot {
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
 pub struct P2pPeerBacklogSnapshot {
     pub peer_id: String,
     pub queued_items: usize,
@@ -304,7 +297,43 @@ impl P2pSyncStatusAdapter for JsonP2pSyncStatusAdapter {
     type Error = serde_json::Error;
 
     fn adapt(&self, upstream: &Value) -> Result<P2pSyncStatusSnapshot, Self::Error> {
-        serde_json::from_value(upstream.clone())
+        let mut snapshot: P2pSyncStatusSnapshot = serde_json::from_value(upstream.clone())?;
+        let modelled = serde_json::to_value(&snapshot)?;
+        extend_with_missing(&mut snapshot.unrecognized_fields, upstream, &modelled);
+        extend_with_missing(&mut snapshot.unavailable_fields, &modelled, upstream);
+        Ok(snapshot)
+    }
+}
+
+fn extend_with_missing(names: &mut Vec<String>, present: &Value, other: &Value) {
+    let mut missing = std::mem::take(names).into_iter().collect();
+    collect_missing("", present, other, &mut missing);
+    names.extend(missing);
+}
+
+fn collect_missing(path: &str, present: &Value, other: &Value, missing: &mut BTreeSet<String>) {
+    match (present, other) {
+        (Value::Object(present), Value::Object(other)) => {
+            for (name, value) in present {
+                let path = if path.is_empty() {
+                    name.clone()
+                } else {
+                    format!("{path}.{name}")
+                };
+                match other.get(name) {
+                    Some(other) => collect_missing(&path, value, other, missing),
+                    None => {
+                        missing.insert(path);
+                    }
+                }
+            }
+        }
+        (Value::Array(present), Value::Array(other)) => {
+            for (present, other) in present.iter().zip(other) {
+                collect_missing(path, present, other, missing);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -841,6 +870,8 @@ mod tests {
                 pending_dag_peer_occupancy: Vec::new(),
                 broadcast_announced_total: 93,
                 broadcast_failed_total: 97,
+                unrecognized_fields: Vec::new(),
+                unavailable_fields: Vec::new(),
             },
             "the observability adapter must map every pinned DefraDB sync field without drift"
         );
@@ -916,28 +947,59 @@ mod tests {
             )
         );
         assert_eq!(adapted.peer_fetches[1].success_latency_micros, None);
-
-        wire["pending_dag_peer_occupancy"][0]["unmodeled"] = serde_json::json!(1);
-        assert!(
-            JsonP2pSyncStatusAdapter.adapt(&wire).is_err(),
-            "an occupancy row with an unknown field must fail the adapter"
-        );
     }
 
     #[test]
-    fn unknown_upstream_sync_fields_are_rejected_not_dropped() {
+    fn unknown_upstream_sync_fields_are_named_and_keep_the_rest_of_the_status() {
         let mut wire = pinned_upstream_wire();
-        wire.as_object_mut()
-            .expect("DefraDB sync status object")
-            .insert("unmodeled_future_stat".into(), serde_json::json!(1));
-
-        let error = JsonP2pSyncStatusAdapter
+        let pinned = JsonP2pSyncStatusAdapter
             .adapt(&wire)
-            .expect_err("unknown upstream fields must fail the adapter, not vanish");
-        assert!(
-            error.to_string().contains("unmodeled_future_stat"),
-            "rejection should name the unknown field, got {error}"
+            .expect("adapt the pinned DefraDB SyncStatus");
+        wire["dag_fetch_doc_claims_full"] = serde_json::json!(5);
+        wire["push_backlog"]["unmodeled"] = serde_json::json!(1);
+        wire["inbound_budget"][0]["unmodeled"] = serde_json::json!(1);
+        wire["inbound_budget"][1]["unmodeled"] = serde_json::json!(1);
+
+        let adapted = JsonP2pSyncStatusAdapter
+            .adapt(&wire)
+            .expect("a newer DefraDB counter must not hide the status");
+        assert_eq!(
+            adapted,
+            P2pSyncStatusSnapshot {
+                unrecognized_fields: vec![
+                    "dag_fetch_doc_claims_full".into(),
+                    "inbound_budget.unmodeled".into(),
+                    "push_backlog.unmodeled".into(),
+                ],
+                ..pinned
+            }
         );
+        let read_back = JsonP2pSyncStatusAdapter
+            .adapt(&serde_json::to_value(&adapted).expect("serialize the snapshot"))
+            .expect("adapt a reported snapshot");
+        assert_eq!(read_back, adapted);
+    }
+
+    #[test]
+    fn a_counter_defradb_does_not_report_is_unavailable_and_a_reported_zero_is_not() {
+        let mut wire = pinned_upstream_wire();
+        let backlog = wire["push_backlog"]
+            .as_object_mut()
+            .expect("push backlog object");
+        backlog.insert("parked_total".into(), serde_json::json!(0));
+        backlog.remove("head_hints_parked_offline");
+
+        let adapted = JsonP2pSyncStatusAdapter
+            .adapt(&wire)
+            .expect("adapt an older DefraDB SyncStatus");
+        assert_eq!(adapted.push_backlog.parked_total, 0);
+        assert_eq!(adapted.push_backlog.head_hints_parked_offline, 0);
+        assert!(adapted
+            .unavailable_fields
+            .contains(&"push_backlog.head_hints_parked_offline".to_string()));
+        assert!(!adapted
+            .unavailable_fields
+            .contains(&"push_backlog.parked_total".to_string()));
     }
 
     #[test]

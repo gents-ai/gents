@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use defra_node::Node as EmbeddedNode;
+use gents_p2p::p2p::observability::{observe_embedded_sync_status, P2pSyncStatusSnapshot};
 use gents_p2p::p2p_reconcile::{
     enrollment_store::EnrollmentProjection,
     overlay_binding::{evaluate_overlay, CurrentAuthorization, OverlayInactive, OverlayRecord},
@@ -622,19 +623,11 @@ impl P2pTool {
             ["status"] => {
                 let peers = bounded_observation(admin.active_peers().await?);
                 let addresses = bounded_observation(admin.peer_info().await?);
-                let mut sync =
-                    gents_p2p::p2p::observability::observe_embedded_sync_status(&self.node).await?;
-                let observed_backlog_peers = sync.push_backlog.per_peer.len();
-                sync.push_backlog.per_peer.truncate(50);
+                let sync = observe_embedded_sync_status(&self.node).await;
                 Ok(reply(
                     json!({"connected_peers":peers,"listen_addresses":addresses}),
                     None,
-                    if details {
-                        json!({"sync":sync,"observed_backlog_peers":observed_backlog_peers,"peer_limit":50})
-                    } else {
-                        let value = serde_json::to_value(sync)?;
-                        json!({"sync":{"pending_dags":value["pending_dags"],"next_pending_retry_in_ms":value["next_pending_retry_in_ms"],"push_backlog":{"active_jobs":value["push_backlog"]["active_jobs"],"queued_items":value["push_backlog"]["queued_items"],"failed_total":value["push_backlog"]["failed_total"]}},"details_call":{"argv":["p2p","status"],"options":{"details":true}}})
-                    },
+                    sync_observations(sync, details)?,
                 ))
             }
             ["network", "list"] => {
@@ -1229,6 +1222,35 @@ impl P2pTool {
     }
 }
 
+fn sync_observations(sync: Result<P2pSyncStatusSnapshot>, details: bool) -> Result<Value> {
+    let mut sync = match sync {
+        Ok(sync) => sync,
+        Err(error) => {
+            return Ok(json!({"sync":null,"sync_unavailable":format!("{error:#}")}));
+        }
+    };
+    if details {
+        let observed_backlog_peers = sync.push_backlog.per_peer.len();
+        sync.push_backlog.per_peer.truncate(50);
+        return Ok(
+            json!({"sync":sync,"observed_backlog_peers":observed_backlog_peers,"peer_limit":50}),
+        );
+    }
+    let backlog = &sync.push_backlog;
+    Ok(json!({
+        "sync": {
+            "pending_dags": sync.pending_dags,
+            "next_pending_retry_in_ms": sync.next_pending_retry_in_ms,
+            "push_backlog": {
+                "active_jobs": backlog.active_jobs,
+                "queued_items": backlog.queued_items,
+                "failed_total": backlog.failed_total,
+            },
+        },
+        "details_call": {"argv":["p2p","status"],"options":{"details":true}},
+    }))
+}
+
 fn bounded_observation<T>(mut items: Vec<T>) -> Value
 where
     T: Serialize,
@@ -1241,6 +1263,41 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gents_p2p::p2p::observability::{JsonP2pSyncStatusAdapter, P2pSyncStatusAdapter};
+
+    #[test]
+    fn a_newer_sync_status_keeps_its_counters_in_both_views() {
+        let mut wire = serde_json::to_value(P2pSyncStatusSnapshot::default()).unwrap();
+        wire["pending_dags"] = json!(3);
+        wire["dag_fetch_doc_claims_full"] = json!(5);
+        let adapted = || Ok(JsonP2pSyncStatusAdapter.adapt(&wire)?);
+
+        let brief = sync_observations(adapted(), false).unwrap();
+        assert_eq!(brief["sync"]["pending_dags"], 3);
+        assert_eq!(brief["sync"]["push_backlog"]["queued_items"], 0);
+        let detailed = sync_observations(adapted(), true).unwrap();
+        assert_eq!(detailed["sync"]["pending_dags"], 3);
+        assert_eq!(
+            detailed["sync"]["unrecognized_fields"],
+            json!(["dag_fetch_doc_claims_full"])
+        );
+    }
+
+    #[test]
+    fn an_undecodable_sync_status_is_reported_unavailable_not_zero() {
+        let mut wire = serde_json::to_value(P2pSyncStatusSnapshot::default()).unwrap();
+        wire["pending_dags"] = json!("3");
+
+        for details in [false, true] {
+            let sync = JsonP2pSyncStatusAdapter.adapt(&wire).map_err(Into::into);
+            let observed = sync_observations(sync, details).unwrap();
+            assert_eq!(observed["sync"], Value::Null);
+            assert!(observed["sync_unavailable"]
+                .as_str()
+                .unwrap()
+                .contains("expected usize"));
+        }
+    }
 
     #[test]
     fn three_word_help_commands_keep_help_flag_instead_of_consuming_positional_id() {
