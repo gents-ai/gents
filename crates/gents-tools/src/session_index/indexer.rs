@@ -1,4 +1,5 @@
 use chrono::Utc;
+use gents_documents::memory_chunking::load_memory_cuts_in_txn;
 use gents_protocol::document_query::{
     fields::{agent_message, agent_request, agent_session, session_search_chunk},
     Filter, Query, Selection,
@@ -15,13 +16,15 @@ use serde::Serialize;
 use serde_json::Value;
 
 use crate::external_import::chunking::{
-    embed_chunks, write_session_chunks_in_txn, ActiveChunkState, ChunkIndexScope, PreparedChunk,
+    embed_chunks, load_active_chunk_state_in_txn, supersede_chunk_docs_in_txn,
+    write_session_chunks_in_txn, ChunkIndexScope, PreparedChunk,
 };
 
 use super::chunk_text::{build_native_chunks, render_native_messages};
 use super::policy::{
-    classify_backlog, classify_watermark, decide_commit, decide_index, Backlog, CommitDecision,
-    IndexDecision, RequestActivity, TailOwnership, TriggerKind,
+    classify_backlog, classify_watermark, decide_commit, decide_index, decide_rebuild, Backlog,
+    CommitDecision, CutCheck, IndexDecision, RebuildDecision, RequestActivity, SessionContents,
+    TailOwnership, TriggerKind,
 };
 
 const MAX_COMMIT_RETRIES: usize = 3;
@@ -100,6 +103,9 @@ struct PreparedSessionBatch {
     starting_chunk_index: i64,
     messages_count: usize,
     chunks: Vec<PreparedChunk>,
+    /// The chunks a rebuild replaces, superseded in the transaction that
+    /// writes `chunks`.
+    superseded: Vec<String>,
 }
 
 enum PrepareResult {
@@ -230,7 +236,28 @@ async fn prepare_session_batch(
             Box::pin(async move {
                 let chunk_state =
                     load_active_chunk_state_in_txn(txn, &node_did, &target.session_id).await?;
-                let snapshot_watermark = chunk_state.max_turn_end.unwrap_or(0).max(0) as u64;
+                let cut = load_memory_cuts_in_txn(txn, &node_did).await?.session;
+                let activity =
+                    load_request_activity_in_txn(txn, &node_did, &target.session_id).await?;
+                let rebuild = if chunk_state.is_stale(cut) {
+                    let messages =
+                        load_tail_message_headers_in_txn(txn, &node_did, &target.session_id, 0)
+                            .await?;
+                    let contents = if messages.iter().any(|header| header.is_external_import) {
+                        SessionContents::HoldsImport
+                    } else {
+                        SessionContents::Native
+                    };
+                    decide_rebuild(CutCheck::Stale, activity, trigger, contents)
+                        == RebuildDecision::Rebuild
+                } else {
+                    false
+                };
+                let snapshot_watermark = if rebuild {
+                    0
+                } else {
+                    chunk_state.max_turn_end.unwrap_or(0).max(0) as u64
+                };
                 let after_sequence = u32::try_from(snapshot_watermark)
                     .ok()
                     .filter(|seq| *seq > 0);
@@ -252,13 +279,11 @@ async fn prepare_session_batch(
                     TailOwnership::Native
                 };
 
-                let activity =
-                    load_request_activity_in_txn(txn, &node_did, &target.session_id).await?;
-
                 // Fast exit when policy skips regardless of backlog size (e.g.
                 // background daemon observing an external-import-only tail).
-                if decide_index(Backlog::BatchReady, activity, trigger, ownership)
-                    == IndexDecision::Skip
+                if !rebuild
+                    && decide_index(Backlog::BatchReady, activity, trigger, ownership)
+                        == IndexDecision::Skip
                 {
                     return Ok(PrepareResult::Skipped);
                 }
@@ -286,12 +311,14 @@ async fn prepare_session_batch(
                 let rendered = render_native_messages(&sequenced);
                 let pending_chars: usize =
                     rendered.iter().map(|item| item.entry.chars().count()).sum();
-                let backlog = classify_backlog(sequenced.len(), pending_chars);
+                let backlog = classify_backlog(sequenced.len(), pending_chars, cut.chars());
 
-                match decide_index(backlog, activity, trigger, ownership) {
-                    IndexDecision::Skip => return Ok(PrepareResult::Skipped),
-                    IndexDecision::Defer => return Ok(PrepareResult::Deferred),
-                    IndexDecision::Flush => {}
+                if !rebuild {
+                    match decide_index(backlog, activity, trigger, ownership) {
+                        IndexDecision::Skip => return Ok(PrepareResult::Skipped),
+                        IndexDecision::Defer => return Ok(PrepareResult::Deferred),
+                        IndexDecision::Flush => {}
+                    }
                 }
 
                 if rendered.is_empty() {
@@ -302,12 +329,18 @@ async fn prepare_session_batch(
                     chunk_state.max_chunk_index.map_or(1, |max_idx| max_idx + 1);
                 let mut chunks = build_native_chunks(
                     &target.session_id,
-                    target.title.as_deref(),
+                    target.title.as_deref().filter(|_| {
+                        starting_chunk_index == 1 || (rebuild && !chunk_state.has_overview)
+                    }),
                     starting_chunk_index,
                     &rendered,
                     target_end_seq,
+                    cut,
                 );
-                chunks.retain(|chunk| !chunk_state.existing_hashes.contains(&chunk.content_hash));
+                if !rebuild {
+                    chunks
+                        .retain(|chunk| !chunk_state.existing_hashes.contains(&chunk.content_hash));
+                }
                 if chunks.is_empty() {
                     return Ok(PrepareResult::Skipped);
                 }
@@ -321,6 +354,11 @@ async fn prepare_session_batch(
                     starting_chunk_index,
                     messages_count: sequenced.len(),
                     chunks,
+                    superseded: if rebuild {
+                        chunk_state.cut_doc_ids
+                    } else {
+                        Vec::new()
+                    },
                 }))
             })
         })
@@ -339,6 +377,7 @@ async fn commit_session_batch(
     let node_did_owned = node_did.to_owned();
     let target_owned = target.clone();
     let chunks_owned = batch.chunks.clone();
+    let superseded_owned = batch.superseded.clone();
     let embeddings_owned = embeddings.to_vec();
     let created_at_owned = created_at.to_owned();
     let creator_did_owned = access
@@ -358,6 +397,7 @@ async fn commit_session_batch(
             let node_did = node_did_owned.clone();
             let target = target_owned.clone();
             let chunks = chunks_owned.clone();
+            let superseded = superseded_owned.clone();
             let embeddings = embeddings_owned.clone();
             let created_at = created_at_owned.clone();
             let creator_did = creator_did_owned.clone();
@@ -417,6 +457,7 @@ async fn commit_session_batch(
                     creator_did: &creator_did,
                     created_at: &created_at,
                 };
+                supersede_chunk_docs_in_txn(txn, &superseded, &created_at).await?;
                 let written =
                     write_session_chunks_in_txn(txn, &scope, &chunks, &embeddings).await?;
                 Ok(CommitAttempt::Committed(written))
@@ -506,54 +547,6 @@ async fn load_request_activity_in_txn(
     } else {
         RequestActivity::Quiet
     })
-}
-
-async fn load_active_chunk_state_in_txn(
-    txn: &ConfigApplyTxn<'_>,
-    node_did: &str,
-    session_id: &str,
-) -> anyhow::Result<ActiveChunkState> {
-    let rendered = Query::select(Selection::owned(
-        "_docID chunk_index turn_start turn_end content_hash superseded_at",
-    ))
-    .filter(Filter::all([
-        Filter::eq(session_search_chunk::NODE_DID, node_did),
-        Filter::eq(session_search_chunk::SESSION_ID, session_id),
-    ]))
-    .render();
-    let response = txn
-        .execute_with_variables(&rendered.document, &rendered.variables)
-        .await?;
-    let mut state = ActiveChunkState::default();
-    let rows = response
-        .pointer("/data/SessionSearchChunk")
-        .and_then(Value::as_array)
-        .cloned()
-        .unwrap_or_default();
-    for row in rows {
-        let idx = row.get("chunk_index").and_then(Value::as_i64).unwrap_or(0);
-        state.max_chunk_index = Some(state.max_chunk_index.map_or(idx, |cur| cur.max(idx)));
-        let is_active = row
-            .get("superseded_at")
-            .is_none_or(|val| val.is_null() || val.as_str().is_some_and(str::is_empty));
-        if !is_active {
-            continue;
-        }
-        if let Some(doc_id) = row.get("_docID").and_then(Value::as_str) {
-            state.active_doc_ids.push(doc_id.to_owned());
-        }
-        if let Some(hash) = row.get("content_hash").and_then(Value::as_str) {
-            state.existing_hashes.insert(hash.to_owned());
-        }
-        let turn_start = row.get("turn_start").and_then(Value::as_i64).unwrap_or(0);
-        let turn_end = row.get("turn_end").and_then(Value::as_i64).unwrap_or(0);
-        if idx == 0 && turn_start == 0 {
-            state.has_overview = true;
-        } else {
-            state.max_turn_end = Some(state.max_turn_end.map_or(turn_end, |cur| cur.max(turn_end)));
-        }
-    }
-    Ok(state)
 }
 
 async fn load_targets_by_ids(

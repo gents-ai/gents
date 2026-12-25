@@ -8,6 +8,7 @@ type Node @policy(id: "$household", resource: "nodes") {
     tags: [String]
     # Null or absent disables the causal-hop admission cap.
     max_request_hop: Int
+    memory_chunking: JSON
     workspace_root_revision: String
     avatar: String
 }

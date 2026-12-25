@@ -66,6 +66,7 @@ export function AgentPanel({
           enabled: next.enabled,
           max_request_hop:
             next.maxRequestHop.trim() === "" ? null : Number(next.maxRequestHop),
+          memory_chunking: deployment.nodeConfig?.memory_chunking ?? null,
           created_at: agent.createdAt,
           created_by: agent.createdBy,
           tags: next.tags.length ? next.tags : null,

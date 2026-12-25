@@ -1,7 +1,8 @@
+use gents_documents::memory_chunking::ChunkCut;
 use gents_protocol::message::{AssistantContent, Message, ReasoningContent, UserContent};
 use gents_session::session::SequencedMessage;
 
-use crate::external_import::chunking::{chunk_hash, split_oversized, PreparedChunk, CHUNK_CHARS};
+use crate::external_import::chunking::{chunk_hash, split_oversized, PreparedChunk};
 
 const TOOL_ARG_SUMMARY_CHARS: usize = 160;
 
@@ -26,10 +27,11 @@ pub(crate) fn render_native_messages(messages: &[SequencedMessage]) -> Vec<Rende
 
 pub(crate) fn build_native_chunks(
     session_id: &str,
-    session_title: Option<&str>,
+    title: Option<&str>,
     starting_chunk_index: i64,
     rendered: &[RenderedNativeMessage],
     target_end_seq: i64,
+    cut: ChunkCut,
 ) -> Vec<PreparedChunk> {
     if rendered.is_empty() {
         return Vec::new();
@@ -41,15 +43,13 @@ pub(crate) fn build_native_chunks(
     let mut start_seq: Option<i64> = None;
     let mut end_seq: i64 = 0;
 
-    if starting_chunk_index == 1 {
-        if let Some(title) = session_title.map(str::trim).filter(|t| !t.is_empty()) {
-            buffer.push_str("Title: ");
-            buffer.push_str(title);
-        }
+    if let Some(title) = title.map(str::trim).filter(|t| !t.is_empty()) {
+        buffer.push_str("Title: ");
+        buffer.push_str(title);
     }
 
     for item in rendered {
-        if item.entry.chars().count() > CHUNK_CHARS {
+        if item.entry.chars().count() > cut.chars() {
             flush_chunk(
                 session_id,
                 &mut chunks,
@@ -57,21 +57,23 @@ pub(crate) fn build_native_chunks(
                 &mut buffer,
                 &mut start_seq,
                 end_seq,
+                cut,
             );
-            for piece in split_oversized(&item.entry) {
+            for piece in split_oversized(&item.entry, cut) {
                 chunks.push(PreparedChunk {
                     chunk_index: next_index,
                     turn_start: item.sequence,
                     turn_end: item.sequence,
                     content_hash: chunk_hash(session_id, &piece),
                     text: piece,
+                    chunk_cut: Some(cut.recorded()),
                 });
                 next_index += 1;
             }
             continue;
         }
         let projected_chars = buffer.chars().count() + item.entry.chars().count() + 2;
-        if !buffer.is_empty() && start_seq.is_some() && projected_chars > CHUNK_CHARS {
+        if !buffer.is_empty() && start_seq.is_some() && projected_chars > cut.chars() {
             flush_chunk(
                 session_id,
                 &mut chunks,
@@ -79,6 +81,7 @@ pub(crate) fn build_native_chunks(
                 &mut buffer,
                 &mut start_seq,
                 end_seq,
+                cut,
             );
         }
         if start_seq.is_none() {
@@ -98,6 +101,7 @@ pub(crate) fn build_native_chunks(
         &mut buffer,
         &mut start_seq,
         end_seq,
+        cut,
     );
 
     // Ensure trailing non-text messages in `(snapshot_watermark ..= target_end_seq]`
@@ -200,6 +204,7 @@ fn flush_chunk(
     buffer: &mut String,
     start_seq: &mut Option<i64>,
     end_seq: i64,
+    cut: ChunkCut,
 ) {
     let text = buffer.trim();
     if text.is_empty() {
@@ -214,6 +219,7 @@ fn flush_chunk(
         turn_end: end_seq.max(turn_start),
         content_hash: chunk_hash(session_id, text),
         text: text.to_owned(),
+        chunk_cut: Some(cut.recorded()),
     });
     *next_index += 1;
     buffer.clear();

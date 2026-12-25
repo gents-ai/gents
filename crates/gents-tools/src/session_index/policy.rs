@@ -1,9 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-use crate::external_import::chunking::CHUNK_CHARS;
-
 /// Minimum committed unindexed messages before a live active session flushes a
-/// chunk mid-request (a single turn exceeding `CHUNK_CHARS` also triggers
+/// chunk mid-request (a tail that fills one chunk also triggers
 /// `Backlog::BatchReady`).
 pub const LIVE_BATCH_MIN_MESSAGES: usize = 4;
 
@@ -60,6 +58,50 @@ pub enum CommitDecision {
     RetryFromFreshWatermark,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CutCheck {
+    Current,
+    Stale,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionContents {
+    Native,
+    HoldsImport,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RebuildDecision {
+    Keep,
+    Defer,
+    Rebuild,
+}
+
+/// Owner of `SessionSearchIndex.decideRebuild` (`Proofs/Session/SearchIndex.lean`).
+pub fn decide_rebuild(
+    cut: CutCheck,
+    activity: RequestActivity,
+    trigger: TriggerKind,
+    contents: SessionContents,
+) -> RebuildDecision {
+    match (cut, trigger, contents, activity) {
+        (CutCheck::Current, _, _, _) => RebuildDecision::Keep,
+        (CutCheck::Stale, TriggerKind::ExplicitReindex, _, _) => RebuildDecision::Rebuild,
+        (CutCheck::Stale, TriggerKind::Background, SessionContents::HoldsImport, _) => {
+            RebuildDecision::Keep
+        }
+        (CutCheck::Stale, TriggerKind::Background, SessionContents::Native, activity) => {
+            match activity {
+                RequestActivity::Active => RebuildDecision::Defer,
+                RequestActivity::Quiet => RebuildDecision::Rebuild,
+            }
+        }
+    }
+}
+
 /// Owner of `SessionSearchIndex.decideIndex` (`Proofs/Session/SearchIndex.lean`).
 pub fn decide_index(
     backlog: Backlog,
@@ -108,10 +150,14 @@ pub fn classify_watermark(
     }
 }
 
-pub fn classify_backlog(pending_messages: usize, pending_chars: usize) -> Backlog {
+pub fn classify_backlog(
+    pending_messages: usize,
+    pending_chars: usize,
+    chunk_chars: usize,
+) -> Backlog {
     if pending_messages == 0 {
         Backlog::Empty
-    } else if pending_messages >= LIVE_BATCH_MIN_MESSAGES || pending_chars >= CHUNK_CHARS {
+    } else if pending_messages >= LIVE_BATCH_MIN_MESSAGES || pending_chars >= chunk_chars {
         Backlog::BatchReady
     } else {
         Backlog::UnderBatch
@@ -133,6 +179,16 @@ mod tests {
                     input.trigger,
                     input.ownership,
                 )
+            },
+        );
+    }
+
+    #[test]
+    fn decide_rebuild_matches_lean_model() {
+        use gents_lean_vocab::families::session_search_index_decide_rebuild as fam;
+        fam::replay(
+            |input: &fam::Input<CutCheck, RequestActivity, SessionContents, TriggerKind>| {
+                decide_rebuild(input.cut, input.activity, input.trigger, input.contents)
             },
         );
     }

@@ -203,4 +203,46 @@ async fn native_session_index_defer_flush_incremental_search_and_acp() {
             .is_err_and(|error| error.is_permission_denied()),
         "ungranted outsider must not read native session chunks: {stranger_read:?}"
     );
+
+    // A changed cut waits for the active request in the background, and an
+    // explicit reindex replaces every chunk at once.
+    gents_documents::test_support::set_test_node_field_as(
+        &user_access,
+        &node_did,
+        "memory_chunking",
+        json!({ "session_chars": 200 }),
+    )
+    .await;
+    index_session(&agent_access, &node_did, &target, TriggerKind::Background)
+        .await
+        .expect("background pass over a stale active session");
+    assert_eq!(
+        session_chunks(&user_access, session_id).await,
+        two_chunks,
+        "the old cut stays searchable while the request runs"
+    );
+    let options = SessionIndexOptions {
+        session_id: Some(session_id.to_owned()),
+        ..Default::default()
+    };
+    let recut = reindex_sessions(&user_access, &node_did, &options)
+        .await
+        .expect("explicit reindex after a changed cut");
+    assert!(recut.errors.is_empty(), "errors: {:?}", recut.errors);
+    assert_eq!(recut.sessions_indexed, 1);
+    let rows = session_chunks(&user_access, session_id).await;
+    let (superseded, active): (Vec<_>, Vec<_>) = rows
+        .iter()
+        .partition(|row| row["superseded_at"].is_string());
+    assert_eq!(superseded.len(), two_chunks.len(), "{rows:?}");
+    assert_eq!(active.first().unwrap()["turn_start"], 1, "{rows:?}");
+    assert_eq!(
+        active.last().unwrap()["turn_end"],
+        two_chunks[1]["turn_end"],
+        "{rows:?}"
+    );
+    let again = reindex_sessions(&user_access, &node_did, &options)
+        .await
+        .expect("reindex of a current cut");
+    assert_eq!(again.chunks_written, 0);
 }
