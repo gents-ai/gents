@@ -1,10 +1,6 @@
-use gents_protocol::document_query::{
-    fields::{agent_message as message, agent_request as request},
-    Direction, Filter, Query, Selection,
-};
+use gents_protocol::document_query::{fields::agent_message as message, Filter, Query, Selection};
 use gents_protocol::operations::session::{SteerReceipt, SteerStatus};
 use gents_protocol::output::rows::provider_turn_index;
-use gents_protocol::request_admission::RequestPurpose;
 use gents_protocol::request_input::QueueDelivery;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
@@ -12,6 +8,7 @@ use gents_protocol::session::SessionScope;
 use gents_protocol::views::View;
 use serde::{Deserialize, Serialize};
 
+use super::requests::{RequestOrder, RequestRows};
 use super::transcript::Scope;
 use crate::request::lifecycle;
 
@@ -24,52 +21,11 @@ enum SteerEnding {
     Other,
 }
 
-#[derive(Debug, Clone)]
-pub struct SteerRequests {
-    pub scope: SessionScope,
-}
-
-impl View for SteerRequests {
-    type Collection = request::Doc;
-    type Row = AgentRequestRow;
-
-    fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
-        let scope = Scope::Session(self.scope.clone());
-        Query::select(
-            Selection::new()
-                .field(request::DOC_ID)
-                .field(request::REQUEST_ID)
-                .field(request::LIFECYCLE_STATE)
-                .field(request::FAILURE_REASON)
-                .field(request::INPUT)
-                .field(request::CREATED_AT)
-                .field(request::TERMINALIZED_AT)
-                .field(request::SUPERSEDED_BY_REQUEST)
-                .field(request::SUPERSEDED_BY_REQUEST_DOC_ID),
-        )
-        .filter(scope.filter(
-            request::NODE_DID,
-            request::SESSION_ID,
-            request::REQUESTER_DID,
-        ))
-        .filter(Filter::eq(
-            request::PURPOSE,
-            RequestPurpose::PUBLIC.as_str(),
-        ))
-        .order_by(request::CREATED_AT, Direction::Asc)
-        .order_by(request::DOC_ID, Direction::Asc)
-    }
-
-    fn finish(&self, rows: Vec<Self::Row>) -> Vec<Self::Row> {
-        rows.into_iter()
-            .filter(|row| {
-                row.input
-                    .as_ref()
-                    .and_then(|input| input.queue.as_ref())
-                    .is_some_and(|queue| queue.delivery == QueueDelivery::Steer)
-            })
-            .collect()
-    }
+fn is_steer(row: &AgentRequestRow) -> bool {
+    row.input
+        .as_ref()
+        .and_then(|input| input.queue.as_ref())
+        .is_some_and(|queue| queue.delivery == QueueDelivery::Steer)
 }
 
 #[derive(Debug, Clone)]
@@ -197,13 +153,15 @@ pub async fn load_steer_receipts(
     access: &dyn gents_store::config_client::ConfigRead,
     scope: &SessionScope,
 ) -> Result<Vec<SteerReceipt>, gents_store::views::ViewError> {
-    let rows = gents_store::views::read_view(
+    let mut rows = gents_store::views::read_view(
         access,
-        &SteerRequests {
-            scope: scope.clone(),
-        },
+        &RequestRows::new(Scope::Session(scope.clone()))
+            .public()
+            .order(RequestOrder::Oldest)
+            .show_unreadable(),
     )
     .await?;
+    rows.retain(is_steer);
     let mut folded_heads: Vec<String> = rows
         .iter()
         .filter(|row| lifecycle::folded_into(row).is_some())
