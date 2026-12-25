@@ -427,7 +427,7 @@ pub(crate) async fn thaw_with_archives(
         )?;
         let unrestricted = refuse_host_bash(&pack.config, isolation, definition.subject.host_bash)?;
         let allows_host_bash =
-            pack::host_bash(&pack.config).is_some() || definition.subject.host_bash;
+            pack::host_bash(&pack.config).next().is_some() || definition.subject.host_bash;
         thawed_packs.push((spec, pack_dir, unrestricted.is_some(), allows_host_bash));
     }
     let run_allows_host_bash =

@@ -1058,6 +1058,18 @@ async fn host_bash_holds_only_when_the_subject_and_the_launcher_both_ask_for_it(
     assert!(thawed.cells[0].tools_unrestricted_bash);
 }
 
+#[test]
+fn embedded_host_bash_admission_matches_lean_model() {
+    use gents_lean_vocab::families::eval_embedded_host_bash_admitted as fam;
+    fam::replay(|input: &fam::Input| {
+        pack::embedded_host_bash_admitted(
+            input.subject_opts_in,
+            input.sandbox_enforced,
+            input.workspace_write_grant,
+        )
+    });
+}
+
 #[nuclei::test]
 async fn freeze_refuses_an_oauth_backend() {
     let launching = Launching::new().await;

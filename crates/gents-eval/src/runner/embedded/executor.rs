@@ -618,9 +618,8 @@ pub(crate) fn wave_denied_read_paths(
 
 /// The process ceiling of an embedded trial. Bash is capped at
 /// `WorkspaceWrite`, so no grant an agent holds can write outside the trial
-/// root. A contained trial's bash runs unsandboxed, as the Linux Engineer's
-/// does: `WorkspaceWrite` has no enforcer on Linux and would refuse every
-/// command, and the container is the boundary instead.
+/// root. A contained trial's bash runs unsandboxed: the container is its
+/// boundary instead.
 fn trial_tool_ceiling(
     workspace: &Path,
     runs_dir: &Path,
