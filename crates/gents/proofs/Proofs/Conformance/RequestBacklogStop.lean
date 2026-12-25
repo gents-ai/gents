@@ -14,6 +14,7 @@ structure StoredRow where
   agent : Nat
   session : Nat
   opened : Bool
+  refuses : Bool
   deriving ToJson
 
 structure Input where
@@ -25,6 +26,7 @@ structure Input where
 
 structure Run where
   stopped : Nat
+  refused : Nat
   more : Bool
   states : List RequestState
   deriving ToJson
@@ -36,18 +38,21 @@ structure Output where
   deriving ToJson
 
 def StoredRow.row (r : StoredRow) : Row :=
-  { state := r.state, fired := r.fired, trigger := r.trigger, agent := r.agent }
+  { state := r.state, fired := r.fired, trigger := r.trigger, agent := r.agent
+    refuses := r.refuses }
 
 def runs (s : Selection) : List Nat → List Row → List Run
   | [], _ => []
   | limit :: rest, rows =>
       let after := run s limit rows
       { stopped := remaining s rows - remaining s after
-        more := remaining s after != 0
+        refused := refused s limit rows
+        more := more s limit rows
         states := after.map Row.state } :: runs s rest after
 
 def fire (session : Nat) : StoredRow :=
-  { state := .pending, fired := true, trigger := 1, agent := 1, session, opened := false }
+  { state := .pending, fired := true, trigger := 1, agent := 1, session, opened := false
+    refuses := false }
 
 /-- The runs of a stop over one backlog: each entry of `limits` is a run after
 the previous one ended, as after a cancel or a restart. -/
@@ -70,7 +75,14 @@ def backlogStop : Family Input Output where
         , { fire 4 with fired := false } ]⟩
     , ⟨some 2, some 1, [1, 1],
         [ fire 1, { fire 2 with trigger := 2 }, { fire 3 with trigger := 2, agent := 2 } ]⟩
-    , ⟨some 1, none, [5], []⟩ ]
+    , ⟨some 1, none, [5], []⟩
+      -- refused requests older than the rest, as many as the limit
+    , ⟨some 1, none, [2, 2],
+        [ { fire 1 with refuses := true }, { fire 2 with refuses := true }
+        , fire 3, fire 4, fire 5 ]⟩
+      -- only refused requests are left
+    , ⟨some 1, none, [1, 1, 1],
+        [ fire 1, { fire 2 with refuses := true }, { fire 3 with refuses := true } ]⟩ ]
   model := fun i =>
     { runs := runs ⟨i.trigger, i.agent⟩ i.limits (i.rows.map StoredRow.row)
       sessions := ((i.rows.filter StoredRow.opened).map StoredRow.session).eraseDups.length }

@@ -245,7 +245,7 @@ pub struct BacklogStopInput {
     pub node_did: String,
     pub trigger_id: Option<String>,
     pub agent_did: Option<String>,
-    /// The most requests one call attempts.
+    /// The most requests one call stops.
     pub limit: u64,
 }
 
@@ -261,7 +261,8 @@ pub struct BacklogStopReceipt {
     pub stopped: u64,
     /// Requests that could not be stopped and are still pending.
     pub refused: Vec<BacklogStopRefusal>,
-    /// Whether selected requests are still pending; the same call continues.
+    /// Whether pending requests are left that this call did not reach; the
+    /// same call continues.
     pub more: bool,
 }
 

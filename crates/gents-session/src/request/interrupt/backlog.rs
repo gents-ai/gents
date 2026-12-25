@@ -99,14 +99,13 @@ pub struct RefusedStop {
 pub struct BacklogStop {
     pub stopped: u64,
     pub refused: Vec<RefusedStop>,
-    /// Whether selected requests are still pending.
+    /// Whether pending requests are left that this run did not reach.
     pub more: bool,
 }
 
 /// Interrupts up to `limit` selected requests, oldest first, each in its own
-/// transaction (Lean `RequestBacklog.run`). A refused request is passed over
-/// and counts towards the limit, so one that cannot be written neither hides
-/// the rest nor unbounds the run.
+/// transaction (Lean `RequestBacklog.run`). A refused request stays pending
+/// ahead of the rest, so pages start after the ones already refused.
 pub async fn stop_backlog(
     access: &ConfigAccess,
     selection: BacklogSelection<'_>,
@@ -116,20 +115,15 @@ pub async fn stop_backlog(
     if !selection.named() {
         return Ok(run);
     }
-    let mut attempted = 0;
-    while attempted < limit {
+    while run.stopped < limit {
+        let passed_over = run.refused.len() as u64;
         let page = selection
-            .page(
-                access,
-                run.refused.len() as u64,
-                PAGE.min(limit - attempted),
-            )
+            .page(access, passed_over, PAGE.min(limit - run.stopped))
             .await?;
         if page.is_empty() {
             break;
         }
         for request_doc_id in page {
-            attempted += 1;
             match stop_pending(access, &request_doc_id, selection.node_did).await {
                 Ok(StopStep::Interrupt) => run.stopped += 1,
                 Ok(StopStep::Leave) => {}
@@ -140,7 +134,8 @@ pub async fn stop_backlog(
             }
         }
     }
-    run.more = !selection.page(access, 0, 1).await?.is_empty();
+    let passed_over = run.refused.len() as u64;
+    run.more = !selection.page(access, passed_over, 1).await?.is_empty();
     Ok(run)
 }
 

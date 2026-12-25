@@ -20,6 +20,7 @@ fn trigger(id: u64) -> String {
     format!("trigger-{id}")
 }
 
+/// A refused row has no logical identity, which its stop cannot do without.
 async fn seed(fixture: &ScopedWatcherFixture, rows: &[family::StoredRow<String>]) -> Vec<String> {
     let mut opened = std::collections::BTreeSet::new();
     let mut docs = Vec::new();
@@ -33,6 +34,9 @@ async fn seed(fixture: &ScopedWatcherFixture, rows: &[family::StoredRow<String>]
             input["execution_origin"] = "scheduled".into();
             input["caused_by_trigger_kind"] = "event".into();
             input["caused_by_trigger_id"] = trigger(row.trigger).into();
+        }
+        if row.refuses {
+            input.as_object_mut().unwrap().remove("request_id");
         }
         if row.opened && opened.insert(row.session) {
             crate::test_support::create_agent_owned_session(
@@ -71,7 +75,6 @@ async fn a_backlog_stops_a_bounded_run_at_a_time_and_opens_no_session() {
             )
             .await
             .unwrap();
-            assert!(receipt.refused.is_empty(), "{receipt:?}");
             let mut states = Vec::new();
             for (row, doc) in case.input.rows.iter().zip(&docs) {
                 let stored = fixture
@@ -81,6 +84,7 @@ async fn a_backlog_stops_a_bounded_run_at_a_time_and_opens_no_session() {
             }
             runs.push(family::Run {
                 stopped: receipt.stopped,
+                refused: receipt.refused.len() as u64,
                 more: receipt.more,
                 states,
             });
