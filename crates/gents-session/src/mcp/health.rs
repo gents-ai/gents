@@ -717,6 +717,7 @@ async fn run_health_check_cycle_with_cancel(
         }
         match probe_result {
             Ok(Ok(tools)) => {
+                mcp_pool.release_parks_after_probe(&service_id, &endpoint, outbound_actor);
                 let next_model = step_service(
                     previous_model,
                     ProbeEvent::ProbeSuccess { stale: is_stale },
