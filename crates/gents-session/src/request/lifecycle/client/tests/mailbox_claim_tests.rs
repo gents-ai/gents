@@ -14,17 +14,22 @@ use gents_store::config_client::NodePermission;
 
 use crate::test_support::delegated_local_access;
 
+struct ReplyTarget<'a> {
+    context: &'a MailboxStampContext,
+    session_doc: &'a str,
+    agent_doc: &'a str,
+}
+
 async fn submit_mailbox_reply(
     signed_home: &gents_documents::test_support::SignedHome,
     binding: &gents_protocol::agent_identity::AgentIdentityBinding,
     identity: &KeyIdentity,
     access: &ConfigAccess,
-    context: &MailboxStampContext,
-    session_doc: &str,
-    agent_doc: &str,
+    target: &ReplyTarget<'_>,
     item: &crate::session::mailbox::MailboxItem,
     request_id: &str,
 ) -> anyhow::Result<crate::test_support::ClaimedRequest> {
+    let context = target.context;
     let session_id = context
         .session_id
         .as_deref()
@@ -43,8 +48,8 @@ async fn submit_mailbox_reply(
         "2026-12-01T00:00:00Z",
         AgentRequestAdmissionRecord::client(identity.did()),
     );
-    create.session_doc_id = Some(session_doc.to_owned());
-    create.agent_doc_id = Some(agent_doc.to_owned());
+    create.session_doc_id = Some(target.session_doc.to_owned());
+    create.agent_doc_id = Some(target.agent_doc.to_owned());
     create.caused_by_source_doc_id = Some(item.doc_id.clone());
     crate::request::admission::sign_agent_request_create(identity, &mut create).await?;
     submit_client_request(access, &create)
@@ -626,14 +631,17 @@ async fn session_repliers_can_answer_and_non_repliers_are_refused() -> anyhow::R
         MAILBOX_CLOSE_COLLECTIONS,
     )
     .await?;
+    let target = ReplyTarget {
+        context: &context,
+        session_doc: &session_doc,
+        agent_doc: &agent_doc,
+    };
     let mut accepted = submit_mailbox_reply(
         &signed_home,
         &binding,
         &replier,
         &replier_access,
-        &context,
-        &session_doc,
-        &agent_doc,
+        &target,
         &item,
         "mailbox-session-replier-answer",
     )
@@ -680,9 +688,7 @@ async fn session_repliers_can_answer_and_non_repliers_are_refused() -> anyhow::R
         &binding,
         &non_replier,
         &non_replier_access,
-        &context,
-        &session_doc,
-        &agent_doc,
+        &target,
         &refused_item,
         "mailbox-session-non-replier-answer",
     )
@@ -727,9 +733,7 @@ async fn session_repliers_can_answer_and_non_repliers_are_refused() -> anyhow::R
         &binding,
         &replier,
         &replier_access,
-        &context,
-        &session_doc,
-        &agent_doc,
+        &target,
         &refused_item,
         "mailbox-session-revoked-answer",
     )
@@ -774,9 +778,7 @@ async fn session_repliers_can_answer_and_non_repliers_are_refused() -> anyhow::R
         &binding,
         &replier,
         &replier_access,
-        &context,
-        &session_doc,
-        &agent_doc,
+        &target,
         &refused_item,
         "mailbox-session-regranted-answer",
     )
