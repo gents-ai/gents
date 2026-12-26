@@ -562,7 +562,19 @@ async fn interrupted_pairing_retains_ambiguous_grant_and_preexisting_relations(
         group: scope.group.clone(),
         standing: super::PairingGrant::Attempted,
     };
+    let mut previous = intent.clone();
+    previous.operation[0] ^= 1;
+    super::record_pairing_grant(data, previous.clone()).await?;
+    super::clear_pairing_grant(data, &key).await?;
     super::record_pairing_grant(data, intent.clone()).await?;
+    assert!(matches!(
+        super::confirm_pairing_grant(data, &key, previous.operation).await,
+        Err(DocumentAcpError::PairingGrantOwnershipUnknown)
+    ));
+    assert_eq!(
+        super::pending_pairing_grant(data, &key).await?,
+        Some(intent.clone())
+    );
     paired
         .owner
         .set_shared_device_membership(&scope.group, &candidate, true)

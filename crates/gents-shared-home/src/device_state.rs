@@ -477,10 +477,11 @@ pub(super) async fn grant_pairing_membership(
         .holds_shared_device_membership(group, candidate)
         .await
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
+    let operation = rand::random();
     record_pairing_grant(
         data,
         PendingPairingGrant {
-            operation: rand::random(),
+            operation,
             key: key.to_owned(),
             candidate: candidate.clone(),
             group: group.to_owned(),
@@ -497,20 +498,20 @@ pub(super) async fn grant_pairing_membership(
         .await
         .map_err(|source| DocumentAcpError::NotPaired(Box::new(source)))?;
     if held == Some(false) {
-        confirm_pairing_grant(data, key).await?;
+        confirm_pairing_grant(data, key, operation).await?;
     }
     Ok(document)
 }
 
-async fn confirm_pairing_grant(data: &Path, key: &str) -> Result<()> {
+async fn confirm_pairing_grant(data: &Path, key: &str, operation: [u8; 32]) -> Result<()> {
     let key = key.to_owned();
     run_blocking_record(data, move |data| {
         update_deployment(data, |deployment| {
             let grant = deployment
                 .pending_pairing_grants
                 .iter_mut()
-                .find(|grant| grant.key == key)
-                .ok_or(DocumentAcpError::DevicesDamaged)?;
+                .find(|grant| grant.key == key && grant.operation == operation)
+                .ok_or(DocumentAcpError::PairingGrantOwnershipUnknown)?;
             grant.standing = PairingGrant::Granted;
             Ok(Some(()))
         })?;
