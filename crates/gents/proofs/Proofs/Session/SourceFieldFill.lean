@@ -80,12 +80,14 @@ def decodeAdmitted (schema : TargetSchema) (captured : CapturedText) : Bool :=
   | none => false
 
 /-- Role of a bounded query filter field. Declaration validation forbids
-combining `required` with `fill`, so the three reachable roles are an optional
-caller filter, a required caller filter, and a runtime-filled filter. -/
+combining `required` with `fill`, so the four reachable roles are an optional
+caller filter, a required caller filter, a runtime-filled filter (`correlation`
+or `source_field`), and a constant `literal` filter. -/
 inductive FilterRole where
   | optionalCaller
   | requiredCaller
   | runtimeFilled
+  | literalFilled
   deriving DecidableEq, Repr
 
 inductive FilterPresence where
@@ -105,7 +107,8 @@ inductive FilterDisposition where
 text. Optional caller filters omit missing/blank values; required caller
 filters refuse missing/blank as missing; runtime-filled filters fail closed on
 both missing and blank values so a blank source field can never drop a scope
-filter. -/
+filter; literal-filled filters always apply their constant value regardless of
+runtime/trigger presence. -/
 def queryFilterDisposition (role : FilterRole) (value : FilterPresence) :
     FilterDisposition :=
   match role, value with
@@ -118,6 +121,7 @@ def queryFilterDisposition (role : FilterRole) (value : FilterPresence) :
   | .runtimeFilled, .missing => .refuseMissing
   | .runtimeFilled, .blank => .refuseBlankFilled
   | .runtimeFilled, .nonBlank => .apply
+  | .literalFilled, _ => .apply
 
 theorem string_target_accepts_every_captured_scalar (captured : CapturedText) :
     decodeAdmitted .stringLike captured = true := by
@@ -165,5 +169,9 @@ theorem unsupported_target_always_refused (captured : CapturedText) :
 theorem runtime_filled_filter_never_omits (value : FilterPresence) :
     queryFilterDisposition .runtimeFilled value ≠ .omit := by
   cases value <;> decide
+
+theorem literal_filled_filter_always_applies (value : FilterPresence) :
+    queryFilterDisposition .literalFilled value = .apply := by
+  cases value <;> rfl
 
 end Session.SourceFieldFill

@@ -1,15 +1,16 @@
 # Local receipt of the authority one explicit enrollment grant derived for its
 # member (Lean `Identity.EnrollmentGrant.Receipt`). Native relations carry no
 # provenance, so revocation withdraws exactly the recorded tuples. A withdrawn
-# receipt with `withdrawal_owed_at` still owes the withdrawal of its member's
-# Node `administrator` relation, which only the Node owner or an administrator
-# can issue (Lean `Identity.EnrollmentGrant.oweRevoke`); one with
-# `restoration_owed_at` owes the relation's restoration after an approval or a
-# deliberate grant took that removal over (`takeOver`). Deliberately NOT
-# branchable: it accounts for this node's own relations only.
+# receipt with `withdrawal_owed_at` owes removal of recorded Node administrator
+# or Agent session_writer relations. A manager of each document can issue the
+# removal (`oweRevoke`). A receipt with `restoration_owed_at` owes repair after
+# an approval took over a pending removal (`takeOver`). The requested tuples
+# include independently held authority so retries can compare the entire level.
+# Receipts are local to the Node.
 type NetworkEnrollmentGrant @policy(id: "$household", resource: "operations") {
     request_id: String @index(unique: true) @immutable
     member_did: String @index @immutable
+    requested: [String] @immutable
     tuples: [String]
     granted_at: DateTime @immutable
     withdrawn_at: DateTime

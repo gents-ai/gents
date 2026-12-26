@@ -87,6 +87,7 @@ fn preflight_admission_and_registration_match_lean() {
             &super::super::files::digest(&candidate).unwrap(),
             home,
             keychain_custody(config.store_encryption.as_ref()),
+            false,
             &Candidate {
                 home: home.into(),
                 verified: i.verified,
@@ -152,6 +153,7 @@ fn an_unreadable_store_key_refuses_before_staging_and_names_the_item() {
         &super::super::files::digest(&candidate).unwrap(),
         home,
         true,
+        false,
         &Candidate {
             home: home.into(),
             verified: true,
@@ -321,4 +323,27 @@ async fn repair_live_update_propagates_missing_and_foreign_key_errors() {
         Some(PreflightError::StoreKeyRead(source))
             if source.incompatible().is_some_and(|store| store.kind == IncompatibleStoreKind::ForeignVersion)
     ));
+}
+
+#[test]
+fn older_candidate_without_network_p2p_transport_capability_is_refused() {
+    let home = tempfile::tempdir().unwrap();
+    let candidate = std::env::current_exe().unwrap();
+    assert!(probe(
+        &crate::test_support::LegacyPreflightCandidate,
+        &candidate,
+        home.path(),
+        false,
+        false
+    )
+    .is_ok());
+    let error = probe(
+        &crate::test_support::LegacyPreflightCandidate,
+        &candidate,
+        home.path(),
+        false,
+        true,
+    )
+    .unwrap_err();
+    assert!(matches!(error, PreflightError::Incompatible), "{error:?}");
 }

@@ -34,6 +34,7 @@ structure ReceiptObservation where
   request : String
   member : String
   tuples : List String
+  requested : List String
   withdrawn : Bool
   owed : Bool
   restore : Bool
@@ -75,7 +76,7 @@ def applyStep (s : State) (step : StepInput) : State :=
   else if step.action == "settle_by_node" then settle nodeStanding s step.member
   else if step.action == "grant_other" then grantOther s ⟨step.member, tupleOf step.tuple⟩
   else if step.action == "expire" then Step.apply s (.expire step.member)
-  else if step.action == "overtaking_removal" then overtakingRemoval s step.member
+  else if step.action == "overtaking_removal" then overtakingRemoval s step.member (tupleOf step.tuple)
   else if step.action == "restore" then restoreBy .owner s step.member
   else revoke s step.request
 
@@ -84,7 +85,7 @@ def observe (subjects : List String) (s : State) : StepObservation :=
       { subject, tuples := (observedTuples.filter (holds s subject)).map Tuple.name }
     receipts := s.receipts.reverse.map fun r =>
       { request := r.request, member := r.member, tuples := r.tuples.map Tuple.name
-        withdrawn := r.withdrawn, owed := r.owed, restore := r.restore } }
+        requested := r.requested.map Tuple.name, withdrawn := r.withdrawn, owed := r.owed, restore := r.restore } }
 
 def trace (subjects : List String) (s : State) : List StepInput → List StepObservation
   | [] => []
@@ -128,8 +129,8 @@ def settleByNodeStep (member : String) : StepInput :=
 def grantOtherStep (member tuple : String) : StepInput :=
   { action := "grant_other", request := "", member, tuple, issued := 0 }
 
-def overtakingRemovalStep (member : String) : StepInput :=
-  { action := "overtaking_removal", request := "", member, tuple := "", issued := 0 }
+def overtakingRemovalStep (member : String) (tuple : String := "node-administrator") : StepInput :=
+  { action := "overtaking_removal", request := "", member, tuple, issued := 0 }
 
 def restoreStep (member : String) : StepInput :=
   { action := "restore", request := "", member, tuple := "", issued := 0 }
@@ -215,9 +216,21 @@ def owedTraceCases : List (String × List StepInput) :=
       [grantStep "a" "member", oweRevokeStep "a", grantStep "b" "member",
        overtakingRemovalStep "member", settleStep "member", restoreStep "member",
        restoreStep "member", revokeStep "b"]),
-   ("a-removal-overtaking-a-deliberate-grant-is-restored",
-      [grantStep "a" "member", oweRevokeStep "a", grantOtherStep "member" "node-administrator",
-       overtakingRemovalStep "member", restoreStep "member"]),
+   ("a-revoked-member-is-not-restored",
+      [grantStep "a" "member", oweRevokeStep "a", grantStep "b" "member", revokeStep "b",
+       restoreStep "member", settleStep "member", restoreStep "member"]),
+   ("a-revoked-membership-is-not-restored",
+      [grantStep "a" "member", oweRevokeStep "a", grantStep "b" "member",
+       overtakingRemovalStep "member", revokeMemberStep "member", restoreStep "member",
+       settleStep "member", restoreStep "member"]),
+   ("a-membership-the-node-revokes-is-not-restored",
+      [grantStep "a" "member", oweRevokeStep "a", grantStep "b" "member",
+       overtakingRemovalStep "member", oweRevokeMemberStep "member", settleStep "member",
+       restoreStep "member"]),
+   ("a-restoration-survives-revoking-one-of-two-enrollments",
+      [grantStep "a" "member", oweRevokeStep "a", grantStep "b" "member", grantStep "c" "member",
+       overtakingRemovalStep "member", revokeStep "b", restoreStep "member", revokeStep "c",
+       restoreStep "member"]),
    ("a-restoration-superseded-by-a-later-revocation-closes",
       [grantStep "a" "member", oweRevokeStep "a", grantStep "b" "member",
        overtakingRemovalStep "member", oweRevokeStep "b", restoreStep "member",
@@ -242,8 +255,21 @@ def participantTraceCases : List (String × List StepInput) :=
        restoreStep "member", revokeMemberStep "member"]),
    ("a-removal-overtaking-a-participant-approval-is-restored",
       [participantStep "a" "member" ["agent-a"], oweRevokeStep "a",
-       participantStep "b" "member" ["agent-a"], overtakingRemovalStep "member",
+       participantStep "b" "member" ["agent-a"], overtakingRemovalStep "member" "agent-invoker:agent-a",
        restoreStep "member"]),
+   ("an-overtaking-removal-leaves-shared-and-independent-relations",
+      [independentStep "member" "node-administrator", participantStep "a" "member" ["agent-a", "agent-b"],
+       participantStep "b" "member" ["agent-b"], oweRevokeStep "a",
+       participantStep "c" "member" ["agent-a", "agent-b"],
+       overtakingRemovalStep "member" "agent-invoker:agent-a", restoreStep "member"]),
+   ("a-withdrawal-closes-only-the-last-restoration",
+      [participantStep "a" "member" ["agent-a", "agent-b"], oweRevokeStep "a",
+       participantStep "b" "member" ["agent-a", "agent-b"], participantStep "c" "member" ["agent-b"],
+       overtakingRemovalStep "member" "agent-invoker:agent-b", revokeStep "b",
+       restoreStep "member", revokeStep "c"]),
+   ("a-revoked-operator-is-not-restored-on-participant-approval",
+      [grantStep "a" "member", oweRevokeStep "a", grantStep "b" "member", revokeStep "b",
+       restoreStep "member", participantStep "c" "member" ["agent-a"]]),
    ("an-independent-invoker-survives-a-participants-revocation",
       [independentStep "member" "agent-invoker:agent-a",
        participantStep "a" "member" ["agent-a", "agent-b"], revokeMemberStep "member"]),
@@ -274,7 +300,7 @@ structure LevelInput where
   deriving ToJson
 
 def receiptOf (r : ReceiptObservation) : Receipt :=
-  ⟨r.request, r.member, r.tuples.map tupleOf, r.withdrawn, r.owed, r.restore⟩
+  ⟨r.request, r.member, r.tuples.map tupleOf, r.withdrawn, r.owed, r.restore, r.requested.map tupleOf⟩
 
 /-- What one approval does with the member's earlier receipt: each level and
 each standing of that receipt, of the same request, another one, and another
@@ -283,7 +309,7 @@ member's. -/
 def levelCases : Family LevelInput LevelStep where
   inputs :=
     let levels : List (String × Option (List String)) :=
-      [("operator", none), ("agent-a", some ["agent-a"]), ("both-agents", some ["agent-a", "agent-b"])]
+      [("operator", none), ("agent-a", some ["agent-a"]), ("both-agents", some ["agent-a", "agent-b"]), ("reordered", some ["agent-b", "agent-a"])]
     let standings := [("live", false, false, false), ("ended", true, false, false),
       ("owed", true, true, false), ("taken-over", true, false, true)]
     levels.flatMap fun (had, earlier) => levels.flatMap fun (wants, participant) =>
@@ -293,6 +319,7 @@ def levelCases : Family LevelInput LevelStep where
           { name := s!"{had}-{standing}-then-{wants}-{whose}"
             receipts := [{ request := "a", member
                            tuples := (levelOf earlier).tuples.map Tuple.name
+                           requested := (levelOf earlier).tuples.map Tuple.name
                            withdrawn, owed, restore }]
             request, participant }
   model := fun i =>
@@ -352,7 +379,7 @@ structure RetiredOutput where
   deriving ToJson
 
 def retiredReceipt (recorded : List String) : Receipt :=
-  ⟨"request", "member", recorded.map tupleOf, false, false, false⟩
+  ⟨"request", "member", recorded.map tupleOf, false, false, false, derived⟩
 
 def retiredState (recorded : List String) : State :=
   { held := recorded.map fun name => ⟨"member", tupleOf name⟩

@@ -46,6 +46,7 @@ pub use enrollment_approval::{
 };
 pub use enrollment_authority::{EnrollmentAuthorityLookupError, EnrollmentAuthorizationLookup};
 #[cfg(feature = "embedded-node")]
+pub(crate) use enrollment_gate::client_access_gate;
 pub use enrollment_gate::enrollment_decision_gate;
 #[cfg(all(test, feature = "vera"))]
 pub(crate) use enrollment_grant::NativeTuples;
@@ -302,6 +303,13 @@ impl KeyIdentity {
     > {
         let key = zeroize::Zeroizing::new(self.identity.private_key_bytes());
         crate::config_client::ClientSigningCapability::from_ed25519_key(&key)
+    }
+
+    #[cfg(all(test, feature = "vera"))]
+    pub(crate) fn ed25519_seed(&self) -> zeroize::Zeroizing<[u8; 32]> {
+        let bytes = zeroize::Zeroizing::new(self.identity.private_key_bytes());
+        let key = crypto::Ed25519PrivateKey::from_bytes(&bytes).expect("fixture Ed25519 keypair");
+        zeroize::Zeroizing::new(key.underlying().to_bytes())
     }
 
     fn from_raw_identity(

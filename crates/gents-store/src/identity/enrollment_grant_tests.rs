@@ -48,12 +48,42 @@ fn observe(
             .map(|receipt| family::ReceiptObservation {
                 request: receipt.request_id.clone(),
                 member: receipt.member_did.clone(),
+                requested: names(&receipt.requested),
                 tuples: names(&receipt.tuples),
                 withdrawn: receipt.withdrawn,
                 owed: receipt.owed,
                 restore: receipt.restore,
             })
             .collect(),
+    }
+}
+
+/// The trace's members as the DIDs a withdrawal plan addresses.
+fn as_did(member: &str) -> String {
+    format!("did:key:{member}")
+}
+
+fn addressed(receipts: &[EnrollmentGrantReceipt]) -> Vec<EnrollmentGrantReceipt> {
+    receipts
+        .iter()
+        .cloned()
+        .map(|receipt| EnrollmentGrantReceipt {
+            member_did: as_did(&receipt.member_did),
+            ..receipt
+        })
+        .collect()
+}
+
+/// Apply the restorations the production plan of a revocation closes.
+fn close_restorations(
+    planned: Result<Option<EnrollmentGrantWithdrawal>, EnrollmentGrantError>,
+    receipts: &mut [EnrollmentGrantReceipt],
+) {
+    let closed = planned
+        .unwrap()
+        .map_or_else(Vec::new, |withdrawal| withdrawal.restoring_doc_ids);
+    for receipt in receipts {
+        receipt.restore &= !closed.contains(&receipt.doc_id);
     }
 }
 
@@ -117,7 +147,10 @@ fn restore(
     for tuple in relations(member, receipts, |receipt| receipt.restore) {
         let entry = (member.to_owned(), tuple);
         let owed = owes_tuple(member, &entry.1, receipts);
-        if restoration_step(owed, held.contains(&entry)) == RestorationStep::Restore {
+        let accounted = receipts
+            .iter()
+            .any(|receipt| receipt.accounts(member, &entry.1));
+        if restoration_step(owed, held.contains(&entry), accounted) == RestorationStep::Restore {
             held.push(entry);
         }
     }
@@ -163,6 +196,18 @@ fn grant_and_revocation_planners_replay_lean_traces() {
         let mut receipts: Vec<EnrollmentGrantReceipt> = Vec::new();
         let mut steps = Vec::new();
         for step in &input.steps {
+            let revocation = match step.action.as_str() {
+                "revoke" | "owe_revoke" => {
+                    EnrollmentGrantWithdrawal::plan(&step.request, &addressed(&receipts))
+                }
+                "revoke_member" | "owe_revoke_member" | "expire" => {
+                    EnrollmentGrantWithdrawal::plan_membership(
+                        &as_did(&step.member),
+                        &addressed(&receipts),
+                    )
+                }
+                _ => Ok(None),
+            };
             match step.action.as_str() {
                 "grant" | "grant_interrupted" => {
                     let request = step.request.as_str();
@@ -192,6 +237,7 @@ fn grant_and_revocation_planners_replay_lean_traces() {
                                 doc_id: format!("receipt-{request}"),
                                 request_id: request.to_owned(),
                                 member_did: member.to_owned(),
+                                requested: want,
                                 tuples: recorded.clone(),
                                 withdrawn: false,
                                 owed: false,
@@ -295,12 +341,8 @@ fn grant_and_revocation_planners_replay_lean_traces() {
                         EnrollmentGrantTuple::Permission(_) => permission_grant_admitted(owed),
                         EnrollmentGrantTuple::NodeAdministrator => {
                             for receipt in &mut receipts {
-                                if receipt.member_did == member
-                                    && receipt.owed
-                                    && receipt.tuples.contains(&tuple)
-                                {
+                                if receipt.member_did == member && receipt.tuples.contains(&tuple) {
                                     receipt.owed = false;
-                                    receipt.restore = true;
                                 }
                             }
                             true
@@ -322,11 +364,14 @@ fn grant_and_revocation_planners_replay_lean_traces() {
                     owe(member, &retired, &removed, &mut held, &mut receipts);
                 }
                 "settle_by_node" => {}
-                "overtaking_removal" => held
-                    .retain(|(subject, tuple)| !(*subject == step.member && tuple.is_relation())),
+                "overtaking_removal" => {
+                    let removal = EnrollmentGrantTuple::parse(&step.tuple).unwrap();
+                    held.retain(|(subject, tuple)| !(*subject == step.member && *tuple == removal));
+                }
                 "restore" => restore(&step.member, &mut held, &mut receipts),
                 other => panic!("{}: unknown action {other}", input.name),
             }
+            close_restorations(revocation, &mut receipts);
             steps.push(observe(&input.subjects, &input.observed, &held, &receipts));
         }
         family::TraceOutput {
@@ -342,6 +387,7 @@ fn withdrawal_plan_retires_only_the_live_receipt_for_its_request() {
         doc_id: format!("doc-{request}"),
         request_id: request.to_owned(),
         member_did: "did:key:z6MkktTX7oEjtsXwBJXEBPnrDCj6J917M1ERALJQriozAes4".to_owned(),
+        requested: operator(),
         tuples: operator(),
         withdrawn,
         owed: false,
@@ -371,6 +417,7 @@ fn receipts_naming_retired_permissions_replay_lean() {
             doc_id: "receipt".to_owned(),
             request_id: "request".to_owned(),
             member_did: "member".to_owned(),
+            requested: operator(),
             tuples: input
                 .recorded
                 .iter()
@@ -404,7 +451,7 @@ fn a_receipt_naming_a_retired_permission_decodes_and_an_unknown_name_is_refused(
     let row = |tuples: Value| {
         json!({
             "_docID": "doc", "request_id": "request", "member_did": "member",
-            "tuples": tuples, "withdrawn_at": null, "withdrawal_owed_at": null,
+            "requested": names(&operator()), "tuples": tuples, "withdrawn_at": null, "withdrawal_owed_at": null,
             "restoration_owed_at": null,
         })
     };
@@ -433,6 +480,11 @@ fn level_steps_match_lean() {
                 doc_id: receipt.request.clone(),
                 request_id: receipt.request.clone(),
                 member_did: receipt.member.clone(),
+                requested: receipt
+                    .requested
+                    .iter()
+                    .map(|name| EnrollmentGrantTuple::parse(name).unwrap())
+                    .collect(),
                 tuples: receipt
                     .tuples
                     .iter()
@@ -475,7 +527,7 @@ fn settlement_steps_match_lean() {
         settlement_step(i.owed, i.taken_over)
     });
     gents_lean_vocab::families::identity_enrollment_grant_restoration_step::replay(|i| {
-        restoration_step(i.owed, i.held)
+        restoration_step(i.owed, i.held, i.accounted_for)
     });
     gents_lean_vocab::families::identity_enrollment_grant_after_removal::replay(|i| {
         after_removal(i.taken_over)
@@ -514,6 +566,7 @@ async fn a_grant_failing_at_any_tuple_leaves_none_of_its_authority() {
         doc_id: "doc-other".into(),
         request_id: "other".into(),
         member_did: member.into(),
+        requested: derived.clone(),
         tuples: derived[..2].to_vec(),
         withdrawn: false,
         owed: false,
@@ -523,6 +576,7 @@ async fn a_grant_failing_at_any_tuple_leaves_none_of_its_authority() {
         doc_id: "doc-this".into(),
         request_id: "this".into(),
         member_did: member.into(),
+        requested: derived.clone(),
         tuples: derived.clone(),
         withdrawn: false,
         owed: false,
@@ -555,6 +609,7 @@ async fn a_grant_whose_abandon_fails_is_repaired_by_a_retry_or_a_revocation() {
         doc_id: "doc-this".into(),
         request_id: "this".into(),
         member_did: member.into(),
+        requested: derived.clone(),
         tuples: derived.clone(),
         withdrawn: false,
         owed: false,

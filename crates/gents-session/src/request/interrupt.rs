@@ -392,6 +392,7 @@ pub(crate) async fn interrupt_pending_in_txn(
                 "failure_reason": reason,
                 "terminalized_at": terminalized_at,
                 "terminal_redrive_attempts": 0,
+                "terminal_output": gents_protocol::output::TerminalOutput::NoMessage,
             }}),
             gents_protocol::schemas::AGENT_REQUEST,
         )
@@ -650,9 +651,11 @@ pub struct InterruptIntent {
 }
 
 #[cfg(feature = "embedded-node")]
-const OBSERVER_POLL_INTERVAL: Duration = Duration::from_secs(2);
+const OBSERVER_POLL_INTERVAL: Duration = Duration::from_millis(250);
 #[cfg(feature = "embedded-node")]
-const OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL: Duration = Duration::from_secs(30);
+const OBSERVER_RETRY_INTERVAL: Duration = Duration::from_millis(100);
+#[cfg(feature = "embedded-node")]
+const OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL: Duration = Duration::from_secs(2);
 
 /// Spawn an observer task that signals the channel once the session's
 /// interrupt marker passes the generation `request`'s claim recorded. The
@@ -683,14 +686,10 @@ pub fn spawn_request_interrupt_observer(
         recorded: request.interrupt_generation,
     };
     nuclei::spawn(async move {
-        let Some(marker) = watched.marker(&access).await else {
-            let _ = shutdown.changed().await;
-            return;
-        };
         observe_request_interrupt(
-            &marker,
+            watched.recorded,
             changes,
-            || watched.read(&access),
+            || watched.marker(&access),
             &interrupt_tx,
             &mut shutdown,
         )
@@ -708,7 +707,10 @@ struct WatchedRequest {
 
 #[cfg(feature = "embedded-node")]
 impl WatchedRequest {
-    async fn marker(&self, access: &gents_store::config_client::ConfigAccess) -> Option<String> {
+    async fn marker(
+        &self,
+        access: &gents_store::config_client::ConfigAccess,
+    ) -> Option<InterruptMarker> {
         let read = access
             .transact_readonly("interrupt.observer_marker", |txn| {
                 Box::pin(async move {
@@ -718,32 +720,9 @@ impl WatchedRequest {
             })
             .await;
         match read {
-            Ok(marker) => marker.map(|marker| marker.doc_id),
+            Ok(marker) => marker,
             Err(error) => {
                 tracing::warn!(doc_id = %self.doc_id, %error, "interrupt observer cannot find the session's interrupt marker");
-                None
-            }
-        }
-    }
-
-    async fn read(&self, access: &gents_store::config_client::ConfigAccess) -> Option<String> {
-        let read = access
-            .transact_readonly("interrupt.observer_read", |txn| {
-                Box::pin(async move {
-                    request_interrupted_at_in_txn(
-                        txn,
-                        &self.node_did,
-                        &self.session_id,
-                        self.recorded,
-                    )
-                    .await
-                })
-            })
-            .await;
-        match read {
-            Ok(value) => value,
-            Err(error) => {
-                tracing::warn!(doc_id = %self.doc_id, error = %error, "interrupt observer query failed; will retry");
                 None
             }
         }
@@ -765,12 +744,34 @@ impl InterruptChangeFeed for gents_store::subscription_source::ChangeSubscriptio
     }
 }
 
-/// The fallback tick is polled before the change feed so a feed that is
-/// always ready with unrelated documents cannot starve the initial read or
-/// the periodic re-read.
+#[cfg(feature = "embedded-node")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ObserverStep {
+    Retry,
+    Signal,
+    Listen,
+    Poll,
+}
+
+#[cfg(feature = "embedded-node")]
+fn observer_step(readable: bool, passed: bool, subscribed: bool) -> ObserverStep {
+    if !readable {
+        ObserverStep::Retry
+    } else if passed {
+        ObserverStep::Signal
+    } else if subscribed {
+        ObserverStep::Listen
+    } else {
+        ObserverStep::Poll
+    }
+}
+
+/// Subscribe before reading. Use the same scoped read to locate the marker
+/// and check the generation, including the first read. An unrelated event
+/// cannot restart the fallback deadline or starve shutdown.
 #[cfg(feature = "embedded-node")]
 async fn observe_request_interrupt<F, R, Fut>(
-    watched_doc_id: &str,
+    recorded: Option<i64>,
     mut changes: Option<F>,
     mut read: R,
     interrupt_tx: &watch::Sender<Option<InterruptIntent>>,
@@ -778,73 +779,69 @@ async fn observe_request_interrupt<F, R, Fut>(
 ) where
     F: InterruptChangeFeed,
     R: FnMut() -> Fut,
-    Fut: std::future::Future<Output = Option<String>>,
+    Fut: std::future::Future<Output = Option<InterruptMarker>>,
 {
-    let mut ticker = nuclei::time::interval(if changes.is_some() {
-        OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL
-    } else {
-        OBSERVER_POLL_INTERVAL
-    });
-    ticker.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
-    loop {
-        nuclei::select! {
+    let mut retry = OBSERVER_RETRY_INTERVAL;
+    let mut watched_doc_id = None;
+    while interrupt_tx.borrow().is_none() {
+        let marker = nuclei::select! {
             biased;
             _ = shutdown.changed() => return,
-            _ = ticker.tick() => {}
-            batch = async {
-                match changes.as_mut() {
-                    Some(changes) => changes.recv().await,
-                    None => std::future::pending().await,
-                }
-            } => match batch {
-                Some(batch)
-                    if batch.resync_required
-                        || batch
-                            .changes
-                            .iter()
-                            .any(|change| change.doc_id == watched_doc_id) => {}
-                Some(_) => continue,
-                None => {
-                    tracing::warn!(
-                        doc_id = %watched_doc_id,
-                        "interrupt observer change subscription closed; polling only"
-                    );
-                    changes = None;
-                    ticker = nuclei::time::interval_at(
-                        nuclei::time::Instant::now() + OBSERVER_POLL_INTERVAL,
-                        OBSERVER_POLL_INTERVAL,
-                    );
-                    ticker.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Delay);
-                    continue;
-                }
-            },
-        }
-        if interrupt_tx.borrow().is_some() {
-            return;
-        }
-        let Some(at_str) = read().await else {
-            continue;
+            value = read() => value,
         };
-        match chrono::DateTime::parse_from_rfc3339(&at_str) {
-            Ok(dt) => {
-                let intent = InterruptIntent {
-                    at: dt.with_timezone(&Utc),
-                };
-                let _ = interrupt_tx.send(Some(intent));
-                tracing::info!(
-                    marker_doc_id = %watched_doc_id,
-                    interrupt_at = %dt.to_rfc3339(),
-                    "interrupt observer latched; signaled daemon"
-                );
+        if let Some(current) = &marker {
+            watched_doc_id = Some(current.doc_id.clone());
+        }
+        let passed = marker
+            .as_ref()
+            .is_some_and(|m| interrupt_marker::running_interrupted(recorded, m.generation));
+        let at = marker
+            .as_ref()
+            .filter(|_| passed)
+            .and_then(|m| m.interrupted_at.as_deref())
+            .and_then(|value| DateTime::parse_from_rfc3339(value).ok());
+        let readable = marker.is_some() && (!passed || at.is_some());
+        let delay = match observer_step(readable, passed, changes.is_some()) {
+            ObserverStep::Signal => {
+                let at = at
+                    .expect("a readable, passed marker has a timestamp")
+                    .with_timezone(&Utc);
+                let _ = interrupt_tx.send(Some(InterruptIntent { at }));
+                tracing::info!(interrupt_at = %at, "interrupt observer latched; signaled daemon");
                 return;
             }
-            Err(e) => {
-                tracing::warn!(
-                    doc_id = %watched_doc_id,
-                    bad_value = %at_str,
-                    error = %e,
-                    "invalid interrupted_at; observer continuing"
-                );
+            ObserverStep::Retry => {
+                let delay = retry;
+                retry = (retry * 2).min(OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL);
+                delay
+            }
+            ObserverStep::Listen => OBSERVER_SUBSCRIBED_FALLBACK_INTERVAL,
+            ObserverStep::Poll => OBSERVER_POLL_INTERVAL,
+        };
+        if readable {
+            retry = OBSERVER_RETRY_INTERVAL;
+        }
+        let fallback = nuclei::time::sleep(delay);
+        let mut fallback = std::pin::pin!(fallback);
+        loop {
+            nuclei::select! {
+                biased;
+                _ = shutdown.changed() => return,
+                _ = &mut fallback => break,
+                batch = async {
+                    match changes.as_mut() {
+                        Some(feed) => feed.recv().await,
+                        None => std::future::pending().await,
+                    }
+                } => match batch {
+                    Some(batch) if batch.resync_required || watched_doc_id.as_ref().is_some_and(|id|
+                        batch.changes.iter().any(|change| change.doc_id == *id)) => break,
+                    Some(_) => continue,
+                    None => {
+                        changes = None;
+                        break;
+                    }
+                },
             }
         }
     }

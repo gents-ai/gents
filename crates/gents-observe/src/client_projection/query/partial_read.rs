@@ -120,6 +120,8 @@ impl PartialReadBatch {
                             session_id: Some(scope.session_id.clone()),
                             requester_did: scope.requester_did.clone(),
                             include_archived: true,
+                            since: None,
+                            limit: None,
                         },
                     },
                     RequestRows::new(Scope::Session(scope.clone()))

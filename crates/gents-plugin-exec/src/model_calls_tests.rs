@@ -18,6 +18,9 @@ use gents_protocol::operations::pack::ModelBinding;
 use gents_store::config_client::ConfigAccess;
 use gents_store::identity::NodeIdentity;
 
+#[path = "model_calls/native_tests.rs"]
+mod native_tests;
+
 const KEY: &str = "sekret-key-0123";
 
 #[derive(Clone)]
@@ -131,8 +134,10 @@ impl Fake {
 
     fn endpoint(&self, max_concurrent: usize) -> ModelEndpoint {
         ModelEndpoint {
-            url: self.url.clone(),
-            api_key: Some(KEY.to_owned()),
+            target: ModelTarget::ChatCompletions {
+                url: self.url.clone(),
+                api_key: Some(KEY.to_owned()),
+            },
             model: "chandra".to_owned(),
             max_concurrent,
             admission: self
@@ -485,13 +490,15 @@ async fn a_profile_resolves_to_its_chat_completions_endpoint() {
         )
         .await
         .unwrap();
-    assert_eq!(endpoint.url, "http://127.0.0.1:1/v1/chat/completions");
+    assert!(
+        matches!(endpoint.target, ModelTarget::ChatCompletions { url, api_key: None } if url == "http://127.0.0.1:1/v1/chat/completions")
+    );
     assert_eq!(endpoint.model, "test-model");
     assert_eq!(
         endpoint.max_concurrent,
         usize::try_from(gents_documents::inference_defaults::DEFAULT_MAX_CONCURRENT).unwrap()
     );
-    assert!(endpoint.api_key.is_none());
+
     let error = models
         .resolve(&binding("gone"), Some(&actor))
         .await
@@ -756,10 +763,11 @@ fn profile() -> InferenceProfile {
 }
 
 #[test]
-fn only_an_enabled_chat_completions_backend_can_serve_a_slot() {
+fn only_an_enabled_chat_completions_backend_can_serve_without_the_runtime() {
     let endpoint = endpoint_for(&profile(), &backend(json!({}))).unwrap();
-    assert_eq!(endpoint.url, "http://h:8000/v1/chat/completions");
-    assert_eq!(endpoint.api_key.as_deref(), Some("k"));
+    assert!(
+        matches!(endpoint.target, ModelTarget::ChatCompletions { url, api_key: Some(key) } if url == "http://h:8000/v1/chat/completions" && key == "k")
+    );
     assert_eq!(endpoint.max_concurrent, 3);
     assert_eq!(endpoint.max_output_tokens, Some(4096));
     for patch in [

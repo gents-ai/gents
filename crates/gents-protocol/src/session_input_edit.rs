@@ -116,6 +116,9 @@ pub struct PendingQueueReceipt {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SessionInputEdit {
+    /// A queued promotion applies only while this physical turn is running.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_turn_doc_id: Option<String>,
     pub version: u8,
     pub command_id: String,
     pub requester_did: String,
@@ -205,6 +208,9 @@ impl SessionInputEdit {
         for credentials in &self.replacement_credentials {
             fields.push(credentials.len().to_string());
             fields.extend(credentials.iter().cloned());
+        }
+        if let Some(target) = &self.expected_turn_doc_id {
+            fields.extend(["expected-turn".into(), target.clone()]);
         }
         canonical_domain_payload(
             "gents-session-input-edit-v2",
@@ -385,6 +391,7 @@ mod tests {
 
     fn base_edit(ids: &[&str]) -> SessionInputEdit {
         SessionInputEdit {
+            expected_turn_doc_id: None,
             version: SESSION_INPUT_EDIT_VERSION,
             command_id: "command".into(),
             requester_did: "author".into(),
@@ -434,9 +441,13 @@ mod tests {
         command.replacements = vec![replacement];
         command.replacement_evidence = vec![serde_json::json!({"signature": [1, 2]})];
         command.validate_shape().unwrap();
+        let unbound = command.signing_payload();
+        command.expected_turn_doc_id = Some("physical-turn".into());
         let payload = command.signing_payload();
+        assert_ne!(unbound, payload);
         let original = serde_json::to_value(&command).unwrap();
         for pointer in [
+            "/expected_turn_doc_id",
             "/requester_did",
             "/node_did",
             "/session_id",

@@ -23,6 +23,7 @@ mod canonical;
 mod decision;
 mod error;
 mod fence;
+mod invite;
 mod lease;
 mod offer;
 mod operator;
@@ -43,6 +44,10 @@ pub use decision::{
 };
 pub use error::EnrollmentError;
 pub use fence::EnrollmentAuthorizationFence;
+pub use invite::{
+    invite_window_error_at, InviteWindowError, INVITE_DEFAULT_LIFETIME_SECONDS,
+    INVITE_MAX_FUTURE_SKEW_SECONDS, INVITE_MAX_LIFETIME_SECONDS,
+};
 pub use lease::{
     AuthorizationLease, AuthorizationLeaseState, EnrollmentRenewalPolicy,
     ENROLLMENT_RENEWAL_WINDOW_SECONDS,

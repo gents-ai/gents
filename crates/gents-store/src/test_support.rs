@@ -21,6 +21,19 @@ pub mod writer_counter;
 pub use executable_script::{copy_executable, hold_sibling, write_executable_script, HeldSibling};
 pub use test_store::{NoToolSources, TestStore};
 
+/// Pre-reconciliation `RenderedRequestBlock` SDL whose unique index had
+/// `(session_doc_id, content_key)` before fresh homes swapped the field order.
+pub const LEGACY_RENDERED_REQUEST_BLOCK_SDL: &str = r#"
+type RenderedRequestBlock @policy(id: "$household", resource: "children") @index(fields: ["session_doc_id", "content_key"], unique: true) {
+    session_doc_id: String @index @immutable
+    agent_did: String @immutable
+    content_key: String @index @immutable
+    payload: String @immutable
+    byte_len: Int @immutable
+    created_at: String @immutable
+}
+"#;
+
 /// Minimal valid WASM identity lens (`next` -> pass through unchanged).
 pub const IDENTITY_LENS_WASM: &[u8] = &[
     0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00, 0x01, 0x0a, 0x02, 0x60, 0x00, 0x01, 0x7f, 0x60,
@@ -123,7 +136,7 @@ where
 /// Re-runs `read` after each `changed` until it returns `Ok`, or returns the
 /// last `Err`, rendered, once `read` has given that same answer for
 /// `ceiling` however often `changed` fires.
-async fn observe_until<T, L, F, C>(
+pub(crate) async fn observe_until<T, L, F, C>(
     ceiling: std::time::Duration,
     mut changed: C,
     mut read: F,
@@ -410,16 +423,50 @@ pub fn keyed_node_builder() -> (
     )
 }
 
+static ENV_LOCKS: std::sync::OnceLock<
+    std::sync::Mutex<rapidhash::RapidHashMap<&'static str, &'static std::sync::Mutex<()>>>,
+> = std::sync::OnceLock::new();
+
+fn env_key_lock(key: &'static str) -> &'static std::sync::Mutex<()> {
+    let table = ENV_LOCKS.get_or_init(|| std::sync::Mutex::new(rapidhash::RapidHashMap::default()));
+    let mut map = table
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    map.entry(key)
+        .or_insert_with(|| Box::leak(Box::new(std::sync::Mutex::new(()))))
+}
+
 pub struct EnvVarGuard {
     key: &'static str,
-    previous: Option<String>,
+    previous: Option<std::ffi::OsString>,
+    _guard: Option<std::sync::MutexGuard<'static, ()>>,
 }
 
 impl EnvVarGuard {
     pub fn set(key: &'static str, value: impl AsRef<std::ffi::OsStr>) -> Self {
-        let previous = std::env::var(key).ok();
+        let guard = env_key_lock(key)
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = std::env::var_os(key);
         std::env::set_var(key, value);
-        Self { key, previous }
+        Self {
+            key,
+            previous,
+            _guard: Some(guard),
+        }
+    }
+
+    pub fn unset(key: &'static str) -> Self {
+        let guard = env_key_lock(key)
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let previous = std::env::var_os(key);
+        std::env::remove_var(key);
+        Self {
+            key,
+            previous,
+            _guard: Some(guard),
+        }
     }
 }
 
@@ -429,6 +476,7 @@ impl Drop for EnvVarGuard {
             Some(previous) => std::env::set_var(self.key, previous),
             None => std::env::remove_var(self.key),
         }
+        self._guard.take();
     }
 }
 

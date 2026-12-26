@@ -17,7 +17,7 @@ import { Slot } from "@/contrib/react/slot";
 import { SESSION_HEADER_ACTIONS_AREA } from "@/contrib/types";
 import {
   useHomeDid,
-  useInterruptVisible,
+  useTurnInFlight,
   useSelectedNode,
   useSelectedNodeDid,
   useSessionLoad,
@@ -33,7 +33,7 @@ import {
   useSelectedSession,
   useSelectedSessionFields,
 } from "../../hooks/useSelectedSession";
-import { interruptTarget, isStopping } from "../activity-status";
+import { interruptRoute } from "../../../hooks/turnControl";
 import { agentName } from "../behavior";
 import { NodeAgentStack } from "../NodeBehaviorStack";
 import { useParentWork } from "../parentWork";
@@ -63,16 +63,17 @@ import { OpenSessionComposer } from "./OpenSessionComposer";
 import { openAt } from "@/app/messagePlaces";
 
 export function OpenSession() {
-  const activeRequestId = useView((view) => view.shellProjection.activeRequestId);
+  const phase = useView((view) => view.shellProjection.workflow.kind);
   const {
     stores,
-    actions: { interruptRequest, renameSession, loadSessionContextDetails },
+    actions: { interruptRequest, stopTurn, renameSession, loadSessionContextDetails },
   } = useApp();
-  const inFlight = useInterruptVisible();
+  const inFlight = useTurnInFlight();
   const selectedNodeDid = useSelectedNodeDid();
   const deployment = useSelectedNode();
   const selectedSessionId = stores.selection.use.sessionId();
   const sessionLoad = useSessionLoad();
+  const loadingAction = useView((view) => view.loadingStatus?.action);
   const session = useSelectedSessionFields(selectScreenFacts);
   /* rows drawn while the first read runs carry no turn state, so nothing
      that acts on the session is offered beside them */
@@ -122,7 +123,6 @@ export function OpenSession() {
     [session?.nodeDid, session?.sessionId],
   );
   const homeDid = useHomeDid();
-  const [requestedStop, setRequestedStop] = useState<string | null>(null);
   const column = useRef<HTMLDivElement | null>(null);
   const [scroller, ownScroller] = useScroller();
   const columnRef = useCallback(
@@ -166,31 +166,16 @@ export function OpenSession() {
      rename's does */
   const find = useRenameFromMenu(openFind);
 
-  const stoppableRequestId = interruptTarget({
-    trackedRequestId: activeRequestId,
-    latestRequestId: session?.latestRequestId ?? null,
-    turnState: session?.turnState ?? null,
-  });
-  const stopping = isStopping({
-    inFlight,
-    requestId: stoppableRequestId,
-    latestRequestId: session?.latestRequestId ?? null,
-    interruptObserved:
-      session?.latestRequestOutcome?.cancelCause?.source === "requestInterrupt",
-    requestedStop,
-  });
-  const stop = async () => {
-    const requestId = stoppableRequestId;
-    if (!requestId || stopping) return;
-    setRequestedStop(requestId);
-    const release = () =>
-      setRequestedStop((current) => (current === requestId ? null : current));
-    try {
-      await interruptRequest({ requestId, nodeDid: selectedNodeDid });
-    } catch (e) {
-      release();
-      toastFailure("stop", e);
-    }
+  const { owner: target, button: control } = interruptRoute(
+    phase,
+    selectedNodeDid,
+    session,
+    stores.chat.use.stoppingTurns(),
+  );
+  const stopping = control === "stopping";
+  const stop = () => {
+    if (target && control === "available")
+      void stopTurn(target).catch((e: unknown) => toastFailure("stop", e));
   };
 
   if (absence === "missing") return <SessionUnavailable />;
@@ -200,8 +185,15 @@ export function OpenSession() {
     !drawn &&
     sessionLoad.phase !== "failed" &&
     sessionLoad.found !== false
-  )
+  ) {
+    if (sessionLoad.phase === "pending" && loadingAction)
+      return (
+        <div className="grid h-full place-items-center px-page-gutter">
+          <LoadingStatus />
+        </div>
+      );
     return <SessionLoading />;
+  }
 
   return (
     <div
@@ -416,8 +408,10 @@ export function OpenSession() {
                   roomRef={composer}
                   atBottom={atBottom}
                   toBottom={toBottom}
+                  control={control}
+                  owner={target}
                   stop={stop}
-                  stopping={stopping}
+                  running={session?.turnState === "running"}
                   agentDid={session?.agentDid ?? null}
                 />
               )}
@@ -460,6 +454,7 @@ type ScreenFacts = Pick<
   | "title"
   | "context"
   | "latestRequestId"
+  | "latestRequestDocId"
   | "turnState"
   | "latestRequestOutcome"
 >;
@@ -473,6 +468,7 @@ function selectScreenFacts(session: DesktopSessionSnapshot | null): ScreenFacts 
     title: session.title,
     context: session.context,
     latestRequestId: session.latestRequestId,
+    latestRequestDocId: session.latestRequestDocId,
     turnState: session.turnState,
     latestRequestOutcome: session.latestRequestOutcome,
   };

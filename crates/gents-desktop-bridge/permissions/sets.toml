@@ -14,13 +14,14 @@ permissions = [
 
 [[set]]
 identifier = "client-lifecycle"
-description = "Client start/shutdown, selected-agent, runtime reconnect, and application quit"
+description = "Client start/shutdown, selected-agent, runtime reconnect, client reset, and application quit"
 permissions = [
   "allow-desktop-client-start",
   "allow-desktop-client-shutdown",
   "allow-desktop-set-selected-node",
   "allow-desktop-node-reconnect",
   "allow-desktop-app-quit",
+  "allow-desktop-client-reset",
 ]
 
 [[set]]
@@ -165,8 +166,9 @@ permissions = ["allow-desktop-allowed-dirs-add", "allow-desktop-allowed-dirs-rem
 
 [[set]]
 identifier = "fleet-admin"
-description = "Runtime client access requests, decisions, removal and rename"
+description = "Runtime invitations, client access requests, decisions, removal and rename"
 permissions = [
+  "allow-desktop-runtime-invite-create",
   "allow-desktop-runtime-access-request",
   "allow-desktop-runtime-access-decide",
   "allow-desktop-home-recover",
@@ -207,6 +209,8 @@ permissions = [
   "allow-desktop-managed-server-enroll",
   "allow-desktop-managed-server-stop",
   "allow-desktop-managed-server-set-auto-start",
+  "allow-desktop-managed-server-reach",
+  "allow-desktop-managed-server-set-reach",
   "allow-desktop-managed-server-restart",
   "allow-desktop-managed-server-reset",
   "allow-desktop-managed-server-repair",

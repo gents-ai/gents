@@ -637,9 +637,37 @@ fn did_for_secp256r1_public_key(public_key_bytes: &[u8]) -> Result<String> {
 #[cfg(all(test, target_os = "macos"))]
 mod macos_system_keychain_tests {
     use super::*;
+    use core_foundation::base::TCFType as _;
+    use std::os::unix::ffi::OsStrExt as _;
+
+    #[allow(non_snake_case)]
+    extern "C" {
+        fn SecKeychainGetPath(
+            keychain: security_framework_sys::base::SecKeychainRef,
+            length: *mut u32,
+            path: *mut std::ffi::c_char,
+        ) -> i32;
+    }
+
+    fn opened_path(keychain: MacosKeychain) -> std::path::PathBuf {
+        let keychain = open_macos_keychain(keychain).unwrap();
+        let mut path = [0_u8; 1024];
+        let mut length = path.len() as u32;
+        let status = unsafe {
+            SecKeychainGetPath(
+                keychain.as_concrete_TypeRef(),
+                &mut length,
+                path.as_mut_ptr().cast(),
+            )
+        };
+        assert_eq!(status, security_framework_sys::base::errSecSuccess);
+        std::ffi::OsStr::from_bytes(&path[..length as usize]).into()
+    }
 
     #[test]
     fn system_keychain_path_and_readonly_probe() {
+        let system = std::path::Path::new("/Library/Keychains/System.keychain");
+        assert_eq!(opened_path(MacosKeychain::System), system);
         assert_eq!(MacosKeychain::Login.path(), None);
         assert_eq!(
             MacosKeychain::System.path(),

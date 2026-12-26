@@ -6,7 +6,9 @@ use gents_documents::{
     EvalCapture, EvalCase, EvalCheckRef, EvalDefinition, EvalFixtureDocument, EvalFixtures,
 };
 use gents_pack::pack::core_packs::{enabled_wiring, init_wiring, StarterBundle};
-use gents_pack::pack::PackManifest;
+use gents_pack::pack::{PackManifest, AGENT_SLOT_REFERENCE_PREFIX};
+use gents_protocol::row::MAILBOX_COLLECTION;
+use gents_session::surface_root::{ENGINEER_MAILBOX_SURFACE_ID, NODE_ONLY_SELF_CONFIG_CATEGORIES};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -738,6 +740,14 @@ fn inspect_stage(
     }
 }
 
+const DELEGATION_REQUEST_KEYS: [&str; 5] = [
+    "caused_by_parent_request_id",
+    "caused_by_parent_request_doc_id",
+    "caused_by_parent_tool_call_id",
+    "caused_by_parent_tool_call_doc_id",
+    "request_hop",
+];
+
 fn is_delegation_request_capture(
     filter: &Value,
     fields: &[String],
@@ -745,15 +755,16 @@ fn is_delegation_request_capture(
     has_seed: bool,
     has_task_context: bool,
 ) -> bool {
-    if value_contains_key(filter, "caused_by_parent_request_id")
-        || value_contains_key(filter, "caused_by_parent_tool_call_doc_id")
-        || value_contains_key(filter, "request_hop")
-        || fields.iter().any(|field| {
-            matches!(
-                field.as_str(),
-                "caused_by_parent_request_id" | "caused_by_parent_tool_call_doc_id" | "request_hop"
-            )
-        })
+    if DELEGATION_REQUEST_KEYS
+        .iter()
+        .any(|key| value_contains_key(filter, key) || fields.iter().any(|field| field == key))
+    {
+        return true;
+    }
+    let trigger_filtered = filter_has_positive_trigger_origin(filter);
+    if !trigger_filtered
+        && (filter_violates_exact_eq(filter, "agent_did", is_engineer_agent_ref, false)
+            || filter_violates_exact_eq(filter, "requester_did", |s| s == "$evaluator", false))
     {
         return true;
     }
@@ -761,7 +772,101 @@ fn is_delegation_request_capture(
         && !has_seed
         && !has_task_context
         && !value_contains_token(filter, "$session")
-        && !value_contains_key(filter, "caused_by_trigger_id")
+        && !trigger_filtered
+}
+
+fn is_engineer_agent_ref(value: &str) -> bool {
+    value == "$agent"
+        || value == "$subject"
+        || value.eq_ignore_ascii_case("engineer")
+        || value
+            .strip_prefix(AGENT_SLOT_REFERENCE_PREFIX)
+            .is_some_and(|slot| slot == "subject" || slot.eq_ignore_ascii_case("engineer"))
+}
+
+fn eq_operand(value: &Value) -> Option<&str> {
+    match value {
+        Value::String(s) => Some(s.as_str()),
+        Value::Object(map) if map.len() == 1 => map.get("_eq").and_then(Value::as_str),
+        _ => None,
+    }
+}
+
+fn filter_violates_exact_eq<F>(filter: &Value, target_key: &str, allowed: F, negated: bool) -> bool
+where
+    F: Fn(&str) -> bool + Copy,
+{
+    match filter {
+        Value::Object(map) => map.iter().any(|(key, value)| {
+            if key == "_not" {
+                filter_violates_exact_eq(value, target_key, allowed, !negated)
+            } else if key == target_key {
+                negated || !eq_operand(value).is_some_and(allowed)
+            } else {
+                filter_violates_exact_eq(value, target_key, allowed, negated)
+            }
+        }),
+        Value::Array(items) => items
+            .iter()
+            .any(|item| filter_violates_exact_eq(item, target_key, allowed, negated)),
+        _ => false,
+    }
+}
+
+fn trigger_operand_is_positive(value: &Value) -> bool {
+    match value {
+        Value::String(s) => !s.is_empty(),
+        Value::Object(map) if !map.is_empty() => {
+            map.iter().any(|(op, operand)| match op.as_str() {
+                "_eq" | "_like" | "_ilike" | "_gt" | "_gte" | "_lt" | "_lte" => {
+                    operand.as_str().is_some_and(|s| !s.is_empty())
+                }
+                "_in" => operand.as_array().is_some_and(|items| {
+                    !items.is_empty()
+                        && items
+                            .iter()
+                            .all(|item| item.as_str().is_some_and(|s| !s.is_empty()))
+                }),
+                "_neq" => operand.is_null(),
+                "_is_null" => operand.as_bool() == Some(false),
+                _ => false,
+            })
+        }
+        _ => false,
+    }
+}
+
+fn filter_has_positive_trigger_origin(filter: &Value) -> bool {
+    let Value::Object(map) = filter else {
+        return false;
+    };
+    for (key, value) in map {
+        match key.as_str() {
+            "caused_by_trigger_id" | "caused_by_trigger_doc_id" => {
+                if trigger_operand_is_positive(value) {
+                    return true;
+                }
+            }
+            "_and" => {
+                if value
+                    .as_array()
+                    .is_some_and(|branches| branches.iter().any(filter_has_positive_trigger_origin))
+                {
+                    return true;
+                }
+            }
+            "_or" => {
+                if value.as_array().is_some_and(|branches| {
+                    !branches.is_empty() && branches.iter().all(filter_has_positive_trigger_origin)
+                }) {
+                    return true;
+                }
+            }
+            "_not" => {}
+            _ => {}
+        }
+    }
+    false
 }
 
 fn is_delegation_tool_call_capture(filter: &Value) -> bool {
@@ -962,48 +1067,213 @@ fn inspect_crew_spec_match(
         return;
     };
     for expect in expects {
+        if let Some(delegates) = expect.get("delegates") {
+            let empty = match delegates {
+                Value::Null => true,
+                Value::Array(items) => items.is_empty(),
+                Value::Object(map) => {
+                    map.is_empty()
+                        || map
+                            .get("agents")
+                            .and_then(Value::as_array)
+                            .is_some_and(Vec::is_empty)
+                }
+                _ => false,
+            };
+            if !empty {
+                push_unique(
+                    reasons,
+                    DedicatedReason::TenantCeilingCapability {
+                        detail: "agent delegation (agents.expect.delegates)".to_owned(),
+                    },
+                );
+            }
+        }
+        if let Some(datastore) = expect.get("datastore").and_then(Value::as_object) {
+            let requires_mailbox = ["create", "query", "called_create", "called_query"]
+                .iter()
+                .any(|key| {
+                    datastore
+                        .get(*key)
+                        .and_then(Value::as_array)
+                        .is_some_and(|cols| {
+                            cols.iter()
+                                .any(|col| col.as_str() == Some(MAILBOX_COLLECTION))
+                        })
+                });
+            if requires_mailbox {
+                push_unique(
+                    reasons,
+                    DedicatedReason::TenantCeilingCapability {
+                        detail: "engineer-mailbox (MailboxItem)".to_owned(),
+                    },
+                );
+            }
+        }
         let Some(tool_checks) = expect.get("tools").and_then(Value::as_array) else {
             continue;
         };
         for tool_check in tool_checks {
-            if tool_check.get("absent").and_then(Value::as_bool) == Some(true) {
+            if tool_check.get("absent").and_then(Value::as_bool) == Some(true)
+                || tool_check.get("present").and_then(Value::as_bool) == Some(false)
+            {
                 continue;
             }
-            let field = tool_check
-                .get("field")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let equals = tool_check.get("equals");
-            if let Some(detail) = crew_tool_expectation_exceeds_ceiling(field, equals) {
-                push_unique(
-                    reasons,
-                    DedicatedReason::TenantCeilingCapability {
-                        detail: detail.to_owned(),
-                    },
-                );
+            for field_key in ["field", "fallback_field"] {
+                let Some(field) = tool_check.get(field_key).and_then(Value::as_str) else {
+                    continue;
+                };
+                if let Some(detail) = crew_tool_expectation_exceeds_ceiling(field, tool_check) {
+                    push_unique(
+                        reasons,
+                        DedicatedReason::TenantCeilingCapability {
+                            detail: detail.to_owned(),
+                        },
+                    );
+                }
             }
         }
     }
 }
 
-fn crew_tool_expectation_exceeds_ceiling(
+fn matcher_mentions_any(tool_check: &Value, needles: &[&str]) -> bool {
+    needles
+        .iter()
+        .any(|needle| value_contains_token(tool_check, needle))
+}
+
+fn plugin_item_survives_tenant_ceiling(item: &Value) -> bool {
+    let Some(obj) = item.as_object() else {
+        return false;
+    };
+    let has_job = obj.get("job").is_some_and(|v| !v.is_null());
+    let has_digest = obj
+        .get("digest")
+        .and_then(Value::as_str)
+        .is_some_and(|d| !d.trim().is_empty());
+    let is_script = obj.get("plugin").and_then(Value::as_str) == Some("gents/script");
+    !has_job && has_digest && is_script
+}
+
+fn integrations_expectation_exceeds_ceiling(
     field: &str,
-    equals: Option<&Value>,
+    tool_check: &Value,
 ) -> Option<&'static str> {
-    let is_off_or_empty = |v: Option<&Value>| match v {
-        None | Some(Value::Null) | Some(Value::Bool(false)) => true,
+    if field == "integrations.lsp" || field.starts_with("integrations.lsp.") {
+        return Some("integrations.lsp");
+    }
+    if field.starts_with("integrations.") && field.contains(".job") {
+        return Some("integrations plugin job");
+    }
+    if matcher_mentions_any(tool_check, &["lsp", "job"]) {
+        return Some("integrations (LSP/job)");
+    }
+    if let Some(equals) = tool_check.get("equals") {
+        let exceeds = match (field, equals) {
+            ("integrations", Value::Object(obj)) => {
+                obj.get("lsp").is_some_and(|v| !v.is_null())
+                    || obj
+                        .get("plugins")
+                        .and_then(Value::as_array)
+                        .is_some_and(|items| {
+                            items
+                                .iter()
+                                .any(|item| !plugin_item_survives_tenant_ceiling(item))
+                        })
+            }
+            ("integrations.plugins", Value::Array(items)) => items
+                .iter()
+                .any(|item| !plugin_item_survives_tenant_ceiling(item)),
+            _ => true,
+        };
+        return exceeds.then_some("integrations (LSP/plugins)");
+    }
+    if value_contains_token(tool_check, "gents/script") {
+        return None;
+    }
+    Some("integrations (LSP/plugins)")
+}
+
+fn crew_tool_expectation_exceeds_ceiling(field: &str, tool_check: &Value) -> Option<&'static str> {
+    if field == "self_config.self_config_no_lockout" {
+        let disables_lockout = match tool_check.get("equals") {
+            Some(Value::Bool(false)) => true,
+            Some(_) => false,
+            None => matcher_mentions_any(tool_check, &["false"]),
+        };
+        return disables_lockout.then_some("self_config.self_config_no_lockout disabled");
+    }
+    let is_off_or_empty = match tool_check.get("equals") {
+        Some(Value::Null | Value::Bool(false)) => true,
         Some(Value::String(s)) => s.eq_ignore_ascii_case("off") || s.is_empty(),
         Some(Value::Array(items)) => items.is_empty(),
-        _ => false,
+        Some(Value::Object(map)) => map.is_empty(),
+        Some(_) => false,
+        None => false,
     };
-    if field.starts_with("host.") && !is_off_or_empty(equals) {
+    if is_off_or_empty {
+        return None;
+    }
+    if field == "host" || field.starts_with("host.") {
         return Some("host tools");
     }
-    if field.starts_with("remote.") && !is_off_or_empty(equals) {
+    if field == "remote" || field.starts_with("remote.") {
         return Some("remote MCP services");
     }
-    if field.starts_with("agents.") && !is_off_or_empty(equals) {
+    if field == "agents" || field.starts_with("agents.") {
         return Some("agent delegation (tools.agents)");
+    }
+    if field == "integrations" || field.starts_with("integrations.") {
+        return integrations_expectation_exceeds_ceiling(field, tool_check);
+    }
+    if field.starts_with("self_config.enable_pack_") {
+        return Some("pack installation/authority");
+    }
+    if field == "self_config.self_config_categories" {
+        if matcher_mentions_any(tool_check, NODE_ONLY_SELF_CONFIG_CATEGORIES) {
+            return Some("node-only self_config category");
+        }
+        return None;
+    }
+    if field == "self_config" {
+        let exceeds = match tool_check.get("equals") {
+            Some(Value::Object(obj)) => {
+                obj.get("enable_pack_install").and_then(Value::as_bool) == Some(true)
+                    || obj.get("enable_pack_authority").and_then(Value::as_bool) == Some(true)
+                    || obj.get("self_config_no_lockout").and_then(Value::as_bool) == Some(false)
+                    || obj.get("self_config_categories").is_some_and(|cats| {
+                        matcher_mentions_any(cats, NODE_ONLY_SELF_CONFIG_CATEGORIES)
+                    })
+            }
+            Some(_) => false,
+            None => {
+                matcher_mentions_any(
+                    tool_check,
+                    &[
+                        "enable_pack_install",
+                        "enable_pack_authority",
+                        "self_config_no_lockout",
+                    ],
+                ) || matcher_mentions_any(tool_check, NODE_ONLY_SELF_CONFIG_CATEGORIES)
+            }
+        };
+        return exceeds.then_some("privileged self_config setting");
+    }
+    if field == "built_ins" {
+        const PRIVILEGED_BUILTINS: [&str; 4] = [
+            "enable_schema_tool",
+            "enable_p2p_tool",
+            "enable_p2p_mutations",
+            "enable_external_import_tool",
+        ];
+        let exceeds = match tool_check.get("equals") {
+            Some(Value::Object(obj)) => PRIVILEGED_BUILTINS
+                .iter()
+                .any(|key| obj.get(*key).and_then(Value::as_bool) == Some(true)),
+            Some(_) => false,
+            None => matcher_mentions_any(tool_check, &PRIVILEGED_BUILTINS),
+        };
+        return exceeds.then_some("privileged built-in tool");
     }
     if matches!(
         field,
@@ -1011,9 +1281,29 @@ fn crew_tool_expectation_exceeds_ceiling(
             | "built_ins.enable_p2p_tool"
             | "built_ins.enable_p2p_mutations"
             | "built_ins.enable_external_import_tool"
-    ) && equals == Some(&Value::Bool(true))
-    {
+    ) {
         return Some("privileged built-in tool");
+    }
+    if field == "datastore" {
+        let exceeds = match tool_check.get("equals") {
+            Some(Value::Object(obj)) => {
+                obj.get("datastore_tool_surface_ids")
+                    .is_some_and(|ids| value_contains_token(ids, ENGINEER_MAILBOX_SURFACE_ID))
+                    || (obj.get("enable_defra_query").and_then(Value::as_bool) == Some(true)
+                        && obj
+                            .get("defra_query_collections")
+                            .and_then(Value::as_array)
+                            .is_none_or(Vec::is_empty))
+            }
+            Some(_) => false,
+            None => value_contains_token(tool_check, ENGINEER_MAILBOX_SURFACE_ID),
+        };
+        return exceeds.then_some("privileged datastore setting");
+    }
+    if field == "datastore.datastore_tool_surface_ids"
+        && value_contains_token(tool_check, ENGINEER_MAILBOX_SURFACE_ID)
+    {
+        return Some("engineer-mailbox");
     }
     None
 }
@@ -1625,5 +1915,305 @@ mod tests {
             ),
             "standard starter core packs must classify as Pooled, got {decision:?}"
         );
+    }
+
+    #[test]
+    fn crew_tool_non_absent_matchers_route_to_dedicated_and_off_matchers_stay_pooled() {
+        let crew_agents_params = |expect_entry: Value| {
+            json!({
+                "agents": {
+                    "agents": "agents",
+                    "contexts": "contexts",
+                    "tools": "tools",
+                    "expect": [expect_entry]
+                }
+            })
+        };
+
+        let dedicated_checks = vec![
+            (
+                "agents_matches",
+                json!({"field": "agents.target_ids", "matches": ".+"}),
+            ),
+            (
+                "agents_contains",
+                json!({"field": "agents.target_ids", "contains": "worker"}),
+            ),
+            (
+                "agents_fallback_field",
+                json!({"field": "display_name", "fallback_field": "agents.target_ids", "contains": "worker"}),
+            ),
+            (
+                "agents_root_present",
+                json!({"field": "agents", "present": true}),
+            ),
+            (
+                "host_matches",
+                json!({"field": "host.files.mode", "matches": "Read"}),
+            ),
+            (
+                "host_root_contains",
+                json!({"field": "host", "contains": "bash"}),
+            ),
+            (
+                "remote_present",
+                json!({"field": "remote.services", "present": true}),
+            ),
+            (
+                "remote_root_matches",
+                json!({"field": "remote", "matches": "mcp"}),
+            ),
+            (
+                "integrations_lsp_contains",
+                json!({"field": "integrations.lsp", "contains": "rust"}),
+            ),
+            (
+                "integrations_non_script_plugin",
+                json!({"field": "integrations.plugins", "contains": "acme/host_tool"}),
+            ),
+            (
+                "pack_install_matches",
+                json!({"field": "self_config.enable_pack_install", "matches": "true"}),
+            ),
+            (
+                "pack_authority_present",
+                json!({"field": "self_config.enable_pack_authority", "present": true}),
+            ),
+            (
+                "self_config_node_category",
+                json!({"field": "self_config.self_config_categories", "contains": "backend"}),
+            ),
+            (
+                "self_config_no_lockout_false",
+                json!({"field": "self_config.self_config_no_lockout", "equals": false}),
+            ),
+            (
+                "self_config_root_node_cat",
+                json!({"field": "self_config", "contains": "mcp_service"}),
+            ),
+            (
+                "built_ins_root_schema",
+                json!({"field": "built_ins", "contains": "enable_schema_tool"}),
+            ),
+            (
+                "datastore_root_mailbox",
+                json!({"field": "datastore", "contains": "engineer-mailbox"}),
+            ),
+            (
+                "schema_tool_matches",
+                json!({"field": "built_ins.enable_schema_tool", "matches": "true"}),
+            ),
+        ];
+
+        for (label, tool_check) in dedicated_checks {
+            let mut c = plain_case(label);
+            c["stages"][0]["checks"] = json!([{
+                "check": "crew_spec_match",
+                "tier": "acceptance",
+                "params": crew_agents_params(json!({
+                    "agent_did": "worker",
+                    "tools": [tool_check]
+                }))
+            }]);
+            let def = base_definition(json!({}), c);
+            let decision = classify_case(&def, &def.cases[0], &EligibilityContext::default());
+            assert!(
+                matches!(decision, EligibilityDecision::Dedicated { .. }),
+                "{label} must classify as Dedicated, got {decision:?}"
+            );
+        }
+
+        for (label, expect_entry) in [
+            (
+                "agents-expect-delegates",
+                json!({
+                    "agent_did": "lead",
+                    "delegates": { "targets": "targets", "agents": ["specialist"] }
+                }),
+            ),
+            (
+                "agents-expect-datastore-mailbox",
+                json!({
+                    "agent_did": "lead",
+                    "datastore": { "surfaces": "surfaces", "create": ["MailboxItem"], "query": [] }
+                }),
+            ),
+        ] {
+            let mut c = plain_case(label);
+            c["stages"][0]["checks"] = json!([{
+                "check": "crew_spec_match",
+                "tier": "acceptance",
+                "params": crew_agents_params(expect_entry)
+            }]);
+            let def = base_definition(json!({}), c);
+            assert!(
+                matches!(
+                    classify_case(&def, &def.cases[0], &EligibilityContext::default()),
+                    EligibilityDecision::Dedicated { .. }
+                ),
+                "{label} must classify as Dedicated"
+            );
+        }
+
+        let mut pooled_case = plain_case("off-absent-empty-delegates-and-script-plugin");
+        pooled_case["stages"][0]["checks"] = json!([{
+            "check": "crew_spec_match",
+            "tier": "acceptance",
+            "params": crew_agents_params(json!({
+                "agent_did": "worker",
+                "delegates": { "targets": "targets", "agents": [] },
+                "tools": [
+                    {"field": "agents", "absent": true},
+                    {"field": "host", "present": false},
+                    {"field": "host.files.mode", "equals": "Off"},
+                    {"field": "agents.enabled", "equals": false},
+                    {"field": "agents.target_ids", "equals": []},
+                    {"field": "remote", "equals": {}},
+                    {"field": "self_config.enable_pack_install", "equals": false},
+                    {"field": "self_config.self_config_categories", "contains": "agent"},
+                    {"field": "integrations.plugins", "contains": "gents/script"}
+                ]
+            }))
+        }]);
+        let def = base_definition(json!({}), pooled_case);
+        assert!(matches!(
+            classify_case(&def, &def.cases[0], &EligibilityContext::default()),
+            EligibilityDecision::Pooled { .. }
+        ));
+    }
+
+    #[test]
+    fn seed_and_task_context_do_not_suppress_delegation_request_capture() {
+        let dedicated_filters = vec![
+            (
+                "non_engineer_role_eq",
+                json!({"agent_did": {"_eq": "reviewer"}}),
+                vec!["request_id"],
+            ),
+            (
+                "non_engineer_neq_agent",
+                json!({"agent_did": {"_neq": "$agent"}}),
+                vec!["request_id"],
+            ),
+            (
+                "negated_engineer_eq",
+                json!({"_not": {"agent_did": {"_eq": "$agent"}}}),
+                vec!["request_id"],
+            ),
+            (
+                "null_trigger_id_does_not_suppress",
+                json!({"agent_did": {"_eq": "reviewer"}, "caused_by_trigger_id": {"_eq": null}}),
+                vec!["request_id"],
+            ),
+            (
+                "negated_trigger_id_does_not_suppress",
+                json!({"agent_did": {"_eq": "reviewer"}, "_not": {"caused_by_trigger_id": {"_eq": "t1"}}}),
+                vec!["request_id"],
+            ),
+            (
+                "or_branch_without_trigger_does_not_suppress",
+                json!({"_or": [{"caused_by_trigger_id": {"_eq": "t1"}}, {"agent_did": {"_eq": "reviewer"}}]}),
+                vec!["request_id"],
+            ),
+            (
+                "nested_and_role_eq",
+                json!({"_and": [{"agent_did": {"_eq": "triage"}}, {"lifecycle_state": {"_eq": "completed"}}]}),
+                vec!["request_id"],
+            ),
+            (
+                "non_evaluator_requester",
+                json!({"requester_did": {"_eq": "$agent"}}),
+                vec!["request_id"],
+            ),
+            (
+                "negated_evaluator_requester",
+                json!({"_not": {"requester_did": {"_eq": "$evaluator"}}}),
+                vec!["request_id"],
+            ),
+            (
+                "parent_request_doc_id_field",
+                json!({}),
+                vec!["request_id", "caused_by_parent_request_doc_id"],
+            ),
+        ];
+
+        for (label, filter, fields) in dedicated_filters {
+            let mut c = plain_case(label);
+            c["fixtures"] = json!({
+                "documents": [{
+                    "collection": "Task",
+                    "document": { "task_id": "t1", "prompt_template": "run" }
+                }]
+            });
+            c["stages"][0]["prompt"] = json!("");
+            c["stages"][0]["seed"] = json!({
+                "collection": "Ticket",
+                "document": { "title": "escalate" }
+            });
+            c["stages"][0]["capture"] = json!([{
+                "kind": "documents",
+                "name": "delegated_reqs",
+                "collection": "AgentRequest",
+                "filter": filter,
+                "fields": fields
+            }]);
+            c["stages"][0]["checks"] = json!([{
+                "check": "captured_rows_count",
+                "tier": "acceptance",
+                "params": { "name": "delegated_reqs", "min": 1 }
+            }]);
+            let def = base_definition(json!({}), c);
+            let decision = classify_case(&def, &def.cases[0], &EligibilityContext::default());
+            assert!(
+                matches!(decision, EligibilityDecision::Dedicated { .. }),
+                "{label} with seed+task must still classify as Dedicated, got {decision:?}"
+            );
+        }
+
+        for (label, filter) in [
+            (
+                "trigger_fired_specialist",
+                json!({"agent_did": {"_eq": "reviewer"}, "caused_by_trigger_id": {"_eq": "trig-1"}}),
+            ),
+            (
+                "engineer_own_request",
+                json!({"agent_did": {"_eq": "$agent"}}),
+            ),
+            (
+                "engineer_slot_ref_request",
+                json!({"agent_did": {"_eq": "gents:agent-slot:engineer"}}),
+            ),
+        ] {
+            let mut c = plain_case(label);
+            c["fixtures"] = json!({
+                "documents": [{
+                    "collection": "Task",
+                    "document": { "task_id": "t1", "prompt_template": "run" }
+                }]
+            });
+            c["stages"][0]["prompt"] = json!("");
+            c["stages"][0]["seed"] = json!({
+                "collection": "Ticket",
+                "document": { "title": "notify" }
+            });
+            c["stages"][0]["capture"] = json!([{
+                "kind": "documents",
+                "name": "reqs",
+                "collection": "AgentRequest",
+                "filter": filter,
+                "fields": ["request_id"]
+            }]);
+            c["stages"][0]["checks"] = json!([{
+                "check": "captured_rows_count",
+                "tier": "acceptance",
+                "params": { "name": "reqs", "min": 1 }
+            }]);
+            let def = base_definition(json!({}), c);
+            let decision = classify_case(&def, &def.cases[0], &EligibilityContext::default());
+            assert!(
+                matches!(decision, EligibilityDecision::Pooled { .. }),
+                "{label} must remain Pooled, got {decision:?}"
+            );
+        }
     }
 }

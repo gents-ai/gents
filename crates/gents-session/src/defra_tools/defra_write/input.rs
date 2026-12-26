@@ -18,7 +18,7 @@ pub fn validate_input(
     match value {
         None if required => bail!("required field missing"),
         None => Ok(()),
-        Some(value) => literal(schema, value).map(|_| ()),
+        Some(value) => normalize_value(schema, value).map(|_| ()),
     }
 }
 
@@ -121,13 +121,13 @@ pub(crate) fn filled_value(schema: &str, text: String) -> Result<Value> {
     }
 }
 
-pub(super) fn literal(schema: &str, value: &Value) -> Result<String> {
+pub(super) fn normalize_value(schema: &str, value: &Value) -> Result<Value> {
     let nullable = !schema.ends_with('!');
     if value.is_null() {
         if !nullable {
             bail!("null is not allowed for `{schema}`");
         }
-        return Ok("null".into());
+        return Ok(Value::Null);
     }
     let base = schema.trim_end_matches('!');
     if let Some(item) = base.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
@@ -138,38 +138,79 @@ pub(super) fn literal(schema: &str, value: &Value) -> Result<String> {
             if !nullable {
                 bail!("empty nonnullable lists cannot be written by DefraDB");
             }
-            return Ok("null".into());
+            return Ok(Value::Null);
         }
+        let normalized = values
+            .iter()
+            .map(|v| normalize_value(item, v))
+            .collect::<Result<Vec<_>>>()?;
+        return Ok(Value::Array(normalized));
+    }
+    if base == "JSON" {
+        reject_empty_json_arrays(value)?;
+        return Ok(value.clone());
+    }
+    match (scalar_kind(base), value) {
+        (Some(ScalarKind::StringLike), Value::String(_)) => Ok(value.clone()),
+        (Some(ScalarKind::Int), Value::Number(number)) if number.as_i64().is_some() => {
+            Ok(value.clone())
+        }
+        (Some(ScalarKind::Float32), Value::Number(number)) => {
+            let text = number.to_string();
+            let normalized = parse_filled_float(&text, true).ok_or_else(|| {
+                anyhow::anyhow!("number `{text}` cannot be represented faithfully as `{schema}`")
+            })?;
+            Ok(Value::Number(normalized))
+        }
+        (Some(ScalarKind::Float64), Value::Number(number)) => {
+            let text = number.to_string();
+            let normalized = parse_filled_float(&text, false).ok_or_else(|| {
+                anyhow::anyhow!("number `{text}` cannot be represented faithfully as `{schema}`")
+            })?;
+            Ok(Value::Number(normalized))
+        }
+        (Some(ScalarKind::Boolean), Value::Bool(_)) => Ok(value.clone()),
+        _ => bail!("expected native JSON value matching `{schema}`; values are not coerced"),
+    }
+}
+
+fn render_normalized(schema: &str, value: &Value) -> Result<String> {
+    if value.is_null() {
+        return Ok("null".into());
+    }
+    let base = schema.trim_end_matches('!');
+    if let Some(item) = base.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        let values = value
+            .as_array()
+            .ok_or_else(|| anyhow::anyhow!("expected `{schema}`"))?;
         return Ok(format!(
             "[{}]",
             values
                 .iter()
-                .map(|v| literal(item, v))
+                .map(|v| render_normalized(item, v))
                 .collect::<Result<Vec<_>>>()?
                 .join(", ")
         ));
     }
     if base == "JSON" {
-        return json_literal(value);
+        return Ok(gents_protocol::graphql::graphql_input_literal(value)?);
     }
-    match (scalar_kind(base), value) {
-        (Some(ScalarKind::StringLike), Value::String(text)) => {
-            Ok(format!("\"{}\"", escape_graphql_string(text)))
-        }
-        (Some(ScalarKind::Int), Value::Number(number)) if number.as_i64().is_some() => {
-            Ok(number.to_string())
-        }
-        (Some(ScalarKind::Float32 | ScalarKind::Float64), Value::Number(number)) => {
-            Ok(number.to_string())
-        }
-        (Some(ScalarKind::Boolean), Value::Bool(value)) => Ok(value.to_string()),
+    match value {
+        Value::String(text) => Ok(format!("\"{}\"", escape_graphql_string(text))),
+        Value::Number(number) => Ok(number.to_string()),
+        Value::Bool(flag) => Ok(flag.to_string()),
         _ => bail!("expected native JSON value matching `{schema}`; values are not coerced"),
     }
 }
 
-fn json_literal(value: &Value) -> Result<String> {
-    reject_empty_json_arrays(value)?;
-    Ok(gents_protocol::graphql::graphql_input_literal(value)?)
+pub(super) fn normalize_and_render(schema: &str, value: &Value) -> Result<(String, Value)> {
+    let normalized = normalize_value(schema, value)?;
+    let rendered = render_normalized(schema, &normalized)?;
+    Ok((rendered, normalized))
+}
+
+pub(super) fn literal(schema: &str, value: &Value) -> Result<String> {
+    normalize_and_render(schema, value).map(|(rendered, _)| rendered)
 }
 
 // The shared mutation renderer maps empty lists to null. A JSON scalar must not

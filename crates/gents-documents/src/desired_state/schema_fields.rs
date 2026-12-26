@@ -37,14 +37,14 @@ fn obligation_count_fields(candidate: &Value) -> Result<Vec<(String, String, Str
         .unwrap_or_default()
         .into_iter()
         .filter_map(|entry| {
-            let crate::SurfaceToolDecl::Create(decl) = entry else {
-                return None;
-            };
-            let field = decl
-                .output_obligation
-                .as_ref()
+            let field = entry
+                .output_obligation()
                 .and_then(|obligation| obligation.expected_count_field.clone())?;
-            Some((decl.tool_name.clone(), decl.collection.clone(), field))
+            Some((
+                entry.tool_name().to_owned(),
+                entry.collection().to_owned(),
+                field,
+            ))
         })
         .collect())
 }

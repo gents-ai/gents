@@ -1,6 +1,8 @@
 pub(crate) mod accounts;
 pub(crate) use gents_client_ops::afterburner_build;
 pub(crate) mod background;
+#[cfg(feature = "vera")]
+pub(crate) mod bulletin;
 pub(crate) mod chat;
 pub(crate) mod claude_gateway_login;
 pub(crate) mod claude_login;
@@ -26,6 +28,7 @@ pub(crate) mod job;
 pub(crate) mod login_wait;
 pub(crate) mod mailbox;
 pub(crate) mod mcp;
+pub(crate) mod mcp_adapter;
 pub(crate) mod native_fs_runner;
 pub(crate) mod optimization;
 pub(crate) mod p2p;

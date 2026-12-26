@@ -91,6 +91,9 @@ pub struct StreamEnd {
     /// The provider's response request id (for Claude, the `request-id` header).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
+    /// The provider explicitly stopped at its output limit, independently of usage.
+    #[serde(skip)]
+    pub token_limit_reached: bool,
     #[serde(skip)]
     pub cached_input_tokens: CachedInputTokensObservation,
 }

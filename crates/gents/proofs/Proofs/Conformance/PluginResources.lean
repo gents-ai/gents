@@ -42,6 +42,35 @@ def limitBudget : Family LimitBudgetInput Nat where
 
 attribute [conformance_function] ToolPolicy.pluginModelSlotAllowed
 
+structure ModelRouteInput where
+  provider : String
+  responses : Bool
+  runtime : Bool
+  deriving ToJson
+
+@[conformance_family]
+def modelRoute : Family ModelRouteInput String where
+  inputs := ["OpenAiCompatible", "Vllm", "OpenRouter", "ChatGptCodex", "ClaudeCliSubscription",
+    "AnthropicApiKey", "AnthropicCompatible", "ClaudeGateway", "XaiGrokOAuth"].flatMap fun provider =>
+    [false, true].flatMap fun responses =>
+    [false, true].map fun runtime => {provider, responses, runtime}
+  model := fun i => pluginModelRoute i.provider i.responses i.runtime
+
+structure ModelLimitInput where
+  codex : Bool
+  truncated : Bool
+  reported : Option Nat
+  limit : Nat
+  deriving ToJson
+
+@[conformance_family]
+def modelLimit : Family ModelLimitInput Bool where
+  inputs := [false, true].flatMap fun codex =>
+    [false, true].flatMap fun truncated =>
+    [none, some 1, some 4096, some 8192].flatMap fun reported =>
+    [1, 4096, 8192].map fun limit => {codex, truncated, reported, limit}
+  model := fun i => pluginModelWithinLimit i.codex i.truncated i.reported i.limit
+
 section Network
 open ToolPolicy.PluginNetwork
 

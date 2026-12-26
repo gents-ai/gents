@@ -77,6 +77,17 @@ export function createPeerActions({
     }
   }
 
+  async function createRuntimeInvite(nodeDid: string) {
+    try {
+      if (!clientRuns()) {
+        await ensureDesktopClientStarted();
+      }
+      return await api.createRuntimeInvite(nodeDid);
+    } catch (err) {
+      throw new Error(formatPeerConnectionError(err, "create-invite"));
+    }
+  }
+
   async function removeRuntime(nodeDid: string) {
     try {
       const next = await mutateSnapshot(() => api.removeRuntime(nodeDid));
@@ -100,6 +111,7 @@ export function createPeerActions({
   return {
     reconnectNode,
     requestRuntimeAccess,
+    createRuntimeInvite,
     initLocalRuntime,
     removeRuntime,
     renameRuntime,

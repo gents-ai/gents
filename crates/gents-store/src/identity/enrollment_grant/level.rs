@@ -50,7 +50,10 @@ pub fn level_step(
                 .any(|tuple| tuple.derivable() && !within(tuple))
     };
     if receipts.iter().any(|receipt| {
-        receipt.request_id == request_id && exceeds(receipt, &|tuple| want.contains(tuple))
+        receipt.request_id == request_id
+            && !receipt.withdrawn
+            && (receipt.requested.iter().any(|tuple| !want.contains(tuple))
+                || want.iter().any(|tuple| !receipt.requested.contains(tuple)))
     }) {
         LevelStep::Differs
     } else if receipts.iter().any(|receipt| {
@@ -135,8 +138,6 @@ struct AgentRow {
     #[serde(rename = "_docID")]
     doc_id: String,
     agent_did: String,
-    node_did: Option<String>,
-    tenant_id: Option<String>,
     provisioned_as_node_admin: Option<bool>,
     display_name: Option<String>,
     enabled: Option<bool>,
@@ -219,19 +220,21 @@ pub async fn resolve_level(
     node_doc_id: &str,
     level: &EnrollmentLevel,
 ) -> Result<Vec<EnrollmentGrantTuple>, EnrollmentLevelError> {
-    use gents_protocol::document_query::{fields::agent as fields, Query, Selection};
+    use gents_protocol::document_query::{fields::agent as fields, Filter, Query, Selection};
     let EnrollmentLevel::Participant { agents: named } = level else {
         return Ok(EnrollmentGrantTuple::of_level(level));
     };
     let query = Query::select(
         Selection::doc_id()
             .field(fields::AGENT_DID)
-            .field(fields::NODE_DID)
-            .field(fields::TENANT_ID)
             .field(fields::PROVISIONED_AS_NODE_ADMIN)
             .field(fields::DISPLAY_NAME)
             .field(fields::ENABLED),
     )
+    .filter(Filter::eq(fields::NODE_DID, node_did).and(Filter::any([
+        Filter::eq(fields::TENANT_ID, ""),
+        Filter::is_null(fields::TENANT_ID),
+    ])))
     .render();
     let response = approver
         .read_for_decision(&query)
@@ -250,11 +253,7 @@ pub async fn resolve_level(
     );
     let offered: Vec<&AgentRow> = rows
         .iter()
-        .filter(|agent| {
-            agent.node_did.as_deref() == Some(node_did)
-                && agent.tenant_id.as_deref().is_none_or(str::is_empty)
-                && agent.enabled != Some(false)
-        })
+        .filter(|agent| agent.enabled != Some(false))
         .collect();
     let mut agents: Vec<String> = Vec::new();
     for name in named {

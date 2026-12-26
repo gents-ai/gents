@@ -10,7 +10,7 @@ structure Input where
   creator : String
   /-- `agent` is the session's working Agent, `user` the User who owns that
   Agent, `node-admin` an administrator of the Node, `other` an Agent with no
-  relation to the session. -/
+  relation to the session, and `worker` a member of its archive. -/
   actor : String
   deriving ToJson
 
@@ -21,7 +21,7 @@ structure Output where
 
 /-- Who reads and who bumps a session's marker, whichever path created the
 session: the marker follows its session through `parent`, so these are the
-session's readers and updaters. -/
+session's readers and interrupters. Archive access permits only a read of the marker. -/
 @[conformance_family]
 def marker : Family Input Output where
   inputs := ["user", "agent"].flatMap fun creator => actors.map fun actor => { creator, actor }

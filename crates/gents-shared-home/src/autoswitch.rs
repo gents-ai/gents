@@ -8,10 +8,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use super::hybrid_switch;
 use gents_store::local::document_acp::{embedded_vera, DocumentAcpError, DEPLOYMENT_RECORD};
 use gents_store::local::store_key::StoreKey;
 use serde::{Deserialize, Serialize};
-use vera_embedded::{TermCertificate, TermChange};
+use vera_embedded::{TermAuthorization, TermCertificate, TermChange};
 
 use super::role;
 use super::switch::{self, begin_handover_follow, follow_begun};
@@ -21,11 +22,29 @@ use super::terms::{
 use super::Account;
 use super::{DevicePeer, Result, TakeOverError};
 
+/// `DeviceSwitch.Eligibility`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Eligibility {
+    Unenrolled,
+    Pending,
+    Eligible,
+}
+
+/// `DeviceSwitch.withTransport`.
+pub(crate) fn with_transport(eligibility: Eligibility, ready: bool) -> Eligibility {
+    match (eligibility, ready) {
+        (Eligibility::Eligible, false) => Eligibility::Pending,
+        _ => eligibility,
+    }
+}
+
 /// `DeviceSwitch.Candidate`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Candidate<K> {
     pub(crate) key: K,
     pub(crate) height: u64,
+    pub(crate) eligibility: Eligibility,
 }
 
 /// `DeviceSwitch.better`.
@@ -49,8 +68,10 @@ pub(crate) fn chosen<K>(candidates: &[Candidate<K>]) -> Option<&Candidate<K>>
 where
     K: Ord,
 {
-    let (first, rest) = candidates.split_first()?;
-    Some(rest.iter().fold(first, better))
+    candidates
+        .iter()
+        .filter(|candidate| candidate.eligibility == Eligibility::Eligible)
+        .reduce(better)
 }
 
 /// `DeviceSwitch.leads`.
@@ -110,6 +131,11 @@ pub(crate) fn after_delivery(delivery: Delivery) -> AfterDelivery {
     }
 }
 
+/// `DeviceSwitch.requestFollowRoute`.
+fn request_follow_route(delivery: Delivery) -> bool {
+    delivery == Delivery::TookOver
+}
+
 /// What a device did when the home's active role was to move.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Moved {
@@ -119,28 +145,66 @@ pub enum Moved {
     To(String),
 }
 
-/// The peers among `peers` that answer, with where each stands: the backups
-/// as candidates, and whether any answered as the active device.
-async fn standings(peers: &[Arc<dyn DevicePeer>]) -> (Vec<Candidate<String>>, bool) {
+/// Peers that answered, with candidate heights or active term evidence.
+#[derive(Default)]
+struct Standings {
+    backups: Vec<Candidate<String>>,
+    active: Vec<(String, Option<Box<TermCertificate>>)>,
+}
+
+async fn standings(
+    peers: &[Arc<dyn DevicePeer>],
+    hosted: &defra_node::EmbeddedVeraNode,
+    cut: u64,
+) -> Standings {
     let answers = futures::future::join_all(
         peers
             .iter()
             .map(|peer| async move { (peer.key().to_owned(), peer.standing().await) }),
     )
     .await;
-    let mut backups = Vec::new();
-    let mut active = false;
+    let mut result = Standings::default();
     for (key, standing) in answers {
         match standing {
-            Ok(standing) if standing.active => active = true,
-            Ok(standing) => backups.push(Candidate {
-                key,
-                height: standing.height,
-            }),
+            Ok(standing) if standing.active => result.active.push((key, standing.certificate)),
+            Ok(standing) => {
+                let eligibility = with_transport(
+                    eligibility(hosted, &key, cut).await,
+                    standing.takeover_ready,
+                );
+                result.backups.push(Candidate {
+                    key,
+                    height: standing.height,
+                    eligibility,
+                });
+            }
             Err(error) => tracing::info!(%key, %error, "a device of the home did not answer"),
         }
     }
-    (backups, active)
+    result
+}
+
+async fn eligibility(hosted: &defra_node::EmbeddedVeraNode, key: &str, cut: u64) -> Eligibility {
+    let Ok(device) = embedded_vera::device_key(key) else {
+        return Eligibility::Unenrolled;
+    };
+    if matches!(hosted.successor_voter(&device, cut).await, Ok(Some(true))) {
+        return Eligibility::Eligible;
+    }
+    let Ok(device) = super::device_state::key_bytes(&device) else {
+        return Eligibility::Unenrolled;
+    };
+    match hosted.device_voter(&device).await {
+        Ok(None) => Eligibility::Unenrolled,
+        _ => Eligibility::Pending,
+    }
+}
+
+fn verified_height(node: &defra_node::Node) -> u64 {
+    use acp::RemotePolicies as _;
+    node.vera_acp()
+        .and_then(|provider| provider.light_client_status().ok())
+        .map_or(0, |status| status.height)
 }
 
 fn peer<'a>(peers: &'a [Arc<dyn DevicePeer>], key: &str) -> Result<&'a Arc<dyn DevicePeer>> {
@@ -153,8 +217,8 @@ fn peer<'a>(peers: &'a [Arc<dyn DevicePeer>], key: &str) -> Result<&'a Arc<dyn D
 /// On the active device of the shared home at `data`, whose running node is
 /// `node`, as it sleeps or quits: hand the home to the most caught-up of the
 /// `peers` that answers as a backup, the two devices approving, or stay
-/// active when none answers. `account` approves the switch in a later term
-/// when the successor approved another change (`TermApproval.afterRefusal`).
+/// active when none answers. `account` approves a classical switch in a later
+/// term when the successor approved another change (`TermApproval.afterRefusal`).
 pub async fn leave(
     data: &Path,
     node: &defra_node::Node,
@@ -176,41 +240,50 @@ pub(crate) async fn leave_bounded(
     budget: Option<Duration>,
 ) -> Result<Moved> {
     let deadline = budget.map(|budget| nuclei::time::Instant::now() + budget);
-    let (backups, _) = match deadline {
-        Some(deadline) => match nuclei::time::timeout_at(deadline, standings(peers)).await {
-            Ok(result) => result,
-            Err(_) => return Ok(Moved::Stayed),
-        },
-        None => standings(peers).await,
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    let cut = verified_height(node);
+    let Standings { backups, .. } = match deadline {
+        Some(deadline) => {
+            match nuclei::time::timeout_at(deadline, standings(peers, hosted, cut)).await {
+                Ok(result) => result,
+                Err(_) => return Ok(Moved::Stayed),
+            }
+        }
+        None => standings(peers, hosted, cut).await,
     };
     let successor = match (on_leave(!backups.is_empty()), chosen(&backups)) {
         (Leave::HandOver, Some(successor)) => successor.key.clone(),
         _ => return Ok(Moved::Stayed),
     };
     let incoming = peer(peers, &successor)?;
-    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
-    let certificate =
-        terms::hand_over_bounded(node, &successor, incoming.as_ref(), account, deadline).await?;
+    if deadline.is_some_and(|deadline| deadline <= nuclei::time::Instant::now()) {
+        return Ok(Moved::Stayed);
+    }
+    let mut certificate =
+        terms::hand_over_bounded(node, &successor, &approvers_of(peers), account, deadline).await?;
     let active = match begin_handover_follow(data, &certificate).await {
         Ok(active) => active,
         Err(error) => {
-            if let Err(resume_error) = hosted.resume().await {
+            if let Err(settle_error) = resume_unjournaled(data, resumed(hosted)).await {
                 tracing::warn!(
-                    error = %resume_error,
-                    "failed to resume proposals after handover recording failed before sending"
+                    error = %settle_error,
+                    "proposals stay paused after handover recording failed before sending"
                 );
             }
             return Err(error);
         }
     };
-    let take_over_answer = match deadline {
-        Some(deadline) => {
-            // Give delivery at least 2s once a certificate has been journaled
-            // so a healthy local peer can confirm, while staying bounded.
-            let delivery_deadline =
-                deadline.max(nuclei::time::Instant::now() + Duration::from_secs(2));
-            match nuclei::time::timeout_at(delivery_deadline, incoming.take_over(&certificate))
-                .await
+    // Give delivery at least 2s once a certificate has been journaled
+    // so a healthy local peer can confirm, while staying bounded.
+    let delivery_deadline = deadline
+        .map(|deadline| deadline.max(nuclei::time::Instant::now() + Duration::from_secs(2)));
+    let take_over_answer = match delivery_deadline {
+        Some(delivery_deadline) => {
+            match nuclei::time::timeout_at(
+                delivery_deadline,
+                hybrid_switch::deliver(incoming.as_ref(), &certificate),
+            )
+            .await
             {
                 Ok(answer) => answer,
                 Err(_) => Err(TakeOverError::Unconfirmed(Box::new(std::io::Error::new(
@@ -219,7 +292,7 @@ pub(crate) async fn leave_bounded(
                 )))),
             }
         }
-        None => incoming.take_over(&certificate).await,
+        None => hybrid_switch::deliver(incoming.as_ref(), &certificate).await,
     };
     let delivery = match take_over_answer {
         Ok(()) => Delivery::TookOver,
@@ -234,9 +307,33 @@ pub(crate) async fn leave_bounded(
     };
     match after_delivery(delivery) {
         AfterDelivery::Follow => {
-            let term = certificate.change.term;
+            let term = certificate.change().term;
+            let route_ready = if request_follow_route(delivery) {
+                let route =
+                    hybrid_switch::follow_route(hosted, incoming.as_ref(), &mut certificate);
+                let result = match delivery_deadline {
+                    Some(deadline) => nuclei::time::timeout_at(deadline, route)
+                        .await
+                        .unwrap_or_else(|_| {
+                            Err(DocumentAcpError::NotMoved(Box::new(std::io::Error::new(
+                                std::io::ErrorKind::TimedOut,
+                                "handover route exceeded delivery budget",
+                            ))))
+                        }),
+                    None => route.await,
+                };
+                match result {
+                    Ok(()) => true,
+                    Err(error) => {
+                        tracing::warn!(%error, "could not obtain the successor's RPC route before following its term");
+                        false
+                    }
+                }
+            } else {
+                false
+            };
             follow_begun(data, node, certificate, active, false).await?;
-            if delivery == Delivery::TookOver {
+            if delivery == Delivery::TookOver && route_ready {
                 let data = data.to_path_buf();
                 let _ =
                     nuclei::task::spawn_blocking(move || role::clear_pending_handover(&data, term))
@@ -245,20 +342,35 @@ pub(crate) async fn leave_bounded(
             Ok(Moved::To(successor))
         }
         AfterDelivery::Resume => {
-            let data = data.to_path_buf();
-            nuclei::task::spawn_blocking(move || role::abandon(&data))
-                .join()
-                .await
-                .map_err(|source| {
-                    DocumentAcpError::NotMoved(Box::new(std::io::Error::other(source.to_string())))
-                })??;
-            hosted
-                .resume()
-                .await
-                .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
+            resume_unjournaled(data, resumed(hosted)).await?;
             Ok(Moved::Stayed)
         }
     }
+}
+
+async fn resumed(hosted: &defra_node::EmbeddedVeraNode) -> Result<()> {
+    hosted
+        .resume()
+        .await
+        .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))
+}
+
+/// Resume proposals once the journal holds no handover. The watcher
+/// redelivers a journaled certificate, and a journal write that reported an
+/// error may still have replaced the record, so proposals stay paused until
+/// the record is known to be clear.
+async fn resume_unjournaled(
+    data: &Path,
+    resume: impl std::future::Future<Output = Result<()>>,
+) -> Result<()> {
+    let data = data.to_path_buf();
+    nuclei::task::spawn_blocking(move || role::abandon(&data))
+        .join()
+        .await
+        .map_err(|source| {
+            DocumentAcpError::NotMoved(Box::new(std::io::Error::other(source.to_string())))
+        })??;
+    resume.await
 }
 
 /// Whether the newest block `node` verified is at least `freshness` old.
@@ -275,37 +387,78 @@ fn stale(node: &defra_node::Node, freshness: Duration) -> bool {
         .is_none_or(|newest| now.saturating_sub(newest) >= freshness.as_secs())
 }
 
+fn approvers_of(peers: &[Arc<dyn DevicePeer>]) -> Vec<&dyn super::TermApprover> {
+    peers
+        .iter()
+        .map(|peer| peer.as_ref() as &dyn super::TermApprover)
+        .collect()
+}
+
 /// The certificate of `change`, approved by this device's `hosted` node and
-/// the backup `other`, or in the next term by `account` when `other`
-/// approved another change and the account is at hand.
+/// the majority of listed devices among the `others`, or, for a classical
+/// switch, in the next term by `account` when a device approved another
+/// change and the account is at hand.
 async fn by_devices(
     hosted: &defra_node::EmbeddedVeraNode,
-    other: &dyn DevicePeer,
+    others: &[Arc<dyn DevicePeer>],
     change: TermChange,
     account: Option<Account<'_>>,
-) -> Result<TermCertificate> {
-    let own = super::TermApprover::approve_term(hosted, &change)
-        .await
-        .map_err(|error| DocumentAcpError::NotMoved(Box::new(error)))?;
-    let error = match other.approve_term(&change).await {
-        Ok(theirs) => return Ok(TermCertificate::by_devices(change, vec![own, theirs])),
+) -> Result<TermAuthorization> {
+    let (scheme, error) = match terms::by_majority(hosted, change, &approvers_of(others)).await {
+        Ok(certificate) => return Ok(certificate),
         Err(error) => error,
     };
     let (refusal, approved) = refusal_of(&error);
-    match (after_refusal(refusal, account.is_some()), account) {
+    match (after_refusal(scheme, refusal, account.is_some()), account) {
         (Next::NextTermByAccount, Some(account)) => {
-            by_account(next_account_change(change, approved)?, account).await
+            by_account(next_account_change(change, approved)?, account)
+                .await
+                .map(Into::into)
         }
         _ => Err(DocumentAcpError::NotMoved(Box::new(error))),
     }
 }
 
+pub(crate) async fn probe_backups(
+    data: &Path,
+    node: &defra_node::Node,
+    backups: &[Arc<dyn DevicePeer>],
+    freshness: Duration,
+) -> Result<Option<(u64, Vec<Candidate<String>>)>> {
+    if !stale(node, freshness) {
+        return Ok(None);
+    }
+    let hosted = node.embedded_vera().ok_or(DocumentAcpError::Unavailable)?;
+    let cut = verified_height(node);
+    let Standings {
+        backups: others,
+        mut active,
+    } = standings(backups, hosted, cut).await;
+    if !stale(node, freshness) {
+        return Ok(None);
+    }
+    let unique = active.len() == 1;
+    if active.len() > 1 {
+        tracing::warn!(
+            holders = active.len(),
+            "multiple active devices answered a shared home probe"
+        );
+    }
+    if let Some((peer, certificate)) = active.pop() {
+        if let Some(certificate) = certificate {
+            switch::catch_up(data, node, unique, &peer, *certificate).await?;
+        }
+        return Ok(None);
+    }
+    Ok(Some((cut, others)))
+}
+
 /// On a backup of the shared home at `data`, whose running node is `node`
 /// and whose store key is `key`: when its newest block is older than
 /// `freshness` and the `active` device does not answer, take the home over
-/// if this device leads among itself and the `backups` that answer. Another
-/// backup that answers approves the takeover with this device; with none,
-/// `account` approves it (`take_over_alone`).
+/// if this device leads among itself and the `backups` that answer. Every
+/// backup that answers is asked to approve the takeover with this device;
+/// with none, `account` approves it (`take_over_alone`).
 pub async fn take_over_when_gone(
     data: &Path,
     node: &defra_node::Node,
@@ -332,18 +485,17 @@ pub async fn take_over_when_gone(
     if !active_gone(stale(node, freshness), answers) {
         return Ok(Moved::Stayed);
     }
-    let (others, someone_active) = standings(backups).await;
-    if someone_active || !stale(node, freshness) {
+    let Some((cut, others)) = probe_backups(data, node, backups, freshness).await? else {
         return Ok(Moved::Stayed);
-    }
+    };
     let own_key = {
         let data = data.to_path_buf();
         let key = key.duplicate();
         let path = data.join(DEPLOYMENT_RECORD);
         nuclei::task::spawn_blocking(move || {
-            Ok::<_, DocumentAcpError>(embedded_vera::transport_key(
-                &embedded_vera::held(&data, &key)?.0,
-            ))
+            Ok::<_, DocumentAcpError>(embedded_vera::transport_key(&embedded_vera::held(
+                &data, &key,
+            )?))
         })
         .join()
         .await
@@ -352,31 +504,29 @@ pub async fn take_over_when_gone(
             source: std::io::Error::other(source.to_string()),
         })??
     };
+    let own_device = embedded_vera::device_key(&own_key)?;
     let own = Candidate {
+        eligibility: with_transport(
+            eligibility(hosted, &own_key, cut).await,
+            terms::takeover_transport_ready(hosted, &own_device)
+                .await
+                .unwrap_or(false),
+        ),
         key: own_key,
-        height: node
-            .vera_acp()
-            .and_then(|provider| {
-                use acp::RemotePolicies as _;
-                provider.light_client_status().ok()
-            })
-            .map_or(0, |status| status.height),
+        height: cut,
     };
     if !leads(&own, &others) {
         return Ok(Moved::Stayed);
     }
-    let certificate = match (approvers(!others.is_empty()), chosen(&others), account) {
-        (Approvers::Devices, Some(other), account) => {
-            let change = hosted
-                .takeover_change()
-                .await
-                .map_err(|source| DocumentAcpError::NotMoved(Box::new(source)))?;
-            by_devices(hosted, peer(backups, &other.key)?.as_ref(), change, account).await?
+    let certificate = match (approvers(!others.is_empty()), account) {
+        (Approvers::Devices, account) => {
+            let change = terms::verified_takeover_change(hosted).await?;
+            by_devices(hosted, backups, change, account).await?
         }
-        (_, _, Some(account)) => terms::take_over_alone(node, account).await?,
+        (_, Some(account)) => terms::take_over_alone(node, account).await?.into(),
         _ => return Err(DocumentAcpError::MoveNeedsAccount),
     };
-    switch::take_over(data, node, key, certificate).await?;
+    switch::take_over_authorized(data, node, certificate).await?;
     Ok(Moved::To(own.key))
 }
 

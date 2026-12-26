@@ -49,24 +49,29 @@ inductive Periodic where
   | directory
   deriving DecidableEq, Repr
 
-/-- What a periodic publication's loop does once the runtime serves. -/
+/-- Whether the store's ACP provider permits a periodic peer-publication loop
+to write once the runtime serves. On `nodeStore` the provider permits writes
+(`beats`), while `P2pBroadcastGating.activity` in the P2P layer decides whether
+each heartbeat tick actually publishes or stays idle while peerless. -/
 inductive Loop where
-  /-- It writes its records at start and on every interval. -/
+  /-- The provider permits periodic peer publication when an audience exists. -/
   | beats
-  /-- It writes nothing for as long as it runs. -/
+  /-- The provider refuses peer publication; the loop writes nothing. -/
   | idle
   deriving DecidableEq, Repr
 
-/-- Decision (gents#3831): a periodic publication is a peer publication, so it
-obeys `publication` and nothing else. On a home that refuses peer publication
-its loop stays idle from its start: it writes no record, so nothing is granted
-to the Node or to every reader, and no later beat has a record to update. -/
+/-- Decision (gents#3831): provider-level eligibility for periodic peer
+publication obeys `publication`. On a home whose provider refuses peer
+publication its loop stays idle from its start: it writes no record, so nothing
+is granted to the Node or to every reader, and no later beat has a record to
+update. Audience gating for an eligible provider is composed in
+`P2pBroadcastGating.activity`. -/
 def periodic (provider : Provider) (_ : Periodic) : Loop :=
   match publication provider with
   | .proceeds => .beats
   | .awaitsTransportGrants => .idle
 
-/-- Whether a periodic loop ever writes, by creating or updating, a peer record. -/
+/-- Whether the store provider permits a periodic loop to write a peer record. -/
 def writesPeerRecord (provider : Provider) (loop : Periodic) : Bool :=
   periodic provider loop == .beats
 

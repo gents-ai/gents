@@ -4,7 +4,7 @@ import type { DesktopSessionSnapshot } from "@source-inc/gents-desktop-client";
 import type { RenderedTimelineItem } from "@source-inc/gents-desktop-client";
 
 import { ChatTranscriptPanel } from "./ChatTranscriptPanel.js";
-import type { OptimisticPendingTurn } from "../../chat-shell.js";
+import { lastActivity, type OptimisticPendingTurn } from "../../chat-shell.js";
 
 const session: DesktopSessionSnapshot = {
   sessionId: "session",
@@ -104,6 +104,48 @@ test("compacts invisible action separators before paging without losing the fina
   expect(html).toContain("Running 2 actions");
   expect(html).toContain("Completed change attachment");
   expect(html).not.toContain("Load older messages");
+});
+
+test("a pending follow-up does not add a thinking card over live output", () => {
+  const html = renderToStaticMarkup(
+    <ChatTranscriptPanel
+      selectedSessionId="session"
+      session={{
+        ...session,
+        latestRequestId: "active",
+        timelineItems: [
+          {
+            kind: "liveAssistant",
+            itemKey: "live-assistant-active",
+            content: "Generating a reply",
+            reasoning: null,
+          },
+        ],
+      }}
+      optimisticPendingTurn={pending}
+    />,
+  );
+  expect(html).toContain(pending.content);
+  expect(html).not.toContain('data-testid="assistant-thinking"');
+});
+
+test("pending input cannot revive a previous or unclaimed turn", () => {
+  const items: RenderedTimelineItem[] = [
+    {
+      kind: "liveAssistant",
+      itemKey: "live-assistant-old",
+      content: "Older text",
+      reasoning: null,
+    },
+    { ...pending, kind: "pendingUserTurn", itemKey: "next" },
+  ];
+  for (const owner of [
+    { latestRequestId: "old", turnState: "completed" },
+    { latestRequestId: "old", turnState: "waitingForClaim" },
+    { latestRequestId: "different", turnState: "running" },
+    { latestRequestId: null, turnState: "running" },
+  ])
+    expect(lastActivity(items, owner)).toBe(items[1]);
 });
 
 test("renders host activity after the pending input without a second thinking card", () => {

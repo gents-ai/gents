@@ -145,7 +145,17 @@ fn install_from_pack_locked(
         );
     }
     let digest_hex = store::content_digest_hex(artifact_bytes);
-    store::store_bytes(home, &digest_hex, artifact_bytes)?;
+    let unpacked_source = crate::pack::store::PackStore::unpacked_asset_path_in_home(
+        home,
+        pack_digest,
+        &plugin.artifact,
+    );
+    store::store_bytes_from_path(
+        home,
+        &digest_hex,
+        unpacked_source.as_deref(),
+        artifact_bytes,
+    )?;
     let record = InstalledPlugin {
         namespace: pack_namespace.to_owned(),
         name: plugin.name.clone(),

@@ -20,4 +20,20 @@ max_fact_chars?: number | null,
 /**
  * Characters of past experience placed in context. Unset is 1600.
  */
-max_experience_chars?: number | null, };
+max_experience_chars?: number | null,
+/**
+ * Add excerpts of the requester's earlier sessions with this Agent to
+ * each request's context. Requires the `sessions` tool and is independent
+ * of `inject`. Unset is disabled.
+ */
+inject_sessions?: boolean | null,
+/**
+ * As `inject_sessions`, for sessions imported from other programs. Unset
+ * is disabled.
+ */
+inject_imported_sessions?: boolean | null,
+/**
+ * Characters of session excerpts placed in context, native and imported
+ * together. Unset is 2400.
+ */
+max_session_chars?: number | null, };

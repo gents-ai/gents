@@ -41,13 +41,16 @@ pub fn after_removal(taken_over: bool) -> AfterRemoval {
 }
 
 /// One member's receipts as the settlement decides from them.
-struct Owing {
+pub(super) struct Owing {
     member: identity::Did,
     receipts: Vec<EnrollmentGrantReceipt>,
 }
 
 impl Owing {
-    async fn load(runtime: &ConfigAccess, member: &str) -> Result<Self, EnrollmentGrantError> {
+    pub(super) async fn load(
+        runtime: &ConfigAccess,
+        member: &str,
+    ) -> Result<Self, EnrollmentGrantError> {
         Ok(Self {
             member: identity::Did::new(member).map_err(EnrollmentGrantError::MemberIdentity)?,
             receipts: load_enrollment_grant_receipts(runtime, member).await?,
@@ -103,6 +106,7 @@ async fn owed_members(
         Selection::doc_id()
             .field(fields::REQUEST_ID)
             .field(fields::MEMBER_DID)
+            .field(fields::REQUESTED)
             .field(fields::TUPLES)
             .field(fields::WITHDRAWN_AT)
             .field(fields::WITHDRAWAL_OWED_AT)
@@ -192,7 +196,7 @@ async fn add_as(
     match tuple.relation(node_doc_id) {
         Some(relation) => {
             caller
-                .add_actor_relationship(
+                .add_enrollment_relationship(
                     relation.collection,
                     relation.doc_id,
                     relation.relation,
@@ -205,15 +209,16 @@ async fn add_as(
 }
 
 /// Whether the caller manages every relation the pass had to change.
-enum Pass {
+pub(super) enum Pass {
     Done,
     NotTheCallers,
 }
 
 /// Lean `restoreBy`: observe each relation as `caller` and restore it unless
-/// it is held or its removal is owed again (`restorationStep`). The
-/// restoration closes only after that.
-async fn restore_as(
+/// it is held, its removal is owed again or no live receipt accounts for it
+/// (`restorationStep`). A runtime revocation can commit after this read. The
+/// add leaves its removal owed (`tla/SettlementRevocation.tla`).
+pub(super) async fn restore_as(
     caller: &ConfigAccess,
     runtime: &ConfigAccess,
     node_doc_id: &str,
@@ -226,7 +231,9 @@ async fn restore_as(
             Observed::Held => true,
             Observed::Absent => false,
         };
-        if restoration_step(owing.owes(&tuple), held) == RestorationStep::Restore {
+        if restoration_step(owing.owes(&tuple), held, owing.accounted(&tuple))
+            == RestorationStep::Restore
+        {
             add_as(caller, node_doc_id, &owing.member, &tuple).await?;
         }
     }
@@ -264,8 +271,8 @@ pub enum RestorationStep {
 }
 
 /// Lean `Identity.EnrollmentGrant.restorationStep`.
-pub fn restoration_step(owed: bool, held: bool) -> RestorationStep {
-    match owed || held {
+pub fn restoration_step(owed: bool, held: bool, accounted_for: bool) -> RestorationStep {
+    match owed || held || !accounted_for {
         true => RestorationStep::Close,
         false => RestorationStep::Restore,
     }
@@ -443,9 +450,8 @@ async fn removal_receipts(
     super::runtime_owned_ids(&runtime, &node_runtime, super::RECEIPT_COLLECTION, ids).await
 }
 
-/// Take the owed removal of `member`'s `administrator` relation on the Node
-/// document `doc` over after a deliberate grant of that relation (Lean
-/// `grantOther`, `takeOverRelation`).
+/// Close `member`'s owed removal on `node` after a deliberate grant of the
+/// relation (Lean `grantOther`, `clearOwed`).
 #[cfg(feature = "embedded-node")]
 pub(crate) async fn close_owed_removal(
     node: &std::sync::Arc<defra_node::Node>,
@@ -460,11 +466,11 @@ pub(crate) async fn close_owed_removal(
         return Ok(());
     }
     runtime
-        .transact_write("enrollment_grant.take_over_owed", |txn| {
+        .transact_write("enrollment_grant.close_granted", |txn| {
             let owed = &owed;
             Box::pin(async move {
                 let owed: Vec<&str> = owed.iter().map(String::as_str).collect();
-                super::take_over_in_txn(txn, &owed).await
+                super::close_owed_in_txn(txn, &owed).await
             })
         })
         .await

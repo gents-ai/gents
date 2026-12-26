@@ -129,6 +129,8 @@ pub struct EnrollmentGrantReceipt {
     pub doc_id: String,
     pub request_id: String,
     pub member_did: String,
+    /// The full level the approver selected, including independently held tuples.
+    pub requested: Vec<EnrollmentGrantTuple>,
     pub tuples: Vec<EnrollmentGrantTuple>,
     pub withdrawn: bool,
     /// The withdrawal of the document relations it recorded is owed (Lean
@@ -255,6 +257,28 @@ pub fn plan_owing(
         .collect()
 }
 
+/// Close a receipt's restoration once the withdrawal removes every relation
+/// it could restore (Lean `clearRestoreWhen`).
+fn plan_closed_restorations(
+    member: &str,
+    receipts: &[EnrollmentGrantReceipt],
+    removed: &[EnrollmentGrantTuple],
+) -> Vec<String> {
+    receipts
+        .iter()
+        .filter(|receipt| {
+            receipt.restore
+                && receipt.member_did == member
+                && receipt.tuples.iter().any(EnrollmentGrantTuple::is_relation)
+                && receipt
+                    .tuples
+                    .iter()
+                    .all(|tuple| !tuple.is_relation() || removed.contains(tuple))
+        })
+        .map(|receipt| receipt.doc_id.clone())
+        .collect()
+}
+
 fn decode_receipt(row: &Value) -> Result<EnrollmentGrantReceipt, EnrollmentGrantError> {
     let malformed = EnrollmentGrantError::MalformedReceipt;
     let field = |name: &str| {
@@ -264,8 +288,8 @@ fn decode_receipt(row: &Value) -> Result<EnrollmentGrantReceipt, EnrollmentGrant
             .map(str::to_owned)
             .ok_or_else(|| malformed(format!("no {name}")))
     };
-    let tuples = match &row["tuples"] {
-        Value::Null => Vec::new(),
+    let tuples = |key: &str| match &row[key] {
+        Value::Null => Ok(Vec::new()),
         Value::Array(names) => names
             .iter()
             .map(|name| {
@@ -273,14 +297,15 @@ fn decode_receipt(row: &Value) -> Result<EnrollmentGrantReceipt, EnrollmentGrant
                     .and_then(EnrollmentGrantTuple::parse)
                     .ok_or_else(|| malformed(format!("unknown tuple {name}")))
             })
-            .collect::<Result<_, _>>()?,
-        other => return Err(malformed(format!("tuples are {other}"))),
+            .collect(),
+        other => Err(malformed(format!("{key} is {other}"))),
     };
     Ok(EnrollmentGrantReceipt {
         doc_id: field("_docID")?,
         request_id: field("request_id")?,
         member_did: field("member_did")?,
-        tuples,
+        requested: tuples("requested")?,
+        tuples: tuples("tuples")?,
         withdrawn: !row["withdrawn_at"].is_null(),
         owed: !row["withdrawal_owed_at"].is_null(),
         restore: !row["restoration_owed_at"].is_null(),
@@ -402,6 +427,7 @@ fn receipt_query(member: &str) -> gents_protocol::document_query::Rendered {
         Selection::doc_id()
             .field(fields::REQUEST_ID)
             .field(fields::MEMBER_DID)
+            .field(fields::REQUESTED)
             .field(fields::TUPLES)
             .field(fields::WITHDRAWN_AT)
             .field(fields::WITHDRAWAL_OWED_AT)
@@ -567,7 +593,7 @@ impl TupleChanges for NativeTuples<'_> {
     async fn issue(&self, tuple: &EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
         if let Some(relation) = tuple.relation(self.node_doc_id) {
             self.owner
-                .add_actor_relationship(
+                .add_enrollment_relationship(
                     relation.collection,
                     relation.doc_id,
                     relation.relation,
@@ -704,6 +730,7 @@ where
                 let input = json!({
                     "request_id": request_id,
                     "member_did": member.as_str(),
+                    "requested": want.iter().map(EnrollmentGrantTuple::name).collect::<Vec<_>>(),
                     "tuples": if names.is_empty() { Value::Null } else { json!(names) },
                     "granted_at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
                     "node_doc_id": node_doc_id,
@@ -735,6 +762,7 @@ where
         doc_id,
         request_id: request_id.to_owned(),
         member_did: member.as_str().to_owned(),
+        requested: want.to_vec(),
         tuples: recorded.clone(),
         withdrawn: false,
         owed: false,
@@ -792,11 +820,13 @@ where
 /// The withdrawal one revocation owes (Lean `revoke`): the live receipt it
 /// retires and the tuples only that receipt accounted for. When the runtime
 /// runs it, the retired receipts in `owing_doc_ids` owe the document
-/// relations' withdrawal instead (Lean `oweRevoke`).
+/// relations' withdrawal instead (Lean `oweRevoke`). Those in
+/// `restoring_doc_ids` stop owing restoration of the withdrawn relations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnrollmentGrantWithdrawal {
     pub receipt_doc_ids: Vec<String>,
     pub owing_doc_ids: Vec<String>,
+    pub restoring_doc_ids: Vec<String>,
     pub member: identity::Did,
     pub tuples: Vec<EnrollmentGrantTuple>,
 }
@@ -817,6 +847,7 @@ impl EnrollmentGrantWithdrawal {
         Ok(Some(Self {
             receipt_doc_ids: vec![revoked.doc_id.clone()],
             owing_doc_ids: plan_owing(&revoked.member_did, &[revoked], &tuples),
+            restoring_doc_ids: plan_closed_restorations(&revoked.member_did, receipts, &tuples),
             member: identity::Did::new(&revoked.member_did)
                 .map_err(EnrollmentGrantError::MemberIdentity)?,
             tuples,
@@ -841,6 +872,7 @@ impl EnrollmentGrantWithdrawal {
         Ok(Some(Self {
             receipt_doc_ids: live.iter().map(|receipt| receipt.doc_id.clone()).collect(),
             owing_doc_ids: plan_owing(member, &live, &tuples),
+            restoring_doc_ids: plan_closed_restorations(member, receipts, &tuples),
             member: identity::Did::new(member).map_err(EnrollmentGrantError::MemberIdentity)?,
             tuples,
         }))
@@ -925,6 +957,14 @@ impl EnrollmentGrantWithdrawal {
                 false => input,
             };
             update_receipt_in_txn(txn, receipt_doc_id, input).await?;
+        }
+        for receipt_doc_id in &self.restoring_doc_ids {
+            update_receipt_in_txn(
+                txn,
+                receipt_doc_id,
+                Input::new().set_null(fields::RESTORATION_OWED_AT),
+            )
+            .await?;
         }
         Ok(())
     }

@@ -390,6 +390,7 @@ async fn a_steered_message_keeps_its_file() {
         SESSION,
         steer,
         SteeredMessage {
+            expected_turn_doc_id: None,
             request_doc_id: &queued,
             request_id: None,
         },

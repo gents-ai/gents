@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
@@ -84,6 +84,31 @@ pub struct VoiceSpeech {
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub voice: Option<String>,
     pub sample_rate: u32,
+    /// Fields added to every speech request for options the server takes
+    /// beyond the OpenAI ones, such as mlx-audio's `stream`,
+    /// `streaming_interval`, `instruct` and `lang_code`. They may not name a
+    /// field Gents sets itself (`model`, `input`, `voice`, `response_format`),
+    /// and the response must stay raw PCM.
+    #[serde(
+        default,
+        deserialize_with = "super::serde_helpers::deserialize_default_on_null",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    #[cfg_attr(
+        feature = "typescript",
+        ts(
+            as = "Option<BTreeMap<String, crate::eval_definition::TsUnknown>>",
+            optional = nullable
+        )
+    )]
+    #[cfg_attr(feature = "schema-gen", schemars(transform = crate::accepts_null))]
+    pub options: BTreeMap<String, serde_json::Value>,
+}
+
+impl VoiceSpeech {
+    /// The request fields Gents sets on every speech request, which
+    /// `options` may not name. Lean: `VoiceProfile.reservedSpeechOptionKeys`.
+    pub const RESERVED_OPTIONS: [&'static str; 4] = ["model", "input", "voice", "response_format"];
 }
 
 /// When a turn ends. `quick_pause_millis` ends a turn whose words read as
@@ -124,6 +149,7 @@ pub enum VoiceProfileViolation {
     InvalidTranscriptionUrl,
     InvalidSpeechUrl,
     SampleRateOutOfRange,
+    ReservedSpeechOption,
     PauseMillisOutOfRange,
     QuickPauseMillisOutOfRange,
     EchoGuardMillisOutOfRange,
@@ -245,6 +271,22 @@ impl VoiceProfile {
                 ),
             ));
         }
+        let reserved: Vec<&str> = self
+            .speech
+            .options
+            .keys()
+            .map(String::as_str)
+            .filter(|key| VoiceSpeech::RESERVED_OPTIONS.contains(key))
+            .collect();
+        if !reserved.is_empty() {
+            violations.push((
+                VoiceProfileViolation::ReservedSpeechOption,
+                format!(
+                    "voice profile {id} speech options must not set {}, which Gents sets itself",
+                    reserved.join(", ")
+                ),
+            ));
+        }
     }
 
     fn check_turn(&self, id: &str, violations: &mut Vec<(VoiceProfileViolation, String)>) {
@@ -359,6 +401,11 @@ mod tests {
                     model: input.speech_model.clone(),
                     voice: None,
                     sample_rate: u32::try_from(input.sample_rate).expect("sample_rate fits u32"),
+                    options: input
+                        .speech_option_keys
+                        .iter()
+                        .map(|key| (key.clone(), Value::Bool(true)))
+                        .collect(),
                 },
                 turn: VoiceTurn {
                     pause_millis: u32::try_from(input.pause_millis).expect("pause_millis fits u32"),
@@ -391,7 +438,7 @@ mod tests {
         let minimal_with_nulls = json!({
             "voice_profile_id": "desk", "node_did": "did:key:n", "language": "en",
             "transcription": {"url": "http://h/v1/audio/transcriptions", "model": "m"},
-            "speech": {"url": "https://h/v1/audio/speech", "model": "m", "sample_rate": 8000},
+            "speech": {"url": "https://h/v1/audio/speech", "model": "m", "sample_rate": 8000, "options": null},
             "turn": null,
             "dictionary_ids": null
         });
@@ -415,6 +462,27 @@ mod tests {
         let error = format!("{:#}", profile(value).validate().unwrap_err());
         assert!(
             error.contains("dictionary_ids names \"gents-voice\" twice"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn speech_options_round_trip_and_a_reserved_one_is_named() {
+        let mut value = valid();
+        value["speech"]["options"] =
+            json!({"stream": true, "streaming_interval": 0.32, "instruct": "Calm."});
+        let document = profile(value.clone());
+        document.validate().unwrap();
+        assert_eq!(document.speech.options["streaming_interval"], json!(0.32));
+        assert_eq!(
+            serde_json::to_value(&document).unwrap()["speech"],
+            value["speech"]
+        );
+
+        value["speech"]["options"] = json!({"model": "other", "stream": true});
+        let error = format!("{:#}", profile(value).validate().unwrap_err());
+        assert!(
+            error.contains("speech options must not set model, which Gents sets itself"),
             "{error}"
         );
     }

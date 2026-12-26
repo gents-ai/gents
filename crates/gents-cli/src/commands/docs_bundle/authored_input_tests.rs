@@ -818,6 +818,7 @@ fn surface_entry_kinds_validate_exactly_as_the_deserializer_reads_them() {
         json!("  "),
         json!("  create  "),
         json!("\twrite\n"),
+        json!(" update "),
         json!(" query "),
         json!(null),
     ] {
@@ -835,7 +836,7 @@ fn surface_entry_kinds_validate_exactly_as_the_deserializer_reads_them() {
         assert!(!validator.is_valid(&config), "the schema accepts {config}");
     }
     let padded_query_schema = schema
-        .pointer("/$defs/SurfaceToolDecl/anyOf/2/properties/kind/anyOf/1")
+        .pointer("/$defs/SurfaceToolDecl/anyOf/3/properties/kind/anyOf/1")
         .expect("SurfaceToolDecl padded query kind pattern");
     assert!(
         padded_query_schema
@@ -875,9 +876,13 @@ fn surface_entry_key_fields_validate_exactly_as_the_deserializer_reads_them() {
     let schema = authored_pack_config_schema();
     let validator = jsonschema::validator_for(&schema).expect("compiles");
     let dir = Path::new(".");
-    for kind in ["create", "upsert"] {
+    for kind in ["create", "upsert", "update"] {
         for key_fields in [None, Some(json!(null)), Some(json!(["name"]))] {
             let mut config = surface_entry(json!(kind));
+            if kind == "update" {
+                config["datastore_tool_surfaces"][0]["entries"][0]["fields"] =
+                    json!([{"name": "status"}]);
+            }
             if let Some(key_fields) = &key_fields {
                 config["datastore_tool_surfaces"][0]["entries"][0]["key_fields"] =
                     key_fields.clone();

@@ -99,6 +99,7 @@ pub async fn list(
                 end_reason: turn_report.end_reason,
                 outstanding_background_work: Vec::new(),
                 turn_targets: Vec::new(),
+                steers: Vec::new(),
                 session,
             }
         })
@@ -126,6 +127,8 @@ fn selector(reference: &SessionRef) -> SessionListInput {
         requester_did: reference.requester_did.clone(),
         session_id: Some(reference.session_id.clone()),
         include_archived: true,
+        since: None,
+        limit: None,
     }
 }
 
@@ -310,6 +313,10 @@ pub async fn get(
     )
     .await
     .map_err(SessionOperationError::passthrough_error)?;
+    entry.steers =
+        crate::views::steers::load_steer_receipts(access, &SessionScope::from(&entry.session))
+            .await
+            .map_err(SessionOperationError::passthrough_error)?;
     Ok(entry)
 }
 

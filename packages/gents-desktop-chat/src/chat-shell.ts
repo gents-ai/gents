@@ -5,6 +5,8 @@ import type {
   OperationalStatus,
   PendingTurnView,
   RequestLifecycleState,
+  RenderedTimelineItem,
+  RenderedToolCallView,
 } from "@source-inc/gents-desktop-client";
 import {
   isTerminalTurnState,
@@ -13,6 +15,9 @@ import {
 } from "@source-inc/gents-desktop-client";
 
 export type OptimisticPendingTurn = PendingTurnView & {
+  nodeDid?: string;
+  queuedBehind?: string;
+  queuedBehindDoc?: string;
   sessionId: string;
   /** Last observed row when this input was submitted; null denotes an empty timeline. */
   afterItemKey?: string | null;
@@ -243,6 +248,13 @@ export function inferenceActivityStatus(
   activity: string | null | undefined,
 ): ChatActivityStatus | null {
   switch (activity) {
+    case "compacting":
+      return {
+        kind: "working",
+        label: "Compacting context…",
+        detail: "The agent is shortening its context before continuing.",
+        animated: true,
+      };
     case "awaiting_provider":
       return {
         kind: "waiting",
@@ -291,6 +303,100 @@ export function inferenceActivityStatus(
   }
 }
 
+const LIVE_PREFIX = "live-assistant-";
+
+export function liveRequestId(key: string) {
+  return key.startsWith(LIVE_PREFIX) ? key.slice(LIVE_PREFIX.length) : null;
+}
+
+export const liveAssistantKey = (requestId: string) => LIVE_PREFIX + requestId;
+
+export type ActivityOwner = Partial<
+  Pick<
+    DesktopSessionSnapshot,
+    "latestRequestId" | "latestRequestDocId" | "turnState"
+  >
+>;
+
+export function currentTool(
+  tool: RenderedToolCallView,
+  session: ActivityOwner,
+) {
+  const { latestRequestId: request, latestRequestDocId: doc } = session;
+  return Boolean(
+    request &&
+    tool.statusKind === "running" &&
+    !tool.cancelCause &&
+    !tool.denial &&
+    tool.awaitMode !== "background" &&
+    !tool.requestTurn?.settled &&
+    (tool.requestTurn?.requestId ?? tool.requestId) === request &&
+    (!doc || !tool.requestTurn || tool.requestTurn.requestDocId === doc),
+  );
+}
+
+export function lastActivity(
+  items: readonly RenderedTimelineItem[],
+  owner?: ActivityOwner | null,
+) {
+  let pending: RenderedTimelineItem | undefined;
+  for (let i = items.length - 1; i >= 0; i--) {
+    const item = items[i]!;
+    if (
+      item.kind === "turnTarget" ||
+      item.kind === "requestContextReductionSummary" ||
+      item.kind === "sessionCompaction"
+    )
+      continue;
+    if (
+      item.kind === "pendingUserTurn" &&
+      owner?.turnState === "running" &&
+      owner.latestRequestId &&
+      item.requestId !== owner.latestRequestId
+    ) {
+      pending ??= item;
+      continue;
+    }
+    if (!pending || !owner) return item;
+    if (
+      item.kind === "toolGroup" &&
+      item.tools.some((tool) => currentTool(tool, owner))
+    )
+      return item;
+    if (
+      item.kind === "liveAssistant" &&
+      liveRequestId(item.itemKey) === owner.latestRequestId
+    )
+      return item;
+    return pending;
+  }
+  return pending;
+}
+
+export function turnActivityStatus(
+  turnState: string | null | undefined,
+  inferenceActivity: string | null | undefined,
+): ChatActivityStatus {
+  if (turnState !== "waitingForClaim") {
+    const inference = inferenceActivityStatus(inferenceActivity);
+    if (inference) return inference;
+  }
+  return turnState === "waitingForClaim"
+    ? {
+        kind: "waiting",
+        label: "Waiting for the node…",
+        detail:
+          "The node has not started this request yet. Messages you send now wait behind it.",
+        animated: true,
+      }
+    : {
+        kind: "working",
+        label: "Agent is working…",
+        detail: "Messages you send now wait until this turn finishes.",
+        animated: true,
+      };
+}
+
 function activityStatusFor(
   sendStatus: SendStatus,
   admissionStatus: OperationalStatus | null,
@@ -298,24 +404,7 @@ function activityStatusFor(
 ): ChatActivityStatus | null {
   if (sendStatus.kind === "ready") return null;
   if (sendStatus.kind === "queue") {
-    if (sendStatus.turnState !== "waitingForClaim") {
-      const inference = inferenceActivityStatus(inferenceActivity);
-      if (inference) return inference;
-    }
-    return sendStatus.turnState === "waitingForClaim"
-      ? {
-          kind: "waiting",
-          label: "Waiting for the node…",
-          detail:
-            "The node has not started this request yet. Messages you send now wait behind it.",
-          animated: true,
-        }
-      : {
-          kind: "working",
-          label: "Agent is working…",
-          detail: "Messages you send now wait until this turn finishes.",
-          animated: true,
-        };
+    return turnActivityStatus(sendStatus.turnState, inferenceActivity);
   }
 
   switch (sendStatus.reason) {

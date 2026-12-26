@@ -87,19 +87,19 @@ async fn device_peers(
         .collect())
 }
 
-async fn try_takeover(
+pub(crate) async fn try_takeover(
     node: &Arc<defra_node::Node>,
+    freshness: Duration,
     desk: &Arc<HomeDesk>,
 ) -> Result<Moved, DocumentAcpError> {
-    let Some(active_key) = desk.active_peer_key().await? else {
-        return Ok(Moved::Stayed);
-    };
+    let active_key = desk.active_peer_key().await?;
     let mut peers = device_peers(node, desk).await?;
-    let Some(active) = peers.iter().position(|peer| peer.key() == active_key) else {
-        return Ok(Moved::Stayed);
-    };
-    let active = peers.swap_remove(active);
-    desk.take_over_if_active_gone(active.as_ref(), &peers).await
+    let active = peers
+        .iter()
+        .position(|peer| Some(peer.key()) == active_key.as_deref())
+        .map(|i| peers.swap_remove(i));
+    desk.probe_for_switch(active.as_deref(), &peers, freshness)
+        .await
 }
 
 pub fn watch_device_switches(
@@ -190,14 +190,20 @@ async fn watch_switches(
                         tracing::debug!(%error, "pending handover redelivery did not settle");
                     }
                 }
-                match try_takeover(&node, &desk).await {
+                match try_takeover(
+                    &node,
+                    vera_node::EmbeddedConfig::HEARTBEAT.saturating_mul(3),
+                    &desk,
+                )
+                .await
+                {
                     Ok(Moved::To(_)) => tracing::info!("this device took over the shared home"),
                     Ok(Moved::Stayed) => {}
                     Err(error) => tracing::debug!(%error, "shared home takeover did not settle"),
                 }
             }
             Event::Demoted(Some(certificate)) => {
-                let term = certificate.change.term;
+                let term = certificate.change().term;
                 if followed.is_none_or(|seen| term > seen) {
                     match desk.follow_demotion(certificate).await {
                         Ok(()) => followed = Some(term),

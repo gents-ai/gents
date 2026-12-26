@@ -11,6 +11,11 @@ use gents_protocol::{
         Filter, Input, Query, Selection, Update,
     },
     operations::p2p::EnrollmentLevel,
+    runtime_invite::{
+        CreateRuntimeInvite, RuntimeInviteError, RuntimeInviteRecord, RuntimeInviteView,
+        RUNTIME_INVITE_DEFAULT_VALIDITY_SECS, RUNTIME_INVITE_MAX_VALIDITY_SECS,
+        RUNTIME_INVITE_SCOPE_NODE, RUNTIME_INVITE_VERSION,
+    },
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -33,6 +38,8 @@ pub enum ClientAccessError {
     ExpiredUnretained,
     #[error("the client access request has an invalid retained record")]
     Record,
+    #[error("the client access operation stopped before it finished")]
+    Interrupted,
     #[error(fmt = gents_protocol::error_chain::held)]
     Access(#[from] ConfigClientError),
     #[error(transparent)]
@@ -43,6 +50,8 @@ pub enum ClientAccessError {
     Json(#[from] serde_json::Error),
     #[error(transparent)]
     Grant(#[from] EnrollmentGrantError),
+    #[error(transparent)]
+    Invite(#[from] gents_protocol::runtime_invite::RuntimeInviteError),
 }
 
 impl crate::config_client::TransactionFailure for ClientAccessError {
@@ -107,24 +116,43 @@ fn retained(response: &serde_json::Value) -> Result<Option<RetainedRequest>, Cli
 }
 
 #[cfg(feature = "embedded-node")]
+#[derive(Clone)]
 pub struct ClientAccessOwner {
     node: Arc<defra_node::Node>,
     identity: Arc<dyn NodeIdentity>,
-    decisions: Arc<nuclei::sync::Mutex<()>>,
+}
+
+/// Run `operation` to its end even when its caller stops waiting: a request
+/// dropped halfway would release the client access gate while a relationship
+/// change it started still lands.
+#[cfg(feature = "embedded-node")]
+async fn to_completion<T, F>(operation: F) -> Result<T, ClientAccessError>
+where
+    T: Send + 'static,
+    F: std::future::Future<Output = Result<T, ClientAccessError>> + Send + 'static,
+{
+    use tracing::Instrument as _;
+    let (send, receive) = nuclei::sync::oneshot::channel();
+    nuclei::spawn(
+        async move {
+            let _ = send.send(operation.await);
+        }
+        .in_current_span(),
+    )
+    .detach();
+    receive.await.map_err(|_| ClientAccessError::Interrupted)?
 }
 
 #[cfg(feature = "embedded-node")]
 impl ClientAccessOwner {
-    pub fn new(
-        node: Arc<defra_node::Node>,
-        identity: Arc<dyn NodeIdentity>,
-        decisions: Arc<nuclei::sync::Mutex<()>>,
-    ) -> Self {
-        Self {
-            node,
-            identity,
-            decisions,
-        }
+    pub fn new(node: Arc<defra_node::Node>, identity: Arc<dyn NodeIdentity>) -> Self {
+        Self { node, identity }
+    }
+
+    async fn decisions(&self) -> nuclei::sync::OwnedMutexGuard<()> {
+        crate::identity::client_access_gate(&self.node)
+            .lock_owned()
+            .await
     }
 
     fn runtime(&self) -> Result<ConfigAccess, ClientAccessError> {
@@ -152,12 +180,85 @@ impl ClientAccessOwner {
             .ok_or(ClientAccessError::Record)
     }
 
+    async fn caller_may_administer_node(
+        &self,
+        caller: &ClientAuthorization,
+        node_doc_id: &str,
+    ) -> Result<bool, ClientAccessError> {
+        let approver = ConfigAccess::local_as(self.node.clone(), caller.actor().clone())
+            .with_client_authorization(caller.clone())?;
+        let doc_ids = [node_doc_id.to_owned()];
+        approver
+            .transact_readonly("client_access.approver", |txn| {
+                let doc_ids = &doc_ids;
+                let actor = caller.actor();
+                Box::pin(async move {
+                    Ok::<_, ClientAccessError>(matches!(
+                        txn.observe_document_access(
+                            actor,
+                            "Node",
+                            doc_ids,
+                            defra_node::DocumentAccessMode::Document {
+                                permission: acp::DocumentPermission::Update,
+                                node_permission: NodePermission::DocumentUpdate,
+                            }
+                        )
+                        .await?
+                        .as_slice(),
+                        [defra_node::DocumentAccessDecision::Visible]
+                    ))
+                })
+            })
+            .await
+    }
+
+    pub async fn create_invite(
+        &self,
+        caller: ClientAuthorization,
+        request: CreateRuntimeInvite,
+        graphql: &str,
+    ) -> Result<RuntimeInviteView, ClientAccessError> {
+        if request.node_did != self.identity.did() {
+            return Err(ClientAccessError::Refused);
+        }
+        let runtime = self.runtime()?;
+        let node_doc_id = self.node_document(&runtime).await?;
+        if !self
+            .caller_may_administer_node(&caller, &node_doc_id)
+            .await?
+        {
+            return Err(ClientAccessError::Refused);
+        }
+        let validity = request
+            .valid_for_seconds
+            .unwrap_or(RUNTIME_INVITE_DEFAULT_VALIDITY_SECS);
+        if validity == 0 || validity > RUNTIME_INVITE_MAX_VALIDITY_SECS {
+            return Err(RuntimeInviteError::InvalidValidity.into());
+        }
+        let issued = Utc::now();
+        let mut record = RuntimeInviteRecord {
+            version: RUNTIME_INVITE_VERSION,
+            invite_id: format!("invite-{}", uuid::Uuid::new_v4().simple()),
+            node_did: self.identity.did().to_owned(),
+            admin_did: caller.actor().as_str().to_owned(),
+            graphql: graphql.to_owned(),
+            label: request.label,
+            scope: RUNTIME_INVITE_SCOPE_NODE.to_owned(),
+            issued_at: issued.to_rfc3339(),
+            expires_at: (issued + chrono::Duration::seconds(validity as i64)).to_rfc3339(),
+            signature: vec![0; 64],
+        };
+        record.validate_shaped()?;
+        record.signature = self.identity.sign(&record.signing_payload()).await?;
+        RuntimeInviteView::from_record(&record).map_err(Into::into)
+    }
+
     pub async fn request(
         &self,
         caller: ClientAuthorization,
         request: ClientAccessRequest,
     ) -> Result<ClientAccessReceipt, ClientAccessError> {
-        let _decision = self.decisions.lock().await;
+        let _decision = self.decisions().await;
         let runtime = self.runtime()?;
         let existing = retained(
             &runtime
@@ -241,7 +342,16 @@ impl ClientAccessOwner {
         caller: ClientAuthorization,
         decision: DecideClientAccess,
     ) -> Result<ClientAccessReceipt, ClientAccessError> {
-        let _decision = self.decisions.lock().await;
+        let owner = self.clone();
+        to_completion(async move { owner.decide_serialized(caller, decision).await }).await
+    }
+
+    async fn decide_serialized(
+        &self,
+        caller: ClientAuthorization,
+        decision: DecideClientAccess,
+    ) -> Result<ClientAccessReceipt, ClientAccessError> {
+        let _decision = self.decisions().await;
         if decision.node_did != self.identity.did() {
             return Err(ClientAccessError::Refused);
         }
@@ -267,27 +377,8 @@ impl ClientAccessOwner {
         {
             return Err(ClientAccessError::Refused);
         }
-        let allowed = approver
-            .transact_readonly("client_access.approver", |txn| {
-                let doc_id = &existing.node_doc_id;
-                let actor = caller.actor();
-                Box::pin(async move {
-                    Ok::<_, ClientAccessError>(matches!(
-                        txn.observe_document_access(
-                            actor,
-                            "Node",
-                            std::slice::from_ref(doc_id),
-                            defra_node::DocumentAccessMode::Document {
-                                permission: acp::DocumentPermission::Update,
-                                node_permission: NodePermission::DocumentUpdate,
-                            }
-                        )
-                        .await?
-                        .as_slice(),
-                        [defra_node::DocumentAccessDecision::Visible]
-                    ))
-                })
-            })
+        let allowed = self
+            .caller_may_administer_node(&caller, &existing.node_doc_id)
             .await?;
         if !allowed {
             return Err(ClientAccessError::Refused);
@@ -357,12 +448,21 @@ impl ClientAccessOwner {
     /// One owed-settlement pass's withdrawals for `caller`: the runtime acts
     /// as the caller under the credential its request carried and signs
     /// nothing (Lean `Identity.EnrollmentGrant.settlementStep`), serialized
-    /// with this runtime's client-access decisions.
+    /// with this node's client-access decisions and deliberate administration
+    /// grants (`client_access_gate`).
     pub async fn settle_withdrawals(
         &self,
         caller: ClientAuthorization,
     ) -> Result<Vec<gents_protocol::owed_settlement::OwedStanding>, ClientAccessError> {
-        let _decision = self.decisions.lock().await;
+        let owner = self.clone();
+        to_completion(async move { owner.settle_serialized(caller).await }).await
+    }
+
+    async fn settle_serialized(
+        &self,
+        caller: ClientAuthorization,
+    ) -> Result<Vec<gents_protocol::owed_settlement::OwedStanding>, ClientAccessError> {
+        let _decision = self.decisions().await;
         let runtime = self.runtime()?;
         let node_doc_id = self.node_document(&runtime).await?;
         let issuer = ConfigAccess::local_as(self.node.clone(), caller.actor().clone())

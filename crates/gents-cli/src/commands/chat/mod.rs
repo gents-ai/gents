@@ -40,6 +40,7 @@ pub(crate) struct PrintReply<'a> {
     pub(crate) session: Option<&'a str>,
     pub(crate) message: &'a str,
     pub(crate) max_turns: Option<u32>,
+    pub(crate) write_within: Option<u32>,
     pub(crate) steer: bool,
     pub(crate) detach: bool,
     pub(crate) unrestricted_run: bool,
@@ -65,6 +66,7 @@ where
         session,
         message,
         max_turns,
+        write_within,
         steer,
         detach,
         unrestricted_run,
@@ -87,6 +89,7 @@ where
     }
     let session_id = session.map_or_else(|| uuid::Uuid::new_v4().to_string(), str::to_owned);
     let request_id = uuid::Uuid::new_v4().to_string();
+    eprintln!("request {request_id} in session {session_id}");
     let access = ConfigAccess::Graphql(graphql.clone());
     let signer = client_signer(&access)?;
     let input = MessageSendInput {
@@ -98,6 +101,7 @@ where
         input: RequestInput {
             unrestricted_run,
             max_turns,
+            write_within,
             ..Default::default()
         },
         delivery: DeliveryChoice::steer_when(steer),

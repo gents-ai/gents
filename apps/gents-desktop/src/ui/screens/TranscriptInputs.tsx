@@ -49,7 +49,7 @@ import { Markdown } from "./Markdown";
 import { AgentMark } from "./parts";
 import { ToolIcon } from "./tool-icon";
 import { spoken, toolSummary } from "./tool-summary";
-import { isWorkerStep } from "./WorkerStep";
+import { isWorkerStep } from "./worker-gathering";
 import { NO_WORKERS, type Reached, type Workers } from "./workers";
 import {
   completionOf,
@@ -167,7 +167,12 @@ export function backgroundName(
 ): BackgroundName | null {
   const completion = completionOf(origin);
   if (!completion) return null;
-  const outcome = OUTCOMES[completion.status] ?? "finished";
+  const outcome =
+    origin.kind === "backgroundCompletion" &&
+    origin.reason === "deadline_exceeded" &&
+    completion.status === "failed"
+      ? "timed out"
+      : (OUTCOMES[completion.status] ?? "finished");
   const p = call?.presentation;
   if (call && p?.kind === "agent" && isWorkerStep(call))
     return {
