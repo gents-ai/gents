@@ -1218,3 +1218,27 @@ pub async fn seed_wake_notification_message(
     }
     message_key
 }
+
+#[cfg(test)]
+pub(crate) async fn delegated_local_access(
+    home: &gents_documents::test_support::SignedHome,
+    identity: &dyn gents_store::identity::NodeIdentity,
+) -> gents_store::config_client::ConfigAccess {
+    use gents_store::config_client::ConfigAccess;
+
+    let endpoint = match home.store.client_access(identity) {
+        ConfigAccess::Graphql(endpoint) => endpoint,
+        _ => unreachable!("TestStore serves a GraphQL client endpoint"),
+    };
+    let authorization = endpoint
+        .client_authorization()
+        .await
+        .unwrap()
+        .expect("a held client identity mints authorization");
+    ConfigAccess::local_as(
+        home.store.node.clone(),
+        identity::Did::new(identity.did()).unwrap(),
+    )
+    .with_client_authorization(authorization)
+    .unwrap()
+}

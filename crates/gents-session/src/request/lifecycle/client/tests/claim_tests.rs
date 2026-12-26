@@ -89,6 +89,19 @@ impl ClaimWorld {
                 )
                 .await
                 .unwrap(),
+            "revoke_session_reply" => user
+                .delete_actor_relationship(
+                    "AgentSession",
+                    &self.session_doc,
+                    "replier",
+                    &collaborator,
+                )
+                .await
+                .unwrap(),
+            "grant_session_reply" => user
+                .add_actor_relationship("AgentSession", &self.session_doc, "replier", &collaborator)
+                .await
+                .unwrap(),
             "revoke_invoke" => owner
                 .delete_actor_relationship("Agent", &self.agent_doc, "session_writer", &signer)
                 .await
@@ -333,7 +346,9 @@ async fn signed_client_claim_uses_transaction_bound_intent_and_native_permission
             .await
             .unwrap();
         if world.signer_is_collaborator || input.owner.as_deref() == Some("collaborator") {
-            let relation = if input.session_update {
+            let relation = if input.session_reply {
+                "replier"
+            } else if input.session_update {
                 "working_agent"
             } else {
                 "reader"

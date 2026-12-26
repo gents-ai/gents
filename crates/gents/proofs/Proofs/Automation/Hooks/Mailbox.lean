@@ -43,12 +43,12 @@ carries this as a declared read answered with a row. It narrows: the write is
 still validated against the transaction's actor. -/
 inductive Fact where
   | item (item : Item) (envelope : ReplyEnvelope) (deadline : Option Nat)
-  | access (allowed : Bool)
+  | access (allowed activeGrant : Bool)
   deriving DecidableEq, Repr
 
 inductive Query where
   | item (doc : String)
-  | access (subject : String) (doc : String)
+  | access (subject : String) (doc sessionId : String)
   deriving DecidableEq, Repr
 
 def itemRef (doc : String) : Ref String := ⟨collection, doc⟩
@@ -56,15 +56,16 @@ def itemRef (doc : String) : Ref String := ⟨collection, doc⟩
 def envelopeAt (envelope : ReplyEnvelope) (deadline : Option Nat) (now : Nat) : ReplyEnvelope :=
   { envelope with deadlineValid := deadline.all fun limit => decide (now < limit) }
 
-def evidence (claimed : Claimed) (doc : String) (recipient : Bool) : ReplyEvidence :=
+def evidence (claimed : Claimed) (item : Item) (doc : String) (recipient : Bool) : ReplyEvidence :=
   { requestDocId := claimed.requestDocId
     sourceDocId := doc
-    requesterDid := claimed.requesterDid
+    requesterDid := item.identity.requesterDid
+    signerDid := claimed.signer
     nodeDid := claimed.nodeDid
     agentDid := claimed.agentDid
     sessionId := claimed.sessionId
     authenticated := claimed.authenticated
-    recipientAuthorized := recipient
+    replyAuthorized := recipient
     interactive := claimed.interactive }
 
 def replay (claimed : Claimed) (item : Item) : Bool :=
@@ -76,7 +77,9 @@ def recipient? (claimed : Claimed) (item : Item) (access : List (Row String Fact
     Option Bool :=
   if claimed.authenticated && !replay claimed item then
     match access with
-    | [⟨_, _, .access allowed⟩] => some allowed
+    | [⟨_, _, .access allowed activeGrant⟩] =>
+        some (replyAuthority item.answerScope claimed.signer item.identity.requesterDid
+          allowed activeGrant)
     | _ => none
   else some false
 
@@ -99,7 +102,7 @@ def decide (claimed : Claimed) (rows : List (List (Row String Fact))) :
         | none => .refuse "mailbox reply recipient permission is unavailable"
         | some recipient =>
             match claimReply? item (envelopeAt envelope deadline claimed.now)
-                (evidence claimed doc recipient) with
+                (evidence claimed item doc recipient) with
             | none => .refuse "mailbox reply rejected"
             | some post =>
                 if item.status = .acted then .proceed () []
@@ -109,23 +112,24 @@ def decide (claimed : Claimed) (rows : List (List (Row String Fact))) :
 
 def reads (claimed : Claimed) : List Query :=
   match claimed.interactive, claimed.sourceDocId with
-  | true, some doc => [.item doc, .access claimed.signer doc]
+  | true, some doc => [.item doc, .access claimed.signer doc claimed.sessionId]
   | _, _ => []
 
 def plugin : Plugin Query Claimed Unit String Fact Empty :=
   { manifest := manifest, hook := { reads := reads, decide := decide } }
 
 /-- Core's side: item rows by document ID, and the ACP observation for the
-named subject rendered as a row. `observe` returning `none` is an unavailable
+named subject together with the active SessionAccessGrant for the item’s
+node, session and subject, rendered as a row. `observe` returning `none` is an unavailable
 answer. Mailbox requests no core operation. -/
-def host {Core : Type} (observe : String → Ref String → Option Bool) (allowed : Acp String) :
+def host {Core : Type} (observe : String → Ref String → String → Option (Bool × Bool)) (allowed : Acp String) :
     Host Core Query String Fact Empty :=
   { select := fun _ docs query =>
       match query with
       | .item doc => docs.filter fun row => row.ref == itemRef doc
-      | .access subject doc =>
-          match observe subject (itemRef doc) with
-          | some answer => [⟨⟨"acp", doc⟩, 0, .access answer⟩]
+      | .access subject doc sessionId =>
+          match observe subject (itemRef doc) sessionId with
+          | some (allowed, activeGrant) => [⟨⟨"acp", doc⟩, 0, .access allowed activeGrant⟩]
           | none => []
     perform := fun _ op _ => nomatch op
     allowed := allowed }
@@ -149,7 +153,7 @@ theorem decision_is_claimReply (claimed : Claimed) (doc : String) (ref : Ref Str
     (observed : recipient? claimed item access = some recipient) :
     decide claimed [[⟨ref, revision, .item item envelope deadline⟩], access] =
       match claimReply? item (envelopeAt envelope deadline claimed.now)
-          (evidence claimed doc recipient) with
+          (evidence claimed item doc recipient) with
       | none => .refuse "mailbox reply rejected"
       | some post =>
           if item.status = .acted then .proceed () []
@@ -165,10 +169,13 @@ theorem open_reply_stages_the_owners_item (claimed : Claimed) (doc : String) (re
     (handling : envelope.handling = .startRequest)
     (observed : recipient? claimed item access = some recipient) (isOpen : item.status = .open)
     (admitted : claimReply? item (envelopeAt envelope deadline claimed.now)
-      (evidence claimed doc recipient) = some post) :
+      (evidence claimed item doc recipient) = some post) :
     decide claimed [[⟨ref, revision, .item item envelope deadline⟩], access] =
         .proceed () [.write (.update ref revision (.item post envelope deadline))] ∧
-      post = { item with status := .acted, resolvedDocId := claimed.requestDocId } := by
+      post = { item with
+        status := .acted
+        resolvedDocId := claimed.requestDocId
+        respondedBy := some claimed.signer } := by
   have matched := reply_claim_requires_admission item post _ _ admitted
   have recorded := open_reply_claim_records_receipt item _ _ isOpen matched
   rw [admitted] at recorded
@@ -183,7 +190,7 @@ variable {Core : Type}
 /-- Composed with the claim: when the existing owner rejects the reply, the
 claim transaction fails with the plugin's refusal and core's pending to
 claimed transition is rolled back with it. -/
-theorem rejected_reply_rolls_back_the_claim (observe : String → Ref String → Option Bool)
+theorem rejected_reply_rolls_back_the_claim (observe : String → Ref String → String → Option (Bool × Bool))
     (allowed : Acp String) (actor : Actor) (core : ClaimCore Core) (claimed : Claimed)
     (state : State Core String Fact) (next : Core) (doc : String) (row : Row String Fact)
     (item : Item) (envelope : ReplyEnvelope) (deadline : Option Nat) (recipient : Bool)
@@ -194,9 +201,9 @@ theorem rejected_reply_rolls_back_the_claim (observe : String → Ref String →
     (handling : envelope.handling = .startRequest)
     (observed : recipient? claimed item
       ((host (Core := Core) observe allowed).select next state.docs
-        (.access claimed.signer doc)) = some recipient)
+        (.access claimed.signer doc claimed.sessionId)) = some recipient)
     (rejected : claimReply? item (envelopeAt envelope deadline claimed.now)
-      (evidence claimed doc recipient) = none) :
+      (evidence claimed item doc recipient) = none) :
     claimStep (host observe allowed) [] [plugin] actor (fun _ => ()) (fun _ _ => claimed) core
         state = .error (.refused "mailbox" "mailbox reply rejected") ∧
       settle state (claimStep (host observe allowed) [] [plugin] actor (fun _ => ())
@@ -221,7 +228,7 @@ theorem rejected_reply_rolls_back_the_claim (observe : String → Ref String →
 /-- Composed with the claim: an admitted reply to an open item commits core's
 claim and the owner's acted item together. The item names the claimed request
 exactly when that request is claimed; neither exists without the other. -/
-theorem admitted_reply_commits_with_the_claim (observe : String → Ref String → Option Bool)
+theorem admitted_reply_commits_with_the_claim (observe : String → Ref String → String → Option (Bool × Bool))
     (allowed : Acp String) (actor : Actor) (core : ClaimCore Core) (claimed : Claimed)
     (state : State Core String Fact) (next : Core) (doc : String) (row : Row String Fact)
     (item post : Item) (envelope : ReplyEnvelope) (deadline : Option Nat) (recipient : Bool)
@@ -232,10 +239,10 @@ theorem admitted_reply_commits_with_the_claim (observe : String → Ref String �
     (handling : envelope.handling = .startRequest)
     (observed : recipient? claimed item
       ((host (Core := Core) observe allowed).select next state.docs
-        (.access claimed.signer doc)) = some recipient)
+        (.access claimed.signer doc claimed.sessionId)) = some recipient)
     (isOpen : item.status = .open)
     (admitted : claimReply? item (envelopeAt envelope deadline claimed.now)
-      (evidence claimed doc recipient) = some post)
+      (evidence claimed item doc recipient) = some post)
     (permitted : allowed actor .update row.ref = true) :
     claimStep (host observe allowed) [] [plugin] actor (fun _ => ()) (fun _ _ => claimed) core
         state =
@@ -244,8 +251,10 @@ theorem admitted_reply_commits_with_the_claim (observe : String → Ref String �
                if held row.ref row.revision candidate then
                  { candidate with
                    revision := row.revision + 1
-                   value := .item { item with status := .acted,
-                                              resolvedDocId := claimed.requestDocId }
+                   value := .item { item with
+                              status := .acted
+                              resolvedDocId := claimed.requestDocId
+                              respondedBy := some claimed.signer }
                      envelope deadline }
                else candidate }, .claimed) := by
   obtain ⟨ref, revision, value⟩ := row

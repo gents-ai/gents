@@ -2,18 +2,20 @@ import Proofs.Automation.Mailbox.State
 
 namespace Mailbox
 
-/-- Requester is immutable session provenance, separate from the authenticated
-reply signer. Native ACP authorizes the acting signer. An unbound envelope starts
-a new client-owned session; a bound envelope retains its original session scope. -/
+/-- Requester is the mailbox item's immutable recipient, separate from the
+authenticated reply signer. Native ACP authorizes the acting signer. An unbound
+envelope starts a new client-owned session; a bound envelope retains its
+original session scope. -/
 structure ReplyEvidence where
   requestDocId : String
   sourceDocId : String
   requesterDid : String
+  signerDid : String
   nodeDid : String
   agentDid : String
   sessionId : String
   authenticated : Bool
-  recipientAuthorized : Bool
+  replyAuthorized : Bool
   interactive : Bool
   deriving DecidableEq, Repr
 
@@ -29,13 +31,13 @@ structure ReplyEnvelope where
 
 def replyMatches (item : Item) (envelope : ReplyEnvelope) (reply : ReplyEvidence) : Prop :=
   envelope.handling = .startRequest ∧ reply.authenticated = true ∧ reply.interactive = true ∧
-  (reply.recipientAuthorized = true ∨
+  (answerAllowed item.answerScope reply.signerDid reply.requesterDid reply.replyAuthorized = true ∨
     (item.status = .acted ∧ item.resolvedDocId = reply.requestDocId)) ∧
   (envelope.questionCurrent = true ∨
     (item.status = .acted ∧ item.resolvedDocId = reply.requestDocId)) ∧
   (envelope.deadlineValid = true ∨
     (item.status = .acted ∧ item.resolvedDocId = reply.requestDocId)) ∧
-  reply.requestDocId ≠ "" ∧ reply.requesterDid ≠ "" ∧
+  reply.requestDocId ≠ "" ∧ reply.requesterDid ≠ "" ∧ reply.signerDid ≠ "" ∧
   reply.nodeDid = envelope.targetNodeDid ∧
   envelope.agentDid ≠ "" ∧ reply.agentDid = envelope.agentDid ∧
   (envelope.sessionId = none ∨ envelope.sessionId = some reply.sessionId) ∧
@@ -49,7 +51,7 @@ instance (item : Item) (envelope : ReplyEnvelope) (reply : ReplyEvidence) :
 def claimReply? (item : Item) (envelope : ReplyEnvelope) (reply : ReplyEvidence) : Option Item :=
   if replyMatches item envelope reply then
     match item.status with
-    | .open => some { item with status := .acted, resolvedDocId := reply.requestDocId }
+    | .open => some { item with status := .acted, resolvedDocId := reply.requestDocId, respondedBy := some reply.signerDid }
     | .acted => if item.resolvedDocId = reply.requestDocId then some item else none
     | .dismissed | .expired => none
   else none
@@ -67,8 +69,17 @@ theorem open_reply_claim_records_receipt (item : Item) (envelope : ReplyEnvelope
     (reply : ReplyEvidence) (hopen : item.status = .open)
     (hmatch : replyMatches item envelope reply) :
     claimReply? item envelope reply =
-      some { item with status := .acted, resolvedDocId := reply.requestDocId } := by
+      some { item with status := .acted, resolvedDocId := reply.requestDocId, respondedBy := some reply.signerDid } := by
   simp [claimReply?, hmatch, hopen]
+
+theorem requester_only_refuses_another_signer (signer requester : String)
+    (h : signer ≠ requester) :
+    answerAllowed .requester_only signer requester true = false := by
+  simp [answerAllowed, h]
+
+theorem session_replier_requires_native_reply_authority (signer requester : String) :
+    answerAllowed .session_repliers signer requester false = false := by
+  simp [answerAllowed]
 
 theorem same_reply_claim_is_idempotent (item : Item) (envelope : ReplyEnvelope)
     (reply : ReplyEvidence) (hacted : item.status = .acted)

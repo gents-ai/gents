@@ -476,13 +476,20 @@ resources:
         types: [agents]
       - name: reader
         types: [actor]
+      - name: replier
+        types: [actor]
       - name: working_agent
         types: [actor]
       - name: archive
         types: [agents->archive_worker]
+      - name: reader_manager
+        types: [nodes->owner, nodes->administrator, agents->administrator]
+        manages: [reader, replier]
     permissions:
       - name: read
-        expr: reader + working_agent + archive + parent->session_read
+        expr: reader + replier + working_agent + archive + parent->session_read
+      - name: reply
+        expr: replier
       - name: update
         expr: working_agent + archive + parent->session_admin
       - name: interrupt

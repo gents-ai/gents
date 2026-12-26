@@ -33,6 +33,7 @@ pub const REPLICATED_PROTOCOL_COLLECTION_NAMES: &[&str] = &[
     NETWORK_ENROLLMENT_ROUTE_RECEIPT_NAME,
     ENROLLMENT_RENEWAL_INTENT_NAME,
     ENROLLMENT_RENEWAL_OFFER_NAME,
+    SESSION_ACCESS_GRANT_NAME,
 ];
 
 pub fn is_replicated_protocol_collection(name: &str) -> bool {

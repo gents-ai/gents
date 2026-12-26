@@ -150,7 +150,8 @@ pub struct SessionTurnReport {
 
 /// An absent `requester_did` selects the session of that node and id whatever
 /// its requester; a present one must match the session's requester exactly.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SessionRef {
     pub node_did: String,
     pub session_id: String,
@@ -249,6 +250,84 @@ pub struct SessionStopReceipt {
 pub struct SessionResumeReceipt {
     pub node_did: String,
     pub session_id: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionAccessRole {
+    Reader,
+    Replier,
+}
+
+impl SessionAccessRole {
+    pub const ALL: [Self; 2] = [Self::Reader, Self::Replier];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Reader => "reader",
+            Self::Replier => "replier",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|role| role.as_str() == value)
+    }
+}
+
+pub const SESSION_ACCESS_GRANT_PATH: &str = "/sessions/access/grant";
+pub const SESSION_ACCESS_REVOKE_PATH: &str = "/sessions/access/revoke";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SessionAccessInput {
+    pub session: SessionRef,
+    pub subject_did: String,
+    pub role: SessionAccessRole,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionAccessListInput {
+    pub session: Option<SessionRef>,
+    pub include_revoked: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAccessGrantView {
+    pub doc_id: String,
+    pub session_doc_id: String,
+    pub node_did: String,
+    pub session_id: String,
+    pub agent_did: String,
+    pub subject_did: String,
+    pub role: SessionAccessRole,
+    pub granted_by_did: String,
+    pub granted_at: String,
+    pub revoked_at: Option<String>,
+    pub revoked_by_did: Option<String>,
+}
+
+impl SessionAccessGrantView {
+    pub fn active(&self) -> bool {
+        self.revoked_at.is_none()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAccessReceipt {
+    pub grant: SessionAccessGrantView,
+    pub keeps_read: bool,
+    pub keeps_reply: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionAccessRevokeReceipt {
+    pub session_doc_id: String,
+    pub node_did: String,
+    pub session_id: String,
+    pub subject_did: String,
+    pub role: SessionAccessRole,
+    pub kept_read: bool,
+    pub kept_reply: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

@@ -617,6 +617,18 @@ impl ClientClaimAdmission {
                 named("update"),
             )
             .await?;
+        let reply_permission = request
+            .requester_did
+            .as_deref()
+            .is_some_and(|requester| requester != retained.signer_did)
+            && txn
+                .actor_holds_document_permission(
+                    &subject,
+                    "AgentSession",
+                    &[session_doc.to_owned()],
+                    named("reply"),
+                )
+                .await?;
         let agent_permission = txn
             .actor_holds_document_permission(
                 &subject,
@@ -629,8 +641,7 @@ impl ClientClaimAdmission {
             || !owner_matches
             || !session_matches
             || !agent_matches
-            || !session_permission
-            || !agent_permission
+            || !((session_permission && agent_permission) || reply_permission)
         {
             return Ok(Denied);
         }

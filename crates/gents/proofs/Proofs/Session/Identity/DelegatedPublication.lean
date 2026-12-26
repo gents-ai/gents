@@ -166,7 +166,7 @@ def claim (s : Publication) (committed : Bool) : Decision :=
         namedSession := some { document := b.sessionDoc, agent := b.targetAgent,
                                requester := b.parentAgent },
         agent := some { document := b.agentDoc, agent := b.targetAgent, enabled := true },
-        sessionUpdate := sessionPermission, agentInvoke := agentInvoke,
+        sessionUpdate := sessionPermission, sessionReply := false, agentInvoke := agentInvoke,
         requesterNodePermission := true }
     commitDecision committed (decideClaim (intent b) observation)
 

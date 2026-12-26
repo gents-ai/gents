@@ -207,6 +207,55 @@ pub(crate) enum SessionCommand {
     Fork(SessionForkArgs),
     #[command(about = "Build or backfill hybrid BM25 + vector search chunks for native sessions")]
     Reindex(SessionReindexArgs),
+    #[command(about = "Grant, revoke, or list access to one session")]
+    Access {
+        #[command(subcommand)]
+        command: SessionAccessCommand,
+    },
+}
+
+#[derive(Subcommand)]
+pub(crate) enum SessionAccessCommand {
+    #[command(about = "Grant a DID reader or replier access to one session")]
+    Grant(SessionAccessArgs),
+    #[command(about = "Revoke a DID's reader or replier access to one session")]
+    Revoke(SessionAccessArgs),
+    #[command(about = "List session access grants")]
+    List(SessionAccessListArgs),
+}
+
+#[derive(clap::Args)]
+pub(crate) struct SessionAccessArgs {
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
+    #[arg(long)]
+    pub(crate) node_did: Option<String>,
+    #[arg(long)]
+    pub(crate) session: String,
+    #[arg(long)]
+    pub(crate) requester_did: Option<String>,
+    #[arg(long = "did", value_name = "DID")]
+    pub(crate) subject_did: String,
+    #[arg(long, value_parser = ["reader", "replier"])]
+    pub(crate) role: String,
+}
+
+#[derive(clap::Args)]
+pub(crate) struct SessionAccessListArgs {
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
+    #[arg(long, requires = "session")]
+    pub(crate) node_did: Option<String>,
+    #[arg(long)]
+    pub(crate) session: Option<String>,
+    #[arg(long, requires = "session")]
+    pub(crate) requester_did: Option<String>,
+    #[arg(long)]
+    pub(crate) include_revoked: bool,
 }
 
 #[derive(clap::Args)]

@@ -586,6 +586,15 @@ pub async fn stage_session_relationships_in_txn(
     .await?;
     txn.add_actor_relationship("AgentSession", session_doc_id, "working_agent", target)
         .await?;
+    txn.add_entity_set_relationship(
+        "AgentSession",
+        session_doc_id,
+        "reader_manager",
+        "agents",
+        agent_doc_id,
+        "administrator",
+    )
+    .await?;
     Ok(())
 }
 

@@ -65,6 +65,13 @@ pub(super) enum TransactionStarter<'a> {
         proof: Option<crate::identity::RuntimeAgentProof>,
         presented: Option<crate::config_client::user_write::PresentedDelegation>,
     },
+    #[cfg(feature = "embedded-node")]
+    VerifiedClientDelegated {
+        node: &'a Arc<EmbeddedNode>,
+        actor: Did,
+        authorization: crate::config_client::client_authentication::ClientAuthorization,
+        presented: Option<crate::config_client::user_write::PresentedDelegation>,
+    },
 }
 
 impl<'a> TransactionStarter<'a> {
@@ -191,6 +198,31 @@ impl<'a> TransactionStarter<'a> {
                     )
                     .await?;
                     txn.agent_proof = proof;
+                    txn.presented_delegation = presented;
+                    Ok(txn)
+                })
+            }
+            #[cfg(feature = "embedded-node")]
+            Self::VerifiedClientDelegated {
+                node,
+                actor,
+                authorization,
+                presented,
+            } => {
+                let node = *node;
+                let actor = actor.clone();
+                let authorization = authorization.clone();
+                let presented = presented.clone();
+                Box::pin(async move {
+                    let mut txn = ConfigApplyTxn::begin_local_owned(
+                        node,
+                        Some(actor),
+                        operation,
+                        rollback,
+                        EmbeddedTransactionPurpose::VerifiedClient,
+                    )
+                    .await?;
+                    txn.client_authorization = Some(authorization);
                     txn.presented_delegation = presented;
                     Ok(txn)
                 })
@@ -357,6 +389,47 @@ impl ConfigAccess {
                 access: self,
                 publication_observer: None,
             },
+            callback,
+        )
+        .await
+    }
+
+    /// A runtime-authenticated client authorization runs as that client
+    /// without a local signing key. Routed clients use the runtime endpoint.
+    #[cfg(feature = "embedded-node")]
+    pub async fn transact_embedded_client<'a, T, E, F>(
+        &'a self,
+        operation: &'static str,
+        callback: F,
+    ) -> Result<T, E>
+    where
+        T: Send + 'a,
+        E: TransactionFailure + From<ConfigClientError> + Send + 'a,
+        F: for<'txn> Fn(&'txn ConfigApplyTxn<'a>) -> BoxFuture<'txn, Result<T, E>> + Send + 'a,
+    {
+        let WriteRoute::Local(local) = self.write_route() else {
+            return Err(ConfigClientError::EmbeddedAccessRequired.into());
+        };
+        let Some(actor) = local.identity().cloned() else {
+            return Err(ConfigClientError::RelationshipActorRequired.into());
+        };
+        let Some(authorization) = local.client_authorization.clone() else {
+            return Err(ConfigClientError::TransactionAuthorizationUnsupported.into());
+        };
+        if authorization.actor() != &actor {
+            return Err(ConfigClientError::TransactionActorMismatch.into());
+        }
+        let starter = TransactionStarter::VerifiedClientDelegated {
+            node: local.node(),
+            actor,
+            authorization,
+            presented: local.presented_delegation(),
+        };
+        transact_committed(
+            operation,
+            WriteBackend::Embedded,
+            TransactionMode::ConflictRetry,
+            starter,
             callback,
         )
         .await

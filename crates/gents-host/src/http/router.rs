@@ -309,6 +309,14 @@ pub fn runtime_contract_router(
             post(crate::http::goal_control::apply),
         )
         .route(
+            gents_protocol::operations::session::SESSION_ACCESS_GRANT_PATH,
+            post(crate::http::session_access::grant),
+        )
+        .route(
+            gents_protocol::operations::session::SESSION_ACCESS_REVOKE_PATH,
+            post(crate::http::session_access::revoke),
+        )
+        .route(
             gents_protocol::client_access::REQUEST_PATH,
             post(crate::http::client_access::request),
         )

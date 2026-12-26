@@ -320,10 +320,11 @@ async fn modern_questions_require_correlated_replies_and_preserve_skip_claims() 
         assert_eq!(request.content, content);
         let mut stale = item.clone();
         stale.summary = Some("A changed decision context".into());
-        assert!(reply::validate_reply_claim(&stale, &request, true, true, true).is_err());
+        let signer = request.requester_did.as_deref().unwrap();
+        assert!(reply::validate_reply_claim(&stale, &request, true, signer, true, true).is_err());
         let mut missing = request.clone();
         missing.input.question_reply = None;
-        assert!(reply::validate_reply_claim(&item, &missing, true, true, true).is_err());
+        assert!(reply::validate_reply_claim(&item, &missing, true, signer, true, true).is_err());
         assert!(claim(&node, &request, true).await.is_err());
         assert_eq!(
             tests::load_as_creator(&node, &item.doc_id)
@@ -341,9 +342,15 @@ async fn modern_questions_require_correlated_replies_and_preserve_skip_claims() 
         assert_eq!(observed.status, "acted");
         let mut changed_after_claim = observed.clone();
         changed_after_claim.summary = Some("Later context".into());
-        assert!(
-            reply::validate_reply_claim(&changed_after_claim, &request, true, false, false).is_ok()
-        );
+        assert!(reply::validate_reply_claim(
+            &changed_after_claim,
+            &request,
+            true,
+            signer,
+            false,
+            false,
+        )
+        .is_ok());
         assert_eq!(
             observed.resolved_doc_id.as_deref(),
             Some(request.doc_id.as_str())
@@ -432,6 +439,7 @@ async fn modeled_handoff_positive_sequence_maps_to_native_owners() {
             expected_collection: None,
             parent_item_id: None,
             deadline_at: None,
+            answer_scope: MailboxAnswerScope::RequesterOnly,
         };
         let request_of = |modeled_request: u64| {
             if modeled_request == modeled.producer_request_id {
@@ -588,56 +596,73 @@ async fn modeled_handoff_positive_sequence_maps_to_native_owners() {
 }
 
 #[test]
-fn generated_reply_cases_drive_claim_validation() {
-    gents_lean_vocab::families::mailbox_reply_contracts_claim::replay::<String, MailboxStatus>(
-        |case| {
-            let item: MailboxItem = serde_json::from_value(json!({
-                "_docID": case.mailbox_doc_id, "item_key": "notice",
-                "requester_did": "owner", "node_did": "agent", "status": case.status,
-                "kind": "gate", "action": case.handling, "title": "Repair",
-                "source_kind": "session", "source_id": "source",
-                "target_node_did": case.target_node_did,
-                "target_agent_did": case.target_agent_did,
-                "session_id": case.bound_session_id,
-                "resolved_doc_id": case.resolved_doc_id, "created_at": "2026-01-01T00:00:00Z"
-            }))
-            .unwrap();
-            let mut request = AgentRequest::try_from(
-                serde_json::from_value::<gents_protocol::row::AgentRequestRow>(json!({
-                    "_docID": case.request_doc_id, "request_id": "request",
-                    "purpose": "normal",
-                    "node_did": case.node_did, "requester_did": case.requester_did,
-                    "agent_did": case.agent_did, "session_id": case.session_id,
-                    "caused_by_source_doc_id": case.source_doc_id,
-                    "execution_origin": if case.interactive { "interactive" } else { "event" },
-                    "content": "Approved", "created_at": "2026-01-01T00:00:00Z"
-                }))
-                .unwrap(),
-            )
-            .unwrap();
-            request.requester_did = Some(case.requester_did.clone());
-            if !case.question_current {
-                request.input.question_reply =
-                    Some(gents_protocol::mailbox_question::MailboxQuestionReply {
-                        question_version: None,
-                        source_doc_id: "other-question".into(),
-                        question_hash: "invalid".into(),
-                        answer: Default::default(),
-                    });
-            }
-            let post = reply::validate_reply_claim(
-                &item,
-                &request,
-                case.authenticated,
-                case.recipient_authorized,
-                case.deadline_valid,
-            )
-            .ok();
-            gents_lean_vocab::families::mailbox_reply_contracts_claim::ClaimOutput {
-                accepted: post.is_some(),
-                post_status: post.as_ref().map(|post| post.status),
-                post_resolved_doc_id: post.map(|post| post.resolved_doc_id),
-            }
-        },
+fn generated_notification_answer_scopes_match_reuse_policy() {
+    gents_lean_vocab::families::mailbox_notification_same_answer_scope::replay::<MailboxAnswerScope>(
+        |case| notification::same_answer_scope(case.stored, case.proposed),
     );
+}
+
+#[test]
+fn generated_reply_cases_drive_claim_validation() {
+    gents_lean_vocab::families::mailbox_reply_contracts_claim::replay::<
+        MailboxAnswerScope,
+        MailboxAction,
+        MailboxStatus,
+    >(|case| {
+        let item: MailboxItem = serde_json::from_value(json!({
+            "_docID": case.mailbox_doc_id, "item_key": "notice",
+            "requester_did": case.requester_did, "node_did": "agent", "status": case.status,
+            "answer_scope": case.answer_scope,
+            "kind": "gate", "action": case.handling, "title": "Repair",
+            "source_kind": "session", "source_id": "source",
+            "target_node_did": case.target_node_did,
+            "target_agent_did": case.target_agent_did,
+            "session_id": case.bound_session_id,
+            "resolved_doc_id": case.resolved_doc_id, "created_at": "2026-01-01T00:00:00Z"
+        }))
+        .unwrap();
+        let mut request = AgentRequest::try_from(
+            serde_json::from_value::<gents_protocol::row::AgentRequestRow>(json!({
+                "_docID": case.request_doc_id, "request_id": "request",
+                "purpose": "normal",
+                "node_did": case.node_did, "requester_did": "owner",
+                "agent_did": case.agent_did, "session_id": case.session_id,
+                "caused_by_source_doc_id": case.source_doc_id,
+                "execution_origin": if case.interactive { "interactive" } else { "event" },
+                "content": "Approved", "created_at": "2026-01-01T00:00:00Z"
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        request.requester_did = Some("owner".into());
+        if !case.question_current {
+            request.input.question_reply =
+                Some(gents_protocol::mailbox_question::MailboxQuestionReply {
+                    question_version: None,
+                    source_doc_id: "other-question".into(),
+                    question_hash: "invalid".into(),
+                    answer: Default::default(),
+                });
+        }
+        let post = reply::validate_reply_claim(
+            &item,
+            &request,
+            case.authenticated,
+            &case.signer_did,
+            reply::reply_authority(
+                &item,
+                &case.signer_did,
+                case.mailbox_update,
+                case.active_grant,
+            ),
+            case.deadline_valid,
+        )
+        .ok();
+        gents_lean_vocab::families::mailbox_reply_contracts_claim::ClaimOutput {
+            accepted: post.is_some(),
+            post_status: post.as_ref().map(|post| post.status),
+            post_resolved_doc_id: post.as_ref().map(|post| post.resolved_doc_id.clone()),
+            post_responded_by: post.and_then(|post| post.responded_by),
+        }
+    });
 }

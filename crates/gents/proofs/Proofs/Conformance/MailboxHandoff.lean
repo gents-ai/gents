@@ -53,7 +53,7 @@ private structure OwnerOutcome where
 private def ownerOutcome (test : Case) : OwnerOutcome :=
   let handoff := fileAndComplete? test.registry test.producer test.question 7
   let replyPost := handoff.bind fun receipt =>
-    let item : Item := ⟨receipt.question.identity, .open, ""⟩
+    let item : Item := ⟨receipt.question.identity, .open, "", .requester_only, none⟩
     claimLinkedReply? receipt item test.envelope test.reply
   let openReceipt := handoff.any fun receipt =>
     receipt.registry.rows.any fun row =>

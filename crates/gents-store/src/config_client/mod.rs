@@ -52,12 +52,14 @@ pub use device_group::DeviceGroupReadError;
 pub mod account_recovery;
 pub mod runtime_access;
 pub mod runtime_endpoints;
+pub mod runtime_route;
 pub use client_pack_evidence::{
     prepare_pack_evidence, prepare_pack_evidence_from_history, prepare_pack_evidence_in_txn,
     prepare_pack_relationship, prepare_pack_schema_approval, verify_pack_schema_approval,
     PackApprovalScope, PackEvidence, PackEvidenceError, PackMutation, PackRelationship,
     PackRelationshipEvidence, PackRelationshipTarget, PackSchemaEvidence,
 };
+pub use runtime_route::{post_runtime_json, RuntimeRouteError};
 mod pack_difference;
 pub use client_request_input::{client_request_input, ClientRequestInputError};
 pub use client_signed_agent::prepare_request_evidence;
@@ -1090,6 +1092,16 @@ impl ConfigAccess {
             Self::Local(local) => local
                 .client_endpoint()
                 .map_or(WriteRoute::Local(local), WriteRoute::Http),
+        }
+    }
+
+    /// The endpoint for an operation served by the runtime, including
+    /// client-signed writes from an embedded access with a loopback route.
+    pub fn runtime_write_endpoint(&self) -> Option<&GraphqlEndpoint> {
+        match self.write_route() {
+            WriteRoute::Http(endpoint) => Some(endpoint),
+            #[cfg(feature = "embedded-node")]
+            WriteRoute::Local(_) => None,
         }
     }
 

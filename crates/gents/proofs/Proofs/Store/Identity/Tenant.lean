@@ -350,12 +350,14 @@ def tenantPolicy : List ResourceDefinition :=
   , { name := "sessions"
       relations :=
         [ ⟨"parent", ["tenant_agents"], []⟩
-        , ⟨"creator", ["actor"], ["reader", "working_agent"]⟩
+        , ⟨"creator", ["actor"], ["reader", "replier", "working_agent"]⟩
         , ⟨"creator_revoker", ["tenants->tenant_owner"], ["creator"]⟩
         , ⟨"reader", ["actor"], []⟩
+        , ⟨"replier", ["actor"], []⟩
         , ⟨"working_agent", ["actor"], []⟩ ]
       permissions :=
-        [ permission "read" ["creator", "reader", "working_agent"] []
+        [ permission "read" ["creator", "reader", "replier", "working_agent"] []
+        , permission "reply" ["replier"] []
         , permission "update" ["creator", "working_agent"] []
         , permission "delete" ["creator"] [("parent", "session_delete")] ]
       create := some ("parent", "invoke") }
@@ -1459,7 +1461,7 @@ theorem tenant_engineer_and_agent_never_read_secrets
 theorem session_and_memory_read_have_no_tenant_admin_edges :
     ((tenantPolicy.find? (·.name == "sessions")).bind
       (fun r => r.permissions.find? (·.name == "read")) ==
-      some (permission "read" ["creator", "reader", "working_agent"] [])) = true ∧
+      some (permission "read" ["creator", "reader", "replier", "working_agent"] [])) = true ∧
     ((tenantPolicy.find? (·.name == "sessions")).bind
       (fun r => r.permissions.find? (·.name == "update")) ==
       some (permission "update" ["creator", "working_agent"] [])) = true ∧
@@ -1612,10 +1614,11 @@ theorem tenant_owner_no_private_lineage_read_or_update
         simp only [privateLineageResources, List.mem_cons, List.not_mem_nil, or_false] at hRes
         rcases hRes with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
           rcases hP with rfl | rfl
-        · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "working_agent"] []) := rfl
+        · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "replier", "working_agent"] []) := rfl
           rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
           exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide) (by decide),
             hCheckRel "reader" (by decide) (by decide) (by decide) (by decide),
+            hCheckRel "replier" (by decide) (by decide) (by decide) (by decide),
             hCheckRel "working_agent" (by decide) (by decide) (by decide) (by decide)⟩
         · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] []) := rfl
           rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
@@ -1807,9 +1810,9 @@ theorem agent_owner_has_no_session_or_memory_access
         have hRead := hCheckRel "reader" (by decide) (by decide)
         have hWork := hCheckRel "working_agent" (by decide) (by decide)
         rcases hPrivRes with rfl | rfl | rfl <;> rcases hP with rfl | rfl | rfl
-        · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "working_agent"] []) := rfl
+        · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "replier", "working_agent"] []) := rfl
           rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCreat, hRead, hWork⟩
+          exact ⟨hCreat, hRead, hCheckRel "replier" (by decide) (by decide), hWork⟩
         · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] []) := rfl
           rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
           exact ⟨hCreat, hWork⟩
@@ -1878,10 +1881,11 @@ theorem agent_owner_has_no_session_or_memory_access
     rcases hPrivRes with rfl | rfl | rfl
     · have hDef : tenantPolicy.find? (·.name == "sessions") =
           some { name := "sessions"
-                 relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"creator", ["actor"], ["reader", "working_agent"]⟩,
+                 relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"creator", ["actor"], ["reader", "replier", "working_agent"]⟩,
                    ⟨"creator_revoker", ["tenants->tenant_owner"], ["creator"]⟩,
-                   ⟨"reader", ["actor"], []⟩, ⟨"working_agent", ["actor"], []⟩]
-                 permissions := [permission "read" ["creator", "reader", "working_agent"] [],
+                   ⟨"reader", ["actor"], []⟩, ⟨"replier", ["actor"], []⟩, ⟨"working_agent", ["actor"], []⟩]
+                 permissions := [permission "read" ["creator", "reader", "replier", "working_agent"] [],
+                   permission "reply" ["replier"] [],
                    permission "update" ["creator", "working_agent"] [],
                    permission "delete" ["creator"] [("parent", "session_delete")]]
                  create := some ("parent", "invoke") } := rfl

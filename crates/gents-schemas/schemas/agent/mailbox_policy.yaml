@@ -4,9 +4,14 @@ resources:
     relations:
       - name: recipient
         types: [actor]
+      - name: responder
+        types: [actor]
+      - name: responder_manager
+        types: [actor]
+        manages: [responder]
     permissions:
       - name: read
-        expr: recipient
+        expr: recipient + responder + responder_manager
       - name: update
-        expr: recipient
+        expr: recipient + responder
       - name: delete

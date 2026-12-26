@@ -143,6 +143,48 @@ async fn resolve(
     )
 }
 
+pub(crate) async fn session_doc_id(
+    access: &ConfigAccess,
+    reference: &SessionRef,
+) -> Result<String, SessionOperationError> {
+    let session = resolve(access, reference).await?;
+    use gents_protocol::document_query::{
+        fields::agent_session as fields, session_scope, Query, Selection,
+    };
+    let rendered = Query::<fields::Doc>::select(Selection::<fields::Doc>::doc_id())
+        .filter(session_scope(
+            &session.node_did,
+            &session.session_id,
+            session.requester_did.as_deref(),
+        ))
+        .limit(2)
+        .render();
+    let response = access
+        .read(&rendered)
+        .await
+        .map_err(SessionOperationError::passthrough_error)?;
+    let rows = response
+        .pointer("/data/AgentSession")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let mut ids = rows
+        .into_iter()
+        .filter_map(|row| row["_docID"].as_str().map(str::to_owned))
+        .collect::<Vec<_>>();
+    match ids.len() {
+        1 => Ok(ids.remove(0)),
+        0 => Err(SessionOperationError::NotFound {
+            node_did: reference.node_did.clone(),
+            session_id: reference.session_id.clone(),
+        }),
+        _ => Err(SessionOperationError::Ambiguous {
+            node_did: reference.node_did.clone(),
+            session_id: reference.session_id.clone(),
+        }),
+    }
+}
+
 async fn load_outstanding_background_work(
     access: &ConfigAccess,
     session: &AgentSession,

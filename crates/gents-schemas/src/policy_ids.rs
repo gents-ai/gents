@@ -67,8 +67,8 @@ impl HomePolicyIds {
     /// counter 0, so every such home holds the same IDs.
     pub fn node_store() -> &'static Self {
         const NODE_STORE: HomePolicyIds = HomePolicyIds {
-            household: "fbb85c7275253af2edaefa1cea6614044a040f4e60e731c615c38702e29e7d5d",
-            mailbox: "10f15ba2901821f2265d8dccc2cc49878960a5d99a489e1c6a03a7c0767dc0f2",
+            household: "a73a4f6a6a88858c469ef4f8c85ab78288bf9751a5544b6c4d697085ca51263c",
+            mailbox: "3280e28893c64e447bd5aaaaa93985ba5694380b7ed482c007dd9e448a4a8f30",
             client_journal: "0db680be49781d06d5793ca0eecc8fad2b1a5d05467c535325ddeb148f679b9c",
             tool_file_change: "2e14bb0746cf90a5e955db6b9bb5d9098f6aa0776849c8bcb68db4dd1e67ea82",
             transport_v2: false,
@@ -82,8 +82,8 @@ impl HomePolicyIds {
     /// home holds the same IDs. gents-store checks them against the seeds.
     pub fn embedded_vera() -> &'static Self {
         const EMBEDDED_VERA: HomePolicyIds = HomePolicyIds {
-            household: "625c49fee118b78e4e8f269c0ff586d78cc9f2253f82cef5ddf9855e137718e6",
-            mailbox: "5324b84ea41dc068f4d6d29428ace86915d450831862bbb25c3e322c09b603af",
+            household: "602540c730e3f6265c8573071733b619c4faccfd6a66df47cfb74078a2ee95a9",
+            mailbox: "c3295233740bf8da413b07d4e871eac571f0441d02804e00fba45133364fd01e",
             client_journal: "892a0e58078046d272f53661a1d1ec4091d13948122b4dc82a14eeddb3955618",
             tool_file_change: "da40747a0af6694036fad9782e338525e2ad60b41e1eebd234c22916c2beff53",
             transport_v2: false,
@@ -93,8 +93,8 @@ impl HomePolicyIds {
 
     pub fn embedded_vera_transport_v2() -> &'static Self {
         static V2: HomePolicyIds = HomePolicyIds {
-            household: "7dd46a319e86897aa4acebc46a1346d570c0e05a85263db96d00d28cc5675000",
-            mailbox: "5324b84ea41dc068f4d6d29428ace86915d450831862bbb25c3e322c09b603af",
+            household: "f7a4194016563faccdc13a7f80834f43d1e52ddcef47d250a1acf0eedd7c55d1",
+            mailbox: "c3295233740bf8da413b07d4e871eac571f0441d02804e00fba45133364fd01e",
             client_journal: "892a0e58078046d272f53661a1d1ec4091d13948122b4dc82a14eeddb3955618",
             tool_file_change: "da40747a0af6694036fad9782e338525e2ad60b41e1eebd234c22916c2beff53",
             transport_v2: true,
@@ -170,7 +170,7 @@ mod tests {
                 path.display()
             );
         }
-        assert_eq!(gated, 9);
+        assert_eq!(gated, 10);
     }
 
     #[test]

@@ -19,7 +19,7 @@ use gents_session::mcp::pool::{
 };
 use gents_session::session::mailbox::{
     resolve_tool_call_recipient, stamp_condition_with_access, FileMailboxItemArgs,
-    MailboxSourceKind, MailboxStampContext,
+    MailboxAnswerScope, MailboxSourceKind, MailboxStampContext,
 };
 use gents_store::config_client::ConfigAccess;
 use nuclei::sync::{oneshot, CancellationToken};
@@ -957,6 +957,7 @@ impl AttentionHandle {
             expected_collection: None,
             parent_item_id: None,
             deadline_at: Some(deadline_at.to_rfc3339()),
+            answer_scope: MailboxAnswerScope::RequesterOnly,
         };
         match stamp_condition_with_access(
             &promotion.ctx.node,

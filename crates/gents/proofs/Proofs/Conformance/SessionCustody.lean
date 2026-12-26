@@ -20,4 +20,16 @@ def relationChange : Family RelationChangeInput Bool where
     [false, true].map fun revoke => { collection, revoke })
   model := fun i => relationChangeOffered i.collection i.revoke
 
+structure RemovalInput where
+  delegatedUser : Bool
+  relation : String
+  deriving ToJson
+
+@[conformance_family]
+def sessionGrant : Family RemovalInput Bool where
+  inputs := [false, true].flatMap fun delegatedUser =>
+    ["reader", "replier", "working_agent", "parent", "archive"].map fun relation =>
+      { delegatedUser, relation }
+  model := fun i => sessionGrantRemoval i.delegatedUser i.relation
+
 end Conformance.SessionCustody

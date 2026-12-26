@@ -14,6 +14,7 @@ enum Collection {
     NetworkEnrollmentRouteReceipt,
     EnrollmentRenewalIntent,
     EnrollmentRenewalOffer,
+    SessionAccessGrant,
     Other,
 }
 
@@ -62,6 +63,7 @@ fn collection(collection: Collection) -> &'static str {
         Collection::EnrollmentRenewalOffer => {
             gents_protocol::schemas::ENROLLMENT_RENEWAL_OFFER_NAME
         }
+        Collection::SessionAccessGrant => gents_protocol::schemas::SESSION_ACCESS_GRANT_NAME,
         Collection::Other => gents_protocol::schemas::NODE_NAME,
     }
 }

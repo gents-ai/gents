@@ -78,6 +78,8 @@ pub const MAILBOX_FIELDS: &str = r#"
     updated_at
     resolved_at
     resolved_doc_id
+    answer_scope
+    responded_by
 "#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +89,31 @@ pub enum MailboxStatus {
     Acted,
     Dismissed,
     Expired,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MailboxAnswerScope {
+    #[default]
+    RequesterOnly,
+    SessionRepliers,
+}
+
+impl MailboxAnswerScope {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::RequesterOnly => "requester_only",
+            Self::SessionRepliers => "session_repliers",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "requester_only" => Some(Self::RequesterOnly),
+            "session_repliers" => Some(Self::SessionRepliers),
+            _ => None,
+        }
+    }
 }
 
 impl MailboxStatus {
@@ -142,6 +169,8 @@ pub struct MailboxItem {
     pub requester_did: String,
     pub node_did: String,
     pub status: String,
+    #[serde(default)]
+    pub answer_scope: Option<String>,
     pub kind: String,
     pub action: String,
     pub title: String,
@@ -172,6 +201,8 @@ pub struct MailboxItem {
     pub resolved_at: Option<String>,
     #[serde(default)]
     pub resolved_doc_id: Option<String>,
+    #[serde(default)]
+    pub responded_by: Option<String>,
 }
 
 impl MailboxItem {
@@ -181,6 +212,13 @@ impl MailboxItem {
 
     pub fn parsed_action(&self) -> Option<MailboxAction> {
         MailboxAction::parse(&self.action)
+    }
+
+    pub fn parsed_answer_scope(&self) -> MailboxAnswerScope {
+        self.answer_scope
+            .as_deref()
+            .and_then(MailboxAnswerScope::parse)
+            .unwrap_or_default()
     }
 }
 
@@ -231,6 +269,8 @@ pub struct FileMailboxItemArgs {
     pub parent_item_id: Option<String>,
     #[serde(default)]
     pub deadline_at: Option<String>,
+    #[serde(default)]
+    pub answer_scope: MailboxAnswerScope,
 }
 
 fn nonempty(value: Option<String>) -> Option<String> {
@@ -350,6 +390,14 @@ fn validate_file_args(
     if let Some(deadline) = args.deadline_at.as_deref() {
         DateTime::parse_from_rfc3339(deadline).context("deadline_at must be RFC3339")?;
     }
+    if args.answer_scope == MailboxAnswerScope::SessionRepliers {
+        if args.action != MailboxAction::StartRequest {
+            bail!("session_repliers answer scope applies only to start_request items");
+        }
+        if args.session_id.is_none() {
+            bail!("session_repliers answer scope requires a session_id");
+        }
+    }
     match args.action {
         MailboxAction::WriteDocument => {
             let expected = args
@@ -365,6 +413,110 @@ fn validate_file_args(
         }
     }
     Ok(())
+}
+
+#[cfg(feature = "embedded-node")]
+async fn session_repliers_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+) -> Result<Vec<identity::Did>> {
+    use gents_protocol::document_query::{
+        fields::session_access_grant as fields, Filter, Query, Selection,
+    };
+    let rendered = Query::select(
+        Selection::new()
+            .field(fields::SUBJECT_DID)
+            .field(fields::REVOKED_AT),
+    )
+    .filter(Filter::eq(fields::NODE_DID, node_did))
+    .filter(Filter::eq(fields::SESSION_ID, session_id))
+    .filter(Filter::eq(
+        fields::ROLE,
+        gents_protocol::operations::session::SessionAccessRole::Replier.as_str(),
+    ))
+    .render();
+    let response: defra_node::QueryResponse = serde_json::from_value(txn.run(&rendered).await?)?;
+    let rows = rows::<ReplierGrantRow>(
+        &response,
+        gents_protocol::schemas::SESSION_ACCESS_GRANT_NAME,
+    )?;
+    let mut repliers = Vec::new();
+    for row in rows {
+        if row.revoked_at.is_none() {
+            repliers.push(identity::Did::new(&row.subject_did)?);
+        }
+    }
+    repliers.sort_by(|left, right| left.as_str().cmp(right.as_str()));
+    repliers.dedup();
+    Ok(repliers)
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg(feature = "embedded-node")]
+struct ReplierGrantRow {
+    subject_did: String,
+    #[serde(default)]
+    revoked_at: Option<String>,
+}
+
+#[cfg(feature = "embedded-node")]
+async fn session_owner_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+) -> Result<identity::Did> {
+    let session = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+        txn, node_did, session_id,
+    )
+    .await?
+    .context("session_repliers answer scope requires an existing session")?;
+    crate::session::touch_session_in_txn(txn, &session, &Utc::now().to_rfc3339()).await?;
+    let owners = txn
+        .document_owners("AgentSession", std::slice::from_ref(&session.doc_id))
+        .await?;
+    let [owner] = owners.as_slice() else {
+        bail!("session has no unambiguous native owner");
+    };
+    anyhow::ensure!(owner.visible, "session owner is not observable");
+    owner.owner.clone().context("session has no native owner")
+}
+
+#[cfg(feature = "embedded-node")]
+pub(super) async fn session_replier_is_active_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+    subject_did: &str,
+) -> Result<bool> {
+    use gents_protocol::document_query::{
+        fields::session_access_grant as fields, Filter, Query, Selection,
+    };
+    let Some(session) = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+        txn, node_did, session_id,
+    )
+    .await?
+    else {
+        return Ok(false);
+    };
+    let rendered = Query::select(
+        Selection::new()
+            .field(fields::SUBJECT_DID)
+            .field(fields::REVOKED_AT),
+    )
+    .filter(Filter::eq(fields::SESSION_DOC_ID, &session.doc_id))
+    .filter(Filter::eq(fields::SUBJECT_DID, subject_did))
+    .filter(Filter::eq(
+        fields::ROLE,
+        gents_protocol::operations::session::SessionAccessRole::Replier.as_str(),
+    ))
+    .render();
+    let response = txn.run_local_response(&rendered).await?;
+    let grants = rows::<ReplierGrantRow>(
+        &response,
+        gents_protocol::schemas::SESSION_ACCESS_GRANT_NAME,
+    )?;
+    Ok(grants.into_iter().any(|grant| grant.revoked_at.is_none()))
 }
 
 #[cfg(feature = "embedded-node")]
@@ -532,6 +684,8 @@ async fn stamp_notification_with_source(
         args.kind.as_str()
     );
     let now = Utc::now().to_rfc3339();
+    let answer_scope = args.answer_scope;
+    let session_id = args.session_id.clone();
     let mutation = {
         use gents_protocol::document_query::{
             fields::mailbox_item as fields, Create, Input, Selection,
@@ -542,6 +696,7 @@ async fn stamp_notification_with_source(
                 .set(fields::REQUESTER_DID, &context.requester_did)
                 .set(fields::NODE_DID, &context.node_did)
                 .set(fields::STATUS, "open")
+                .set(fields::ANSWER_SCOPE, args.answer_scope.as_str())
                 .set(fields::KIND, args.kind.as_str())
                 .set(fields::ACTION, args.action.as_str())
                 .set(fields::TITLE, &args.title)
@@ -608,16 +763,19 @@ async fn stamp_notification_with_source(
                 .set(fields::CREATED_AT, &now)
                 .set(fields::UPDATED_AT, &now)
                 .set_null(fields::RESOLVED_AT)
-                .set_null(fields::RESOLVED_DOC_ID),
+                .set_null(fields::RESOLVED_DOC_ID)
+                .set_null(fields::RESPONDED_BY),
         )
         .returning(Selection::owned(MAILBOX_FIELDS))
         .render()
     };
     let recipient = identity::Did::new(&context.requester_did)?;
+    let node_did = &context.node_did;
     let response = access
         .transact_write("mailbox.create_stamped_item", |txn| {
             let mutation = &mutation;
             let recipient = &recipient;
+            let session_id = session_id.as_deref();
             Box::pin(async move {
                 if let Some(source) = source {
                     source.revalidate(txn).await?;
@@ -626,6 +784,27 @@ async fn stamp_notification_with_source(
                 let doc = gents_store::graphql::created_doc_id(&value, MAILBOX_COLLECTION)?;
                 txn.add_actor_relationship(MAILBOX_COLLECTION, &doc, "recipient", recipient)
                     .await?;
+                if answer_scope == MailboxAnswerScope::SessionRepliers {
+                    let session_id = session_id
+                        .context("session_repliers answer scope requires a session_id")?;
+                    let manager = session_owner_in_txn(txn, node_did, session_id).await?;
+                    txn.add_actor_relationship(
+                        MAILBOX_COLLECTION,
+                        &doc,
+                        "responder_manager",
+                        &manager,
+                    )
+                    .await?;
+                    for responder in session_repliers_in_txn(txn, node_did, session_id).await? {
+                        txn.add_actor_relationship(
+                            MAILBOX_COLLECTION,
+                            &doc,
+                            "responder",
+                            &responder,
+                        )
+                        .await?;
+                    }
+                }
                 Ok::<_, anyhow::Error>(value)
             })
         })

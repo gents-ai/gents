@@ -8,8 +8,8 @@ use gents_protocol::startup_recovery::{
     StartupRecoveryLayerError, StartupRecoveryReport,
 };
 use gents_session::session::mailbox::{
-    resolve_node_owner, stamp_condition_with_access, FileMailboxItemArgs, MailboxSourceKind,
-    MailboxStampContext,
+    resolve_node_owner, stamp_condition_with_access, FileMailboxItemArgs, MailboxAnswerScope,
+    MailboxSourceKind, MailboxStampContext,
 };
 
 /// Runs startup recovery, persists a structured [`StartupRecoveryReport`] on
@@ -462,6 +462,7 @@ async fn emit_xo_startup_recovery_notice(
         expected_collection: None,
         parent_item_id: None,
         deadline_at: None,
+        answer_scope: MailboxAnswerScope::RequesterOnly,
     };
     stamp_condition_with_access(node, &access, &context, args, source_id).await?;
     Ok(true)

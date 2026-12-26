@@ -214,6 +214,7 @@ fn household_genesis_access(collection: &str, resource: &str) -> Option<db::Gene
                 | "NetworkEnrollmentRouteReceipt"
                 | "EnrollmentRenewalIntent"
                 | "EnrollmentRenewalOffer"
+                | "SessionAccessGrant"
         ))
     .then(|| db::GenesisReadAccess::AddressedBy("initial_reader_did".into()))
 }

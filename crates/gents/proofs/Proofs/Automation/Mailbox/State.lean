@@ -54,6 +54,32 @@ def toDefraDB : Kind → String
 
 end Kind
 
+/-- Who may answer a question: only the item's requester, or any DID granted
+the session's `replier` relation. `replyAuthorized` is the applicable native
+authorization (the item's recipient or the session's active `replier`); this
+rule decides which authorized signer the item accepts. -/
+inductive AnswerScope where
+  | requester_only
+  | session_repliers
+  deriving DecidableEq, Repr
+
+/-- A first reply needs mailbox update permission. A non-requester answering
+as a session replier also needs an active grant for the bound session. -/
+def replyAuthority (scope : AnswerScope) (signer requester : String)
+    (mailboxUpdate activeGrant : Bool) : Bool :=
+  mailboxUpdate && (scope != .session_repliers || signer == requester || activeGrant)
+
+theorem revoked_replier_cannot_answer (signer requester : String) (h : signer ≠ requester) :
+    replyAuthority .session_repliers signer requester true false = false := by
+  simp [replyAuthority, h]
+
+def answerAllowed (scope : AnswerScope) (signer requester : String)
+    (replyAuthorized : Bool) : Bool :=
+  replyAuthorized && signer ≠ "" &&
+    match scope with
+    | .requester_only => signer == requester
+    | .session_repliers => true
+
 inductive Handling where
   | ack
   | startRequest
@@ -99,6 +125,8 @@ structure Item where
   identity : Identity
   status : Status
   resolvedDocId : String
+  answerScope : AnswerScope := .requester_only
+  respondedBy : Option String := none
   deriving DecidableEq, Repr
 
 structure OwnerPrefix where

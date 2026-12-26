@@ -270,6 +270,7 @@ def networkProtocolResource : String → Option String
   | "NetworkAuthorizationRevision" => some "enrollment_records"
   | "EnrollmentRenewalIntent" => some "enrollment_records"
   | "EnrollmentRenewalOffer" => some "enrollment_records"
+  | "SessionAccessGrant" => some "enrollment_records"
   | "NodeDirectoryEntry" => some "scoped_discovery"
   | "PeerRegistry" => some "discovery"
   | "Node" => some "nodes"

@@ -2,12 +2,75 @@ use super::*;
 use crate::request::lifecycle::{
     ClaimOutcome, ExecutionOrigin, RequestTerminalOutcome, TerminalizeResult,
 };
-use crate::session::mailbox::MailboxTool;
+use crate::session::mailbox::{
+    stamp_create_with_access, FileMailboxItemArgs, MailboxAnswerScope, MailboxSourceKind,
+    MailboxStampContext, MailboxTool, MAILBOX_CLOSE_COLLECTIONS,
+};
 use gents_documents::mailbox_write_decl::{
     MailboxAction, MailboxKind, MailboxNotificationPolicy, MailboxWriteOutcome,
 };
 use gents_loop::tool::{bind_request_tools, ToolDyn};
 use gents_store::config_client::NodePermission;
+
+use crate::test_support::delegated_local_access;
+
+struct ReplyTarget<'a> {
+    context: &'a MailboxStampContext,
+    session_doc: &'a str,
+    agent_doc: &'a str,
+}
+
+async fn submit_mailbox_reply(
+    signed_home: &gents_documents::test_support::SignedHome,
+    binding: &gents_protocol::agent_identity::AgentIdentityBinding,
+    identity: &KeyIdentity,
+    access: &ConfigAccess,
+    target: &ReplyTarget<'_>,
+    item: &crate::session::mailbox::MailboxItem,
+    request_id: &str,
+) -> anyhow::Result<crate::test_support::ClaimedRequest> {
+    let context = target.context;
+    let session_id = context
+        .session_id
+        .as_deref()
+        .context("mailbox reply requires a session")?;
+    let mut create = AgentRequestCreate::base(
+        RequestPurpose::Normal,
+        request_id,
+        RequestScope::new(
+            &context.node_did,
+            &context.requester_did,
+            &context.agent_did,
+            session_id,
+        ),
+        "Approved",
+        "interactive",
+        "2026-12-01T00:00:00Z",
+        AgentRequestAdmissionRecord::client(identity.did()),
+    );
+    create.session_doc_id = Some(target.session_doc.to_owned());
+    create.agent_doc_id = Some(target.agent_doc.to_owned());
+    create.caused_by_source_doc_id = Some(item.doc_id.clone());
+    crate::request::admission::sign_agent_request_create(identity, &mut create).await?;
+    submit_client_request(access, &create)
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let escaped = gents_store::graphql::escape_graphql_string(request_id);
+    let response = access
+        .execute(&format!(
+            r#"{{ AgentRequest(filter: {{request_id: {{_eq: "{escaped}"}}}}) {{ _docID }} }}"#
+        ))
+        .await?;
+    let doc_id = response["data"]["AgentRequest"][0]["_docID"]
+        .as_str()
+        .context("submitted mailbox reply has no document ID")?
+        .to_owned();
+    Ok(
+        crate::test_support::ClaimedRequest::existing(signed_home, binding, &doc_id)
+            .drive(crate::test_support::Stage::Admitted)
+            .await,
+    )
+}
 
 #[nuclei::test]
 async fn delegated_http_claim_routes_mailbox_to_immediate_signer() -> anyhow::Result<()> {
@@ -396,6 +459,338 @@ async fn delegated_http_claim_routes_mailbox_to_immediate_signer() -> anyhow::Re
         continued["item"]["request_id"],
         "mailbox-delegated-continuation"
     );
+    node.shutdown().await?;
+    Ok(())
+}
+
+#[nuclei::test]
+async fn session_repliers_can_answer_and_non_repliers_are_refused() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let signed_home = gents_documents::test_support::SignedHome::start(
+        "mailbox-session-repliers",
+        crate::test_support::no_lifecycle_plugins(),
+    )
+    .await;
+    let binding = gents_inference::test_support::default_agent(&signed_home).await;
+    let node = signed_home.store.node.clone();
+    let runtime = signed_home.store.node_identity.clone();
+    let owner = &signed_home.user;
+    let owner_access = &signed_home.user_access;
+    let owner_local = delegated_local_access(&signed_home, owner).await;
+    let agent = gents_store::identity::resolve_agent_identity(runtime.as_ref(), &binding)?;
+    let agent_access = signed_home.agent_access(&binding);
+    let replier = KeyIdentity::load_or_create(directory.path().join("replier.key"), None)?;
+    let non_replier = KeyIdentity::load_or_create(directory.path().join("non-replier.key"), None)?;
+    for identity in [&replier, &non_replier] {
+        grant_operator_user(&node, runtime.as_ref(), identity).await;
+    }
+    let replier_access = signed_home.store.client_access(&replier);
+    let non_replier_access = signed_home.store.client_access(&non_replier);
+    let session_id = "mailbox-session-replier";
+    let seed = AgentRequestCreate::base(
+        RequestPurpose::Normal,
+        "mailbox-session-replier-seed",
+        RequestScope::new(runtime.did(), owner.did(), agent.did(), session_id),
+        "Seed",
+        "interactive",
+        "2026-12-01T00:00:00Z",
+        AgentRequestAdmissionRecord::client(owner.did()),
+    );
+    let (session_doc, agent_doc) = reserve_client_targets(owner_access, &seed)
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    let context = MailboxStampContext {
+        requester_did: owner.did().to_owned(),
+        node_did: runtime.did().to_owned(),
+        agent_did: agent.did().to_owned(),
+        session_id: Some(session_id.to_owned()),
+    };
+    let file_item = |source_id: &str| FileMailboxItemArgs {
+        kind: MailboxKind::Ask,
+        action: MailboxAction::StartRequest,
+        title: "Approve delivery".into(),
+        summary: Some("Shared-session question".into()),
+        payload: None,
+        source_kind: MailboxSourceKind::Session,
+        source_id: source_id.into(),
+        session_id: None,
+        request_id: None,
+        cause_doc_id: None,
+        expected_collection: None,
+        parent_item_id: None,
+        deadline_at: None,
+        answer_scope: MailboxAnswerScope::SessionRepliers,
+    };
+    let mut filing = file_item("condition-scope");
+    filing.answer_scope = MailboxAnswerScope::RequesterOnly;
+    let filed = crate::session::mailbox::stamp_condition_with_access(
+        &node,
+        &agent_access,
+        &context,
+        filing.clone(),
+        "condition-scope",
+    )
+    .await?;
+    filing.answer_scope = MailboxAnswerScope::SessionRepliers;
+    assert!(crate::session::mailbox::stamp_condition_with_access(
+        &node,
+        &agent_access,
+        &context,
+        filing,
+        "condition-scope",
+    )
+    .await
+    .is_err());
+    let stored = crate::operations::mailbox::get(&agent_access, &filed.item.doc_id).await?;
+    assert_eq!(
+        stored.parsed_answer_scope(),
+        MailboxAnswerScope::RequesterOnly
+    );
+
+    let item_before_grant = stamp_create_with_access(
+        &node,
+        &agent_access,
+        &context,
+        file_item("before-grant-question"),
+        MAILBOX_CLOSE_COLLECTIONS,
+    )
+    .await?;
+    assert_eq!(
+        item_before_grant.parsed_answer_scope(),
+        MailboxAnswerScope::SessionRepliers
+    );
+    assert!(
+        crate::operations::mailbox::get(&replier_access, &item_before_grant.doc_id)
+            .await
+            .is_err()
+    );
+    let access_input =
+        |subject_did: &str, role| gents_protocol::operations::session::SessionAccessInput {
+            session: gents_protocol::operations::session::SessionRef {
+                node_did: runtime.did().to_owned(),
+                session_id: session_id.to_owned(),
+                requester_did: Some(owner.did().to_owned()),
+            },
+            subject_did: subject_did.to_owned(),
+            role,
+        };
+    let receipt = crate::operations::session_access::grant(
+        &owner_local,
+        &access_input(
+            replier.did(),
+            gents_protocol::operations::session::SessionAccessRole::Replier,
+        ),
+    )
+    .await
+    .map_err(|error| anyhow::anyhow!("{error}"))?;
+    assert!(receipt.keeps_read);
+    assert!(receipt.keeps_reply);
+    for identity in [&replier, &non_replier] {
+        owner_access
+            .add_actor_relationship(
+                "Agent",
+                &agent_doc,
+                "administrator",
+                &identity.did().parse()?,
+            )
+            .await?;
+    }
+    assert!(
+        crate::operations::mailbox::get(&replier_access, &item_before_grant.doc_id)
+            .await
+            .is_ok()
+    );
+    assert!(
+        crate::operations::mailbox::get(&non_replier_access, &item_before_grant.doc_id)
+            .await
+            .is_err()
+    );
+    let replier_context = MailboxStampContext {
+        requester_did: non_replier.did().to_owned(),
+        ..context.clone()
+    };
+    let replier_item = stamp_create_with_access(
+        &node,
+        &agent_access,
+        &replier_context,
+        file_item("replier-filed-question"),
+        MAILBOX_CLOSE_COLLECTIONS,
+    )
+    .await?;
+    assert!(
+        crate::operations::mailbox::get(&replier_access, &replier_item.doc_id)
+            .await
+            .is_ok()
+    );
+
+    let item = stamp_create_with_access(
+        &node,
+        &agent_access,
+        &context,
+        file_item("answerable-question"),
+        MAILBOX_CLOSE_COLLECTIONS,
+    )
+    .await?;
+    let target = ReplyTarget {
+        context: &context,
+        session_doc: &session_doc,
+        agent_doc: &agent_doc,
+    };
+    let mut accepted = submit_mailbox_reply(
+        &signed_home,
+        &binding,
+        &replier,
+        &replier_access,
+        &target,
+        &item,
+        "mailbox-session-replier-answer",
+    )
+    .await?;
+    assert_eq!(
+        accepted.lifecycle.claim_with_identity().await?,
+        ClaimOutcome::Claimed
+    );
+    let stream = crate::request::streaming::DefraStreamWriter::new_for_lifecycle(
+        node.clone(),
+        &accepted.lifecycle,
+        std::time::Duration::ZERO,
+    )?;
+    accepted.lifecycle.begin_owned_execution(&stream).await?;
+    assert_eq!(
+        accepted
+            .lifecycle
+            .terminalize_owned(
+                RequestTerminalOutcome::Completed,
+                gents_protocol::output::TerminalOutput::NoMessage,
+                None
+            )
+            .await?,
+        TerminalizeResult::Won
+    );
+    let answered = crate::operations::mailbox::get(&agent_access, &item.doc_id).await?;
+    assert_eq!(answered.status, "acted");
+    assert_eq!(answered.responded_by.as_deref(), Some(replier.did()));
+    assert_eq!(
+        answered.resolved_doc_id.as_deref(),
+        Some(accepted.doc_id.as_str())
+    );
+
+    let refused_item = stamp_create_with_access(
+        &node,
+        &agent_access,
+        &context,
+        file_item("refused-question"),
+        MAILBOX_CLOSE_COLLECTIONS,
+    )
+    .await?;
+    let mut refused = submit_mailbox_reply(
+        &signed_home,
+        &binding,
+        &non_replier,
+        &non_replier_access,
+        &target,
+        &refused_item,
+        "mailbox-session-non-replier-answer",
+    )
+    .await?;
+    let error = refused.lifecycle.claim_with_identity().await.unwrap_err();
+    assert!(
+        format!("{error:#}").contains("not permitted to answer"),
+        "unexpected refusal: {error:#}"
+    );
+    refused
+        .lifecycle
+        .reject_admission("mailbox reply rejected")
+        .await?;
+    let unchanged = crate::operations::mailbox::get(&agent_access, &refused_item.doc_id).await?;
+    assert_eq!(unchanged.status, "open");
+    assert!(unchanged.responded_by.is_none());
+    assert!(unchanged.resolved_doc_id.is_none());
+
+    let revoked = crate::operations::session_access::revoke(
+        &owner_local,
+        &access_input(
+            replier.did(),
+            gents_protocol::operations::session::SessionAccessRole::Replier,
+        ),
+    )
+    .await
+    .map_err(|error| anyhow::anyhow!("{error}"))?;
+    assert!(!revoked.kept_read);
+    assert!(!revoked.kept_reply);
+    assert!(
+        crate::operations::mailbox::get(&replier_access, &refused_item.doc_id)
+            .await
+            .is_err()
+    );
+    assert!(
+        crate::operations::mailbox::get(&replier_access, &replier_item.doc_id)
+            .await
+            .is_err()
+    );
+    let mut revoked_reply = submit_mailbox_reply(
+        &signed_home,
+        &binding,
+        &replier,
+        &replier_access,
+        &target,
+        &refused_item,
+        "mailbox-session-revoked-answer",
+    )
+    .await?;
+    let revoked_error = revoked_reply
+        .lifecycle
+        .claim_with_identity()
+        .await
+        .unwrap_err();
+    assert!(
+        format!("{revoked_error:#}").contains("not permitted to answer"),
+        "unexpected refusal: {revoked_error:#}"
+    );
+    revoked_reply
+        .lifecycle
+        .reject_admission("mailbox reply rejected")
+        .await?;
+
+    let regranted = crate::operations::session_access::grant(
+        &owner_local,
+        &access_input(
+            replier.did(),
+            gents_protocol::operations::session::SessionAccessRole::Replier,
+        ),
+    )
+    .await
+    .map_err(|error| anyhow::anyhow!("{error}"))?;
+    assert!(regranted.keeps_read);
+    assert!(regranted.keeps_reply);
+    assert!(
+        crate::operations::mailbox::get(&replier_access, &refused_item.doc_id)
+            .await
+            .is_ok()
+    );
+    assert!(
+        crate::operations::mailbox::get(&replier_access, &replier_item.doc_id)
+            .await
+            .is_ok()
+    );
+    let mut regranted_reply = submit_mailbox_reply(
+        &signed_home,
+        &binding,
+        &replier,
+        &replier_access,
+        &target,
+        &refused_item,
+        "mailbox-session-regranted-answer",
+    )
+    .await?;
+    assert_eq!(
+        regranted_reply.lifecycle.claim_with_identity().await?,
+        ClaimOutcome::Claimed
+    );
+    let answered = crate::operations::mailbox::get(&agent_access, &refused_item.doc_id).await?;
+    assert_eq!(answered.status, "acted");
+    assert_eq!(answered.responded_by.as_deref(), Some(replier.did()));
+
     node.shutdown().await?;
     Ok(())
 }

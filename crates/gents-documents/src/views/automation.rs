@@ -134,6 +134,8 @@ impl View for MailboxRows {
                 .field(f::STATUS)
                 .field(f::KIND)
                 .field(f::ACTION)
+                .field(f::ANSWER_SCOPE)
+                .field(f::RESPONDED_BY)
                 .field(f::TITLE)
                 .field(f::SUMMARY)
                 .field(f::PAYLOAD)

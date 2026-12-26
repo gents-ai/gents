@@ -200,14 +200,15 @@ def replyEnvelope : ReplyEnvelope :=
 
 def replyEvidence : ReplyEvidence :=
   { requestDocId := "reply-doc", sourceDocId := "mailbox-doc",
-    requesterDid := "owner", nodeDid := "node", agentDid := "repair",
-    sessionId := "session", authenticated := true, recipientAuthorized := true, interactive := true }
+    requesterDid := "owner", signerDid := "owner",
+    nodeDid := "node", agentDid := "repair", sessionId := "session",
+    authenticated := true, replyAuthorized := true, interactive := true }
 
 theorem linked_reply_is_a_new_request_in_original_session :
     (match fileAndComplete? {} producer openQuestion 7 with
      | none => false
      | some receipt =>
-         let item : Item := ⟨receipt.question.identity, .open, ""⟩
+         let item : Item := ⟨receipt.question.identity, .open, "", .requester_only, none⟩
          (claimLinkedReply? receipt item replyEnvelope replyEvidence).isSome &&
            (claimLinkedReply? receipt item
              { replyEnvelope with sessionId := some "other-session" } replyEvidence).isNone &&

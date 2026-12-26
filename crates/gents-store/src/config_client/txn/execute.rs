@@ -898,6 +898,20 @@ impl ConfigApplyTxn<'_> {
             .await
     }
 
+    /// A delegated client can withdraw a session share through native ACP.
+    pub async fn delete_session_grant(
+        &self,
+        doc_id: &str,
+        role: gents_protocol::operations::session::SessionAccessRole,
+        subject: &identity::Did,
+    ) -> Result<()> {
+        if !session_grant_removal(self.client_authorization.is_some(), role.as_str()) {
+            return Err(ConfigClientError::TransactionAuthorizationUnsupported);
+        }
+        self.delete_actor_relationship("AgentSession", doc_id, role.as_str(), subject)
+            .await
+    }
+
     /// Stage an actor relationship removal in this transaction.
     pub async fn delete_actor_relationship(
         &self,
@@ -2286,4 +2300,16 @@ mod owner_registration_model_tests {
             .ok()
         });
     }
+}
+
+fn session_grant_removal(delegated_user: bool, relation: &str) -> bool {
+    delegated_user
+        && gents_protocol::operations::session::SessionAccessRole::parse(relation).is_some()
+}
+
+#[test]
+fn generated_session_grant_removal_matches_custody_policy() {
+    gents_lean_vocab::families::session_custody_session_grant::replay(|case| {
+        session_grant_removal(case.delegated_user, &case.relation)
+    });
 }

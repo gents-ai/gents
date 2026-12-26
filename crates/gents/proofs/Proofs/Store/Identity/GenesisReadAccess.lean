@@ -19,6 +19,7 @@ inductive Collection where
   | networkEnrollmentRouteReceipt
   | enrollmentRenewalIntent
   | enrollmentRenewalOffer
+  | sessionAccessGrant
   | other
   deriving DecidableEq, Repr
 
@@ -48,7 +49,7 @@ inductive Access where
 
 def Collection.enrollmentRecord : Collection → Bool
   | .networkEnrollmentRequest | .networkEnrollmentDecision | .networkAuthorizationRevision
-  | .networkEnrollmentRouteReceipt | .enrollmentRenewalIntent | .enrollmentRenewalOffer => true
+  | .networkEnrollmentRouteReceipt | .enrollmentRenewalIntent | .enrollmentRenewalOffer | .sessionAccessGrant => true
   | _ => false
 
 /-- The access the Household policy gives a genesis of this collection and
