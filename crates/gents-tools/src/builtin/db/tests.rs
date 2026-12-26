@@ -481,6 +481,9 @@ async fn db_help_routes_query_verb_topics_when_granted_and_refuses_when_ungrante
     let granted = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
         node.clone(),
         crate::builtin::defra_query::CollectionScope::all(),
+        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+            .parse()
+            .unwrap(),
     ))
     .with_schema(crate::builtin::schema_help::SchemaTool::new(node.clone()))
     .with_tools_category(true);
