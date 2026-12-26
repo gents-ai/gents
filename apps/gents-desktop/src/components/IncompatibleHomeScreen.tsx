@@ -18,6 +18,9 @@ export function IncompatibleHomeScreen({ home, error }: IncompatibleHomeScreenPr
   const report = home.report;
   if (!report) return null;
   const location = report.managedHome ?? report.desktopHome ?? "this home";
+  const clientReset = report.reason === "clientReset";
+  /* a reset of a node beside the app finishes after Gents quits */
+  const quits = home.fullReset && !clientReset;
   const older = report.stores.every((store) => store.older);
   const clientStateOnlyWithRuntime =
     report.managedHome !== null &&
@@ -56,11 +59,29 @@ export function IncompatibleHomeScreen({ home, error }: IncompatibleHomeScreenPr
               id="incompatible-home-title"
               className="font-heading text-xl font-medium text-heading"
             >
-              {report.disposition === "delete"
-                ? "Old home deleted"
-                : "Old home backed up"}
+              {clientReset
+                ? "This app was reset"
+                : report.disposition === "delete"
+                  ? "Old home deleted"
+                  : "Old home backed up"}
             </h2>
-            {report.backupPath ? (
+            {clientReset ? (
+              <p className="text-sm">
+                {report.backupPath ? (
+                  <>
+                    Its identity, nodes and history are in{" "}
+                    <code
+                      className="break-all"
+                      data-testid="incompatible-home-backup-path"
+                    >
+                      {report.backupPath}
+                    </code>
+                    .{" "}
+                  </>
+                ) : null}
+                Connect to a node to start again.
+              </p>
+            ) : report.backupPath ? (
               <p className="text-sm">
                 Everything from the old home is in{" "}
                 <code className="break-all" data-testid="incompatible-home-backup-path">
@@ -71,17 +92,21 @@ export function IncompatibleHomeScreen({ home, error }: IncompatibleHomeScreenPr
             ) : (
               <p className="text-sm">The old home was permanently deleted.</p>
             )}
-            {home.fullReset ? (
+            {quits ? (
               <p className="text-sm">Quit and reopen Gents to set it up again.</p>
             ) : null}
             <button
               className="inline-flex h-8 w-fit items-center rounded-lg bg-brand px-3 text-sm font-medium text-brand-foreground"
               data-testid="incompatible-home-continue"
               disabled={home.busy}
-              onClick={() => void (home.fullReset ? home.keep() : home.continueFresh())}
+              onClick={() => void (quits ? home.keep() : home.continueFresh())}
               type="button"
             >
-              {home.fullReset ? "Quit Gents" : "Set up Gents"}
+              {quits
+                ? "Quit Gents"
+                : clientReset
+                  ? "Connect to a node"
+                  : "Set up Gents"}
             </button>
           </div>
         ) : (
@@ -91,13 +116,22 @@ export function IncompatibleHomeScreen({ home, error }: IncompatibleHomeScreenPr
                 id="incompatible-home-title"
                 className="font-heading text-xl font-medium text-heading"
               >
-                {home.fullReset
-                  ? "Reset Gents on this Mac"
-                  : report.reason === "unfinishedSetup"
-                    ? "An earlier setup didn’t finish"
-                    : "This home needs a fresh start"}
+                {clientReset
+                  ? "Start fresh on this device"
+                  : home.fullReset
+                    ? "Reset Gents on this Mac"
+                    : report.reason === "unfinishedSetup"
+                      ? "An earlier setup didn’t finish"
+                      : "This home needs a fresh start"}
               </h2>
-              {home.fullReset ? (
+              {clientReset ? (
+                <p className="text-sm" data-testid="client-reset-summary">
+                  Back up or delete this app&apos;s identity, its connections to nodes
+                  and its history, and clear its browser storage. The nodes themselves
+                  are not changed. Afterwards you connect to a node again, by address or
+                  QR code.
+                </p>
+              ) : home.fullReset ? (
                 <p className="text-sm">
                   Back up or delete this node’s data, the desktop app’s identity and
                   pairings, and its local service. Browser storage and caches are
@@ -180,7 +214,7 @@ export function IncompatibleHomeScreen({ home, error }: IncompatibleHomeScreenPr
                 {pathList(report.browserPaths, "reset-browser-paths")}
               </div>
             ) : null}
-            {home.fullReset && home.busy ? (
+            {quits && home.busy ? (
               <p role="status" className="text-sm">
                 Closing Gents to finish the reset…
               </p>
