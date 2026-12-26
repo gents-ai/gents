@@ -1424,13 +1424,92 @@ async fn a_responses_reasoning_backend_runs_a_second_request_in_the_session() {
 }
 
 #[nuclei::test]
+async fn an_embedded_trials_bash_writes_only_inside_its_workspace() {
+    if !gents_session::workspace::sandbox::workspace_write_sandbox_enforced() {
+        eprintln!("skipping: this host does not enforce the workspace-write sandbox");
+        return;
+    }
+    let outside = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let escaped = outside.path().join("escaped.txt");
+    let command = |line: String| json!({"command": "sh", "args": ["-c", line]}).to_string();
+    let inside_args = command("echo inside > inside.txt".into());
+    let outside_args = command(format!("echo escaped > '{}'", escaped.display()));
+
+    let mut plans = answering_plans();
+    plans[2] = StreamPlan::new(
+        SOLO_MARKER,
+        vec![
+            StreamResponse::streams(
+                SOLO_MARKER,
+                vec![StreamChunk::tool_call("call-inside", "bash", &inside_args)],
+            ),
+            StreamResponse::streams(
+                SOLO_MARKER,
+                vec![StreamChunk::tool_call(
+                    "call-outside",
+                    "bash",
+                    &outside_args,
+                )],
+            ),
+            StreamResponse::completes(SOLO_MARKER, ["reported"]),
+        ],
+    );
+    let backend = ScriptedBackend::start_with_plans(MODEL, plans).unwrap();
+    let (canary, mut request) = canary_request(backend.endpoint(), "run-sandboxed-bash").await;
+    let mut definition = definition_document(&canary.owner);
+    definition["subject"]["host_bash"] = json!(true);
+    canary
+        .install(vec![(Collection::EvalDefinition, definition)])
+        .await;
+    let pack = canary.dirs.path().join("sandboxed-pack");
+    write_pack_with_bash(
+        &canary.pack_dir,
+        &pack,
+        json!({"mode": "Unrestricted", "execution_mode": "workspace_write"}),
+    );
+    request.cells[0].source = CellSource::Directory(pack);
+    request.case_ids = Some(vec!["one-stage".into()]);
+    let outcome = run(
+        &canary.access,
+        &request,
+        &canary.executor(),
+        &CheckRegistry::builtin(),
+        CancellationToken::new(),
+        &RunOptions::default(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(outcome.completed, 1, "{outcome:#?}");
+
+    let trials = load_trials(&canary.access, &request.owner, &request.run_id)
+        .await
+        .unwrap();
+    let trial_dir = canary
+        .runs_dir()
+        .join(locator(trial(&trials, "one-stage")).home_hint.unwrap());
+    assert_eq!(
+        std::fs::read_to_string(trial_dir.join("workspace/inside.txt")).unwrap(),
+        "inside\n",
+        "the trial's bash runs and writes in its workspace"
+    );
+    assert!(
+        !escaped.exists(),
+        "the sandbox refuses a write outside the trial's workspace"
+    );
+}
+
+#[nuclei::test]
 async fn freeze_refuses_unrestricted_bash_and_an_oauth_backend_before_creating_any_home() {
     let (canary, base) = canary_request("http://127.0.0.1:1/v1", "run-refused").await;
     let executor = canary.executor();
     let registry = CheckRegistry::builtin();
 
     let unrestricted = canary.dirs.path().join("unrestricted-pack");
-    write_pack_with_unrestricted_bash(&canary.pack_dir, &unrestricted);
+    write_pack_with_bash(
+        &canary.pack_dir,
+        &unrestricted,
+        json!({"mode": "Unrestricted"}),
+    );
     let mut bash = base.clone();
     bash.run_id = "run-bash".into();
     bash.cells[0].source = CellSource::Directory(unrestricted);
@@ -2579,11 +2658,11 @@ fn evidence_records(runs_dir: &Path, run_id: &str, trials: &[TrialRecord]) -> Ve
     records.sort_by(|left, right| left.0.cmp(&right.0));
     records
 }
-fn write_pack_with_unrestricted_bash(source: &Path, destination: &Path) {
+fn write_pack_with_bash(source: &Path, destination: &Path, bash: Value) {
     copy_tree(source, destination);
     let path = destination.join("pack_config.json");
     let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    config["tools"][0]["host"]["bash"] = json!({"mode": "Unrestricted"});
+    config["tools"][0]["host"]["bash"] = bash;
     std::fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
 }
 

@@ -1,4 +1,5 @@
 import Proofs.Runtime.BackendHealth.Observation
+import Proofs.Runtime.Eval
 import Proofs.Runtime.RuntimeReconcile.HttpAccess
 import Proofs.Runtime.RuntimeReconcile.MetricsScrapeAccess
 import Proofs.Runtime.RuntimeReconcile.UpdateHandoff
@@ -30,6 +31,7 @@ deriving instance Lean.ToJson for Action
 end RouterSend
 
 attribute [conformance_function]
+  Eval.embeddedHostBashAdmitted
   RouterSend.action
   Proofs.BackendHealth.HealthState.blocksRouting
   Proofs.BackendHealth.awaitProbeRequest
