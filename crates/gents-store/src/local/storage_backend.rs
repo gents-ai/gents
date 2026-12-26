@@ -88,8 +88,7 @@ impl StoreMemory {
 
     /// A store opened beside a person's other applications: the desktop
     /// client's own store and the runtime the desktop app installs. Writing
-    /// then reading back 40 000 3 KiB documents peaked at 128 MB against the
-    /// server preset's 211 MB, at the same write rate.
+    /// then reading back 40 000 3 KiB documents peaked at 128 MB.
     pub const DESKTOP: Self = Self {
         block_cache_bytes: 64 * MIB,
         write_buffer_bytes: 16 * MIB,
