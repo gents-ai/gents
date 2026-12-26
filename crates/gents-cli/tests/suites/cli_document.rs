@@ -334,3 +334,152 @@ async fn document_create_cannot_write_to_a_home_it_does_not_own() -> Result<()> 
     assert_eq!(rows["returned_count"], 0, "{rows}");
     Ok(())
 }
+
+#[nuclei::test(threads = 2)]
+async fn document_create_resolves_policy_placeholders_via_remote_graphql_node_did() -> Result<()> {
+    let tempdir = tempfile::tempdir().context("creating tempdir")?;
+    let home_dir = tempdir.path().join("home");
+    let other_gents_home = tempdir.path().join("other-gents-home");
+    fs::create_dir_all(&home_dir)?;
+    fs::create_dir_all(&other_gents_home)?;
+    let other_gents_home_str = other_gents_home.to_str().context("utf-8 other home path")?;
+
+    let agent_name = format!("cli-document-policy-{}", Uuid::new_v4().simple());
+    let init = run_init_json(
+        &home_dir,
+        &[
+            "--node-name",
+            &agent_name,
+            "--inference-url",
+            "http://127.0.0.1:9/v1",
+            "--model-name",
+            "m",
+        ],
+    )?;
+    let node_did = node_did_from_init(&init)?;
+    // Initialize a second Gents home under the same operator HOME so it has a
+    // distinct local node DID while sharing the authorized client signing key.
+    let other_init = run_init_json(
+        &home_dir,
+        &[
+            "--home",
+            other_gents_home_str,
+            "--node-name",
+            &format!("other-{}", Uuid::new_v4().simple()),
+            "--inference-url",
+            "http://127.0.0.1:9/v1",
+            "--model-name",
+            "m",
+        ],
+    )?;
+    assert_ne!(node_did_from_init(&other_init)?, node_did);
+
+    // Register the pack policy and publish the schema through the home's local
+    // Node actor before starting the server (local-ACP homes register
+    // deterministic pack policies locally as the Node actor).
+    let pack_root = tempdir.path().join("policy-pack");
+    fs::create_dir_all(pack_root.join("policies"))?;
+    fs::create_dir_all(pack_root.join("schemas"))?;
+    let policy_path = pack_root.join("policies/note_policy.json");
+    fs::write(
+        &policy_path,
+        serde_json::json!({
+            "name": "CliDocumentPolicy",
+            "resources": [
+                {
+                    "name": "note",
+                    "relations": [
+                        { "name": "reader", "types": ["actor"] }
+                    ],
+                    "permissions": [
+                        { "name": "read", "relations": ["reader"] },
+                        { "name": "update", "relations": [] },
+                        { "name": "delete", "relations": [] }
+                    ]
+                }
+            ]
+        })
+        .to_string(),
+    )?;
+    let sdl_path = pack_root.join("schemas/cli_policy_note.graphql");
+    fs::write(
+        &sdl_path,
+        "type CliPolicyNote @policy(id: \"$CliDocumentPolicy\", resource: \"note\") {\n    note_id: String\n}\n",
+    )?;
+    let sdl = sdl_path.to_str().context("utf-8 SDL path")?;
+    let policy = policy_path.to_str().context("utf-8 policy path")?;
+
+    {
+        let _runtime = identity_from_init(&init)?;
+        let gents_home = home_dir.join(".gents");
+        let data_dir = gents_home.join("data");
+        let node = std::sync::Arc::new(
+            gents_store::local::store_key::open_home_store_key(&gents_home, &data_dir)
+                .await?
+                .encrypt(
+                    gents::defra_node::Node::builder()
+                        .data_path(&data_dir)
+                        .with_storage_backend(gents::defra_node::StorageBackend::Regolith),
+                )
+                .with_node_identity_did(&node_did)
+                .build()
+                .await
+                .with_context(|| format!("opening embedded node at {}", data_dir.display()))?,
+        );
+        let local_access = gents_store::config_client::ConfigAccess::local_as(
+            std::sync::Arc::clone(&node),
+            node_did.parse()?,
+        );
+        let phase = gents_pack::pack::collection_ownership::apply_pack_schemas_if_present(
+            &local_access,
+            &pack_root,
+        )
+        .await?
+        .context("pack schema phase must apply")?;
+        assert!(
+            phase.registered_policies.contains_key("CliDocumentPolicy"),
+            "expected CliDocumentPolicy in registered_policies: {:?}",
+            phase.registered_policies
+        );
+        drop(local_access);
+        node.shutdown()
+            .await
+            .context("shutting down embedded node after policy registration")?;
+        drop(node);
+    }
+
+    let (_serve, port, _) =
+        spawn_server_with_ready_json_recovering(&home_dir, allocate_port()?, &[], &[])?;
+    let graphql = graphql_url(port);
+    wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
+
+    let note_id = format!("policy-note-{}", Uuid::new_v4().simple());
+    // Pass `--home` pointing at `other_gents_home` (which has a distinct local
+    // node DID) while targeting `home_dir`'s server via `--graphql`, verifying
+    // that `--graphql` resolves the remote runtime's node DID instead of being
+    // hijacked by the local `--home` DID.
+    let created = run_cli_json(
+        &home_dir,
+        &[
+            "utils",
+            "data",
+            "document",
+            "create",
+            "CliPolicyNote",
+            "--home",
+            other_gents_home_str,
+            "--schema",
+            sdl,
+            "--policy",
+            policy,
+            "--graphql",
+            &graphql,
+            "--json",
+            &serde_json::json!({ "note_id": note_id }).to_string(),
+        ],
+    )?;
+    assert_eq!(created["collection"], "CliPolicyNote");
+    assert!(created["doc_id"].as_str().is_some_and(|id| !id.is_empty()));
+
+    Ok(())
+}

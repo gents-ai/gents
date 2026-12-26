@@ -698,6 +698,7 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
     owner: Option<&str>,
     plan: PackGraphSchemaPlan,
 ) -> Result<AppliedPackGraphSchemas> {
+    let mut registered_policies = BTreeMap::new();
     for policy in &plan.policies {
         let registered = access
             .ensure_document_policy_for_owner(&policy.yaml, owner)
@@ -719,6 +720,7 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
                 .into(),
             );
         }
+        registered_policies.insert(policy.name.clone(), registered);
     }
     let mut published_collections = Vec::new();
     for publication in &plan.publications {
@@ -836,6 +838,7 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
                 .unwrap_or_default(),
             schema_files,
             patch_files: patch_results,
+            registered_policies,
         })
     };
     Ok(AppliedPackGraphSchemas {
