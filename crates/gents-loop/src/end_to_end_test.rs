@@ -988,3 +988,81 @@ async fn admission_refused_tool_calls_record_turn_progress_prints() {
     );
     assert_eq!(repeated.requests().len(), 7);
 }
+
+/// Lean `Runtime.TurnProgress.Streak.outOfReads`: a run whose reads never
+/// repeat is reminded at the write-within limit, ended at twice the limit, and
+/// without a limit runs on.
+#[nuclei::test]
+async fn write_within_reminds_at_the_limit_and_ends_with_no_write() {
+    let turns =
+        |count: usize| -> Vec<Vec<RawStreamingChoice<crate::provider::completion::StreamEnd>>> {
+            (0..count)
+                .map(|index| {
+                    let id = format!("call_{index}");
+                    let text = format!("read {index}");
+                    vec![
+                        scripted_echo_call(&id, &text),
+                        RawStreamingChoice::FinalResponse(Default::default()),
+                    ]
+                })
+                .collect()
+        };
+    let mut config = test_loop_config();
+    config.no_progress_stop = true;
+    config.max_turns = 10;
+    config.write_within = Some(3);
+    let limited = scripted(turns(8));
+    let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(EchoTool {
+        calls: Arc::new(Mutex::new(Vec::new())),
+        policy_allows: true,
+    })];
+    let error = run_loop_to_text(
+        limited.clone(),
+        Message::user("read without end"),
+        Vec::new(),
+        Arc::new(tools),
+        config.clone(),
+    )
+    .await
+    .expect_err("six calls without a write must end the request");
+    assert!(
+        matches!(
+            error,
+            crate::loop_stream::OneShotError::LoopStream(ref stream_error)
+                if matches!(
+                    stream_error.loop_verdict(),
+                    Some((crate::error::LoopVerdict::NoWrite, _))
+                )
+        ),
+        "unexpected error: {error}"
+    );
+    assert_eq!(limited.requests().len(), 6);
+    let histories = sent_histories(&limited);
+    assert!(!histories[2].contains("without writing anything"));
+    assert!(histories[3].contains("without writing anything"));
+    assert!(histories[3].contains("ends after 6 tool calls"));
+
+    let mut unlimited_config = config;
+    unlimited_config.write_within = None;
+    let mut unlimited_turns = turns(8);
+    unlimited_turns.push(vec![
+        RawStreamingChoice::Message("finished".into()),
+        RawStreamingChoice::FinalResponse(Default::default()),
+    ]);
+    let unlimited = scripted(unlimited_turns);
+    let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(EchoTool {
+        calls: Arc::new(Mutex::new(Vec::new())),
+        policy_allows: true,
+    })];
+    let text = run_loop_to_text(
+        unlimited.clone(),
+        Message::user("read without limit"),
+        Vec::new(),
+        Arc::new(tools),
+        unlimited_config,
+    )
+    .await
+    .expect("without a limit the reads do not end the request");
+    assert_eq!(text, "finished");
+    assert_eq!(unlimited.requests().len(), 9);
+}

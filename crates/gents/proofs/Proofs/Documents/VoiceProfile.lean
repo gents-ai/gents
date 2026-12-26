@@ -22,11 +22,18 @@ def defaultTurn : Turn :=
     quickPauseMillis := 800
     echoGuardMillis := 250 }
 
+/-- The speech request fields Gents itself sets. A profile's speech `options`
+are merged into the same request body, so they may not name these. -/
+def reservedSpeechOptionKeys : List String :=
+  ["model", "input", "voice", "response_format"]
+
 /-- Validation inputs for a `VoiceProfile` document.
 
 External premises:
 - `transcriptionUrlValid` and `speechUrlValid` report whether the URL strings
-  parse as absolute `http` or `https` URLs (`url::Url::parse`). -/
+  parse as absolute `http` or `https` URLs (`url::Url::parse`).
+- `speechOptionKeys` are the keys of the speech `options` object, exactly as
+  written (none when a pack omits `options` or writes `"options": null`). -/
 structure ProfileFacts where
   voiceProfileId : String
   nodeDid : String
@@ -37,6 +44,7 @@ structure ProfileFacts where
   transcriptionUrlValid : Bool
   speechUrlValid : Bool
   sampleRate : Nat
+  speechOptionKeys : List String
   turn : Turn
   dictionaryIds : List String
   deriving DecidableEq, Repr
@@ -54,6 +62,7 @@ inductive Violation where
   | invalidTranscriptionUrl
   | invalidSpeechUrl
   | sampleRateOutOfRange
+  | reservedSpeechOption
   | pauseMillisOutOfRange
   | quickPauseMillisOutOfRange
   | echoGuardMillisOutOfRange
@@ -96,6 +105,7 @@ def violations (p : ProfileFacts) : List Violation :=
   (if !p.transcriptionUrlValid then [.invalidTranscriptionUrl] else []) ++
   (if !p.speechUrlValid then [.invalidSpeechUrl] else []) ++
   (if p.sampleRate < minSampleRate || p.sampleRate > maxSampleRate then [.sampleRateOutOfRange] else []) ++
+  (if p.speechOptionKeys.any (reservedSpeechOptionKeys.contains ·) then [.reservedSpeechOption] else []) ++
   turnViolations p.turn ++
   dictionaryViolations p.dictionaryIds
 
@@ -131,6 +141,17 @@ theorem sample_rate_out_of_bounds_rejected (p : ProfileFacts)
     | inr h => simp [h]
   have hMem : .sampleRateOutOfRange ∈ violations p := by
     simp [violations, hCond]
+  refine ⟨hMem, ?_⟩
+  cases h : violations p with
+  | nil => simp [h] at hMem
+  | cons _ _ => simp [isValid, h]
+
+theorem reserved_speech_option_rejected (p : ProfileFacts) (k : String)
+    (hk : k ∈ p.speechOptionKeys) (hReserved : k ∈ reservedSpeechOptionKeys) :
+    .reservedSpeechOption ∈ violations p ∧ isValid p = false := by
+  have hMem : .reservedSpeechOption ∈ violations p := by
+    simp [violations]
+    exact Or.inl ⟨k, hk, hReserved⟩
   refine ⟨hMem, ?_⟩
   cases h : violations p with
   | nil => simp [h] at hMem

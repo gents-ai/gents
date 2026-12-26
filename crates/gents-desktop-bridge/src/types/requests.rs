@@ -455,6 +455,9 @@ pub struct DesktopSessionProvenanceRequest {
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopInterruptRequest {
+    #[serde(default)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
+    pub request_doc_id: Option<String>,
     pub request_id: String,
     #[serde(default)]
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
@@ -741,6 +744,9 @@ pub struct PendingQueueEditRequest {
 #[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PendingMessageSteerRequest {
+    #[serde(default)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
+    pub expected_turn_doc_id: Option<String>,
     /// Caller-selected promoted-input identity, known before the native write.
     /// This does not identify or replay the queue-edit command.
     #[serde(default)]
@@ -854,4 +860,13 @@ pub struct RuntimeAccessDecisionRequest {
     pub node_did: String,
     pub request_id: String,
     pub decision: gents_protocol::client_access::ClientAccessDecision,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ManagedServerReachRequest {
+    /// One of this computer's offered addresses, or `None` for this computer only.
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
+    pub address: Option<String>,
 }

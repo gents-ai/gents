@@ -275,12 +275,14 @@ impl AgentDaemon {
         let workspace_cwd_set = workspace.workspace_cwd.is_some();
 
         ensure_request_deadline_open(request_deadline, "starting inference")?;
-        if *shutdown.borrow() {
-            return Err(anyhow!("shutdown requested during inference"));
-        }
         if interrupt_rx.borrow().is_some() {
             request_token.cancel();
             return Err(anyhow!("request interrupted during inference"));
+        }
+        if *shutdown.borrow() {
+            return Ok(HandleRequestOutcome::Shutdown(anyhow!(
+                "shutdown requested during inference"
+            )));
         }
 
         let attempt_index = 1_i64;
@@ -311,15 +313,7 @@ impl AgentDaemon {
         .map(|context| context.with_reviewer(reviewer.callback.clone()));
         let backend_id = lifecycle.backend_id().to_string();
         let model_name = self.agent_config.model_name.clone();
-        let inference_observation = self
-            .inference_observations
-            .begin(gents_inference::inference_observation::InferenceKey {
-                node: request.node_did.clone(),
-                session: request.session_id.clone(),
-                request: request.request_id.clone(),
-                generation: lifecycle.execution_generation()?.to_owned(),
-            })
-            .map(Arc::new);
+        let inference_observation = (inputs.observation)();
         let rebinding = match &self.tool_rebinding {
             Some(source) => Some(Arc::new(super::tool_rebinding::RequestToolRebinding::new(
                 source.clone(),
@@ -390,11 +384,23 @@ impl AgentDaemon {
                     replay,
                     aggregate_token_budget.clone(),
                 ));
-                let Some(prepared) =
-                    super::request::prepare_unless_interrupted(interrupt_rx, prepared).await
-                else {
-                    request_token.cancel();
-                    return Err(anyhow!("request interrupted during inference"));
+                let prepared = match super::request::prepare_unless_stopped(
+                    interrupt_rx,
+                    shutdown,
+                    prepared,
+                )
+                .await
+                {
+                    super::request::PreparationOutcome::Ready(prepared) => prepared,
+                    super::request::PreparationOutcome::Interrupted => {
+                        request_token.cancel();
+                        return Err(anyhow!("request interrupted during inference"));
+                    }
+                    super::request::PreparationOutcome::Shutdown => {
+                        return Ok(HandleRequestOutcome::Shutdown(anyhow!(
+                            "shutdown requested during inference preparation"
+                        )));
+                    }
                 };
                 let prepare::PreparedInference {
                     hook,
@@ -427,13 +433,10 @@ impl AgentDaemon {
                         .for_call(CallKind::Inference, attempt_index)
                         .with_cancellation(inference_token.clone(), terminal_failure_reason.clone()),
                 );
-                let stream = async {
+                let stream = match async {
                         nuclei::select! {
                             biased;
-                            _ = shutdown.changed() => {
-                                Err(anyhow!("shutdown requested before inference stream started"))
-                            }
-                            _ = interrupt_rx.changed() => {
+                            () = super::request::wait_for_interrupt(interrupt_rx) => {
                                 request_token.cancel();
                                 inference_token_for_start.cancel();
                                 if let Err(error) = hook_for_start_interrupt.cancel_in_flight_tool_calls().await {
@@ -446,6 +449,9 @@ impl AgentDaemon {
                                 }
                                 Err(anyhow!("request interrupted during inference"))
                             }
+                            () = super::request::wait_for_shutdown(shutdown) => {
+                                Ok(None)
+                            }
                             stream = std::future::ready(Box::pin(
                                 crate::runtime::agent::loop_stream::run_loop_stream_dyn(
                                     model,
@@ -455,10 +461,18 @@ impl AgentDaemon {
                                     loop_tools,
                                     loop_config,
                                 ),
-                            )) => Ok(stream)
+                            )) => Ok(Some(stream))
                         }
                     }
-                .await?;
+                .await?
+                {
+                    Some(stream) => stream,
+                    None => {
+                        return Ok(HandleRequestOutcome::Shutdown(anyhow!(
+                            "shutdown requested before inference stream started"
+                        )));
+                    }
+                };
 
                 Box::pin(drive::drive_inference_stream(
                         drive::StreamDrive {

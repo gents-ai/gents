@@ -17,7 +17,7 @@ mod isolation;
 mod status_tests;
 mod systemd_status;
 pub mod update;
-pub use environment::read_environment_file;
+pub use environment::{read_environment_file, DefinitionEnvValue};
 pub use holder::{AnotherHomesService, ServiceHolder, ServiceRecord};
 
 #[cfg(not(all(feature = "native-e2e", debug_assertions)))]
@@ -358,6 +358,15 @@ pub struct NativeServiceStatus {
     pub detail: Option<String>,
 }
 
+/// `ServiceLifecycle.StatusDefinition`: what the definition under the asking
+/// `HOME` serves.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum StatusDefinition {
+    Absent,
+    Here,
+    Another,
+}
+
 impl NativeServiceStatus {
     pub fn is_active_or_transitioning(&self) -> bool {
         self.job_loaded
@@ -469,7 +478,6 @@ pub struct ProcessCommandRunner;
 impl CommandRunner for ProcessCommandRunner {
     fn run(&self, program: &OsStr, args: &[OsString]) -> Result<CommandOutput> {
         use std::io::{Read as _, Seek as _, SeekFrom};
-        use wait_timeout::ChildExt as _;
 
         #[cfg(all(
             any(test, feature = "test-home-guard"),
@@ -494,7 +502,7 @@ impl CommandRunner for ProcessCommandRunner {
         let mut child = gents_store::native_spawn::spawn_std(&mut command)
             .with_context(|| format!("executing {}", Path::new(program).display()))?;
         let timeout = command_timeout(program, args);
-        let waited = match child.wait_timeout(timeout) {
+        let waited = match gents_store::native_spawn::wait_timeout(&mut child, timeout) {
             Ok(waited) => waited,
             Err(error) => {
                 let _ = child.kill();
@@ -1192,11 +1200,15 @@ where
         }
     }
 
+    /// `ServiceLifecycle.statusReport`: answered for every definition; another
+    /// home's definition reports this home's service as absent and leaves the
+    /// label's job unread.
     pub fn status(&self) -> Result<NativeServiceStatus> {
-        let installed = self.config.definition_path(self.platform).is_file();
+        let definition = self.status_definition()?;
+        let installed = definition == StatusDefinition::Here;
         if !installed {
-            let (job_loaded, running) = match self.platform {
-                NativeServicePlatform::Macos => {
+            let (job_loaded, running) = match (definition, self.platform) {
+                (StatusDefinition::Absent, NativeServicePlatform::Macos) => {
                     let target = format!("gui/{}/{}", self.current_uid()?, SERVICE_LABEL);
                     let print =
                         self.run_allow_failure("launchctl", &["print".into(), target.into()])?;
@@ -1206,7 +1218,7 @@ where
                         print.success && launchd_is_running(&print.stdout),
                     )
                 }
-                NativeServicePlatform::Linux => (false, false),
+                _ => (false, false),
             };
             return Ok(NativeServiceStatus {
                 installed: false,
@@ -1219,7 +1231,6 @@ where
                 detail: None,
             });
         }
-        self.require_installed()?;
         match self.platform {
             NativeServicePlatform::Macos => {
                 let target = format!("gui/{}/{}", self.current_uid()?, SERVICE_LABEL);
@@ -1309,11 +1320,11 @@ where
         }
     }
 
+    /// The exit of this home's job; another home's job exits are not this home's.
     pub fn last_exit(&self) -> Result<Option<ServiceExit>> {
-        if !self.config.definition_path(self.platform).is_file() {
+        if self.status_definition()? != StatusDefinition::Here {
             return Ok(None);
         }
-        self.require_installed()?;
         match self.platform {
             NativeServicePlatform::Macos => {
                 let target = format!("gui/{}/{}", self.current_uid()?, SERVICE_LABEL);
@@ -1433,17 +1444,48 @@ where
         Ok(())
     }
 
-    fn ensure_owned_definition(&self, definition: &[u8]) -> Result<()> {
-        let installed_home = normalize_absolute(&installed_home(self.platform, definition)?)?;
-        let requested_home = normalize_absolute(&self.config.home)?;
-        if installed_home != requested_home {
-            bail!(
-                "native service belongs to Gents home {}, not {}; refusing to control it",
-                installed_home.display(),
-                requested_home.display()
-            );
+    /// `ServiceLifecycle.StatusDefinition` of the definition under this `HOME`.
+    fn status_definition(&self) -> Result<StatusDefinition> {
+        if !self.definition_path().is_file() {
+            return Ok(StatusDefinition::Absent);
         }
-        Ok(())
+        Ok(match self.another_homes_service()? {
+            None => StatusDefinition::Here,
+            Some(_) => StatusDefinition::Another,
+        })
+    }
+
+    /// The refusal to change a definition serving another home, if it does.
+    fn another_homes_definition(&self, definition: &[u8]) -> Result<Option<AnotherHomesService>> {
+        let serving = installed_home(self.platform, definition)?;
+        if normalize_absolute(&serving)? == normalize_absolute(&self.config.home)? {
+            return Ok(None);
+        }
+        Ok(Some(AnotherHomesService {
+            label: SERVICE_LABEL,
+            home: self.config.home.display().to_string(),
+            serving: Some(serving),
+            definition: Some(self.definition_path()),
+        }))
+    }
+
+    fn ensure_owned_definition(&self, definition: &[u8]) -> Result<()> {
+        match self.another_homes_definition(definition)? {
+            None => Ok(()),
+            Some(refusal) => Err(refusal.into()),
+        }
+    }
+
+    /// The refusal a definition serving another home answers a change with,
+    /// for a client that names it instead of reporting this home's service.
+    pub fn another_homes_service(&self) -> Result<Option<AnotherHomesService>> {
+        let path = self.definition_path();
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let installed = fs::read(&path)
+            .with_context(|| format!("reading native service definition {}", path.display()))?;
+        self.another_homes_definition(&installed)
     }
 
     /// Confirm the service-manager transition: launchd no longer has the job
@@ -1571,7 +1613,10 @@ fn definition_matches(
     })
 }
 
-fn render(platform: NativeServicePlatform, config: &NativeServiceConfig) -> Result<String> {
+pub(crate) fn render(
+    platform: NativeServicePlatform,
+    config: &NativeServiceConfig,
+) -> Result<String> {
     match platform {
         NativeServicePlatform::Macos => render_launchd(config),
         NativeServicePlatform::Linux => render_systemd(config),

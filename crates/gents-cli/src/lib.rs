@@ -2,6 +2,8 @@
 //!
 //! Lean models live in `crates/gents/proofs/Proofs/Clients/`; unit test helpers live in `src/test_support.rs`.
 
+#![recursion_limit = "256"]
+
 #[cfg(test)]
 use gents_service::home_state::default_data_dir;
 #[cfg(test)]
@@ -128,7 +130,7 @@ Examples:
   gents runtime reset
   gents runtime reset --home /path/to/home";
 const SERVER_AFTER_HELP: &str = "\
-`server` reads the initialized home directory, starts the embedded DefraDB runtime, serves GraphQL locally, and starts PINC P2P for desktop pairing.
+`server` reads the initialized home directory, starts the embedded DefraDB runtime, serves GraphQL locally, and starts PINC P2P unless `--p2p-transport none`, `GENTS_P2P_TRANSPORT=none`, or `<HOME>/network.json` disables it.
 
 Common flow:
   gents
@@ -269,6 +271,15 @@ Examples:
   gents runtime diagnose
   gents runtime diagnose --home /path/to/home
   gents runtime diagnose --graphql http://127.0.0.1:9191/api/v0/graphql";
+const RUNTIME_MCP_AFTER_HELP: &str = "\
+Examples:
+  gents runtime mcp connect
+  gents runtime mcp serve
+  gents runtime mcp revoke
+
+`connect` gives the adapter its own client, approves it as you and prints the
+bearer token once. `serve` listens on loopback; put a TLS proxy or tunnel in
+front for a remote assistant. `revoke` ends its access.";
 const TOOLS_AFTER_HELP: &str = "\
 Examples:
   gents config tools explain
@@ -384,6 +395,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                     agent: cli.agent,
                     print: cli.print,
                     max_turns: cli.max_turns,
+                    write_within: cli.write_within,
                     steer: cli.steer,
                     detach: cli.detach,
                     prompt: cli.prompt,
@@ -530,7 +542,8 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             RuntimeCommand::Provision(args) => commands::provision::provision(args).await,
             RuntimeCommand::Reset(args) => commands::reset::reset(args).await,
             RuntimeCommand::Diagnose(args) => commands::diagnose::diagnose(args).await,
-            RuntimeCommand::P2p { command } => commands::p2p::dispatch(command).await,
+            RuntimeCommand::P2p { command } => commands::p2p::dispatch(command, &runtime).await,
+            RuntimeCommand::Mcp { command } => commands::mcp_adapter::dispatch(command).await,
             RuntimeCommand::Desktop { command } => commands::desktop::run(command).await,
             RuntimeCommand::Version => {
                 print!("{}", version::version_text());
@@ -554,6 +567,8 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                 }
                 DebugCommand::Fleet { command } => commands::fleet::dispatch(command).await,
             },
+            #[cfg(feature = "vera")]
+            UtilsCommand::Bulletin(args) => commands::bulletin::run(args).await,
             UtilsCommand::Eval { command } => commands::eval::dispatch(command, runtime).await,
             UtilsCommand::Optimization { command } => {
                 commands::optimization::dispatch(command, runtime).await

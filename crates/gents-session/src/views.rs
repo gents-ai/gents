@@ -3,6 +3,7 @@ pub mod context_calls;
 mod observation;
 pub mod reductions;
 pub mod requests;
+pub mod steers;
 pub mod transcript;
 pub mod turns;
 
@@ -70,6 +71,9 @@ fn scoped(input: &SessionListInput, reader_did: &str) -> Query<session::Doc> {
     if !input.include_archived {
         query = query.filter(Filter::is_null(session::ARCHIVED_AT));
     }
+    if let Some(since) = &input.since {
+        query = query.filter(Filter::gt(session::CREATED_AT, since));
+    }
     query
 }
 
@@ -85,6 +89,7 @@ impl View for SessionList {
     fn query(&self, reader_did: &str) -> Query<Self::Collection> {
         SessionPage {
             input: self.input.clone(),
+            limit: self.input.limit.map(u64::from),
             ..Default::default()
         }
         .query(reader_did)

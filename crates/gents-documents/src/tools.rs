@@ -538,6 +538,22 @@ pub struct MemoryRecall {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub max_experience_chars: Option<i64>,
+    /// Add excerpts of the requester's earlier sessions with this Agent to
+    /// each request's context. Requires the `sessions` tool and is independent
+    /// of `inject`. Unset is disabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub inject_sessions: Option<bool>,
+    /// As `inject_sessions`, for sessions imported from other programs. Unset
+    /// is disabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub inject_imported_sessions: Option<bool>,
+    /// Characters of session excerpts placed in context, native and imported
+    /// together. Unset is 2400.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub max_session_chars: Option<i64>,
 }
 
 /// Schema-bounded access to the DefraDB datastore.
@@ -1096,6 +1112,10 @@ impl Tools {
                 (
                     "built_ins.memory_recall.max_experience_chars",
                     recall.max_experience_chars,
+                ),
+                (
+                    "built_ins.memory_recall.max_session_chars",
+                    recall.max_session_chars,
                 ),
             ] {
                 at_most(

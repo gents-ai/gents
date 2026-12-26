@@ -1,3 +1,7 @@
+#[cfg(feature = "vera")]
+#[path = "cli_bulletin_operator.rs"]
+mod cli_bulletin_operator;
+
 use crate::support::*;
 
 #[cfg(feature = "vera")]
@@ -482,15 +486,19 @@ async fn kill_unclean(mut serve: ServeProcess) -> Result<()> {
 #[nuclei::test(threads = 4)]
 async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_approval(
 ) -> Result<()> {
+    use acp::RemotePolicies as _;
     use gents_protocol::enrollment::{
         derive_decision_id, encode_offer, EnrollmentDecisionKind, EnrollmentDecisionRecord,
         EnrollmentOfferRecord, EnrollmentRequestRecord, ENROLLMENT_PROTOCOL_VERSION,
     };
+    use gents_shared_home::test_support::device_peers::HomePeer;
+    use gents_shared_home::{enroll_voter, HomeDesk};
     use gents_shared_home::{open_pairing, pair_and_seal_device, recorded_devices, PairingKey};
     use gents_store::config_client::OwnerStagedRoute;
     use gents_store::identity::{KeyIdentity, NodeIdentity};
     use gents_store::local::backend_protection::{FreshBackendStore, ProtectedBackendStore};
     use gents_store::local::document_acp::DocumentAcp;
+    use gents_store::test_support::found_on_node;
     use std::sync::Arc;
 
     let active_root = tempfile::tempdir()?;
@@ -641,7 +649,7 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
         active_node_id.clone(),
         Some(http),
         None,
-        active_ceiling,
+        active_ceiling.clone(),
         active_home,
     )
     .await?;
@@ -797,6 +805,67 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     let backup_lock = gents_store::local::home::lock_store(backup_home, &backup_data)?;
     let fresh = FreshBackendStore::observe(&backup_data, &backup_lock).await?;
     gents_shared_home::initialize_paired(fresh, &backup_key, &backup_node_id, pairing).await?;
+
+    let backup_preflight = ProtectedBackendStore::open(&backup_data, &backup_key, &backup_lock)
+        .await?
+        .with_shared_home(gents_shared_home::lifecycle())
+        .preflight(&backup_key, &backup_node_id, DocumentAcp::Vera)
+        .await?;
+    let (temp_backup, _) = gents::runtime::node_start::start_node(
+        backup_preflight,
+        &backup_key,
+        backup_node_id.clone(),
+        None,
+        None,
+        active_ceiling,
+        backup_home,
+    )
+    .await?;
+    let backup_desk = HomeDesk::open(&backup_data, &backup_key)?.context("paired backup desk")?;
+    let backup_transport_key = backup_desk.own_key();
+    backup_desk.attach(&temp_backup);
+    enroll_voter(
+        &temp_active,
+        &owner_access,
+        &account_did,
+        &HomePeer::new(backup_desk),
+    )
+    .await?;
+
+    let hosted = temp_active.embedded_vera().context("active Vera node")?;
+    let epoch_length = hosted.home_trust_root()?.epoch_length.get();
+    let provider = temp_active.vera_acp().context("active Vera ACP")?;
+    let owner = provider.self_did().context("active Vera worker")?;
+    let height = || provider.light_client_status().map(|status| status.height);
+    let next_epoch = (height()? / epoch_length + 1) * epoch_length;
+    let policy = r#"name: switch-fixture
+resources:
+  - name: devices
+    permissions:
+      - name: read
+        expr: reader
+    relations:
+      - name: reader
+        types: [actor]
+"#;
+    for _ in 0..=epoch_length {
+        if height()? > next_epoch {
+            break;
+        }
+        provider.add_policy(&owner, policy, None).await?;
+    }
+    let enrolled_height = height()?;
+    anyhow::ensure!(
+        enrolled_height > next_epoch,
+        "active Vera node did not finalize the backup's voter epoch"
+    );
+    found_on_node(&temp_backup, "backup reaches its voter epoch", async || {
+        let status = temp_backup.vera_acp()?.light_client_status().ok()?;
+        (status.height >= enrolled_height).then_some(())
+    })
+    .await;
+    temp_backup.shutdown().await?;
+    drop(temp_backup);
     drop(backup_lock);
 
     temp_active.shutdown().await?;
@@ -845,26 +914,8 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     // Drive a real prompt through active before handover.
     prompted(active_root.path(), "write before graceful SIGTERM handover")?;
 
-    // Send real SIGTERM to active `gents server` -> triggers real PINC
-    // device_channel handover to backup `gents server`!
     stop(serve_a).await?;
-
-    // Verify backup `gents server` promoted to Active (and stayed running!)
-    // while original active settled to Backup on disk.
-    let backup_record: Value = serde_json::from_slice(&fs::read(
-        backup_data.join(".gents-embedded-vera-deployment"),
-    )?)?;
-    anyhow::ensure!(
-        backup_record["connection"]["device"]["part"] == "active",
-        "backup server did not promote to active on SIGTERM handover: {backup_record}"
-    );
-    let active_record: Value = serde_json::from_slice(&fs::read(
-        active_data.join(".gents-embedded-vera-deployment"),
-    )?)?;
-    anyhow::ensure!(
-        active_record["connection"]["device"]["part"] == "backup",
-        "original active server did not demote to backup on SIGTERM handover: {active_record}"
-    );
+    wait_for_handover(&active_data, &backup_data, &backup_transport_key).await?;
     // Verify promoted `serve_b` stays alive serving the active Vera validator.
     let mut serve_b = serve_b;
     if let Some(status) = serve_b.child.try_wait()? {
@@ -1059,16 +1110,7 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
     // A hand-over completes only once the successor holds the final block, so
     // the restarted backup taking the home shows it holds the write.
     stop(serve_a3).await?;
-    let (part, _) = recorded_part(&active_data)?;
-    anyhow::ensure!(
-        part == "backup",
-        "the recovered device did not hand the home to the restarted backup: {part}"
-    );
-    let (part, _) = recorded_part(&backup_data)?;
-    anyhow::ensure!(
-        part == "active",
-        "the restarted backup did not take the home with the write: {part}"
-    );
+    wait_for_handover(&active_data, &backup_data, &backup_transport_key).await?;
     let mut serve_b2 = serve_b2;
     if let Some(status) = serve_b2.child.try_wait()? {
         let (stdout_text, stderr_text) = serve_b2.captured_output()?;
@@ -1077,6 +1119,30 @@ async fn a_shared_home_hands_over_on_sigterm_and_recovers_with_verified_account_
         );
     }
     stop(serve_b2).await
+}
+
+// The old holder can finish shutdown while the successor is still recording its promotion.
+#[cfg(feature = "vera")]
+async fn wait_for_handover(outgoing: &Path, incoming: &Path, successor: &str) -> Result<()> {
+    let (part, holder) = recorded_part(outgoing)?;
+    anyhow::ensure!(
+        part == "backup" && holder.as_deref() == Some(successor),
+        "the stopped device did not follow its successor: {part}, {holder:?}"
+    );
+    crate::support::waits::wait_for_file_matching(
+        incoming,
+        gents_store::test_support::STALL_CEILING,
+        || recorded_part(incoming),
+        |(part, holder)| part == "active" && holder.as_deref() == Some(successor),
+    )
+    .await
+    .context("the successor did not finish taking over after SIGTERM")?;
+    let term = held_term(outgoing)?;
+    anyhow::ensure!(
+        term.1 == successor && held_term(incoming)? == term,
+        "the devices did not agree on the successor's term"
+    );
+    Ok(())
 }
 
 /// The part the shared home at `data` records for this device, and the
@@ -1101,15 +1167,190 @@ fn recorded_part(data: &Path) -> Result<(String, Option<String>)> {
 /// and the transport key of the device it names.
 #[cfg(feature = "vera")]
 fn held_term(data: &Path) -> Result<(u64, String)> {
+    #[derive(serde::Deserialize)]
+    struct TermRecord {
+        certificate: defra_node::vera_embedded::TermAuthorization,
+    }
+
     let path = data.join("vera").join("node").join("term.json");
-    let record: Value = serde_json::from_slice(&fs::read(&path)?)?;
-    let change = &record["certificate"]["change"];
-    let term = change["term"]
-        .as_u64()
-        .with_context(|| format!("{} holds no certificate: {record}", path.display()))?;
-    let holder = change["holder"]
+    let record: TermRecord = serde_json::from_slice(&fs::read(&path)?)
+        .with_context(|| format!("reading the certified term from {}", path.display()))?;
+    let change = record.certificate.change();
+    Ok((change.term, hex::encode(change.holder)))
+}
+
+#[cfg(feature = "vera")]
+#[nuclei::test(threads = 4)]
+async fn shared_pairing_cli_initializes_a_fresh_backup_through_signed_messages() -> Result<()> {
+    use nuclei::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+    use nuclei::process::{Child, Command};
+    use std::process::Stdio;
+
+    async fn line(reader: &mut BufReader<nuclei::process::ChildStdout>) -> Result<String> {
+        let mut message = String::new();
+        let bytes = nuclei::time::timeout(
+            gents_store::test_support::STALL_CEILING,
+            reader.read_line(&mut message),
+        )
+        .await??;
+        anyhow::ensure!(bytes > 0, "pairing command stopped before its next message");
+        Ok(message)
+    }
+
+    fn spawn(root: &Path, args: &[&str]) -> Result<Child> {
+        Ok(Command::new(cli_bin())
+            .env("HOME", root)
+            .env("RUST_LOG", "warn")
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .kill_on_drop(true)
+            .spawn()?)
+    }
+
+    let active_root = tempfile::tempdir()?;
+    let joining_root = tempfile::tempdir()?;
+    let model =
+        gents_inference::test_support::scripted_backend::ScriptedBackend::builder("shared-pairing")
+            .replies(REPLY)
+            .start()?;
+    let init = run_init_json(
+        active_root.path(),
+        &[
+            "--model-name",
+            "shared-pairing",
+            "--inference-url",
+            model.endpoint(),
+            "--tool-package",
+            "minimal",
+            "--document-acp",
+            "vera",
+            "--shared",
+        ],
+    )?;
+    let active_home = init["home"].as_str().context("active home")?;
+    let account = init["transport_group"]["account"]
         .as_str()
-        .map(|holder| holder.trim_start_matches("0x").to_owned())
-        .with_context(|| format!("{} names no holder: {record}", path.display()))?;
-    Ok((term, holder))
+        .context("shared account")?;
+    let admin = init["node_did"].as_str().context("active Node DID")?;
+    let joining_home = joining_root.path().join("joined");
+    let joining_home_arg = joining_home.to_str().context("joining home")?;
+    // Interrupt delivery twice, enough to exhaust both backup slots if a
+    // failed exchange leaves membership behind. Retry in the same home.
+    let mut joining_did = None;
+    for interrupt in [true, true, false] {
+        let a = std::net::UdpSocket::bind("127.0.0.1:0")?;
+        let b = std::net::UdpSocket::bind("127.0.0.1:0")?;
+        let consensus = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let active_listen = a.local_addr()?.to_string();
+        let joining_listen = b.local_addr()?.to_string();
+        let vera_listen = consensus.local_addr()?.to_string();
+
+        let mut candidate = spawn(
+            joining_root.path(),
+            &[
+                "runtime",
+                "p2p",
+                "enrollment",
+                "join-shared",
+                "--home",
+                joining_home_arg,
+                "--account",
+                account,
+                "--active",
+                admin,
+                "--p2p-listen",
+                &joining_listen,
+                "--vera-listen",
+                &vera_listen,
+                "--store-key-custody",
+                "file",
+            ],
+        )?;
+        let mut candidate_out =
+            BufReader::new(candidate.stdout.take().context("candidate stdout")?);
+        let mut candidate_in = candidate.stdin.take().context("candidate stdin")?;
+        let identity: Value = serde_json::from_str(&line(&mut candidate_out).await?)?;
+        let did = identity["candidate"].as_str().context("joining Node DID")?;
+        assert_eq!(joining_did.get_or_insert_with(|| did.to_owned()), did);
+        drop(a);
+        let mut active = spawn(
+            active_root.path(),
+            &[
+                "runtime",
+                "p2p",
+                "enrollment",
+                "pair-shared",
+                "--home",
+                active_home,
+                "--candidate",
+                did,
+                "--p2p-listen",
+                &active_listen,
+            ],
+        )?;
+        let mut active_out = BufReader::new(active.stdout.take().context("active stdout")?);
+        let mut active_in = active.stdin.take().context("active stdin")?;
+        candidate_in
+            .write_all(line(&mut active_out).await?.as_bytes())
+            .await?;
+        candidate_in.flush().await?;
+        active_in
+            .write_all(line(&mut candidate_out).await?.as_bytes())
+            .await?;
+        active_in.flush().await?;
+        let decision = line(&mut active_out).await?;
+        if interrupt {
+            drop((active_in, candidate_in));
+            assert!(!active.wait().await?.success());
+            assert!(!candidate.wait().await?.success());
+            continue;
+        }
+        // The joiner opens its listeners only after receiving the decision.
+        drop((b, consensus));
+        candidate_in.write_all(decision.as_bytes()).await?;
+        candidate_in.flush().await?;
+        for _ in 0..2 {
+            active_in
+                .write_all(line(&mut candidate_out).await?.as_bytes())
+                .await?;
+            active_in.flush().await?;
+            candidate_in
+                .write_all(line(&mut active_out).await?.as_bytes())
+                .await?;
+            candidate_in.flush().await?;
+        }
+        let joined: Value = serde_json::from_str(&line(&mut candidate_out).await?)?;
+        assert_eq!(joined["joined"], true);
+        assert!(matches!(
+            joined["activation"].as_str(),
+            Some("pending" | "eligible")
+        ));
+        drop((active_in, candidate_in));
+        assert!(active.wait().await?.success());
+        assert!(candidate.wait().await?.success());
+        let data = gents_store::local::home::default_data_dir(&joining_home);
+        let deployment = gents_store::local::document_acp::recorded_deployment(&data)?
+            .context("joined deployment")?;
+        assert_eq!(
+            deployment
+                .connection
+                .shared_account()
+                .map(|did| did.as_str()),
+            Some(account)
+        );
+        assert!(matches!(
+            deployment.connection,
+            gents_store::local::document_acp::VeraConnection::Shared {
+                device: gents_store::local::document_acp::SharedDevice::Backup { .. },
+                ..
+            }
+        ));
+        assert!(gents_shared_home::recorded_devices(&data)?
+            .iter()
+            .any(|device| device.node == did
+                && Some(device.key.as_str()) == joined["device"].as_str()));
+    }
+    Ok(())
 }

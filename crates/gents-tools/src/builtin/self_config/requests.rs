@@ -524,6 +524,12 @@ pub(super) fn automation_request(
                         "event source source_collection {collection:?} is not an installed collection; install its schema first with db (argv:[\"help\",\"schema\",\"collection\"])"
                     );
                 }
+                if let Some(filter) = merged.get("filter").filter(|value| !value.is_null()) {
+                    anyhow::ensure!(
+                        filter.is_string(),
+                        "filter must be a string holding a GraphQL object literal with unquoted keys, e.g. \"{{status: {{_eq: \\\"open\\\"}}}}\", not a JSON object; see [\"help\",\"event-source\"]"
+                    );
+                }
             }
             if target == SelfConfigTarget::Trigger {
                 for doc in [&stored, &merged].into_iter().filter(|doc| !doc.is_empty()) {

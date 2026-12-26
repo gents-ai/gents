@@ -106,12 +106,18 @@ pub(crate) struct RequestSubmitArgs {
     /// higher value is clamped to it.
     #[arg(long = "max-turns", value_name = "TURNS")]
     pub(crate) max_turns: Option<u32>,
+    /// Tool calls this run may make without a file write: it is reminded at this many and ended at twice as many. Writes made through bash do not count
+    #[arg(long = "write-within", value_name = "CALLS")]
+    pub(crate) write_within: Option<u32>,
     #[arg(
         long = "valid-until",
-        help = "TTL for this request (e.g. 30s, 5m, 2h, 1d). Default: 5m. Use \"none\" or 0 to disable."
+        help = "TTL for this request (e.g. 30s, 5m, 2h, 1d). Default: 5m, or none with --steer. Use \"none\" or 0 to disable."
     )]
     pub(crate) valid_until: Option<String>,
-    #[arg(long, help = "Steer the running turn instead of queueing after it")]
+    #[arg(
+        long,
+        help = "Steer the running turn instead of queueing after it. It waits until that turn reads it between tool calls; if the turn ends first, it runs as its own turn"
+    )]
     pub(crate) steer: bool,
     #[arg(long = "output-file")]
     pub(crate) output_file: Option<PathBuf>,
@@ -209,6 +215,19 @@ pub(crate) struct SessionListArgs {
     pub(crate) list: ConfigListArgs,
     #[arg(long, help = "Include archived sessions")]
     pub(crate) include_archived: bool,
+    #[arg(
+        long,
+        value_name = "rfc3339",
+        help = "Only sessions created after this RFC 3339 timestamp"
+    )]
+    pub(crate) since: Option<String>,
+    #[arg(
+        long,
+        value_name = "n",
+        default_value_t = 50,
+        help = "Maximum sessions to list; 0 for all"
+    )]
+    pub(crate) limit: u32,
 }
 
 #[derive(clap::Args)]

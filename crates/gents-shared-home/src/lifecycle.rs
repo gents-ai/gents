@@ -11,15 +11,25 @@ use gents_store::local::store_key::StoreKey;
 
 type Result<T> = std::result::Result<T, DocumentAcpError>;
 
-struct SharedHomeDriver;
+struct SharedHomeDriver<F>(F);
 
 /// The production [`SharedHomeLifecycle`] implementation for opening shared
 /// embedded-Vera homes through `gents-store`.
 pub fn lifecycle() -> Arc<dyn SharedHomeLifecycle> {
-    Arc::new(SharedHomeDriver)
+    observing_moves(|_| {})
 }
 
-impl SharedHomeLifecycle for SharedHomeDriver {
+pub(crate) fn observing_moves<F>(kept: F) -> Arc<dyn SharedHomeLifecycle>
+where
+    F: Fn(SocketAddr) + Clone + Send + Sync + 'static,
+{
+    Arc::new(SharedHomeDriver(kept))
+}
+
+impl<F> SharedHomeLifecycle for SharedHomeDriver<F>
+where
+    F: Fn(SocketAddr) + Clone + Send + Sync + 'static,
+{
     fn starting_connection(&self, deployment: &Deployment) -> VeraConnection {
         crate::role::starting(deployment)
     }
@@ -46,8 +56,16 @@ impl SharedHomeLifecycle for SharedHomeDriver {
         }
     }
 
-    fn restarts_fresh(&self, data: &Path, own_node: &str) -> Result<bool> {
-        crate::reach::restarts_fresh_after_refusal(data, own_node)
+    fn restarts_fresh<'a>(
+        &'a self,
+        data: &'a Path,
+        own_node: &'a str,
+    ) -> futures::future::BoxFuture<'a, Result<bool>> {
+        let (data, own_node) = (data.to_owned(), own_node.to_owned());
+        nuclei::task::spawn_blocking(move || {
+            crate::reach::restarts_fresh_after_refusal(&data, &own_node)
+        })
+        .boxed()
     }
 
     fn await_port<'a>(
@@ -75,7 +93,7 @@ impl SharedHomeLifecycle for SharedHomeDriver {
         {
             async move {
                 crate::reach::keep_bound(data, node).await?;
-                crate::reach::keep_moved_active(node);
+                crate::reach::keep_moved_active(node, self.0.clone());
                 Ok(())
             }
             .boxed()
@@ -105,15 +123,15 @@ impl SharedHomeLifecycle for SharedHomeDriver {
         }
     }
 
-    fn settle_started(&self, data: &Path) -> Result<()> {
+    fn settle_started<'a>(&'a self, data: &'a Path) -> futures::future::BoxFuture<'a, Result<()>> {
         #[cfg(feature = "vera")]
         {
-            crate::role::settle_started(data)
+            crate::switch::run_blocking_record(data, crate::role::settle_started).boxed()
         }
         #[cfg(not(feature = "vera"))]
         {
             let _ = data;
-            Ok(())
+            async { Ok(()) }.boxed()
         }
     }
 

@@ -42,6 +42,7 @@ import type { EventSourceSaveRequest } from "../generated/EventSourceSaveRequest
 import type { EventSourceDeleteRequest } from "../generated/EventSourceDeleteRequest.js";
 import type { BackendHealth } from "../types/backendHealth.js";
 import type { ManagedServerStatus } from "../generated/ManagedServerStatus.js";
+import type { NodeReachView } from "../generated/NodeReachView.js";
 import type { AgentWorkspaceRoot } from "../generated/AgentWorkspaceRoot.js";
 import type { JoinHistoryView } from "../generated/JoinHistoryView.js";
 import type { JoinMemberView } from "../generated/JoinMemberView.js";
@@ -227,6 +228,12 @@ export type DesktopApiAdapter = {
     disposition?: HomeResetDisposition,
     fullReset?: boolean,
   ) => Promise<ManagedServerResetResult>;
+  /** Present where no node runs beside this app: previews, or with a
+      confirmation retires, the app's identity, node connections and history. */
+  resetClient?: (
+    confirmation?: string,
+    disposition?: HomeResetDisposition,
+  ) => Promise<ManagedServerResetResult>;
   repairManagedServer?: () => Promise<ManagedServerRepairResult>;
   quitDesktop?: () => Promise<void>;
   validateManagedServerRoot?: (path: string) => Promise<string>;
@@ -260,12 +267,21 @@ export type DesktopApiAdapter = {
   setManagedServerAutoStart?: (
     enabled: boolean,
   ) => Promise<ManagedServerStatus>;
+  /** where the local node listens for other devices, and the addresses of
+   *  this computer it may listen on */
+  managedServerReach?: () => Promise<NodeReachView>;
+  /** listens on one of those addresses, or `null` for this computer only,
+   *  restarting the local node */
+  setManagedServerReach?: (
+    address: string | null,
+  ) => Promise<ManagedServerStatus>;
   setSelectedNode: (nodeDid: string | null) => Promise<void>;
 
   reconnectNode?: (nodeDid: string | null) => Promise<string | null>;
   removeRuntime: (nodeDid: string) => Promise<RuntimeRemoveResponse>;
   renameRuntime: (nodeDid: string, label: string) => Promise<DesktopClientSnapshot>;
   requestRuntimeAccess: (serverAddress: string) => Promise<ClientAccessRequestView>;
+  createRuntimeInvite: (nodeDid: string) => Promise<string>;
   listRuntimeAccess: (nodeDid: string) => Promise<ClientAccessRequestView[]>;
   decideRuntimeAccess: (request: RuntimeAccessDecisionRequest) => Promise<ClientAccessRequestView>;
   /** Take the shared home over on this device with the account key, once the device that ran it is lost. */
@@ -637,7 +653,8 @@ export type JoinRequestCommand =
   | "listJoinRequests"
   | "decideJoinRequest"
   | "listJoinMembers"
-  | "readJoinHistory";
+  | "readJoinHistory"
+  | "createRuntimeInvite";
 
 export type HostAccessCommand =
   | "listAllowedFolders"

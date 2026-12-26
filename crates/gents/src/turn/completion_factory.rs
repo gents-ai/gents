@@ -1,5 +1,8 @@
 use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
+use gents_inference::llm::reasoning::{
+    authoritative_reasoning_capabilities, provider_additional_params, reasoning_profile_params,
+};
 use gents_inference::llm::ToolChoice;
 use serde::Deserialize;
 
@@ -163,6 +166,7 @@ pub(crate) fn loop_config(
         // on the reminder instead of its task.
         summary_at_limit: capture_scope == CaptureScopeKind::Inference,
         no_progress_stop: true,
+        write_within: None,
         max_invalid_tool_calls: agent_config.max_invalid_tool_calls,
         repeated_tool_failure_limit: agent_config.repeated_tool_failure_limit,
         output_obligation_gate: None,
@@ -170,27 +174,6 @@ pub(crate) fn loop_config(
         authored_input: None,
         tool_context: gents_loop::tool::ToolCallEnvelope::default(),
     }
-}
-
-fn authoritative_reasoning_capabilities(
-    params: Option<serde_json::Value>,
-    kind: BackendProviderKind,
-    advertised: Option<&[ReasoningEffort]>,
-) -> Option<serde_json::Value> {
-    if !kind.uses_messages_wire() {
-        return params;
-    }
-    let mut params = params.unwrap_or_else(|| serde_json::json!({}));
-    params[gents_inference::clients::claude_messages::ADVERTISED_REASONING_EFFORTS_PARAM] =
-        advertised.map_or(serde_json::Value::Null, |values| {
-            serde_json::Value::Array(
-                values
-                    .iter()
-                    .map(|value| serde_json::Value::String(value.as_str().to_string()))
-                    .collect(),
-            )
-        });
-    Some(params)
 }
 
 /// Builds compatible turn settings for an in-flight profile adoption while
@@ -254,6 +237,7 @@ pub(crate) fn loop_config_for_request(
     // The request narrows the agent's ceiling through the owner's rule, so
     // enforcement and the reported budget name the same value.
     config.max_turns = request_turn_budget(agent_config, request)?.turns;
+    config.write_within = request.input.write_within.map(|n| n as usize);
     Ok(config)
 }
 
@@ -588,74 +572,6 @@ fn parse_request_deadline(value: Option<&str>) -> Option<DateTime<Utc>> {
 
 pub(crate) use gents_loop::compaction::merge_optional_params;
 
-/// Maps the inference profile's reasoning effort into each provider's wire
-/// contract (`Runtime.CompletionParameters.reasoning`). An absent profile
-/// setting injects no reasoning default, except ChatGPT Codex.
-///
-/// vLLM only emits chain-of-thought in `message.reasoning` when the request
-/// carries `chat_template_kwargs={"enable_thinking": true}`; hosted
-/// OpenAI-compatible servers reject that key, so it goes only to a `Vllm`
-/// backend. The params are serialized flat into the completion body, so every
-/// key reaches the server at the top level.
-fn reasoning_profile_params(
-    kind: BackendProviderKind,
-    wire_api: OpenAiWireApi,
-    reasoning_effort: Option<ReasoningEffort>,
-) -> Option<serde_json::Value> {
-    let Some(reasoning_effort) = reasoning_effort else {
-        // Profile plumbing may override Codex's shipped `medium` default,
-        // never silently drop it.
-        return matches!(kind, BackendProviderKind::ChatGptCodex).then(|| {
-            serde_json::json!({
-                "reasoning": { "effort": ReasoningEffort::Medium.as_str() }
-            })
-        });
-    };
-    match (kind, wire_api) {
-        (BackendProviderKind::Vllm, OpenAiWireApi::ChatCompletions) => {
-            let mut kwargs = serde_json::Map::from_iter([(
-                "enable_thinking".to_string(),
-                serde_json::Value::Bool(reasoning_effort != ReasoningEffort::None),
-            )]);
-            if reasoning_effort != ReasoningEffort::None {
-                kwargs.insert(
-                    "reasoning_effort".to_string(),
-                    serde_json::Value::String(reasoning_effort.as_str().to_string()),
-                );
-            }
-            Some(serde_json::json!({ "chat_template_kwargs": kwargs }))
-        }
-        (BackendProviderKind::OpenAiCompatible, OpenAiWireApi::ChatCompletions) => {
-            Some(serde_json::json!({ "reasoning_effort": reasoning_effort.as_str() }))
-        }
-        (
-            BackendProviderKind::OpenAiCompatible | BackendProviderKind::Vllm,
-            OpenAiWireApi::Responses,
-        )
-        | (BackendProviderKind::OpenRouter, _)
-        | (BackendProviderKind::ChatGptCodex, _) => Some(serde_json::json!({
-            "reasoning": { "effort": reasoning_effort.as_str() }
-        })),
-        // Grok models 400 on a forced reasoning.effort.
-        (BackendProviderKind::XaiGrokOAuth, _) => None,
-        (
-            BackendProviderKind::ClaudeCliSubscription
-            | BackendProviderKind::AnthropicApiKey
-            | BackendProviderKind::AnthropicCompatible
-            | BackendProviderKind::ClaudeBedrock
-            | BackendProviderKind::ClaudeVertex
-            | BackendProviderKind::ClaudeFoundry
-            | BackendProviderKind::ClaudeAnthropicAws
-            | BackendProviderKind::ClaudeMantle
-            | BackendProviderKind::ClaudeGoogleCloud
-            | BackendProviderKind::ClaudeGateway,
-            _,
-        ) => Some(serde_json::json!({
-            "output_config": { "effort": reasoning_effort.as_str() }
-        })),
-    }
-}
-
 /// Whether final rendered provider params explicitly switch reasoning off.
 /// Claude's `output_config.effort` does not switch thinking off, and Grok
 /// receives no effort, so neither counts.
@@ -675,53 +591,6 @@ pub(crate) fn params_disable_reasoning(params: Option<&serde_json::Value>) -> bo
             params.pointer(path).and_then(serde_json::Value::as_str)
                 == Some(ReasoningEffort::None.as_str())
         })
-}
-
-/// xAI and OpenAI retain Responses requests by default, so API-key backends at
-/// those endpoints ask for `store: false` (`PromptAssembly.ResponsesStorage.storage`).
-/// xAI also requests encrypted reasoning unconditionally; OpenAI rejects that
-/// include on non-reasoning models, so the Responses codec adds it only when
-/// `reasoning` is set.
-fn provider_additional_params(
-    kind: BackendProviderKind,
-    wire: gents_loop::openai_wire::OpenAiWireApi,
-    endpoint: &str,
-) -> Option<serde_json::Value> {
-    match kind {
-        BackendProviderKind::OpenAiCompatible
-            if wire == gents_loop::openai_wire::OpenAiWireApi::Responses
-                && gents_inference::backends::setup::is_xai_api_endpoint(endpoint) =>
-        {
-            Some(serde_json::json!({
-                "store": false,
-                "include": [gents_loop::provider_patches::ENCRYPTED_REASONING_INCLUDE],
-            }))
-        }
-        BackendProviderKind::OpenAiCompatible
-            if wire == gents_loop::openai_wire::OpenAiWireApi::Responses
-                && gents_inference::backends::setup::is_openai_api_endpoint(endpoint) =>
-        {
-            Some(serde_json::json!({
-                "store": false,
-            }))
-        }
-        BackendProviderKind::OpenAiCompatible | BackendProviderKind::Vllm => None,
-        BackendProviderKind::OpenRouter => Some(serde_json::json!({
-            "provider": { "require_parameters": true }
-        })),
-        BackendProviderKind::ChatGptCodex
-        | BackendProviderKind::XaiGrokOAuth
-        | BackendProviderKind::ClaudeCliSubscription
-        | BackendProviderKind::AnthropicApiKey
-        | BackendProviderKind::AnthropicCompatible
-        | BackendProviderKind::ClaudeBedrock
-        | BackendProviderKind::ClaudeVertex
-        | BackendProviderKind::ClaudeFoundry
-        | BackendProviderKind::ClaudeAnthropicAws
-        | BackendProviderKind::ClaudeMantle
-        | BackendProviderKind::ClaudeGoogleCloud
-        | BackendProviderKind::ClaudeGateway => None,
-    }
 }
 
 fn request_additional_params(

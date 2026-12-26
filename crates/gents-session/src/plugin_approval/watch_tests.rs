@@ -403,6 +403,21 @@ async fn native_watch_advertises_only_while_a_prompt_is_subscribed() {
     task.abort();
 }
 
+#[test]
+fn listener_renewal_does_not_recreate_a_removed_home() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let prompts = subscribed_prompt();
+    let active = prompts.changes();
+    let (send, _receive) = mpsc::channel(1);
+    let watch = super::renew(&home, &send, &active, None).unwrap();
+    std::fs::remove_dir_all(&home).unwrap();
+    assert!(super::renew(&home, &send, &active, Some(watch)).is_none());
+    assert!(approval::mark_listening(&home).is_err());
+    assert!(!home.exists());
+}
+
 #[nuclei::test]
 async fn an_unavailable_queue_does_not_advertise_a_prompt_listener() {
     let home = tempfile::tempdir().unwrap();

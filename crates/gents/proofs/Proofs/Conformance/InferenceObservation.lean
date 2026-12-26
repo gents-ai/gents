@@ -1,5 +1,5 @@
 import Proofs.Clients.ClientShell.InferenceObservation
-import Proofs.Conformance.Family
+import Proofs.Conformance.Functions.Session
 
 namespace Conformance.InferenceObservation
 open ClientInferenceObservation
@@ -9,7 +9,8 @@ private def other : Target := ⟨"node", "other", "request", "generation"⟩
 private def otherGeneration : Target := ⟨"node", "session", "request", "new-generation"⟩
 private def initial : State := ⟨0, some target, false, none⟩
 
-deriving instance Lean.ToJson for Target, Activity, Observation
+deriving instance Lean.ToJson for Target, Activity, Observation, LiveSignal, ActivityLine
+attribute [conformance_function] ClientInferenceObservation.activityLine
 
 inductive ActionKind where
   | receive

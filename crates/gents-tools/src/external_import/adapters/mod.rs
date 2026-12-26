@@ -2,6 +2,7 @@ pub(crate) mod agy;
 pub(crate) mod claude;
 pub(crate) mod codex;
 pub(crate) mod grok;
+pub(crate) mod omp;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -34,7 +35,7 @@ pub struct DiscoveryContext<'a> {
 }
 
 /// Extension seam for local external agent homes (`~/.claude`, `~/.codex`,
-/// `~/.gemini/antigravity-cli`, `~/.grok`, and future adapters such as `~/.omp`).
+/// `~/.gemini/antigravity-cli`, `~/.grok`, `~/.omp/agent`).
 ///
 /// Implementations must be pure local filesystem readers that never touch
 /// secret files, never follow symlinks outside their root, and push discovered
@@ -57,9 +58,15 @@ static CLAUDE_ADAPTER: claude::ClaudeAdapter = claude::ClaudeAdapter;
 static CODEX_ADAPTER: codex::CodexAdapter = codex::CodexAdapter;
 static AGY_ADAPTER: agy::AgyAdapter = agy::AgyAdapter;
 static GROK_ADAPTER: grok::GrokAdapter = grok::GrokAdapter;
+static OMP_ADAPTER: omp::OmpAdapter = omp::OmpAdapter;
 
-static REGISTERED_ADAPTERS: [&dyn ExternalSourceAdapter; 4] =
-    [&CLAUDE_ADAPTER, &CODEX_ADAPTER, &AGY_ADAPTER, &GROK_ADAPTER];
+static REGISTERED_ADAPTERS: [&dyn ExternalSourceAdapter; 5] = [
+    &CLAUDE_ADAPTER,
+    &CODEX_ADAPTER,
+    &AGY_ADAPTER,
+    &GROK_ADAPTER,
+    &OMP_ADAPTER,
+];
 
 /// All built-in external source adapters in deterministic registration order.
 pub fn registered_adapters() -> &'static [&'static dyn ExternalSourceAdapter] {

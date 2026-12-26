@@ -51,7 +51,7 @@ heap-profiling = ["dep:tikv-jemallocator"]
 # Release builds enable it (`make release-cli` and the release workflows);
 # workspace builds and tests leave it off because it adds the Vera node and
 # its consensus library to the build.
-vera = ["gents-host/vera", "gents-client-ops/vera", "gents-shared-home/vera"]
+vera = ["gents-host/vera", "gents-client-ops/vera", "gents-shared-home/vera", "dep:hex", "dep:zeroize", "futures-util/io"]
 schema-gen = [
     "gents-loop/schema-gen",
     "gents-documents/schema-gen",
@@ -102,6 +102,7 @@ iana-time-zone = "0.1"
 identity.workspace = true
 query.workspace = true
 hostname.workspace = true
+hex = { version = "0.4", optional = true }
 p2p.workspace = true
 edge.workspace = true
 net.workspace = true
@@ -113,6 +114,7 @@ sha2.workspace = true
 serde_yaml.workspace = true
 tracing.workspace = true
 uuid.workspace = true
+zeroize = { workspace = true, optional = true }
 url = "2"
 webbrowser = "1"
 semver = "1"
@@ -120,7 +122,7 @@ tempfile = "3"
 # `gents __docs-bundle --archive` packs the reference bundle itself so its
 # bytes do not depend on the host tar.
 tar = "0.4"
-wait-timeout = "0.2"
+notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
 afterburner-cloud = { git = "https://github.com/afterburner-sh/afterburner.git", rev = "3b05159f6945331919cc90e026759225fbb6d44e", default-features = false }
 
 [target.'cfg(target_os = "macos")'.dependencies]
@@ -142,7 +144,6 @@ tikv-jemallocator = { version = "0.7", optional = true, features = ["profiling"]
 libc = "0.2"
 
 [dev-dependencies]
-notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
 gents-cli = { path = ".", features = ["schema-gen"] }
 gents-desktop-core = { workspace = true, features = ["test-fixtures", "typescript"] }
 gents-workspace-hack = { workspace = true }

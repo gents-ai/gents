@@ -25,6 +25,7 @@ import { preferences, useHiddenAgents, useHiddenNodes, useOpenOn } from "@/prefe
 import { Group, Row, StackedRow } from "../agent/rows";
 import { NodeAvatar, nodeAvatarOf } from "../AgentAvatar";
 import { AppIdentityRow } from "./AppIdentityRow";
+import { StartFreshRow } from "./StartFreshRow";
 
 /* the choice that names no node: listed above the groups, and kept by any
    search, so the setting can always be cleared */
@@ -269,6 +270,7 @@ export function NodesGroup() {
         )}
       </StackedRow>
       <AppIdentityRow />
+      <StartFreshRow />
     </Group>
   );
 }

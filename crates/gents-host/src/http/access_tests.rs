@@ -92,6 +92,7 @@ fn runtime_routes(endpoint: &str, owner: &PrincipalIdentity) -> axum::Router {
     let (runtime, observation) = crate::http::router::empty_activation_state();
     crate::http::runtime_contract_router(
         crate::http::router::RouterIdentity {
+            advertised_graphql: None,
             graphql: format!("{endpoint}/api/v0/graphql"),
             p2p_graphql: gents_store::config_client::GraphqlEndpoint::as_principal(
                 format!("{endpoint}/api/v0/graphql"),

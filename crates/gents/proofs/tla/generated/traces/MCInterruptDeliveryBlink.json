@@ -1,0 +1,82 @@
+{
+  "config": "MCInterruptDeliveryBlink",
+  "constants": {
+    "Fault": "Blink"
+  },
+  "expect": "violates StableFeedback",
+  "spec": "InterruptDelivery",
+  "steps": [
+    {
+      "action": "Commit",
+      "actor": null,
+      "after": {
+        "cancelled": false,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "initial",
+        "writing": true
+      },
+      "before": {
+        "cancelled": false,
+        "committed": false,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "initial",
+        "writing": true
+      }
+    },
+    {
+      "action": "Notice",
+      "actor": null,
+      "after": {
+        "cancelled": false,
+        "committed": true,
+        "display": "stopping",
+        "failed": false,
+        "feed": false,
+        "seen": "stopping",
+        "step": "initial",
+        "writing": true
+      },
+      "before": {
+        "cancelled": false,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "initial",
+        "writing": true
+      }
+    },
+    {
+      "action": "Refresh",
+      "actor": null,
+      "after": {
+        "cancelled": false,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "stopping",
+        "step": "initial",
+        "writing": true
+      },
+      "before": {
+        "cancelled": false,
+        "committed": true,
+        "display": "stopping",
+        "failed": false,
+        "feed": false,
+        "seen": "stopping",
+        "step": "initial",
+        "writing": true
+      }
+    }
+  ]
+}

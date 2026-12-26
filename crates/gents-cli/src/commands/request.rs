@@ -93,7 +93,7 @@ async fn request_submit(args: RequestSubmitArgs) -> Result<()> {
     let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
     let node_did = resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?;
     let content = resolve_request_content(args.content.as_deref(), args.content_file.as_deref())?;
-    let valid_until = parse_valid_until_flag(args.valid_until.as_deref())?;
+    let valid_until = parse_valid_until_flag(args.valid_until.as_deref(), args.steer)?;
     let mut input = args
         .input
         .as_deref()
@@ -103,6 +103,9 @@ async fn request_submit(args: RequestSubmitArgs) -> Result<()> {
         .unwrap_or_default();
     if let Some(turns) = args.max_turns {
         input.max_turns = Some(turns);
+    }
+    if let Some(calls) = args.write_within {
+        input.write_within = Some(calls);
     }
     let access = ConfigAccess::Graphql(graphql);
     let signer = client_signer(&access)?;

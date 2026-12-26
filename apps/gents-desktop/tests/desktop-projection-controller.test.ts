@@ -34,6 +34,293 @@ function controller(
 }
 
 describe("createProjectionController", () => {
+  it.each([
+    "full",
+    "snapshot",
+    "checkHealth",
+    "storeUpdate",
+    "checkStore",
+    "session",
+    "selection",
+    "reread",
+    "sessionDelta",
+    "sessionEvent",
+    "owed",
+  ] as const)(
+    "does not move the index ahead of %s joined by a foreground request",
+    async (scope) => {
+      vi.useFakeTimers();
+      const session = deferred<DesktopSessionSnapshot | null>();
+      const refreshSession = vi.fn(() => session.promise);
+      const refreshSnapshot = vi.fn(async () => {});
+      const projection = controller({
+        canOverlapForeground: () => true,
+        readSessionUpdate: async () => 700,
+        refreshSession,
+        refreshSnapshot,
+      });
+      try {
+        if (scope === "owed") await requested(projection, "sessionDelta");
+        const first = projection.request("mobileForeground");
+        if (scope !== "owed") void projection.request(scope);
+        void projection.request("mobileForeground");
+        await vi.advanceTimersByTimeAsync(BURST_MS);
+        expect(refreshSession).toHaveBeenCalledOnce();
+        expect(refreshSnapshot).not.toHaveBeenCalled();
+        session.resolve({ turnState: "completed" } as DesktopSessionSnapshot);
+        await first;
+        await vi.runOnlyPendingTimersAsync();
+        expect(refreshSession).toHaveBeenCalledOnce();
+        expect(refreshSnapshot).toHaveBeenCalledOnce();
+      } finally {
+        projection.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each(["session", "list"])(
+    "waits for the shared foreground burst after %s settles first",
+    async (first) => {
+      vi.useFakeTimers();
+      const session = deferred<null>();
+      const list = deferred();
+      const refreshSession = vi.fn(() => session.promise);
+      const refreshSnapshot = vi.fn(() => list.promise);
+      const projection = controller({
+        canOverlapForeground: () => true,
+        refreshSession,
+        refreshSnapshot,
+      });
+      try {
+        const settled = vi.fn();
+        const done = projection.request("mobileForeground").then(settled);
+        const joined = projection.request("mobileForeground").then(settled);
+        await vi.advanceTimersByTimeAsync(BURST_MS);
+        expect(refreshSession).toHaveBeenCalledBefore(refreshSnapshot);
+        if (first === "session") session.resolve(null);
+        else list.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(settled).not.toHaveBeenCalled();
+        if (first === "session") list.resolve();
+        else session.resolve(null);
+        await Promise.all([done, joined]);
+        expect(refreshSession).toHaveBeenCalledOnce();
+        expect(refreshSnapshot).toHaveBeenCalledOnce();
+      } finally {
+        projection.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("keeps a later foreground pass serial while the first list is in flight", async () => {
+    vi.useFakeTimers();
+    const first = deferred<null>();
+    const second = deferred<null>();
+    const list = deferred();
+    const refreshSession = vi
+      .fn(() => second.promise)
+      .mockReturnValueOnce(first.promise);
+    const refreshSnapshot = vi.fn(async () => {}).mockReturnValueOnce(list.promise);
+    const projection = controller({
+      canOverlapForeground: () => true,
+      refreshSession,
+      refreshSnapshot,
+    });
+    try {
+      const shown = projection.request("mobileForeground");
+      await vi.advanceTimersByTimeAsync(BURST_MS);
+      expect(refreshSnapshot).toHaveBeenCalledOnce();
+      const focused = projection.request("mobileForeground");
+      first.resolve(null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refreshSession).toHaveBeenCalledTimes(2);
+      list.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refreshSnapshot).toHaveBeenCalledOnce();
+      second.resolve(null);
+      await Promise.all([shown, focused]);
+      expect(refreshSnapshot).toHaveBeenCalledTimes(2);
+    } finally {
+      projection.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("reads a trailing health notice even when both foreground replies arrive together", async () => {
+    vi.useFakeTimers();
+    const session = deferred<null>();
+    const list = deferred();
+    const later = deferred();
+    const refreshSnapshot = vi
+      .fn(() => later.promise)
+      .mockReturnValueOnce(list.promise);
+    const projection = controller({
+      canOverlapForeground: () => true,
+      refreshSession: () => session.promise,
+      refreshSnapshot,
+    });
+    try {
+      const done = projection.request("mobileForeground");
+      await vi.advanceTimersByTimeAsync(BURST_MS);
+      expect(refreshSnapshot).toHaveBeenCalledOnce();
+      const settled = vi.fn();
+      const trailing = projection.request("snapshot").then(settled);
+      session.resolve(null);
+      list.resolve();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refreshSnapshot).toHaveBeenCalledTimes(2);
+      expect(settled).not.toHaveBeenCalled();
+      later.resolve();
+      await Promise.all([done, trailing]);
+    } finally {
+      projection.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([0, 1])(
+    "bounds mobile supersession when read %i settles first",
+    async (first) => {
+      vi.useFakeTimers();
+      const reads = [deferred(), deferred()];
+      let current = "a";
+      const seen: (string | null)[] = [];
+      const projection = controller({
+        currentSessionId: () => current,
+        refreshSession: async (id) => {
+          seen.push(id);
+          await reads[seen.length - 1]?.promise;
+          return null;
+        },
+      });
+      try {
+        const done = projection.request("session");
+        await vi.advanceTimersByTimeAsync(BURST_MS);
+        current = "b";
+        void projection.request("selection");
+        await vi.advanceTimersByTimeAsync(0);
+        expect(seen).toEqual(["a", "b"]);
+        current = "c";
+        void projection.request("selection");
+        await vi.advanceTimersByTimeAsync(BURST_MS);
+        expect(seen).toEqual(["a", "b"]);
+        current = "d";
+        void projection.request("selection");
+        reads[first]!.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(seen).toEqual(["a", "b", "d"]);
+        reads[1 - first]!.resolve();
+        await done;
+      } finally {
+        projection.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each(["sessionDelta", "sessionEvent"] as const)(
+    "keeps the previous turn's list read on selection during %s",
+    async (scope) => {
+      vi.useFakeTimers();
+      let selected = "a";
+      const closed = deferred();
+      const refreshSnapshot = vi.fn(async () => {});
+      const projection = controller({
+        currentSessionId: () => selected,
+        refreshSnapshot,
+        readSessionUpdate: async () => {
+          await closed.promise;
+          return null;
+        },
+        refreshSession: async (id) => {
+          if (id === "a") await closed.promise;
+          return null;
+        },
+      });
+      try {
+        const done = projection.request(scope);
+        await vi.advanceTimersByTimeAsync(BURST_MS);
+        selected = "b";
+        void projection.request("selection");
+        await vi.advanceTimersByTimeAsync(0);
+        await done;
+        expect(refreshSnapshot).toHaveBeenCalledOnce();
+      } finally {
+        closed.resolve();
+        projection.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it.each(["queued", "deferred"])(
+    "pays the old turn's %s list read when selecting a new session",
+    async (phase) => {
+      vi.useFakeTimers();
+      const refreshSnapshot = vi.fn(async () => {});
+      let selected = "a";
+      const projection = controller({
+        currentSessionId: () => selected,
+        readSessionUpdate: async () => 700,
+        refreshSnapshot,
+      });
+      try {
+        void projection.request("sessionDelta");
+        if (phase === "deferred") await vi.advanceTimersByTimeAsync(BURST_MS);
+        selected = "b";
+        await projection.request("selection");
+        await vi.runOnlyPendingTimersAsync();
+        expect(refreshSnapshot).toHaveBeenCalledOnce();
+      } finally {
+        projection.dispose();
+        vi.useRealTimers();
+      }
+    },
+  );
+
+  it("does not delay a phone selection behind a burst or a live update", async () => {
+    vi.useFakeTimers();
+    const live = deferred();
+    const readSessionUpdate = vi.fn(async () => {
+      await live.promise;
+      return 0;
+    });
+    const refreshSession = vi.fn(async (_session: string | null) => null);
+    const refreshSnapshot = vi.fn(async () => {});
+    let selected = "a";
+    const projection = controller({
+      currentSessionId: () => selected,
+      refreshSession,
+      readSessionUpdate,
+      refreshSnapshot,
+    });
+    try {
+      const first = projection.request("snapshot");
+      void projection.request("selection");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refreshSession).toHaveBeenCalledWith("a");
+      await first;
+      const update = projection.request("storeUpdate");
+      await vi.advanceTimersByTimeAsync(BURST_MS);
+      expect(readSessionUpdate).toHaveBeenCalledOnce();
+      selected = "b";
+      void projection.request("selection");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(refreshSession).toHaveBeenLastCalledWith("b");
+      expect(refreshSnapshot).toHaveBeenCalledTimes(2);
+      live.resolve();
+      await update;
+      await vi.advanceTimersByTimeAsync(BURST_MS);
+      expect(refreshSession).toHaveBeenCalledTimes(2);
+    } finally {
+      live.resolve();
+      projection.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   it("settles a coalesced update burst once its shared snapshot refresh has finished", async () => {
     const session = deferred();
     const fleet = deferred();

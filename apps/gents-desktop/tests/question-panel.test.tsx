@@ -123,6 +123,27 @@ describe("the question panel", () => {
     );
   });
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "leaves Enter to the IME (%j) and sends only the committed answer",
+    (ime) => {
+      const { send } = renderPanel([ask("q-ime", {})]);
+      const field = screen.getByRole("textbox", { name: "Something else" });
+      field.focus();
+      fireEvent.compositionStart(field);
+      fireEvent.change(field, { target: { value: "にほん" } });
+      expect(fireEvent.keyDown(field, { key: "Enter", ...ime })).toBe(true);
+      expect(send).not.toHaveBeenCalled();
+
+      fireEvent.compositionEnd(field, { data: "日本" });
+      fireEvent.change(field, { target: { value: "日本" } });
+      fireEvent.keyDown(field, { key: "Enter" });
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({ answer: { option_ids: [], free_text: "日本" } }),
+      );
+    },
+  );
+
   it("copies a choice into the field to change it, sending the written text", () => {
     const { send } = renderPanel([ask("q2b", {})]);
     fireEvent.click(screen.getByRole("button", { name: "Edit Claude" }));

@@ -103,6 +103,10 @@ def displayTurn (rows : List Row) (selected : Row) : Row :=
     | none =>
       ((subsequent.reverse.find? eligible).map (fun row =>
         turnOf rows (replacementOf rows row))).getD turn
+  else if turn.state = .unclaimed ∧ turn.queuedAfter.isSome then
+    -- A queued sibling can win the claim after their common predecessor ends.
+    (rows.reverse.find? (fun r => r.requester == turn.requester && r.publicInput &&
+      r.state == .active)).getD turn
   else turn
 
 theorem display_uses_subsequent_active_owner (rows : List Row) (selected owner : Row)
@@ -119,10 +123,18 @@ theorem display_keeps_terminal_without_anchor (rows : List Row) (selected : Row)
     displayTurn rows selected = turnOf rows (replacementOf rows selected) := by
   simp [displayTurn, hterminal, hmissing]
 
-theorem display_keeps_nonterminal_turn (rows : List Row) (selected : Row)
-    (h : (turnOf rows (replacementOf rows selected)).state ≠ .terminal) :
+theorem display_keeps_active_turn (rows : List Row) (selected : Row)
+    (h : (turnOf rows (replacementOf rows selected)).state = .active) :
     displayTurn rows selected = turnOf rows (replacementOf rows selected) := by
   simp [displayTurn, h]
+
+theorem queued_sibling_yields_to_owner (rows : List Row) (selected turn owner : Row)
+    (ht : turnOf rows (replacementOf rows selected) = turn)
+    (hq : turn.state = .unclaimed) (ha : turn.queuedAfter.isSome)
+    (ho : rows.reverse.find? (fun r => r.requester == turn.requester && r.publicInput &&
+      r.state == .active) = some owner) :
+    displayTurn rows selected = owner := by
+  simp [displayTurn, ht, hq, ha, ho]
 
 /-- A request's answer follows its physical fold owner and retry successor.
 A queue predecessor can occupy the session's turn without having consumed
@@ -143,7 +155,18 @@ theorem answer_follows_fold_owner (rows : List Row) (fuel : Nat) (row owner : Ro
 
 def queuedBehind (rows : List Row) (turn : Row) : List Row :=
   rows.filter (fun r =>
-    r.state == .unclaimed && r.doc != turn.doc && (turnOf rows r).doc == turn.doc)
+    r.state == .unclaimed && r.doc != turn.doc && r.requester == turn.requester &&
+      ((turnOf rows r).doc == turn.doc ||
+        (turn.state == .active && r.queuedAfter.isSome && r.publicInput &&
+          (turnOf rows r).state == .unclaimed)))
+
+theorem sibling_remains_queued (rows : List Row) (owner input : Row)
+    (hin : input ∈ rows) (howner : owner.state = .active)
+    (hscope : input.requester = owner.requester) (hd : input.doc ≠ owner.doc)
+    (hp : input.publicInput) (hq : input.state = .unclaimed)
+    (ha : input.queuedAfter.isSome) (ht : turnOf rows input = input) :
+    input ∈ queuedBehind rows owner := by
+  simp [queuedBehind, hin, howner, hscope, hd, hp, hq, ha, ht]
 
 /-- The runtime supplies physical requests in receipt-validated native arrival
 order, including requests already taken from its pending listing. The client

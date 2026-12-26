@@ -373,7 +373,7 @@ fn renew(
     activity: &PromptActivity,
     watch: Option<QueueWatch>,
 ) -> Option<QueueWatch> {
-    if !activity.is_active() {
+    if !activity.is_active() || !home.is_dir() {
         return None;
     }
     let watch = match watch {
@@ -411,7 +411,7 @@ fn reread(
     mut watch: QueueWatch,
     pending: &mut PendingQueue,
 ) -> Option<(QueueWatch, Option<Read>)> {
-    if !activity.is_active() {
+    if !activity.is_active() || !home.is_dir() {
         return None;
     }
     if let Err(error) = watch.reattach(home) {

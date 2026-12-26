@@ -222,6 +222,7 @@ impl Fixture {
             )
             .await;
         let mut command = SessionInputEdit {
+            expected_turn_doc_id: None,
             version: SESSION_INPUT_EDIT_VERSION,
             command_id: uuid::Uuid::new_v4().to_string(),
             requester_did: self.identity.did().to_owned(),
@@ -600,6 +601,7 @@ impl ModeledQueue {
             )
             .await;
         let mut command = SessionInputEdit {
+            expected_turn_doc_id: None,
             version: SESSION_INPUT_EDIT_VERSION,
             command_id: format!("command-{}", model.id),
             requester_did: requester.did().to_owned(),
@@ -975,4 +977,34 @@ async fn cryptographically_invalid_receipt_cannot_suppress_valid_edit() {
         .await
         .unwrap());
     assert_eq!(fixture.requests().await.as_array().unwrap().len(), 2);
+}
+
+#[nuclei::test]
+async fn a_delayed_steer_cannot_retarget_a_successor() {
+    let fixture = Fixture::new().await;
+    let mut command = fixture.command().await;
+    command.expected_turn_doc_id = Some(fixture.original.clone());
+    command.signature = fixture
+        .identity
+        .sign(&command.signing_payload())
+        .await
+        .unwrap();
+    let before = fixture.requests().await;
+    let id = fixture.submit(&command).await;
+    process_command(
+        &fixture.node,
+        &fixture.identity,
+        &id,
+        fixture.agent_identity.as_ref(),
+    )
+    .await
+    .unwrap();
+    let rejected = fixture.receipt(&id).await;
+    rejected.validate_for(&command).unwrap();
+    assert_eq!(rejected.outcome, SessionInputEditOutcome::Rejected);
+    assert_eq!(
+        rejected.reason,
+        "The running turn changed. The message remains queued."
+    );
+    assert_eq!(fixture.requests().await, before);
 }

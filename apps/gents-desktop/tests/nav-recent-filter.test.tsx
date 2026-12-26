@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { describe, expect, it } from "vitest";
 
-import { NavPanel } from "@/app/RailFlyout";
+import { NavPanel, RailFlyout } from "@/app/RailFlyout";
+import { navigate } from "@/lib/router";
 import {
   listViews,
   migrateListViews,
@@ -15,7 +16,7 @@ import { isShown, toggleShown } from "@/lib/session-filter";
 import { preferences } from "@/preferences";
 import { sessionKeyOf } from "../src/hooks/fleetStore";
 import { deployment } from "./config-panel-wiring/fixtures";
-import { node, renderIn, testApp } from "./app-fixture";
+import { node, publish, renderIn, renderRouted, testApp } from "./app-fixture";
 
 const summary = (overrides: Partial<SessionSummary>): SessionSummary => ({
   sessionId: "one",
@@ -85,6 +86,70 @@ const recentTitles = () =>
     .filter((t) => t === "Done" || t === "Busy" || t === "Worker");
 
 describe("the side nav's recent sessions filter", () => {
+  it("changes the active link in a closed flyout without rereading session recency", () => {
+    let reads = 0;
+    const [done, busy, sub] = sessions;
+    const worker = {
+      ...sub,
+      get updatedAt() {
+        reads++;
+        return sub.updatedAt;
+      },
+    };
+    const here = node({ sessions: [done, busy, worker] });
+    const nodeDid = deployment.nodeDid;
+    const app = testApp({
+      deployments: [here],
+      selection: { nodeDid, sessionId: "busy" },
+    });
+    const route = { name: "session", nodeDid, sessionId: "busy" } as const;
+    renderRouted(app, route, (current) => (
+      <TooltipProvider>
+        <RailFlyout route={current} mode="hover" settings={null}>
+          {null}
+        </RailFlyout>
+      </TooltipProvider>
+    ));
+    expect(screen.getByText("Busy").closest("[aria-hidden]")).toHaveAttribute(
+      "aria-hidden",
+      "true",
+    );
+    expect(reads).toBeGreaterThan(0);
+    reads = 0;
+    act(() => {
+      app.stores.selection.setState({ sessionId: "done" });
+      navigate({ ...route, sessionId: "done" });
+    });
+    expect(screen.getByText("Done").closest("a")).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(reads).toBe(0);
+
+    const links = () =>
+      within(screen.getByText("Done").closest("ul")!).getAllByRole("link", {
+        hidden: true,
+      });
+    expect(links()[0]).toHaveTextContent("Busy");
+    const updated = { ...done, updatedAt: "2026-10-26T13:00:00Z" };
+    act(() => publish(app, [node({ sessions: [updated, busy, worker] })]));
+    expect(links()[0]).toHaveTextContent("Done");
+  });
+
+  it("keeps pin order outside the recent filter and drops archived pins", () => {
+    const archived = summary({ title: "Archived", archivedAt: "2026-10-26T13:00:00Z" });
+    const [done, , worker] = sessions;
+    for (const pin of [done, archived, worker])
+      preferences.setPinned(sessionKeyOf(pin), true);
+    showNav([...sessions, archived]);
+    const pins = within(screen.getByText("Done").closest("ul")!).getAllByRole("link");
+    expect(pins).toHaveLength(2);
+    expect(pins[0]).toHaveTextContent("Done");
+    expect(pins[1]).toHaveTextContent("Worker");
+    expect(screen.queryByText("Archived")).toBeNull();
+    expect(screen.getByText("Busy")).toBeInTheDocument();
+  });
+
   it("keeps the owning node in pinned and recent session links", () => {
     preferences.setPinned(sessionKeyOf(sessions[0]!), true);
     showNav();

@@ -239,6 +239,27 @@ describe("pending message failed mutations and async controls", () => {
     expect(refreshSession).toHaveBeenCalledWith("s1");
   });
 
+  it("submits only once when Steer is clicked twice before React commits", async () => {
+    const gate = deferred();
+    const onSteer = vi.fn().mockReturnValue(gate.promise);
+    renderIn(
+      testApp(),
+      <PendingTray
+        queued={[turn(entry("a"))]}
+        queue={[entry("a")]}
+        onEdit={vi.fn()}
+        onSteer={onSteer}
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Steer" });
+    act(() => {
+      button.click();
+      button.click();
+    });
+    expect(onSteer).toHaveBeenCalledTimes(1);
+    await act(async () => gate.resolve());
+  });
+
   it("names a failed steer as one, and says when the messages already reached the agent", async () => {
     const stores = shellStores({
       deployments: [deployment],
@@ -261,13 +282,22 @@ describe("pending message failed mutations and async controls", () => {
     const refreshSession = vi
       .fn()
       .mockResolvedValueOnce(reached)
-      .mockResolvedValueOnce(null);
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        ...reached,
+        foldedInputs: [],
+        pendingQueue: [entry("a"), entry("b")],
+      });
     const reportFailure = vi.fn();
     const actions = createChatActions({
       api: {
         steerPendingMessage: vi
           .fn()
-          .mockRejectedValue(new Error("This message is no longer pending.")),
+          .mockRejectedValueOnce(new Error("This message is no longer pending."))
+          .mockRejectedValueOnce(new Error("This message is no longer pending."))
+          .mockRejectedValueOnce(
+            new Error("The running turn changed. The message remains queued."),
+          ),
       } as unknown as DesktopApiAdapter,
       stores,
       project: () => ({}) as ShellProjection,
@@ -288,5 +318,7 @@ describe("pending message failed mutations and async controls", () => {
     );
     await expect(actions.steerPendingMessage(request)).rejects.toThrow();
     expect(reportFailure.mock.lastCall?.[0]).toMatch(/steer the message/);
+    await expect(actions.steerPendingMessage(request)).rejects.toThrow();
+    expect(reportFailure.mock.lastCall?.[0]).toContain("The running turn changed");
   });
 });

@@ -59,16 +59,20 @@ fn recorded(home: &DeviceHome) -> anyhow::Result<(Part, bool)> {
 async fn handed_over(paired: &Paired) -> anyhow::Result<vera_embedded::TermCertificate> {
     let backup_key = paired.key_of(&paired.backup_home)?;
     paired.connected().await?;
-    Ok(hand_over(
+    let vera_embedded::TermAuthorization::Classical(certificate) = hand_over(
         &paired.active,
         &backup_key,
-        paired
+        &[paired
             .backup
             .embedded_vera()
-            .expect("the backup runs its node"),
+            .expect("the backup runs its node") as &dyn crate::TermApprover],
         None,
     )
-    .await?)
+    .await?
+    else {
+        anyhow::bail!("expected a classical fixture certificate")
+    };
+    Ok(certificate)
 }
 
 #[nuclei::test(threads = 4)]
@@ -85,7 +89,6 @@ async fn after_a_handover_each_device_restarts_in_the_part_it_took() -> anyhow::
     take_over(
         &paired.backup_home.data,
         &paired.backup,
-        &paired.backup_home.key,
         certificate.clone(),
     )
     .await?;
@@ -136,9 +139,9 @@ async fn a_switch_whose_part_was_never_recorded_restarts_in_the_part_vera_holds(
     begin(&paired.backup_home.data, PendingSwitch::Active)?;
     paired
         .backup
-        .take_over_embedded_vera(paired.backup_keys()?, certificate.clone())
+        .take_over_embedded_vera(certificate.clone())
         .await?;
-    begin_follow(&paired.active_home.data, &certificate).await?;
+    begin_follow(&paired.active_home.data, &certificate.clone().into()).await?;
     paired
         .active
         .embedded_vera()
@@ -177,7 +180,6 @@ async fn a_device_another_holds_a_later_term_than_restarts_as_its_backup() -> an
     take_over(
         &paired.backup_home.data,
         &paired.backup,
-        &paired.backup_home.key,
         certificate.clone(),
     )
     .await?;

@@ -2864,6 +2864,140 @@ async fn task_authoring_refuses_command_and_gates_hooks_on_host_bash_write() {
 }
 
 #[nuclei::test]
+async fn event_source_create_and_update_validate_graphql_filter_syntax() {
+    let agent_home =
+        gents_session::test_support::AgentHome::start("self-config-event-source-filter").await;
+    agent_home
+        .node_access()
+        .add_collection("type Ticket { status: String priority: String }")
+        .await
+        .expect("install Ticket collection");
+    let mut cfg = config(&["automation"]);
+    cfg.agent_did = agent_home.agent_did().to_owned();
+    let tools = build_runtime_self_config_tools(
+        Arc::default(),
+        agent_home.node.clone(),
+        agent_home.agent_identity.clone(),
+        agent_home.node_identity.clone(),
+        &cfg,
+        Arc::new(crate::plugin_host::NoPluginHost),
+        Arc::new(gents_session::task_run::NoTaskRunService),
+    )
+    .await
+    .expect("build runtime self-config tool");
+    let tool = tools[0].as_ref();
+    let env = gents_loop::tool::ToolCallEnvelope::default();
+
+    let help_out = tool
+        .call(json!({"argv": ["help", "event-source"]}).to_string(), &env)
+        .await
+        .expect("help event-source topic must resolve");
+    assert!(help_out.contains("Filter:"), "{help_out}");
+
+    let invalid_cases = [
+        (
+            json!({"status": {"_eq": "open"}}),
+            "filter must be a string holding a GraphQL object literal",
+            Some(r#"{status: {_eq: \"open\"}}"#),
+        ),
+        (
+            json!(r#"{"status": {"_eq": "open"}}"#),
+            "unquoted GraphQL names",
+            Some(r#"{status: {_eq: "open"}}"#),
+        ),
+        (json!(r#"{status: {_eq: "open"}"#), "unclosed", None),
+        (
+            json!(r#"status == "open""#),
+            "GraphQL object literal",
+            Some(r#"{status: {_eq: "open"}}"#),
+        ),
+    ];
+
+    for (bad_filter, expected_hint, expected_example) in &invalid_cases {
+        let raw = tool
+            .call(
+                json!({
+                    "argv": ["event-source", "create"],
+                    "target_id": "open-tickets",
+                    "set": {"source_collection": "Ticket", "filter": bad_filter}
+                })
+                .to_string(),
+                &env,
+            )
+            .await
+            .expect_err(&format!("invalid filter {bad_filter} must fail on create"))
+            .to_string();
+        let parsed: Value =
+            serde_json::from_str(raw.strip_prefix("tool call error: ").unwrap_or(&raw))
+                .expect("structured error JSON");
+        let msg = parsed["error"].as_str().unwrap();
+        assert!(
+            msg.contains(expected_hint),
+            "create {bad_filter}: expected {expected_hint:?}, got {msg}"
+        );
+        if let Some(example) = expected_example {
+            assert!(
+                msg.contains(example),
+                "create {bad_filter}: expected example {example:?}, got {msg}"
+            );
+        }
+    }
+
+    tool.call(
+        json!({
+            "argv": ["event-source", "create"],
+            "target_id": "open-tickets",
+            "set": {
+                "source_collection": "Ticket",
+                "filter": r#"{status: {_eq: "open"}}"#
+            }
+        })
+        .to_string(),
+        &env,
+    )
+    .await
+    .expect("valid GraphQL filter must succeed on event-source create");
+
+    for (bad_filter, expected_hint, _) in &invalid_cases[..2] {
+        let err = tool
+            .call(
+                json!({
+                    "argv": ["event-source", "update"],
+                    "target_id": "open-tickets",
+                    "set": {"filter": bad_filter}
+                })
+                .to_string(),
+                &env,
+            )
+            .await
+            .expect_err(&format!("invalid filter {bad_filter} must fail on update"))
+            .to_string();
+        assert!(
+            err.contains(expected_hint),
+            "update {bad_filter}: expected {expected_hint:?}, got {err}"
+        );
+    }
+
+    for valid_filter in [
+        r#"{_and: [{status: {_eq: "open"}}, {priority: {_neq: "low"}}]}"#,
+        r#"{status: "open"}"#,
+        r#"{status: null}"#,
+    ] {
+        tool.call(
+            json!({
+                "argv": ["event-source", "update"],
+                "target_id": "open-tickets",
+                "set": {"filter": valid_filter}
+            })
+            .to_string(),
+            &env,
+        )
+        .await
+        .unwrap_or_else(|e| panic!("valid filter {valid_filter:?} must succeed on update: {e}"));
+    }
+}
+
+#[nuclei::test]
 async fn engineer_updates_user_installed_event_source_collection_and_trigger() {
     use gents_documents::{
         apply_desired_state_plan, DesiredStateApplyDocument, DesiredStateApplyPlan,

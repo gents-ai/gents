@@ -75,6 +75,7 @@ pub struct DesktopBridge {
     /// Only native destruction retires a window selection; late IPC cannot
     /// register it again.
     selected_nodes_by_window: BTreeMap<String, Option<String>>,
+    pub(crate) preview: Option<(String, gents_store::local::file_lock::FileLock)>,
     pub updates_task: Option<edge::Task<()>>,
     pub approvals_watch_task: Option<edge::Task<()>>,
     pub(crate) approvals_prompt_subscriptions:
@@ -128,7 +129,21 @@ impl DesktopBridge {
         };
         let changed = *selected != node_did;
         *selected = node_did;
+        self.retire_unselected_renderer();
         changed
+    }
+
+    fn retire_unselected_renderer(&mut self) {
+        if let Some((local, _)) = &self.preview {
+            if !self
+                .selected_nodes_by_window
+                .values()
+                .flatten()
+                .any(|did| did == local)
+            {
+                self.preview = None;
+            }
+        }
     }
 
     /// Changes a window's selected node and reports whether it changed. The
@@ -164,6 +179,7 @@ impl DesktopAppState {
                 #[cfg(any(unix, windows))]
                 client_host: None,
                 selected_nodes_by_window: BTreeMap::new(),
+                preview: None,
                 updates_task: None,
                 approvals_watch_task: None,
                 approvals_prompt_subscriptions: Default::default(),
@@ -259,6 +275,7 @@ impl DesktopAppState {
             }
         }
         bridge.selected_nodes_by_window.remove(label);
+        bridge.retire_unselected_renderer();
     }
 }
 
