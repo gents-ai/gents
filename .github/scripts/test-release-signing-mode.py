@@ -21,6 +21,7 @@ class ReleaseSigningMode(unittest.TestCase):
                    TIMESTAMP_MODE_INPUT="enabled", TIMESTAMP_MODE_VAR="",
                    MACOS_CODESIGN_IDENTITY="test-identity",
                    MACOS_CODESIGN_KEYCHAIN_PASSWORD="test-password",
+                   MACOS_RUNTIME_PROVISION_PROFILE="dGVzdC1wcm9maWxl",
                    MACOS_NOTARY_API_KEY="", MACOS_NOTARY_ISSUER_ID="", MACOS_NOTARY_KEY_ID="")
         env.update(overrides)
         with tempfile.TemporaryDirectory() as tmp:
@@ -45,7 +46,8 @@ class ReleaseSigningMode(unittest.TestCase):
         for override in [dict(GITHUB_REF_TYPE="tag", GITHUB_REF_NAME="v0.21.0-rc2"),
                          dict(RELEASE_VERSION="0.21.0"), dict(GITHUB_EVENT_NAME="push"),
                          dict(DRY_RUN_UNSIGNED_INPUT="true"), dict(TIMESTAMP_MODE_INPUT="none"),
-                         dict(MACOS_CODESIGN_IDENTITY="")]:
+                         dict(MACOS_CODESIGN_IDENTITY=""),
+                         dict(MACOS_RUNTIME_PROVISION_PROFILE="")]:
             with self.subTest(override=override):
                 self.assertNotEqual(self.run_mode(CANDIDATE_INPUT="true", **override)[0], 0)
 
