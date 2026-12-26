@@ -51,7 +51,7 @@ structure DocumentSpec where
   fields : List String
 
 def documentSpec : Collection → DocumentSpec
-  | .node => ⟨"Node", "node_did", "node", ["node_did", "display_name", "enabled", "created_at", "created_by", "tags", "max_request_hop", "avatar"]⟩
+  | .node => ⟨"Node", "node_did", "node", ["node_did", "display_name", "enabled", "created_at", "created_by", "tags", "max_request_hop", "memory_chunking", "avatar"]⟩
   | .defaultAgentSelection => ⟨"DefaultAgentSelection", "node_did", "node", ["node_did", "default_agent_did", "updated_at"]⟩
   | .agent => ⟨"Agent", "agent_did", "agent", ["agent_did", "creation_nonce", "node_did", "display_name", "description", "context_id", "inference_profile_id", "enabled", "tags", "request_workers", "wait_cap", "created_at"]⟩
   | .agentContext => ⟨"AgentContext", "context_id", "agent", ["context_id", "node_did", "display_name", "description", "system_prompt", "message_time_mode", "tools_id", "compaction_id", "skill_ids", "tags"]⟩

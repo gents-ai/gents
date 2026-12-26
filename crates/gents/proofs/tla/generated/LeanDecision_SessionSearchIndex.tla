@@ -41,4 +41,26 @@ decideIndex_table ==
 decideIndex(backlog, activity, trigger, ownership) ==
   decideIndex_table[<<backlog, activity, trigger, ownership>>]
 
+\* Lean `SessionSearchIndex.decideRebuild`.
+decideRebuild_table ==
+  ((((<<"current", "active", "background", "native">> :> "keep"
+      @@ <<"current", "active", "background", "holds_import">> :> "keep")
+     @@ (<<"current", "active", "explicit_reindex", "native">> :> "keep"
+         @@ <<"current", "active", "explicit_reindex", "holds_import">> :> "keep"))
+    @@ ((<<"current", "quiet", "background", "native">> :> "keep"
+         @@ <<"current", "quiet", "background", "holds_import">> :> "keep")
+        @@ (<<"current", "quiet", "explicit_reindex", "native">> :> "keep"
+            @@ <<"current", "quiet", "explicit_reindex", "holds_import">> :> "keep")))
+   @@ (((<<"stale", "active", "background", "native">> :> "defer"
+         @@ <<"stale", "active", "background", "holds_import">> :> "keep")
+        @@ (<<"stale", "active", "explicit_reindex", "native">> :> "rebuild"
+            @@ <<"stale", "active", "explicit_reindex", "holds_import">> :> "rebuild"))
+       @@ ((<<"stale", "quiet", "background", "native">> :> "rebuild"
+            @@ <<"stale", "quiet", "background", "holds_import">> :> "keep")
+           @@ (<<"stale", "quiet", "explicit_reindex", "native">> :> "rebuild"
+               @@ <<"stale", "quiet", "explicit_reindex", "holds_import">> :> "rebuild"))))
+
+decideRebuild(cut, activity, trigger, contents) ==
+  decideRebuild_table[<<cut, activity, trigger, contents>>]
+
 ====

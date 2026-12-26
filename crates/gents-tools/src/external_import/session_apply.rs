@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use anyhow::{Context as _, Result};
 use chrono::Utc;
+use gents_documents::memory_chunking::load_memory_cuts_in_txn;
 use gents_protocol::document_query::{
     fields::{agent_message, agent_session, inference_call},
     Filter, Query, Selection,
@@ -161,7 +162,14 @@ pub(crate) async fn apply_one_session(
         }
     };
 
-    let (previous_chunk_doc_ids, previous_inference_call_doc_ids) = if let Some(prev_sid) =
+    let cut = ctx
+        .access
+        .transact_readonly("external_import.chunk_cut", |txn| {
+            Box::pin(async move { load_memory_cuts_in_txn(txn, ctx.node_did).await })
+        })
+        .await?
+        .session;
+    let (mut previous_chunk_doc_ids, previous_inference_call_doc_ids) = if let Some(prev_sid) =
         previous_session_id.as_deref()
     {
         let chunks = load_active_chunk_state(ctx.access, ctx.node_did, prev_sid)
@@ -190,7 +198,7 @@ pub(crate) async fn apply_one_session(
         && session.inference_calls.len() <= INFERENCE_CALL_TXN_BATCH
     {
         let prepared_chunks =
-            build_session_chunks(&session, &target_session_id, 0, &session.turns, true);
+            build_session_chunks(&session, &target_session_id, 0, &session.turns, true, cut);
         if prepared_chunks.len() <= CHUNK_TXN_BATCH {
             let embeddings = embed_chunks(&prepared_chunks).await?;
             let outcome = ctx
@@ -435,7 +443,7 @@ pub(crate) async fn apply_one_session(
     };
 
     let prepared_chunks: Vec<PreparedChunk> = if created {
-        build_session_chunks(&session, &target_session_id, 0, &session.turns, true)
+        build_session_chunks(&session, &target_session_id, 0, &session.turns, true, cut)
     } else {
         let chunk_state =
             load_active_chunk_state(ctx.access, ctx.node_did, &target_session_id).await?;
@@ -457,14 +465,26 @@ pub(crate) async fn apply_one_session(
                     next_chunk_index,
                     &unindexed_turns,
                     !chunk_state.has_overview,
+                    cut,
                 )
             }
             _ => {
-                let expected =
-                    build_session_chunks(&session, &target_session_id, 0, &session.turns, true);
+                let expected = build_session_chunks(
+                    &session,
+                    &target_session_id,
+                    0,
+                    &session.turns,
+                    true,
+                    cut,
+                );
+                let recut = chunk_state.is_stale(cut);
+                if recut {
+                    previous_chunk_doc_ids.extend(chunk_state.cut_doc_ids);
+                }
                 let mut missing = Vec::new();
                 for mut chunk in expected {
-                    if !chunk_state.existing_hashes.contains(&chunk.content_hash) {
+                    let replaced = recut && chunk.chunk_cut.is_some();
+                    if replaced || !chunk_state.existing_hashes.contains(&chunk.content_hash) {
                         chunk.chunk_index = next_chunk_index;
                         next_chunk_index += 1;
                         missing.push(chunk);

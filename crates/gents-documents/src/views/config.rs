@@ -98,6 +98,7 @@ configuration_view!(
         CREATED_AT,
         CREATED_BY,
         MAX_REQUEST_HOP,
+        MEMORY_CHUNKING,
         TAGS,
     ]
 );

@@ -255,7 +255,7 @@ pub use txn::{
     is_runtime_actor_authority_error, required_authority, ActingPrincipal, CallbackAgentSelection,
     ConfigApplyTxn, ConfigCursor, EventCursorSeedOutcome, IdempotentTransactionRetry,
     NativeOperationAbandoned, ReceiptWriteError, ReentrantEmbeddedWrite, RequiredAuthority,
-    RuntimeActorAuthorityError, RuntimePath, TransactionFinalityError,
+    RuntimeActorAuthorityError, RuntimeHopCapError, RuntimePath, TransactionFinalityError,
 };
 #[cfg(all(feature = "embedded-node", any(test, feature = "test-fixtures")))]
 pub use txn::{arm_node_operation_commit_timeout, NodeOperationFaultHandle};

@@ -4117,6 +4117,89 @@
       ],
       "type": "object"
     },
+    "MemoryChunking": {
+      "additionalProperties": false,
+      "description": "How this Node cuts text into searchable chunks.",
+      "properties": {
+        "ingest_chars": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Characters in one fact `memory ingest` stores, 200 to 16000. Facts\nalready stored keep their text. Unset is 2000.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "ingest_overlap_chars": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Characters consecutive facts from one message share, at most half of\n`ingest_chars`. Unset is 0.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "session_chars": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Characters in one chunk of the session index, 200 to 16000. A change\ncuts indexed sessions again. Unset is 4000.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "session_overlap_chars": {
+          "anyOf": [
+            {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Characters the pieces of one message longer than a chunk share, at most\nhalf of `session_chars`. A change cuts indexed sessions again. Unset is\n300.",
+          "x-gents-substitution-kind": "integer"
+        }
+      },
+      "type": "object"
+    },
     "MemoryRecall": {
       "additionalProperties": false,
       "description": "Automatic recall of stored memory into a request's context.",
@@ -4328,6 +4411,17 @@
           ],
           "description": "Optional admission bound on a request's causal hop; absent disables the cap.",
           "x-gents-substitution-kind": "integer"
+        },
+        "memory_chunking": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MemoryChunking"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How this node cuts text for the session index and `memory ingest`."
         },
         "node_did": {
           "type": "string"

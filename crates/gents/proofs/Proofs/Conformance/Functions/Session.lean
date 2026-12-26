@@ -114,9 +114,9 @@ end TranscriptInputOrigin
 namespace SessionSearchIndex
 
 deriving instance Lean.ToJson for Backlog, RequestActivity, TriggerKind, TailOwnership,
-  IndexDecision, WatermarkCheck, CommitDecision
+  IndexDecision, WatermarkCheck, CommitDecision, CutCheck, SessionContents, RebuildDecision
 
-attribute [conformance_function] decideIndex decideCommit
+attribute [conformance_function] decideIndex decideCommit decideRebuild
 
 end SessionSearchIndex
 

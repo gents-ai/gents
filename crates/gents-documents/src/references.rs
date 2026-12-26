@@ -571,7 +571,10 @@ impl ConfigReferences {
             }
         }
         match collection {
-            Collection::Node => {}
+            Collection::Node => {
+                let doc: crate::Node = decode(value)?;
+                crate::memory_chunking::MemoryCuts::resolve(doc.memory_chunking.as_ref())?;
+            }
             Collection::DefaultAgentSelection => {
                 let doc: DefaultAgentSelection = decode(value)?;
                 if let Some(default) = doc.selected() {

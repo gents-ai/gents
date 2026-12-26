@@ -1,5 +1,5 @@
 ---- MODULE SessionSearchIndexer ----
-\* lean: SessionSearchIndex.decideIndex, SessionSearchIndex.decideCommit
+\* lean: SessionSearchIndex.decideIndex, SessionSearchIndex.decideCommit, SessionSearchIndex.decideRebuild
 \* crates: gents-tools, gents
 (***************************************************************************)
 (* Concurrent interleaving of live native session indexing:                 *)
@@ -16,6 +16,12 @@
 (* - An explicit operator `gents sessions reindex` (`"reindex"`) may run    *)
 (*   concurrently with `"daemon"`; either worker may crash mid-embedding.   *)
 (*                                                                          *)
+(* - An operator may change the configured chunk cut (`configuredCut`). A    *)
+(*   pass that finds a chunk with another cut asks Lean `decideRebuild`,    *)
+(*   and a rebuild supersedes every active chunk in the transaction that    *)
+(*   writes their replacements. The commit fence is the next free chunk     *)
+(*   index, which appends and rebuilds both consume.                        *)
+(*                                                                          *)
 (* GREEN `MCSessionSearchIndexerGreen`: watermark fencing, quiet flush,     *)
 (* and periodic sweep all enabled -> contiguous gap-free chunks with zero   *)
 (* overlap, and every committed message is eventually indexed.              *)
@@ -25,6 +31,10 @@
 (* dropped subscription wake leaves a settled session unindexed forever.    *)
 (* RED `MCSessionSearchIndexerSkipQuietFlush`: deferring partial tails even *)
 (* when the session is quiet leaves the final turn unindexed forever.       *)
+(* RED `MCSessionSearchIndexerSupersedeFirst`: superseding the old cut      *)
+(* before its replacement is written loses indexed messages from search.    *)
+(* RED `MCSessionSearchIndexerIgnoreStaleCut`: a sweep that does not read   *)
+(* the chunks' own cut leaves a settled session on the old one forever.     *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences, LeanDecision_SessionSearchIndex
 
@@ -36,7 +46,10 @@ CONSTANTS
   MaxCrashes,
   CheckWatermark,
   EnableSweep,
-  RespectQuietFlush
+  RespectQuietFlush,
+  MaxCutChanges,
+  AtomicRebuild,
+  RebuildStaleCut
 
 Workers == {"daemon", "reindex"}
 
@@ -51,18 +64,32 @@ VARIABLES
   snapWatermark,
   snapEnd,
   droppedWakes,
-  crashes
+  crashes,
+  configuredCut,
+  nextIndex,
+  snapIndex,
+  snapCut,
+  snapRebuild
+
+cutVars == <<configuredCut, nextIndex, snapIndex, snapCut, snapRebuild>>
 
 vars == <<committedSeq, requestsStarted, activity, watermark, chunks, wakePending,
-          workerState, snapWatermark, snapEnd, droppedWakes, crashes>>
+          workerState, snapWatermark, snapEnd, droppedWakes, crashes, cutVars>>
 
 BacklogOf(seq, wm) ==
   IF seq <= wm THEN "empty"
   ELSE IF (seq - wm) >= BatchThreshold THEN "batch_ready"
   ELSE "under_batch"
 
-WatermarkCheckOf(snapWm, curWm, targetEnd) ==
-  IF curWm = snapWm THEN "matches_snapshot"
+StaleCut == \E i \in 1..Len(chunks) : chunks[i].cut # configuredCut
+
+RebuildOf(trigger) ==
+  IF RebuildStaleCut
+    THEN decideRebuild(IF StaleCut THEN "stale" ELSE "current", activity, trigger, "native")
+    ELSE "keep"
+
+WatermarkCheckOf(snapIdx, curIdx, curWm, targetEnd) ==
+  IF curIdx = snapIdx THEN "matches_snapshot"
   ELSE IF curWm >= targetEnd THEN "already_covered"
   ELSE "advanced_partially"
 
@@ -77,6 +104,11 @@ TypeOK ==
   /\ snapEnd \in [Workers -> 0..MaxSeq]
   /\ droppedWakes \in 0..MaxDroppedWakes
   /\ crashes \in 0..MaxCrashes
+  /\ configuredCut \in 0..MaxCutChanges
+  /\ nextIndex \in Nat
+  /\ snapIndex \in [Workers -> Nat]
+  /\ snapCut \in [Workers -> 0..MaxCutChanges]
+  /\ snapRebuild \in [Workers -> BOOLEAN]
 
 Init ==
   /\ committedSeq = 0
@@ -90,6 +122,20 @@ Init ==
   /\ snapEnd = [w \in Workers |-> 0]
   /\ droppedWakes = 0
   /\ crashes = 0
+  /\ configuredCut = 0
+  /\ nextIndex = 1
+  /\ snapIndex = [w \in Workers |-> 1]
+  /\ snapCut = [w \in Workers |-> 0]
+  /\ snapRebuild = [w \in Workers |-> FALSE]
+
+(* Operator *)
+
+ChangeCut ==
+  /\ configuredCut < MaxCutChanges
+  /\ configuredCut' = configuredCut + 1
+  /\ UNCHANGED <<committedSeq, requestsStarted, activity, watermark, chunks, wakePending,
+                 workerState, snapWatermark, snapEnd, droppedWakes, crashes,
+                 nextIndex, snapIndex, snapCut, snapRebuild>>
 
 (* TurnPublisher *)
 
@@ -100,7 +146,7 @@ StartRequest ==
   /\ activity' = "active"
   /\ requestsStarted' = requestsStarted + 1
   /\ UNCHANGED <<committedSeq, watermark, chunks, wakePending,
-                 workerState, snapWatermark, snapEnd, droppedWakes, crashes>>
+                 workerState, snapWatermark, snapEnd, droppedWakes, crashes, cutVars>>
 
 PublishMessageDelivered ==
   /\ activity = "active"
@@ -108,7 +154,7 @@ PublishMessageDelivered ==
   /\ committedSeq' = committedSeq + 1
   /\ wakePending' = TRUE
   /\ UNCHANGED <<requestsStarted, activity, watermark, chunks, workerState,
-                 snapWatermark, snapEnd, droppedWakes, crashes>>
+                 snapWatermark, snapEnd, droppedWakes, crashes, cutVars>>
 
 PublishMessageDroppedWake ==
   /\ activity = "active"
@@ -117,14 +163,14 @@ PublishMessageDroppedWake ==
   /\ committedSeq' = committedSeq + 1
   /\ droppedWakes' = droppedWakes + 1
   /\ UNCHANGED <<requestsStarted, activity, watermark, chunks, wakePending,
-                 workerState, snapWatermark, snapEnd, crashes>>
+                 workerState, snapWatermark, snapEnd, crashes, cutVars>>
 
 FinishRequestDelivered ==
   /\ activity = "active"
   /\ activity' = "quiet"
   /\ wakePending' = TRUE
   /\ UNCHANGED <<committedSeq, requestsStarted, watermark, chunks, workerState,
-                 snapWatermark, snapEnd, droppedWakes, crashes>>
+                 snapWatermark, snapEnd, droppedWakes, crashes, cutVars>>
 
 FinishRequestDroppedWake ==
   /\ activity = "active"
@@ -132,52 +178,67 @@ FinishRequestDroppedWake ==
   /\ activity' = "quiet"
   /\ droppedWakes' = droppedWakes + 1
   /\ UNCHANGED <<committedSeq, requestsStarted, watermark, chunks, wakePending,
-                 workerState, snapWatermark, snapEnd, crashes>>
+                 workerState, snapWatermark, snapEnd, crashes, cutVars>>
 
 (* Background Daemon & Explicit Reindex Workers *)
+
+Prepare(w, rebuild) ==
+  /\ workerState' = [workerState EXCEPT ![w] = "embedding"]
+  /\ snapWatermark' = [snapWatermark EXCEPT ![w] = IF rebuild THEN 0 ELSE watermark]
+  /\ snapEnd' = [snapEnd EXCEPT ![w] = committedSeq]
+  /\ snapIndex' = [snapIndex EXCEPT ![w] = nextIndex]
+  /\ snapCut' = [snapCut EXCEPT ![w] = configuredCut]
+  /\ snapRebuild' = [snapRebuild EXCEPT ![w] = rebuild]
+  /\ IF rebuild /\ ~AtomicRebuild
+       THEN chunks' = <<>> /\ watermark' = 0
+       ELSE UNCHANGED <<chunks, watermark>>
 
 StartDaemonPass ==
   /\ workerState["daemon"] = "idle"
   /\ wakePending
   /\ LET backlog == BacklogOf(committedSeq, watermark)
          leanDecision == decideIndex(backlog, activity, "background", "native")
+         rebuild == RebuildOf("background") = "rebuild"
          decision ==
            IF ~RespectQuietFlush /\ activity = "quiet" /\ backlog = "under_batch"
              THEN "defer"
              ELSE leanDecision
      IN /\ wakePending' = FALSE
-        /\ IF decision = "flush"
-             THEN /\ workerState' = [workerState EXCEPT !["daemon"] = "embedding"]
-                  /\ snapWatermark' = [snapWatermark EXCEPT !["daemon"] = watermark]
-                  /\ snapEnd' = [snapEnd EXCEPT !["daemon"] = committedSeq]
-             ELSE UNCHANGED <<workerState, snapWatermark, snapEnd>>
-  /\ UNCHANGED <<committedSeq, requestsStarted, activity, watermark, chunks, droppedWakes, crashes>>
+        /\ IF rebuild \/ decision = "flush"
+             THEN Prepare("daemon", rebuild)
+             ELSE UNCHANGED <<workerState, snapWatermark, snapEnd, snapIndex, snapCut,
+                              snapRebuild, chunks, watermark>>
+  /\ UNCHANGED <<committedSeq, requestsStarted, activity, droppedWakes, crashes,
+                 configuredCut, nextIndex>>
 
 StartReindexPass ==
   /\ workerState["reindex"] = "idle"
   /\ LET backlog == BacklogOf(committedSeq, watermark)
          decision == decideIndex(backlog, activity, "explicit_reindex", "native")
-     IN /\ decision = "flush"
-        /\ workerState' = [workerState EXCEPT !["reindex"] = "embedding"]
-        /\ snapWatermark' = [snapWatermark EXCEPT !["reindex"] = watermark]
-        /\ snapEnd' = [snapEnd EXCEPT !["reindex"] = committedSeq]
-  /\ UNCHANGED <<committedSeq, requestsStarted, activity, watermark, chunks, wakePending,
-                 droppedWakes, crashes>>
+         rebuild == RebuildOf("explicit_reindex") = "rebuild"
+     IN /\ rebuild \/ decision = "flush"
+        /\ Prepare("reindex", rebuild)
+  /\ UNCHANGED <<committedSeq, requestsStarted, activity, wakePending, droppedWakes, crashes,
+                 configuredCut, nextIndex>>
 
 FinishCommit(w) ==
   /\ workerState[w] = "embedding"
-  /\ LET check == WatermarkCheckOf(snapWatermark[w], watermark, snapEnd[w])
+  /\ LET check == WatermarkCheckOf(snapIndex[w], nextIndex, watermark, snapEnd[w])
          decision == IF CheckWatermark THEN decideCommit(check) ELSE "commit_chunks"
+         written == [start |-> snapWatermark[w] + 1, end |-> snapEnd[w], cut |-> snapCut[w]]
      IN /\ workerState' = [workerState EXCEPT ![w] = "idle"]
         /\ IF decision = "commit_chunks"
-             THEN /\ chunks' = Append(chunks, [start |-> snapWatermark[w] + 1, end |-> snapEnd[w]])
+             THEN /\ chunks' = IF snapRebuild[w] THEN <<written>> ELSE Append(chunks, written)
                   /\ watermark' = IF snapEnd[w] > watermark THEN snapEnd[w] ELSE watermark
+                  /\ nextIndex' = nextIndex + 1
                   /\ UNCHANGED wakePending
-             ELSE IF decision = "retry_from_fresh_watermark"
-               THEN /\ UNCHANGED <<chunks, watermark>>
-                    /\ wakePending' = IF w = "daemon" THEN TRUE ELSE wakePending
-               ELSE UNCHANGED <<chunks, watermark, wakePending>>
-  /\ UNCHANGED <<committedSeq, requestsStarted, activity, snapWatermark, snapEnd, droppedWakes, crashes>>
+             ELSE /\ UNCHANGED <<chunks, watermark, nextIndex>>
+                  /\ wakePending' =
+                       IF decision = "retry_from_fresh_watermark" /\ w = "daemon"
+                         THEN TRUE
+                         ELSE wakePending
+  /\ UNCHANGED <<committedSeq, requestsStarted, activity, snapWatermark, snapEnd, droppedWakes,
+                 crashes, configuredCut, snapIndex, snapCut, snapRebuild>>
 
 CrashWorker(w) ==
   /\ workerState[w] = "embedding"
@@ -185,18 +246,19 @@ CrashWorker(w) ==
   /\ workerState' = [workerState EXCEPT ![w] = "idle"]
   /\ crashes' = crashes + 1
   /\ UNCHANGED <<committedSeq, requestsStarted, activity, watermark, chunks, wakePending,
-                 snapWatermark, snapEnd, droppedWakes>>
+                 snapWatermark, snapEnd, droppedWakes, cutVars>>
 
 PeriodicSweep ==
   /\ EnableSweep
   /\ ~wakePending
   /\ workerState["daemon"] = "idle"
-  /\ committedSeq > watermark
+  /\ committedSeq > watermark \/ StaleCut
   /\ wakePending' = TRUE
   /\ UNCHANGED <<committedSeq, requestsStarted, activity, watermark, chunks, workerState,
-                 snapWatermark, snapEnd, droppedWakes, crashes>>
+                 snapWatermark, snapEnd, droppedWakes, crashes, cutVars>>
 
 Next ==
+  \/ ChangeCut
   \/ StartRequest
   \/ PublishMessageDelivered
   \/ PublishMessageDroppedWake
@@ -235,5 +297,11 @@ NoDuplicateOrOverlappingChunks ==
 
 EventuallyFullyIndexed ==
   \A k \in 1..MaxSeq : [](committedSeq >= k => <>(watermark >= k))
+
+IndexedStaysSearchable ==
+  [][watermark' >= watermark]_vars
+
+EventuallyConfiguredCut ==
+  <>[]~StaleCut
 
 ====

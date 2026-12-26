@@ -1,5 +1,6 @@
 use crate::memory::embedder::{DIMENSIONS, MODEL_ID};
 use anyhow::{Context as _, Result};
+use gents_documents::memory_chunking::ChunkCut;
 use gents_protocol::document_query::{fields::session_search_chunk, Filter, Query, Selection};
 use gents_protocol::output::MessageRole;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn, ResourceRelationship};
@@ -11,8 +12,6 @@ use sha2::{Digest as _, Sha256};
 
 use super::types::{DiscoveredSession, DiscoveredTurn};
 
-pub(crate) const CHUNK_CHARS: usize = 4_000;
-const CHUNK_OVERLAP_CHARS: usize = 300;
 const CHUNK_SELECT: &str =
     "_docID chunk_key session_id chunk_index turn_start turn_end text created_at";
 
@@ -23,6 +22,8 @@ pub(crate) struct PreparedChunk {
     pub turn_end: i64,
     pub text: String,
     pub content_hash: String,
+    /// The recorded cut; an overview, which is never cut, has none.
+    pub chunk_cut: Option<String>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -32,6 +33,16 @@ pub(crate) struct ActiveChunkState {
     pub max_chunk_index: Option<i64>,
     pub max_turn_end: Option<i64>,
     pub has_overview: bool,
+    /// The chunks that record a cut, which an overview does not.
+    pub cut_doc_ids: Vec<String>,
+    pub cuts: RapidHashSet<String>,
+}
+
+impl ActiveChunkState {
+    pub(crate) fn is_stale(&self, cut: ChunkCut) -> bool {
+        let cut = cut.recorded();
+        self.cuts.iter().any(|recorded| *recorded != cut)
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -101,6 +112,7 @@ pub(crate) fn build_session_chunks(
     starting_chunk_index: i64,
     turns_slice: &[DiscoveredTurn],
     include_overview: bool,
+    cut: ChunkCut,
 ) -> Vec<PreparedChunk> {
     let mut chunks = Vec::new();
     let mut next_index = starting_chunk_index;
@@ -119,6 +131,7 @@ pub(crate) fn build_session_chunks(
                 turn_end: last_seq,
                 content_hash: chunk_hash(target_session_id, &overview),
                 text: overview,
+                chunk_cut: None,
             });
             next_index += 1;
         }
@@ -135,7 +148,7 @@ pub(crate) fn build_session_chunks(
             MessageRole::System => "System",
         };
         let entry = format!("{role_label}: {}", turn.text.trim());
-        if entry.chars().count() > CHUNK_CHARS {
+        if entry.chars().count() > cut.chars() {
             flush_chunk(
                 target_session_id,
                 &mut chunks,
@@ -143,21 +156,23 @@ pub(crate) fn build_session_chunks(
                 &mut buffer,
                 &mut start_seq,
                 end_seq,
+                cut,
             );
-            for piece in split_oversized(&entry) {
+            for piece in split_oversized(&entry, cut) {
                 chunks.push(PreparedChunk {
                     chunk_index: next_index,
                     turn_start: i64::from(turn.sequence),
                     turn_end: i64::from(turn.sequence),
                     content_hash: chunk_hash(target_session_id, &piece),
                     text: piece,
+                    chunk_cut: Some(cut.recorded()),
                 });
                 next_index += 1;
             }
             continue;
         }
         let projected_chars = buffer.chars().count() + entry.chars().count() + 2;
-        if !buffer.is_empty() && projected_chars > CHUNK_CHARS {
+        if !buffer.is_empty() && projected_chars > cut.chars() {
             flush_chunk(
                 target_session_id,
                 &mut chunks,
@@ -165,6 +180,7 @@ pub(crate) fn build_session_chunks(
                 &mut buffer,
                 &mut start_seq,
                 end_seq,
+                cut,
             );
         }
         if start_seq.is_none() {
@@ -184,6 +200,7 @@ pub(crate) fn build_session_chunks(
         &mut buffer,
         &mut start_seq,
         end_seq,
+        cut,
     );
     chunks
 }
@@ -195,6 +212,7 @@ fn flush_chunk(
     buffer: &mut String,
     start_seq: &mut Option<i64>,
     end_seq: i64,
+    cut: ChunkCut,
 ) {
     let text = buffer.trim();
     if text.is_empty() {
@@ -209,6 +227,7 @@ fn flush_chunk(
         turn_end: end_seq,
         content_hash: chunk_hash(session_id, text),
         text: text.to_owned(),
+        chunk_cut: Some(cut.recorded()),
     });
     *next_index += 1;
     buffer.clear();
@@ -283,11 +302,11 @@ fn render_overview_chunk(session: &DiscoveredSession) -> String {
 }
 
 /// The pieces of one entry longer than a chunk, each overlapping the last.
-pub(crate) fn split_oversized(entry: &str) -> Vec<String> {
-    split_chars(entry, CHUNK_CHARS, CHUNK_OVERLAP_CHARS)
+pub(crate) fn split_oversized(entry: &str, cut: ChunkCut) -> Vec<String> {
+    split_chars(entry, cut.chars(), cut.overlap())
 }
 
-fn split_chars(text: &str, max_chars: usize, overlap: usize) -> Vec<String> {
+pub(crate) fn split_chars(text: &str, max_chars: usize, overlap: usize) -> Vec<String> {
     let chars: Vec<char> = text.chars().collect();
     if chars.len() <= max_chars {
         return vec![text.to_owned()];
@@ -362,22 +381,28 @@ pub(crate) async fn load_active_chunk_state(
     node_did: &str,
     session_id: &str,
 ) -> Result<ActiveChunkState> {
+    access
+        .transact_readonly("external_import.chunk_state", |txn| {
+            Box::pin(async move { load_active_chunk_state_in_txn(txn, node_did, session_id).await })
+        })
+        .await
+}
+
+pub(crate) async fn load_active_chunk_state_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+    session_id: &str,
+) -> Result<ActiveChunkState> {
     let rendered = Query::select(Selection::owned(
-        "_docID chunk_index turn_start turn_end content_hash superseded_at",
+        "_docID chunk_index turn_start turn_end content_hash chunk_cut superseded_at",
     ))
     .filter(Filter::all([
         Filter::eq(session_search_chunk::NODE_DID, node_did),
         Filter::eq(session_search_chunk::SESSION_ID, session_id),
     ]))
     .render();
-    let response = access
-        .transact_readonly("external_import.chunk_state", |txn| {
-            let rendered = rendered.clone();
-            Box::pin(async move {
-                txn.execute_with_variables(&rendered.document, &rendered.variables)
-                    .await
-            })
-        })
+    let response = txn
+        .execute_with_variables(&rendered.document, &rendered.variables)
         .await?;
     let mut state = ActiveChunkState::default();
     let rows = response
@@ -399,6 +424,12 @@ pub(crate) async fn load_active_chunk_state(
         }
         if let Some(hash) = row.get("content_hash").and_then(Value::as_str) {
             state.existing_hashes.insert(hash.to_owned());
+        }
+        if let Some(cut) = row.get("chunk_cut").and_then(Value::as_str) {
+            state.cuts.insert(cut.to_owned());
+            if let Some(doc_id) = row.get("_docID").and_then(Value::as_str) {
+                state.cut_doc_ids.push(doc_id.to_owned());
+            }
         }
         let turn_start = row.get("turn_start").and_then(Value::as_i64).unwrap_or(0);
         let turn_end = row.get("turn_end").and_then(Value::as_i64).unwrap_or(0);
@@ -426,23 +457,29 @@ pub(crate) async fn supersede_chunk_docs(
             .transact_signed_conflict_rebuild("external_import.supersede_chunks", |txn| {
                 let ids = batch_owned.clone();
                 let ts = ts_owned.clone();
-                Box::pin(async move {
-                    for doc_id in &ids {
-                        let mutation = format!(
-                            "mutation($input: SessionSearchChunkMutationInputArg!) {{ update_SessionSearchChunk(docID: \"{}\", input: $input) {{ _docID }} }}",
-                            escape_graphql_string(doc_id)
-                        );
-                        txn.execute_client_signed_update(
-                            &mutation,
-                            &serde_json::json!({ "input": { "superseded_at": ts } }),
-                            gents_protocol::schemas::SESSION_SEARCH_CHUNK,
-                        )
-                        .await?;
-                    }
-                    Ok::<(), anyhow::Error>(())
-                })
+                Box::pin(async move { supersede_chunk_docs_in_txn(txn, &ids, &ts).await })
             })
             .await?;
+    }
+    Ok(())
+}
+
+pub(crate) async fn supersede_chunk_docs_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    doc_ids: &[String],
+    superseded_at: &str,
+) -> Result<()> {
+    for doc_id in doc_ids {
+        let mutation = format!(
+            "mutation($input: SessionSearchChunkMutationInputArg!) {{ update_SessionSearchChunk(docID: \"{}\", input: $input) {{ _docID }} }}",
+            escape_graphql_string(doc_id)
+        );
+        txn.execute_client_signed_update(
+            &mutation,
+            &serde_json::json!({ "input": { "superseded_at": superseded_at } }),
+            gents_protocol::schemas::SESSION_SEARCH_CHUNK,
+        )
+        .await?;
     }
     Ok(())
 }
@@ -479,6 +516,7 @@ pub(crate) async fn write_session_chunks_in_txn(
             "embedding": vector,
             "embed_model_id": MODEL_ID,
             "content_hash": chunk.content_hash,
+            "chunk_cut": chunk.chunk_cut,
             "created_at": scope.created_at,
         });
         if let Some(requester) = scope.requester_did {

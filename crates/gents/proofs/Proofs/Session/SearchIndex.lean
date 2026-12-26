@@ -118,6 +118,64 @@ def classifyWatermark (snapshotWatermark currentWatermark targetEndSeq : Nat) :
   else
     .advancedPartially
 
+/-- Whether a session's active chunks were all cut with the size and overlap the
+    Node configures now. A chunk row records its own cut, so a changed setting
+    is read from the rows and needs no separate reindex marker. -/
+inductive CutCheck where
+  | current
+  | stale
+  deriving DecidableEq, Repr
+
+/-- Who wrote the session's messages: only this Node's requests, or at least
+    some of them the external importer. -/
+inductive SessionContents where
+  | native
+  | holdsImport
+  deriving DecidableEq, Repr
+
+/-- What to do with chunks already written, before their tail is considered. -/
+inductive RebuildDecision where
+  | keep
+  /-- Leave the old cut searchable until the active request settles. -/
+  | defer
+  /-- Cut every committed message again, superseding the old chunks in the
+      transaction that writes the new ones, so no search finds neither. -/
+  | rebuild
+  deriving DecidableEq, Repr
+
+/-- When a changed cut reaches chunks already written.
+
+    - The sweep rebuilds a native session once it is quiet.
+    - The importer writes one session over several transactions, so a background
+      rebuild of its session could collide with it; those wait for the
+      operator's explicit reindex.
+    - An explicit reindex rebuilds any stale session. -/
+def decideRebuild (cut : CutCheck) (activity : RequestActivity)
+    (trigger : TriggerKind) (contents : SessionContents) : RebuildDecision :=
+  match cut, trigger, contents, activity with
+  | .current, _, _, _ => .keep
+  | .stale, .explicitReindex, _, _ => .rebuild
+  | .stale, .background, .holdsImport, _ => .keep
+  | .stale, .background, .native, .active => .defer
+  | .stale, .background, .native, .quiet => .rebuild
+
+theorem current_cut_is_never_rebuilt (a : RequestActivity) (t : TriggerKind)
+    (c : SessionContents) : decideRebuild .current a t c = .keep := by
+  cases a <;> cases t <;> cases c <;> rfl
+
+theorem stale_native_cut_is_rebuilt_once_quiet (t : TriggerKind) :
+    decideRebuild .stale .quiet t .native = .rebuild := by
+  cases t <;> rfl
+
+theorem explicit_reindex_rebuilds_any_stale_cut (a : RequestActivity)
+    (c : SessionContents) :
+    decideRebuild .stale a .explicitReindex c = .rebuild := by
+  cases a <;> cases c <;> rfl
+
+theorem background_never_rebuilds_an_import (cut : CutCheck) (a : RequestActivity) :
+    decideRebuild cut a .background .holdsImport = .keep := by
+  cases cut <;> cases a <;> rfl
+
 theorem empty_backlog_always_skips (a : RequestActivity) (t : TriggerKind)
     (o : TailOwnership) : decideIndex .empty a t o = .skip := by
   rfl
