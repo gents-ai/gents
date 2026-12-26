@@ -615,6 +615,10 @@ def commandEnvCases : List CommandEnvCase :=
   , envCase "env_xdg_runtime_dir_inherited" .xdgRuntimeDir true "/run/user/1001"
   , envCase "env_dbus_session_bus_inherited" .dbusSessionBusAddress true "unix:path=/run/user/1001/bus"
   , envCase "env_dbus_absent_stays_absent" .dbusSessionBusAddress false
+  , envCase "env_cargo_build_jobs_inherited" .cargoBuildJobs true "4"
+  , envCase "env_cargo_build_jobs_absent_dropped" .cargoBuildJobs false
+  , envCase "env_rayon_num_threads_inherited" .rayonNumThreads true "4"
+  , envCase "env_rayon_num_threads_absent_dropped" .rayonNumThreads false
   , envCase "env_key_marker_dropped" .key true "secret"
   , envCase "env_secret_marker_dropped" .secret true "secret"
   , envCase "env_token_marker_dropped" .token true "secret"

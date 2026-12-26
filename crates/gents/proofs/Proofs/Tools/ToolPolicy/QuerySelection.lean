@@ -22,10 +22,11 @@ that transaction observed.
 
 A filter condition that crosses a relationship reads the related documents
 too, so it is admitted only when `crossable` holds for that relationship.
-External premise, the exception: the pinned DefraDB evaluates a condition on
-a relationship the read does not also select (its filter-only join) without
-that ACP filter, so such a condition can match on a related document the
-reader may not read; within the grant, nothing here narrows it.
+External premise (also evidenced by
+`relationship_selections_follow_grants_and_acp`): the pinned DefraDB applies
+ACP to related documents in filter-only joins as well as in selections.
+Only related documents readable by the calling identity can satisfy the
+relationship condition.
 -/
 
 namespace ToolPolicy.QuerySelection

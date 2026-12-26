@@ -986,3 +986,54 @@ fn empty_fs_access_is_refused_by_plugin_validation_and_gents_home_is_rejected() 
     ok_manifold.fs = afterburner_core::manifold::FsAccess::ReadOnly(vec![outside]);
     check_fs_roots_outside_home(&ok_manifold, &home).unwrap();
 }
+
+#[test]
+fn failure_summary_uses_accurate_prefix_per_verdict() {
+    let outcome = |verdict: PluginVerdict, diagnostics: &str| PluginOutcome {
+        verdict,
+        output: serde_json::Value::Null,
+        diagnostics: diagnostics.to_owned(),
+        fuel_used: 0,
+        wall_ms: 0,
+    };
+    assert_eq!(
+        outcome(PluginVerdict::Success, "").failure_summary("gents/script"),
+        None
+    );
+    assert_eq!(
+        outcome(PluginVerdict::Failed, "TypeError: boom")
+            .failure_summary("gents/script")
+            .as_deref(),
+        Some("plugin gents/script failed: TypeError: boom")
+    );
+    assert_eq!(
+        outcome(PluginVerdict::Timeout, "5s limit")
+            .failure_summary("gents/script")
+            .as_deref(),
+        Some("plugin gents/script timed out: 5s limit")
+    );
+    assert_eq!(
+        outcome(PluginVerdict::OutOfFuel, "exhausted")
+            .failure_summary("gents/script")
+            .as_deref(),
+        Some("plugin gents/script ran out of fuel: exhausted")
+    );
+    assert_eq!(
+        outcome(PluginVerdict::OutOfMemory, "64 MiB")
+            .failure_summary("gents/script")
+            .as_deref(),
+        Some("plugin gents/script exceeded memory limit: 64 MiB")
+    );
+    assert_eq!(
+        outcome(PluginVerdict::Refused, "denied")
+            .failure_summary("gents/script")
+            .as_deref(),
+        Some("plugin gents/script was refused: denied")
+    );
+    assert_eq!(
+        outcome(PluginVerdict::BadOutput, "empty stdout")
+            .failure_summary("gents/script")
+            .as_deref(),
+        Some("plugin gents/script did not return a result: empty stdout")
+    );
+}

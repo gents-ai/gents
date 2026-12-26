@@ -9,6 +9,7 @@ messages are fixed strings; input contents are never echoed.
 import fcntl
 import json
 import os
+import plistlib
 import posixpath
 import re
 import stat
@@ -163,6 +164,22 @@ def tree_check_cli(extract_dir, name):
     mode = os.lstat(os.path.join(extract_dir, name)).st_mode
     if not stat.S_ISREG(mode):
         raise Refused("extracted CLI is not a regular file")
+
+
+def plist_check(path, expected_exec, expected_bundle_id):
+    """Require Info.plist to bind CFBundleExecutable and CFBundleIdentifier."""
+    try:
+        with open(path, "rb") as handle:
+            data = plistlib.load(handle)
+    except Exception:
+        raise Refused("Info.plist is unreadable or malformed")
+    if not isinstance(data, dict):
+        raise Refused("Info.plist root is not a dictionary")
+    if data.get("CFBundleExecutable") != expected_exec:
+        raise Refused("Info.plist CFBundleExecutable does not match expected executable")
+    if data.get("CFBundleIdentifier") != expected_bundle_id:
+        raise Refused("Info.plist CFBundleIdentifier does not match expected identifier")
+    print(expected_exec)
 
 
 # ----------------------------------------------------------- notary JSON
@@ -392,6 +409,7 @@ COMMANDS = {
     "tree-check": (tree_check, 2),
     "zip-inspect-cli": (zip_inspect_cli, 2),
     "tree-check-cli": (tree_check_cli, 2),
+    "plist-check": (plist_check, 3),
     "log-ticket-check": (log_ticket_check, 2),
     "history-matches": (history_matches, 2),
     "submit-id": (submit_id, 1),

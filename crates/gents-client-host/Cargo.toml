@@ -39,14 +39,6 @@ tempfile = "3"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = [
-    "Win32_Foundation",
-    "Win32_Storage_FileSystem",
-    "Win32_System_Console",
-    "Win32_System_Threading",
-] }
-
 [dev-dependencies]
 gents-host = { workspace = true, features = ["test-fixtures"] }
 gents-service = { workspace = true, features = ["test-home-guard"] }
@@ -79,3 +71,6 @@ portable-pty = "0.9"
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
 security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
+
+[lints]
+workspace = true

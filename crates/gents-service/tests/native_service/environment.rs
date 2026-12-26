@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 
 use anyhow::Result;
-use gents_service::native_service::read_environment_file;
+use gents_service::native_service::{read_environment_file, AnotherHomesService};
 
 use super::{config, manager, ok, output, NativeServicePlatform, ScriptedRunner};
 
@@ -265,9 +265,58 @@ fn environment_replacement_cannot_take_over_another_home() -> Result<()> {
         let error = manager(config, platform, runner.clone())
             .install_with_environment(&BTreeMap::new())
             .unwrap_err();
-        assert!(error.to_string().contains("belongs to Gents home"));
+        assert!(AnotherHomesService::occurs_in(error.as_ref()));
         assert_eq!(fs::read(&path)?, before);
         assert!(runner.calls().is_empty());
+    }
+    Ok(())
+}
+
+#[test]
+fn p2p_transport_environment_entry_round_trips_and_starts() -> Result<()> {
+    for platform in [NativeServicePlatform::Macos, NativeServicePlatform::Linux] {
+        let temp = tempfile::tempdir()?;
+        let config = config(temp.path(), "gents");
+        let input = temp.path().join("environment.json");
+        fs::write(&input, r#"{"GENTS_P2P_TRANSPORT":"none"}"#)?;
+        manager(config.clone(), platform, initial(platform))
+            .install_with_environment(&read_environment_file(&input)?)?;
+        let path = config.definition_path(platform);
+        match platform {
+            NativeServicePlatform::Macos => {
+                let plist = plist::Value::from_file(&path)?;
+                assert_eq!(
+                    plist.as_dictionary().unwrap()["EnvironmentVariables"]
+                        .as_dictionary()
+                        .unwrap()["GENTS_P2P_TRANSPORT"]
+                        .as_string(),
+                    Some("none")
+                );
+            }
+            NativeServicePlatform::Linux => assert!(fs::read_to_string(&path)?
+                .lines()
+                .any(|line| line == r#"Environment="GENTS_P2P_TRANSPORT=none""#)),
+        }
+        let runner = match platform {
+            NativeServicePlatform::Macos => ScriptedRunner::with_outputs([
+                output(true, "501", ""),
+                ok(),
+                output(true, "501", ""),
+                ok(),
+                output(true, "501", ""),
+                output(true, "501", ""),
+                ok(),
+                ok(),
+            ]),
+            NativeServicePlatform::Linux => ScriptedRunner::with_outputs([
+                output(false, "inactive", ""),
+                output(false, "disabled", ""),
+                ok(),
+                ok(),
+                ok(),
+            ]),
+        };
+        manager(config, platform, runner).start(false)?;
     }
     Ok(())
 }

@@ -10,7 +10,7 @@ use gents_service::home_state::{
     read_init_config, read_runtime_state, resolve_graphql_endpoint, resolve_home_dir,
 };
 use gents_service::keychain_wait;
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 use serde_json::Value;
 
@@ -79,9 +79,17 @@ pub async fn resolve_config_access(
     home: Option<&Path>,
     explicit_graphql: Option<&str>,
 ) -> Result<(ConfigAccess, PathBuf)> {
-    let (access, home, _) =
-        resolve_config_access_inner(home, explicit_graphql, false, None).await?;
-    Ok((access, home))
+    resolve_config_access_for(home, explicit_graphql, None).await
+}
+
+pub async fn resolve_config_access_for(
+    home: Option<&Path>,
+    explicit_graphql: Option<&str>,
+    command: Option<&str>,
+) -> Result<(ConfigAccess, PathBuf)> {
+    let resolved =
+        resolve_config_access_inner(home, explicit_graphql, false, None, command, None).await?;
+    Ok((resolved.access, resolved.home))
 }
 
 /// [`resolve_config_access`] for a caller holding the home's exclusive plugin
@@ -91,20 +99,479 @@ pub async fn resolve_config_access_under_plugin_store(
     home: &Path,
     guard: &gents_pack::plugin::store::StoreGuard,
 ) -> Result<(ConfigAccess, PathBuf)> {
-    let (access, home, _) =
-        resolve_config_access_inner(Some(home), None, false, Some(guard)).await?;
-    Ok((access, home))
+    let resolved =
+        resolve_config_access_inner(Some(home), None, false, Some(guard), None, None).await?;
+    Ok((resolved.access, resolved.home))
 }
 
 pub async fn resolve_pack_config_access(
     home: Option<&Path>,
     explicit_graphql: Option<&str>,
-) -> Result<(
-    ConfigAccess,
-    PathBuf,
-    Option<gents_store::config_client::GraphqlEndpoint>,
-)> {
-    resolve_config_access_inner(home, explicit_graphql, true, None).await
+) -> Result<(ConfigAccess, PathBuf, Option<GraphqlEndpoint>)> {
+    let resolved =
+        resolve_config_access_inner(home, explicit_graphql, true, None, None, None).await?;
+    Ok((resolved.access, resolved.home, resolved.endpoint))
+}
+
+struct ResolvedConfigAccess {
+    access: ConfigAccess,
+    home: PathBuf,
+    endpoint: Option<GraphqlEndpoint>,
+    #[cfg(feature = "vera")]
+    operator: Option<LocalOperator>,
+}
+
+#[cfg(feature = "vera")]
+struct LocalOperator {
+    store_key: gents_store::local::store_key::StoreKey,
+    identity: std::sync::Arc<dyn NodeIdentity>,
+}
+
+#[cfg(feature = "vera")]
+pub struct LocalOperatorAccess {
+    pub access: ConfigAccess,
+    pub home: PathBuf,
+    pub endpoint: GraphqlEndpoint,
+    pub store_key: gents_store::local::store_key::StoreKey,
+    pub identity: std::sync::Arc<dyn NodeIdentity>,
+}
+
+#[cfg_attr(not(feature = "vera"), allow(dead_code))]
+enum OfflineChannel<'a> {
+    Device(&'a str),
+    Pairing(std::net::SocketAddr),
+}
+
+#[cfg(feature = "vera")]
+pub async fn resolve_local_operator_access(
+    home: Option<&Path>,
+    remote_device: Option<&str>,
+) -> Result<Option<LocalOperatorAccess>> {
+    resolve_local_operator(home, remote_device.map(OfflineChannel::Device)).await
+}
+
+#[cfg(feature = "vera")]
+pub async fn resolve_local_pairing_access(
+    home: &Path,
+    bind: std::net::SocketAddr,
+) -> Result<Option<LocalOperatorAccess>> {
+    resolve_local_operator(Some(home), Some(OfflineChannel::Pairing(bind))).await
+}
+
+#[cfg(feature = "vera")]
+async fn resolve_local_operator(
+    home: Option<&Path>,
+    channel: Option<OfflineChannel<'_>>,
+) -> Result<Option<LocalOperatorAccess>> {
+    let resolved = resolve_config_access_inner(home, None, true, None, None, channel).await?;
+    Ok(resolved
+        .operator
+        .zip(resolved.endpoint)
+        .map(|(operator, endpoint)| LocalOperatorAccess {
+            access: resolved.access,
+            home: resolved.home,
+            endpoint,
+            store_key: operator.store_key,
+            identity: operator.identity,
+        }))
+}
+
+/// What an offline CLI command does after `recorded_access` found no live
+/// runtime endpoint (Lean `StoreHandoff.cliOfflineAction`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CliOfflineAction {
+    WaitForStartup,
+    YieldToStartup,
+    FailFastForStartup,
+    ProceedOffline,
+}
+
+fn cli_offline_action(
+    startup_reserved: bool,
+    holding_store_lock: bool,
+    holding_plugin_guard: bool,
+) -> CliOfflineAction {
+    match (startup_reserved, holding_store_lock, holding_plugin_guard) {
+        (true, _, true) => CliOfflineAction::FailFastForStartup,
+        (true, false, false) => CliOfflineAction::WaitForStartup,
+        (true, true, false) => CliOfflineAction::YieldToStartup,
+        (false, _, _) => CliOfflineAction::ProceedOffline,
+    }
+}
+
+#[test]
+fn cli_offline_action_matches_lean() {
+    gents_lean_vocab::families::store_handoff_cli_offline_action::replay(|i| {
+        match cli_offline_action(
+            i.startup_reserved,
+            i.holding_store_lock,
+            i.holding_plugin_guard,
+        ) {
+            CliOfflineAction::WaitForStartup => "wait_for_startup".to_owned(),
+            CliOfflineAction::YieldToStartup => "yield_to_startup".to_owned(),
+            CliOfflineAction::FailFastForStartup => "fail_fast_for_startup".to_owned(),
+            CliOfflineAction::ProceedOffline => "proceed_offline".to_owned(),
+        }
+    });
+}
+
+/// Closes an offline local store access and waits for its OS lock release
+/// before callers perform potentially blocking output (stdout, pipes, files).
+/// GraphQL accesses hold no store lock and return immediately.
+pub async fn close_offline_access(access: ConfigAccess) {
+    let ConfigAccess::Local(local) = access else {
+        return;
+    };
+    let released = local.begin_store_release();
+    if let Err(error) = local.node().shutdown().await {
+        tracing::debug!(%error, "shutting down offline CLI node failed");
+    }
+    local.release_store();
+    drop(local);
+    if let Some(released) = released {
+        released.released().await;
+    }
+}
+
+enum CliStoreOrRuntime {
+    Runtime(ConfigAccess),
+    Claim(gents_store::local::home::StoreLock),
+}
+
+async fn wait_for_starting_runtime(
+    home_dir: &Path,
+    deadline: std::time::Instant,
+) -> Result<Option<ConfigAccess>> {
+    // A runtime writes `runtime.json` before releasing `runtime-startup.lock`;
+    // route immediately if the endpoint already answers.
+    if let Some(access) = recorded_access(home_dir, false).await? {
+        return Ok(Some(access));
+    }
+    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+    let timed_out = if remaining.is_zero() {
+        true
+    } else {
+        match nuclei::time::timeout(
+            remaining,
+            gents_store::local::home::wait_for_runtime_startup(home_dir),
+        )
+        .await
+        {
+            Ok(waited) => {
+                waited?;
+                false
+            }
+            Err(_) => true,
+        }
+    };
+    if let Some(access) = recorded_access(home_dir, false).await? {
+        return Ok(Some(access));
+    }
+    if timed_out {
+        return Err(gents_store::local::home::HomeError::RuntimeStarting {
+            home: home_dir.to_path_buf(),
+        }
+        .into());
+    }
+    Ok(None)
+}
+
+async fn acquire_cli_store_or_route(
+    home_dir: &Path,
+    data_dir: &Path,
+    command: Option<&str>,
+    holding_plugin_guard: bool,
+) -> Result<CliStoreOrRuntime> {
+    acquire_cli_store_or_route_within(
+        home_dir,
+        data_dir,
+        command,
+        holding_plugin_guard,
+        gents_store::local::home::STORE_RELEASE_WAIT,
+    )
+    .await
+}
+
+async fn acquire_cli_store_or_route_within(
+    home_dir: &Path,
+    data_dir: &Path,
+    command: Option<&str>,
+    holding_plugin_guard: bool,
+    wait_budget: std::time::Duration,
+) -> Result<CliStoreOrRuntime> {
+    let holder = gents_store::local::home::StoreHolder::cli(command.map(ToOwned::to_owned));
+    let deadline = std::time::Instant::now() + wait_budget;
+    let mut attempt = 0usize;
+    loop {
+        if attempt > 0 && std::time::Instant::now() >= deadline {
+            if let Some(access) = recorded_access(home_dir, false).await? {
+                return Ok(CliStoreOrRuntime::Runtime(access));
+            }
+            return Err(gents_store::local::home::HomeError::RuntimeStarting {
+                home: home_dir.to_path_buf(),
+            }
+            .into());
+        }
+        attempt += 1;
+
+        let startup_reserved = gents_store::local::home::is_runtime_startup_reserved(home_dir)?;
+        match cli_offline_action(startup_reserved, false, holding_plugin_guard) {
+            CliOfflineAction::FailFastForStartup => {
+                return Err(gents_store::local::home::HomeError::RuntimeStarting {
+                    home: home_dir.to_path_buf(),
+                }
+                .into());
+            }
+            CliOfflineAction::WaitForStartup => {
+                if let Some(access) = wait_for_starting_runtime(home_dir, deadline).await? {
+                    return Ok(CliStoreOrRuntime::Runtime(access));
+                }
+                continue;
+            }
+            CliOfflineAction::ProceedOffline | CliOfflineAction::YieldToStartup => {}
+        }
+
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        let claim = match gents_store::local::home::acquire_store_as(
+            home_dir,
+            data_dir,
+            holder.clone(),
+            remaining,
+        )
+        .await
+        {
+            Ok(claim) => claim,
+            Err(error) => {
+                if error
+                    .lock_held()
+                    .is_some_and(|lock| lock.is_serving_runtime())
+                {
+                    // 1. Live runtime probe first (`ServiceCliLockPriority.tla`: `runtimeReady`).
+                    if let Some(access) = recorded_access(home_dir, false).await? {
+                        return Ok(CliStoreOrRuntime::Runtime(access));
+                    }
+                    // 2. If startup is still reserved, never trust a stale `runtime.json`
+                    //    from before the restart; follow `cli_offline_action`.
+                    let startup_reserved =
+                        gents_store::local::home::is_runtime_startup_reserved(home_dir)?;
+                    match cli_offline_action(startup_reserved, false, holding_plugin_guard) {
+                        CliOfflineAction::FailFastForStartup => {
+                            return Err(gents_store::local::home::HomeError::RuntimeStarting {
+                                home: home_dir.to_path_buf(),
+                            }
+                            .into());
+                        }
+                        CliOfflineAction::WaitForStartup => continue,
+                        CliOfflineAction::ProceedOffline | CliOfflineAction::YieldToStartup => {}
+                    }
+                    // 3. No startup reserved: preserve `RuntimeAccess.useRecorded(held = true)`
+                    //    for an already-serving runtime whose readiness probe missed.
+                    if let Some(access) = recorded_access(home_dir, true).await? {
+                        return Ok(CliStoreOrRuntime::Runtime(access));
+                    }
+                    return Err(anyhow::Error::from(error).context(
+                        "the store holder has not published a runtime endpoint. If it is serving, pass its URL with --graphql",
+                    ));
+                }
+                return Err(error.into());
+            }
+        };
+
+        let startup_reserved = gents_store::local::home::is_runtime_startup_reserved(home_dir)?;
+        match cli_offline_action(startup_reserved, true, holding_plugin_guard) {
+            CliOfflineAction::FailFastForStartup => {
+                drop(claim);
+                return Err(gents_store::local::home::HomeError::RuntimeStarting {
+                    home: home_dir.to_path_buf(),
+                }
+                .into());
+            }
+            CliOfflineAction::YieldToStartup => {
+                drop(claim);
+                continue;
+            }
+            CliOfflineAction::ProceedOffline | CliOfflineAction::WaitForStartup => {
+                return Ok(CliStoreOrRuntime::Claim(claim));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod cli_lock_priority_tests {
+    use super::*;
+    use std::future::Future as _;
+    use std::task::{Context, Poll};
+
+    #[nuclei::test]
+    async fn cli_waits_on_startup_without_taking_store_lock() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let data = default_data_dir(&home);
+        fs::create_dir_all(&data).unwrap();
+
+        let reservation = gents_store::local::home::reserve_runtime_startup(&home)
+            .await
+            .unwrap();
+        // With no `runtime.json`, the first poll reaches `wait_for_runtime_startup`
+        // directly (spawning the startup observer thread) and suspends.
+        let mut cli_open = Box::pin(acquire_cli_store_or_route(
+            &home,
+            &data,
+            Some("gents utils debug request show"),
+            false,
+        ));
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        assert!(
+            matches!(cli_open.as_mut().poll(&mut cx), Poll::Pending),
+            "CLI must park on runtime-startup.lock"
+        );
+
+        // `data.lock` stays completely free for the starting runtime.
+        let runtime_lock = gents_store::local::home::lock_store(&home, &data)
+            .expect("CLI waiting on runtime-startup.lock must not touch data.lock");
+        drop(runtime_lock);
+
+        drop(reservation);
+        let outcome = cli_open
+            .await
+            .expect("CLI proceeds once reservation releases without a live runtime");
+        assert!(matches!(outcome, CliStoreOrRuntime::Claim(_)));
+    }
+
+    #[nuclei::test]
+    async fn cli_yields_store_lock_when_startup_reserves_while_queued() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let data = default_data_dir(&home);
+        fs::create_dir_all(&data).unwrap();
+
+        let cli_one = gents_store::local::home::lock_store_as(
+            &home,
+            &data,
+            &gents_store::local::home::StoreHolder::cli(Some("gents sessions list".to_owned())),
+        )
+        .unwrap();
+
+        // First poll sees `runtime-startup.lock` free and synchronously spawns
+        // the `data.lock` waiter thread behind `cli_one`.
+        let mut cli_two = Box::pin(acquire_cli_store_or_route(
+            &home,
+            &data,
+            Some("gents utils debug request show"),
+            false,
+        ));
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        assert!(
+            matches!(cli_two.as_mut().poll(&mut cx), Poll::Pending),
+            "CLI #2 must queue behind CLI #1 on data.lock"
+        );
+
+        // Runtime reserves startup while CLI #2 is queued, then CLI #1 finishes.
+        let reservation = gents_store::local::home::reserve_runtime_startup(&home)
+            .await
+            .unwrap();
+        drop(cli_one);
+
+        // CLI #2 wakes holding `data.lock`, executes `YieldToStartup`, drops
+        // `data.lock` immediately, and moves to wait on `runtime-startup.lock`,
+        // allowing the runtime to acquire `data.lock` while `reservation` is held.
+        let mut runtime_lock = Box::pin(gents_store::local::home::acquire_store(
+            &home,
+            &data,
+            gents_store::test_support::UNREACHED_DEADLINE,
+        ));
+        let acquired = nuclei::select! {
+            lock = &mut runtime_lock => lock.expect("runtime must win data.lock after CLI #2 yields"),
+            res = &mut cli_two => panic!(
+                "CLI #2 must yield data.lock while startup is reserved, not return {:?}",
+                res.map(|_| ())
+            ),
+        };
+        drop(acquired);
+        drop(reservation);
+
+        let outcome = cli_two
+            .await
+            .expect("CLI #2 settles once reservation releases");
+        assert!(matches!(outcome, CliStoreOrRuntime::Claim(_)));
+    }
+
+    #[nuclei::test]
+    async fn stale_runtime_json_does_not_bypass_startup_reservation_or_plugin_fail_fast() {
+        let temp = tempfile::tempdir().unwrap();
+        let home = temp.path().join("home");
+        let data = default_data_dir(&home);
+        fs::create_dir_all(&data).unwrap();
+
+        // Write a stale `runtime.json` pointing at a closed loopback port.
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let dead_port = listener.local_addr().unwrap().port();
+        drop(listener);
+        gents_service::home_state::write_runtime_state(
+            &home,
+            &gents_service::state::StoredRuntimeState {
+                home: home.to_string_lossy().into_owned(),
+                graphql: format!("http://127.0.0.1:{dead_port}/api/v0/graphql"),
+                node_name: "test".to_owned(),
+                node_did: "did:key:z6Mktest".to_owned(),
+                default_agent_did: "did:key:z6Mkagent".to_owned(),
+                p2p_transport: "pinc".to_owned(),
+                p2p_peer_id: None,
+                p2p_listen_addresses: Vec::new(),
+                p2p_admission: None,
+                p2p_hub_count: 0,
+            },
+        )
+        .unwrap();
+
+        let _reservation = gents_store::local::home::reserve_runtime_startup(&home)
+            .await
+            .unwrap();
+        let _runtime_lock = gents_store::local::home::lock_store(&home, &data).unwrap();
+
+        // Plugin-guarded caller fails fast with `RuntimeStarting`, never routing to the dead URL.
+        let guarded_err = match acquire_cli_store_or_route_within(
+            &home,
+            &data,
+            Some("gents config pack remove"),
+            true,
+            gents_store::test_support::UNREACHED_DEADLINE,
+        )
+        .await
+        {
+            Ok(_) => panic!("plugin-guarded caller must not route to stale runtime.json"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(
+                guarded_err.downcast_ref::<gents_store::local::home::HomeError>(),
+                Some(gents_store::local::home::HomeError::RuntimeStarting { .. })
+            ),
+            "expected HomeError::RuntimeStarting, got: {guarded_err:#}"
+        );
+
+        // Non-guarded caller with zero budget fails with `RuntimeStarting`, never routing to the dead URL.
+        let unguarded_err = match acquire_cli_store_or_route_within(
+            &home,
+            &data,
+            Some("gents utils debug request show"),
+            false,
+            std::time::Duration::ZERO,
+        )
+        .await
+        {
+            Ok(_) => panic!("CLI must not route to stale runtime.json while startup is reserved"),
+            Err(error) => error,
+        };
+        assert!(
+            matches!(
+                unguarded_err.downcast_ref::<gents_store::local::home::HomeError>(),
+                Some(gents_store::local::home::HomeError::RuntimeStarting { .. })
+            ),
+            "expected HomeError::RuntimeStarting, got: {unguarded_err:#}"
+        );
+    }
 }
 
 fn use_recorded(recorded: bool, ready: bool, held: bool) -> bool {
@@ -146,11 +613,11 @@ async fn resolve_config_access_inner(
     explicit_graphql: Option<&str>,
     local_http: bool,
     plugin_guard: Option<&gents_pack::plugin::store::StoreGuard>,
-) -> Result<(
-    ConfigAccess,
-    PathBuf,
-    Option<gents_store::config_client::GraphqlEndpoint>,
-)> {
+    command: Option<&str>,
+    channel: Option<OfflineChannel<'_>>,
+) -> Result<ResolvedConfigAccess> {
+    #[cfg(not(feature = "vera"))]
+    let _ = channel;
     let home_dir = resolve_home_dir(home);
     if let Some(guard) = plugin_guard {
         guard.for_home(&home_dir)?;
@@ -161,14 +628,13 @@ async fn resolve_config_access_inner(
         .filter(|value| !value.is_empty())
     {
         let endpoint = resolve_graphql_endpoint(Some(graphql), home).await?;
-        return Ok((
+        return Ok(remote_config_access(
             ConfigAccess::Graphql(endpoint.with_client_signed_agent_creates()),
             home_dir,
-            None,
         ));
     }
     if let Some(access) = recorded_access(&home_dir, false).await? {
-        return Ok((access, home_dir, None));
+        return Ok(remote_config_access(access, home_dir));
     }
 
     let config = read_init_config(&home_dir)?.context("home is not initialized")?;
@@ -182,26 +648,15 @@ async fn resolve_config_access_inner(
         data_dir.display()
     );
     gents_store::local::backend_protection::refuse_other_lineage(&data_dir)?;
-    let claim = match gents_store::local::home::acquire_store(
-        &home_dir,
-        &data_dir,
-        gents_store::local::home::STORE_RELEASE_WAIT,
-    )
-    .await
-    {
-        Ok(claim) => claim,
-        Err(error) => {
-            if error.lock_held().is_some_and(|lock| !lock.releasing) {
-                if let Some(access) = recorded_access(&home_dir, true).await? {
-                    return Ok((access, home_dir, None));
-                }
-                return Err(anyhow::Error::from(error).context(
-                    "the store holder has not published a runtime endpoint. If it is serving, pass its URL with --graphql",
-                ));
+    let claim =
+        match acquire_cli_store_or_route(&home_dir, &data_dir, command, plugin_guard.is_some())
+            .await?
+        {
+            CliStoreOrRuntime::Runtime(access) => {
+                return Ok(remote_config_access(access, home_dir))
             }
-            return Err(error.into());
-        }
-    };
+            CliStoreOrRuntime::Claim(claim) => claim,
+        };
     let store_key =
         gents_store::local::store_key::open_home_store_key(&home_dir, &data_dir).await?;
     let protected = gents_store::local::backend_protection::ProtectedBackendStore::open(
@@ -210,6 +665,40 @@ async fn resolve_config_access_inner(
     .await?
     .with_shared_home(gents_shared_home::lifecycle());
     let runtime_identity = load_initialized_home_identity(&home_dir, &config)?;
+    #[cfg(feature = "vera")]
+    let p2p = match channel {
+        Some(OfflineChannel::Device(device)) => {
+            let home = home_dir.clone();
+            let data = data_dir.clone();
+            let own = runtime_identity.did().to_owned();
+            let device = device.to_owned();
+            nuclei::task::spawn_blocking(move || {
+                gents_host::serve::offline_device_channel_config(&home, &data, &own, &device)
+            })
+            .await?
+        }
+        Some(OfflineChannel::Pairing(bind)) => {
+            let home = home_dir.clone();
+            let data = data_dir.clone();
+            let own = runtime_identity.did().to_owned();
+            let account = client_identity.did().to_owned();
+            Some(nuclei::task::spawn_blocking(move || -> Result<_> {
+                use gents_store::local::document_acp::{recorded_deployment, SharedDevice, VeraConnection};
+                let record = recorded_deployment(&data)?.context("pair from a shared Vera home")?;
+                anyhow::ensure!(matches!(record.connection, VeraConnection::Shared { account: ref owner, device: SharedDevice::Active } if owner.as_str() == account), "the pairing client must hold the active home's account key");
+                let settings = gents_service::network_settings::NetworkSettings::read(&home)?;
+                let config = gents_host::serve::offline_pairing_channel_config(&home, &data, bind)?;
+                gents_shared_home::state_reach(&data, &own, gents_shared_home::StatedReach {
+                    interface: (!bind.ip().is_loopback()).then_some(bind.ip()),
+                    address: settings.reach_me_at,
+                })?;
+                Ok(config)
+            }).await?)
+        }
+        None => None,
+    };
+    #[cfg(not(feature = "vera"))]
+    let p2p = None;
     let protected = protected
         .preflight(&store_key, &runtime_identity, config.document_acp)
         .await?;
@@ -250,7 +739,7 @@ async fn resolve_config_access_inner(
                 &store_key,
                 runtime_identity.clone(),
                 http,
-                None,
+                p2p,
                 gents_tools::surface::ToolCeiling::meta_only(),
                 guard,
             )
@@ -262,7 +751,7 @@ async fn resolve_config_access_inner(
                 &store_key,
                 runtime_identity.clone(),
                 http,
-                None,
+                p2p,
                 gents_tools::surface::ToolCeiling::meta_only(),
                 &home_dir,
             )
@@ -290,7 +779,26 @@ async fn resolve_config_access_inner(
         })?;
     gents_store::local::store_key::upgrade::finish(&data_dir)?;
     owner_staged.serve(&node, runtime_identity.clone());
-    Ok((access, home_dir, local_endpoint))
+    Ok(ResolvedConfigAccess {
+        access,
+        home: home_dir,
+        endpoint: local_endpoint,
+        #[cfg(feature = "vera")]
+        operator: Some(LocalOperator {
+            store_key,
+            identity: runtime_identity,
+        }),
+    })
+}
+
+fn remote_config_access(access: ConfigAccess, home: PathBuf) -> ResolvedConfigAccess {
+    ResolvedConfigAccess {
+        access,
+        home,
+        endpoint: None,
+        #[cfg(feature = "vera")]
+        operator: None,
+    }
 }
 
 /// `home` must come from [`overwritable_home`]; the held store lock is kept so

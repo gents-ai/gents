@@ -1,3 +1,4 @@
+import type { UxPluginListing, UxPluginSource } from "@source-inc/gents-desktop-client";
 import React, { Profiler } from "react";
 import ReactDOM from "react-dom/client";
 
@@ -7,6 +8,7 @@ import { setTimingForTests } from "../../src/hooks/timing";
 import { setDirectoryDialogForTests } from "../../src/lib/nativeShell";
 import { createDesktopUiHarness } from "./desktopHarness";
 import { createLiveDesktopUiHarness } from "./liveBridgeHarness";
+import { AGENT_PAGE_PATH } from "../agent-browser-pages.mjs";
 import { configurePluginWindowPacks } from "./pluginWindowPacks";
 
 declare global {
@@ -34,7 +36,19 @@ const harness =
           : undefined,
       });
 
-if (backend === "deterministic" && params.has("pluginWindowPacks")) {
+if (backend === "deterministic" && params.has("agentPage")) {
+  const response = await fetch(AGENT_PAGE_PATH);
+  if (!response.ok) throw new Error("No agent browser page export");
+  const { listing, module } = (await response.json()) as {
+    listing: UxPluginListing;
+    module: UxPluginSource;
+  };
+  harness.adapter.listUxPlugins = async () => ({ plugins: [listing] });
+  harness.adapter.readUxPluginSource = async (id) => {
+    if (id !== listing.id) throw new Error(`Unknown page: ${id}`);
+    return module;
+  };
+} else if (backend === "deterministic" && params.has("pluginWindowPacks")) {
   configurePluginWindowPacks(harness.adapter);
 }
 

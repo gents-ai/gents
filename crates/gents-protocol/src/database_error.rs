@@ -8,6 +8,9 @@ pub const STORAGE_FULL_CODE: &str = "STORAGE_FULL";
 pub const TXN_CONFLICT_CODE: &str = "TXN_CONFLICT";
 /// DefraDB reports explicit ACP refusal with this structured GraphQL code.
 pub const PERMISSION_DENIED_CODE: &str = "PERMISSION_DENIED";
+/// DefraDB reports a write colliding with a deleted content-addressed `_docID`
+/// with this structured GraphQL code.
+pub const DOCUMENT_DELETED_CODE: &str = "DOCUMENT_DELETED";
 
 /// Why a strict read returned no rows (`DecisionRead.AccessCheck`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -246,6 +249,19 @@ impl GraphqlFailure {
             .into_iter()
             .flatten()
             .filter_map(|error| error.get("message").and_then(Value::as_str))
+            .collect()
+    }
+
+    pub fn error_entries(&self) -> Vec<(Option<&str>, &str)> {
+        self.errors
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|error| {
+                let message = error.get("message").and_then(Value::as_str)?;
+                let code = error.pointer("/extensions/code").and_then(Value::as_str);
+                Some((code, message))
+            })
             .collect()
     }
 }

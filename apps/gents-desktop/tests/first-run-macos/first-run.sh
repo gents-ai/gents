@@ -112,6 +112,7 @@ launch() {
     sleep 1
   done
   "$ax" wait Gents "#setup-node-name" 120 > /dev/null || return 1
+  # shellcheck disable=SC2009 # full command line is needed on macOS to detect AppTranslocation paths
   ps -axo command | grep '[g]ents-desktop-tauri' | grep -q AppTranslocation && { echo "running translocated"; return 1; }
   return 0
 }
@@ -150,10 +151,11 @@ choose_model() {
   models=$("$ax" dump Gents | sed -n -E '/"name":"Advertised models","role":"AXList"/,/"role":"AX(RadioButton|Button|Heading)"/p' |
     grep '"role":"AXStaticText"' | sed 's/.*"name":"\([^"]*\)".*/\1/' | grep -v '^$')
   pick=$(printf '%s\n' "$models" | grep -F "${model}" | head -1)
-  [ -n "$pick" ] || { echo "no advertised model matches '$model': $(echo $models)"; return 1; }
+  models_inline=$(printf '%s' "$models" | tr '\n' ' ')
+  [ -n "$pick" ] || { echo "no advertised model matches '$model': $models_inline"; return 1; }
   "$ax" click Gents "AXStaticText=$pick" || return 1
   "$ax" wait Gents "AXButton=Change model" 30 > /dev/null || return 1
-  echo "models $(echo $models); chose $pick"
+  echo "models $models_inline; chose $pick"
 }
 
 save_inference() {

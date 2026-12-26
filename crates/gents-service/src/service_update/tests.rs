@@ -235,6 +235,7 @@ fn fixture_plan(home: &Path) -> Plan {
         enabled: false,
         accepted_deadline: (chrono::Utc::now() - chrono::Duration::seconds(1)).to_rfc3339(),
         p2p_enabled: false,
+        target_p2p_transport: Some(crate::args::P2pTransportArg::None),
         prior_peer_id: None,
         service_config_dir: home.join("missing-service"),
         user_home: home.into(),
@@ -436,6 +437,36 @@ fn cold_backup_copies_the_claimed_store_even_when_its_directory_is_a_symlink() {
         std::fs::read(data.path().join("retained")).unwrap(),
         b"actual store bytes"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn cold_backup_keeps_device_voter_seed_private_for_same_device_restore() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let home = tempfile::tempdir().unwrap();
+    let relative = std::path::Path::new("data/vera/node/mldsa65-voters/voter.seed");
+    let seed = home.path().join(relative);
+    std::fs::create_dir_all(seed.parent().unwrap()).unwrap();
+    std::fs::write(&seed, [0x42; 32]).unwrap();
+    std::fs::set_permissions(&seed, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let plan = fixture_plan(home.path());
+    let directory = operation_dir(home.path(), plan.id);
+    let _store = gents_store::local::home::lock_home_store(home.path()).unwrap();
+    files::cold_backup(&plan, &directory).unwrap();
+
+    let snapshot = directory.join("backup");
+    assert_eq!(
+        std::fs::metadata(&snapshot).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    let retained = snapshot.join(relative);
+    assert_eq!(
+        std::fs::metadata(&retained).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(std::fs::read(retained).unwrap(), [0x42; 32]);
+    assert_eq!(std::fs::read(seed).unwrap(), [0x42; 32]);
 }
 
 #[cfg(unix)]
@@ -726,4 +757,526 @@ fn an_unopenable_helper_lock_is_an_error_not_a_running_helper() {
         "{result:?}"
     );
     assert!(!registered);
+}
+
+#[cfg(target_os = "macos")]
+fn write_runtime_app_fixture(app_dir: &Path, bundle_exec: &str, binary_name: &str) -> PathBuf {
+    let contents = app_dir.join("Contents");
+    let macos = contents.join("MacOS");
+    std::fs::create_dir_all(&macos).unwrap();
+    let info = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>{bundle_exec}</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.example.runtime</string>
+</dict>
+</plist>
+"#
+    );
+    std::fs::write(contents.join("Info.plist"), info).unwrap();
+    std::fs::write(contents.join("embedded.provisionprofile"), b"profile-bytes").unwrap();
+    let exec = macos.join(binary_name);
+    std::fs::write(&exec, b"fixture-binary").unwrap();
+    exec
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staging_preserves_enclosing_macos_runtime_app_bundle_and_resolves_symlink() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let dir = tempfile::tempdir().unwrap();
+    let source_app = dir.path().join("GentsRuntime.app");
+    let inner_exec = write_runtime_app_fixture(&source_app, "gents", "gents");
+    // Include an internal relative symlink and a read-only directory to verify
+    // both survive staging cleanly and remain removable afterwards.
+    let resources = source_app.join("Contents/Resources/v1");
+    std::fs::create_dir_all(&resources).unwrap();
+    std::fs::write(resources.join("data.txt"), b"ok").unwrap();
+    std::os::unix::fs::symlink("v1/data.txt", source_app.join("Contents/Resources/current"))
+        .unwrap();
+    std::fs::set_permissions(&resources, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let symlink = dir.path().join("gents");
+    std::os::unix::fs::symlink("GentsRuntime.app/Contents/MacOS/gents", &symlink).unwrap();
+
+    let stage_dir = dir.path().join("stage");
+    std::fs::create_dir(&stage_dir).unwrap();
+    let staged = files::stage_executable(&symlink, &stage_dir, "gents").unwrap();
+    // Restore write bit on source fixture before tempdir drop.
+    std::fs::set_permissions(&resources, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(staged, stage_dir.join("gents.app/Contents/MacOS/gents"));
+    assert_eq!(
+        files::staged_executable_path(&stage_dir, "gents").unwrap(),
+        staged
+    );
+    assert_eq!(
+        std::fs::read(stage_dir.join("gents.app/Contents/embedded.provisionprofile")).unwrap(),
+        b"profile-bytes"
+    );
+    assert_eq!(
+        std::fs::read(stage_dir.join("gents.app/Contents/Resources/current")).unwrap(),
+        b"ok"
+    );
+    assert_eq!(
+        files::digest(&staged).unwrap(),
+        files::digest(&inner_exec).unwrap()
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staging_does_not_copy_desktop_app_for_sidecar_binary() {
+    let dir = tempfile::tempdir().unwrap();
+    let desktop_app = dir.path().join("Gents.app");
+    let sidecar = write_runtime_app_fixture(&desktop_app, "gents-desktop-tauri", "gents");
+    let stage_dir = dir.path().join("stage");
+    std::fs::create_dir(&stage_dir).unwrap();
+
+    let staged = files::stage_executable(&sidecar, &stage_dir, "gents").unwrap();
+    assert_eq!(staged, stage_dir.join("gents"));
+    assert!(!stage_dir.join("gents.app").exists());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staging_rejects_app_bundle_with_escaping_symlinks_and_leaves_no_residue() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().join("secret");
+    std::fs::write(&outside, b"outside").unwrap();
+    for (name, target, expected) in [
+        (
+            "abs",
+            outside.to_string_lossy().into_owned(),
+            "escapes bundle root",
+        ),
+        (
+            "rel",
+            "../../../../secret".to_owned(),
+            "escapes bundle root",
+        ),
+        ("dangling", "../../missing".to_owned(), "resolving symlink"),
+    ] {
+        let source_app = dir.path().join(format!("Evil-{name}.app"));
+        let inner_exec = write_runtime_app_fixture(&source_app, "gents", "gents");
+        std::os::unix::fs::symlink(&target, source_app.join("Contents/escape")).unwrap();
+
+        let stage_dir = dir.path().join(format!("stage-{name}"));
+        std::fs::create_dir(&stage_dir).unwrap();
+        let error = files::stage_executable(&inner_exec, &stage_dir, "gents").unwrap_err();
+        assert!(error.to_string().contains(expected), "{name}: {error:#}");
+        assert!(
+            !stage_dir.join("gents.app").exists(),
+            "{name}: failed staging must not leave gents.app behind"
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staged_executable_path_fails_closed_on_corrupt_bundle() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("gents.app/Contents/MacOS")).unwrap();
+    assert!(files::staged_executable_path(dir.path(), "gents").is_err());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn staged_signed_macos_app_bundle_passes_codesign_verify() {
+    let dir = tempfile::tempdir().unwrap();
+    let source_app = dir.path().join("GentsRuntime.app");
+    let contents = source_app.join("Contents");
+    let macos = contents.join("MacOS");
+    std::fs::create_dir_all(&macos).unwrap();
+    std::fs::write(
+        contents.join("Info.plist"),
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key>
+    <string>gents</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.example.gents.runtime.test</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+</dict>
+</plist>
+"#,
+    )
+    .unwrap();
+    let inner_exec = macos.join("gents");
+    files::copy_executable(&std::env::current_exe().unwrap(), &inner_exec).unwrap();
+
+    let sign = std::process::Command::new("codesign")
+        .args(["--force", "--sign", "-", "--options", "runtime"])
+        .arg(&source_app)
+        .output()
+        .unwrap();
+    assert!(
+        sign.status.success(),
+        "codesign failed: {}",
+        String::from_utf8_lossy(&sign.stderr)
+    );
+
+    let stage_dir = dir.path().join("stage");
+    std::fs::create_dir(&stage_dir).unwrap();
+    let staged = files::stage_executable(&inner_exec, &stage_dir, "gents").unwrap();
+    let verify = std::process::Command::new("codesign")
+        .args(["--verify", "--deep", "--strict"])
+        .arg(stage_dir.join("gents.app"))
+        .output()
+        .unwrap();
+    assert!(
+        verify.status.success(),
+        "staged codesign verify failed: {}",
+        String::from_utf8_lossy(&verify.stderr)
+    );
+    assert_eq!(
+        files::digest(&staged).unwrap(),
+        files::digest(&inner_exec).unwrap()
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn repair_backup_preserves_app_bundle_and_retains_in_use_bundle_during_prune() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("service-updates");
+    std::fs::create_dir(&root).unwrap();
+    let source_app = dir.path().join("GentsRuntime.app");
+    let inner_exec = write_runtime_app_fixture(&source_app, "gents", "gents");
+
+    let oldest = root.join("repair-0");
+    std::fs::create_dir(&oldest).unwrap();
+    let saved = repair_backups::save_program(&root, &oldest, &inner_exec).unwrap();
+    assert_eq!(saved, oldest.join("prior-gents.app/Contents/MacOS/gents"));
+    assert!(oldest
+        .join("prior-gents.app/Contents/embedded.provisionprofile")
+        .is_file());
+
+    // Create KEPT + 1 newer repair backups so non-in-use older backups are
+    // pruned while `oldest` is retained via `in_use`.
+    let mut latest = oldest.clone();
+    for idx in 1..=(repair_backups::KEPT + 1) {
+        let next = root.join(format!("repair-{idx}"));
+        std::fs::create_dir(&next).unwrap();
+        latest = next;
+    }
+    repair_backups::prune(&root, &latest, &saved).unwrap();
+    assert!(
+        oldest.is_dir(),
+        "in-use .app repair backup must be retained"
+    );
+    let remaining = std::fs::read_dir(&root).unwrap().count();
+    assert_eq!(
+        remaining,
+        repair_backups::KEPT + 1,
+        "prune must drop excess non-in-use backups while retaining KEPT newest plus in-use"
+    );
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn stage_repair_executable_preserves_and_heals_enclosing_macos_app_bundle() {
+    let dir = tempfile::tempdir().unwrap();
+    let source_app = dir.path().join("GentsRuntime.app");
+    let inner_exec = write_runtime_app_fixture(&source_app, "gents", "gents");
+    files::copy_executable(&std::env::current_exe().unwrap(), &inner_exec).unwrap();
+    let symlink = dir.path().join("gents");
+    std::os::unix::fs::symlink("GentsRuntime.app/Contents/MacOS/gents", &symlink).unwrap();
+
+    let desktop_root = dir.path().join("desktop");
+    let first = stage_repair_executable(&symlink, &desktop_root).unwrap();
+    assert!(
+        first.ends_with("gents.app/Contents/MacOS/gents"),
+        "expected staged .app executable, got {}",
+        first.display()
+    );
+    let plist_path = first.parent().unwrap().parent().unwrap().join("Info.plist");
+    assert!(first
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .join("embedded.provisionprofile")
+        .is_file());
+    assert_eq!(
+        files::digest(&first).unwrap(),
+        files::digest(&inner_exec).unwrap()
+    );
+    // Idempotent second call hits the verified fast path.
+    let second = stage_repair_executable(&symlink, &desktop_root).unwrap();
+    assert_eq!(second, first);
+
+    // Corrupting the cached bundle (removing Info.plist) forces re-staging instead of cache reuse.
+    std::fs::remove_file(&plist_path).unwrap();
+    let healed = stage_repair_executable(&symlink, &desktop_root).unwrap();
+    assert_eq!(healed, first);
+    assert!(plist_path.is_file());
+}
+
+#[test]
+fn verify_p2p_transition_handles_all_four_transport_transitions() {
+    use crate::args::P2pTransportArg;
+    use crate::state::StoredRuntimeState;
+
+    let state = |transport: &str, peer_id: Option<&str>| StoredRuntimeState {
+        home: "/tmp/home".into(),
+        graphql: "http://127.0.0.1:9191/api/v0/graphql".into(),
+        node_name: "node".into(),
+        node_did: "did:key:node".into(),
+        default_agent_did: "did:key:agent".into(),
+        p2p_transport: transport.into(),
+        p2p_peer_id: peer_id.map(ToOwned::to_owned),
+        p2p_listen_addresses: Vec::new(),
+        p2p_admission: None,
+        p2p_hub_count: 0,
+    };
+
+    execute::verify_p2p_transition(
+        true,
+        Some("peer-1"),
+        Some(P2pTransportArg::Pinc),
+        &state("pinc", Some("peer-1")),
+    )
+    .unwrap();
+    assert!(execute::verify_p2p_transition(
+        true,
+        Some("peer-1"),
+        Some(P2pTransportArg::Pinc),
+        &state("pinc", Some("peer-2")),
+    )
+    .is_err());
+    assert!(execute::verify_p2p_transition(
+        true,
+        None,
+        Some(P2pTransportArg::Pinc),
+        &state("pinc", None),
+    )
+    .is_err());
+
+    execute::verify_p2p_transition(
+        true,
+        Some("peer-1"),
+        Some(P2pTransportArg::None),
+        &state("none", None),
+    )
+    .unwrap();
+    assert!(execute::verify_p2p_transition(
+        true,
+        Some("peer-1"),
+        Some(P2pTransportArg::None),
+        &state("none", Some("peer-1")),
+    )
+    .is_err());
+
+    execute::verify_p2p_transition(
+        false,
+        None,
+        Some(P2pTransportArg::Pinc),
+        &state("pinc", Some("peer-1")),
+    )
+    .unwrap();
+    assert!(execute::verify_p2p_transition(
+        false,
+        None,
+        Some(P2pTransportArg::Pinc),
+        &state("pinc", None),
+    )
+    .is_err());
+
+    execute::verify_p2p_transition(
+        false,
+        None,
+        Some(P2pTransportArg::None),
+        &state("none", None),
+    )
+    .unwrap();
+    assert!(execute::verify_p2p_transition(
+        false,
+        None,
+        Some(P2pTransportArg::None),
+        &state("pinc", Some("peer-1")),
+    )
+    .is_err());
+
+    execute::verify_p2p_transition(true, Some("peer-1"), None, &state("none", None)).unwrap();
+    execute::verify_p2p_transition(true, Some("peer-1"), None, &state("pinc", Some("peer-1")))
+        .unwrap();
+    assert!(execute::verify_p2p_transition(
+        true,
+        Some("peer-1"),
+        None,
+        &state("pinc", Some("peer-2"))
+    )
+    .is_err());
+}
+
+#[test]
+fn service_definition_env_overrides_network_settings_for_target_transport() {
+    use crate::args::P2pTransportArg;
+    use crate::native_service::{
+        DefinitionEnvValue, NativeServiceConfig, NativeServiceManager, NativeServicePlatform,
+        ProcessCommandRunner,
+    };
+    use std::collections::BTreeMap;
+
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let mut config = NativeServiceConfig::new(home.clone(), temp.path().join("gents")).unwrap();
+    config.service_config_dir = temp.path().join("svc");
+    config.user_home = temp.path().to_path_buf();
+
+    let mac_manager = NativeServiceManager::with_runner(
+        config.clone(),
+        NativeServicePlatform::Macos,
+        ProcessCommandRunner,
+    );
+    let mac_base = crate::native_service::render(NativeServicePlatform::Macos, &config).unwrap();
+    let mac_env = BTreeMap::from([("GENTS_P2P_TRANSPORT".to_owned(), "pinc".to_owned())]);
+    let mac_updated = mac_manager
+        .update_definition(mac_base.as_bytes(), Some(&mac_env))
+        .unwrap();
+    let env_val = mac_manager
+        .definition_env_value(&mac_updated, "GENTS_P2P_TRANSPORT")
+        .unwrap();
+    assert_eq!(env_val, DefinitionEnvValue::Set("pinc".to_owned()));
+    let DefinitionEnvValue::Set(raw) = env_val else {
+        unreachable!();
+    };
+    let env_transport = P2pTransportArg::parse_strict(&raw).unwrap();
+    assert_eq!(
+        crate::network_settings::resolve_p2p_transport(
+            None,
+            Some(env_transport),
+            Some(P2pTransportArg::None),
+            None,
+        ),
+        P2pTransportArg::Pinc
+    );
+
+    let linux_manager = NativeServiceManager::with_runner(
+        config.clone(),
+        NativeServicePlatform::Linux,
+        ProcessCommandRunner,
+    );
+    let linux_base = crate::native_service::render(NativeServicePlatform::Linux, &config).unwrap();
+    let linux_env = BTreeMap::from([("GENTS_P2P_TRANSPORT".to_owned(), "none".to_owned())]);
+    let linux_updated = linux_manager
+        .update_definition(linux_base.as_bytes(), Some(&linux_env))
+        .unwrap();
+    assert_eq!(
+        linux_manager
+            .definition_env_value(&linux_updated, "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::Set("none".to_owned())
+    );
+
+    let with_nonmatching_unset = String::from_utf8(linux_updated.clone()).unwrap().replacen(
+        "[Service]\n",
+        "[Service]\nUnsetEnvironment=GENTS_P2P_TRANSPORT=pinc\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_nonmatching_unset.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::Set("none".to_owned())
+    );
+
+    let with_matching_unset = String::from_utf8(linux_updated.clone()).unwrap().replacen(
+        "[Service]\n",
+        "[Service]\nUnsetEnvironment=GENTS_P2P_TRANSPORT=none\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_matching_unset.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::Unset
+    );
+
+    let with_env_file = String::from_utf8(linux_updated.clone()).unwrap().replacen(
+        "[Service]\n",
+        "[Service]\nEnvironmentFile=/etc/gents.env\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_env_file.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::External
+    );
+
+    let with_commented_continuation = linux_base.replacen(
+        "[Service]\n",
+        "[Service]\nEnvironment=FOO=1 \\\n# GENTS_P2P_TRANSPORT=none\nBAR=2\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(
+                with_commented_continuation.as_bytes(),
+                "GENTS_P2P_TRANSPORT"
+            )
+            .unwrap(),
+        DefinitionEnvValue::Unset
+    );
+
+    let with_tight_continuation = linux_base.replacen(
+        "[Service]\n",
+        "[Service]\nEnvironment=FOO=1\\\nGENTS_P2P_TRANSPORT=none\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_tight_continuation.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::Set("none".to_owned())
+    );
+
+    let with_unrelated_pass_env = linux_base.replacen(
+        "[Service]\n",
+        "[Service]\nPassEnvironment=UNRELATED_VAR\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_unrelated_pass_env.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::Unset
+    );
+
+    let with_matching_pass_env = linux_base.replacen(
+        "[Service]\n",
+        "[Service]\nPassEnvironment=GENTS_P2P_TRANSPORT\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_matching_pass_env.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::External
+    );
+
+    let with_reset_pass_env = linux_base.replacen(
+        "[Service]\n",
+        "[Service]\nPassEnvironment=GENTS_P2P_TRANSPORT\nPassEnvironment=\n",
+        1,
+    );
+    assert_eq!(
+        linux_manager
+            .definition_env_value(with_reset_pass_env.as_bytes(), "GENTS_P2P_TRANSPORT")
+            .unwrap(),
+        DefinitionEnvValue::Unset
+    );
+
+    let bad_env_file = temp.path().join("bad-env.json");
+    std::fs::write(&bad_env_file, r#"{"GENTS_P2P_TRANSPORT": " none "}"#).unwrap();
+    assert!(crate::native_service::read_environment_file(&bad_env_file).is_err());
 }

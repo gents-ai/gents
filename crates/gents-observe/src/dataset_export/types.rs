@@ -39,15 +39,17 @@ pub enum ExportSource {
     Codex,
     Agy,
     Grok,
+    Omp,
 }
 
 impl ExportSource {
-    pub const ALL: [ExportSource; 5] = [
+    pub const ALL: [ExportSource; 6] = [
         ExportSource::Native,
         ExportSource::Claude,
         ExportSource::Codex,
         ExportSource::Agy,
         ExportSource::Grok,
+        ExportSource::Omp,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -57,6 +59,7 @@ impl ExportSource {
             Self::Codex => "codex",
             Self::Agy => "agy",
             Self::Grok => "grok",
+            Self::Omp => "omp",
         }
     }
 
@@ -67,6 +70,7 @@ impl ExportSource {
             "codex" => Ok(Self::Codex),
             "agy" | "antigravity" => Ok(Self::Agy),
             "grok" | "grok-cli" | "grok_cli" => Ok(Self::Grok),
+            "omp" | "oh-my-pi" | "oh_my_pi" => Ok(Self::Omp),
             other => Err(DatasetExportError::InvalidSource(other.to_owned())),
         }
     }

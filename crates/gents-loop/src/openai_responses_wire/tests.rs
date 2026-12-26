@@ -209,6 +209,49 @@ async fn a_response_cut_at_its_output_limit_keeps_its_usage_and_finished_calls()
     );
 }
 
+#[nuclei::test]
+async fn a_partial_call_at_the_output_limit_keeps_its_streamed_arguments() {
+    let read = responses(&[
+        json!({ "type": "response.output_item.added", "item": function_call("") }),
+        json!({ "type": "response.function_call_arguments.delta", "item_id": "fc_1", "delta": "{\"key\":" }),
+        json!({ "type": "response.function_call_arguments.delta", "item_id": "fc_1", "delta": "\"cut" }),
+        json!({ "type": "response.incomplete", "response": {
+            "incomplete_details": { "reason": "max_output_tokens" },
+            "output": [],
+        } }),
+    ])
+    .await;
+    assert_eq!(
+        read,
+        [
+            "name fc_1 lookup",
+            "arguments fc_1 {\"key\":",
+            "arguments fc_1 \"cut",
+            "call fc_1 Some(\"call_1\") lookup \"{\\\"key\\\":\\\"cut\" raw=Some(\"{\\\"key\\\":\\\"cut\") signature=None",
+            "end in=None out=None cached=NotAvailable reasoning=None charged=None",
+        ]
+    );
+}
+
+#[nuclei::test]
+async fn unfinished_calls_with_whitespace_or_valid_json_are_not_emitted_at_output_limit() {
+    for delta in ["   ", "{\"key\":\"ok\"}"] {
+        let read = responses(&[
+            json!({ "type": "response.output_item.added", "item": function_call("") }),
+            json!({ "type": "response.function_call_arguments.delta", "item_id": "fc_1", "delta": delta }),
+            json!({ "type": "response.incomplete", "response": {
+                "incomplete_details": { "reason": "max_output_tokens" },
+                "output": [],
+            } }),
+        ])
+        .await;
+        assert!(
+            !read.iter().any(|entry| entry.starts_with("call ")),
+            "unfinished call with delta {delta:?} must not be emitted as executable ToolCall: {read:?}"
+        );
+    }
+}
+
 const UNTERMINATED: &str =
     "error ResponseError: provider stream ended without an explicit protocol terminal event";
 

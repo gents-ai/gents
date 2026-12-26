@@ -39,13 +39,14 @@ def nativePermissions : List String :=
    "list-p2p-collection", "add-p2p-document", "delete-p2p-document",
    "list-p2p-document", "sync-p2p-documents", "sync-p2p-collection-versions",
    "sync-p2p-branchable-collection", "verify-signature", "add-lens", "list-lens",
-   "list-action", "refresh-view", "gc-view", "add-view", "set-migration"]
+   "list-action", "refresh-view", "gc-view", "add-view", "set-migration",
+   "backup-export", "backup-import", "backup-store"]
 
-/-- The native permissions the Node is not granted: reading past document ACP,
-and switching document or node access control off, back on, or clearing it. -/
+/-- The Node cannot bypass document ACP, disable, re-enable or clear access
+control, create collections, or export, import or store backups. -/
 def withheldFromNode : List String :=
   ["bypass-dac", "enable-dac", "disable-dac", "purge-dac", "re-enable-nac", "disable-nac",
-   "purge-nac"]
+   "purge-nac", "create-collection", "backup-export", "backup-import", "backup-store"]
 
 /-- What the Node holds, the NAC owner being the init User
 (`NodeProvisioning.nacOwner`): every native permission but `withheldFromNode`,
@@ -200,6 +201,11 @@ disables or deletes it. -/
 def projectedSets : Recipient → List GrantSet
   | .defaultAgent | .agent => [.agentBaseline]
   | _ => []
+
+theorem only_default_agent_receives_policy_delegate_directly (r : Recipient) :
+    (directSets r).contains .policyDelegate = (r == .defaultAgent) ∧
+      (projectedSets r).contains .policyDelegate = false := by
+  cases r <;> decide
 
 def receives (r : Recipient) : List GrantSet := directSets r ++ projectedSets r
 

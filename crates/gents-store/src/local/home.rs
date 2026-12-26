@@ -14,13 +14,16 @@ pub use custody::{
 pub use init_config::{
     default_key_path, ensure_home_identity_can_serve, init_config_path, keys_dir,
     normalize_registry, read_init_config, recorded_client_identity, recorded_registry,
-    write_init_config, StoredInitConfig, SECURE_ENCLAVE_IDENTITY_BACKEND,
+    write_init_config, StoredInitConfig, KEYCHAIN_IDENTITY_BACKEND,
+    SECURE_ENCLAVE_IDENTITY_BACKEND, SYSTEM_KEYCHAIN_IDENTITY_BACKEND,
 };
 pub use lock::{
-    acquire_home_store, acquire_store, acquire_store_at, lock_home_store, lock_store,
+    acquire_home_store, acquire_store, acquire_store_as, acquire_store_at,
+    is_runtime_startup_reserved, lock_home_store, lock_home_store_as, lock_store, lock_store_as,
     lock_store_at, reserve_runtime_startup, try_store, wait_for_engine_release,
-    wait_for_engine_release_within, wait_for_store_release, RuntimeStartupReservation,
-    StoreAttempt, StoreLock, StoreLockHeld, StoreRelease, STORE_RELEASE_WAIT,
+    wait_for_engine_release_within, wait_for_runtime_startup, wait_for_store_release,
+    RuntimeStartupReservation, StoreAttempt, StoreHolder, StoreHolderKind, StoreLock,
+    StoreLockHeld, StoreRelease, STORE_RELEASE_WAIT,
 };
 pub use retire::{
     archive_preflight, home_entries, retire_entries, HomeEntries, RetireDisposition, RetireGroup,
@@ -99,6 +102,11 @@ pub enum HomeError {
         #[source]
         source: std::io::Error,
     },
+    #[error(
+        "a Gents runtime startup or update is currently in progress on {}. Try again once it finishes",
+        home.display()
+    )]
+    RuntimeStarting { home: PathBuf },
     #[error("reserving runtime startup")]
     ReserveStartup(#[source] std::io::Error),
     #[error("store release waiter stopped before completing")]
@@ -157,7 +165,7 @@ pub enum HomeError {
         source: serde_json::Error,
     },
     #[error(
-        "home {} uses the {SECURE_ENCLAVE_IDENTITY_BACKEND} identity backend, whose key cannot own the served node's access control; re-initialize the home with a file or macos-keychain identity (`gents init --home {} --dangerously-overwrite --identity-backend file`) to serve it",
+        "home {} uses the {SECURE_ENCLAVE_IDENTITY_BACKEND} identity backend, whose key cannot own the served node's access control; re-initialize the home with a file, {KEYCHAIN_IDENTITY_BACKEND}, or {SYSTEM_KEYCHAIN_IDENTITY_BACKEND} identity (`gents init --home {} --dangerously-overwrite --identity-backend file`) to serve it",
         home.display(),
         home.display()
     )]
@@ -417,15 +425,20 @@ pub const BOOTSTRAP_CONSUMED_FILE_NAME: &str = ".node-bootstrap-consumed";
 /// to continue. Holds the JSON list of those packs.
 pub const SETUP_UNFINISHED_FILE_NAME: &str = "setup-unfinished.json";
 
+/// Binds an interrupted join to its destination until the home is initialized.
+pub const JOINING_MARKER_FILE_NAME: &str = ".joining-shared-home";
+
 pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     DATA_DIR_NAME,
     INIT_CONFIG_FILE_NAME,
     INIT_PENDING_FILE_NAME,
+    JOINING_MARKER_FILE_NAME,
     HOME_NODE_KEY_FILE_NAME,
     BOOTSTRAP_CONSUMED_FILE_NAME,
     SETUP_UNFINISHED_FILE_NAME,
     KEYS_DIR_NAME,
     RUNTIME_STATE_FILE_NAME,
+    gents_protocol::startup_recovery::STARTUP_RECOVERY_REPORT_FILE,
     SERVED_MARKER_FILE_NAME,
     NETWORK_CONFIG_FILE_NAME,
     CLIENT_CONFIG_FILE_NAME,

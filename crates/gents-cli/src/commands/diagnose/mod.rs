@@ -9,9 +9,9 @@ use serde_json::{json, Value};
 
 use crate::cli::args::DiagnoseArgs;
 use crate::{
-    build_config_export_bundle, graphql_endpoint_available, print_json, resolve_config_access,
+    build_config_export_bundle, graphql_endpoint_available, print_json, resolve_config_access_for,
 };
-use gents_host::args::P2pTransportArg;
+use gents_service::args::P2pTransportArg;
 use gents_service::home_state::read_init_config;
 use gents_service::home_state::read_runtime_state;
 use gents_service::home_state::resolve_home_dir;
@@ -49,16 +49,22 @@ fn reason_next_step(
 pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
     let home_dir = resolve_home_dir(args.home.as_deref());
     let init_config = read_init_config(&home_dir)?;
-    let runtime_state = read_runtime_state(&home_dir)?;
-    let graphql = args
+    let mut runtime_state = read_runtime_state(&home_dir)?;
+    let mut graphql = args
         .graphql
         .clone()
         .or_else(|| runtime_state.as_ref().map(|state| state.graphql.clone()));
-    let graphql_reachable = match graphql.as_deref() {
+    let mut graphql_reachable = match graphql.as_deref() {
         Some(endpoint) => graphql_endpoint_available(endpoint).await,
         None => false,
     };
-    let access = match resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await {
+    let access = match resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents runtime diagnose"),
+    )
+    .await
+    {
         Ok((access, _)) => access,
         Err(error)
             if args.graphql.is_some()
@@ -86,6 +92,13 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
         }
         Err(error) => return Err(error),
     };
+    // Access resolution may have waited for a starting runtime to publish its
+    // endpoint; refresh the observed endpoint state from the resolved access.
+    if let gents_store::config_client::ConfigAccess::Graphql(endpoint) = &access {
+        runtime_state = read_runtime_state(&home_dir)?;
+        graphql = Some(endpoint.url().to_owned());
+        graphql_reachable = graphql_endpoint_available(endpoint.url()).await;
+    }
     let node_did = resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?;
 
     let (schema_checks, bundle_result, runtime_row, readiness_row, accounts) = nuclei::join!(
@@ -217,10 +230,7 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
         }
         None => gents_host::p2p_status::persisted_p2p_status(matching_runtime_state),
     };
-    let p2p_transport = p2p_status
-        .get("p2p_transport")
-        .and_then(Value::as_str)
-        .unwrap_or(P2pTransportArg::None.as_str());
+    let p2p_transport = p2p_status.get("p2p_transport").and_then(Value::as_str);
     let p2p_peer_id = p2p_status
         .get("p2p_peer_id")
         .and_then(Value::as_str)
@@ -234,10 +244,12 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
         .get("p2p_error")
         .and_then(Value::as_str)
         .map(ToOwned::to_owned);
-    let p2p_ok = if p2p_transport == P2pTransportArg::None.as_str() {
+    let p2p_ok = if p2p_error.is_some() {
+        false
+    } else if p2p_transport.is_none_or(|transport| transport == P2pTransportArg::None.as_str()) {
         true
     } else {
-        p2p_peer_id.is_some() && p2p_error.is_none()
+        p2p_peer_id.is_some()
     };
     let schemas_ok = schema_checks
         .iter()
@@ -277,6 +289,8 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
         credential(xai_provider),
         credential(claude_provider),
     );
+    let access_mode = access.mode();
+    crate::close_offline_access(access).await;
     let mut chatgpt_auth_check = match chatgpt_credential {
         Ok(Some(credential))
             if gents_inference::auth::credential::token_is_fresh(
@@ -479,7 +493,7 @@ pub(crate) async fn diagnose(args: DiagnoseArgs) -> Result<()> {
         "status": status,
         "home": home_dir,
         "node_did": node_did,
-        "access_mode": access.mode(),
+        "access_mode": access_mode,
         "graphql": graphql,
         "graphql_reachable": graphql_reachable,
         "runtime": runtime_row,

@@ -19,6 +19,7 @@ use gents_pack::plugin::install::install_pack_plugins;
 use gents_pack::plugin::Manifold;
 use gents_session::surface_root::tenant_ceiling::{
     clamp_tools_to_tenant_ceiling, validate_tools_against_tenant_ceiling,
+    ENGINEER_MAILBOX_SURFACE_ID,
 };
 use gents_store::collection::Collection;
 use gents_store::config_client::{ClientSigningCapability, ConfigAccess, NodePermission};
@@ -752,9 +753,31 @@ fn tag_tenant_id(value: &mut Value, collection: Collection, tenant_id: &str) {
 }
 
 fn clamp_pack_tools_to_tenant_ceiling(config: &mut PackConfig) {
+    let stripped_target_ids: BTreeSet<String> = config
+        .agent_targets
+        .iter()
+        .filter(|target| agent_is_engineer(config, &target.agent_did))
+        .map(|target| target.target_id.clone())
+        .collect();
     for tools in &mut config.tools {
         *tools = clamp_tools_to_tenant_ceiling(tools);
+        if let Some(ds) = tools.datastore.as_mut() {
+            if let Some(ids) = ds.datastore_tool_surface_ids.as_mut() {
+                ids.retain(|id| id != ENGINEER_MAILBOX_SURFACE_ID);
+            }
+        }
+        if let Some(agents) = tools.agents.as_mut() {
+            agents
+                .target_ids
+                .retain(|id| !stripped_target_ids.contains(id));
+        }
     }
+    config
+        .datastore_tool_surfaces
+        .retain(|surface| surface.surface_id != ENGINEER_MAILBOX_SURFACE_ID);
+    config
+        .agent_targets
+        .retain(|target| !stripped_target_ids.contains(&target.target_id));
 }
 
 fn agent_is_engineer(config: &PackConfig, agent_did: &str) -> bool {
@@ -1320,7 +1343,10 @@ pub(crate) fn scaled_shared_backend_max_concurrent(
     per_trial.saturating_mul(active_trials)
 }
 
-fn scale_shared_backend_concurrency(backend: &mut Value, wave_concurrency: usize) -> Result<()> {
+pub(super) fn scale_shared_backend_concurrency(
+    backend: &mut Value,
+    wave_concurrency: usize,
+) -> Result<()> {
     let obj = object(backend, "InferenceBackend")?;
     let active_trials = i64::try_from(wave_concurrency.max(1)).unwrap_or(i64::MAX);
     let base_per_trial = obj.get("max_concurrent").and_then(Value::as_i64);
@@ -1462,7 +1488,8 @@ mod tests {
                 "creation_nonce": "nonce-1",
                 "context_id": "eng-ctx",
                 "inference_profile_id": "prof-1",
-                "enabled": true
+                "enabled": true,
+                "tags": [gents_tools::builtin::self_config::ENGINEER_AGENT_TAG]
             }))
             .unwrap()],
             contexts: vec![serde_json::from_value(json!({
@@ -1481,6 +1508,10 @@ mod tests {
                 }),
                 datastore: Some(DatastoreTools {
                     enable_defra_query: Some(true),
+                    datastore_tool_surface_ids: Some(vec![
+                        "engineer-mailbox".to_owned(),
+                        "tenant-orders".to_owned(),
+                    ]),
                     ..Default::default()
                 }),
                 self_config: Some(SelfConfigTools {
@@ -1495,6 +1526,38 @@ mod tests {
                 }),
                 ..Default::default()
             }],
+            datastore_tool_surfaces: vec![
+                serde_json::from_value(json!({
+                    "surface_id": "engineer-mailbox",
+                    "node_did": "did:key:node",
+                    "enabled": true
+                }))
+                .unwrap(),
+                serde_json::from_value(json!({
+                    "surface_id": "tenant-orders",
+                    "node_did": "did:key:node",
+                    "enabled": true
+                }))
+                .unwrap(),
+            ],
+            agent_targets: vec![
+                serde_json::from_value(json!({
+                    "target_id": "lead-engineer-target",
+                    "node_did": "did:key:node",
+                    "target_node_did": "did:key:node",
+                    "agent_did": "did:key:eng",
+                    "name": "engineer"
+                }))
+                .unwrap(),
+                serde_json::from_value(json!({
+                    "target_id": "specialist",
+                    "node_did": "did:key:node",
+                    "target_node_did": "did:key:node",
+                    "agent_did": "did:key:specialist",
+                    "name": "specialist"
+                }))
+                .unwrap(),
+            ],
             ..Default::default()
         };
         let expected_digest =
@@ -1548,6 +1611,30 @@ mod tests {
             "wiring gents/script must apply presentation hiding identically to dedicated wiring: {:?}",
             clamped_tools.hidden_tool_names
         );
+        assert_eq!(
+            ds.datastore_tool_surface_ids.as_deref(),
+            Some(&["tenant-orders".to_owned()][..]),
+            "engineer-mailbox surface ID must be stripped from Tools.datastore"
+        );
+        assert_eq!(
+            config
+                .datastore_tool_surfaces
+                .iter()
+                .map(|surface| surface.surface_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["tenant-orders"],
+            "engineer-mailbox surface must be stripped while tenant surfaces remain"
+        );
+        assert_eq!(
+            config
+                .agent_targets
+                .iter()
+                .map(|target| target.target_id.as_str())
+                .collect::<Vec<_>>(),
+            vec!["specialist"],
+            "only targets pointing to the Engineer agent must be stripped: {:?}",
+            config.agent_targets
+        );
     }
 
     #[test]
@@ -1559,7 +1646,8 @@ mod tests {
                 "creation_nonce": "nonce-1",
                 "context_id": "eng-ctx",
                 "inference_profile_id": "prof-1",
-                "enabled": true
+                "enabled": true,
+                "tags": [gents_tools::builtin::self_config::ENGINEER_AGENT_TAG]
             }))
             .unwrap()],
             contexts: vec![serde_json::from_value(json!({

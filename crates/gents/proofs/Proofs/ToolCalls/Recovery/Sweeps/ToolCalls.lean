@@ -466,6 +466,11 @@ theorem backgroundCompletionSideEffectRecover_zero :
     simp [backgroundCompletionSideEffectRecover] at h_done
   simp [backgroundCompletionSideEffectMeasure, h_not]
 
+/-- The background completion side-effect sweep belongs to periodic recovery
+only: startup recovery terminalizes running rows and returns so the server
+serves first, and the persisted `completionPending` cursor keeps every
+outstanding side effect discoverable until a periodic tick converges it.
+Convergence still happens, just after serving rather than before it. -/
 def backgroundCompletionSideEffectSweep : RecoverySweep :=
   { Row := BackgroundCompletionSideEffectRow
   , collection := .agentToolCall
@@ -481,6 +486,31 @@ def backgroundCompletionSideEffectSweep : RecoverySweep :=
   , h_recover_terminal := backgroundCompletionSideEffectRecover_terminal
   , h_recover_zero := backgroundCompletionSideEffectRecover_zero
   }
+
+/-- Startup recovery never carries the side-effect sweep: the startup native
+sweep and the side-effect sweep are distinct runs. -/
+theorem startup_recovery_skips_background_completion_side_effects :
+    toolCallRecoverySweep.sweepId ≠ backgroundCompletionSideEffectSweep.sweepId := by
+  decide
+
+/-- The side-effect sweep's cadence is periodic, never startup, so serving does
+not wait for it. -/
+theorem backgroundCompletionSideEffectSweep_periodic :
+    backgroundCompletionSideEffectSweep.cadence = .periodic := rfl
+
+/-- Deferring the sweep to periodic recovery still converges every outstanding
+row: a periodic tick turns each stale side-effect row terminal with measure
+zero. -/
+theorem backgroundCompletionSideEffectSweep_converges
+    (rows : List BackgroundCompletionSideEffectRow)
+    (h_all_stale : ∀ row, row ∈ rows →
+      backgroundCompletionSideEffectStale row) :
+    ∃ results : List BackgroundCompletionSideEffectRow,
+      results.length = rows.length ∧
+      backgroundCompletionSideEffectSweep.aggregateMeasure results = 0 ∧
+      ∀ row, row ∈ results → isTerminal row.call.state :=
+  RecoverySweep.finite_stale_rows_converge backgroundCompletionSideEffectSweep rows
+    h_all_stale
 
 structure TerminalParentToolRow where
   call : ToolCallContext

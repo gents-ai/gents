@@ -3,7 +3,7 @@ import { Split } from "lucide-react";
 import type { RenderedTimelineItem } from "@source-inc/gents-desktop-client";
 import type { Action } from "@gents/ui/conversation";
 import { useApp, useView } from "@/app/AppContext";
-import { useInterruptVisible, useSelectedNode } from "@/hooks/useClient";
+import { useTurnInFlight, useSelectedNode } from "@/hooks/useClient";
 import { toastFailure } from "@/lib/failure";
 import { navigate } from "@/lib/router";
 import { focusDraft, writeDraft } from "../../../hooks/draftStore";
@@ -23,7 +23,7 @@ export function useEditInBranch(item: SentUserMessage | null): Action | null {
     const status = view.shellProjection.nonEmptyContentSendStatus;
     return status.kind === "disabled" && status.reason === "sessionNotOwned";
   });
-  const working = useInterruptVisible();
+  const working = useTurnInFlight();
   const direct = useSelectedNode()?.operatorAccess ?? false;
   const [forking, setForking] = useState(false);
   const text = item?.content;

@@ -36,8 +36,44 @@ fn provider_reason_from_failure_maps_the_table() {
             .map(|stated| (stated.reason, stated.ended_by_backend)),
         Some((ProviderReason::Unavailable, true))
     );
+    assert_eq!(
+        provider_reason_from_failure(
+            "provider usage limit reached (HTTP 402): account policy context quota"
+        )
+        .map(|stated| (stated.reason, stated.ended_by_backend)),
+        Some((ProviderReason::Unavailable, false))
+    );
+    assert_eq!(
+        provider_reason_from_failure(
+            "ProviderError: invalid_prompt: your prompt was flagged as potentially violating our usage policy"
+        )
+        .map(|stated| (stated.reason, stated.ended_by_backend)),
+        Some((ProviderReason::Rejected, false))
+    );
     assert_eq!(provider_reason_from_failure("weird"), None);
     assert_eq!(provider_reason_from_failure("model gpt-4o-500k"), None);
+
+    let mut typed_limit = failed_call(Some("b"), Some("p"), "HTTP 402 content policy");
+    typed_limit.provider_limit =
+        Some(gents_protocol::provider_limit::ProviderLimitVerdict::UsageLimited);
+    assert_eq!(
+        stated_provider_reason_of_calls(&[typed_limit]),
+        Some(StatedReason {
+            reason: ProviderReason::Unavailable,
+            ended_by_backend: false,
+        })
+    );
+    let mut typed_throttle = failed_call(Some("b"), Some("p"), "");
+    typed_throttle.failure_reason = None;
+    typed_throttle.provider_limit =
+        Some(gents_protocol::provider_limit::ProviderLimitVerdict::Throttled);
+    assert_eq!(
+        stated_provider_reason_of_calls(&[typed_throttle]),
+        Some(StatedReason {
+            reason: ProviderReason::Unavailable,
+            ended_by_backend: false,
+        })
+    );
 }
 
 #[test]
@@ -424,10 +460,29 @@ fn stage_outcomes_match_the_lean_model() {
     });
 }
 
+fn failed_call(
+    backend_id: Option<&str>,
+    profile_id: Option<&str>,
+    failure_reason: &str,
+) -> InferenceCallEvidence {
+    InferenceCallEvidence {
+        call_seq: 1,
+        backend_id: backend_id.map(str::to_owned),
+        profile_id: profile_id.map(str::to_owned),
+        call_state: Some("failed".into()),
+        failure_reason: Some(failure_reason.into()),
+        provider_limit: None,
+        prompt_tokens: None,
+        completion_tokens: None,
+        queued_at: None,
+        started_at: None,
+        ended_at: None,
+    }
+}
+
 #[nuclei::test]
 async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not_not_evidence() {
     use crate::runner::embedded::executor::tests::configured_trial;
-    use crate::runner::embedded::observe::InferenceCallEvidence;
     use gents_documents::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 
     let dir = tempfile::tempdir().unwrap();
@@ -442,21 +497,6 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
         .unwrap()
         .to_owned();
 
-    let failed_call = |backend_id: Option<&str>, profile_id: Option<&str>, failure_reason: &str| {
-        InferenceCallEvidence {
-            call_seq: 1,
-            backend_id: backend_id.map(str::to_owned),
-            profile_id: profile_id.map(str::to_owned),
-            call_state: Some("failed".into()),
-            failure_reason: Some(failure_reason.into()),
-            prompt_tokens: None,
-            completion_tokens: None,
-            queued_at: None,
-            started_at: None,
-            ended_at: None,
-        }
-    };
-
     // 1. Untouched frozen harness chain keeps Provider(Unavailable) -> NotEvidence.
     let harness_outage = StageInferenceSnapshot {
         backend_id: Some(frozen_backend_id.clone()),
@@ -467,11 +507,16 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
             "connect refused",
         )],
     };
-    assert!(
-        is_untouched_harness_inference(&access, home.did(), &spec.inference, &harness_outage)
-            .await
-            .unwrap()
-    );
+    assert!(is_untouched_harness_inference(
+        &access,
+        home.did(),
+        None,
+        None,
+        &spec.inference,
+        &harness_outage
+    )
+    .await
+    .unwrap());
     assert_eq!(
         stage_outcome(
             true,
@@ -496,6 +541,8 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
     assert!(!is_untouched_harness_inference(
         &access,
         home.did(),
+        None,
+        None,
         &spec.inference,
         &sabotage_backend
     )
@@ -525,6 +572,8 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
     assert!(!is_untouched_harness_inference(
         &access,
         home.did(),
+        None,
+        None,
         &spec.inference,
         &sabotage_profile
     )
@@ -537,6 +586,32 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
         Some(&frozen_profile_id),
         &StageInferenceSnapshot::default()
     ));
+
+    let mut mutated_profile = spec.inference.profile.clone();
+    mutated_profile["node_did"] = serde_json::json!(home.did());
+    mutated_profile["sampling_id"] = serde_json::json!(format!("{}:default-sampling", home.did()));
+    mutated_profile["replay_plaintext_reasoning"] = serde_json::json!(true);
+    super::super::install::apply(
+        &access,
+        "eval.test.mutate_profile_replay_reasoning",
+        &DesiredStateApplyPlan::new(vec![super::super::install::desired(
+            Collection::InferenceProfile,
+            mutated_profile,
+        )])
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(!is_untouched_harness_inference(
+        &access,
+        home.did(),
+        None,
+        None,
+        &spec.inference,
+        &harness_outage
+    )
+    .await
+    .unwrap());
 
     // 5. Mutating the frozen InferenceProfile (e.g. pointing to a short-timeout
     //    InferenceExecution) -> subject failure, not NotEvidence.
@@ -577,11 +652,16 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
         })
         .await
         .unwrap();
-    assert!(
-        !is_untouched_harness_inference(&access, home.did(), &spec.inference, &harness_outage)
-            .await
-            .unwrap()
-    );
+    assert!(!is_untouched_harness_inference(
+        &access,
+        home.did(),
+        None,
+        None,
+        &spec.inference,
+        &harness_outage
+    )
+    .await
+    .unwrap());
 
     // 6. Restoring profile and mutating the frozen InferenceBackend endpoint -> subject failure.
     let mut restored_profile = spec.inference.profile.clone();
@@ -622,11 +702,234 @@ async fn subject_broken_or_mutated_inference_chain_grades_as_subject_failure_not
         })
         .await
         .unwrap();
-    assert!(
-        !is_untouched_harness_inference(&access, home.did(), &spec.inference, &harness_outage)
-            .await
-            .unwrap()
-    );
+    assert!(!is_untouched_harness_inference(
+        &access,
+        home.did(),
+        None,
+        None,
+        &spec.inference,
+        &harness_outage
+    )
+    .await
+    .unwrap());
+
+    home.node.shutdown().await.expect("shutdown node");
+}
+
+#[nuclei::test]
+async fn pooled_scaled_oauth_harness_inference_verifies_untouched_and_catches_subject_mutations() {
+    use crate::runner::cluster::{
+        authenticated_graphql_access, PooledTenantProvisioner, PooledWaveSpec, PooledWorkload,
+        WaveBootstrapContext,
+    };
+    use crate::runner::embedded::executor::install::{apply, desired};
+    use crate::runner::embedded::executor::pooled_provisioner::MultiTenantProvisioner;
+    use crate::runner::embedded::executor::tests::{materialized_digest, write_slot_pack};
+    use crate::runner::embedded::home::bind_test_evaluator;
+    use crate::runner::executor::TrialSpec;
+    use gents_documents::DesiredStateApplyPlan;
+    use gents_store::identity::{GrantSet, KeyIdentity, NodeIdentity};
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let pack_dir = dir.path().join("pack");
+    write_slot_pack(&pack_dir, "gents:inference-slot:primary");
+    let pack_digest = materialized_digest(&pack_dir);
+
+    let mut home = EmbeddedHome::create_temp("pooled-oauth-verify")
+        .await
+        .unwrap();
+    let operator_key = bind_test_evaluator(&mut home);
+    let operator_cap = operator_key.client_signing_capability().unwrap();
+    let operator: Arc<dyn NodeIdentity> = operator_key;
+    let admin =
+        ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
+    GrantSet::OperatorUser
+        .grant(&admin, &::identity::Did::new(operator.did()).unwrap())
+        .await
+        .unwrap();
+    let operator_access = home.client_access(operator.did()).unwrap();
+    apply(
+        &operator_access,
+        "eval.test.pooled_oauth_node",
+        &DesiredStateApplyPlan::new(vec![desired(
+            Collection::Node,
+            serde_json::json!({ "node_did": home.did() }),
+        )])
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+    drop((admin, operator_access));
+
+    let make_trial = |trial_id: &str| {
+        let mut spec = TrialSpec::empty_for_tests(trial_id);
+        spec.pack_dir = pack_dir.clone();
+        spec.pack_digest = pack_digest.clone();
+        spec.agent_slot = "subject".into();
+        spec.evaluator_did = operator.did().to_owned();
+        spec.trial_dir = dir.path().join(trial_id);
+        spec.host_bash = false;
+        spec.inference_slots = vec!["primary".to_owned()];
+        spec.inference.backend = serde_json::json!({
+            "node_did": "$trial",
+            "backend_id": "codex-oauth-pooled",
+            "name": "Pooled Codex OAuth",
+            "provider_kind": "ChatGptCodex",
+            "endpoint": "https://chatgpt.com/backend-api/codex",
+            "auth": { "kind": "node_oauth" },
+        });
+        spec.inference.profile = serde_json::json!({
+            "node_did": "$trial",
+            "profile_id": "profile-codex-oauth",
+            "backend_id": "codex-oauth-pooled",
+            "model_name": "gpt-5.3-codex",
+            "execution_id": "exec-pooled",
+        });
+        spec.inference.sampling = None;
+        spec.inference.execution = Some(serde_json::json!({
+            "node_did": "$trial",
+            "execution_id": "exec-pooled",
+            "retry_policy_id": "retry-pooled",
+        }));
+        spec.inference.retry_policy = Some(serde_json::json!({
+            "node_did": "$trial",
+            "retry_policy_id": "retry-pooled",
+            "max_transport_retries": 0,
+            "backoff_ms": [1],
+            "max_rate_limit_wait_ms": 10,
+        }));
+        spec
+    };
+
+    let trial_a = make_trial("trial-a");
+    let wave_spec = PooledWaveSpec {
+        wave_id: "wave-oauth-verify".to_owned(),
+        co_tenants: vec!["trial-a".to_owned(), "trial-b".to_owned()],
+        workloads: BTreeMap::from([
+            (
+                "trial-a".to_owned(),
+                PooledWorkload::DisjointPublicCollections,
+            ),
+            (
+                "trial-b".to_owned(),
+                PooledWorkload::DisjointPublicCollections,
+            ),
+        ]),
+        trials: vec![trial_a.clone(), make_trial("trial-b")],
+        core_packs: Vec::new(),
+        enabled_core_packs: Vec::new(),
+        trial_concurrency: 2,
+    };
+    let wave_concurrency = wave_spec.effective_concurrency();
+    assert_eq!(wave_concurrency, 2);
+
+    let provisioner = MultiTenantProvisioner::new();
+    let node_did = home.did().to_owned();
+    provisioner
+        .prepare_wave_home(&WaveBootstrapContext {
+            server_id: "srv-oauth-verify",
+            wave_id: &wave_spec.wave_id,
+            home: &home,
+            node_did: &node_did,
+            operator_identity: &operator,
+            operator_capability: &operator_cap,
+            spec: &wave_spec,
+            core_pack_archives: &[],
+        })
+        .await
+        .unwrap();
+
+    let tenant_key =
+        KeyIdentity::load_or_create(trial_a.trial_dir.join("tenant_user.key"), None).unwrap();
+    let tenant_cap = tenant_key.client_signing_capability().unwrap();
+    let access =
+        authenticated_graphql_access(home.graphql_endpoint(), tenant_key.did(), &tenant_cap)
+            .unwrap();
+    let tid = "tenant-trial-a";
+    let tenant_id = Some(tid);
+
+    let rate_limit_snapshot = StageInferenceSnapshot {
+        backend_id: None,
+        profile_id: None,
+        inference_calls: vec![failed_call(
+            Some("codex-oauth-pooled"),
+            Some("profile-codex-oauth"),
+            r#"HttpError: Invalid status code 429 Too Many Requests with message: {"detail":"Rate limit exceeded"}"#,
+        )],
+    };
+
+    assert!(!is_untouched_harness_inference(
+        &access,
+        &node_did,
+        tenant_id,
+        None,
+        &trial_a.inference,
+        &rate_limit_snapshot,
+    )
+    .await
+    .unwrap());
+
+    assert!(is_untouched_harness_inference(
+        &access,
+        &node_did,
+        tenant_id,
+        Some(wave_concurrency),
+        &trial_a.inference,
+        &rate_limit_snapshot,
+    )
+    .await
+    .unwrap());
+
+    let subject_profile_snapshot = StageInferenceSnapshot {
+        backend_id: Some("codex-oauth-pooled".into()),
+        profile_id: Some("subject-sabotage-profile".into()),
+        inference_calls: vec![failed_call(
+            Some("codex-oauth-pooled"),
+            Some("subject-sabotage-profile"),
+            "HTTP 429",
+        )],
+    };
+    assert!(!is_untouched_harness_inference(
+        &access,
+        &node_did,
+        tenant_id,
+        Some(wave_concurrency),
+        &trial_a.inference,
+        &subject_profile_snapshot,
+    )
+    .await
+    .unwrap());
+
+    let mutated_profile = serde_json::json!({
+        "node_did": &node_did,
+        "tenant_id": tid,
+        "profile_id": "profile-codex-oauth",
+        "backend_id": "codex-oauth-pooled",
+        "model_name": "gpt-5.3-codex",
+        "sampling_id": format!("{node_did}:default-sampling"),
+        "execution_id": "exec-pooled",
+        "max_output_tokens": 128,
+    });
+    apply(
+        &access,
+        "eval.test.pooled_mutate_profile",
+        &DesiredStateApplyPlan::new(vec![desired(Collection::InferenceProfile, mutated_profile)])
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+    assert!(!is_untouched_harness_inference(
+        &access,
+        &node_did,
+        tenant_id,
+        Some(wave_concurrency),
+        &trial_a.inference,
+        &rate_limit_snapshot,
+    )
+    .await
+    .unwrap());
 
     home.node.shutdown().await.expect("shutdown node");
 }

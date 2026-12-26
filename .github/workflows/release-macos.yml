@@ -338,22 +338,22 @@ jobs:
             echo "::error::Expected ${TARGET_TRIPLE} macOS runner, got ${host_triple}."
             exit 1
           fi
-          cargo_home="${CARGO_HOME:-${HOME}/.cargo}"
           workspace_root="$(pwd -P)"
-          remap_flags="--remap-path-prefix=${cargo_home}=/cargo --remap-path-prefix=${workspace_root}=/gents --remap-path-prefix=${CARGO_TARGET_DIR}=/target"
-          if [[ -n "${CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS:-}" ]]; then
-            export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="${CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS} ${remap_flags}"
-          else
-            export CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS="${remap_flags}"
-          fi
-          echo "CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS=${CARGO_TARGET_AARCH64_APPLE_DARWIN_RUSTFLAGS}" >> "${GITHUB_ENV}"
+          provenance_path="${RUNNER_TEMP}/gents-build-provenance.json"
           build_started_at="$(date +%s)"
-          # Pass -Wl,-no_exported_symbols only to the final gents binary so
-          # /usr/bin/strip does not leave a multi-MiB dead Mach-O export trie
-          # in __LINKEDIT while keeping proc-macros and cdylibs untouched.
-          cargo rustc -p gents-cli --bin gents --release --locked --features vera -- \
-            -C link-arg=-Wl,-no_exported_symbols
+          # Use the shared reproducible macOS build environment (preserving
+          # ARMv8 crypto cfgs, remapping Rust/C/C++ paths, pinning Apple's
+          # linker, and passing -Wl,-no_exported_symbols and -Wl,-reproducible
+          # only to the final gents binary).
+          bash scripts/macos-reproducible-env.sh \
+            --workspace-root "${workspace_root}" \
+            --target-dir "${CARGO_TARGET_DIR}" \
+            --github-env "${GITHUB_ENV}" \
+            --print-provenance "${provenance_path}" \
+            --append-link-args \
+            --exec cargo rustc -p gents-cli --bin gents --release --locked --features vera --
           echo "GENTS_RELEASE_BUILD_SECONDS=$(($(date +%s) - build_started_at))" >> "${GITHUB_ENV}"
+          echo "GENTS_BUILD_PROVENANCE_PATH=${provenance_path}" >> "${GITHUB_ENV}"
           file "${CARGO_TARGET_DIR}/release/gents"
 
       - name: Generate dSYM and strip release binary
@@ -413,6 +413,7 @@ jobs:
               --identifier "${MACOS_CODESIGN_IDENTIFIER}" \
               --options runtime \
               --entitlements "${entitlements_path}" \
+              --generate-entitlement-der \
               "${timestamp_arg}" \
               "${binary_path}"
           }
@@ -678,10 +679,20 @@ jobs:
         run: |
           set -euo pipefail
           metrics_file="$(dirname "${ARCHIVE_PATH}")/${ARTIFACT_BASENAME}.build-metrics.json"
+          code_directory_rule_file="$(dirname "${ARCHIVE_PATH}")/${ARTIFACT_BASENAME}.code-directory-rule.json"
+          provenance_file="$(dirname "${ARCHIVE_PATH}")/${ARTIFACT_BASENAME}.build-provenance.json"
           BUILD_ELAPSED_SECONDS="${GENTS_RELEASE_BUILD_SECONDS}" \
             OUTPUT_JSON="${metrics_file}" \
             scripts/measure-gents-binary.sh
-          echo "metrics_file=${metrics_file}" >> "${GITHUB_OUTPUT}"
+          python3 scripts/macos_code_directory.py extract \
+            "${BINARY_PATH}" \
+            --out "${code_directory_rule_file}"
+          cp "${GENTS_BUILD_PROVENANCE_PATH}" "${provenance_file}"
+          {
+            echo "metrics_file=${metrics_file}"
+            echo "code_directory_rule_file=${code_directory_rule_file}"
+            echo "provenance_file=${provenance_file}"
+          } >> "${GITHUB_OUTPUT}"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v7
@@ -693,6 +704,8 @@ jobs:
             ${{ steps.package.outputs.dsym_tarball }}
             ${{ steps.package.outputs.dsym_checksum_file }}
             ${{ steps.measurement.outputs.metrics_file }}
+            ${{ steps.measurement.outputs.code_directory_rule_file }}
+            ${{ steps.measurement.outputs.provenance_file }}
           if-no-files-found: error
 
       - name: Attach CLI archive to GitHub Release
@@ -701,6 +714,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TARBALL: ${{ steps.package.outputs.tarball }}
           CHECKSUM_FILE: ${{ steps.package.outputs.checksum_file }}
+          CODE_DIRECTORY_RULE_FILE: ${{ steps.measurement.outputs.code_directory_rule_file }}
+          PROVENANCE_FILE: ${{ steps.measurement.outputs.provenance_file }}
         run: |
           set -euo pipefail
 
@@ -709,7 +724,9 @@ jobs:
             exit 1
           fi
 
-          # dSYM and build metrics stay on the workflow artifact.
+          # dSYM and build metrics stay on the workflow artifact; publish the
+          # CodeDirectory build rule and build provenance so third parties can
+          # reproduce and re-sign verified copies.
           dist_dir="$(dirname "${TARBALL}")"
           sums_file="${dist_dir}/SHA256SUMS-cli-macos.txt"
           cp "${CHECKSUM_FILE}" "${sums_file}"
@@ -728,6 +745,8 @@ jobs:
           gh release upload "${GITHUB_REF_NAME}" \
             "${TARBALL}" \
             "${sums_file}" \
+            "${CODE_DIRECTORY_RULE_FILE}" \
+            "${PROVENANCE_FILE}" \
             --clobber
 
       - uses: actions/setup-node@v6

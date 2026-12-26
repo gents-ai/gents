@@ -20,6 +20,8 @@ const CORE_ENV_VARS: &[&str] = &[
     "RUSTUP_HOME",
     "CARGO_HOME",
     "RUSTUP_TOOLCHAIN",
+    "CARGO_BUILD_JOBS",
+    "RAYON_NUM_THREADS",
     "SDKROOT",
     "DEVELOPER_DIR",
 ];

@@ -96,7 +96,24 @@ export default { id: 'notes', name: 'Notes', register(ctx) {\n\
 #[nuclei::test]
 async fn a_fileless_agent_creates_edits_lints_disables_and_removes_a_page() {
     let home = tempfile::tempdir().unwrap();
-    let (_fixture, tools) = fileless_tool("live-page", home.path()).await;
+    let (fixture, tools) = fileless_tool("live-page", home.path()).await;
+    fixture.add_collection("type Note { title: String }").await;
+    ok(
+        &tools,
+        json!({
+            "argv": ["datastore", "create"],
+            "target_id": "notes-tools",
+            "set": {
+                "entries": [{
+                    "kind": "query",
+                    "tool_name": "list_notes",
+                    "collection": "Note",
+                    "fields": ["title"]
+                }]
+            }
+        }),
+    )
+    .await;
     let data = json!([{"surface": "notes-tools", "tools": ["list_notes"]}]);
 
     let created = ok(
@@ -209,7 +226,7 @@ async fn a_fileless_agent_creates_edits_lints_disables_and_removes_a_page() {
         error.contains("snake_case") && error.contains(r#"use \"not_snake\""#),
         "{error}"
     );
-    if !gents_tools::ux_preview::renderer_available(None) {
+    if gents_tools::ux_preview::Renderer::resolve(Some(home.path()), None).is_err() {
         let preview_err = call(&tools, json!({"argv":["ux","preview","page/notes"]}))
             .await
             .unwrap_err();
@@ -250,7 +267,7 @@ async fn page_and_plugin_help_name_the_document_verbs() {
     ] {
         assert!(page.contains(expected), "{expected}: {page}");
     }
-    if gents_tools::ux_preview::renderer_available(None) {
+    if gents_tools::ux_preview::Renderer::resolve(Some(home.path()), None).is_ok() {
         assert!(page.contains("ux preview page/ID"), "{page}");
     } else {
         assert!(
@@ -423,4 +440,273 @@ async fn plugin_run_composes_through_the_dispatcher_of_the_config_call() {
     assert_eq!(*dispatcher.0.lock().unwrap(), ["query"], "{ran}");
     assert!(ran["output"].get("tool_results").is_some(), "{ran}");
     assert!(ran.get("unserved").is_none_or(Value::is_null), "{ran}");
+}
+
+#[nuclei::test]
+async fn page_lint_and_config_validate_check_page_data_against_live_surfaces() {
+    let home = tempfile::tempdir().unwrap();
+    let fixture = gents_automation::test_support::self_config_fixture("page-data-validate").await;
+    fixture.grant_selected_configuration().await;
+    fixture.grant_pack_install().await;
+    let mut tool_config = config(&["node", "tools"]);
+    tool_config.agent_did = fixture.agent_did().to_owned();
+    tool_config.preview = true;
+    tool_config.enable_pack_install = true;
+    let tools = fixture.tools_with_plugins(
+        &tool_config,
+        Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            home.path().to_owned(),
+        ))),
+    );
+    fixture
+        .add_collection("type Note { title: String author_key: String }")
+        .await;
+    ok(
+        &tools,
+        json!({
+            "argv": ["datastore", "create"],
+            "target_id": "live-surface",
+            "set": {
+                "entries": [
+                    {
+                        "kind": "query",
+                        "tool_name": "list_notes",
+                        "collection": "Note",
+                        "fields": ["title"]
+                    },
+                    {
+                        "kind": "create",
+                        "tool_name": "create_stamped_note",
+                        "collection": "Note",
+                        "fields": [
+                            {"name": "title", "required": true},
+                            {"name": "author_key", "fill": {"source_field": "author_key"}}
+                        ]
+                    }
+                ]
+            }
+        }),
+    )
+    .await;
+    ok(
+        &tools,
+        json!({
+            "argv": ["datastore", "create"],
+            "target_id": "off-surface",
+            "set": {
+                "enabled": false,
+                "entries": [{
+                    "kind": "query",
+                    "tool_name": "list_off",
+                    "collection": "Note",
+                    "fields": ["title"]
+                }]
+            }
+        }),
+    )
+    .await;
+
+    ok(
+        &tools,
+        json!({
+            "argv": ["page", "create"],
+            "target_id": "notes",
+            "set": {
+                "display_name": "Notes",
+                "module": MODULE,
+                "data": [
+                    {"surface": "missing-surface", "tools": ["list_notes"]},
+                    {"surface": "off-surface", "tools": ["list_off"]},
+                    {"surface": "live-surface", "tools": ["no_such_tool", "create_stamped_note"]}
+                ]
+            }
+        }),
+    )
+    .await;
+
+    let lint = ok(&tools, json!({"argv": ["page", "lint", "notes"]})).await;
+    assert_eq!(lint["admitted"], false, "{lint}");
+    let findings = lint["findings"].to_string();
+    for expected in [
+        "missing-surface",
+        "off-surface",
+        "disabled",
+        "no_such_tool",
+        "create_stamped_note",
+        "runtime-filled",
+    ] {
+        assert!(findings.contains(expected), "{expected}: {lint}");
+    }
+
+    let validated = ok(&tools, json!({"argv": ["validate"]})).await;
+    assert_eq!(validated["valid"], false, "{validated}");
+    let errors = validated["errors"].to_string();
+    for expected in [
+        "missing-surface",
+        "off-surface",
+        "disabled",
+        "no_such_tool",
+        "create_stamped_note",
+        "runtime-filled",
+    ] {
+        assert!(errors.contains(expected), "{expected}: {validated}");
+    }
+
+    ok(
+        &tools,
+        json!({
+            "argv": ["page", "update"],
+            "target_id": "notes",
+            "set": {
+                "data": [{"surface": "live-surface", "tools": ["list_notes"]}]
+            }
+        }),
+    )
+    .await;
+    let clean_lint = ok(&tools, json!({"argv": ["page", "lint", "notes"]})).await;
+    assert_eq!(clean_lint["admitted"], true, "{clean_lint}");
+    assert_eq!(clean_lint["findings"], json!([]), "{clean_lint}");
+    let clean_validate = ok(&tools, json!({"argv": ["validate"]})).await;
+    assert_eq!(clean_validate["valid"], true, "{clean_validate}");
+}
+
+#[nuclei::test]
+async fn page_lint_validate_and_ux_data_agree_on_duplicate_tools_and_page_only_surface_schemas() {
+    let home = tempfile::tempdir().unwrap();
+    let fixture =
+        gents_automation::test_support::self_config_fixture("page-data-dup-and-schema").await;
+    fixture.grant_selected_configuration().await;
+    fixture.grant_pack_install().await;
+    let mut tool_config = config(&["node", "tools"]);
+    tool_config.agent_did = fixture.agent_did().to_owned();
+    tool_config.preview = true;
+    tool_config.enable_pack_install = true;
+    let tools = fixture.tools_with_plugins(
+        &tool_config,
+        Arc::new(gents_plugin_exec::executor::PluginExecutor::new(Some(
+            home.path().to_owned(),
+        ))),
+    );
+    fixture.add_collection("type Note { title: String }").await;
+
+    let duplicate_entries = json!([
+        {"kind": "query", "tool_name": "list_notes", "collection": "Note", "fields": ["title"]},
+        {"kind": "query", "tool_name": "list_notes", "collection": "Note", "fields": ["title"]}
+    ]);
+    let owner = fixture.node_did().to_owned();
+    let created = fixture
+        .user_access()
+        .transact_write("test.page_dup_surface", |txn| {
+            let owner = owner.clone();
+            let duplicate_entries = duplicate_entries.clone();
+            Box::pin(async move {
+                let query = "mutation($input: DatastoreToolSurfaceMutationInputArg!) { create_DatastoreToolSurface(input: $input) { _docID } }";
+                txn.execute_desired_state_mutation(
+                    query,
+                    &json!({
+                        "input": {
+                            "surface_id": "dup-surface",
+                            "node_did": owner,
+                            "enabled": true,
+                            "entries": duplicate_entries
+                        }
+                    }),
+                    gents_store::collection::Collection::DatastoreToolSurface,
+                    true,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+    let doc_id = created["data"]["create_DatastoreToolSurface"][0]["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fixture
+        .user_access()
+        .add_actor_relationship(
+            "DatastoreToolSurface",
+            &doc_id,
+            "reader",
+            &identity::Did::new(fixture.agent_did()).unwrap(),
+        )
+        .await
+        .unwrap();
+
+    ok(
+        &tools,
+        json!({
+            "argv": ["page", "create"],
+            "target_id": "notes",
+            "set": {
+                "display_name": "Notes",
+                "module": MODULE,
+                "data": [{"surface": "dup-surface", "tools": ["list_notes"]}]
+            }
+        }),
+    )
+    .await;
+
+    let lint = ok(&tools, json!({"argv": ["page", "lint", "notes"]})).await;
+    assert_eq!(lint["admitted"], false, "{lint}");
+    assert!(lint["findings"].to_string().contains("twice"), "{lint}");
+
+    let validated = ok(&tools, json!({"argv": ["validate"]})).await;
+    assert_eq!(validated["valid"], false, "{validated}");
+    assert!(
+        validated["errors"].to_string().contains("twice"),
+        "{validated}"
+    );
+
+    let runtime_err = gents_session::defra_tools::ux_data::call(
+        fixture.user_access(),
+        gents_session::defra_tools::ux_data::UxDataCall {
+            ux: "page/notes".to_owned(),
+            node_did: fixture.node_did().to_owned(),
+            surface: "dup-surface".to_owned(),
+            tool: "list_notes".to_owned(),
+            args: json!({}),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert!(runtime_err.to_string().contains("twice"), "{runtime_err:#}");
+
+    // Page-only surface with a bad schema field is also schema-validated by `config validate`.
+    ok(
+        &tools,
+        json!({
+            "argv": ["datastore", "create"],
+            "target_id": "page-only-bad-schema",
+            "set": {
+                "entries": [{
+                    "kind": "query",
+                    "tool_name": "list_bad",
+                    "collection": "Note",
+                    "fields": ["nonexistent_field"]
+                }]
+            }
+        }),
+    )
+    .await;
+    ok(
+        &tools,
+        json!({
+            "argv": ["page", "update"],
+            "target_id": "notes",
+            "set": {
+                "data": [{"surface": "page-only-bad-schema", "tools": ["list_bad"]}]
+            }
+        }),
+    )
+    .await;
+    let schema_validated = ok(&tools, json!({"argv": ["validate"]})).await;
+    assert_eq!(schema_validated["valid"], false, "{schema_validated}");
+    assert!(
+        schema_validated["errors"]
+            .to_string()
+            .contains("nonexistent_field"),
+        "{schema_validated}"
+    );
 }

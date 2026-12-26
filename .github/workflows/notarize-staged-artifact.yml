@@ -18,12 +18,13 @@ on:
         required: true
         type: string
       artifact_kind:
-        description: app (zip of one signed .app; stapled) or cli (zip of one signed executable; ticket checked, not stapleable).
+        description: app (zip of one signed desktop .app; stapled), runtime-app (zip of one signed GentsRuntime.app; stapled), or cli (zip of one signed executable; ticket checked, not stapleable).
         required: true
         type: choice
         default: app
         options:
           - app
+          - runtime-app
           - cli
       mode:
         description: submit (new submission, duplicate-guarded) or resume (continue an existing submission id).
@@ -56,6 +57,7 @@ env:
   EXPECTED_TEAM_ID: 4LPKFKCXDA
   EXPECTED_BUNDLE_ID: com.source-inc.gents
   EXPECTED_CLI_NAME: gents
+  EXPECTED_RUNTIME_APP_NAME: GentsRuntime.app
   # Match the exact identifier emitted by release-macos.yml for current
   # candidates. Historical 039e2299 artifacts used Identifier=gents; their
   # verification metadata remains separately pinned in the control tests.

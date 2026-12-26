@@ -122,6 +122,7 @@ async fn a_cancelled_seed_stage_is_runtime_before_any_request_exists() {
         cancel: &cancel,
         cluster: &cluster,
         tenant: &tenant,
+        pooled_wave_concurrency: None,
         locator: &locator,
         scope: &scope,
         fixture: None,
@@ -272,9 +273,45 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
             .await
             .unwrap()
             .unwrap();
-        let terminal_state =
+        let lifecycle_state =
             RequestLifecycleState::parse(state.lifecycle_state.as_deref().unwrap()).unwrap();
-        assert!(terminal_state.is_terminal());
+        if cancel_stage {
+            assert_eq!(lifecycle_state, RequestLifecycleState::Interrupted);
+        } else {
+            assert_eq!(lifecycle_state, RequestLifecycleState::WaitingForBackend);
+            let doc_id = state.doc_id.as_deref().expect("request doc_id");
+            let lease_query = gents_protocol::document_query::Query::select(
+                gents_protocol::document_query::Selection::doc_id().field(
+                    gents_protocol::document_query::fields::agent_request::EXECUTION_LEASE_EXPIRES_AT,
+                ),
+            )
+            .filter(gents_protocol::document_query::Filter::eq(
+                gents_protocol::document_query::fields::agent_request::DOC_ID,
+                doc_id,
+            ))
+            .limit(1)
+            .render();
+            let lease_row =
+                &reopened_client.read(&lease_query).await.unwrap()["data"]["AgentRequest"][0];
+            assert!(
+                lease_row["execution_lease_expires_at"].is_null(),
+                "shutdown park must clear execution_lease_expires_at: {lease_row}"
+            );
+            let wait_query = gents_protocol::document_query::Query::select(
+                gents_protocol::document_query::Selection::new().field(
+                    gents_protocol::document_query::fields::agent_request_backend_wait::WAIT_KIND,
+                ),
+            )
+            .filter(gents_protocol::document_query::Filter::eq(
+                gents_protocol::document_query::fields::agent_request_backend_wait::REQUEST_DOC_ID,
+                doc_id,
+            ))
+            .limit(1)
+            .render();
+            let wait_kind = &reopened_client.read(&wait_query).await.unwrap()["data"]
+                ["AgentRequestBackendWait"][0]["wait_kind"];
+            assert_eq!(wait_kind, "shutdown");
+        }
         let evidence = collect_request_evidence_with_access(&reopened_client, &request_id)
             .await
             .unwrap();
@@ -286,7 +323,7 @@ async fn trial_teardown_settles_scheduled_inference_without_expiring_its_lease()
             ) && call.ended_at.is_some()
         }));
         assert_ne!(
-            classify_request_outcome(Some(terminal_state), false, &evidence),
+            classify_request_outcome(Some(lifecycle_state), false, &evidence),
             Some("infrastructure"),
             "{evidence:?}"
         );
@@ -366,6 +403,7 @@ async fn a_stage_that_could_not_be_submitted_still_runs_its_captures() {
             cancel: &CancellationToken::new(),
             cluster: &cluster,
             tenant: &tenant,
+            pooled_wave_concurrency: None,
             locator: &locator,
             scope: &scope,
             fixture: None,
@@ -440,6 +478,7 @@ async fn a_runtime_that_exits_mid_stage_fails_the_stage_as_runtime_at_once() {
                 cancel: &CancellationToken::new(),
                 cluster: &cluster,
                 tenant: &tenant,
+                pooled_wave_concurrency: None,
                 locator: &locator,
                 scope: &scope,
                 fixture: None,
@@ -580,6 +619,7 @@ async fn a_seed_template_failure_ends_the_stage_before_its_deadline() {
                 cancel: &CancellationToken::new(),
                 cluster: &cluster,
                 tenant: &tenant,
+                pooled_wave_concurrency: None,
                 locator: &locator,
                 scope: &scope,
                 fixture: None,
@@ -786,6 +826,7 @@ async fn a_continuation_capture_error_populates_failure_detail() {
             cancel: &CancellationToken::new(),
             cluster: &cluster,
             tenant: &tenant,
+            pooled_wave_concurrency: None,
             locator: &locator,
             scope: &scope,
             fixture: None,
@@ -892,6 +933,7 @@ async fn breaking_fixture_schema_seed_stage_surfaces_model_acceptance_not_not_ev
         cancel: &cancel,
         cluster: &cluster,
         tenant: &tenant,
+        pooled_wave_concurrency: None,
         locator: &locator,
         scope: &scope,
         fixture: None,

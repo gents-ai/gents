@@ -419,6 +419,7 @@ async fn load_tool_observations(
                 tool_call_id
                 spawned_by_tool_call_doc_id
                 plugin_parent_tool_call_doc_id
+                plugin_effect_ordinal
                 status
                 lifecycle_state
                 started_at
@@ -516,9 +517,7 @@ pub async fn resolve_timeline_tool_observations(
     let index = MessageIndex::new(messages);
     let mut rows = Vec::with_capacity(observations.len());
     for observation in observations {
-        if observation.spawned_by_tool_call_doc_id.is_some()
-            || observation.row.plugin_parent_tool_call_doc_id.is_some()
-        {
+        if observation.is_derived() {
             let mut row = observation.row;
             row.status = row
                 .lifecycle_state
@@ -559,6 +558,53 @@ pub struct ToolLifecycleObservation {
     #[serde(flatten)]
     pub(super) row: TimelineToolCallRow,
     pub(super) spawned_by_tool_call_doc_id: Option<String>,
+    #[serde(default)]
+    pub(super) plugin_effect_ordinal: Option<i64>,
+}
+
+impl ToolLifecycleObservation {
+    pub(super) fn is_derived(&self) -> bool {
+        self.spawned_by_tool_call_doc_id.is_some()
+            || self.row.plugin_parent_tool_call_doc_id.is_some()
+            || self.plugin_effect_ordinal.is_some()
+    }
+}
+
+pub(super) async fn resolve_derived_accepted_tool(
+    access: &ConfigAccess,
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+    observation: ToolLifecycleObservation,
+) -> Result<TimelineToolCallRow> {
+    let mut row = observation.row;
+    let tool_doc_id = row
+        .doc_id
+        .as_deref()
+        .context("derived timeline tool lacks physical identity")?;
+    let read = gents_session::tool_call::query::result::load_tool_call_read(
+        access,
+        tool_doc_id,
+        node_did,
+        session_id,
+        requester_did,
+    )
+    .await?;
+    anyhow::ensure!(
+        row.request_doc_id.as_deref() == Some(read.request_doc_id.as_str())
+            && row.tool_name == read.tool_name,
+        "derived accepted tool changed its physical identity"
+    );
+    let lifecycle_state = read.lifecycle_state.as_str().to_owned();
+    row.lifecycle_state = Some(lifecycle_state.clone());
+    row.status = lifecycle_state;
+    row.args = read.arguments;
+    row.result = read
+        .result
+        .as_ref()
+        .map(gents_session::tool_call::query::result::render_tool_result)
+        .transpose()?;
+    Ok(row)
 }
 
 #[cfg(test)]
@@ -576,11 +622,11 @@ pub(super) fn resolve_tool_payloads_indexed(
 ) -> Result<TimelineToolCallRow> {
     use gents_protocol::message::{AssistantContent, Message};
     use gents_protocol::output::MessageBlock;
-    let ToolLifecycleObservation {
-        mut row,
-        spawned_by_tool_call_doc_id,
-        ..
-    } = observation;
+    anyhow::ensure!(
+        !observation.is_derived(),
+        "derived timeline tool must resolve through canonical ancestry"
+    );
+    let mut row = observation.row;
     let lifecycle_state = row
         .lifecycle_state
         .as_deref()
@@ -597,14 +643,13 @@ pub(super) fn resolve_tool_payloads_indexed(
         .context("timeline tool lacks physical request binding")?;
     let accepted_call_id;
     {
-        let binding_doc = spawned_by_tool_call_doc_id.as_deref().unwrap_or(tool_doc);
         let mut bindings = Vec::new();
         if let Some(sequence) = row.message_sequence {
             if let Some(matches) = message_index.acceptance.get(&(
                 row.session_id.as_str(),
                 request_doc,
                 sequence,
-                binding_doc,
+                tool_doc,
             )) {
                 for &(message, index) in matches {
                     let header = &message.header;
@@ -630,30 +675,14 @@ pub(super) fn resolve_tool_payloads_indexed(
                             && native.function.name == *name,
                         "accepted tool native identity disagrees with its header"
                     );
-                    if spawned_by_tool_call_doc_id.is_some() {
-                        anyhow::ensure!(
-                            name == gents_protocol::tool_names::PROCESS_TOOL_NAME,
-                            "spawned tool parent is not an accepted process spawn invocation"
-                        );
-                        let input =
-                            gents_session::session::tool_output_rows::parse_process_spawn_args_value(
-                                &native.function.arguments,
-                            )?;
-                        anyhow::ensure!(
-                            input.tool_name == row.tool_name,
-                            "spawned tool name differs from parent input"
-                        );
-                        bindings.push((serde_json::to_string(&input.args)?, None));
-                    } else {
-                        anyhow::ensure!(
-                            id == &row.tool_call_id && name == &row.tool_name,
-                            "timeline tool row disagrees with accepted native identity"
-                        );
-                        bindings.push((
-                            serde_json::to_string(&native.function.arguments)?,
-                            call_id.clone(),
-                        ));
-                    }
+                    anyhow::ensure!(
+                        id == &row.tool_call_id && name == &row.tool_name,
+                        "timeline tool row disagrees with accepted native identity"
+                    );
+                    bindings.push((
+                        serde_json::to_string(&native.function.arguments)?,
+                        call_id.clone(),
+                    ));
                 }
             }
         }
@@ -673,21 +702,7 @@ pub(super) fn resolve_tool_payloads_indexed(
     {
         for &message in matches {
             let header = &message.header;
-            if spawned_by_tool_call_doc_id.is_some() {
-                if header
-                    .blocks
-                    .iter()
-                    .any(|block| matches!(block, MessageBlock::ToolResult { .. }))
-                {
-                    deliveries.push(gents_session::tool_call::query::result::render_tool_result(
-                        &message.message,
-                    )?);
-                } else {
-                    deliveries.push(
-                        gents_protocol::transcript::present_message(&message.message).body_markdown,
-                    );
-                }
-            } else if gents_session::request::lifecycle::is_exact_invocation_reply(
+            if gents_session::request::lifecycle::is_exact_invocation_reply(
                 header,
                 request_doc,
                 &row.session_id,

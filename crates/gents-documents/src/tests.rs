@@ -74,6 +74,69 @@ fn validate_write_tools(decls: &[WriteToolDecl]) -> anyhow::Result<()> {
 }
 
 #[test]
+fn write_tool_field_fill_literal_accepts_scalars_and_rejects_non_scalars() {
+    for good in [
+        serde_json::json!({"literal": "published"}),
+        serde_json::json!({"literal": 42}),
+        serde_json::json!({"literal": 3.5}),
+        serde_json::json!({"literal": true}),
+        serde_json::json!({"literal": false}),
+    ] {
+        let parsed: WriteToolFieldFill = serde_json::from_value(good.clone()).unwrap();
+        assert!(!parsed.is_runtime_fill());
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), good);
+    }
+    for bad in [
+        serde_json::json!({"literal": null}),
+        serde_json::json!({"literal": [1, 2]}),
+        serde_json::json!({"literal": {"nested": "obj"}}),
+        serde_json::json!({"literal": "x", "source_field": "y"}),
+        serde_json::json!({"unknown": "x"}),
+    ] {
+        assert!(
+            serde_json::from_value::<WriteToolFieldFill>(bad.clone()).is_err(),
+            "expected error for {bad}"
+        );
+    }
+}
+
+#[test]
+fn surface_tool_decl_update_roundtrips_and_normalizes_empty_key_fields() {
+    let by_doc_id: super::SurfaceToolDecl = serde_json::from_value(serde_json::json!({
+        "kind": "update",
+        "tool_name": "approve_ticket",
+        "collection": "Ticket",
+        "fields": [{"name": "status", "fill": {"literal": "approved"}}],
+        "key_fields": []
+    }))
+    .unwrap();
+    let super::SurfaceToolDecl::Update(decl) = &by_doc_id else {
+        panic!("expected Update variant");
+    };
+    assert!(decl.targets_by_doc_id());
+    assert!(decl.key_fields.is_none());
+    assert!(by_doc_id.validate().is_ok());
+    let serialized = serde_json::to_value(&by_doc_id).unwrap();
+    assert_eq!(serialized["kind"], "update");
+    assert!(serialized.get("key_fields").is_none());
+    let roundtripped: super::SurfaceToolDecl = serde_json::from_value(serialized).unwrap();
+    assert_eq!(roundtripped, by_doc_id);
+
+    let by_key: super::SurfaceToolDecl = serde_json::from_value(serde_json::json!({
+        "kind": "update",
+        "tool_name": "approve_ticket_by_key",
+        "collection": "Ticket",
+        "key_fields": ["ticket_id"],
+        "fields": [{"name": "status", "fill": {"literal": "approved"}}]
+    }))
+    .unwrap();
+    assert!(by_key.validate().is_ok());
+    let serialized = serde_json::to_value(&by_key).unwrap();
+    assert_eq!(serialized["kind"], "update");
+    assert_eq!(serialized["key_fields"], serde_json::json!(["ticket_id"]));
+}
+
+#[test]
 fn validate_rejects_write_tool_with_empty_tool_name() {
     let decls = vec![WriteToolDecl {
         notification: None,
@@ -535,19 +598,22 @@ fn memory_recall_limits_are_validated_and_resolved() {
     let top_k = crate::tool_limits::MAX_MEMORY_TOP_K;
     let chars = crate::tool_limits::MAX_CONFIGURED_MEMORY_RECALL_CHARS;
     assert!(tools(serde_json::json!({
-        "inject": true, "top_k": top_k, "max_fact_chars": chars, "max_experience_chars": 1
+        "inject": true, "top_k": top_k, "max_fact_chars": chars, "max_experience_chars": 1,
+        "inject_sessions": true, "inject_imported_sessions": true, "max_session_chars": chars
     }))
     .validation_violations()
     .is_empty());
     assert_eq!(
         tools(serde_json::json!({
-            "top_k": top_k + 1, "max_fact_chars": 0, "max_experience_chars": chars + 1
+            "top_k": top_k + 1, "max_fact_chars": 0, "max_experience_chars": chars + 1,
+            "max_session_chars": 0
         }))
         .validation_violations(),
         [
             format!("built_ins.memory_recall.top_k must be at most {top_k}"),
             "built_ins.memory_recall.max_fact_chars must be positive".to_owned(),
             format!("built_ins.memory_recall.max_experience_chars must be at most {chars}"),
+            "built_ins.memory_recall.max_session_chars must be positive".to_owned(),
         ]
     );
 
@@ -561,27 +627,31 @@ fn memory_recall_limits_are_validated_and_resolved() {
         )
     };
     let unset = crate::tool_limits::MemoryRecallLimits::default();
-    assert!(!unset.inject);
+    assert!(!unset.inject && !unset.inject_sessions && !unset.inject_imported_sessions);
     assert_eq!(
         (
             unset.top_k,
             unset.max_fact_chars,
-            unset.max_experience_chars
+            unset.max_experience_chars,
+            unset.max_session_chars
         ),
-        (8, 2_400, 1_600)
+        (8, 2_400, 1_600, 2_400)
     );
     assert_eq!(resolve(serde_json::json!({})), unset);
     let configured = resolve(serde_json::json!({
-        "inject": true, "top_k": 3, "max_fact_chars": 500, "max_experience_chars": 700
+        "inject": true, "top_k": 3, "max_fact_chars": 500, "max_experience_chars": 700,
+        "inject_sessions": true, "max_session_chars": 900
     }));
-    assert!(configured.inject);
+    assert!(configured.inject && configured.inject_sessions);
+    assert!(!configured.inject_imported_sessions);
     assert_eq!(
         (
             configured.top_k,
             configured.max_fact_chars,
-            configured.max_experience_chars
+            configured.max_experience_chars,
+            configured.max_session_chars
         ),
-        (3, 500, 700)
+        (3, 500, 700, 900)
     );
 }
 
@@ -659,17 +729,23 @@ fn write_tool_fill_grammar_is_exact_and_runtime_fields_cannot_be_required() {
 }
 
 #[test]
-fn source_filled_write_field_is_optional_in_an_individual_surface_entry() {
+fn source_filled_write_field_allows_required_while_correlation_fill_cannot_be_required() {
     let mut decl: WriteToolDecl = serde_json::from_value(serde_json::json!({
         "tool_name": "write_result",
         "collection": "Result",
         "fields": [{"name": "handoff_id", "fill": {"source_field": "handoff_id"}}]
     }))
     .unwrap();
-    let entry = super::SurfaceToolDecl::Create(decl.clone());
-    assert!(entry.validate().is_ok());
+    assert!(super::SurfaceToolDecl::Create(decl.clone())
+        .validate()
+        .is_ok());
 
     decl.fields[0].required = true;
+    assert!(super::SurfaceToolDecl::Create(decl.clone())
+        .validate()
+        .is_ok());
+
+    decl.fields[0].fill = Some(WriteToolFieldFill::Correlation);
     let error = super::SurfaceToolDecl::Create(decl).validate().unwrap_err();
     assert!(error
         .to_string()

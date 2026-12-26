@@ -1,6 +1,9 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
+use gents_observe::observe::run_timeline::retry_summary_for_request;
+use gents_observe::observe::run_timeline::rows::TimelineRequestRow;
+use gents_observe::observe::run_timeline_fetch::load_timeline_inference_calls_for_requests;
 use gents_protocol::session::SessionScope;
 use gents_session::views::transcript::ToolCallRows;
 use gents_store::config_client::ConfigAccess;
@@ -10,7 +13,7 @@ use crate::cli::args::RequestShowArgs;
 use crate::cli::output_format::OutputFormat;
 use crate::operation_failure::OperationFailure;
 use crate::request_helpers::{request_output_envelope, request_ref};
-use crate::{print_json, resolve_config_access, resolve_request_id};
+use crate::{close_offline_access, print_json, resolve_config_access_for, resolve_request_id};
 use gents_service::home_state::resolve_node_did;
 
 use super::show_text::render_request_show_text;
@@ -24,11 +27,17 @@ use super::show_views::{
 };
 
 pub(crate) async fn request_show(args: RequestShowArgs) -> Result<()> {
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+    let (access, _) = resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents utils debug request show"),
+    )
+    .await?;
     let node_did = resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?;
     let request_id =
         resolve_request_id(args.request_id.as_deref(), args.request_id_flag.as_deref())?;
-    let snapshot = load_request_show_snapshot(access, &node_did, &request_id).await?;
+    let snapshot = load_request_show_snapshot(&access, &node_did, &request_id).await?;
+    close_offline_access(access).await;
     match args.output.ensure_supported(
         "utils debug request show",
         &[OutputFormat::Text, OutputFormat::Json],
@@ -49,18 +58,17 @@ pub(crate) async fn request_show(args: RequestShowArgs) -> Result<()> {
 }
 
 async fn load_request_show_snapshot(
-    access: ConfigAccess,
+    access: &ConfigAccess,
     node_did: &str,
     request_id: &str,
 ) -> Result<RequestShowSnapshot> {
     let canonical_request =
-        gents_session::operations::request::get(&access, &request_ref(node_did, request_id))
+        gents_session::operations::request::get(access, &request_ref(node_did, request_id))
             .await
             .map_err(OperationFailure::from)?;
     let request_row = serde_json::to_value(&canonical_request)?;
 
-    let output =
-        gents_session::session::observe_request_output(&access, &canonical_request).await?;
+    let output = gents_session::session::observe_request_output(access, &canonical_request).await?;
     let envelope = request_output_envelope(&canonical_request, output)?;
 
     let tool_rows = access
@@ -88,17 +96,30 @@ async fn load_request_show_snapshot(
         .collect::<Result<Vec<_>, _>>()?;
 
     let child_requests =
-        gents_session::session::caused::started_by_request(&access, &canonical_request)
+        gents_session::session::caused::started_by_request(access, &canonical_request)
             .await
             .with_context(|| format!("loading sessions started by {request_id}"))?
             .into_iter()
             .map(|(_, first)| serde_json::to_value(first).map(|row| child_request_view(&row)))
             .collect::<Result<Vec<_>, _>>()?;
 
+    let request_doc_id = canonical_request
+        .doc_id
+        .clone()
+        .context("debug request show missing physical identity")?;
+    let inference_calls =
+        load_timeline_inference_calls_for_requests(access, &[request_doc_id]).await?;
+    let retry_request = TimelineRequestRow {
+        request_id: canonical_request.request_id.clone(),
+        lifecycle_state: canonical_request.lifecycle_state,
+        ..TimelineRequestRow::default()
+    };
+    let retry_summary = retry_summary_for_request(&retry_request, &inference_calls);
+
     let request_terminal = canonical_request.is_terminal();
     let request_node_did = canonical_request.node_did.unwrap_or_default();
     let blocked = gents_observe::goal::blocked_turn::blocked_turn(
-        &access,
+        access,
         &request_node_did,
         request_id,
     )
@@ -107,7 +128,7 @@ async fn load_request_show_snapshot(
         tracing::warn!(request_id, error = %format!("{error:#}"), "blocked turn unreadable");
         None
     });
-    let liveness = match &access {
+    let liveness = match access {
         ConfigAccess::Graphql(graphql) => {
             crate::commands::status::load_liveness_value(graphql, &request_node_did).await
         }
@@ -183,5 +204,6 @@ async fn load_request_show_snapshot(
         native_executors,
         child_requests,
         blocked,
+        retry_summary,
     })
 }

@@ -538,6 +538,22 @@ pub struct MemoryRecall {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub max_experience_chars: Option<i64>,
+    /// Add excerpts of the requester's earlier sessions with this Agent to
+    /// each request's context. Requires the `sessions` tool and is independent
+    /// of `inject`. Unset is disabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub inject_sessions: Option<bool>,
+    /// As `inject_sessions`, for sessions imported from other programs. Unset
+    /// is disabled.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub inject_imported_sessions: Option<bool>,
+    /// Characters of session excerpts placed in context, native and imported
+    /// together. Unset is 2400.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub max_session_chars: Option<i64>,
 }
 
 /// Schema-bounded access to the DefraDB datastore.
@@ -929,13 +945,15 @@ impl Tools {
         before_surface_tools: &[String],
         after_surface_tools: &[String],
     ) {
-        use gents_loop::tool_policy::presentation::{default_hidden, listed_after_wiring};
+        use gents_loop::tool_policy::presentation::{
+            default_hidden, default_hidden_plugin, listed_after_wiring,
+        };
         let script_before = before.selects_script_with_tool_calls();
         let script_after = self.selects_script_with_tool_calls();
         let mut names = self.hidden_tool_names.clone();
         for plugin in self.selected_plugins() {
             let name = plugin.tool_name();
-            if default_hidden(name) && !names.iter().any(|listed| listed == name) {
+            if default_hidden_plugin(name) && !names.iter().any(|listed| listed == name) {
                 names.push(name.to_owned());
             }
         }
@@ -953,8 +971,14 @@ impl Tools {
             }
         }
         names.retain(|name| {
+            let is_default_hidden =
+                if self.selects_plugin_tool(name) || before.selects_plugin_tool(name) {
+                    default_hidden_plugin(name)
+                } else {
+                    default_hidden(name)
+                };
             listed_after_wiring(
-                default_hidden(name),
+                is_default_hidden,
                 self.hidden_tool_names.contains(name),
                 before.selects_hideable_tool(name, before_surface_tools),
                 script_before,
@@ -1088,6 +1112,10 @@ impl Tools {
                 (
                     "built_ins.memory_recall.max_experience_chars",
                     recall.max_experience_chars,
+                ),
+                (
+                    "built_ins.memory_recall.max_session_chars",
+                    recall.max_session_chars,
                 ),
             ] {
                 at_most(
@@ -1308,7 +1336,10 @@ impl Tools {
                 let mut inputs = std::collections::BTreeSet::new();
                 for field in &plugin.input_fields {
                     if gents_store::graphql::validate_graphql_name(&field.name).is_err()
-                        || field.fill.is_none()
+                        || !field
+                            .fill
+                            .as_ref()
+                            .is_some_and(crate::WriteToolFieldFill::is_runtime_fill)
                         || field.required
                         || !inputs.insert(&field.name)
                     {

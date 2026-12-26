@@ -39,6 +39,10 @@ fn wrapped(wrapper: &str, failure: AccessFailure, erasure: Erasure) -> AccessCla
             erasure,
             crate::identity::client_access::ClientAccessError::Access(access),
         ),
+        "account_signing_error_client" => classify_erased(
+            erasure,
+            crate::config_client::AccountSigningError::Client(access),
+        ),
         "account_recovery_error_configuration" => classify_erased(
             erasure,
             crate::config_client::account_recovery::AccountRecoveryError::Configuration(access),
@@ -302,7 +306,7 @@ where
 #[test]
 fn every_boxed_or_compatibility_holder_reaches_its_store_classifier() {
     use crate::identity::{IdentityError, InsecureKeyPermissions};
-    use crate::local::home::{HomeError, StoreLockHeld};
+    use crate::local::home::{HomeError, StoreHolderKind, StoreLockHeld};
     use crate::local::store_compat::StoreCompatibilityError;
     use crate::local::store_key::StoreKeyError;
     use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
@@ -317,6 +321,8 @@ fn every_boxed_or_compatibility_holder_reaches_its_store_classifier() {
         HomeError::LockHeld(StoreLockHeld {
             home: "/home".into(),
             holder_pid: Some(7),
+            holder_kind: StoreHolderKind::Runtime,
+            holder_command: None,
             releasing: false,
         })
     };

@@ -32,7 +32,7 @@ impl ConfigCommandTool {
                         }
                         if let Some((resource, _)) = HELP_INDEX.iter().find(|(resource, _)| {
                             crud::resource_target(resource).is_some_and(|target| target.collection_name() == collection.graphql_type())
-                                && model_resources(&self.categories, self.core.held_grants().pack_install).contains(resource)
+                                && self.enabled_resources().contains(resource)
                         }) {
                             diagnostic["inspect_with"] = json!({"argv":[resource,"get"],"target_id":id});
                         }
@@ -52,14 +52,94 @@ impl ConfigCommandTool {
                         errors.push(json!({"error":format!("{error:#}")}));
                     }
                 }
-                let selected: std::collections::BTreeSet<String> = references.documents()
-                    .filter(|((collection, _), _)| *collection == gents_store::collection::Collection::Tools)
-                    .filter_map(|(_, value)| serde_json::from_value::<gents_documents::Tools>(gents_documents::strip_tenant_metadata(value)).ok())
-                    .flat_map(|tools| tools.datastore.and_then(|d| d.datastore_tool_surface_ids).unwrap_or_default())
+                let all_surfaces: Vec<(String, gents_documents::DatastoreToolSurfaceDocument)> =
+                    references
+                        .scoped_documents()
+                        .filter(|((collection, _, _), _)| {
+                            *collection == gents_store::collection::Collection::DatastoreToolSurface
+                        })
+                        .filter_map(|((_, tenant_id, _), value)| {
+                            gents_documents::decode_desired_state_document::<
+                                gents_documents::DatastoreToolSurfaceDocument,
+                            >(value)
+                            .ok()
+                            .map(|surface| (tenant_id.clone(), surface))
+                        })
+                        .collect();
+                let surface_index: rapidhash::RapidHashMap<
+                    (&str, &str),
+                    &gents_documents::DatastoreToolSurfaceDocument,
+                > = all_surfaces
+                    .iter()
+                    .map(|(tenant_id, surface)| {
+                        ((tenant_id.as_str(), surface.surface_id.as_str()), surface)
+                    })
                     .collect();
-                let surfaces = references.documents()
-                    .filter(|((collection, id), _)| *collection == gents_store::collection::Collection::DatastoreToolSurface && selected.contains(id))
-                    .filter_map(|(_, value)| serde_json::from_value::<gents_documents::DatastoreToolSurfaceDocument>(gents_documents::strip_tenant_metadata(value)).ok())
+                let mut selected: std::collections::BTreeSet<(String, String)> = references
+                    .scoped_documents()
+                    .filter(|((collection, _, _), _)| {
+                        *collection == gents_store::collection::Collection::Tools
+                    })
+                    .filter_map(|((_, tenant_id, _), value)| {
+                        gents_documents::decode_desired_state_document::<gents_documents::Tools>(
+                            value,
+                        )
+                        .ok()
+                        .map(|tools| (tenant_id, tools))
+                    })
+                    .flat_map(|(tenant_id, tools)| {
+                        tools
+                            .datastore
+                            .and_then(|d| d.datastore_tool_surface_ids)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .map(|surface_id| (tenant_id.clone(), surface_id))
+                    })
+                    .collect();
+                for ((_, tenant_id, _), value) in references
+                    .scoped_documents()
+                    .filter(|((collection, _, _), _)| {
+                        *collection == gents_store::collection::Collection::Page
+                    })
+                {
+                    let Ok(page) = gents_documents::decode_desired_state_document::<
+                        gents_documents::PageDocument,
+                    >(value)
+                    else {
+                        continue;
+                    };
+                    for grant in page.data() {
+                        selected.insert((tenant_id.clone(), grant.surface.clone()));
+                    }
+                    for problem in gents_documents::validate_page_data_with(
+                        &page,
+                        &self.node_did,
+                        |surface_id| {
+                            surface_index
+                                .get(&(tenant_id.as_str(), surface_id))
+                                .copied()
+                        },
+                    ) {
+                        let mut diagnostic = json!({
+                            "collection": "Page",
+                            "id": page.page_id,
+                            "field": "data",
+                            "surface": problem.surface,
+                            "error": problem.message,
+                            "inspect_with": {"argv": ["page", "get"], "target_id": page.page_id},
+                        });
+                        if let Some(tool) = problem.tool {
+                            diagnostic["tool"] = json!(tool);
+                        }
+                        errors.push(diagnostic);
+                    }
+                }
+                let surfaces = all_surfaces
+                    .into_iter()
+                    .filter(|(tenant_id, surface)| {
+                        selected.contains(&(tenant_id.clone(), surface.surface_id.clone()))
+                    })
+                    .map(|(_, surface)| surface)
                     .collect::<Vec<_>>();
                 Ok((counts, errors, surfaces))
             }),
@@ -78,6 +158,14 @@ impl ConfigCommandTool {
                             )
                             .ensure_well_formed()
                         };
+                        (decl.tool_name, decl.collection, result)
+                    }
+                    SurfaceToolDecl::Update(decl) => {
+                        let result = crate::builtin::defra_write::BoundedUpdateTool::new(
+                            gents_store::config_client::ConfigAccess::local(self.node.clone()),
+                            decl.clone(),
+                        )
+                        .ensure_well_formed();
                         (decl.tool_name, decl.collection, result)
                     }
                     SurfaceToolDecl::Query(decl) => {

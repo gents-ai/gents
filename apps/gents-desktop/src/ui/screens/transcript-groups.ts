@@ -1,3 +1,8 @@
+import {
+  type ActivityOwner,
+  lastActivity,
+  readableReasoning,
+} from "@source-inc/gents-desktop-chat";
 import type {
   RequestOriginView,
   RenderedTimelineItem,
@@ -82,9 +87,14 @@ const isBackgroundResult = (item: RenderedTimelineItem): item is AutomatedInputI
 export const isWakePrompt = (origin: RequestOriginView | null | undefined) =>
   origin?.kind === "backgroundCompletion" && !origin.notification;
 
-export function groupTranscript(items: RenderedTimelineItem[]): TranscriptEntry[] {
+export function groupTranscript(
+  items: RenderedTimelineItem[],
+  owner?: ActivityOwner,
+): TranscriptEntry[] {
+  const current = lastActivity(items, owner);
   const out: TranscriptEntry[] = [];
   let open: Extract<TranscriptEntry, { kind: "group" }> | null = null;
+  let currentGroup: Extract<TranscriptEntry, { kind: "group" }> | null = null;
   let results: BackgroundResult[] | null = null;
   const calls = new Map<string, RenderedToolCallView>();
   for (const item of items) {
@@ -97,13 +107,14 @@ export function groupTranscript(items: RenderedTimelineItem[]): TranscriptEntry[
         open = { kind: "group", key: item.itemKey, members: [], settled: false };
         out.push(open);
       }
+      if (item === current) currentGroup = open;
       for (const tool of inCallOrder(item.tools))
         open.members.push({ kind: "tool", key: tool.itemKey, tool });
       continue;
     }
     if (open && !says(item) && item.kind === "assistantMessage") {
-      if (item.reasoning?.trim())
-        open.members.push({ kind: "thought", key: item.itemKey, text: item.reasoning });
+      const text = readableReasoning(item.reasoning);
+      if (text) open.members.push({ kind: "thought", key: item.itemKey, text });
       continue;
     }
     if (isBackgroundResult(item)) {
@@ -135,7 +146,7 @@ export function groupTranscript(items: RenderedTimelineItem[]): TranscriptEntry[
       out.push({ kind: "item", key: item.itemKey, item });
       continue;
     }
-    if (open) open.settled = true;
+    if (open && open !== currentGroup) open.settled = true;
     open = null;
     out.push({ kind: "item", key: item.itemKey, item });
   }
@@ -181,14 +192,20 @@ export function groupLabel(members: GroupMember[]): string {
 export const groupTools = (members: GroupMember[]) =>
   members.flatMap((m) => (m.kind === "tool" ? [m.tool] : []));
 
-export function liveGroupLabel(members: GroupMember[]): string | null {
-  const last = members[members.length - 1];
-  if (!last || last.kind !== "tool") return null;
-  const { statusKind, presentation: p, toolName } = last.tool;
-  if (statusKind !== "running") return null;
+export function liveGroup(members: GroupMember[]) {
+  for (let index = members.length - 1; index >= 0; index--) {
+    const member = members[index]!;
+    if (member.kind === "tool" && member.tool.statusKind === "running")
+      return { tool: member.tool, label: runningLabel(member.tool) };
+  }
+  return null;
+}
+
+function runningLabel({ presentation: p, toolName }: RenderedToolCallView) {
   const file = (path: string | null) =>
     (path ?? "").split(/[\\/]/).filter(Boolean).pop() ?? "a file";
-  const line = (text: string) => (text.length > 60 ? `${text.slice(0, 59)}…` : text);
+  const line = (text: string) =>
+    text.length > 60 ? text.slice(0, 59).trimEnd() : text;
   const doing =
     p.kind === "fileRead"
       ? `Reading ${file(p.target)}`

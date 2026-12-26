@@ -9,7 +9,7 @@ description = "Shared-home multi-device coordination, pairing, switchover, hando
 [features]
 default = ["embedded-node", "hub"]
 embedded-node = ["dep:defra-node", "gents-store/embedded-node"]
-hub = ["embedded-node", "defra-node/p2p", "gents-store/p2p"]
+hub = ["embedded-node", "defra-node/pinc-hub", "gents-store/p2p"]
 typescript = ["gents-protocol/typescript", "gents-store/typescript"]
 live-e2e = ["gents-store/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard"]
@@ -77,3 +77,8 @@ gents-lean-vocab.workspace = true
 gents-shared-home = { path = ".", features = ["test-fixtures"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-workspace-hack = { workspace = true }
+tracing-subscriber.workspace = true
+vera.workspace = true
+
+[lints]
+workspace = true

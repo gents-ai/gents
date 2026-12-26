@@ -3,6 +3,7 @@ import { listenToDesktopClientUpdates } from "@source-inc/gents-desktop-client";
 
 import { clientRunning } from "./clientStore";
 import { readSession } from "./sessionStore";
+import { isMobileTauriShell } from "../lib/shellPlatform";
 import type { DesktopApp } from "./desktopApp";
 import { createProjectionController } from "./projectionController";
 import { logShellEvent } from "./clientLifecycle";
@@ -66,8 +67,27 @@ export function startClientObservation(
       refreshSession,
       rereadSession,
       readSessionUpdate,
-
-      defersUpdates: () => hidden() && !trackedRequestId(),
+      selectedSessionUnresolved,
+      canOverlapForeground: () => {
+        const { nodeDid, sessionId } = selection.getState();
+        const { load, session } = stores.session.getState();
+        const { sending, storingSend } = stores.chat.getState();
+        return (
+          !!unlisten &&
+          document.visibilityState === "visible" &&
+          !sending &&
+          !storingSend &&
+          trackedRequestId() === null &&
+          !!nodeDid &&
+          load.phase === "loaded" &&
+          load.found === true &&
+          load.nodeDid === nodeDid &&
+          load.sessionId === sessionId &&
+          session?.nodeDid === nodeDid &&
+          session.sessionId === sessionId
+        );
+      },
+      defersUpdates: () => hidden(),
       onError: reportListenerError,
     });
     const unfollowReads = actions.followSessionReads(
@@ -97,13 +117,15 @@ export function startClientObservation(
         async (event) => {
           if (stopped) return;
           /* a store update fingerprints what the session lists show, and a
-             new fingerprint means a row changed. One without a fingerprint
-             (an emitter that cannot tell) changes nothing: while a turn is
-             followed it reads the open session only, as it always has, so a
-             stream's budget never depends on the emitter */
+             new fingerprint means a row changed. While visible, one without a
+             fingerprint (an emitter that cannot tell) still reads the open
+             session only so a stream's budget never depends on the emitter.
+             While hidden, session deltas are deferred, so an unfingerprinted
+             store update falls back to refreshing the session list so
+             turn-completion notifications never stall. */
           const sessionList = event.sessionList ?? null;
           const sessionListChanged =
-            sessionList !== null && sessionList !== lastSessionList;
+            sessionList !== null ? sessionList !== lastSessionList : hidden();
           if (event.reason === "store") lastSessionList = sessionList;
           const scope = desktopUpdateRefreshScope(
             event.reason,
@@ -111,6 +133,7 @@ export function startClientObservation(
             trackedRequestId(),
             selectedSessionUnresolved(),
             sessionListChanged,
+            isMobileTauriShell(),
           );
           await controller.request(scope);
         },
@@ -163,11 +186,14 @@ export function startClientObservation(
       if (state.nodeDid !== prev.nodeDid) publishSelection();
       if (state.nodeDid !== prev.nodeDid || state.sessionId !== prev.sessionId) {
         actions.selectionMoved();
-        void controller.request("session");
+        void controller.request(
+          state.sessionId && isMobileTauriShell() ? "selection" : "session",
+        );
       }
     });
     const unsubscribeTracked = view.subscribe((state, prev) => {
       if (state.trackedRequestId === prev.trackedRequestId) return;
+      if (hidden()) return;
       void controller.request("session");
     });
 
@@ -183,7 +209,7 @@ export function startClientObservation(
       }
       appEvent(wasHidden ? "shown-again" : "focused");
       wasHidden = false;
-      void controller.request("full");
+      void controller.request(isMobileTauriShell() ? "mobileForeground" : "full");
     };
     document.addEventListener("visibilitychange", refreshForegroundState);
     window.addEventListener("focus", refreshForegroundState);

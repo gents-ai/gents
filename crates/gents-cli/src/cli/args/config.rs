@@ -392,7 +392,9 @@ pub(crate) struct AgentShowArgs {
 #[derive(clap::Args)]
 pub(crate) struct WorkspaceRootUpsertArgs {
     #[arg(long)]
-    pub(crate) graphql: String,
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
     #[arg(long)]
     pub(crate) node_did: String,
     #[arg(

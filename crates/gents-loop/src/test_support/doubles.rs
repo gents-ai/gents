@@ -24,7 +24,9 @@ use crate::provider::http::{self as http_client, Request, Response, StreamingRes
 use crate::provider::streaming::{ModelStream, RawStreamingChoice, RawStreamingToolCall};
 use crate::provider::ProviderModel;
 use crate::provider_call::ProviderCall;
-use crate::rendered_request::scope::{test_scope, RequestCaptureScope};
+use crate::rendered_request::scope::{
+    claim_pending, current_attempt_activity, test_scope, RequestCaptureScope,
+};
 use crate::rendered_request::transport::RenderedRequestCapturingHttpClient;
 use crate::rendered_request::{
     AssemblyBuildPath, AssemblyTrace, RenderedRequestCaptureSink, RenderedRequestContext,
@@ -156,6 +158,48 @@ impl ProviderModel for GatedModel {
             open: self.open.clone(),
             emitted: self.emitted.clone(),
         }))
+    }
+}
+
+#[derive(Clone)]
+pub(crate) struct OutputLimitModel {
+    pub(crate) calls: Arc<AtomicUsize>,
+    pub(crate) requests: Arc<Mutex<Vec<CompletionRequest>>>,
+}
+
+impl ProviderModel for OutputLimitModel {
+    fn stream(
+        &self,
+        request: &CompletionRequest,
+        call: &ProviderCall,
+    ) -> impl Future<Output = Result<ModelStream, CompletionError>> + Send {
+        let request = request.clone();
+        let calls = self.calls.clone();
+        let requests = self.requests.clone();
+        let capture = call.capture.clone();
+        async move {
+            requests.lock().unwrap().push(request);
+            let call = calls.fetch_add(1, Ordering::SeqCst);
+            let _ = claim_pending(capture.as_ref());
+            let items = if call == 0 {
+                current_attempt_activity(capture.as_ref())
+                    .expect("attempt activity")
+                    .observe_token_limit();
+                vec![
+                    Ok(RawStreamingChoice::ReasoningDelta {
+                        id: None,
+                        reasoning: "cut off while reasoning".into(),
+                    }),
+                    Ok(RawStreamingChoice::FinalResponse(StreamEnd::default())),
+                ]
+            } else {
+                vec![
+                    Ok(RawStreamingChoice::Message("guided".into())),
+                    Ok(RawStreamingChoice::FinalResponse(StreamEnd::default())),
+                ]
+            };
+            Ok(futures::stream::iter(items).boxed())
+        }
     }
 }
 
@@ -745,6 +789,51 @@ impl ToolDyn for EffectBatchProbe {
     }
 }
 
+pub(crate) struct NestedEffectProbe(pub(crate) EffectBatchEvents);
+
+impl ToolDyn for NestedEffectProbe {
+    fn hidden(&self) -> bool {
+        false
+    }
+
+    fn name(&self) -> String {
+        "nest".into()
+    }
+
+    fn definition<'a>(&'a self, _: String) -> BoxFuture<'a, ToolDefinition> {
+        simple_tool_def("nest", "")
+    }
+
+    fn call<'a>(
+        &'a self,
+        args: String,
+        context: &'a ToolCallEnvelope,
+    ) -> BoxFuture<'a, Result<String, ToolError>> {
+        Box::pin(async move {
+            let args: Value = serde_json::from_str(&args).unwrap();
+            let depth = args["depth"].as_u64().unwrap() as u32;
+            let swallow = args["swallow_fatal"].as_bool().unwrap_or(false);
+            let Some(dispatcher) = context.effects() else {
+                self.0.lock().unwrap().push(format!("leaf:{depth}"));
+                return Ok(format!("leaf:{depth}"));
+            };
+            self.0.lock().unwrap().push(format!("enter:{depth}"));
+            let next = json!({"depth": depth + 1, "swallow_fatal": swallow}).to_string();
+            match dispatcher.call(context, depth + 1, "nest", &next).await {
+                Ok(outcome) => Ok(format!("node:{depth}->{}", outcome.model_facing_text())),
+                Err(error) if swallow => {
+                    self.0.lock().unwrap().push(format!("swallowed:{depth}"));
+                    Ok(format!("swallowed:{depth}:{error:?}"))
+                }
+                Err(error) => Err(ToolError::ReportedFailure {
+                    class: FailureClass::ToolReturnedError,
+                    text: format!("{error:?}"),
+                }),
+            }
+        })
+    }
+}
+
 pub(crate) struct EffectBatchHook {
     pub(crate) events: EffectBatchEvents,
     pub(crate) approval: Semaphore,
@@ -864,6 +953,18 @@ impl SessionHook for EffectBatchHook {
         } else {
             crate::ToolResultHookAction::Continue
         }
+    }
+
+    async fn settle_tool_effects(
+        &self,
+        parent_internal_id: &str,
+        _: &ToolOutcome,
+    ) -> Result<(), String> {
+        self.events
+            .lock()
+            .unwrap()
+            .push(format!("settle:{parent_internal_id}"));
+        Ok(())
     }
 
     async fn finish_tool_effect(
@@ -1297,5 +1398,218 @@ impl ToolDyn for LifecycleReceiptTool {
                 deferred_writes: None,
             }
         })
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct StreamProcessorLifecycleDouble;
+
+#[async_trait]
+impl crate::request_lifecycle::RequestLifecycleControl for StreamProcessorLifecycleDouble {
+    type Error = std::io::Error;
+
+    async fn validate_owned_execution(&self) -> Result<(), Self::Error> {
+        Ok(())
+    }
+
+    fn record_end_reason(&mut self, _end_reason: Option<&'static str>) {}
+}
+
+#[derive(Default)]
+pub(crate) struct StreamProcessorWriterDouble;
+
+impl crate::stream_writer::StreamWriter for StreamProcessorWriterDouble {
+    type Error = std::io::Error;
+
+    fn write_tokens(
+        &self,
+        _doc_id: &str,
+        _tokens: &str,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        std::future::ready(Ok(false))
+    }
+
+    fn write_reasoning(
+        &self,
+        _doc_id: &str,
+        _reasoning: &str,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        std::future::ready(Ok(false))
+    }
+
+    fn flush_pending(
+        &self,
+        _doc_id: &str,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        std::future::ready(Ok(false))
+    }
+
+    fn reset_tail(&self, _doc_id: &str) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        std::future::ready(Ok(()))
+    }
+}
+
+impl<L> crate::stream_writer::CanonicalStreamWriter<L> for StreamProcessorWriterDouble
+where
+    L: crate::request_lifecycle::RequestLifecycleControl,
+{
+    type AcceptedToolCall = ();
+
+    fn publish_authored_message(
+        &self,
+        _lifecycle: &L,
+        key: &str,
+        _message: &Message,
+    ) -> impl Future<Output = Result<String, Self::Error>> + Send {
+        let doc_id = format!("authored-{key}");
+        std::future::ready(Ok(doc_id))
+    }
+
+    fn start_provider_attempt(
+        &self,
+        _request_doc_id: &str,
+        _turn: usize,
+        _attempt: u32,
+        _capture_scope: gents_protocol::rendered_request::CaptureScope,
+    ) -> impl Future<Output = ()> + Send {
+        std::future::ready(())
+    }
+
+    fn flush_native_partial(
+        &self,
+        _lifecycle: &L,
+        _message: &Message,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        std::future::ready(Ok(false))
+    }
+
+    fn flush_reasoning_stop(
+        &self,
+        _lifecycle: &L,
+        _message: &Message,
+        _block_index: u32,
+    ) -> impl Future<Output = Result<bool, Self::Error>> + Send {
+        std::future::ready(Ok(false))
+    }
+
+    fn close_provider_attempt(
+        &self,
+        _lifecycle: &L,
+        _turn: usize,
+        _attempt: u32,
+        _close: crate::stream_writer::ProviderAttemptClose,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send {
+        std::future::ready(Ok(()))
+    }
+
+    fn publish_native_turn(
+        &self,
+        _lifecycle: &L,
+        turn: usize,
+        attempt: u32,
+        _message: &Message,
+    ) -> impl Future<
+        Output = Result<
+            crate::stream_writer::CanonicalPublishedTurn<Self::AcceptedToolCall>,
+            Self::Error,
+        >,
+    > + Send {
+        std::future::ready(Ok(crate::stream_writer::CanonicalPublishedTurn {
+            message_doc_id: format!("msg-{turn}-{attempt}"),
+            accepted_tools: Vec::new(),
+            message_time: None,
+        }))
+    }
+}
+
+pub(crate) struct SteeringProcessorHookDouble {
+    pub(crate) responses: Mutex<VecDeque<Result<Vec<crate::loop_stream::FoldedPrompt>, String>>>,
+}
+
+#[async_trait]
+impl SessionHook for SteeringProcessorHookDouble {
+    type Error = std::io::Error;
+
+    async fn pending_steering_inputs(
+        &self,
+    ) -> Result<Vec<crate::loop_stream::FoldedPrompt>, Self::Error> {
+        match self.responses.lock().unwrap().pop_front() {
+            Some(Ok(inputs)) => Ok(inputs),
+            Some(Err(message)) => Err(std::io::Error::other(message)),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    async fn on_completion_call_with_context(
+        &self,
+        _prompt: &Message,
+        _history: &[Message],
+        _context: Option<&Message>,
+    ) -> HookAction {
+        HookAction::Continue
+    }
+
+    async fn on_tool_call(
+        &self,
+        _tool_name: &str,
+        _tool_call_id: Option<String>,
+        _internal_call_id: &str,
+        _args: &str,
+        _context: &ToolCallEnvelope,
+    ) -> ToolCallHookAction {
+        ToolCallHookAction::Continue
+    }
+
+    async fn on_tool_admission_rejected(
+        &self,
+        _tool_name: &str,
+        _tool_call_id: Option<String>,
+        _internal_call_id: &str,
+        _args: &str,
+        _outcome: &ToolOutcome,
+    ) -> HookAction {
+        HookAction::Continue
+    }
+
+    async fn on_tool_result(
+        &self,
+        _tool_name: &str,
+        _tool_call_id: Option<String>,
+        _internal_call_id: &str,
+        _args: &str,
+        _outcome: &ToolOutcome,
+    ) -> crate::ToolResultHookAction {
+        crate::ToolResultHookAction::Continue
+    }
+
+    async fn foreground_live_output_writer(
+        &self,
+        internal_call_id: &str,
+    ) -> crate::live_output::LiveToolOutputWriter {
+        crate::live_output::LiveToolOutputRegistry::default()
+            .writer_for(internal_call_id.to_string())
+            .await
+    }
+
+    async fn session_id(&self) -> Option<String> {
+        None
+    }
+
+    async fn register_stream_tool_call_identity(
+        &self,
+        _internal_call_id: &str,
+        _result_id: &str,
+        _call_id: Option<&str>,
+    ) {
+    }
+}
+
+#[async_trait]
+impl crate::session_hook::CanonicalSessionHook<()> for SteeringProcessorHookDouble {
+    async fn adopt_accepted_tool_calls(
+        &self,
+        _calls: Vec<(String, ())>,
+    ) -> Result<(), Self::Error> {
+        Ok(())
     }
 }

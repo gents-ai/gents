@@ -29,13 +29,10 @@ struct Args {
 }
 
 mod editor_checkpoints;
-#[cfg(any(unix, windows))]
+#[cfg(unix)]
 mod editor_store;
-#[cfg(any(unix, windows))]
+#[cfg(unix)]
 mod native;
-
-#[cfg(windows)]
-mod windows_stdio;
 
 fn main() -> Result<()> {
     if std::env::args_os()
@@ -146,13 +143,13 @@ async fn client_main(args: Args, edge: edge::Edge) -> Result<()> {
         }
         None => DesktopPaths::platform_default()?,
     };
-    #[cfg(any(unix, windows))]
+    #[cfg(unix)]
     return if args.serve {
         native::serve(paths, args.editor_store, args.allow_keychain_prompts, edge).await
     } else {
         native::attach(paths, args.editor_store, args.allow_keychain_prompts).await
     };
-    #[cfg(not(any(unix, windows)))]
+    #[cfg(not(unix))]
     {
         let _ = paths;
         anyhow::bail!("the native client transport is not available on this platform")

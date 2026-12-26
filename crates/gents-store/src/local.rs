@@ -14,6 +14,7 @@ pub mod pack_kv;
 pub mod plugin_delete_source;
 #[cfg(feature = "embedded-node")]
 pub mod postponed_device_group;
+pub mod preview;
 mod projection_policy;
 #[cfg(feature = "embedded-node")]
 pub mod runtime_document_projection;

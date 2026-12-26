@@ -26,6 +26,73 @@ def resolveAgentDelivery (delivery : Option AgentDelivery) : AgentDelivery :=
 def agentDeliveryCases : List (Option AgentDelivery) :=
   [none, some .queue, some .steer, some .interrupt]
 
+inductive LifetimeFlag where
+  | absent | disabled | chosen
+  deriving DecidableEq, Repr
+
+inductive SubmittedLifetime where
+  | defaultLimit | unlimited | chosen
+  deriving DecidableEq, Repr
+
+/-- A steer waits for the turn it targets, whose length its sender cannot know. -/
+def submittedLifetime (steer : Bool) : LifetimeFlag → SubmittedLifetime
+  | .absent => if steer then .unlimited else .defaultLimit
+  | .disabled => .unlimited
+  | .chosen => .chosen
+
+def submittedLifetimeCases : List (Bool × LifetimeFlag) :=
+  [(false, .absent), (false, .disabled), (false, .chosen)
+  , (true, .absent), (true, .disabled), (true, .chosen)]
+
+theorem absent_flag_never_limits_a_steer :
+    submittedLifetime true .absent = .unlimited := by rfl
+
+theorem absent_flag_limits_a_non_steer :
+    submittedLifetime false .absent = .defaultLimit := by rfl
+
+theorem chosen_flag_is_kept_for_both (steer : Bool) :
+    submittedLifetime steer .chosen = .chosen := by
+  cases steer <;> rfl
+
+inductive SteerEnding where
+  | folded | replaced | removed | other
+  deriving DecidableEq, Repr
+
+inductive SteerStatus where
+  | pending | folded | replaced | removed | expired | ran
+  deriving DecidableEq, Repr
+
+def steerStatus (state : RequestState) (ending : SteerEnding) : SteerStatus :=
+  match state, ending with
+  | .pending, _ | .workspaceBindingPending, _ => .pending
+  | .superseded, .folded => .folded
+  | .superseded, .replaced => .replaced
+  | .superseded, _ => .removed
+  | .interrupted, .removed => .removed
+  | .interrupted, _ => .ran
+  | .dead, _ => .expired
+  | _, _ => .ran
+
+theorem folded_steer_is_superseded_and_folded (s : RequestState) (e : SteerEnding)
+    (h : steerStatus s e = .folded) : s = .superseded ∧ e = .folded := by
+  cases s <;> cases e <;> simp [steerStatus] at h ⊢
+
+def steerStatusCases : List (RequestState × SteerEnding) :=
+  [ (.workspaceBindingPending, .folded), (.workspaceBindingPending, .replaced)
+  , (.workspaceBindingPending, .removed), (.workspaceBindingPending, .other)
+  , (.pending, .folded), (.pending, .replaced), (.pending, .removed), (.pending, .other)
+  , (.claimed, .folded), (.claimed, .replaced), (.claimed, .removed), (.claimed, .other)
+  , (.processing, .folded), (.processing, .replaced), (.processing, .removed), (.processing, .other)
+  , (.waitingForBackend, .folded), (.waitingForBackend, .replaced)
+  , (.waitingForBackend, .removed), (.waitingForBackend, .other)
+  , (.resumingBackend, .folded), (.resumingBackend, .replaced)
+  , (.resumingBackend, .removed), (.resumingBackend, .other)
+  , (.completed, .folded), (.completed, .replaced), (.completed, .removed), (.completed, .other)
+  , (.failed, .folded), (.failed, .replaced), (.failed, .removed), (.failed, .other)
+  , (.superseded, .folded), (.superseded, .replaced), (.superseded, .removed), (.superseded, .other)
+  , (.dead, .folded), (.dead, .replaced), (.dead, .removed), (.dead, .other)
+  , (.interrupted, .folded), (.interrupted, .replaced), (.interrupted, .removed), (.interrupted, .other) ]
+
 /-- Select the physical active head before publishing the delivered request.
 The request created by this publication cannot become its own interrupt target. -/
 def interruptDeliveryTarget (_planned activeBefore : Option Nat) : Option Nat := activeBefore

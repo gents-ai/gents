@@ -1073,8 +1073,8 @@ async fn resolve_produces_active_event_trigger_when_task_and_behavior_exist() {
 }
 
 #[nuclei::test]
-async fn persisted_required_source_fill_quarantines_and_recovers_event_trigger() {
-    let env = DocumentViewEnv::new("document-view-required-source-fill").await;
+async fn persisted_required_correlation_fill_quarantines_and_recovers_event_trigger() {
+    let env = DocumentViewEnv::new("document-view-required-correlation-fill").await;
     create_task_bound(
         &env.access,
         env.node_did(),
@@ -1102,7 +1102,7 @@ async fn persisted_required_source_fill_quarantines_and_recovers_event_trigger()
             "fields": [{
                 "name": "handoff_id",
                 "required": required,
-                "fill": {"source_field": "handoff_id"}
+                "fill": "correlation"
             }]
         }]})
     };
@@ -2238,4 +2238,133 @@ async fn trigger_config_changed_ignores_runtime_fields_and_detects_budget_stop_o
             .unwrap(),
         "stop_trigger_for_budget (enabled: false) must trigger control reload"
     );
+}
+
+#[nuclei::test]
+async fn document_view_resolves_and_executes_update_surface_entries() {
+    use gents_documents::{
+        apply_desired_state_plan, read_desired_state_record_in_txn, DesiredStateApplyDocument,
+        DesiredStateApplyPlan,
+    };
+
+    let env = DocumentViewEnv::new("docview-update-surface").await;
+    let node_did = env.node_did().to_owned();
+    let agent_did = env.agent_did.clone();
+    let node_access =
+        ConfigAccess::local_as(env.node.clone(), identity::Did::new(&node_did).unwrap());
+    node_access
+        .add_collection(
+            &gents_protocol::schemas::HomePolicyIds::node_store()
+                .render("type Ticket { slug: String status: String notes: String }"),
+        )
+        .await
+        .unwrap();
+
+    let surface_doc = serde_json::json!({
+        "node_did": node_did,
+        "surface_id": "tickets",
+        "display_name": "Tickets",
+        "enabled": true,
+        "entries": {
+            "entries": [{
+                "kind": "update",
+                "tool_name": "approve_ticket",
+                "collection": "Ticket",
+                "description": "Approve a ticket by slug.",
+                "key_fields": ["slug"],
+                "fields": [
+                    {"name": "status", "fill": {"literal": "approved"}},
+                    {"name": "notes"}
+                ]
+            }]
+        }
+    });
+    env.access
+        .transact_write("test.docview.update_surface", |txn| {
+            let node_did = node_did.clone();
+            let agent_did = agent_did.clone();
+            let surface_doc = surface_doc.clone();
+            Box::pin(async move {
+                let (_, mut tools_doc) = read_desired_state_record_in_txn(
+                    txn,
+                    Collection::Tools,
+                    &node_did,
+                    &format!("{agent_did}:tools"),
+                )
+                .await?
+                .expect("default agent Tools document");
+                tools_doc["datastore"] = serde_json::json!({
+                    "datastore_tool_surface_ids": ["tickets"]
+                });
+                let plan = DesiredStateApplyPlan::new(vec![
+                    DesiredStateApplyDocument {
+                        collection: Collection::DatastoreToolSurface,
+                        add: surface_doc.clone(),
+                        update: surface_doc,
+                    },
+                    DesiredStateApplyDocument {
+                        collection: Collection::Tools,
+                        add: tools_doc.clone(),
+                        update: tools_doc,
+                    },
+                ])?;
+                apply_desired_state_plan(
+                    txn,
+                    &plan,
+                    &gents_inference::resolved::ProviderProfilePolicy,
+                )
+                .await
+            })
+        })
+        .await
+        .unwrap();
+
+    let view = env.load_view().await;
+    let snapshot = env.resolve_view(&view).await;
+    let surface = snapshot
+        .tool_surfaces
+        .get(&agent_did)
+        .expect("resolved agent tool surface");
+    assert!(
+        surface.tool_names().contains(&"approve_ticket".to_owned()),
+        "resolved DocumentRuntimeView surface must advertise kind: \"update\" tool; got {:?}",
+        surface.tool_names()
+    );
+    let created = node_access
+        .write(
+            "test.docview.seed_ticket",
+            r#"mutation { create_Ticket(input: { slug: "t-1", status: "open", notes: "draft" }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
+    let doc_id = gents_store::graphql::created_doc_id(&created, "Ticket")
+        .unwrap()
+        .to_owned();
+
+    let resolved_agent = snapshot
+        .agents
+        .get(&agent_did)
+        .expect("resolved default agent");
+    let tool_runtime = gents_tools::surface::ToolRuntimeContext::oneshot_with_node_did(
+        env.node.clone(),
+        &node_did,
+    )
+    .for_agent(resolved_agent);
+    let built_tools = surface.build_tools(&tool_runtime).await.unwrap();
+    let update_tool = built_tools
+        .iter()
+        .find(|tool| tool.name() == "approve_ticket")
+        .expect("built ToolSurface must include approve_ticket");
+    let result = update_tool
+        .call(
+            serde_json::json!({"slug": "t-1", "notes": "ship it"}).to_string(),
+            &gents_loop::tool::ToolCallEnvelope::default(),
+        )
+        .await
+        .unwrap();
+    let parsed: serde_json::Value = serde_json::from_str(&result).unwrap();
+    assert_eq!(parsed["written"], "updated");
+    assert_eq!(parsed["document_id"], doc_id);
+    assert_eq!(parsed["document"]["status"], "approved");
+    assert_eq!(parsed["document"]["notes"], "ship it");
 }

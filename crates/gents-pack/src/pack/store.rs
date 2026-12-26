@@ -262,6 +262,20 @@ impl PackStore {
         )
     }
 
+    pub(crate) fn unpacked_asset_path_in_home(
+        home: &Path,
+        digest: &str,
+        relative: &str,
+    ) -> Option<PathBuf> {
+        let hex = digest_hex(digest).ok()?;
+        crate::pack::is_distributable_asset_path(relative).then(|| {
+            home.join(gents_store::local::home::PACKS_DIR_NAME)
+                .join("unpacked")
+                .join(hex)
+                .join(relative)
+        })
+    }
+
     /// Refuses final symlinks so digest verification cannot be redirected by the unpacked tree.
     fn declared_file_contents(
         unpacked: &Path,
@@ -572,7 +586,13 @@ impl PackStore {
             Bounds::default(),
             |entry, content| {
                 let out = staged.locate_relative(Path::new(entry), Intent::Create)?;
-                io::copy(content, &mut io::BufWriter::new(out.open(Access::Replace)?))?;
+                let mut writer = io::BufWriter::new(out.open(Access::Replace)?);
+                io::copy(content, &mut writer)?;
+                let file = writer
+                    .into_inner()
+                    .map_err(|error| error.into_error())
+                    .context("flushing unpacked pack entry")?;
+                super::materialize::set_distribution_permissions(&file)?;
                 Ok(())
             },
         )
@@ -583,11 +603,12 @@ impl PackStore {
             path.display(),
             verified.header.digest
         );
-        std::fs::write(
-            staging.path().join("manifest.json"),
-            &verified.manifest_bytes,
-        )
-        .context("writing the unpacked manifest")?;
+        let manifest_path = staging.path().join("manifest.json");
+        std::fs::write(&manifest_path, &verified.manifest_bytes)
+            .context("writing the unpacked manifest")?;
+        super::materialize::set_distribution_permissions(
+            &std::fs::File::open(&manifest_path).context("opening unpacked manifest")?,
+        )?;
         std::fs::write(
             staging.path().join(UNPACKED_HEADER),
             serde_json::to_vec(&verified.header)?,

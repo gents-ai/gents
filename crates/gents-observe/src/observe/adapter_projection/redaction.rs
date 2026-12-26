@@ -5,8 +5,23 @@ use super::{ProjectionContext, ProjectionRedactionMode};
 /// Strings naming a conversation's structure, not its text: a redacted
 /// transcript still shows who spoke, each part's kind, and which call a result
 /// answers.
-const CONVERSATION_STRUCTURE_KEYS: &[&str] =
-    &["role", "type", "id", "tool_call_id", "call_id", "name"];
+const CONVERSATION_STRUCTURE_KEYS: &[&str] = &[
+    "role",
+    "type",
+    "id",
+    "tool_call_id",
+    "tool_use_id",
+    "call_id",
+    "name",
+];
+
+const PROTOCOL_STATUS_VALUES: &[&str] = &[
+    "completed",
+    "in_progress",
+    "incomplete",
+    "failed",
+    "cancelled",
+];
 
 /// Keys holding a tool call's arguments, which a wire may carry as an object:
 /// everything beneath them is the model's text, whatever its keys are named.
@@ -62,6 +77,12 @@ fn redact_conversation_value(value: Value, context: &ProjectionContext) -> Value
                 .map(|(key, value)| {
                     let value = match value {
                         Value::String(_) if CONVERSATION_STRUCTURE_KEYS.contains(&key.as_str()) => {
+                            value
+                        }
+                        Value::String(ref status)
+                            if key == "status"
+                                && PROTOCOL_STATUS_VALUES.contains(&status.as_str()) =>
+                        {
                             value
                         }
                         value if TOOL_ARGUMENT_KEYS.contains(&key.as_str()) => {

@@ -11,12 +11,14 @@ open Lean Conformance CompletionRetry CompletionRetry.Directive
 
 deriving instance ToJson for FailureClass, FailureOrigin, Kind, Entry, Policy, Step, Outcome
 deriving instance ToJson for CaptureTimeoutOutcome, RenderedCapture.CaptureFailureKind,
-  EmptyCompletionKind, EmptyTerminalDisposition
+  EmptyCompletionKind, EmptyTerminalDisposition, ExhaustedVerdict
 
 attribute [conformance_function]
   CompletionRetry.captureFailureOrigin
   CompletionRetry.EmptyCompletionKind.failureClass
   CompletionRetry.EmptyCompletionKind.terminalDisposition
+  CompletionRetry.exhaustedVerdict
+  CompletionRetry.captureRefusalParks
 
 structure Trace where
   name : String
@@ -38,15 +40,17 @@ private def interactive : Policy :=
     accountHops := 0 }
 
 /-- Exercise one unconfirmed capture, then repeated failures through exhaustion
-of the default interactive transport ladder. No deadline depends on jitter. -/
+of the dedicated store-transient backoff ladder (outliving the short default
+interactive transport ladder). No deadline depends on jitter. -/
 @[conformance_family]
 def captureTimeout : Family Nat (List CaptureTimeoutOutcome) :=
   let config := Runtime.CompletionConfig.resolve
     { origin := "interactive", transport := none, interactive := none, resample := none
       repair := none, delays := none, hops := 0, deadline := none }
   let backoff := ((config.map (·.delays)).getD []).map (· / 1000)
-  { inputs := [1, backoff.length + 1]
-    model := captureTimeouts { interactive with backoff } }
+  let storeTransientBackoff := ((config.map (·.storeDelays)).getD []).map (· / 1000)
+  { inputs := [1, storeTransientBackoff.length + 1]
+    model := captureTimeouts { interactive with backoff, storeTransientBackoff } }
 
 private def pre (failure : FailureClass) (error : String) : Step :=
   { entry := .preStream, failure, error, effects := false }
@@ -60,6 +64,10 @@ private def empty : Step :=
 
 private def emptyWithoutFinish : Step :=
   { entry := .noVisibleOutput, failure := EmptyCompletionKind.withoutFinishMetadata.failureClass,
+    error := "", effects := false }
+
+private def emptyAtOutputLimit : Step :=
+  { entry := .noVisibleOutput, failure := EmptyCompletionKind.atOutputLimit.failureClass,
     error := "", effects := false }
 
 private def repairIssued : Step :=
@@ -91,14 +99,19 @@ def jitterSafe (t : Trace) : Bool :=
   match t.deadline with
   | none => true
   | some d =>
+      let hasStore := t.steps.any (·.failure == .captureStoreTransient)
+      let hasOther := t.steps.any (·.failure != .captureStoreTransient)
+      let activeLadders :=
+        (if hasOther then t.policy.backoff else []) ++
+        (if hasStore then t.policy.storeTransientBackoff else [])
       let maxStep :=
-        let ladderMax := t.policy.backoff.foldl max 0
+        let ladderMax := activeLadders.foldl max 0
         if t.steps.any (·.failure == .emptyWithoutFinish) then
           max ladderMax defaultEmptyBackoffCeilingSecs
         else ladderMax
-      !t.policy.backoff.isEmpty && t.policy.backoff.all (· > 0) &&
+      !activeLadders.isEmpty && activeLadders.all (· > 0) &&
         (d < t.now ||
-          4 * (d - t.now) < 3 * t.policy.backoff.foldl min (t.policy.backoff.headD 0) ||
+          4 * (d - t.now) < 3 * activeLadders.foldl min (activeLadders.headD 0) ||
           d - t.now ≥ 2 * t.steps.length * maxStep)
 
 def preStreamTraces : List Trace :=
@@ -148,6 +161,14 @@ def preStreamTraces : List Trace :=
       [pre .accountLimited "account limit reached", pre .accountLimited "account limit reached"]
   , trace "local_request_build_fails_permanently_without_retry" scheduled
       [pre .permanent "malformed local request"]
+  , trace "store_transient_independent_of_transport_budget" interactive
+      [pre .transport "io", pre .captureStoreTransient "commit timed out", pre .transport "io"]
+  , trace "store_transient_exhausts_on_its_own_budget"
+      { interactive with storeTransientBackoff := [2, 5] }
+      (List.replicate 3 (pre .captureStoreTransient "commit timed out"))
+  , trace "store_transient_respects_deadline"
+      { interactive with storeTransientBackoff := [30] }
+      [pre .captureStoreTransient "commit timed out"] (some 1010)
   ]
 
 def midStreamTraces : List Trace :=
@@ -172,6 +193,8 @@ def noVisibleOutputTraces : List Trace :=
       [emptyWithoutFinish, emptyWithoutFinish]
   , trace "empty_without_finish_independent_of_explicit_stop_budget" interactive
       [emptyWithoutFinish, empty, emptyWithoutFinish]
+  , trace "output_limit_guides_once_then_exhausts" interactive
+      [emptyAtOutputLimit, emptyAtOutputLimit]
   ]
 
 structure EmptyBackoffInput where
@@ -246,7 +269,9 @@ def originClass : Family OriginInput OriginOutput where
     , { name := "provider_reasoning_rejection_requires_retraction"
         failureOrigin := .providerReasoningRejected, afterPreview := false }
     , { name := "provider_account_limit_requires_retraction"
-        failureOrigin := .providerAccountLimited, afterPreview := false } ]
+        failureOrigin := .providerAccountLimited, afterPreview := false }
+    , { name := "capture_store_transient_uses_dedicated_lane"
+        failureOrigin := .captureStoreTransient, afterPreview := false } ]
   model := fun i => { classifiedFailure := i.failureOrigin.class }
 
 structure LoopWitness where

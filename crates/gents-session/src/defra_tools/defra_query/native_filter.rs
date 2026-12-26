@@ -44,9 +44,25 @@ pub async fn validate_filter(
         name: Some(format!("{collection}FilterArg")),
         of_type: None,
     };
-    validate_value(access, &root, filter, scope, &mut BTreeMap::new())
+    validate_value(access, &root, filter, scope, "", &mut BTreeMap::new())
         .await
-        .with_context(|| format!("invalid filter for {collection}; call query with argv:[help,find] for filter syntax"))
+        .with_context(|| {
+            format!(
+                "invalid filter for {collection}; call db with {{\"argv\":[\"help\",\"query\",\"find\"]}} for filter syntax"
+            )
+        })
+}
+
+fn json_value_type(value: &Value) -> &'static str {
+    match value {
+        Value::Null => "null",
+        Value::Bool(_) => "boolean",
+        Value::Number(n) if n.is_i64() || n.is_u64() => "integer",
+        Value::Number(_) => "number",
+        Value::String(_) => "string",
+        Value::Array(_) => "array",
+        Value::Object(_) => "object",
+    }
 }
 
 fn validate_value<'a>(
@@ -54,6 +70,7 @@ fn validate_value<'a>(
     ty: &'a TypeRef,
     value: &'a Value,
     scope: &'a CollectionScope,
+    field_path: &'a str,
     cache: &'a mut BTreeMap<String, Vec<InputField>>,
 ) -> BoxFuture<'a, Result<()>> {
     Box::pin(async move {
@@ -69,6 +86,7 @@ fn validate_value<'a>(
                     .context("native non-null type lacks its inner type")?,
                 value,
                 scope,
+                field_path,
                 cache,
             )
             .await;
@@ -83,10 +101,10 @@ fn validate_value<'a>(
                 .context("native list type lacks its element type")?;
             if let Some(values) = value.as_array() {
                 for item in values {
-                    validate_value(access, inner, item, scope, cache).await?;
+                    validate_value(access, inner, item, scope, field_path, cache).await?;
                 }
             } else {
-                validate_value(access, inner, value, scope, cache).await?;
+                validate_value(access, inner, value, scope, field_path, cache).await?;
             }
             return Ok(());
         }
@@ -96,10 +114,15 @@ fn validate_value<'a>(
             .context("native input type lacks its name")?;
         if ty.kind == "SCALAR" {
             let kind: ::schema::FieldKind = serde_json::from_value(json!(name))?;
-            ensure!(
-                kind.accepts_filter_value(value),
-                "filter operand for native {name} has the wrong value type"
-            );
+            if !kind.accepts_filter_value(value) {
+                let got = json_value_type(value);
+                if field_path.is_empty() {
+                    bail!("filter operand for native {name} has the wrong value type (got {got})");
+                }
+                bail!(
+                    "filter operand for field {field_path:?} (native {name}) has the wrong value type (got {got})"
+                );
+            }
             return Ok(());
         }
         ensure!(
@@ -123,7 +146,8 @@ fn validate_value<'a>(
                         .as_object()
                         .is_some_and(|object| object.keys().all(|key| !key.starts_with('_'))));
             if literal {
-                return validate_value(access, &equality.type_ref, value, scope, cache).await;
+                return validate_value(access, &equality.type_ref, value, scope, field_path, cache)
+                    .await;
             }
         }
         let object = value
@@ -157,7 +181,14 @@ fn validate_value<'a>(
                     "filtering on restricted credential field {collection}.{key} is not allowed"
                 );
             }
-            validate_value(access, &field.type_ref, operand, scope, cache).await?;
+            let next_path = if ::query::mapper::FilterOp::parse(key).is_some() {
+                field_path.to_owned()
+            } else if field_path.is_empty() {
+                key.clone()
+            } else {
+                format!("{field_path}.{key}")
+            };
+            validate_value(access, &field.type_ref, operand, scope, &next_path, cache).await?;
         }
         Ok(())
     })
@@ -200,6 +231,71 @@ mod tests {
                 "invalid filter was accepted: {filter}"
             );
         }
+        let wrong_type = format!(
+            "{:#}",
+            validate_filter(
+                &access,
+                "FilterBook",
+                &json!({"score":{"_eq":"A"}}),
+                &CollectionScope::all(),
+            )
+            .await
+            .unwrap_err()
+        );
+        assert!(
+            wrong_type.contains(r#"field "score""#)
+                && wrong_type.contains("got string")
+                && wrong_type.contains(r#"{"argv":["help","query","find"]}"#),
+            "{wrong_type}"
+        );
+        let nested_wrong_type = format!(
+            "{:#}",
+            validate_filter(
+                &access,
+                "FilterBook",
+                &json!({"author":{"name":{"_eq":42}}}),
+                &CollectionScope::all(),
+            )
+            .await
+            .unwrap_err()
+        );
+        assert!(
+            nested_wrong_type.contains(r#"field "author.name""#)
+                && nested_wrong_type.contains("got integer"),
+            "{nested_wrong_type}"
+        );
+        let doc_id_wrong_type = format!(
+            "{:#}",
+            validate_filter(
+                &access,
+                "FilterBook",
+                &json!({"_docID":{"_eq":123}}),
+                &CollectionScope::all(),
+            )
+            .await
+            .unwrap_err()
+        );
+        assert!(
+            doc_id_wrong_type.contains(r#"field "_docID""#)
+                && doc_id_wrong_type.contains("got integer"),
+            "{doc_id_wrong_type}"
+        );
+        let nested_doc_id_wrong_type = format!(
+            "{:#}",
+            validate_filter(
+                &access,
+                "FilterBook",
+                &json!({"author":{"_docID":{"_eq":123}}}),
+                &CollectionScope::all(),
+            )
+            .await
+            .unwrap_err()
+        );
+        assert!(
+            nested_doc_id_wrong_type.contains(r#"field "author._docID""#)
+                && nested_doc_id_wrong_type.contains("got integer"),
+            "{nested_doc_id_wrong_type}"
+        );
         node.add_collection("type OAuthCredential { credential_id: String access_token: String refresh_token: String id_token: String }").await.unwrap();
         let error = validate_filter(
             &access,

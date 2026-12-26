@@ -1352,9 +1352,8 @@ theorem spawn_only_through_admitStep (ctx : StepContext) (job job' : Job) (out :
         ∃ c0 ∈ prior.children, ch.key = c0.key) ∨
       ∃ e, out = .effects e ∧ ∃ s ∈ freshSpawns (stepRow ctx job out) e.spawns,
         ch.key = spawnKey (stepRow ctx job out) s) ∧
-    ∀ selected, ToolPolicy.PluginCalls.available selected
-      ToolPolicy.PluginCalls.childDispatcher = false := by
-  refine ⟨fun ch hch => ?_, ToolPolicy.PluginCalls.children_cannot_delegate⟩
+    ∀ selected, ToolPolicy.PluginCalls.available selected false = false := by
+  refine ⟨fun ch hch => ?_, fun selected => by simp [ToolPolicy.PluginCalls.available]⟩
   unfold admitStep at h
   rcases hsp : stepPin ctx job out with _ | pin <;> rw [hsp] at h <;> dsimp only at h <;>
     split_ifs at h

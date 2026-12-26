@@ -134,6 +134,7 @@ pub fn configured_tool_selection(
     if let Ok(merged) = merge_datastore_tool_surfaces(tools, surfaces) {
         selection.query_tools = merged.query_tools;
         selection.write_tools = merged.write_tools;
+        selection.update_tools = merged.update_tools;
     }
     Ok(selection)
 }

@@ -1,5 +1,5 @@
 use super::files::{
-    backup_inventory, copy_executable, digest, private_dir, read_json, validate_native_executable,
+    backup_inventory, digest, private_dir, read_json, stage_executable, validate_native_executable,
     write_json,
 };
 use super::*;
@@ -94,18 +94,19 @@ pub(super) fn prepare(
     execute::endpoint(&state.graphql, &prior_network)?;
     use crate::native_service::{CommandRunner as _, ProcessCommandRunner};
     let keychain = super::preflight::keychain_custody(init.store_encryption.as_ref());
-    let (temp, admitted) = prepare_with_preflight(
+    let (temp, admitted, staged_rel) = prepare_with_preflight(
         &root,
         candidate,
         &expected,
         &home,
         keychain,
+        intent.network.p2p_transport.is_some(),
         &ProcessCommandRunner,
     )?;
-    copy_executable(&current, &temp.path().join("helper"))?;
-    copy_executable(&old_executable, &temp.path().join("prior-gents"))?;
+    let helper_exec = stage_executable(&current, temp.path(), "helper")?;
+    stage_executable(&old_executable, temp.path(), "prior-gents")?;
     let helper_probe = ProcessCommandRunner.run(
-        temp.path().join("helper").as_os_str(),
+        helper_exec.as_os_str(),
         &["service".into(), "update-check".into()],
     )?;
     anyhow::ensure!(
@@ -119,18 +120,41 @@ pub(super) fn prepare(
         "staged updater protocol changed; runtime unchanged"
     );
     let target = if intent.executable_update {
-        directory.join("gents")
+        directory.join(&staged_rel)
     } else {
         old_executable.clone()
     };
     let config = NativeServiceConfig::new(home.clone(), target.clone())?;
-    let next_definition = NativeServiceManager::new(config.clone())?
-        .update_definition(&definition, intent.environment.as_ref())?;
+    let next_manager = NativeServiceManager::new(config.clone())?;
+    let next_definition =
+        next_manager.update_definition(&definition, intent.environment.as_ref())?;
     anyhow::ensure!(
-        NativeServiceManager::new(config.clone())?.definition_executable(&next_definition)?
-            == target,
+        next_manager.definition_executable(&next_definition)? == target,
         "rendered service executable does not match the verified target"
     );
+    let target_p2p_transport = match next_manager
+        .definition_env_value(&next_definition, "GENTS_P2P_TRANSPORT")?
+    {
+        crate::native_service::DefinitionEnvValue::External => None,
+        crate::native_service::DefinitionEnvValue::Unset => {
+            Some(crate::network_settings::resolve_p2p_transport(
+                None,
+                None,
+                intent.network.p2p_transport,
+                None,
+            ))
+        }
+        crate::native_service::DefinitionEnvValue::Set(raw) => {
+            let env_transport = crate::args::P2pTransportArg::parse_strict(&raw)
+                .map_err(|err| anyhow::anyhow!("service environment GENTS_P2P_TRANSPORT: {err}"))?;
+            Some(crate::network_settings::resolve_p2p_transport(
+                None,
+                Some(env_transport),
+                intent.network.p2p_transport,
+                None,
+            ))
+        }
+    };
     // The asynchronous owner verifies that the installed executable's digest
     // equals the signed live build before registering any updater.
     let plan = Plan {
@@ -147,7 +171,8 @@ pub(super) fn prepare(
         prior_definition: definition,
         next_definition,
         enabled,
-        p2p_enabled: state.p2p_transport != "none",
+        p2p_enabled: state.p2p_transport != crate::args::P2pTransportArg::None.as_str(),
+        target_p2p_transport,
         prior_peer_id: state.p2p_peer_id,
         accepted_deadline: (chrono::Utc::now() + chrono::Duration::seconds(300)).to_rfc3339(),
     };
@@ -175,19 +200,24 @@ pub(super) fn prepare_with_preflight(
     expected: &str,
     home: &Path,
     keychain: bool,
+    requires_p2p_transport: bool,
     runner: &impl crate::native_service::CommandRunner,
-) -> Result<(tempfile::TempDir, Phase)> {
+) -> Result<(tempfile::TempDir, Phase, PathBuf)> {
     let temp = tempfile::Builder::new().prefix("stage-").tempdir_in(root)?;
     private_dir(temp.path())?;
-    let executable = temp.path().join("gents");
-    copy_executable(candidate, &executable)?;
+    let executable = stage_executable(candidate, temp.path(), "gents")?;
     anyhow::ensure!(
         digest(&executable)? == expected,
         "artifact changed during staging"
     );
     validate_native_executable(&executable)?;
-    let phase = super::preflight::probe(runner, &executable, home, keychain)?;
-    Ok((temp, phase))
+    let phase =
+        super::preflight::probe(runner, &executable, home, keychain, requires_p2p_transport)?;
+    let relative = executable
+        .strip_prefix(temp.path())
+        .context("staged executable lies outside stage directory")?
+        .to_path_buf();
+    Ok((temp, phase, relative))
 }
 
 /// Unpublished staging directories cannot own an operation. An abandoned

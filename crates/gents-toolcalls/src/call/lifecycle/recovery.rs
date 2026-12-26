@@ -54,7 +54,6 @@ fn recovery_accesses(
 #[derive(Debug, Default)]
 pub struct ToolCallRecoveryReport {
     pub tool_calls_recovered: usize,
-    pub notifications_repaired: usize,
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -123,15 +122,37 @@ struct RunningToolCallRow {
 }
 
 impl RunningToolCallRow {
-    /// A child of an execution this process still runs is that execution's:
-    /// it settles the child when it stops, and it may outlive its request.
+    /// A child (or nested descendant) of an execution this process still runs
+    /// belongs to that execution: it settles its descendants when it stops,
+    /// and it may outlive its request.
+    fn owned_by_live_execution_in(
+        &self,
+        rows: &[RunningToolCallRow],
+        executions: &crate::call::hook::background_executions::BackgroundExecutionRegistry,
+    ) -> bool {
+        let active = executions.active_tool_call_doc_ids();
+        let mut cursor = self.plugin_parent_tool_call_doc_id.as_deref();
+        for _ in 0..gents_protocol::plugin_tool_call_limits::MAX_COMPOSITION_DEPTH {
+            let Some(parent_doc) = cursor else {
+                return false;
+            };
+            if active.iter().any(|id| id == parent_doc) {
+                return true;
+            }
+            cursor = rows
+                .iter()
+                .find(|row| row.doc_id == parent_doc)
+                .and_then(|row| row.plugin_parent_tool_call_doc_id.as_deref());
+        }
+        false
+    }
+
+    #[cfg(test)]
     fn owned_by_live_execution(
         &self,
         executions: &crate::call::hook::background_executions::BackgroundExecutionRegistry,
     ) -> bool {
-        self.plugin_parent_tool_call_doc_id
-            .as_ref()
-            .is_some_and(|parent| executions.active_tool_call_doc_ids().contains(parent))
+        self.owned_by_live_execution_in(&[], executions)
     }
 }
 
@@ -219,14 +240,9 @@ impl super::ToolCallLifecycle {
                 )
                 .await?
                 .tool_calls_terminalized;
-        let notifications_repaired =
-            Self::reconcile_background_completion_side_effects(node, node_did, identities)
-                .await?
-                .side_effects_converged;
 
         Ok(ToolCallRecoveryReport {
             tool_calls_recovered,
-            notifications_repaired,
         })
     }
 
@@ -272,7 +288,7 @@ impl super::ToolCallLifecycle {
             }
             if await_mode(row) == AwaitMode::Background
                 || executions.contains(&row.tool_call_id, &row.doc_id).await
-                || row.owned_by_live_execution(executions)
+                || row.owned_by_live_execution_in(&snapshot.rows, executions)
             {
                 continue;
             }
@@ -836,9 +852,19 @@ mod tests {
             "plugin_parent_tool_call_doc_id": "parent-doc",
         }))
         .unwrap();
+        let grandchild: RunningToolCallRow = serde_json::from_value(serde_json::json!({
+            "_docID": "grandchild-doc",
+            "session_id": "session",
+            "tool_call_id": "plugin-effect:child-doc:1",
+            "await_mode": "foreground",
+            "plugin_parent_tool_call_doc_id": "child-doc",
+        }))
+        .unwrap();
+        let rows = [child, grandchild];
         let executions =
             crate::call::hook::background_executions::BackgroundExecutionRegistry::default();
-        assert!(!child.owned_by_live_execution(&executions));
+        assert!(!rows[0].owned_by_live_execution(&executions));
+        assert!(!rows[1].owned_by_live_execution_in(&rows, &executions));
         let reservation = executions
             .reserve(
                 "spawned:spawn-doc".to_owned(),
@@ -846,9 +872,11 @@ mod tests {
                 nuclei::sync::CancellationToken::new(),
             )
             .unwrap();
-        assert!(child.owned_by_live_execution(&executions));
+        assert!(rows[0].owned_by_live_execution(&executions));
+        assert!(rows[1].owned_by_live_execution_in(&rows, &executions));
         drop(reservation);
-        assert!(!child.owned_by_live_execution(&executions));
+        assert!(!rows[0].owned_by_live_execution(&executions));
+        assert!(!rows[1].owned_by_live_execution_in(&rows, &executions));
     }
 
     /// Every native restart and orphan witness, including the still-running
@@ -988,7 +1016,7 @@ async fn recover_stuck_running_tool_calls_from_snapshot(
         if row.node_did.as_deref() != Some(node_did)
             || await_mode(row) == AwaitMode::Background
             || executions.contains(&row.tool_call_id, &row.doc_id).await
-            || row.owned_by_live_execution(executions)
+            || row.owned_by_live_execution_in(&snapshot.rows, executions)
         {
             continue;
         }

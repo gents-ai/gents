@@ -22,6 +22,10 @@ pub enum ClientStartProgress {
     Failed(gents_store::client_error::BridgeError),
 }
 
+pub(crate) const PACK_SERVICE_RECYCLE_PENDING: u8 = 0;
+pub(crate) const PACK_SERVICE_RECYCLE_IN_FLIGHT: u8 = 1;
+pub(crate) const PACK_SERVICE_RECYCLE_DONE: u8 = 2;
+
 pub struct DesktopAppState {
     pub(crate) explorer_origin: Mutex<Option<tauri::Url>>,
     pub(crate) app_exit: Arc<crate::app_exit::AppExitState>,
@@ -33,6 +37,8 @@ pub struct DesktopAppState {
     pub pending_oauth_credentials: Arc<PendingOAuthCredentials>,
     pub(crate) ux_watches: crate::ux_watch::UxWatchRegistry,
     pub(crate) eval_http_client: Mutex<Option<net::http::Client>>,
+    pub(crate) pack_services_recycle_state: Arc<std::sync::atomic::AtomicU8>,
+    pub(crate) pack_services_recycle_attempts: Arc<std::sync::atomic::AtomicU8>,
 }
 
 pub use crate::accounts::{CredentialSave, IssuedOAuthCredential, PendingOAuthCredentials};
@@ -69,6 +75,7 @@ pub struct DesktopBridge {
     /// Only native destruction retires a window selection; late IPC cannot
     /// register it again.
     selected_nodes_by_window: BTreeMap<String, Option<String>>,
+    pub(crate) preview: Option<(String, gents_store::local::file_lock::FileLock)>,
     pub updates_task: Option<edge::Task<()>>,
     pub approvals_watch_task: Option<edge::Task<()>>,
     pub(crate) approvals_prompt_subscriptions: crate::approvals_watch::PromptSubscriptions,
@@ -121,7 +128,21 @@ impl DesktopBridge {
         };
         let changed = *selected != node_did;
         *selected = node_did;
+        self.retire_unselected_renderer();
         changed
+    }
+
+    fn retire_unselected_renderer(&mut self) {
+        if let Some((local, _)) = &self.preview {
+            if !self
+                .selected_nodes_by_window
+                .values()
+                .flatten()
+                .any(|did| did == local)
+            {
+                self.preview = None;
+            }
+        }
     }
 
     /// Changes a window's selected node and reports whether it changed. The
@@ -157,6 +178,7 @@ impl DesktopAppState {
                 #[cfg(any(unix, windows))]
                 client_host: None,
                 selected_nodes_by_window: BTreeMap::new(),
+                preview: None,
                 updates_task: None,
                 approvals_watch_task: None,
                 approvals_prompt_subscriptions: Default::default(),
@@ -174,6 +196,10 @@ impl DesktopAppState {
             pending_oauth_credentials: Arc::default(),
             ux_watches: Default::default(),
             eval_http_client: Mutex::new(None),
+            pack_services_recycle_state: Arc::new(std::sync::atomic::AtomicU8::new(
+                PACK_SERVICE_RECYCLE_PENDING,
+            )),
+            pack_services_recycle_attempts: Arc::new(std::sync::atomic::AtomicU8::new(0)),
         }
     }
 
@@ -248,6 +274,7 @@ impl DesktopAppState {
             }
         }
         bridge.selected_nodes_by_window.remove(label);
+        bridge.retire_unselected_renderer();
     }
 }
 

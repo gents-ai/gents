@@ -18,10 +18,12 @@ inductive Kind
   | retryTransport
   | retryResample
   | retryAccount
+  | retryStoreTransient
   | repair
   | compactAndRetry
   | retractAndResample
   | closeAndContinue
+  | guideAndContinue
   | fail
   deriving DecidableEq, Repr
 
@@ -34,14 +36,15 @@ inductive Entry
   deriving DecidableEq, Repr
 
 /-- The native retry policy: a transport backoff ladder in seconds, whose
-length is the transport budget, and the resample, empty-sample, repair and
-account budgets. -/
+length is the transport budget, the resample, empty-sample, repair and account
+budgets, and the dedicated store-transient backoff ladder. -/
 structure Policy where
   backoff : List Nat
   maxResample : Nat
   maxEmptyResample : Nat
   allowRepair : Bool
   accountHops : Nat
+  storeTransientBackoff : List Nat := CompletionRetry.defaultStoreTransientBackoff
   deriving DecidableEq, Repr
 
 def Policy.budget (p : Policy) : Budget :=
@@ -49,9 +52,13 @@ def Policy.budget (p : Policy) : Budget :=
     resampleRetries := p.maxResample
     emptyRetries := p.maxEmptyResample
     allowRepair := p.allowRepair
-    accountHops := p.accountHops }
+    accountHops := p.accountHops
+    storeTransientRetries := p.storeTransientBackoff.length }
 
 def Policy.ladder (p : Policy) (used : Nat) : Nat := p.backoff[used]?.getD 0
+
+def Policy.storeTransientDelay (p : Policy) (used : Nat) : Nat :=
+  p.storeTransientBackoff[used]?.getD 0
 
 /-- Resampling paces from the ladder step it has reached and stays on the last
 step once past it. -/
@@ -98,13 +105,14 @@ def start (p : Policy) (now : Time) (deadline : Option Time) : State :=
     now, deadline, attempt := 0, usageCharged := 0 }
 
 def retryCount (s : State) : Nat :=
-  s.transportUsed + s.resampleUsed + s.emptyUsed + s.emptyWithoutFinishUsed
+  s.transportUsed + s.resampleUsed + s.emptyUsed + s.emptyWithoutFinishUsed + s.storeTransientUsed
 
 def wakeFor (p : Policy) (s : State) : FailureClass → Time
   | .transport => s.now + p.ladder s.transportUsed
   | .parseBadRequest => s.now + p.pacing s.resampleUsed
   | .emptySample => s.now + p.pacing s.emptyUsed
   | .emptyWithoutFinish => s.now + p.emptyWithoutFinishDelay s.emptyWithoutFinishUsed
+  | .captureStoreTransient => s.now + p.storeTransientDelay s.storeTransientUsed
   | _ => s.now
 
 def retractThenSchedule (s : State) (failure : FailureClass) (error : String) (wake : Time) :
@@ -128,11 +136,15 @@ def closeAndContinue? (s : State) (wake : Time) : Option State :=
 def resume (s : State) : State :=
   match s.phase with
   | .backingOff wake => ((step? s (.wake wake)).bind (step? · .issue)).getD s
-  | .issuing => (step? s .issue).getD s
+  | .issuing | .guiding => (step? s .issue).getD s
   | _ => s
 
 def preStreamKind (failure : FailureClass) : Phase → Kind
-  | .backingOff _ => if failure = .parseBadRequest then .retryResample else .retryTransport
+  | .backingOff _ =>
+      match failure with
+      | .parseBadRequest => .retryResample
+      | .captureStoreTransient => .retryStoreTransient
+      | _ => .retryTransport
   | .issuing => .retryAccount
   | .repairing => .repair
   | .compacting => .compactAndRetry
@@ -140,6 +152,7 @@ def preStreamKind (failure : FailureClass) : Phase → Kind
 
 def retractKind : Phase → Kind
   | .backingOff _ => .retractAndResample
+  | .guiding => .guideAndContinue
   | _ => .fail
 
 def failureOutcome (s : State) (failure : FailureClass) (error : String) (wake : Time)
@@ -180,19 +193,19 @@ def run (p : Policy) : State → List Step → List Outcome
 
 structure CaptureTimeoutOutcome where
   issued : Bool
-  retryTransport : Bool
+  retryStoreTransient : Bool
   retryCount : Nat
   deriving DecidableEq, Repr
 
 /-- An unconfirmed capture times out before the provider can answer. The
-transport reports a pre-stream failure and each retry spends the same
-completion budget as a network failure. -/
+transport reports a pre-stream failure and each retry spends the dedicated
+store-transient budget rather than the provider's short transport ladder. -/
 def captureTimeouts (p : Policy) (attempts : Nat) : List CaptureTimeoutOutcome :=
   let send := RenderedCapture.transportSend .inference .responses .json true false true
   if send.refusedAt != some .persist then [] else
-  let timeout : Step := ⟨.preStream, FailureOrigin.retryableTransport.class, "", false⟩
+  let timeout : Step := ⟨.preStream, FailureOrigin.captureStoreTransient.class, "", false⟩
   (run p (start p 0 none) (List.replicate attempts timeout)).map fun outcome =>
-    ⟨send.issued, outcome.kind == .retryTransport, outcome.retryCount⟩
+    ⟨send.issued, outcome.kind == .retryStoreTransient, outcome.retryCount⟩
 
 theorem capture_timeout_never_issues (p : Policy) (attempts : Nat) :
     ∀ outcome ∈ captureTimeouts p attempts, outcome.issued = false := by

@@ -88,6 +88,298 @@ pub(super) fn copy_executable(source: &Path, target: &Path) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn is_safe_bundle_executable_name(name: &str) -> bool {
+    !name.is_empty()
+        && !matches!(name, "." | "..")
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains('\0')
+}
+
+fn bundle_main_executable_name(info_plist: &Path) -> Option<String> {
+    let meta = fs::symlink_metadata(info_plist).ok()?;
+    if !meta.file_type().is_file() {
+        return None;
+    }
+    let value = plist::Value::from_file(info_plist).ok()?;
+    let exec = value
+        .as_dictionary()?
+        .get("CFBundleExecutable")?
+        .as_string()?;
+    is_safe_bundle_executable_name(exec).then(|| exec.to_owned())
+}
+
+/// Returns `(app_bundle_dir, executable_name)` when `executable` resolves to
+/// the main `CFBundleExecutable` inside a macOS `<Name>.app/Contents/MacOS/`
+/// bundle. Sidecar binaries inside a desktop app (e.g. `Gents.app/Contents/MacOS/gents`
+/// whose `CFBundleExecutable` is `gents-desktop-tauri`) return `None`.
+#[cfg(target_os = "macos")]
+pub(super) fn enclosing_macos_app(executable: &Path) -> Option<(PathBuf, String)> {
+    let canonical = fs::canonicalize(executable).ok()?;
+    let exec_name = canonical.file_name()?.to_str()?;
+    if !is_safe_bundle_executable_name(exec_name) {
+        return None;
+    }
+    let macos_dir = canonical.parent()?;
+    if macos_dir.file_name()?.to_str()? != "MacOS" {
+        return None;
+    }
+    let contents_dir = macos_dir.parent()?;
+    if contents_dir.file_name()?.to_str()? != "Contents" {
+        return None;
+    }
+    let app_dir = contents_dir.parent()?;
+    if app_dir.extension()?.to_str()? != "app" {
+        return None;
+    }
+    let info_plist = contents_dir.join("Info.plist");
+    let declared = bundle_main_executable_name(&info_plist)?;
+    (declared == exec_name).then(|| (app_dir.to_path_buf(), declared))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn enclosing_macos_app(_executable: &Path) -> Option<(PathBuf, String)> {
+    None
+}
+
+#[cfg(target_os = "macos")]
+fn copy_bundle_in_child(source_app: &Path, target_app: &Path) -> Result<()> {
+    anyhow::ensure!(
+        fs::symlink_metadata(target_app).is_err(),
+        "bundle staging destination already exists: {}",
+        target_app.display()
+    );
+    let mut command = std::process::Command::new("/bin/cp");
+    command
+        .arg("-RPNpX")
+        .arg("--")
+        .arg(source_app)
+        .arg(target_app)
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::piped());
+    let output = gents_store::native_spawn::output_std(&mut command)
+        .context("starting /bin/cp to stage a macOS app bundle")?;
+    anyhow::ensure!(
+        output.status.success(),
+        "copying app bundle {} to {} failed ({}): {}",
+        source_app.display(),
+        target_app.display(),
+        output.status,
+        gents_protocol::failure_text::bounded_text(&String::from_utf8_lossy(&output.stderr))
+    );
+    Ok(())
+}
+
+fn verify_bundle_dir_entries(
+    canonical_root: &Path,
+    dir: &Path,
+    normalize_and_sync: bool,
+) -> Result<()> {
+    if normalize_and_sync {
+        #[cfg(unix)]
+        {
+            let mode = fs::symlink_metadata(dir)?.permissions().mode();
+            let normalized = (mode | 0o700) & !0o022;
+            if normalized != mode {
+                fs::set_permissions(dir, fs::Permissions::from_mode(normalized))?;
+            }
+        }
+    }
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        let meta = fs::symlink_metadata(&path)?;
+        if meta.file_type().is_symlink() {
+            let resolved = fs::canonicalize(&path).with_context(|| {
+                format!("resolving symlink inside staged bundle {}", path.display())
+            })?;
+            anyhow::ensure!(
+                resolved.starts_with(canonical_root),
+                "staged app bundle symlink escapes bundle root: {}",
+                path.display()
+            );
+        } else if meta.file_type().is_dir() {
+            verify_bundle_dir_entries(canonical_root, &path, normalize_and_sync)?;
+        } else if meta.file_type().is_file() {
+            if normalize_and_sync {
+                #[cfg(unix)]
+                {
+                    let mode = meta.permissions().mode();
+                    let normalized = (mode | 0o600) & !0o022;
+                    if normalized != mode {
+                        fs::set_permissions(&path, fs::Permissions::from_mode(normalized))?;
+                    }
+                }
+                File::open(&path)?.sync_all()?;
+            }
+        } else {
+            anyhow::bail!(
+                "staged app bundle contains unsupported special file {}",
+                path.display()
+            );
+        }
+    }
+    if normalize_and_sync {
+        #[cfg(unix)]
+        File::open(dir)?.sync_all()?;
+    }
+    Ok(())
+}
+
+pub(super) fn verify_staged_bundle(
+    app_root: &Path,
+    expected_exec: Option<&str>,
+    normalize_and_sync: bool,
+) -> Result<PathBuf> {
+    let root_meta = fs::symlink_metadata(app_root)
+        .with_context(|| format!("reading staged app bundle {}", app_root.display()))?;
+    anyhow::ensure!(
+        root_meta.file_type().is_dir(),
+        "staged app bundle root is not a real directory: {}",
+        app_root.display()
+    );
+    let contents = app_root.join("Contents");
+    anyhow::ensure!(
+        fs::symlink_metadata(&contents)
+            .map(|meta| meta.file_type().is_dir())
+            .unwrap_or(false),
+        "staged app bundle is missing real Contents directory: {}",
+        app_root.display()
+    );
+    let macos = contents.join("MacOS");
+    anyhow::ensure!(
+        fs::symlink_metadata(&macos)
+            .map(|meta| meta.file_type().is_dir())
+            .unwrap_or(false),
+        "staged app bundle is missing real Contents/MacOS directory: {}",
+        app_root.display()
+    );
+    let canonical_root = fs::canonicalize(app_root)?;
+    verify_bundle_dir_entries(&canonical_root, app_root, normalize_and_sync)?;
+
+    let info_plist = contents.join("Info.plist");
+    let declared = bundle_main_executable_name(&info_plist)
+        .with_context(|| format!("reading CFBundleExecutable from {}", info_plist.display()))?;
+    if let Some(expected) = expected_exec {
+        anyhow::ensure!(
+            declared == expected,
+            "staged app bundle CFBundleExecutable `{declared}` changed from `{expected}`"
+        );
+    }
+    let staged_exec = macos.join(&declared);
+    let exec_meta = fs::symlink_metadata(&staged_exec)
+        .with_context(|| format!("reading staged bundle executable {}", staged_exec.display()))?;
+    anyhow::ensure!(
+        exec_meta.file_type().is_file(),
+        "staged bundle executable is not a regular file: {}",
+        staged_exec.display()
+    );
+    Ok(staged_exec)
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn stage_bundle(
+    source_app: &Path,
+    exec_name: &str,
+    slot_dir: &Path,
+    slot_name: &str,
+) -> Result<PathBuf> {
+    let target_app = slot_dir.join(format!("{slot_name}.app"));
+    anyhow::ensure!(
+        fs::symlink_metadata(&target_app).is_err(),
+        "staged bundle target already exists: {}",
+        target_app.display()
+    );
+    let staging = tempfile::Builder::new()
+        .prefix(".bundle-stage-")
+        .tempdir_in(slot_dir)?;
+    let staged_app = staging.path().join(format!("{slot_name}.app"));
+    copy_bundle_in_child(source_app, &staged_app)?;
+    let staged_exec = verify_staged_bundle(&staged_app, Some(exec_name), true)?;
+    #[cfg(unix)]
+    fs::set_permissions(&staged_exec, fs::Permissions::from_mode(0o700))?;
+    File::open(&staged_exec)?.sync_all()?;
+    fs::rename(&staged_app, &target_app)?;
+    #[cfg(unix)]
+    File::open(slot_dir)?.sync_all()?;
+    let final_exec = target_app.join("Contents").join("MacOS").join(exec_name);
+    anyhow::ensure!(
+        staged_executable_path(slot_dir, slot_name)? == final_exec,
+        "staged bundle executable resolution mismatch"
+    );
+    Ok(final_exec)
+}
+
+#[cfg(not(target_os = "macos"))]
+pub(super) fn stage_bundle(
+    _source_app: &Path,
+    _exec_name: &str,
+    _slot_dir: &Path,
+    _slot_name: &str,
+) -> Result<PathBuf> {
+    anyhow::bail!("macOS app bundle staging is only supported on macOS")
+}
+
+/// Stages an executable into `slot_dir`. On macOS, when `source` is the main
+/// executable of a `.app` bundle (such as `GentsRuntime.app/Contents/MacOS/gents`),
+/// copies the entire bundle to `<slot_dir>/<slot_name>.app` so embedded
+/// provisioning profiles, `Info.plist`, and `_CodeSignature/CodeResources` stay
+/// intact for AMFI and `codesign`.
+pub(super) fn stage_executable(source: &Path, slot_dir: &Path, slot_name: &str) -> Result<PathBuf> {
+    if let Some((source_app, exec_name)) = enclosing_macos_app(source) {
+        return stage_bundle(&source_app, &exec_name, slot_dir, slot_name);
+    }
+    let target = slot_dir.join(slot_name);
+    copy_executable(source, &target)?;
+    Ok(target)
+}
+
+/// Resolves the staged executable for `slot_name` in `directory`: returns
+/// `<directory>/<slot_name>.app/Contents/MacOS/<CFBundleExecutable>` when a
+/// staged `.app` bundle is present (failing closed if that bundle is malformed),
+/// otherwise `<directory>/<slot_name>`.
+pub(crate) fn staged_executable_path(directory: &Path, slot_name: &str) -> Result<PathBuf> {
+    let app_dir = directory.join(format!("{slot_name}.app"));
+    match fs::symlink_metadata(&app_dir) {
+        Ok(meta) => {
+            anyhow::ensure!(
+                meta.file_type().is_dir(),
+                "staged app bundle path is not a real directory: {}",
+                app_dir.display()
+            );
+            let contents = app_dir.join("Contents");
+            let macos = contents.join("MacOS");
+            anyhow::ensure!(
+                fs::symlink_metadata(&contents)
+                    .map(|m| m.file_type().is_dir())
+                    .unwrap_or(false)
+                    && fs::symlink_metadata(&macos)
+                        .map(|m| m.file_type().is_dir())
+                        .unwrap_or(false),
+                "staged app bundle has invalid Contents/MacOS layout: {}",
+                app_dir.display()
+            );
+            let info_plist = contents.join("Info.plist");
+            let exec_name = bundle_main_executable_name(&info_plist).with_context(|| {
+                format!("reading CFBundleExecutable from {}", info_plist.display())
+            })?;
+            let staged_exec = macos.join(&exec_name);
+            let exec_meta = fs::symlink_metadata(&staged_exec).with_context(|| {
+                format!("reading staged bundle executable {}", staged_exec.display())
+            })?;
+            anyhow::ensure!(
+                exec_meta.file_type().is_file(),
+                "staged bundle executable is not a regular file: {}",
+                staged_exec.display()
+            );
+            Ok(staged_exec)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(directory.join(slot_name)),
+        Err(error) => Err(error.into()),
+    }
+}
+
 #[cfg(unix)]
 fn copy_in_child(source: &Path, target: &Path) -> Result<()> {
     let mut command = std::process::Command::new("/bin/cp");
@@ -119,8 +411,10 @@ fn copy_in_child(source: &Path, target: &Path) -> Result<()> {
 
 /// Copies the existing owned home inventory only, while the caller holds the
 /// real store lock. Symlinks are retained as links, never followed into other
-/// homes; key permissions remain unchanged. Runtime locks and updater receipts
-/// are excluded by the existing home inventory owner.
+/// homes; key permissions remain unchanged. The private snapshot retains
+/// device-local voter seeds for restoration of this same device, because its
+/// certified voter key cannot be regenerated or moved to a paired device.
+/// Runtime locks and updater receipts are excluded by the existing home inventory owner.
 pub(super) fn cold_backup(plan: &Plan, directory: &Path) -> Result<()> {
     backup_snapshot(
         &plan.home,
@@ -144,6 +438,7 @@ pub(super) fn backup_snapshot(
     let temp = tempfile::Builder::new()
         .prefix("backup-")
         .tempdir_in(directory)?;
+    private_dir(temp.path())?;
     for path in backup_inventory(home)? {
         // The claimed store may live on another volume via a data-directory
         // symlink. Back up its bytes, not only the pointer to the live store.

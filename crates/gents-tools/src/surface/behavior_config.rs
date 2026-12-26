@@ -13,7 +13,7 @@ use super::modes::ToolCeiling;
 use super::policy::{EndpointScope, RuntimeToolAvailability, ToolPolicySurface};
 use super::selection::{BackgroundToolConfig, CustomToolFactory, ResolvedToolSelection};
 use super::ToolSurface;
-use gents_documents::{AgentToolConfig, QueryToolDecl, WriteToolDecl};
+use gents_documents::{AgentToolConfig, QueryToolDecl, UpdateToolDecl, WriteToolDecl};
 use gents_documents::{BashMode, FileToolMode};
 
 #[derive(Clone)]
@@ -47,6 +47,7 @@ pub struct AgentToolSurfaceConfig {
     defra_query_collections: Vec<String>,
     application_write_collections: Vec<String>,
     write_tools: Vec<WriteToolDecl>,
+    update_tools: Vec<UpdateToolDecl>,
     query_tools: Vec<QueryToolDecl>,
     surface_of_tool: std::collections::BTreeMap<String, String>,
     plugin_tools: Vec<gents_documents::PluginToolRef>,
@@ -100,6 +101,7 @@ impl AgentToolSurfaceConfig {
             defra_query_collections: Vec::new(),
             application_write_collections: Vec::new(),
             write_tools: Vec::new(),
+            update_tools: Vec::new(),
             query_tools: Vec::new(),
             surface_of_tool: Default::default(),
             plugin_tools: Vec::new(),
@@ -189,6 +191,7 @@ impl AgentToolSurfaceConfig {
         let merged = gents_documents::merge_datastore_tool_surfaces(effective_tools, surfaces)?;
         let mut resolved = ResolvedToolSelection::from_document(effective_tools)?;
         resolved.write_tools = merged.write_tools;
+        resolved.update_tools = merged.update_tools;
         resolved.query_tools = merged.query_tools;
         resolved.surface_of_tool = merged.surface_of_tool;
         if enforce_tenant_ceiling {
@@ -221,6 +224,7 @@ impl AgentToolSurfaceConfig {
             .collect::<Vec<_>>();
         gents_documents::validate_surface_tool_names(
             &selection.write_tools,
+            &selection.update_tools,
             &selection.query_tools,
             &selection.cli_tool_names,
             &custom_tool_names,
@@ -267,6 +271,7 @@ impl AgentToolSurfaceConfig {
             defra_query_collections: _,
             application_write_collections,
             write_tools,
+            update_tools,
             query_tools,
             surface_of_tool,
             enable_self_config: _,
@@ -390,6 +395,9 @@ impl AgentToolSurfaceConfig {
                 .permits(&(target.target_node_did.clone(), target.agent_did.clone()))
         });
 
+        let application_write_collections =
+            static_policy.application_write_collections_for_runtime(&application_write_collections);
+
         Ok(Self {
             hidden_tool_names,
             host_tools,
@@ -421,9 +429,9 @@ impl AgentToolSurfaceConfig {
             enable_schema_tool: static_policy.schema_management,
             enable_defra_query: static_policy.include_defra_query(),
             defra_query_collections: static_policy.defra_query_collections_for_runtime(),
-            application_write_collections: static_policy
-                .application_write_collections_for_runtime(&application_write_collections),
+            application_write_collections: application_write_collections.clone(),
             write_tools: static_policy.write_decls_for_runtime(&write_tools),
+            update_tools: static_policy.update_decls_for_runtime(&update_tools),
             query_tools: static_policy.query_decls_for_runtime(&query_tools),
             surface_of_tool,
             plugin_tools: plugin_tools
@@ -443,6 +451,7 @@ impl AgentToolSurfaceConfig {
                 preview: self_config_preview,
                 enable_pack_install,
                 enable_pack_authority,
+                write_collections: application_write_collections.into_iter().collect(),
                 enable_schema_tool: static_policy.schema_management,
                 host_bash_write: static_policy.bash.permits_write(),
                 tenant_bounded,
@@ -502,6 +511,14 @@ impl AgentToolSurfaceConfig {
     /// Agent has the memory tool and asked for injection.
     pub fn memory_injection(&self) -> Option<gents_documents::tool_limits::MemoryRecallLimits> {
         (self.enable_memory_tool && self.memory_recall.inject).then_some(self.memory_recall)
+    }
+
+    /// The limits for adding earlier sessions to a request's context, when the
+    /// Agent has the sessions tool and asked for either source.
+    pub fn session_injection(&self) -> Option<gents_documents::tool_limits::MemoryRecallLimits> {
+        (self.enable_session_history_tool
+            && (self.memory_recall.inject_sessions || self.memory_recall.inject_imported_sessions))
+            .then_some(self.memory_recall)
     }
 
     pub(crate) fn defra_query_requested(&self) -> bool {
@@ -628,6 +645,9 @@ impl AgentToolSurfaceConfig {
             &effective_policy.mcp_services,
         );
 
+        let effective_write_collections = effective_policy
+            .application_write_collections_for_runtime(&self.application_write_collections);
+
         ToolSurface {
             withheld_agent_targets: Vec::new(),
             hidden_tool_names: self.hidden_tool_names.clone(),
@@ -652,9 +672,9 @@ impl AgentToolSurfaceConfig {
             enable_p2p_mutations: effective_policy.permits_p2p_mutation(),
             enable_defra_query: effective_policy.include_defra_query(),
             defra_query_scope: effective_policy.defra_query_collection_scope(),
-            application_write_collections: effective_policy
-                .application_write_collections_for_runtime(&self.application_write_collections),
+            application_write_collections: effective_write_collections.clone(),
             write_tools: effective_policy.write_decls_for_runtime(&self.write_tools),
+            update_tools: effective_policy.update_decls_for_runtime(&self.update_tools),
             query_tools: effective_policy.query_decls_for_runtime(&self.query_tools),
             surface_of_tool: self.surface_of_tool.clone(),
             plugin_tools: self
@@ -674,6 +694,7 @@ impl AgentToolSurfaceConfig {
                 memory_enabled: effective_policy.memory && self.enable_memory_tool,
                 categories: effective_policy.self_config_category_set(),
                 enable_schema_tool: effective_policy.schema_management,
+                write_collections: effective_write_collections.into_iter().collect(),
                 ..self.self_config.clone()
             },
             lsp: effective_policy.lsp.then_some(()).and_then(|()| {
@@ -865,6 +886,7 @@ impl std::fmt::Debug for AgentToolSurfaceConfig {
             .field("enable_defra_query", &self.enable_defra_query)
             .field("defra_query_collections", &self.defra_query_collections)
             .field("write_tools", &self.write_tools)
+            .field("update_tools", &self.update_tools)
             .field("query_tools", &self.query_tools)
             .field("agent_policy", &self.agent_policy)
             .field("ceiling_policy", &self.ceiling_policy)

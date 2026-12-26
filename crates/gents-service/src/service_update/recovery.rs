@@ -18,7 +18,7 @@ pub(super) async fn restore_unstarted(
         if opened || !copy.intent.executable_update {
             return Ok(false);
         }
-        let config = service_config(&copy)?;
+        let config = management_config(&copy)?;
         let path = config.definition_path(crate::native_service::NativeServicePlatform::current()?);
         Ok(std::fs::read(path)? == copy.next_definition
             && copy.next_definition != copy.prior_definition)
@@ -56,7 +56,7 @@ pub(super) async fn restore_unstarted(
     let copy = plan.clone();
     nuclei::task::spawn_blocking(move || -> Result<()> {
         let _store = gents_store::local::home::lock_home_store(&copy.home)?;
-        let config = service_config(&copy)?;
+        let config = management_config(&copy)?;
         let manager = NativeServiceManager::new(config.clone())?;
         let installed = std::fs::read(
             config.definition_path(crate::native_service::NativeServicePlatform::current()?),
@@ -98,7 +98,7 @@ pub(super) async fn restore_unstarted(
     drop(reservation.take());
     let copy = plan.clone();
     nuclei::task::spawn_blocking(move || {
-        NativeServiceManager::new(service_config(&copy)?)?.start(false)
+        NativeServiceManager::new(management_config(&copy)?)?.start(false)
     })
     .await?;
     execute::verify_prior_ready(plan, Duration::from_secs(60)).await?;

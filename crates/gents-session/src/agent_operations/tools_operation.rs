@@ -178,6 +178,8 @@ impl ToolsActor<'_> {
             pack_install: holds_operator_grant(self.actor, self.agent_held.pack_install),
             policy: holds_operator_grant(self.actor, self.agent_held.policy),
             pack_authority: holds_operator_grant(self.actor, self.agent_held.pack_authority),
+            write_collections: self.agent_held.write_collections.clone(),
+            all_write_collections: self.actor == OperationActor::User,
         }
     }
 }
@@ -271,31 +273,31 @@ pub fn admit_tools_save(
 }
 
 /// Multi-tenant `ToolsSave` admission (`SelfConfig.TenantToolsCeiling.decideTenantToolsSave`):
-/// runs [`admit_tools_save`] and, whenever `!is_node_admin`, enforces the
-/// positive pure-DB `TenantToolsCeiling` allowlist against `candidate.merged`.
+/// whenever `!is_node_admin`, enforces the positive pure-DB `TenantToolsCeiling`
+/// allowlist against `candidate.merged` before [`admit_tools_save`] so hard
+/// ceiling violations report `ExceedsTenantCeiling` instead of `GrantNotHeld`.
 pub fn admit_tenant_tools_save(
     is_node_admin: bool,
     actor: &ToolsActor<'_>,
     candidate: ToolsCandidate<'_>,
 ) -> anyhow::Result<Result<(), ToolsOperationError>> {
-    let merged = candidate.merged.clone();
-    let base = admit_tools_save(actor, candidate)?;
-    if base.is_err() || is_node_admin {
-        return Ok(base);
+    if !is_node_admin {
+        let mut normalized = serde_json::Value::Object(candidate.merged.clone());
+        if let Some(obj) = normalized.as_object_mut() {
+            obj.remove("tenant_id");
+            obj.remove("updated_at");
+        }
+        let tools: gents_documents::Tools = serde_json::from_value(normalized).map_err(|err| {
+            anyhow::anyhow!("decoding merged Tools for tenant ceiling check: {err}")
+        })?;
+        if let Err(violations) = crate::surface_root::validate_tools_against_tenant_ceiling(&tools)
+        {
+            return Ok(Err(ToolsOperationError::ExceedsTenantCeiling {
+                violations,
+            }));
+        }
     }
-    let mut normalized = serde_json::Value::Object(merged);
-    if let Some(obj) = normalized.as_object_mut() {
-        obj.remove("tenant_id");
-        obj.remove("updated_at");
-    }
-    let tools: gents_documents::Tools = serde_json::from_value(normalized)
-        .map_err(|err| anyhow::anyhow!("decoding merged Tools for tenant ceiling check: {err}"))?;
-    if let Err(violations) = crate::surface_root::validate_tools_against_tenant_ceiling(&tools) {
-        return Ok(Err(ToolsOperationError::GrantNotHeld {
-            grants: violations,
-        }));
-    }
-    Ok(Ok(()))
+    admit_tools_save(actor, candidate)
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]

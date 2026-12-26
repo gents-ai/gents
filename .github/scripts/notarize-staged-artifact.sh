@@ -25,6 +25,13 @@
 #             submission id and sha256 to the full staged SHA-256; staple,
 #             validate staple, strict codesign, Gatekeeper; package; SHA256SUMS.
 #
+# artifact_kind=runtime-app handles a Developer-ID-signed GentsRuntime.app
+# runtime bundle: the zip must hold one top-level EXPECTED_RUNTIME_APP_NAME
+# bundle containing Contents/Info.plist and a thin arm64 Mach-O
+# Contents/MacOS/EXPECTED_CLI_NAME, signed with EXPECTED_CLI_IDENTIFIER. It is
+# notarized, stapled, Gatekeeper-verified and packaged as
+# GentsRuntime-<sha16>-notarized.zip.
+#
 # artifact_kind=cli handles a Developer-ID-signed bare executable instead of an
 # .app: the zip must hold exactly one regular file (EXPECTED_CLI_NAME), whose
 # signature identifier must be EXPECTED_CLI_IDENTIFIER. Bare executables
@@ -90,8 +97,8 @@ done
 SUBMISSION_ID="$(printf '%s' "${SUBMISSION_ID:-}" | tr '[:upper:]' '[:lower:]')"
 ARTIFACT_KIND="${ARTIFACT_KIND:-app}"
 case "${ARTIFACT_KIND}" in
-  app | cli) ;;
-  *) fail 2 "artifact_kind must be app or cli" ;;
+  app | runtime-app | cli) ;;
+  *) fail 2 "artifact_kind must be app, runtime-app, or cli" ;;
 esac
 [[ "${ARTIFACT_SHA256}" =~ ^[0-9a-f]{64}$ ]] \
   || fail 2 "artifact_sha256 must be 64 lowercase hex characters"
@@ -145,6 +152,9 @@ require_verified() {
     ITEM_SHA256="$(json json-field "${VERIFIED}" item_sha256)"
   else
     [[ -d "${APP}" && ! -L "${APP}" ]] || fail 3 "verified app is missing"
+    if [[ "${ARTIFACT_KIND}" == "runtime-app" ]]; then
+      ITEM_SHA256="$(json json-field "${VERIFIED}" item_sha256)"
+    fi
   fi
   local actual
   actual="$(shasum -a 256 "${SUBMIT_ZIP}" | awk '{print $1}')"
@@ -185,9 +195,28 @@ phase_verify() {
     expected_ident="${EXPECTED_CLI_IDENTIFIER}"
     root="$(json zip-inspect-cli "${SUBMIT_ZIP}" "${EXPECTED_CLI_NAME}")" \
       || fail 4 "archive failed pre-extraction containment checks"
+  elif [[ "${ARTIFACT_KIND}" == "runtime-app" ]]; then
+    for var in EXPECTED_CLI_NAME EXPECTED_CLI_IDENTIFIER EXPECTED_RUNTIME_APP_NAME; do
+      [[ -n "${!var:-}" ]] || fail 2 "required setting ${var} is empty"
+    done
+    if [[ "${EXPECTED_CLI_NAME}" == */* || "${EXPECTED_CLI_NAME}" == "." || "${EXPECTED_CLI_NAME}" == ".." ]]; then
+      fail 2 "EXPECTED_CLI_NAME must be a single path component"
+    fi
+    if [[ "${EXPECTED_RUNTIME_APP_NAME}" == */* || "${EXPECTED_RUNTIME_APP_NAME}" != *.app || "${EXPECTED_RUNTIME_APP_NAME}" == ".app" ]]; then
+      fail 2 "EXPECTED_RUNTIME_APP_NAME must be a single .app bundle name"
+    fi
+    expected_ident="${EXPECTED_CLI_IDENTIFIER}"
+    root="$(json zip-inspect "${SUBMIT_ZIP}")" || fail 4 "archive failed pre-extraction containment checks"
+    [[ "${root}" == "${EXPECTED_RUNTIME_APP_NAME}" ]] \
+      || fail 4 "runtime-app archive root '$(safe "${root}")' does not match expected ${EXPECTED_RUNTIME_APP_NAME}"
   else
     expected_ident="${EXPECTED_BUNDLE_ID}"
     root="$(json zip-inspect "${SUBMIT_ZIP}")" || fail 4 "archive failed pre-extraction containment checks"
+    local root_lc runtime_lc
+    root_lc="$(printf '%s' "${root}" | tr '[:upper:]' '[:lower:]')"
+    runtime_lc="$(printf '%s' "${EXPECTED_RUNTIME_APP_NAME:-GentsRuntime.app}" | tr '[:upper:]' '[:lower:]')"
+    [[ "${root_lc}" != "${runtime_lc}" ]] \
+      || fail 4 "desktop app archive cannot be $(safe "${root}"); use artifact_kind=runtime-app"
   fi
   mkdir -m 0700 "${WORK}/x"
   ditto -x -k "${SUBMIT_ZIP}" "${WORK}/x" || fail 4 "could not extract staged zip"
@@ -197,7 +226,19 @@ phase_verify() {
     json tree-check "${WORK}/x" "${root}" || fail 4 "extracted tree failed containment checks"
   fi
   local app="${WORK}/x/${root}"
-  say "archive contained: single ${ARTIFACT_KIND} root ${root}"
+  if [[ "${ARTIFACT_KIND}" == "runtime-app" ]]; then
+    [[ -d "${app}/Contents" && ! -L "${app}/Contents" && -d "${app}/Contents/MacOS" && ! -L "${app}/Contents/MacOS" ]] \
+      || fail 4 "runtime-app bundle is missing real Contents/MacOS directories"
+    [[ -f "${app}/Contents/Info.plist" && ! -L "${app}/Contents/Info.plist" ]] \
+      || fail 4 "runtime-app bundle is missing Contents/Info.plist"
+    json plist-check "${app}/Contents/Info.plist" "${EXPECTED_CLI_NAME}" "${EXPECTED_CLI_IDENTIFIER}" >/dev/null \
+      || fail 4 "runtime-app Info.plist does not bind CFBundleExecutable and CFBundleIdentifier"
+    [[ -f "${app}/Contents/MacOS/${EXPECTED_CLI_NAME}" && ! -L "${app}/Contents/MacOS/${EXPECTED_CLI_NAME}" ]] \
+      || fail 4 "runtime-app bundle is missing Contents/MacOS/${EXPECTED_CLI_NAME}"
+    [[ -x "${app}/Contents/MacOS/${EXPECTED_CLI_NAME}" ]] \
+      || fail 4 "runtime-app executable Contents/MacOS/${EXPECTED_CLI_NAME} is not executable"
+  fi
+  say "archive contained: single ${ARTIFACT_KIND} root $(safe "${root}")"
 
   codesign --verify --deep --strict "${app}" >/dev/null 2>&1 \
     || fail 5 "strict deep signature verification failed"
@@ -223,13 +264,14 @@ phase_verify() {
   # Every Mach-O file in the artifact must be thin arm64: the release notes
   # claim arm64 only, and for executables the single verified CDHash must
   # cover the only slice. Non-Mach-O files are skipped.
-  local f archs
+  local f archs macho_list="${WORK}/macho-files.list"
+  find "${app}" -type f -print0 >"${macho_list}"
   while IFS= read -r -d '' f; do
     if archs="$(lipo -archs "${f}" 2>/dev/null)"; then
       [[ "${archs}" == "arm64" ]] \
         || fail 5 "Mach-O file is not thin arm64 (archs: $(safe "${archs}")): $(safe "$(basename "${f}")")"
     fi
-  done < <(find "${app}" -type f -print0)
+  done <"${macho_list}"
 
   local cdhash="none" item_sha="none"
   if [[ "${ARTIFACT_KIND}" == "cli" ]]; then
@@ -240,8 +282,36 @@ phase_verify() {
     [[ "${cdhash}" =~ ^[0-9a-f]{40}$ ]] || fail 5 "could not read the executable's CDHash"
     item_sha="$(shasum -a 256 "${app}" | awk '{print $1}')"
     say "executable sha256 ${item_sha}, cdhash ${cdhash}"
-  elif [[ "${NOTARY_MODE}" == "submit" ]] && xcrun stapler validate "${app}" >/dev/null 2>&1; then
-    fail 6 "artifact already carries a stapled ticket; nothing to submit"
+  else
+    if [[ "${ARTIFACT_KIND}" == "runtime-app" ]]; then
+      local rt_exec="${app}/Contents/MacOS/${EXPECTED_CLI_NAME}"
+      lipo -archs "${rt_exec}" >/dev/null 2>&1 \
+        || fail 5 "runtime-app executable is not a Mach-O binary"
+      codesign --verify --strict "${rt_exec}" >/dev/null 2>&1 \
+        || fail 5 "runtime-app executable signature verification failed"
+      local exec_details exec_team exec_ident exec_leaf
+      exec_details="$(codesign -dv --verbose=4 "${rt_exec}" 2>&1)" \
+        || fail 5 "could not read runtime-app executable signature details"
+      exec_team="$(printf '%s\n' "${exec_details}" | sed -n 's/^TeamIdentifier=//p' | head -n1)"
+      exec_ident="$(printf '%s\n' "${exec_details}" | sed -n 's/^Identifier=//p' | head -n1)"
+      [[ "${exec_team}" == "${EXPECTED_TEAM_ID}" ]] \
+        || fail 5 "runtime-app executable TeamIdentifier '$(safe "${exec_team}")' does not match expected ${EXPECTED_TEAM_ID}"
+      [[ "${exec_ident}" == "${expected_ident}" ]] \
+        || fail 5 "runtime-app executable Identifier '$(safe "${exec_ident}")' does not match expected ${expected_ident}"
+      printf '%s\n' "${exec_details}" | grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]*\([^)]*runtime[^)]*\)' \
+        || fail 5 "runtime-app executable hardened runtime flag not present"
+      codesign -d --extract-certificates="${WORK}/exec-cert" "${rt_exec}" >/dev/null 2>&1 \
+        || fail 5 "could not extract runtime-app executable signing certificates"
+      [[ -f "${WORK}/exec-cert0" ]] || fail 5 "runtime-app executable leaf certificate missing"
+      exec_leaf="$(shasum -a 256 "${WORK}/exec-cert0" | awk '{print $1}')"
+      [[ "${exec_leaf}" == "${EXPECTED_LEAF_CERT_SHA256}" ]] \
+        || fail 5 "runtime-app executable leaf certificate SHA-256 ${exec_leaf} does not match pinned value"
+      item_sha="$(shasum -a 256 "${rt_exec}" | awk '{print $1}')"
+      say "runtime-app executable sha256 ${item_sha}"
+    fi
+    if [[ "${NOTARY_MODE}" == "submit" ]] && xcrun stapler validate "${app}" >/dev/null 2>&1; then
+      fail 6 "artifact already carries a stapled ticket; nothing to submit"
+    fi
   fi
 
   json write-json-excl "${VERIFIED}" artifact_sha256 "${ARTIFACT_SHA256}" app_name "${root}" \
@@ -279,13 +349,13 @@ phase_submit() {
     summary "notary resume: \`${SUBMISSION_ID}\` (\`${SUBMISSION_NAME}\`), status at resume: ${pre_status}"
     if [[ ! -f "${state}/receipt.json" ]]; then
       json state-write "${state}" receipt.json state resumed submission_id "${SUBMISSION_ID}" \
-        submission_name "${SUBMISSION_NAME}" artifact_sha256 "${ARTIFACT_SHA256}" mode resume \
-        run_id "${GITHUB_RUN_ID:-local}" run_attempt "${GITHUB_RUN_ATTEMPT:-0}" \
+        submission_name "${SUBMISSION_NAME}" artifact_sha256 "${ARTIFACT_SHA256}" artifact_kind "${ARTIFACT_KIND}" \
+        mode resume run_id "${GITHUB_RUN_ID:-local}" run_attempt "${GITHUB_RUN_ATTEMPT:-0}" \
         || fail 15 "could not durably record the resumed submission on the host; refusing before waiting"
     fi
     json write-json-excl "${OUT}/receipt.json" submission_id "${SUBMISSION_ID}" \
-      submission_name "${SUBMISSION_NAME}" artifact_sha256 "${ARTIFACT_SHA256}" mode resume \
-      run_id "${GITHUB_RUN_ID:-local}" run_attempt "${GITHUB_RUN_ATTEMPT:-0}"
+      submission_name "${SUBMISSION_NAME}" artifact_sha256 "${ARTIFACT_SHA256}" artifact_kind "${ARTIFACT_KIND}" \
+      mode resume run_id "${GITHUB_RUN_ID:-local}" run_attempt "${GITHUB_RUN_ATTEMPT:-0}"
     return 0
   fi
 
@@ -344,11 +414,11 @@ phase_submit() {
     printf 'submission_id=%s\n' "${id}" >>"${GITHUB_OUTPUT}"
   fi
   json write-json-excl "${OUT}/receipt.json" state submitted submission_id "${id}" \
-    submission_name "${SUBMISSION_NAME}" artifact_sha256 "${ARTIFACT_SHA256}" mode submit \
-    run_id "${GITHUB_RUN_ID:-local}" run_attempt "${GITHUB_RUN_ATTEMPT:-0}"
+    submission_name "${SUBMISSION_NAME}" artifact_sha256 "${ARTIFACT_SHA256}" artifact_kind "${ARTIFACT_KIND}" \
+    mode submit run_id "${GITHUB_RUN_ID:-local}" run_attempt "${GITHUB_RUN_ATTEMPT:-0}"
   json state-write "${state}" receipt.json state submitted submission_id "${id}" \
-    submission_name "${SUBMISSION_NAME}" artifact_sha256 "${ARTIFACT_SHA256}" mode submit \
-    run_id "${GITHUB_RUN_ID:-local}" run_attempt "${GITHUB_RUN_ATTEMPT:-0}" \
+    submission_name "${SUBMISSION_NAME}" artifact_sha256 "${ARTIFACT_SHA256}" artifact_kind "${ARTIFACT_KIND}" \
+    mode submit run_id "${GITHUB_RUN_ID:-local}" run_attempt "${GITHUB_RUN_ATTEMPT:-0}" \
     || fail 16 "submission ${id} was made but its host receipt could not be persisted; do not submit again: re-dispatch with mode=resume and submission_id=${id}"
 }
 
@@ -442,13 +512,26 @@ phase_complete() {
   xcrun stapler validate "${APP}" >/dev/null 2>&1 || fail 13 "stapled ticket did not validate"
   codesign --verify --deep --strict "${APP}" >/dev/null 2>&1 \
     || fail 13 "signature verification failed after stapling"
+  if [[ "${ARTIFACT_KIND}" == "runtime-app" ]]; then
+    [[ -n "${EXPECTED_CLI_NAME:-}" ]] || fail 2 "required setting EXPECTED_CLI_NAME is empty"
+    local now_exec_sha
+    now_exec_sha="$(shasum -a 256 "${APP}/Contents/MacOS/${EXPECTED_CLI_NAME}" | awk '{print $1}')"
+    [[ "${now_exec_sha}" == "${ITEM_SHA256}" ]] || fail 13 "runtime-app executable changed since verification"
+  fi
   local gatekeeper
   gatekeeper="$(spctl -a -vvv -t exec "${APP}" 2>&1)" || fail 13 "Gatekeeper assessment rejected the stapled app"
   printf '%s\n' "${gatekeeper}" | grep -q '^source=Notarized Developer ID' \
     || fail 13 "Gatekeeper source is not Notarized Developer ID"
 
   local out_zip="${OUT}/${APP_NAME%.app}-${SHA16}-notarized.zip"
-  ditto -c -k --keepParent "${APP}" "${out_zip}" || fail 14 "could not package stapled app"
+  if [[ "${ARTIFACT_KIND}" == "runtime-app" ]]; then
+    ditto -c -k --keepParent --norsrc --noextattr --noqtn "${APP}" "${out_zip}" \
+      || fail 14 "could not package stapled runtime app"
+    json zip-inspect "${out_zip}" >/dev/null \
+      || fail 14 "packaged stapled runtime app failed containment checks"
+  else
+    ditto -c -k --keepParent "${APP}" "${out_zip}" || fail 14 "could not package stapled app"
+  fi
   (
     cd "${OUT}"
     shasum -a 256 "$(basename "${out_zip}")" >SHA256SUMS

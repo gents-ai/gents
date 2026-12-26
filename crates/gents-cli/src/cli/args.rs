@@ -7,12 +7,14 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::{
     CONFIG_AFTER_HELP, DIAGNOSE_AFTER_HELP, INIT_AFTER_HELP, P2P_AFTER_HELP, PROVISION_AFTER_HELP,
-    RESET_AFTER_HELP, ROOT_HELP_TEMPLATE, SERVER_AFTER_HELP, SESSION_AFTER_HELP, STATUS_AFTER_HELP,
-    TASK_AFTER_HELP,
+    RESET_AFTER_HELP, ROOT_HELP_TEMPLATE, RUNTIME_MCP_AFTER_HELP, SERVER_AFTER_HELP,
+    SESSION_AFTER_HELP, STATUS_AFTER_HELP, TASK_AFTER_HELP,
 };
 
 mod accounts;
 mod backend;
+#[cfg(feature = "vera")]
+mod bulletin;
 mod config;
 mod config_documents;
 mod docs;
@@ -35,6 +37,8 @@ mod work;
 
 pub(crate) use accounts::*;
 pub(crate) use backend::*;
+#[cfg(feature = "vera")]
+pub(crate) use bulletin::*;
 pub(crate) use config::*;
 pub(crate) use config_documents::*;
 pub(crate) use docs::*;
@@ -142,6 +146,14 @@ fn parse_max_turns(value: &str) -> Result<u32, String> {
     }
 }
 
+fn parse_write_within(value: &str) -> Result<u32, String> {
+    match value.parse::<u32>() {
+        Ok(0) => Err("calls must be a positive number".to_string()),
+        Ok(calls) => Ok(calls),
+        Err(_) => Err(format!("`{value}` is not a number of calls")),
+    }
+}
+
 fn parse_agent_handle(value: &str) -> Result<String, String> {
     crate::require_non_empty("agent", value)
         .map(str::to_string)
@@ -170,6 +182,9 @@ pub(crate) struct Cli {
     /// Turns this run may take. Lower than the agent's ceiling; a higher value is clamped to it.
     #[arg(long = "max-turns", value_name = "TURNS", value_parser = parse_max_turns, requires = "print")]
     pub(crate) max_turns: Option<u32>,
+    /// Tool calls this run may make without a file write: it is reminded at this many and ended at twice as many. Writes made through bash do not count
+    #[arg(long = "write-within", value_name = "CALLS", value_parser = parse_write_within, requires = "print")]
+    pub(crate) write_within: Option<u32>,
     /// Steer the running turn instead of queueing after it
     #[arg(long, requires = "print")]
     pub(crate) steer: bool,
@@ -312,6 +327,14 @@ pub(crate) enum RuntimeCommand {
         #[command(subcommand)]
         command: P2pCommand,
     },
+    #[command(
+        about = "Let a remote assistant such as Claude work with this runtime's sessions over MCP",
+        after_help = RUNTIME_MCP_AFTER_HELP
+    )]
+    Mcp {
+        #[command(subcommand)]
+        command: RuntimeMcpCommand,
+    },
     #[command(about = "Manage local desktop state")]
     Desktop {
         #[command(subcommand)]
@@ -350,6 +373,9 @@ pub(crate) enum AutomationCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum UtilsCommand {
+    #[cfg(feature = "vera")]
+    #[command(about = "Manage encrypted Vera bulletins while the local home is stopped")]
+    Bulletin(BulletinArgs),
     #[command(about = "Query, write and export application documents and schemas")]
     Data {
         #[command(subcommand)]

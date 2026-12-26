@@ -503,6 +503,35 @@ describe("ChatTranscriptPanel states", () => {
     expect(screen.getByTestId("assistant-thinking")).toBeInTheDocument();
   });
 
+  it("keeps the working indicator through route metadata and an empty provider placeholder", () => {
+    render(
+      <ChatTranscriptPanel
+        selectedSessionId="s1"
+        session={makeSession({
+          timelineItems: [
+            pendingTurn,
+            liveAssistant({
+              itemKey: "l",
+              content: "",
+              reasoning: "[encrypted reasoning]",
+            }),
+            {
+              kind: "turnTarget",
+              requestId: "req_1",
+              sequence: 1,
+              itemKey: "route",
+              backendId: "did:key:z6MkExample:backend",
+              modelName: "test",
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByTestId("assistant-thinking")).toBeInTheDocument();
+    expect(screen.queryByTestId("turn-target")).toBeNull();
+    expect(screen.queryByText(/encrypted reasoning/)).toBeNull();
+  });
+
   it("hides the thinking indicator once live assistant content streams", () => {
     render(
       <ChatTranscriptPanel

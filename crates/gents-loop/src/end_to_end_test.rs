@@ -613,6 +613,116 @@ async fn exhausted_backend_failure_retains_its_typed_availability_verdict() {
 }
 
 #[nuclei::test]
+async fn exhausted_capture_refusal_is_not_a_backend_availability_verdict() {
+    use futures::StreamExt;
+    let mut config = test_loop_config();
+    config.retry_policy = crate::completion_retry::CompletionRetryPolicy::no_retry();
+    // A transient store timeout under the capture routes through the dedicated
+    // store-transient lane (`CaptureStoreTransient`), and the provider call was
+    // never issued: when exhausted the run must end as a failure of the
+    // request, not park as backend unavailability.
+    let refusal = || {
+        crate::provider::http::Error::Instance(Box::new(
+            crate::rendered_request::transport::TransportError::CaptureFailed {
+                capture_scope: "inference.1".to_string(),
+                turn_index: 0,
+                attempt: 0,
+                source: crate::rendered_request::scope::CaptureBodyError::Persist(
+                    crate::rendered_request::RenderedRequestError::TransientStore(Box::new(
+                        std::io::Error::other("query execution timed out after 30 seconds"),
+                    )),
+                ),
+            },
+        ))
+    };
+    let mut stream = Box::pin(crate::loop_stream::run_loop_stream::<
+        _,
+        crate::session_hook::NoopSessionHook,
+    >(
+        ScriptedProvider::responding(move |_| {
+            Reply::Fail(crate::provider::error::CompletionError::HttpError(refusal()))
+        })
+        .claiming_capture(),
+        None,
+        TaggedMessage::unassociated(Message::user("hello")),
+        Vec::new(),
+        Arc::new(Vec::new()),
+        config,
+    ));
+    while let Some(item) = stream.next().await {
+        if let Err(error) = item {
+            assert!(
+                error.loop_verdict().is_none(),
+                "a capture refusal must not carry a loop verdict: {error}"
+            );
+            assert!(
+                error
+                    .to_string()
+                    .contains("rendered-request capture failed"),
+                "the failure must name the capture refusal: {error}"
+            );
+            return;
+        }
+    }
+    panic!("a capture refusal must end the stream with a failure");
+}
+
+#[nuclei::test]
+async fn transient_capture_store_timeout_retries_independently_of_transport_budget() {
+    let mut config = test_loop_config();
+    config.retry_policy.transport_backoff = Vec::new();
+    config.retry_policy.store_transient_backoff = vec![
+        std::time::Duration::ZERO,
+        std::time::Duration::ZERO,
+        std::time::Duration::ZERO,
+    ];
+    let attempts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let attempts_for_provider = Arc::clone(&attempts);
+    let model = ScriptedProvider::responding(move |_| {
+        let attempt = attempts_for_provider.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        if attempt < 2 {
+            Reply::Fail(crate::provider::error::CompletionError::HttpError(
+                crate::provider::http::Error::Instance(Box::new(
+                    crate::rendered_request::transport::TransportError::CaptureFailed {
+                        capture_scope: "inference.1".to_string(),
+                        turn_index: 0,
+                        attempt: u32::try_from(attempt).expect("attempt"),
+                        source: crate::rendered_request::scope::CaptureBodyError::Persist(
+                            crate::rendered_request::RenderedRequestError::TransientStore(
+                                Box::new(std::io::Error::other(
+                                    "embedded transaction commit timed out after 60s",
+                                )),
+                            ),
+                        ),
+                    },
+                )),
+            ))
+        } else {
+            Reply::Stream(vec![
+                crate::test_support::scripted_provider::Step::Chunk(RawStreamingChoice::Message(
+                    "recovered after store spike".into(),
+                )),
+                crate::test_support::scripted_provider::Step::Chunk(
+                    RawStreamingChoice::FinalResponse(Default::default()),
+                ),
+            ])
+        }
+    })
+    .claiming_capture();
+    let answer = run_loop_to_text(
+        model,
+        Message::user("hello"),
+        Vec::new(),
+        Arc::new(Vec::new()),
+        config,
+    )
+    .await
+    .expect("capture store-transient timeouts must retry independently of transport_backoff");
+    assert_eq!(answer, "recovered after store spike");
+    assert_eq!(attempts.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
+#[nuclei::test]
 async fn foreground_tool_turn_carries_published_assistant_time_into_next_turn() {
     use futures::StreamExt;
     use gents_protocol::message_time::{MessageTime, MessageTimeKind, MessageTimeMode};
@@ -877,4 +987,82 @@ async fn admission_refused_tool_calls_record_turn_progress_prints() {
         "unexpected error: {error}"
     );
     assert_eq!(repeated.requests().len(), 7);
+}
+
+/// Lean `Runtime.TurnProgress.Streak.outOfReads`: a run whose reads never
+/// repeat is reminded at the write-within limit, ended at twice the limit, and
+/// without a limit runs on.
+#[nuclei::test]
+async fn write_within_reminds_at_the_limit_and_ends_with_no_write() {
+    let turns =
+        |count: usize| -> Vec<Vec<RawStreamingChoice<crate::provider::completion::StreamEnd>>> {
+            (0..count)
+                .map(|index| {
+                    let id = format!("call_{index}");
+                    let text = format!("read {index}");
+                    vec![
+                        scripted_echo_call(&id, &text),
+                        RawStreamingChoice::FinalResponse(Default::default()),
+                    ]
+                })
+                .collect()
+        };
+    let mut config = test_loop_config();
+    config.no_progress_stop = true;
+    config.max_turns = 10;
+    config.write_within = Some(3);
+    let limited = scripted(turns(8));
+    let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(EchoTool {
+        calls: Arc::new(Mutex::new(Vec::new())),
+        policy_allows: true,
+    })];
+    let error = run_loop_to_text(
+        limited.clone(),
+        Message::user("read without end"),
+        Vec::new(),
+        Arc::new(tools),
+        config.clone(),
+    )
+    .await
+    .expect_err("six calls without a write must end the request");
+    assert!(
+        matches!(
+            error,
+            crate::loop_stream::OneShotError::LoopStream(ref stream_error)
+                if matches!(
+                    stream_error.loop_verdict(),
+                    Some((crate::error::LoopVerdict::NoWrite, _))
+                )
+        ),
+        "unexpected error: {error}"
+    );
+    assert_eq!(limited.requests().len(), 6);
+    let histories = sent_histories(&limited);
+    assert!(!histories[2].contains("without writing anything"));
+    assert!(histories[3].contains("without writing anything"));
+    assert!(histories[3].contains("ends after 6 tool calls"));
+
+    let mut unlimited_config = config;
+    unlimited_config.write_within = None;
+    let mut unlimited_turns = turns(8);
+    unlimited_turns.push(vec![
+        RawStreamingChoice::Message("finished".into()),
+        RawStreamingChoice::FinalResponse(Default::default()),
+    ]);
+    let unlimited = scripted(unlimited_turns);
+    let tools: Vec<Box<dyn ToolDyn>> = vec![Box::new(EchoTool {
+        calls: Arc::new(Mutex::new(Vec::new())),
+        policy_allows: true,
+    })];
+    let text = run_loop_to_text(
+        unlimited.clone(),
+        Message::user("read without limit"),
+        Vec::new(),
+        Arc::new(tools),
+        unlimited_config,
+    )
+    .await
+    .expect("without a limit the reads do not end the request");
+    assert_eq!(text, "finished");
+    assert_eq!(unlimited.requests().len(), 9);
 }

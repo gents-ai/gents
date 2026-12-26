@@ -37,6 +37,8 @@ export type {
   JoinRequestView,
 } from "./api/types.js";
 export type { MailboxItemObservation } from "./generated/MailboxItemObservation.js";
+export type { NodeReachView } from "./generated/NodeReachView.js";
+export type { OfferedAddressView } from "./generated/OfferedAddressView.js";
 export type { QuestionReplyView } from "./generated/QuestionReplyView.js";
 export type { MailboxItemObservationRequest } from "./generated/MailboxItemObservationRequest.js";
 export type { IncompatibleStoreView } from "./generated/IncompatibleStoreView.js";

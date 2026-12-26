@@ -687,6 +687,7 @@ async fn http_relationships_and_ownership_use_the_transaction_actor() {
         revoked_relationships: Mutex::new(Vec::new()),
         owed_deliveries: Mutex::new(Vec::new()),
         rerun_notes: Vec::new(),
+        prior_commit_unconfirmed: false,
         owner_staged_revocations: Mutex::new(super::OwnerStagedRevocations::Send),
         agent_proof: None,
         client_authorization: None,
@@ -1222,6 +1223,8 @@ async fn client_signed_create_batch_and_batched_resource_relationships_work_over
     let endpoint = format!("http://{}/api/v0/graphql", listener.local_addr()?);
     let grants = crate::config_client::OwnerStagedRoute::new();
     let fence_route = grants.clone();
+    let upgrades = Arc::new(AtomicU64::new(0));
+    let observed = upgrades.clone();
     let node = Arc::new(
         defra_node::Node::builder()
             .enable_signing()
@@ -1231,7 +1234,17 @@ async fn client_signed_create_batch_and_batched_resource_relationships_work_over
                 defra_node::HttpConfig::with_listener(listener)?
                     .with_authenticated_routes(grants.router())
                     .with_router_transform(Arc::new(move |router| {
-                        fence_route.wrap_relationship_fence(router)
+                        let observed = observed.clone();
+                        fence_route.wrap_relationship_fence(router).layer(
+                            axum::middleware::map_request(
+                                move |request: axum::extract::Request| {
+                                    if request.uri().path().ends_with("/client-sign") {
+                                        observed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                    }
+                                    std::future::ready(request)
+                                },
+                            ),
+                        )
                     })),
             )
             .build()
@@ -1324,6 +1337,7 @@ async fn client_signed_create_batch_and_batched_resource_relationships_work_over
         })
         .collect();
 
+    let before = upgrades.load(std::sync::atomic::Ordering::Relaxed);
     let created_ids = owner
         .transact_write("test.batch.chunks", |txn| {
             let inputs = chunk_inputs.clone();
@@ -1354,6 +1368,11 @@ async fn client_signed_create_batch_and_batched_resource_relationships_work_over
         .await?;
 
     assert_eq!(created_ids.len(), 5);
+    assert_eq!(
+        upgrades.load(std::sync::atomic::Ordering::Relaxed) - before,
+        1,
+        "one signing handshake for the whole batch"
+    );
     let visible = reader_access
         .transact_readonly("test.batch.verify_reader", |txn| {
             Box::pin(async move {

@@ -74,6 +74,24 @@ fn branchable_help_records_the_operator_create_limit() {
 }
 
 #[test]
+fn schema_help_explains_content_addressed_doc_id_and_field_removal() {
+    let collections = help::page(&["collections".to_owned()]).unwrap();
+    assert!(
+        collections.contains("content-addressed")
+            && collections.contains("DOCUMENT_ALREADY_EXISTS")
+            && collections.contains("DOCUMENT_DELETED"),
+        "{collections}"
+    );
+
+    let evolution = help::page(&["evolution".to_owned()]).unwrap();
+    assert!(
+        evolution.contains("cannot shift surviving field positions")
+            && evolution.contains("leave obsolete fields unused"),
+        "{evolution}"
+    );
+}
+
+#[test]
 fn concept_discovery_resolves_inventory_topics_without_failed_calls() {
     for (requested, canonical) in [
         ("collections fields", "fields"),
@@ -1555,8 +1573,6 @@ async fn schema_preview_and_publication_expose_ignored_native_directives() {
     let result = call(&tool, preview["next_call"]["args"].clone()).await;
     assert_eq!(result["committed"], true);
     assert_eq!(result["warnings"], preview["warnings"]);
-    // The receipt says how the new collection becomes writable. This agent
-    // does not hold the tools category, so it is told who grants it.
     let access = &result["result"]["write_access"];
     assert_eq!(access["writable"], false, "{result}");
     assert!(access.get("next_call").is_none(), "{result}");
@@ -1565,10 +1581,9 @@ async fn schema_preview_and_publication_expose_ignored_native_directives() {
         how.contains("db mutate")
             && how.contains("datastore.write_collections")
             && how.contains("WarningProbe")
-            && how.contains("you do not hold the tools category"),
+            && how.contains("cannot be self-widened"),
         "{result}"
     );
-    // An agent that holds it gets the exact call.
     let holder = tool.clone().with_tools_category(true);
     let created = call(
         &holder,
@@ -1579,15 +1594,13 @@ async fn schema_preview_and_publication_expose_ignored_native_directives() {
     .await;
     let created = call(&holder, created["next_call"]["args"].clone()).await;
     let access = &created["result"]["write_access"];
-    assert_eq!(access["next_call"]["tool"], "config", "{created}");
-    assert_eq!(
-        access["next_call"]["args"]["argv"],
-        json!(["tools", "update"]),
-        "{created}"
-    );
-    assert_eq!(
-        access["next_call"]["args"]["set"]["datastore"]["write_collections"],
-        json!(["GrantProbe"]),
+    assert_eq!(access["writable"], false, "{created}");
+    assert!(access.get("next_call").is_none(), "{created}");
+    assert!(
+        access["how"]
+            .as_str()
+            .unwrap()
+            .contains("cannot be self-widened"),
         "{created}"
     );
 

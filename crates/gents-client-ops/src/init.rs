@@ -23,11 +23,15 @@ use gents_documents::{
 };
 use gents_pack::pack::core_packs::StarterBundle;
 use gents_session::command_policy::CommandExecutionMode;
-use gents_store::local::home::BOOTSTRAP_CONSUMED_FILE_NAME;
+use gents_store::local::home::{
+    BOOTSTRAP_CONSUMED_FILE_NAME, KEYCHAIN_IDENTITY_BACKEND, SYSTEM_KEYCHAIN_IDENTITY_BACKEND,
+};
 use gents_store::{
-    collection::Collection, identity::load_or_create_macos_keychain_identity,
-    identity::load_or_create_macos_secure_enclave_identity, identity::KeyIdentity,
-    identity::NodeIdentity,
+    collection::Collection,
+    identity::{
+        load_or_create_macos_keychain_identity, load_or_create_macos_secure_enclave_identity,
+        load_or_create_macos_system_keychain_identity, KeyIdentity, NodeIdentity,
+    },
 };
 use gents_tools::builtin::self_config::engineer_self_config;
 use serde::Serialize;
@@ -53,6 +57,8 @@ use gents_service::home_state::write_init_config;
 use gents_store::config_client::ConfigAccess;
 
 pub mod default_packs;
+#[cfg(feature = "vera")]
+pub mod shared_pairing;
 
 #[derive(Debug, Default)]
 pub struct InlineLoginOutcomes {
@@ -307,6 +313,12 @@ pub async fn init_home_with_core_packs(
     let document_acp =
         admit_document_acp(&home_dir, args.document_acp, args.identity_backend, true)?;
 
+    if args.vera_sealed_bulletin {
+        anyhow::ensure!(
+            fresh_store,
+            "--vera-sealed-bulletin requires initializing a fresh embedded Vera home"
+        );
+    }
     if args.shared {
         anyhow::ensure!(
             fresh_store && !document_acp.is_local() && !args.identity_only,
@@ -431,7 +443,7 @@ pub async fn init_home_with_core_packs(
     let connection = if fresh_store {
         prepared_vera.into_connection(client_identity.did())?
     } else {
-        gents_store::local::document_acp::VeraConnection::Solo
+        gents_store::local::document_acp::VeraConnection::default()
     };
     let initialized_identity = load_or_create_home_identity(HomeIdentityOptions {
         home: &home_dir,
@@ -483,6 +495,7 @@ pub async fn init_home_with_core_packs(
     .await?;
     if let Some(fresh_backend) = fresh_backend {
         fresh_backend
+            .with_shared_sealed_bulletin(args.shared && args.vera_sealed_bulletin)
             .initialize_with_connection(
                 &store_key,
                 &initialized_identity.identity,
@@ -723,6 +736,15 @@ fn validate_vera_init_args_preflight(
     args: &InitArgs,
     requested_acp: gents_store::local::document_acp::DocumentAcp,
 ) -> Result<()> {
+    if args.vera_sealed_bulletin {
+        anyhow::ensure!(
+            !requested_acp.is_local()
+                && !args.identity_only
+                && args.vera_rpc_urls.is_empty()
+                && args.vera_anchor.is_none(),
+            "--vera-sealed-bulletin requires initializing a fresh embedded Vera home"
+        );
+    }
     if args.shared {
         anyhow::ensure!(
             !requested_acp.is_local() && !args.identity_only,
@@ -764,7 +786,9 @@ fn validate_vera_init_args_preflight(
 }
 
 enum PreparedVeraConnection {
-    Solo,
+    Solo {
+        sealed_bulletin: bool,
+    },
     Shared,
     ExternalHost {
         rpc_urls: Vec<String>,
@@ -784,7 +808,7 @@ impl PreparedVeraConnection {
     ) -> Result<gents_store::local::document_acp::VeraConnection> {
         use gents_store::local::document_acp::{SharedDevice, VeraConnection};
         Ok(match self {
-            Self::Solo => VeraConnection::Solo,
+            Self::Solo { sealed_bulletin } => VeraConnection::Solo { sealed_bulletin },
             Self::Shared => VeraConnection::Shared {
                 account: identity::Did::new(client_did)?,
                 device: SharedDevice::Active,
@@ -795,6 +819,7 @@ impl PreparedVeraConnection {
                     rpc_urls,
                     deployment: trust.chain_id,
                     consensus_key: trust.consensus_key,
+                    finality_transition: trust.finality_transition,
                 },
             },
             Self::ExternalFollower {
@@ -889,7 +914,9 @@ async fn prepare_vera_connection(
         return Ok(PreparedVeraConnection::Shared);
     }
 
-    Ok(PreparedVeraConnection::Solo)
+    Ok(PreparedVeraConnection::Solo {
+        sealed_bulletin: args.vera_sealed_bulletin,
+    })
 }
 
 #[cfg(test)]
@@ -1134,7 +1161,9 @@ async fn start_init_node(
             Ok(node) => return Ok((node, graphql_url, owner_staged)),
             Err(error) => {
                 let own = initialized_identity.node_identity_did.as_str();
-                if !restarts_fresh(&error, Some(shared_home.as_ref()), data_dir, own, listen)? {
+                if !restarts_fresh(&error, Some(shared_home.as_ref()), data_dir, own, listen)
+                    .await?
+                {
                     return Err(anyhow::Error::from(error)
                         .context("building embedded DefraDB node for init"));
                 }
@@ -1419,9 +1448,14 @@ fn load_or_create_home_identity(options: HomeIdentityOptions<'_>) -> Result<Home
                 node_identity_did,
             })
         }
-        IdentityBackendArg::MacosKeychain => {
+        IdentityBackendArg::MacosKeychain | IdentityBackendArg::MacosSystemKeychain => {
+            let backend = match options.identity_backend {
+                IdentityBackendArg::MacosKeychain => KEYCHAIN_IDENTITY_BACKEND,
+                IdentityBackendArg::MacosSystemKeychain => SYSTEM_KEYCHAIN_IDENTITY_BACKEND,
+                _ => unreachable!("matched a macOS keychain identity backend"),
+            };
             if options.key_path.is_some() {
-                anyhow::bail!("--key-path cannot be used with --identity-backend macos-keychain");
+                anyhow::bail!("--key-path cannot be used with --identity-backend {backend}");
             }
             let label = options
                 .keychain_label
@@ -1429,18 +1463,22 @@ fn load_or_create_home_identity(options: HomeIdentityOptions<'_>) -> Result<Home
                 .filter(|value| !value.is_empty())
                 .ok_or_else(|| {
                     anyhow::anyhow!(
-                        "--keychain-label is required with --identity-backend macos-keychain"
+                        "--keychain-label is required with --identity-backend {backend}"
                     )
                 })?;
-            let identity = Arc::new(
-                load_or_create_macos_keychain_identity(label, None)
-                    .with_context(|| format!("loading macOS keychain identity {label}"))?,
-            );
+            let loaded = match options.identity_backend {
+                IdentityBackendArg::MacosSystemKeychain => {
+                    load_or_create_macos_system_keychain_identity(label, None)
+                }
+                _ => load_or_create_macos_keychain_identity(label, None),
+            };
+            let identity =
+                Arc::new(loaded.with_context(|| format!("loading {backend} identity {label}"))?);
             let did = identity.did().to_string();
             Ok(HomeIdentity {
                 identity,
                 key_path: None,
-                identity_backend: Some("macos-keychain".to_string()),
+                identity_backend: Some(backend.to_string()),
                 keychain_label: Some(label.to_string()),
                 secure_enclave_label: None,
                 node_identity_did: did,
@@ -3585,6 +3623,31 @@ mod tests {
     }
 
     #[nuclei::test]
+    async fn sealed_bulletin_opt_in_resolves_only_embedded_vera_deployments() {
+        use gents_store::local::document_acp::{DocumentAcp, VeraConnection};
+
+        let mut args = init_args();
+        args.vera_sealed_bulletin = true;
+        let client = "did:key:z6MkeXBLjYiSvqnhFb6D7sHm8yKm4jV45wwBFRaatf1cfZ76";
+        assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Local).is_err());
+        assert!(matches!(
+            resolve_vera_connection(&args, client).await.unwrap(),
+            VeraConnection::Solo {
+                sealed_bulletin: true
+            }
+        ));
+
+        args.shared = true;
+        assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_ok());
+        args.shared = false;
+        args.vera_anchor = Some("follower.json".into());
+        assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_err());
+        args.vera_anchor = None;
+        args.vera_rpc_urls = vec!["http://cluster:9845".into()];
+        assert!(validate_vera_init_args_preflight(&args, DocumentAcp::Vera).is_err());
+    }
+
+    #[nuclei::test]
     async fn external_vera_preflight_and_connection_resolution_validate_all_modes() {
         use gents_store::local::document_acp::{
             DocumentAcp, SharedDevice, VeraConnection, VeraDeploymentAnchor,
@@ -3641,6 +3704,7 @@ mod tests {
                     ],
                     deployment: 42,
                     consensus_key: VALID_KEY.to_owned(),
+                    finality_transition: None,
                 },
             }
         );
@@ -3673,6 +3737,7 @@ mod tests {
             deployment: 42,
             consensus_key: VALID_KEY.to_owned(),
             genesis_id: [0x11; 32],
+            finality_transition: None,
             rpc_urls: vec![
                 "http://minisforum-1:9845".to_owned(),
                 "http://minisforum-2:9845".to_owned(),
@@ -3732,6 +3797,7 @@ mod tests {
             deployment: 42,
             consensus_key: VALID_KEY.to_owned(),
             genesis_id: [0x11; 32],
+            finality_transition: None,
             rpc_urls: Vec::new(),
         };
         fs::write(
@@ -3785,6 +3851,7 @@ mod tests {
             secure_enclave_label: None,
             store_key_custody: Some(gents_host::args::StoreKeyCustodyArg::File),
             document_acp: None,
+            vera_sealed_bulletin: false,
             shared: false,
             vera_rpc_urls: Vec::new(),
             vera_cluster_trust: None,

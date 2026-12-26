@@ -95,10 +95,33 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
         ],
     },
     OrdinaryIndex {
+        collection: gents_protocol::schemas::INFERENCE_CALL_NAME,
+        name: "InferenceCall_node_kind_session_queued_seq_call",
+        fields: &[
+            asc("node_did"),
+            asc("call_kind"),
+            asc("session_id"),
+            desc("queued_at"),
+            desc("call_seq"),
+            desc("call_id"),
+        ],
+    },
+    OrdinaryIndex {
         collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
         name: "AgentToolCall_session_sequence_key",
         fields: &[
             asc("session_id"),
+            asc("message_sequence"),
+            asc("tool_call_key"),
+        ],
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_TOOL_CALL_NAME,
+        name: "AgentToolCall_node_session_requester_sequence_key",
+        fields: &[
+            asc("node_did"),
+            asc("session_id"),
+            asc("requester_did"),
             asc("message_sequence"),
             asc("tool_call_key"),
         ],
@@ -132,6 +155,16 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
         collection: gents_protocol::schemas::AGENT_MESSAGE_NAME,
         name: "AgentMessage_node_session_message_key",
         fields: &[asc("node_did"), asc("session_id"), asc("message_key")],
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::AGENT_MESSAGE_NAME,
+        name: "AgentMessage_node_session_request_sequence",
+        fields: &[
+            asc("node_did"),
+            asc("session_id"),
+            asc("request_doc_id"),
+            asc("sequence"),
+        ],
     },
     OrdinaryIndex {
         collection: gents_protocol::schemas::AGENT_SESSION_NAME,
@@ -245,6 +278,11 @@ pub static ORDINARY_INDEXES: &[OrdinaryIndex<'static>] = &[
             asc("turn_index"),
             asc("attempt"),
         ],
+    },
+    OrdinaryIndex {
+        collection: gents_protocol::schemas::RENDERED_REQUEST_BLOCK_NAME,
+        name: "RenderedRequestBlock_content_key_session_doc_id",
+        fields: &[asc("content_key"), asc("session_doc_id")],
     },
     OrdinaryIndex {
         collection: gents_protocol::schemas::AGENT_TOOL_CONTROL_CLAIM_NAME,

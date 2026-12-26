@@ -930,10 +930,7 @@ async fn explain_preserves_native_plan_and_requires_explicit_execution() {
 #[nuclei::test]
 async fn a_write_verb_is_sent_to_the_write_tool_and_its_grant() {
     let node = seeded_node().await;
-    for (holds_tools, expected) in [
-        (true, "First read your current Tools with next_call"),
-        (false, "you do not hold the tools category"),
-    ] {
+    for holds_tools in [true, false] {
         let tool = DefraQueryTool::new(Arc::clone(&node), CollectionScope::all())
             .with_tools_category(holds_tools);
         for verb in [
@@ -961,15 +958,14 @@ async fn a_write_verb_is_sent_to_the_write_tool_and_its_grant() {
             );
             let recovery = &error["recovery"];
             assert!(
-                recovery["how"].as_str().unwrap().contains(expected)
+                recovery["how"]
+                    .as_str()
+                    .unwrap()
+                    .contains("cannot be self-widened")
                     && recovery["how"].as_str().unwrap().contains("Board"),
                 "{verb}: {error}"
             );
-            assert_eq!(
-                recovery.get("next_call").is_some(),
-                holds_tools,
-                "{verb}: {error}"
-            );
+            assert!(recovery.get("next_call").is_none(), "{verb}: {error}");
         }
     }
 }
@@ -1253,7 +1249,11 @@ async fn relationship_selections_follow_grants_and_acp() {
     let across = run_query(&granted, json!({"argv":["find"],"collection":"RecordNote","options":{"fields":["text"],"filter":{"record":{"label":{"_eq":"Mine"}}}}})).await.unwrap();
     assert_eq!(across["returned_count"], 22);
     let unselected = run_query(&granted, json!({"argv":["find"],"collection":"RecordNote","options":{"fields":["text"],"filter":{"record":{"label":{"_eq":"Theirs"}}}}})).await.unwrap();
-    assert_eq!(unselected["results"], json!([]));
+    assert_eq!(
+        unselected["results"],
+        json!([]),
+        "a filter on an unreadable relation cannot reveal whether it matches"
+    );
     for (fields, expected, next) in [
         (
             json!(["record"]),
@@ -1868,12 +1868,20 @@ async fn find_emits_next_offset_and_limit_note_on_cap_clamps_with_note_and_refus
         "{flag_err}"
     );
     let default_tool = DefraQueryTool::new(node.clone(), CollectionScope::all());
-    let missing_col = run_query(&default_tool, json!({"argv": ["fields"]}))
+    let listed = run_query(&default_tool, json!({"argv": ["fields"]}))
+        .await
+        .expect("query fields without collection lists visible collections");
+    assert_eq!(listed["application_collections"], json!(["PageItem"]));
+    assert_eq!(
+        listed["next_call"],
+        json!({"tool": "db", "args": {"argv": ["query", "fields"], "options": {"collection": "PageItem"}}})
+    );
+    let missing_col = run_query(&default_tool, json!({"argv": ["find"]}))
         .await
         .unwrap_err();
     assert_eq!(
         missing_col["recovery"],
-        json!({"tool": "db", "args": {"argv": ["help", "query"]}})
+        json!({"tool": "db", "args": {"argv": ["query", "fields"]}})
     );
     assert!(!missing_col["error"].as_str().unwrap().contains("schema"));
     assert!(!missing_col["error"].as_str().unwrap().contains("config"));

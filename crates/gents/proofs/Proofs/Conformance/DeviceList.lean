@@ -4,9 +4,10 @@ import Proofs.Conformance.Family
 namespace DeviceList
 
 deriving instance Lean.ToJson for SetOutcome, Next, StateRecord, AdministerOutcome,
-  AdministerNext, Earlier
+  AdministerNext, Earlier, PairingGrant, GrantCleanup
 
 attribute [conformance_function] afterSet counts afterAdminister removesEarlier acceptsRelayedAddress
+  withdrawInterruptedPairing settleInterruptedGrant
 
 end DeviceList
 

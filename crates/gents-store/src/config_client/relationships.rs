@@ -8,6 +8,27 @@ use crate::config_client::WriteRoute;
 #[cfg(feature = "embedded-node")]
 use crate::node_scope::ContextCalls as _;
 
+/// Who asks for a relationship change.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ChangeOrigin {
+    Explicit,
+    /// A post-commit completion queued at this revocation fence epoch.
+    Detached(u64),
+    /// An enrollment receipt accounts for the relationship. Adding it takes no
+    /// owed removal over: a removal owed after that receipt retired must stay
+    /// owed (Lean `Identity.EnrollmentGrant.grantOther`).
+    Enrollment,
+}
+
+impl ChangeOrigin {
+    fn detached_baseline(self) -> Option<u64> {
+        match self {
+            Self::Detached(baseline) => Some(baseline),
+            Self::Explicit | Self::Enrollment => None,
+        }
+    }
+}
+
 /// A detached ACP1 grant for a document committed by the authenticated creator.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -29,6 +50,11 @@ pub enum ConfigRelationshipGrant {
     /// after the documents that imply it commit.
     OwnerStaged {
         change: gents_protocol::owner_staged::OwnerStagedChange,
+    },
+    /// A Node-scoped runtime-owned `EventSourceCursor` seed, decided by the
+    /// runtime's cursor-seed route after the documents that imply it commit.
+    SeedEventCursor {
+        seed: gents_protocol::owner_staged::SeedEventCursorRequest,
     },
 }
 
@@ -74,7 +100,7 @@ impl ConfigAccess {
                             relation,
                             target.as_str(),
                             false,
-                            Some(baseline_epoch),
+                            ChangeOrigin::Detached(baseline_epoch),
                         )
                         .await
                     }
@@ -94,7 +120,7 @@ impl ConfigAccess {
                             relation,
                             &target,
                             false,
-                            Some(baseline_epoch),
+                            ChangeOrigin::Detached(baseline_epoch),
                         )
                         .await
                     }
@@ -102,6 +128,10 @@ impl ConfigAccess {
                 },
                 ConfigRelationshipGrant::OwnerStaged { change } => {
                     self.complete_owner_staged_grant(change, baseline_epoch)
+                        .await
+                }
+                ConfigRelationshipGrant::SeedEventCursor { seed } => {
+                    self.complete_seed_event_cursor_grant(seed, baseline_epoch)
                         .await
                 }
             };
@@ -169,6 +199,55 @@ impl ConfigAccess {
         }
     }
 
+    async fn complete_seed_event_cursor_grant(
+        &self,
+        seed: &gents_protocol::owner_staged::SeedEventCursorRequest,
+        baseline_epoch: u64,
+    ) -> Result<(), ConfigClientError> {
+        match self.write_route() {
+            WriteRoute::Http(endpoint) => {
+                super::owner_staged_route::request_seed_event_cursor_detached(
+                    endpoint,
+                    seed,
+                    baseline_epoch,
+                )
+                .await
+            }
+            #[cfg(feature = "embedded-node")]
+            WriteRoute::Local(local) => {
+                let fence = RelationshipRevocationFence::for_node(local.node());
+                let _gate = fence.lock_gate().await;
+                self.request_seed_event_cursor(seed).await
+            }
+        }
+    }
+
+    /// Seed one Node-scoped runtime-owned `EventSourceCursor` as this access's
+    /// actor (`Identity.OwnerStaged.seedCursorDecision`). Over HTTP it is one
+    /// signed command to the runtime's cursor-seed route; locally it stages the
+    /// cursor under the runtime identity in its own transaction.
+    pub async fn request_seed_event_cursor(
+        &self,
+        seed: &gents_protocol::owner_staged::SeedEventCursorRequest,
+    ) -> Result<(), ConfigClientError> {
+        match self.write_route() {
+            WriteRoute::Http(endpoint) => {
+                super::owner_staged_route::request_seed_event_cursor(endpoint, seed).await
+            }
+            #[cfg(feature = "embedded-node")]
+            WriteRoute::Local(_) => {
+                self.transact_write("config.request_seed_event_cursor", |txn| {
+                    Box::pin(async move {
+                        txn.seed_node_event_source_cursor_forced(seed)
+                            .await
+                            .map(|_| ())
+                    })
+                })
+                .await
+            }
+        }
+    }
+
     /// Grant an actor a document relationship as this access's authenticated actor.
     /// A relationship that already exists is successful.
     pub async fn add_actor_relationship(
@@ -180,6 +259,27 @@ impl ConfigAccess {
     ) -> Result<(), ConfigClientError> {
         self.change_document_relationship(collection, doc_id, relation, target.as_str(), false)
             .await
+    }
+
+    /// Add the relationship an enrollment receipt accounts for, as this
+    /// access's authenticated actor. A relationship that already exists is
+    /// successful.
+    pub(crate) async fn add_enrollment_relationship(
+        &self,
+        collection: &str,
+        doc_id: &str,
+        relation: &str,
+        target: &identity::Did,
+    ) -> Result<(), ConfigClientError> {
+        self.change_document_relationship_with_origin(
+            collection,
+            doc_id,
+            relation,
+            target.as_str(),
+            false,
+            ChangeOrigin::Enrollment,
+        )
+        .await
     }
 
     /// Revoke an actor's document relationship as this access's authenticated actor.
@@ -232,7 +332,12 @@ impl ConfigAccess {
         delete: bool,
     ) -> Result<(), ConfigClientError> {
         self.change_document_relationship_with_origin(
-            collection, doc_id, relation, target, delete, None,
+            collection,
+            doc_id,
+            relation,
+            target,
+            delete,
+            ChangeOrigin::Explicit,
         )
         .await
     }
@@ -244,12 +349,14 @@ impl ConfigAccess {
         relation: &str,
         target: &str,
         delete: bool,
-        detached_baseline: Option<u64>,
+        origin: ChangeOrigin,
     ) -> Result<(), ConfigClientError> {
+        let detached_baseline = origin.detached_baseline();
         crate::graphql::validate_collection_identifier(collection)?;
         #[cfg(any(test, feature = "test-fixtures"))]
         super::txn::before_relationship_change_for_test(None, collection, relation, delete)?;
         let grants_member_admin = !delete
+            && origin != ChangeOrigin::Enrollment
             && collection == "Node"
             && relation == crate::identity::NODE_ADMINISTRATOR_RELATION
             && identity::Did::new(target).is_ok();
@@ -275,6 +382,15 @@ impl ConfigAccess {
                 };
                 let deliberate = grants_member_admin.then(|| (doc_id.clone(), target.clone()));
                 let node = local.node().clone();
+                let _settlement = if deliberate.is_some() {
+                    Some(
+                        crate::identity::client_access_gate(&node)
+                            .lock_owned()
+                            .await,
+                    )
+                } else {
+                    None
+                };
                 let fence = RelationshipRevocationFence::for_node(&node);
                 let _gate = if delete || detached_baseline.is_some() {
                     Some(fence.lock_gate().await)

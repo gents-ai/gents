@@ -6,14 +6,33 @@ mod conformance {
         BashMode, BashTools, BuiltInTools, FileToolMode, FileTools, HostTools, SelfConfigTools,
     };
     use gents_protocol::operations::document::OperationActor;
+    use gents_protocol::operations::tools::ToolsOperationError;
+    use gents_session::agent_operations::grants::OperatorGrants;
     use gents_store::config_client::NodePermission;
     use gents_store::local::tenant_projection::tenant_bounded_operation_allowed;
     use gents_store::local::ToolSourcePolicy;
+    use serde::{Deserialize, Serialize};
 
     use crate::builtin::self_config::tools_operation::{
         admit_tenant_tools_save, ToolsActor, ToolsCandidate,
     };
     use crate::surface::{AgentToolSurfaceConfig, ToolCeiling};
+
+    #[derive(Debug, Clone, Copy, Deserialize)]
+    #[serde(rename_all = "snake_case")]
+    enum LeanCeilingActor {
+        User,
+        Agent,
+    }
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+    #[serde(rename_all = "snake_case")]
+    enum LeanCeilingSaveOutcome {
+        Saved,
+        RefusedExceedsTenantCeiling,
+        RefusedGrantNotHeld,
+        RefusedDropsSettings,
+    }
 
     #[test]
     fn tenant_tools_ceiling_matches_lean_across_all_three_consumers() {
@@ -22,8 +41,15 @@ mod conformance {
         let temp_dir = tempfile::tempdir().expect("temp ceiling root");
         let ceiling = ToolCeiling::readwrite(temp_dir.path().to_path_buf());
 
-        fam::replay(|case: &fam::CeilingCaseInput| {
-            let stored = gents_documents::tenant_engineer_tools("did:key:node", "tools-a");
+        fam::replay::<LeanCeilingActor, LeanCeilingSaveOutcome>(|case| {
+            let mut stored = gents_documents::tenant_engineer_tools("did:key:node", "tools-a");
+            if let Some(sc) = stored.self_config.as_mut() {
+                sc.self_config_categories = Some(vec![
+                    "agent".to_owned(),
+                    "tools".to_owned(),
+                    "automation".to_owned(),
+                ]);
+            }
             let mut candidate = stored.clone();
             candidate.host = Some(HostTools {
                 files: case.request_host_files.then_some(FileTools {
@@ -73,12 +99,24 @@ mod conformance {
                 "built_ins".to_owned(),
                 "self_config".to_owned(),
             ];
-            let allow_drop = BTreeSet::new();
-            let save_admitted = admit_tenant_tools_save(
+            let mut allow_drop = BTreeSet::new();
+            if case.allow_drop_self_config {
+                allow_drop.insert("self_config".to_owned());
+            }
+            let actor = match case.actor {
+                LeanCeilingActor::User => OperationActor::User,
+                LeanCeilingActor::Agent => OperationActor::Agent,
+            };
+            let agent_held = OperatorGrants {
+                pack_install: case.agent_holds_pack_install,
+                policy: case.agent_holds_policy,
+                ..Default::default()
+            };
+            let save_result = admit_tenant_tools_save(
                 case.is_node_admin,
                 &ToolsActor {
-                    actor: OperationActor::User,
-                    agent_held: Default::default(),
+                    actor,
+                    agent_held,
                     holds_catalog: case.is_node_admin,
                     installed: None,
                 },
@@ -92,8 +130,25 @@ mod conformance {
                     own_control: Ok(()),
                 },
             )
-            .expect("admit_tenant_tools_save")
-            .is_ok();
+            .expect("admit_tenant_tools_save");
+            let save_outcome = match &save_result {
+                Ok(()) => LeanCeilingSaveOutcome::Saved,
+                Err(ToolsOperationError::ExceedsTenantCeiling { .. }) => {
+                    LeanCeilingSaveOutcome::RefusedExceedsTenantCeiling
+                }
+                Err(ToolsOperationError::GrantNotHeld { .. }) => {
+                    LeanCeilingSaveOutcome::RefusedGrantNotHeld
+                }
+                Err(ToolsOperationError::DropsSettings { .. }) => {
+                    LeanCeilingSaveOutcome::RefusedDropsSettings
+                }
+                Err(other) => {
+                    panic!(
+                        "case {}: unexpected ToolsOperationError from admit_tenant_tools_save: {other}",
+                        case.name
+                    );
+                }
+            };
 
             // Consumer #2: REAL `AgentToolSurfaceConfig::from_tools_documents_for_tier`
             // production runtime surface + `explain_with_runtime` menu.
@@ -151,7 +206,7 @@ mod conformance {
             let revokes_stale_schema_change = !projects_schema_change;
 
             fam::CeilingCaseOutcome {
-                save_admitted,
+                save_outcome,
                 effective_host_bash,
                 effective_host_files,
                 effective_p2p,

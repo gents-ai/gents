@@ -29,17 +29,6 @@ export type Flag = {
 
 export const FLAGS = [
   {
-    id: "demo-feature",
-    name: "Demo feature",
-    description: "Turns on nothing; it shows how an experimental feature is switched.",
-    default: false,
-    owner: "david-on-github",
-    removeBy: "2027-02-01",
-    removeWhen:
-      "The first real experimental feature is added and the tests use it instead.",
-    restart: false,
-  },
-  {
     id: "automations",
     name: "Automations",
     description:

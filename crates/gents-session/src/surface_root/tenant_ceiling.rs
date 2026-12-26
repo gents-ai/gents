@@ -14,7 +14,7 @@ pub const ALLOWED_TENANT_SELF_CONFIG_CATEGORIES: &[&str] =
 pub const NODE_ONLY_SELF_CONFIG_CATEGORIES: &[&str] =
     &["node", "backend", "profile", "mcp_service"];
 
-const ENGINEER_MAILBOX_SURFACE_ID: &str = "engineer-mailbox";
+pub const ENGINEER_MAILBOX_SURFACE_ID: &str = "engineer-mailbox";
 
 /// Validate a candidate `Tools` document against the positive pure-DB
 /// `TenantToolsCeiling` allowlist (`SelfConfig.TenantToolsCeiling.tenantToolCeiling`).
@@ -299,6 +299,17 @@ pub fn clamp_selection_to_tenant_ceiling(
                 != Some(ENGINEER_MAILBOX_SURFACE_ID)
         })
         .collect::<Vec<_>>();
+    let filtered_update_tools = selection
+        .update_tools
+        .into_iter()
+        .filter(|tool| {
+            selection
+                .surface_of_tool
+                .get(&tool.tool_name)
+                .map(String::as_str)
+                != Some(ENGINEER_MAILBOX_SURFACE_ID)
+        })
+        .collect::<Vec<_>>();
     let filtered_query_tools = selection
         .query_tools
         .into_iter()
@@ -346,6 +357,7 @@ pub fn clamp_selection_to_tenant_ceiling(
         defra_query_collections: selection.defra_query_collections,
         application_write_collections: selection.application_write_collections,
         write_tools: filtered_write_tools,
+        update_tools: filtered_update_tools,
         query_tools: filtered_query_tools,
         surface_of_tool: filtered_surface_map,
         enable_self_config: selection.enable_self_config && !clamped_categories.is_empty(),

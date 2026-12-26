@@ -184,6 +184,8 @@ pub enum LoopVerdict {
     AggregateTokenBudgetExhausted,
     /// Consecutive provider turns made no progress (`Runtime.TurnProgress`).
     NoProgress,
+    /// Too many tool calls without a write (`Runtime.TurnProgress.Streak.outOfReads`).
+    NoWrite,
 }
 
 #[derive(Debug)]
@@ -232,6 +234,18 @@ impl LoopStreamError {
     pub fn classify(&self) -> InferenceError {
         classify_loop_failure(&self.cause, &self.error.to_string()).error
     }
+
+    /// The rendered-request capture refusal that ended the run, when the
+    /// provider call was never issued.
+    pub fn capture_refusal(&self) -> Option<crate::rendered_request::scope::CaptureFailureKind> {
+        match &self.cause {
+            LoopFailureCause::Completion {
+                failure: CompletionFailure::Capture(kind),
+                ..
+            } => Some(*kind),
+            _ => None,
+        }
+    }
 }
 
 impl std::fmt::Display for LoopStreamError {
@@ -253,6 +267,10 @@ pub struct ClassifiedFailure {
     pub error: InferenceError,
     pub report: ProviderReport,
     pub text: String,
+    /// The rendered-request capture refusal that ended the attempt, when the
+    /// provider call was never issued (`CompletionRetry.exhaustedVerdict`'s
+    /// `isCapture`).
+    pub capture: Option<crate::rendered_request::scope::CaptureFailureKind>,
 }
 
 pub fn classify_loop_failure(cause: &LoopFailureCause, message: &str) -> ClassifiedFailure {
@@ -284,10 +302,18 @@ fn classify_loop_failure_at(
     } else {
         classify_cause(cause, &report, &text, now)
     };
+    let capture = match cause {
+        LoopFailureCause::Completion {
+            failure: CompletionFailure::Capture(kind),
+            ..
+        } => Some(*kind),
+        _ => None,
+    };
     ClassifiedFailure {
         error,
         report,
         text,
+        capture,
     }
 }
 
@@ -342,7 +368,7 @@ fn classify_cause(
         }
         CompletionFailure::Capture(kind) => {
             crate::completion_retry::capture_failure_origin(*kind)
-                != crate::completion_retry::FailureOrigin::RetryableTransport
+                != crate::completion_retry::FailureOrigin::CaptureStoreTransient
         }
         CompletionFailure::Provider(_) => {
             !report.malformed_tool_call

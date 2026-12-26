@@ -74,6 +74,19 @@ pub(super) fn render_request_show_text(
         request.terminal_cause.as_deref(),
     );
 
+    if !snapshot.retry_summary.is_empty() {
+        lines.push(String::new());
+        lines.push("Retries:".to_string());
+        lines.push(format!("  count: {}", snapshot.retry_summary.retry_count));
+        if let Some(reason) = snapshot.retry_summary.last_transient_error.as_deref() {
+            lines.push(format!("  last_error: {reason}"));
+        }
+        lines.push(format!(
+            "  recovered: {}",
+            yes_no(snapshot.retry_summary.recovered)
+        ));
+    }
+
     lines.push(String::new());
     lines.push("Canonical output:".to_string());
     push_request_output_text(&mut lines, &snapshot.output);

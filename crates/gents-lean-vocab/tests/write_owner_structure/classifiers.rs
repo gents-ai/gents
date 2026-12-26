@@ -47,7 +47,9 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-pack/src/pack/registry.rs", &["RegistryError::in_chain"]),
     ("crates/gents-pack/src/plugin.rs", &["GuestTrap::in_chain", "GuestTrap::raised_by"]),
     ("crates/gents-pack/src/plugin/http_calls.rs", &["InternalAddress::in_chain"]),
+    ("crates/gents-pack/src/plugin/model_binding.rs", &["ModelRouteError::is_runtime_only"]),
     ("crates/gents-pack/src/plugin/store.rs", &["PublishedPluginReadError::error_chain_is_busy"]),
+    ("crates/gents-plugin-exec/src/executor.rs", &["PluginResolutionError::public_refusal_message_in"]),
     ("crates/gents-protocol/src/database_error.rs", &["is_storage_full"]),
     ("crates/gents-protocol/src/error_chain.rs", &["exactly"]),
     ("crates/gents-protocol/src/graphql/transport.rs", &["graphql_error_is_retryable"]),
@@ -58,6 +60,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-protocol/src/output/recovery.rs", &["RecoveryPlanError::in_chain"]),
     ("crates/gents-service/src/enrollment_admin.rs", &["EnrollmentDecisionRejected::in_chain"]),
     ("crates/gents-service/src/native_service.rs", &["BackgroundApprovalPending::take", "UnsupportedNativeServicePlatform::occurs_in"]),
+    ("crates/gents-service/src/native_service/holder.rs", &["AnotherHomesService::occurs_in"]),
     ("crates/gents-service/src/runtime_control.rs", &["ControlFailure::reason_in"]),
     ("crates/gents-session/src/request/admission.rs", &["classify_context_error"]),
     ("crates/gents-session/src/request/lifecycle/backend_wait.rs", &["is_park_refused"]),
@@ -83,6 +86,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-store/src/local/store_compat.rs", &["StoreCompatibilityError::unregistered_crdt"]),
     ("crates/gents-store/src/local/store_key.rs", &["store_key_unavailable"]),
     ("crates/gents-store/src/schema/catalog/error.rs", &["SchemaError::in_chain"]),
+    ("crates/gents-store/src/schema/export.rs", &["SchemaExportError::unsupported_in"]),
     ("crates/gents-toolcalls/src/background/job/records.rs", &["RecordError::in_error"]),
     ("crates/gents-toolcalls/src/call/hook/persistence/conflict_denial.rs", &["persistence_stage"]),
     ("crates/gents-toolcalls/src/call/hook/persistence/helpers.rs", &["BackgroundSlotRefusal::in_failure"]),
@@ -97,6 +101,7 @@ const OWNER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-session/src/surface_root/root_admission.rs", &["tool_root_refusal"]),
     ("crates/gents/src/eval/documents.rs", &["already_completed", "already_invalidated", "feedback_off_train"]),
     ("crates/gents/src/runtime/agent/daemon.rs", &["ShutdownDrainFailure::occurs_in"]),
+    ("crates/gents/src/runtime/agent/daemon/request.rs", &["InterruptWriteFailure::occurs_in"]),
 ];
 
 /// The one generic chain walker; every other generic downcast hides the type
@@ -131,7 +136,7 @@ const ADAPTER_CLASSIFIER_REGISTRY: &[(&str, &[&str])] = &[
     ("crates/gents-service/src/native_service.rs", &["ensure_launchd_result"]),
     ("crates/gents-session/src/workspace/action_plan.rs", &["parse_action_plan_json"]),
     ("crates/gents-session/src/workspace/adapter.rs", &["git_blob_missing"]),
-    ("crates/gents-store/src/config_client/retry.rs", &["ConfigClientError::is_missing_or_denied_write", "ConfigClientError::is_permanent_write_rejection", "is_transaction_conflict_text"]),
+    ("crates/gents-store/src/config_client/retry.rs", &["ConfigClientError::deleted_document_id", "ConfigClientError::is_missing_or_denied_write", "ConfigClientError::is_permanent_write_rejection", "is_transaction_conflict_text"]),
     ("crates/gents-store/src/graphql.rs", &["is_storage_full"]),
     ("crates/gents-store/src/local/backend_protection.rs", &["unregistered_stored_crdt"]),
     ("crates/gents-tools/src/builtin/schema_help/mod.rs", &["sdl_help_call"]),

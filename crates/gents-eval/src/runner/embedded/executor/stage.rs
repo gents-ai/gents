@@ -132,6 +132,7 @@ pub(super) struct StageEnv<'a> {
     pub(super) cancel: &'a CancellationToken,
     pub(super) cluster: &'a EvalCluster,
     pub(super) tenant: &'a TenantHandle,
+    pub(super) pooled_wave_concurrency: Option<usize>,
     pub(super) locator: &'a TrialLocator,
     pub(super) scope: &'a TrialScopeHandle,
     pub(super) fixture: Option<&'a FixtureServer>,
@@ -258,6 +259,8 @@ async fn run_stage_with_options(
         is_untouched_harness_inference(
             access,
             node.did(),
+            env.tenant.tenant_id(),
+            env.pooled_wave_concurrency,
             &spec.inference,
             &observed.stage_inference,
         )

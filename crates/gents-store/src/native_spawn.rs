@@ -20,6 +20,7 @@
 
 use std::io;
 use std::process::{Child, ExitStatus, Output};
+use std::time::{Duration, Instant};
 
 /// Spawns a std command: posix_spawn first, fork+exec once after EBADF.
 pub fn spawn_std(command: &mut std::process::Command) -> io::Result<Child> {
@@ -29,6 +30,35 @@ pub fn spawn_std(command: &mut std::process::Command) -> io::Result<Child> {
         disable_posix_spawn,
         HOST_PLATFORM,
     )
+}
+
+/// Waits for `child` to exit up to `timeout`, returning `Ok(None)` if it is
+/// still running when the deadline elapses.
+pub fn wait_timeout(child: &mut Child, timeout: Duration) -> io::Result<Option<ExitStatus>> {
+    if let Some(status) = child.try_wait()? {
+        return Ok(Some(status));
+    }
+    if timeout.is_zero() {
+        return Ok(None);
+    }
+    let deadline = Instant::now() + timeout;
+    let mut sleep = Duration::from_millis(1);
+    let max_sleep = Duration::from_millis(25);
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            return child.try_wait();
+        }
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "synchronous std::process::Child wait_timeout polls try_wait outside an async runtime"
+        )]
+        std::thread::sleep(sleep.min(deadline - now));
+        if let Some(status) = child.try_wait()? {
+            return Ok(Some(status));
+        }
+        sleep = (sleep * 2).min(max_sleep);
+    }
 }
 
 /// Runs a std command to completion with `Command::output` stdio defaults,

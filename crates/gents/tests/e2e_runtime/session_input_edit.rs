@@ -432,6 +432,7 @@ impl EndpointEdits {
         )
         .await;
         let mut command = SessionInputEdit {
+            expected_turn_doc_id: None,
             version: SESSION_INPUT_EDIT_VERSION,
             command_id: command_id.into(),
             requester_did: self.user.did().into(),
@@ -1074,6 +1075,7 @@ async fn persisted_edit_survives_database_reopen_and_receipt_replay_is_idempoten
         signed_edit_targets(&db, &user, &did, session, &replacements).await;
     let now = chrono::Utc::now();
     let mut command = SessionInputEdit {
+        expected_turn_doc_id: None,
         version: SESSION_INPUT_EDIT_VERSION,
         command_id: "edit-before-reopen".into(),
         requester_did: user.did().into(),

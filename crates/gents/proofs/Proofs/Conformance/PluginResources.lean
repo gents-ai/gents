@@ -42,6 +42,35 @@ def limitBudget : Family LimitBudgetInput Nat where
 
 attribute [conformance_function] ToolPolicy.pluginModelSlotAllowed
 
+structure ModelRouteInput where
+  provider : String
+  responses : Bool
+  runtime : Bool
+  deriving ToJson
+
+@[conformance_family]
+def modelRoute : Family ModelRouteInput String where
+  inputs := ["OpenAiCompatible", "Vllm", "OpenRouter", "ChatGptCodex", "ClaudeCliSubscription",
+    "AnthropicApiKey", "AnthropicCompatible", "ClaudeGateway", "XaiGrokOAuth"].flatMap fun provider =>
+    [false, true].flatMap fun responses =>
+    [false, true].map fun runtime => {provider, responses, runtime}
+  model := fun i => pluginModelRoute i.provider i.responses i.runtime
+
+structure ModelLimitInput where
+  codex : Bool
+  truncated : Bool
+  reported : Option Nat
+  limit : Nat
+  deriving ToJson
+
+@[conformance_family]
+def modelLimit : Family ModelLimitInput Bool where
+  inputs := [false, true].flatMap fun codex =>
+    [false, true].flatMap fun truncated =>
+    [none, some 1, some 4096, some 8192].flatMap fun reported =>
+    [1, 4096, 8192].map fun limit => {codex, truncated, reported, limit}
+  model := fun i => pluginModelWithinLimit i.codex i.truncated i.reported i.limit
+
 section Network
 open ToolPolicy.PluginNetwork
 
@@ -319,7 +348,9 @@ def supportedRoutes : Family RouteInput SupportedOutput where
   model := fun i => { supported := supported i.route }
 
 /-- `dispatcher` names the scope a call runs in: `live` under the model's
-dispatcher, `absent` with none, `child` inside a plugin child's scope. -/
+dispatcher, `absent` with none, `child_within_limit` inside a child below
+`maxCompositionDepth`, `child_at_cap` inside a child reaching
+`maxCompositionDepth`. -/
 structure AvailabilityInput where
   grant : Bool
   dispatcher : String
@@ -330,7 +361,10 @@ structure AvailabilityOutput where
   deriving ToJson
 
 private def dispatcherScopes : List (String × Bool) :=
-  [("live", true), ("absent", false), ("child", childDispatcher)]
+  [ ("live", true)
+  , ("absent", false)
+  , ("child_within_limit", childDispatcherAt 0)
+  , ("child_at_cap", childDispatcherAtCap) ]
 
 @[conformance_family]
 def availabilities : Family AvailabilityInput AvailabilityOutput where
@@ -338,6 +372,19 @@ def availabilities : Family AvailabilityInput AvailabilityOutput where
     dispatcherScopes.map fun (dispatcher, _) => { grant, dispatcher }
   model := fun i =>
     { availability := available i.grant ((dispatcherScopes.lookup i.dispatcher).getD false) }
+
+structure CompositionDepthInput where
+  parentDepth : Nat
+  deriving ToJson
+
+structure CompositionDepthOutput where
+  childDispatcher : Bool
+  deriving ToJson
+
+@[conformance_family]
+def childDispatchers : Family CompositionDepthInput CompositionDepthOutput where
+  inputs := (List.range (maxCompositionDepth + 2)).map fun parentDepth => { parentDepth }
+  model := fun i => { childDispatcher := childDispatcherAt i.parentDepth }
 
 /-- `spawner` is what spawned the background invocation: `accepted` (the
 model's own call) or `plugin_child`. -/

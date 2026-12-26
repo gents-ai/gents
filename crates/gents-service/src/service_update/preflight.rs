@@ -81,6 +81,7 @@ pub(super) fn probe(
     candidate: &Path,
     home: &Path,
     keychain: bool,
+    requires_p2p_transport: bool,
 ) -> std::result::Result<Phase, PreflightError> {
     let output = runner
         .run(
@@ -99,6 +100,7 @@ pub(super) fn probe(
             && metadata["schema_checked"] == true
             && metadata["os"] == std::env::consts::OS
             && metadata["arch"] == std::env::consts::ARCH
+            && (!requires_p2p_transport || metadata["network_p2p_transport"] == true)
     };
     gents_protocol::serve_lifecycle::update::preflight(verified, keychain, output.success)
         .ok_or_else(|| match output.success {

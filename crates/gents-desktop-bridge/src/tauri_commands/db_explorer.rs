@@ -22,15 +22,22 @@ where
         .as_deref()
         .map(str::trim)
         .filter(|graphql| !graphql.is_empty())
-        .ok_or_else(|| {
-            BridgeError::new(
-                BridgeErrorCode::EndpointUnreachable,
-                "the managed runtime is not running, so its DB explorer has no address",
-            )
-        })?;
+        .ok_or_else(|| unreachable_explorer(status.error.as_deref()))?;
     let url = explorer_url_from_graphql(graphql)?;
     open_db_explorer_window(&app, &url)?;
     Ok(url)
+}
+
+/// The explorer is served by this home's node; the status's reason for not
+/// running one is the reason the explorer has no address.
+fn unreachable_explorer(reason: Option<&str>) -> BridgeError {
+    let mut message =
+        "the managed runtime is not running, so its DB explorer has no address".to_owned();
+    if let Some(reason) = reason {
+        message.push_str(": ");
+        message.push_str(reason);
+    }
+    BridgeError::new(BridgeErrorCode::EndpointUnreachable, message)
 }
 
 fn explorer_url_from_graphql(graphql: &str) -> Result<String, BridgeError> {

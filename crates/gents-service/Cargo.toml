@@ -38,6 +38,7 @@ chrono.workspace = true
 clap = { workspace = true, optional = true }
 edge.workspace = true
 hostname.workspace = true
+if-addrs = "0.15"
 net.workspace = true
 nuclei.workspace = true
 notify = { version = "8.2", default-features = false, features = ["macos_kqueue"] }
@@ -58,7 +59,6 @@ tracing-opentelemetry = { workspace = true, optional = true }
 tracing-subscriber.workspace = true
 url = "2"
 uuid.workspace = true
-wait-timeout = "0.2"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = { version = "3.7.0", features = ["OSX_10_15"] }
@@ -76,3 +76,6 @@ gents-desktop-core = { workspace = true, features = ["test-fixtures", "typescrip
 gents-workspace-hack = { workspace = true }
 gents-lean-vocab.workspace = true
 gents-store = { workspace = true, features = ["test-fixtures"] }
+
+[lints]
+workspace = true

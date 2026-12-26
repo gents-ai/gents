@@ -90,7 +90,7 @@ pub use request_assembly::{
 pub use request_assembly::{assemble_provider_request, replay_compaction_prefix_bound};
 use tool_dispatch::admit_tool;
 pub use tool_dispatch::tool_effect_dispatcher;
-pub use tool_dispatch::{child_envelope, dispatch_tool, foreground_envelope};
+pub use tool_dispatch::{child_dispatcher_at, child_envelope, dispatch_tool, foreground_envelope};
 
 use provider_idle::{within_provider_idle, ProviderAttemptFailure};
 use request_assembly::dispatch::{context_accounting_for_request, prepare_dispatch_attempt};
@@ -118,9 +118,14 @@ pub use aggregate_budget::{
 
 pub const NO_VISIBLE_OUTPUT_PREFIX: &str = "completion produced no visible output: ";
 
+pub const OUTPUT_LIMIT_REMINDER: &str = "Your last reply hit the model's output limit before producing visible output. Write large files in parts or shorten your reasoning before continuing.";
+
 /// Lean `TurnProgress.noProgressLimit` renders this prefix, as the repeated-call
 /// owners beside it render theirs.
 pub const NO_PROGRESS_PREFIX: &str = "no_progress: ";
+
+/// Lean `TurnProgress.Streak.outOfReads` renders this prefix.
+pub const NO_WRITE_PREFIX: &str = "no_write: ";
 
 fn no_progress_reminder() -> String {
     format!(
@@ -131,12 +136,20 @@ fn no_progress_reminder() -> String {
     )
 }
 
-fn no_write_reminder() -> String {
-    format!(
+fn no_write_reminder(limit: Option<usize>) -> String {
+    let interval = turn_progress::interval(limit);
+    let base = format!(
         "You have made {} tool calls without writing anything. If you already have what you \
          need, write your result now; if you are stuck, say what is blocking you.",
-        turn_progress::NUDGE_EVERY
-    )
+        interval
+    );
+    match limit {
+        Some(n) => format!(
+            "{base} This request ends after {} tool calls without a write.",
+            2 * n
+        ),
+        None => base,
+    }
 }
 
 /// The wrap-up turn's instruction: the run reports what it did, with no tool
@@ -419,6 +432,17 @@ fn owned_loop_stream(
                     ),
                 ))?;
             }
+            if turn_progress.out_of_reads(config.write_within) {
+                let limit = config.write_within.unwrap_or_default();
+                Err(loop_verdict_error(
+                    crate::error::LoopVerdict::NoWrite,
+                    format!(
+                        "{NO_WRITE_PREFIX}{} tool calls without a write; limit={}",
+                        turn_progress.calls(),
+                        2 * limit
+                    ),
+                ))?;
+            }
             let wrap_up = wrap_up_turn.is_some_and(|wrap_up| wrap_up == current_turn);
             if config.no_progress_stop {
                 let (reminded, nudged) = turn_progress.take_notices();
@@ -429,7 +453,7 @@ fn owned_loop_stream(
                 }
                 if nudged {
                     new_messages.push(TaggedMessage::unassociated(crate::prompt::system_reminder(
-                        &no_write_reminder(),
+                        &no_write_reminder(config.write_within),
                     )));
                 }
             }
@@ -681,12 +705,15 @@ fn owned_loop_stream(
                             let failure = retry.read_failure(failure.classify(), Utc::now());
                             let directive =
                                 retry.on_pre_stream_failure(&failure, Utc::now(), config.deadline);
-                            let backend_unavailable = crate::completion_retry::failure_class(&failure)
-                                == crate::completion_retry::FailureClass::Transport;
+                            let backend_unavailable = crate::completion_retry::exhausted_verdict(
+                                crate::completion_retry::failure_class(&failure),
+                                failure.capture.is_some(),
+                            ) == crate::completion_retry::ExhaustedVerdict::BackendUnavailable;
                             let crate::error::ClassifiedFailure {
                                 error: classified,
                                 text: error_text,
                                 report,
+                                capture,
                                 ..
                             } = failure;
                             match directive {
@@ -813,8 +840,9 @@ fn owned_loop_stream(
                                             terminal_reason,
                                         ))?;
                                     } else {
-                                        Err(StreamingError::Completion(
-                                            CompletionError::ProviderError(terminal_reason),
+                                        Err(crate::provider::error::terminal_completion_error(
+                                            capture,
+                                            terminal_reason,
                                         ))?;
                                     }
                                     unreachable!("Err(..)? above ends the stream");
@@ -970,12 +998,15 @@ fn owned_loop_stream(
                         let directive = pre_stream.then(|| {
                             retry.on_pre_stream_failure(&failure, Utc::now(), config.deadline)
                         });
-                        let backend_unavailable = crate::completion_retry::failure_class(&failure)
-                            == crate::completion_retry::FailureClass::Transport;
+                        let backend_unavailable = crate::completion_retry::exhausted_verdict(
+                            crate::completion_retry::failure_class(&failure),
+                            failure.capture.is_some(),
+                        ) == crate::completion_retry::ExhaustedVerdict::BackendUnavailable;
                         let crate::error::ClassifiedFailure {
                             error: classified,
                             text: error_text,
                             report,
+                            capture,
                             ..
                         } = failure;
                         if let Some(directive) = directive {
@@ -1109,8 +1140,9 @@ fn owned_loop_stream(
                                             terminal_reason,
                                         ))?;
                                     } else {
-                                        Err(StreamingError::Completion(
-                                            CompletionError::ProviderError(terminal_reason),
+                                        Err(crate::provider::error::terminal_completion_error(
+                                            capture,
+                                            terminal_reason,
                                         ))?;
                                     }
                                     unreachable!("Err(..)? above ends the stream");
@@ -1161,6 +1193,11 @@ fn owned_loop_stream(
                                     "no-effect mid-stream failure cannot close and continue"
                                 );
                             }
+                            MidStreamDirective::GuideAndContinue { .. } => {
+                                unreachable!(
+                                    "output-limit guidance only follows an empty provider turn"
+                                );
+                            }
                             MidStreamDirective::Fail { reason } => {
                                 let terminal_reason =
                                     terminal_pre_stream_retry_reason(&classified, attempt, reason);
@@ -1170,8 +1207,9 @@ fn owned_loop_stream(
                                         terminal_reason,
                                     ))?;
                                 } else {
-                                    Err(StreamingError::Completion(
-                                        CompletionError::ProviderError(terminal_reason),
+                                    Err(crate::provider::error::terminal_completion_error(
+                                        capture,
+                                        terminal_reason,
                                     ))?;
                                 }
                                 unreachable!("Err(..)? above ends the stream");
@@ -1376,7 +1414,11 @@ fn owned_loop_stream(
                     .as_deref()
                     .map(crate::provider_activity::ProviderActivity::wire_diagnostics)
                     .unwrap_or_default();
-                let empty_kind = wire.empty_completion_kind();
+                let empty_kind = wire.empty_completion_kind(
+                    activity
+                        .as_deref()
+                        .is_some_and(crate::provider_activity::ProviderActivity::token_limit_reached),
+                );
                 match retry.on_no_visible_output(empty_kind, Utc::now(), config.deadline) {
                     MidStreamDirective::RetractAndResample { delay } => {
                         yield OwnedLoopItem::Output(LoopStreamItem::TurnRetracted {
@@ -1409,12 +1451,71 @@ fn owned_loop_stream(
                             "no-output completion without tool effects cannot close and continue"
                         );
                     }
+                    MidStreamDirective::GuideAndContinue { reason } => {
+                        if wrap_up {
+                            Err(StreamingError::Prompt(Box::new(
+                                PromptError::MaxTurnsError {
+                                    max_turns: config.max_turns,
+                                },
+                            )))?;
+                            unreachable!("Err(..)? above ends the stream");
+                        }
+                        tracing::warn!(
+                            turn = turn_index,
+                            attempt,
+                            empty_kind = ?empty_kind,
+                            finish_metadata = %wire.format_finish_metadata(),
+                            reason = %reason,
+                            "guiding the next attempt after an empty output-limit completion"
+                        );
+                        yield OwnedLoopItem::Output(LoopStreamItem::TurnRetracted {
+                            turn: turn_index,
+                            attempt,
+                            backoff: std::time::Duration::ZERO,
+                        });
+                        if let Some(hook) = &hook {
+                            hook.observe_provider(crate::session_hook::ProviderObservation::Retrying {
+                                turn: turn_index,
+                                attempt,
+                                reason: None,
+                            });
+                        }
+                        yield OwnedLoopItem::Output(LoopStreamItem::RetryWake);
+                        let reminder = crate::prompt::system_reminder(OUTPUT_LIMIT_REMINDER);
+                        if new_messages.last().is_none_or(|row| row.message != reminder) {
+                            new_messages.push(TaggedMessage::unassociated(reminder));
+                        }
+                        let (rebuilt, decision) = build_budgeted_request(
+                            &TurnInputs {
+                                tools: offered_tools,
+                                config: &config,
+                                turn_index,
+                            },
+                            &mut TurnState {
+                                history: &mut history,
+                                new_messages: &mut new_messages,
+                                replay: &mut replay,
+                                reduction_chain_keys: &mut reduction_chain_keys,
+                                active_reduction_keys: &mut active_reduction_keys,
+                                uncertain_reduction_keys: &mut uncertain_reduction_keys,
+                            },
+                        )
+                        .await?;
+                        request = rebuilt;
+                        build_path = AssemblyBuildPath::Budgeted;
+                        compaction_reason = decision.reason;
+                        pre_compaction_input_tokens = decision.pre_compaction_input_tokens;
+                        retain_effective_messages_oracle = true;
+                        attempt += 1;
+                        continue 'attempts;
+                    }
                     MidStreamDirective::Fail { reason } => {
                         let verdict = match empty_kind.terminal_disposition() {
                             crate::completion_retry::EmptyTerminalDisposition::BackendUnavailable => {
                                 crate::error::LoopVerdict::BackendUnavailable
                             }
-                            crate::completion_retry::EmptyTerminalDisposition::NoVisibleOutput => {
+                            crate::completion_retry::EmptyTerminalDisposition::NoVisibleOutput
+                            | crate::completion_retry::EmptyTerminalDisposition::OutputLimit => {
                                 crate::error::LoopVerdict::NoVisibleOutput
                             }
                         };
@@ -1483,6 +1584,11 @@ fn owned_loop_stream(
                     MidStreamDirective::CloseAndContinue { .. } => {
                         unreachable!(
                             "invalid structured output without tool effects cannot close and continue"
+                        );
+                    }
+                    MidStreamDirective::GuideAndContinue { .. } => {
+                        unreachable!(
+                            "output-limit guidance only follows an empty provider turn"
                         );
                     }
                     MidStreamDirective::Fail { reason } => {
@@ -1763,7 +1869,10 @@ fn owned_loop_stream(
                                 tools: tools.clone(),
                                 hook: hook.clone(),
                                 parent_internal_id: internal_call_id.clone(),
-                                fatal: crate::rt::sync::Mutex::new(None), composed: Default::default(),
+                                depth: 0,
+                                fatal: Default::default(),
+                                ancestor_fatals: Vec::new(),
+                                composed: Default::default(),
                             })
                         });
                         let execution = if suppressed {
@@ -1893,7 +2002,7 @@ fn owned_loop_stream(
                                 covered_by_prune_cursor: false,
                             });
                         }
-                        turn_progress.record(Vec::new(), true, std::time::Duration::ZERO);
+                        turn_progress.record(config.write_within, Vec::new(), true, std::time::Duration::ZERO);
                         new_messages.extend(committed);
                         continue 'turns;
                     }
@@ -1919,7 +2028,7 @@ fn owned_loop_stream(
                                 covered_by_prune_cursor: false,
                             });
                         }
-                        turn_progress.record(Vec::new(), rebound_now || turn_repaired || steered_now, std::time::Duration::ZERO);
+                        turn_progress.record(config.write_within, Vec::new(), rebound_now || turn_repaired || steered_now, std::time::Duration::ZERO);
                         let reminder = Message::user(
                             crate::output_obligation::continuation_message(&unmet),
                         );
@@ -1960,7 +2069,7 @@ fn owned_loop_stream(
                                     covered_by_prune_cursor: false,
                                 });
                             }
-                            turn_progress.record(Vec::new(), true, std::time::Duration::ZERO);
+                            turn_progress.record(config.write_within, Vec::new(), true, std::time::Duration::ZERO);
                             new_messages.extend(inputs);
                             continue 'turns;
                         }
@@ -1980,7 +2089,7 @@ fn owned_loop_stream(
                     .then_with(|| left.arguments.cmp(&right.arguments))
                     .then_with(|| left.result.cmp(&right.result))
             });
-            turn_progress.record(prints, rebound_now || turn_repaired || steered_now, dispatch_started.elapsed());
+            turn_progress.record(config.write_within, prints, rebound_now || turn_repaired || steered_now, dispatch_started.elapsed());
             for item in close_streaming_turn(
                 &mut new_messages,
                 &mut accumulator,
@@ -2221,3 +2330,5 @@ async fn replace_core_chat_history(
 
 #[cfg(test)]
 mod candidate_conformance;
+#[cfg(test)]
+mod output_limit_tests;

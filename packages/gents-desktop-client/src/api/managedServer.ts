@@ -7,13 +7,16 @@ type ManagedServerCommand =
   | "enrollManagedServer"
   | "restartManagedServer"
   | "resetManagedServer"
+  | "resetClient"
   | "repairManagedServer"
   | "validateManagedServerRoot"
   | "selectAgentWorkspaceRoot"
   | "openManagedServerLoginItems"
   | "commitManagedServerAutoStart"
   | "stopManagedServer"
-  | "setManagedServerAutoStart";
+  | "setManagedServerAutoStart"
+  | "managedServerReach"
+  | "setManagedServerReach";
 
 export function createManagedServerCommands(
   invokeDesktop: ReturnType<typeof createDesktopInvoker>,
@@ -42,6 +45,11 @@ export function createManagedServerCommands(
           fullReset: fullReset ?? false,
         },
       }),
+    resetClient: (confirmation, disposition) =>
+      invokeDesktop("desktop_client_reset", {
+        confirmation: confirmation ?? null,
+        disposition: disposition ?? null,
+      }),
     validateManagedServerRoot: (path) =>
       invokeDesktop("desktop_managed_server_validate_root", {
         request: { path },
@@ -63,6 +71,11 @@ export function createManagedServerCommands(
     setManagedServerAutoStart: (enabled) =>
       invokeDesktop("desktop_managed_server_set_auto_start", {
         enabled,
+      }),
+    managedServerReach: () => invokeDesktop("desktop_managed_server_reach"),
+    setManagedServerReach: (address) =>
+      invokeDesktop("desktop_managed_server_set_reach", {
+        request: { address },
       }),
   };
 }

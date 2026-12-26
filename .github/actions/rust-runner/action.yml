@@ -20,6 +20,12 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: Runner pre-flight check
+      shell: bash
+      env:
+        GENTS_CI_RUNNER_ROLE: ${{ inputs.role }}
+      run: python3 scripts/ci/runner_preflight.py
+
     # The workflow's cache defaults are the Studios' /Users/admin paths; a
     # Linux runner keeps its caches in its own account's home.
     - name: Use the runner account's cache directories
@@ -53,6 +59,13 @@ runs:
         mkdir -p "${RUNNER_TEMP}/tmp"
         echo "TMPDIR=${RUNNER_TEMP}/tmp" >> "${GITHUB_ENV}"
 
+    # Studio runner slots share an account. Use a job-local toolchain so
+    # an interrupted installation in one slot cannot break other jobs.
+    - name: Isolate the macOS Rust toolchain
+      if: runner.os == 'macOS'
+      shell: bash
+      run: echo "RUSTUP_HOME=$(mktemp -d "${RUNNER_TEMP}/rustup.XXXXXX")" >> "${GITHUB_ENV}"
+
     # The callback fixture and pack tests need WASI.
     # Run before setup-macos-rust-toolchain.sh so rustup's lock serializes any
     # toolchain install before Cargo is invoked for the SDK linker probe.
@@ -60,6 +73,8 @@ runs:
       shell: bash
       run: .github/scripts/setup-rust.sh wasm32-wasip1
 
+    # Run the Cargo link probe after the serialized Rust installation so it
+    # cannot implicitly install components from multiple runner slots at once.
     # The default macOS SDK can be newer than either linker on the runner
     # understands; pin SDKROOT to the SDK of the linker's developer directory.
     - name: Select a matching macOS SDK for the linker

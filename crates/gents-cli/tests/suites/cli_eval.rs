@@ -175,3 +175,74 @@ fn verify_suites_exits_1_with_its_json_report_when_a_suite_has_problems() -> Res
     );
     Ok(())
 }
+
+#[test]
+fn eval_export_format_and_output_flags_validate_usage() -> Result<()> {
+    let tempdir = tempfile::tempdir().context("creating tempdir")?;
+    let help = run_cli_text(tempdir.path(), &["utils", "eval", "export", "--help"])?;
+    assert!(help.contains("--format"), "{help}");
+    assert!(help.contains("nemo-gym"), "{help}");
+    assert!(help.contains("--output-dir"), "{help}");
+
+    let cases: [(&[&str], &str); 4] = [
+        (
+            &["utils", "eval", "export", "r1", "--format", "nemo-gym"],
+            "--format nemo-gym requires --output-dir",
+        ),
+        (
+            &[
+                "utils",
+                "eval",
+                "export",
+                "r1",
+                "--format",
+                "jsonl",
+                "--output-dir",
+                "out",
+            ],
+            "--output-dir is only supported with --format nemo-gym",
+        ),
+        (
+            &[
+                "utils",
+                "eval",
+                "export",
+                "r1",
+                "--format",
+                "nemo-gym",
+                "--output-dir",
+                "out",
+                "--output-file",
+                "out.jsonl",
+            ],
+            "--output-file cannot be used with --format nemo-gym",
+        ),
+        (
+            &[
+                "utils",
+                "eval",
+                "export",
+                "r1",
+                "--format",
+                "nemo-gym",
+                "--output-dir",
+                "out",
+                "--calls",
+                "final",
+            ],
+            "--calls final is not supported with --format nemo-gym",
+        ),
+    ];
+    for (argv, message) in cases {
+        let output = std::process::Command::new(cli_bin())
+            .env("HOME", tempdir.path())
+            .env("RUST_LOG", "error")
+            .args(argv)
+            .output()
+            .context("running gents")?;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(stderr.contains(message), "{stderr}");
+    }
+    Ok(())
+}

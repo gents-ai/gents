@@ -36,7 +36,7 @@ fn desktop_endpoint(
 pub(crate) fn state() -> RuntimeHttpState {
     let (activation_runtime, activation_observation) = empty_activation_state();
     RuntimeHttpState::new(RuntimeHttpStateInner {
-        client_access_decisions: Default::default(),
+        advertised_graphql: None,
         graphql: gents_store::config_client::GraphqlEndpoint::anonymous(
             "http://127.0.0.1:9181/api/v0/graphql",
         ),
@@ -271,6 +271,52 @@ async fn runtime_control_binds_signed_observation_and_retires_only_the_operator_
     assert_eq!(refused.disposition, RuntimeControlDisposition::BuildChanged);
     assert!(!admission.is_retiring().unwrap());
 
+    let recycle = command(RuntimeOperation::RecyclePackServices { plugin: None });
+    let unauth_recycle = client.post(&url).json(&recycle).send().await.unwrap();
+    assert_eq!(unauth_recycle.status(), StatusCode::FORBIDDEN);
+    let starting_recycle: RuntimeControlReceipt = endpoint
+        .authorize_runtime(client.post(format!("http://{addr}/runtime/operator/starting")))
+        .await
+        .unwrap()
+        .json(&recycle)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    gents_store::service::verify_control_receipt(&recycle, &starting_recycle).unwrap();
+    assert_eq!(
+        starting_recycle.disposition,
+        RuntimeControlDisposition::Starting
+    );
+    let ready_recycle: RuntimeControlReceipt = endpoint
+        .authorize_runtime(client.post(&url))
+        .await
+        .unwrap()
+        .json(&recycle)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    gents_store::service::verify_control_receipt(&recycle, &ready_recycle).unwrap();
+    assert_eq!(
+        ready_recycle.disposition,
+        RuntimeControlDisposition::Recycled
+    );
+    let foreign_endpoint = desktop_endpoint(&graphql, &foreign);
+    let foreign_recycle = foreign_endpoint
+        .authorize_runtime(client.post(&url))
+        .await
+        .unwrap()
+        .json(&recycle)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(foreign_recycle.status(), StatusCode::FORBIDDEN);
+
     node.shutdown().await.expect("node shutdown");
     let response = endpoint
         .authorize_runtime(client.post(format!("http://{addr}/runtime/operator/starting")))
@@ -302,7 +348,144 @@ async fn runtime_control_binds_signed_observation_and_retires_only_the_operator_
         .unwrap();
     gents_store::service::verify_control_receipt(&retire, &repeated).unwrap();
     assert_eq!(repeated.disposition, RuntimeControlDisposition::Stopping);
+    let stopping_recycle: RuntimeControlReceipt = endpoint
+        .authorize_runtime(client.post(&url))
+        .await
+        .unwrap()
+        .json(&recycle)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    gents_store::service::verify_control_receipt(&recycle, &stopping_recycle).unwrap();
+    assert_eq!(
+        stopping_recycle.disposition,
+        RuntimeControlDisposition::Stopping
+    );
     drop(server);
+}
+
+#[nuclei::test]
+async fn recycle_pack_services_authorizes_native_admin_user_on_local_and_vera() {
+    use gents_protocol::serve_lifecycle::preparation::RuntimePreparationRefusal;
+    use gents_service::runtime_control::{recycle_pack_services, PackServiceRecycleOutcome};
+    use gents_store::client_journal::paths::DesktopPaths;
+    use gents_store::client_journal::principal_identity::PrincipalIdentity;
+    use gents_store::identity::NodeIdentity;
+    use gents_store::local::document_acp::DocumentAcp;
+
+    let temp = tempfile::tempdir().unwrap();
+    let home = crate::test_support::ClientHome::owned_by_user().await;
+    let identity = home.home.node_identity.clone();
+    let owner = identity.did().to_owned();
+    let binding = home.agent("fixture").await;
+    home.mark_backend_healthy(&binding).await;
+    let foreign_paths = DesktopPaths::from_root(temp.path().join("foreign"));
+    foreign_paths.ensure_root_dirs().await.unwrap();
+    let foreign = PrincipalIdentity::load_or_create(&foreign_paths)
+        .await
+        .unwrap();
+
+    for document_acp in [DocumentAcp::Local, DocumentAcp::Vera] {
+        let runtime = gents::Gents::builder()
+            .node(home.node().clone())
+            .backend_admission(home.home.backend_admission())
+            .identity(identity.clone())
+            .tool_ceiling(gents_tools::surface::ToolCeiling::meta_only())
+            .agent("fixture")
+            .identity_binding(binding.clone())
+            .backend_id(format!("{}:backend", binding.agent_did))
+            .model_name("test-model")
+            .done()
+            .build()
+            .await
+            .unwrap();
+        let (activation_runtime, activation_observation) = empty_activation_state();
+        assert!(activation_runtime.set(runtime.clone()).is_ok());
+        let serve_lifecycle = ServeLifecycleHandle::default();
+        serve_lifecycle.mark_ready();
+        let (listener, addr) = gents_store::http_server::bind_loopback().await.unwrap();
+        let graphql = format!("http://{addr}/api/v0/graphql");
+        let app = runtime_contract_router(
+            RouterIdentity {
+                advertised_graphql: None,
+                graphql: graphql.clone(),
+                p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
+                node_name: "recycle-auth".into(),
+                node_did: owner.clone(),
+                node_identity: Some(identity.clone()),
+                document_acp,
+            },
+            ToolSurface {
+                tool_ceiling: "readwrite".into(),
+                tool_root: Ok(None),
+                cli_tools: Vec::new(),
+                home: None,
+                store_dir: None,
+                mcp: None,
+            },
+            EnrollmentHandles {
+                offer_issuer: crate::http::enrollment::empty_issuer_handle(),
+                decisions: crate::http::enrollment::empty_decision_service_handle(),
+                p2p_admission: None,
+            },
+            RuntimeActivation {
+                runtime: activation_runtime,
+                observation: activation_observation,
+                replicated_schema: Default::default(),
+                serve_lifecycle,
+            },
+            None,
+            16,
+        )
+        .contract
+        .route(
+            "/api/v0/graphql",
+            post(forward_graphql(home.home.graphql_endpoint().to_owned())),
+        )
+        .route(
+            "/api/v0/acp/node/explain",
+            get(forward_explain(
+                home.home
+                    .graphql_endpoint()
+                    .replace("/api/v0/graphql", "/api/v0/acp/node/explain"),
+            )),
+        );
+        let server = nuclei::spawn(async move {
+            gents_store::http_server::serve_router(listener, app)
+                .await
+                .unwrap();
+        });
+        let endpoint = url::Url::parse(&graphql).unwrap();
+        let admin_signer = home.user.client_signing_capability().unwrap();
+        if document_acp == DocumentAcp::Local {
+            let outcome = recycle_pack_services(&endpoint, &owner, &admin_signer, None)
+                .await
+                .unwrap();
+            assert_eq!(outcome, PackServiceRecycleOutcome::Recycled);
+
+            let foreign_signer = foreign.client_signing_capability().unwrap();
+            let err = recycle_pack_services(&endpoint, &owner, &foreign_signer, None)
+                .await
+                .expect_err("foreign user must not recycle pack services");
+            assert_eq!(err.reason(), Some(RuntimePreparationRefusal::Credentials));
+        } else {
+            let err = recycle_pack_services(&endpoint, &owner, &admin_signer, None)
+                .await
+                .expect_err("Vera runtime without an issuer must refuse rather than fall back to local auth");
+            assert!(
+                matches!(
+                    err,
+                    gents_service::runtime_control::ControlFailure::Authorization(_)
+                ),
+                "expected runtime authentication discovery error, got {err:?}"
+            );
+        }
+
+        drop(server);
+    }
 }
 
 /// The home's GraphQL beside the contract routes, as one runtime serves
@@ -669,6 +852,7 @@ async fn a_client_wires_a_plugin_through_the_runtime_signing_each_write_itself()
         let graphql = format!("http://{addr}/api/v0/graphql");
         let app = runtime_contract_router(
             RouterIdentity {
+                advertised_graphql: None,
                 graphql: graphql.clone(),
                 p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
                 node_name: "client-wire".into(),
@@ -1571,6 +1755,36 @@ async fn a_status_read_with_a_nonce_says_whether_the_node_key_signed_it() {
 }
 
 #[nuclei::test]
+async fn public_status_names_the_address_other_devices_reach_the_node_at() {
+    let mut state = state();
+    state.inner_mut().advertised_graphql =
+        Some("http://192.168.99.26:9191/api/v0/graphql".to_owned());
+    let app = Router::new()
+        .route("/status", get(super::status::status_route))
+        .with_state(state);
+    let (listener, address) = gents_store::http_server::bind_loopback().await.unwrap();
+    let _server = nuclei::spawn(async move {
+        gents_store::http_server::serve_router(listener, app)
+            .await
+            .unwrap();
+    });
+
+    let status: Value = net::http::Client::new(gents_store::test_support::test_edge())
+        .get(format!("http://{address}/status"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+
+    assert_eq!(
+        status["advertised_graphql"], "http://192.168.99.26:9191/api/v0/graphql",
+        "{status}"
+    );
+}
+
+#[nuclei::test]
 async fn hosted_documents_release_conforms_to_lean() {
     use gents_store::identity::KeyIdentity;
     use gents_store::local::document_acp::DocumentAcp;
@@ -1730,6 +1944,7 @@ async fn hosted_documents_release_conforms_to_lean() {
         let graphql = format!("http://{addr}/api/v0/graphql");
         let app = runtime_contract_router(
             RouterIdentity {
+                advertised_graphql: None,
                 graphql: graphql.clone(),
                 p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
                 node_name: "hosted-release".into(),
@@ -1975,6 +2190,7 @@ async fn hosted_documents_pack_removal_over_graphql_enforces_guard_and_releases_
     let graphql = format!("http://{addr}/api/v0/graphql");
     let app = runtime_contract_router(
         RouterIdentity {
+            advertised_graphql: None,
             graphql: graphql.clone(),
             p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
             node_name: "hosted-remove".into(),
@@ -2285,6 +2501,7 @@ async fn hosted_documents_release_guards_assets_mismatched_digests_invalid_coord
     let graphql = format!("http://{addr}/api/v0/graphql");
     let app = runtime_contract_router(
         RouterIdentity {
+            advertised_graphql: None,
             graphql: graphql.clone(),
             p2p_graphql: GraphqlEndpoint::anonymous(graphql.clone()),
             node_name: "hosted-release-guards".into(),

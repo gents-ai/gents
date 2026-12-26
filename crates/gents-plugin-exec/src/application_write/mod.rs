@@ -432,19 +432,9 @@ impl WriteTool {
             ));
         }
         if !self.collections.contains(collection) {
-            if self.capabilities.holds_tools {
-                return Err(recovery(
-                    format!(
-                        "collection {collection:?} is outside the exact write grant {:?}; configure datastore.write_collections (read-merge-write with config tools get first)",
-                        self.collections
-                    ),
-                    "config",
-                    json!({"argv": ["help", "tools"]}),
-                ));
-            }
             return Err(recovery(
                 format!(
-                    "collection {collection:?} is outside the exact write grant {:?}; you do not hold tools config access to widen write_collections, so use only your granted collections or ask an operator/Engineer",
+                    "collection {collection:?} is outside the exact write grant {:?}; datastore.write_collections is operator-managed and cannot be self-widened, so use only your granted collections or ask an operator/Engineer",
                     self.collections
                 ),
                 DB_TOOL_NAME,
@@ -524,7 +514,7 @@ impl WriteTool {
                 return Err(anyhow!("application write actor mismatch").into());
             }
         }
-        if preview {
+        let result = if preview {
             self.access
                 .transact_readonly("application_write", |txn| {
                     Box::pin(self.in_transaction(txn, args, plan.clone()))
@@ -536,7 +526,23 @@ impl WriteTool {
                     Box::pin(self.in_transaction(txn, args, plan.clone()))
                 })
                 .await
-        }
+        };
+        result.map_err(|error| {
+            let deleted_id =
+                gents_store::config_client::TransactionFailure::config_client_error(&error)
+                    .and_then(gents_store::config_client::ConfigClientError::deleted_document_id)
+                    .map(str::to_owned);
+            match deleted_id {
+                Some(doc_id) => recovery(
+                    gents_session::defra_tools::defra_write::tombstone_recreate_guidance(
+                        collection, &doc_id,
+                    ),
+                    DB_TOOL_NAME,
+                    json!({"argv": ["help", "mutate", operation]}),
+                ),
+                None => error,
+            }
+        })
     }
 
     async fn in_transaction(

@@ -1,0 +1,62 @@
+{
+  "config": "MCConversationVisibilityUnfenced",
+  "constants": {
+    "Fault": "Unfenced"
+  },
+  "expect": "violates Fenced",
+  "spec": "ConversationVisibility",
+  "steps": [
+    {
+      "action": "Send",
+      "actor": null,
+      "after": {
+        "clicked": false,
+        "compatible": false,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": true,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      },
+      "before": {
+        "clicked": false,
+        "compatible": false,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": false,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      }
+    },
+    {
+      "action": "Click",
+      "actor": null,
+      "after": {
+        "clicked": true,
+        "compatible": false,
+        "delivery": "bad",
+        "listed": false,
+        "live": true,
+        "sent": true,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      },
+      "before": {
+        "clicked": false,
+        "compatible": false,
+        "delivery": "none",
+        "listed": false,
+        "live": true,
+        "sent": true,
+        "shown": false,
+        "tool": false,
+        "urgent": false
+      }
+    }
+  ]
+}

@@ -16,7 +16,7 @@ use super::rounds::{self, HostCalls};
 use gents_documents::plugin_allowed as allowed;
 use gents_loop::tool::ToolCallEnvelope;
 use gents_pack::plugin::http_calls;
-use gents_pack::plugin::model_binding::ModelResolver;
+use gents_pack::plugin::model_binding::{ModelResolver, ModelRouteError};
 use gents_pack::plugin::store::{self, InstalledPlugin};
 use gents_pack::plugin::{BoundDir, Manifold, PluginBudget, PluginOutcome, PluginRunner};
 use gents_session::plugin_approval as approval;
@@ -208,6 +208,22 @@ impl PluginResolutionError {
             _ => None,
         }
     }
+
+    /// Presentation-safe refusal message for a permanent plugin resolution
+    /// error whose fix belongs to the user/operator (currently pin mismatch),
+    /// prefixed with [`gents_protocol::node_readiness::TOOL_SURFACE_UNAVAILABLE_PREFIX`]
+    /// so clients still recognize `ToolSurfaceUnavailable`.
+    pub fn public_refusal_message_in(error: &(dyn std::error::Error + 'static)) -> Option<String> {
+        gents_protocol::error_chain::find_source::<Self>(error).and_then(|resolution| {
+            match resolution {
+                Self::PinMismatch { .. } => Some(format!(
+                    "{}: {resolution}",
+                    gents_protocol::node_readiness::TOOL_SURFACE_UNAVAILABLE_PREFIX
+                )),
+                _ => None,
+            }
+        })
+    }
 }
 
 fn json_digest(value: &serde_json::Value) -> String {
@@ -296,6 +312,7 @@ pub struct PluginExecutor {
     home: Option<PathBuf>,
     store: Option<store::StoreReadPin>,
     models: Option<Arc<dyn ModelResolver>>,
+    model_usage: Arc<gents_inference::usage_observation::UsageCache>,
     edge: Option<edge::Edge>,
     actor_calls: Option<Arc<gents_pack::actor::PackActorCallRouter>>,
     admitted: std::sync::Mutex<AdmittedCache>,
@@ -352,6 +369,7 @@ impl PluginExecutor {
             store: home.as_deref().map(store::StoreReadPin::capture),
             home,
             models: None,
+            model_usage: Arc::default(),
             edge: gents_protocol::graphql::process_edge().ok(),
             actor_calls: None,
             admitted: std::sync::Mutex::new(AdmittedCache::default()),
@@ -364,6 +382,43 @@ impl PluginExecutor {
     pub fn with_edge(mut self, edge: edge::Edge) -> Self {
         self.edge = Some(edge);
         self
+    }
+
+    pub fn begin_service_shutdown(&self) {
+        self.services.begin_shutdown();
+    }
+
+    pub async fn shutdown_services(&self) -> usize {
+        self.services.shutdown().await
+    }
+
+    pub async fn recycle_services(&self, plugin_coordinate: Option<&str>) -> usize {
+        self.services.recycle(plugin_coordinate).await
+    }
+
+    pub async fn reconcile_services(
+        &self,
+        installed: &[InstalledPlugin],
+        observed_before_seq: u64,
+    ) -> usize {
+        self.services
+            .reconcile_installed(installed, observed_before_seq)
+            .await
+    }
+
+    pub fn has_tracked_services(&self) -> bool {
+        self.services.has_tracked()
+    }
+
+    pub fn service_seq(&self) -> u64 {
+        self.services.current_seq()
+    }
+
+    pub async fn sweep_stale_service_dirs(&self) -> usize {
+        match self.home.as_deref() {
+            Some(home) => self.services.sweep_stale_run_dirs(home).await,
+            None => 0,
+        }
     }
 
     #[cfg(any(test, feature = "test-fixtures"))]
@@ -407,6 +462,14 @@ impl PluginExecutor {
         self.store.as_ref()
     }
 
+    pub fn with_model_usage(
+        mut self,
+        usage: Arc<gents_inference::usage_observation::UsageCache>,
+    ) -> Self {
+        self.model_usage = usage;
+        self
+    }
+
     pub fn with_models(mut self, models: Arc<dyn ModelResolver>) -> Self {
         self.models = Some(models);
         self
@@ -432,7 +495,19 @@ impl PluginExecutor {
         })?;
         let resolved = resolver.resolve(binding, actor).await;
         match resolved {
-            Ok(endpoint) => Ok((Some(model_calls::Session::new(endpoint)?), None)),
+            Ok(endpoint) => Ok((
+                Some(model_calls::Session::with_usage(
+                    endpoint,
+                    self.model_usage.clone(),
+                )?),
+                None,
+            )),
+            Err(error) if ModelRouteError::is_runtime_only(error.as_ref()) => {
+                anyhow::bail!(
+                    "plugin {coordinate} is bound to profile {:?}, whose native model is runtime-only. `gents config pack plugin run` cannot use it over GraphQL; invoke the plugin as an agent tool on the serving runtime instead",
+                    binding.profile_id
+                );
+            }
             Err(_) => {
                 // Not logged: the error may name an endpoint or a key variable.
                 tracing::warn!(
@@ -1017,18 +1092,35 @@ impl PluginExecutor {
                 super::host_calls::budget_for_invocation(context, admitted.budget)
             } else { admitted.budget };
             let mut input = input.clone();
-            if record.declaration.service.is_some() {
+            let _service_lease = if record.declaration.service.is_some() {
                 if let Some(object) = input.as_object_mut() { object.remove("service"); }
                 if bound.is_none() {
-                    self.services.prepare(self.home.as_deref().context("service requires a runtime home")?, record, &mut input).await?;
+                    self.services.prepare_checked(
+                        self.home.as_deref().context("service requires a runtime home")?,
+                        record,
+                        self.store_pin(),
+                        Some(context),
+                        &mut input,
+                    ).await?
+                } else {
+                    None
                 }
-            }
+            } else {
+                None
+            };
             let data_actor = data.as_ref().map(DataCaller::model_actor).transpose()?;
             if let (Some(actor), Some(data_actor)) = (actor.as_ref(), data_actor.as_ref()) {
                 anyhow::ensure!(actor == data_actor, "plugin caller differs from data actor");
             }
             let caller_did = actor.as_ref().or(data_actor.as_ref());
             let (model, binding_note) = self.model_session(record, caller_did).await?;
+            let mut tools = tools;
+            if let Some(tools_session) = tools.as_mut() {
+                tools_session.set_preserve_writes(record.data_grant().is_some());
+                if let Some(lease) = _service_lease.as_ref() {
+                    tools_session.attach_service_lease(lease);
+                }
+            }
             let mut calls = HostCalls {
                 model,
                 http: http_calls::Session::for_grant(&coordinate, &admitted.runner.manifold)?,

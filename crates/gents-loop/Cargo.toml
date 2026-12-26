@@ -46,3 +46,6 @@ nuclei = { workspace = true }
 gents-loop = { path = ".", features = ["schema-gen"] }
 gents-lean-contract.workspace = true
 gents-lean-vocab.workspace = true
+
+[lints]
+workspace = true

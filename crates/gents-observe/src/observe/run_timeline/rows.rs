@@ -151,7 +151,7 @@ pub struct RetrySummary {
 }
 
 impl RetrySummary {
-    pub(super) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.retry_count == 0 && self.last_transient_error.is_none() && !self.recovered
     }
 }

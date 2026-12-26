@@ -4,4 +4,12 @@
  * An OpenAI-style `/v1/audio/speech` endpoint returning raw 16-bit mono PCM
  * at `sample_rate`.
  */
-export type VoiceSpeech = { url: string, model: string, voice?: string | null, sample_rate: number, };
+export type VoiceSpeech = { url: string, model: string, voice?: string | null, sample_rate: number,
+/**
+ * Fields added to every speech request for options the server takes
+ * beyond the OpenAI ones, such as mlx-audio's `stream`,
+ * `streaming_interval`, `instruct` and `lang_code`. They may not name a
+ * field Gents sets itself (`model`, `input`, `voice`, `response_format`),
+ * and the response must stay raw PCM.
+ */
+options?: { [key in string]?: unknown } | null, };

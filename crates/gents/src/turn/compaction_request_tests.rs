@@ -231,6 +231,7 @@ async fn integration_compaction_persists_entry_and_prompt_builder_uses_it() {
         max_turns: 1,
         summary_at_limit: false,
         no_progress_stop: false,
+        write_within: None,
         max_invalid_tool_calls: gents_loop::loop_stream::DEFAULT_MAX_INVALID_TOOL_CALLS,
         repeated_tool_failure_limit: gents_loop::loop_stream::DEFAULT_REPEATED_TOOL_FAILURE_LIMIT,
         output_obligation_gate: None,
@@ -474,9 +475,7 @@ async fn integration_compaction_persists_entry_and_prompt_builder_uses_it() {
     if let Message::User { content } = &built.messages[0].message {
         if let UserContent::Text(text) = first_content(content) {
             assert!(text.text.contains("inspected the source files"));
-            assert!(text
-                .text
-                .contains("Continuation checkpoints from earlier conversation"));
+            assert!(gents_loop::prompt::is_compaction_summary(&text.text));
         } else {
             panic!("expected summary reminder text");
         }

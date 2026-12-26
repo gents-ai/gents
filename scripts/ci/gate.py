@@ -2,8 +2,8 @@
 """The pull request gate, shared by CI and `make gate`.
 
   gate.py plan [--base REF | --files FILE]   select jobs for a change
-  gate.py run JOB                            run one job (fmt, lint, lint-variants[:<variant>], contract, ts-*,
-                                             test:<group>, build:<archive>, shard:<archive>[:<index>])
+  gate.py run JOB                            run one job (fmt, lint, lint-variants[:<variant>], lean-contract,
+                                             contract, ts-*, test:<group>, build:<archive>, shard:<archive>[:<index>])
   gate.py all [--base REF] [--skip-missing]  preflight, then run the selected jobs
   gate.py packages GROUP...                  list the crates of test groups
   gate.py verdict                            decide the `gate` job from NEEDS
@@ -15,6 +15,7 @@ computes it against --base.
 """
 
 import argparse
+import contextlib
 import functools
 import hashlib
 import importlib.util
@@ -57,11 +58,22 @@ def load_reuse():
     return module
 
 
+@functools.cache
+def load_test_env():
+    """The hermetic test environment scrubber, beside this file however gate.py was loaded."""
+    spec = importlib.util.spec_from_file_location("gate_test_env", Path(__file__).resolve().with_name("test_env.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def __getattr__(name):
     if name == "tla_check":
         return load_tla_check()
     if name == "reuse":
         return load_reuse()
+    if name == "test_env":
+        return load_test_env()
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 # Roles -> runner labels: the one inventory of CI runners. Jobs select runners
@@ -152,6 +164,10 @@ LINUX_SYSTEM_LIBRARIES = {
     "zlib": "zlib1g-dev",
     "ncurses": "libncurses-dev",
 }
+LINUX_PROVISIONING_HINT = (
+    "install them on every host of the runner's role "
+    "(amygdala infra/services/github-runners/provision-ghrunner-root.sh)"
+)
 
 PACKAGE_FEATURES = {
     "gents-claude": "gents-claude/transport",
@@ -159,42 +175,44 @@ PACKAGE_FEATURES = {
     "gents-desktop-bridge": "notify/macos_kqueue",
 }
 
-# Tests behind a crate's `vera` feature: package -> (Cargo target flags,
-# libtest name filter in that target). The feature brings in a Vera node and
-# changes what other crates see of gents-store, so these run in their own
-# build beside the package's or the archive's, never by enabling it there.
+# Tests behind a crate's `vera` feature: package -> {Cargo target flags:
+# libtest name filters (empty selects every test)}. The feature brings in a
+# Vera node and changes what other crates see of gents-store, so these run in
+# their own build beside the package's or the archive's, never by enabling it there.
 VERA_TESTS = {
-    "gents-store": (
-        ("--lib",),
-        (
-            "local::document_acp::",
-            "config_client::client_authentication::conformance::",
-            "config_client::document_policy::",
-            "identity::client_access::native::",
-            "identity::enrollment_grant::withdrawal_tests::",
-            "schema::catalog::vera_seed::",
-        ),
-    ),
-    "gents-shared-home": (
-        ("--lib",),
-        (
-            "account_recovery::",
-            "autoswitch::",
-            "device_channel::",
-            "device_desk::",
-            "device_state::",
-            "device_sync::",
-            "devices::",
-            "pairing::",
-            "reach::",
-            "role::",
-            "terms::",
-        ),
-    ),
-    "gents-tools": (("--lib",), "surface::source_policy::embedded_vera_tests::"),
-    "gents-toolcalls": (("--lib",), "call::lifecycle::recovery::vera_tests::"),
-    "gents": (("--test", "e2e_triggers"), "sealed_pairing_p2p_e2e::"),
-    "gents-cli": (("--test", "integration"), "cli_runtime::cli_home_document_access::"),
+    "gents-store": {("--lib",): (
+        "local::document_acp::",
+        "local::backend_protection_tests::",
+        "config_client::client_authentication::conformance::",
+        "config_client::document_policy::",
+        "identity::client_access::native::",
+        "identity::enrollment_grant::withdrawal_tests::",
+        "schema::catalog::vera_seed::",
+    )},
+    "gents-shared-home": {("--lib",): (
+        "account_recovery::",
+        "autoswitch::",
+        "device_channel::",
+        "device_desk::",
+        "device_hub::",
+        "device_state::",
+        "device_sync::",
+        "devices::",
+        "hybrid_switch::",
+        "offline_recovery::",
+        "pairing::",
+        "reach::",
+        "role::",
+        "terms::",
+        "voter::",
+    )},
+    "gents-tools": {("--lib",): ("surface::source_policy::embedded_vera_tests::",)},
+    "gents-toolcalls": {("--lib",): ("call::lifecycle::recovery::vera_tests::",)},
+    "gents": {("--test", "e2e_triggers"): ("sealed_pairing_p2p_e2e::",)},
+    "gents-cli": {
+        ("--lib",): (),
+        ("--test", "integration"): ("cli_runtime::cli_home_document_access::",),
+    },
 }
 
 # Packages with no test of their own, each with why. The list only shrinks: a
@@ -912,14 +930,26 @@ def partition_crates(packages, count, depths=None):
         return [list(packages)]
     order = {package: index for index, package in enumerate(packages)}
     present = set(packages)
+    groups = []
+    for owner, helpers in TEST_HELPER_PACKAGES.items():
+        selected_helpers = present.intersection(helpers)
+        if owner not in present or not selected_helpers:
+            continue
+        group = {owner, *selected_helpers}
+        separate = []
+        for previous in groups:
+            if group.intersection(previous):
+                group.update(previous)
+            else:
+                separate.append(previous)
+        groups = [*separate, group]
     co_located = {}
     bundled = set()
-    for owner, helpers in TEST_HELPER_PACKAGES.items():
-        if owner in present:
-            kept = [helper for helper in helpers if helper in present and helper not in bundled]
-            if kept:
-                co_located[owner] = kept
-                bundled.update(kept)
+    for group in groups:
+        anchor = min(group.difference(NO_TESTS), key=order.__getitem__)
+        peers = group - {anchor}
+        co_located[anchor] = sorted(peers, key=order.__getitem__)
+        bundled.update(peers)
     units = []
     no_tests = []
     for package in packages:
@@ -1007,6 +1037,7 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
         "fmt": rust or "fmt" in tags,
         "lint": rust or lint_config,
         "lint-variants": bool(lint_variants),
+        "lean-contract": proofs,
         "contract": rust or ts or proofs or "contract" in tags or bool(tla),
         "notary-control": everything or "notary" in tags,
         "ts-packages": reach["ts_packages"],
@@ -1268,65 +1299,66 @@ def cargo_test(label, arguments, harness=(), expect_tests=True, capture=True, is
         command += ["--", *harness]
     print(f"\n$ {shlex.join(command)}", flush=True)
     started = time.time()
-    process = subprocess.Popen(command, cwd=ROOT, env=env, stdout=subprocess.PIPE,
-                               stderr=subprocess.STDOUT, start_new_session=True)
     state = {"last": time.time(), "passed": 0, "failed": 0, "ignored": 0, "running": {}, "slow": {},
              "testing": False}
-
-    def read():
-        for raw in output_lines(process, state):
-            line = raw.decode("utf-8", "replace")
-            sys.stdout.write(line)
-            sys.stdout.flush()
-            state["last"] = time.time()
-            text = line.strip()
-            if text.startswith(("Running ", "Doc-tests ")):
-                state["testing"] = True
-            if match := RESULT.search(text):
-                for key, value in zip(("passed", "failed", "ignored"), match.groups()):
-                    state[key] += int(value)
-                state["running"].clear()
-                state["slow"].clear()
-            elif match := FINISHED.match(text):
-                state["running"].pop(match.group(1), None)
-                state["slow"].pop(match.group(1), None)
-            elif match := SLOW.match(text):
-                state["slow"].setdefault(match.group(1), time.time())
-            elif match := STARTED.match(text):
-                if not capture:
-                    state["running"].clear()
-                state["running"][match.group(1)] = time.time()
-
-    reader = threading.Thread(target=read, daemon=True)
-    reader.start()
     hung = []
-    while process.poll() is None:
-        time.sleep(1)
-        now = time.time()
-        overdue = [name for name, since in state["slow"].items() if now - since > TEST_TIMEOUT] if capture else []
-        if overdue or (state["testing"] and now - state["last"] > TEST_TIMEOUT):
-            hung = sorted(overdue or state["slow"] or state["running"]) or ["<no test in flight: build or harness>"]
-            try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
-            break
-    process.wait()
-    reader.join()
-    process.stdout.close()
-    ran = state["passed"] + state["failed"]
-    if state.get("pipe_held"):
-        verdict = pipe_held_verdict(process)
-    elif hung:
-        verdict = f"hung after {TEST_TIMEOUT}s: {', '.join(hung)}"
-    elif process.returncode != 0:
-        verdict = f"exit {process.returncode}"
-    elif expect_tests and ran == 0:
-        verdict = "selected zero tests"
-    elif not expect_tests and ran > 0:
-        verdict = "ran tests but is listed in NO_TESTS; remove it from the list"
-    else:
-        verdict = "ok"
+    with load_test_env().hermetic_test_env(env) as isolated_env:
+        process = subprocess.Popen(command, cwd=ROOT, env=isolated_env, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, start_new_session=True)
+
+        def read():
+            for raw in output_lines(process, state):
+                line = raw.decode("utf-8", "replace")
+                sys.stdout.write(line)
+                sys.stdout.flush()
+                state["last"] = time.time()
+                text = line.strip()
+                if text.startswith(("Running ", "Doc-tests ")):
+                    state["testing"] = True
+                if match := RESULT.search(text):
+                    for key, value in zip(("passed", "failed", "ignored"), match.groups()):
+                        state[key] += int(value)
+                    state["running"].clear()
+                    state["slow"].clear()
+                elif match := FINISHED.match(text):
+                    state["running"].pop(match.group(1), None)
+                    state["slow"].pop(match.group(1), None)
+                elif match := SLOW.match(text):
+                    state["slow"].setdefault(match.group(1), time.time())
+                elif match := STARTED.match(text):
+                    if not capture:
+                        state["running"].clear()
+                    state["running"][match.group(1)] = time.time()
+
+        reader = threading.Thread(target=read, daemon=True)
+        reader.start()
+        while process.poll() is None:
+            time.sleep(1)
+            now = time.time()
+            overdue = [name for name, since in state["slow"].items() if now - since > TEST_TIMEOUT] if capture else []
+            if overdue or (state["testing"] and now - state["last"] > TEST_TIMEOUT):
+                hung = sorted(overdue or state["slow"] or state["running"]) or ["<no test in flight: build or harness>"]
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                break
+        process.wait()
+        reader.join()
+        process.stdout.close()
+        ran = state["passed"] + state["failed"]
+        if state.get("pipe_held"):
+            verdict = pipe_held_verdict(process)
+        elif hung:
+            verdict = f"hung after {TEST_TIMEOUT}s: {', '.join(hung)}"
+        elif process.returncode != 0:
+            verdict = f"exit {process.returncode}"
+        elif expect_tests and ran == 0:
+            verdict = "selected zero tests"
+        elif not expect_tests and ran > 0:
+            verdict = "ran tests but is listed in NO_TESTS; remove it from the list"
+        else:
+            verdict = "ok"
     counts = f"{state['passed']} passed, {state['failed']} failed, {state['ignored']} ignored"
     results.append((label, verdict, counts, time.time() - started))
     if verdict != "ok":
@@ -1682,6 +1714,19 @@ def emit_contract_snapshot(proofs, lake, snapshot_path):
     return emitted
 
 
+def run_lean_contract(selection):
+    lean = LeanContract.start()
+    if lean is None:
+        problem = "lake not found on PATH; cannot build Lean contract"
+        print(f"::error::lean-contract: {problem}", flush=True)
+        results.append(("lean-contract", problem, "", 0))
+        return
+    try:
+        lean.wait()
+    finally:
+        lean.stop()
+
+
 def run_contract(selection):
     proofs = ROOT / PROOFS
     lake = os.environ.get("LAKE", "lake")
@@ -1752,25 +1797,69 @@ def feature_flags(package):
     return []
 
 
+def linux_system_library_problem(*, exists=None, which_fn=shutil.which, run_fn=subprocess.run):
+    """Return an actionable error message when a Linux runner lacks pkg-config
+    or any library in LINUX_SYSTEM_LIBRARIES, or None when all are present."""
+    if exists is not None:
+        missing_packages = list(
+            dict.fromkeys(package for name, package in LINUX_SYSTEM_LIBRARIES.items() if not exists(name))
+        )
+        if not missing_packages:
+            return None
+        return (
+            f"this runner lacks the system packages {' '.join(missing_packages)}, "
+            f"which the portable crates link on Linux; {LINUX_PROVISIONING_HINT}"
+        )
+
+    if not which_fn("pkg-config"):
+        packages = " ".join(dict.fromkeys(LINUX_SYSTEM_LIBRARIES.values()))
+        return (
+            f"pkg-config is not installed on this Linux runner (required to verify "
+            f"system packages: {packages}); {LINUX_PROVISIONING_HINT}"
+        )
+
+    modules = list(LINUX_SYSTEM_LIBRARIES.keys())
+    fast = run_fn(
+        ["pkg-config", "--exists", *modules],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        check=False,
+    )
+    if fast.returncode == 0:
+        return None
+
+    missing_packages = []
+    missing_modules = []
+    for module, package in LINUX_SYSTEM_LIBRARIES.items():
+        probe = run_fn(
+            ["pkg-config", "--exists", module],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if probe.returncode != 0:
+            missing_modules.append(module)
+            if package not in missing_packages:
+                missing_packages.append(package)
+
+    if not missing_packages:
+        return None
+    return (
+        f"this runner lacks the system packages {' '.join(missing_packages)}, "
+        f"which the portable crates link on Linux "
+        f"(missing pkg-config modules: {', '.join(missing_modules)}); {LINUX_PROVISIONING_HINT}"
+    )
+
+
 def system_preflight(platform=None, exists=None):
     """False, with the missing packages named, when this Linux host lacks a
     system library the portable crates link."""
     if (platform or sys.platform) != "linux":
         return True
     started = time.time()
-
-    def found(name):
-        try:
-            return subprocess.run(["pkg-config", "--exists", name]).returncode == 0
-        except FileNotFoundError:
-            return False
-
-    missing = [package for name, package in LINUX_SYSTEM_LIBRARIES.items() if not (exists or found)(name)]
-    if not missing:
+    problem = linux_system_library_problem(exists=exists)
+    if not problem:
         return True
-    problem = (f"this runner lacks the system packages {' '.join(missing)}, which the portable crates link "
-               "on Linux; install them on every host of the runner's role "
-               "(amygdala infra/services/github-runners/provision-ghrunner-root.sh)")
     print(f"::error::{problem}", flush=True)
     results.append(("system library preflight", problem, "", time.time() - started))
     return False
@@ -1794,9 +1883,9 @@ def run_test(selection, name):
         cargo_test(package, ["-p", package, *feature_flags(package)], expect_tests=package not in NO_TESTS,
                    **options)
     for package in entry.get("vera", "").split():
-        target, test_filter = VERA_TESTS[package]
-        cargo_test(f"{package} (vera)", ["-p", package, *target, "--features", "vera"],
-                   **{**options, "harness": [*vera_filters(test_filter), *options["harness"]]})
+        for target, filters in VERA_TESTS[package].items():
+            cargo_test(f"{package} (vera)", ["-p", package, *target, "--features", "vera"],
+                       **{**options, "harness": [*filters, *options["harness"]]})
 
 
 def target_arguments(package):
@@ -1843,28 +1932,24 @@ def binary_id(package, target):
     return f"{package}::{target[1]}"
 
 
-def macos_filterset(packages):
-    """A nextest filterset for the macOS-only tests: libtest's name filters are substrings, as `test(~...)` is."""
+def target_filterset(package, targets):
+    """A nextest filterset for target and libtest name filters."""
     terms = []
-    for package in packages:
-        for target, filters in sorted(macos_only_tests(package).items()):
-            selected = f"binary_id(={binary_id(package, target)})"
-            if filters:
-                selected += " & (" + " | ".join(f"test(~{name})" for name in filters) + ")"
-            terms.append(f"({selected})")
+    for target, filters in sorted(targets.items()):
+        selected = f"binary_id(={binary_id(package, target)})"
+        if filters:
+            selected += " & (" + " | ".join(f"test(~{name})" for name in filters) + ")"
+        terms.append(f"({selected})")
     return " | ".join(terms)
 
 
-def vera_filters(test_filter):
-    return (test_filter,) if isinstance(test_filter, str) else test_filter
+def macos_filterset(packages):
+    return " | ".join(filterset for package in packages
+                      if (filterset := target_filterset(package, macos_only_tests(package))))
 
 
 def vera_package_filterset(package):
-    target, test_filter = VERA_TESTS[package]
-    filters = vera_filters(test_filter)
-    matcher = (f"test(~{filters[0]})" if len(filters) == 1
-               else "(" + " | ".join(f"test(~{name})" for name in filters) + ")")
-    return f"(binary_id(={binary_id(package, target)}) & {matcher})"
+    return target_filterset(package, VERA_TESTS[package])
 
 
 def run_vera_tests(packages):
@@ -1877,21 +1962,23 @@ def run_vera_tests(packages):
     if not packages:
         return
     os.environ.pop("GENTS_TEST_BINARIES_PREBUILT", None)
-    targets = sorted({VERA_TESTS[package][0] for package in packages})
+    targets = sorted({target for package in packages for target in VERA_TESTS[package]})
     target_flags = [flag for target in targets for flag in target]
     features = ",".join(f"{package}/vera" for package in packages)
     filterset = " | ".join(vera_package_filterset(package) for package in packages)
-    expected = {binary_id(package, VERA_TESTS[package][0]) for package in packages}
+    expected = {binary_id(package, target) for package in packages for target in VERA_TESTS[package]}
     native_tests(f"{' '.join(packages)} (vera)", packages, [*target_flags, "--features", features],
-                 filterset, expected, profile=os.environ.get("PROFILE") or ARCHIVE_PROFILE)
+                 filterset, expected, profile=os.environ.get("PROFILE") or ARCHIVE_PROFILE,
+                 exact_binaries=True)
 
 
-def native_tests(label, packages, flags, filterset, expected, profile=None, extra_features=(), lean=None):
+def native_tests(label, packages, flags, filterset, expected, profile=None, extra_features=(), lean=None,
+                 exact_binaries=False):
     """One `cargo nextest run`: one build, one parallel pool across its crates and binaries.
 
     Its JUnit report then fails a crate, or a macOS-only target, that ran no
     test, as `cargo_test` did. `expected` holds binary ids, or packages for
-    every binary of one. When `lean` is a cold deferred `LeanContract`, builds
+    every binary of one unless `exact_binaries` is set. When `lean` is a cold deferred `LeanContract`, builds
     with `nextest run --no-run` beside `lake build` and waits for the contract
     before running tests.
     """
@@ -1934,7 +2021,8 @@ def native_tests(label, packages, flags, filterset, expected, profile=None, extr
     ran = junit_outcomes(junit)
     problems = []
     for key in sorted(expected):
-        count = sum(1 for binary, _ in ran if binary == key or binary.startswith(key + "::"))
+        count = sum(1 for binary, _ in ran
+                    if binary == key or (not exact_binaries and binary.startswith(key + "::")))
         if key in NO_TESTS and count:
             problems.append(f"{key} ran tests but is listed in NO_TESTS; remove it from the list")
         elif key not in NO_TESTS and not count:
@@ -2019,31 +2107,34 @@ def nextest(arguments, cwd=ROOT, label=None, expect=None, extra_env=None, drop_e
     started = time.time()
     counts = ""
     state = {}
-    if stdout_file is not None:
-        with open(stdout_file, "wb") as sink:
-            process = subprocess.Popen(command, cwd=cwd, env=env, stdout=sink, stderr=subprocess.PIPE,
+    isolate = bool(arguments) and arguments[0] == "run" and "--no-run" not in arguments
+    env_ctx = load_test_env().hermetic_test_env(env) if isolate else contextlib.nullcontext(env)
+    with env_ctx as run_env:
+        if stdout_file is not None:
+            with open(stdout_file, "wb") as sink:
+                process = subprocess.Popen(command, cwd=cwd, env=run_env, stdout=sink, stderr=subprocess.PIPE,
+                                           start_new_session=True)
+                for raw in output_lines(process, state, stream=process.stderr):
+                    line = raw.decode("utf-8", "replace")
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+                process.wait()
+                process.stderr.close()
+        else:
+            process = subprocess.Popen(command, cwd=cwd, env=run_env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                        start_new_session=True)
-            for raw in output_lines(process, state, stream=process.stderr):
+            for raw in output_lines(process, state):
                 line = raw.decode("utf-8", "replace")
                 sys.stdout.write(line)
                 sys.stdout.flush()
+                if match := SUMMARY.match(line.rstrip()):
+                    counts = f"{match.group(2)} run: {match.group(3).strip()}"
             process.wait()
-            process.stderr.close()
-    else:
-        process = subprocess.Popen(command, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                   start_new_session=True)
-        for raw in output_lines(process, state):
-            line = raw.decode("utf-8", "replace")
-            sys.stdout.write(line)
-            sys.stdout.flush()
-            if match := SUMMARY.match(line.rstrip()):
-                counts = f"{match.group(2)} run: {match.group(3).strip()}"
-        process.wait()
-        process.stdout.close()
-    if state.get("pipe_held"):
-        verdict = pipe_held_verdict(process)
-    else:
-        verdict = "ok" if process.returncode == 0 else f"exit {process.returncode}"
+            process.stdout.close()
+        if state.get("pipe_held"):
+            verdict = pipe_held_verdict(process)
+        else:
+            verdict = "ok" if process.returncode == 0 else f"exit {process.returncode}"
     results.append((label or shlex.join(command), verdict, counts, time.time() - started))
     if verdict != "ok":
         print(f"::error::{label}: {verdict} ({counts})", flush=True)
@@ -2202,6 +2293,7 @@ class LeanContract:
         code = self.process.wait()
         self.log.close()
         target = self.TARGET
+        exe_built = code == 0
         proofs = ROOT / PROOFS
         if code != 0:
             print(f"gate: lake build {self.TARGET} exited {code}; falling back to {self.FALLBACK_TARGET}", flush=True)
@@ -2210,6 +2302,7 @@ class LeanContract:
                                           stdout=handle, stderr=subprocess.STDOUT, check=False)
             code = fallback.returncode
             target = self.FALLBACK_TARGET
+        emit_failed = False
         if code == 0 and not contract_cache_fresh(proofs):
             # Materialize the snapshot once into gents-lean-contract's shared cache
             # so parallel test processes hit the warm cache immediately.
@@ -2219,7 +2312,7 @@ class LeanContract:
                 exe_name = "contracts.exe" if sys.platform == "win32" else "contracts"
                 exe_path = proofs / ".lake/build/bin" / exe_name
                 emitted = False
-                if exe_path.is_file():
+                if exe_built and exe_path.is_file():
                     with open(snap_path, "wb") as handle:
                         ran = subprocess.run([str(exe_path)], cwd=proofs, stdout=handle, check=False)
                     emitted = ran.returncode == 0 and snapshot_has_sentinels(snap_path)
@@ -2230,14 +2323,21 @@ class LeanContract:
                     emitted = ran.returncode == 0 and snapshot_has_sentinels(snap_path)
                 if emitted:
                     write_contract_cache(proofs, snap_path)
+                else:
+                    emit_failed = True
             finally:
                 snap_path.unlink(missing_ok=True)
-        verdict = "ok" if code == 0 else f"exit {code}"
-        results.append((f"lake build {target}", verdict, "", time.time() - self.started))
         if code != 0:
+            verdict = f"exit {code}"
+        elif emit_failed:
+            verdict = "failed to emit lean contract snapshot"
+        else:
+            verdict = "ok"
+        results.append((f"lake build {target}", verdict, "", time.time() - self.started))
+        if verdict != "ok":
             sys.stdout.write(Path(self.log.name).read_text(errors="replace")[-20000:])
             print(f"::error::lake build {target}: {verdict}", flush=True)
-        return code == 0
+        return verdict == "ok"
 
     def stop(self):
         if self.process is not None and self.process.poll() is None:
@@ -2253,8 +2353,8 @@ class LeanContract:
 # package too, or a plan that tests only the first (a draft, a partition) finds
 # no helper (#3950).
 TEST_HELPER_PACKAGES = {
-    "gents-tools": ("gents-fs-runner",),
     "gents": ("gents-fs-runner",),
+    "gents-tools": ("gents-fs-runner",),
 }
 
 
@@ -2484,6 +2584,7 @@ DIRECT_JOBS = {
         "cargo clippy": (("cargo", "clippy", "--version"),),
     }),
     "lint-variants": (run_lint_variants, {}),
+    "lean-contract": (run_lean_contract, {}),
     "contract": (run_contract, {
         "Python 3.10+": (("python3", "--version"), r"^Python 3\.(\d+)", 10),
     }),
@@ -2495,7 +2596,7 @@ def local_prerequisites(selection, job):
     tools = dict(DIRECT_JOBS.get(job, (None, {}))[1])
     if job in TS_JOBS or (job == "contract" and selection["contract"].get("ts_lean")):
         tools.update(node_prerequisites())
-    if job == "contract" or job.startswith(("build:", "test:")):
+    if job in ("contract", "lean-contract") or job.startswith(("build:", "test:")):
         tools[LEAN_PREREQUISITE] = (("lake", "--version"), None, None, ROOT / PROOFS)
     if job == "contract" and (lake := os.environ.get("LAKE", "lake")) != "lake":
         tools[f"LAKE ({lake})"] = ((lake, "--version"), None, None, ROOT / PROOFS)
@@ -2579,8 +2680,8 @@ def run(selection, job):
 
 # The workflow job that runs each plan job, and the jobs every event runs.
 WORKFLOW_JOBS = {
-    "fmt": "fmt", "lint": "lint", "lint-variants": "lint-variants", "contract": "contract",
-    "notary-control": "notary-control-tests", "ts-packages": "desktop-packages",
+    "fmt": "fmt", "lint": "lint", "lint-variants": "lint-variants", "lean-contract": "lean-contract",
+    "contract": "contract", "notary-control": "notary-control-tests", "ts-packages": "desktop-packages",
     "ts-unit": "desktop-ui", "ts-mobile-perf": "desktop-ui", "ts-browser": "desktop-ui",
     "ts-fuzz": "desktop-ui-bombadil",
 }
@@ -2633,6 +2734,9 @@ def reuse_units(selection):
         closure = "lint" if entry["variant"] == "live-e2e" else "gated"
         units.append({"unit": entry["unit"], "job": "lint-variants", "slice": placed(entry),
                       "closure": closure, "runs_on": entry["runs_on"]})
+    if "lean-contract" in jobs:
+        units.append({"unit": "lean-contract", "job": "lean-contract", "slice": {}, "closure": "gated",
+                      "runs_on": routed("lean-contract")})
     if "contract" in jobs:
         units.append({"unit": "contract", "job": "contract", "slice": selection["contract"], "closure": "gated",
                       "runs_on": routed("contract")})

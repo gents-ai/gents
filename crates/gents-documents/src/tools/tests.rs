@@ -145,19 +145,76 @@ fn wired(tool: &str, selected: bool, script: bool) -> Tools {
 #[test]
 fn wiring_lists_hidden_tools_as_lean_says() {
     gents_lean_vocab::families::tool_presentation_listed_after_wiring::replay(|case| {
-        let tool = if case.default_hidden {
-            "charts"
+        if case.default_hidden {
+            let tool = "charts";
+            let before = wired(tool, case.selected_before, case.script_before);
+            let mut after = wired(tool, case.selected_after, case.script_after);
+            if case.listed {
+                after.hidden_tool_names = vec![tool.to_owned()];
+            }
+            after.list_hidden_after_wiring(&before);
+            after.hidden_tool_names.iter().any(|name| name == tool)
         } else {
-            "workflow"
-        };
-        let before = wired(tool, case.selected_before, case.script_before);
-        let mut after = wired(tool, case.selected_after, case.script_after);
-        if case.listed {
-            after.hidden_tool_names = vec![tool.to_owned()];
+            let tool = "custom_surface_tool";
+            let before = wired("unused", false, case.script_before);
+            let mut after = wired("unused", false, case.script_after);
+            if case.listed {
+                after.hidden_tool_names = vec![tool.to_owned()];
+            }
+            let before_surface = if case.selected_before {
+                vec![tool.to_owned()]
+            } else {
+                Vec::new()
+            };
+            let after_surface = if case.selected_after {
+                vec![tool.to_owned()]
+            } else {
+                Vec::new()
+            };
+            after.list_hidden_after_wiring_with_surface_tools(
+                &before,
+                &before_surface,
+                &after_surface,
+            );
+            after.hidden_tool_names.iter().any(|name| name == tool)
         }
-        after.list_hidden_after_wiring(&before);
-        after.hidden_tool_names.iter().any(|name| name == tool)
     });
+}
+
+#[test]
+fn wiring_any_non_gateway_pack_plugin_hides_it_under_script_and_keeps_operator_choice() {
+    let before = document(json!({
+        "integrations": {"plugins": [{"plugin": "gents/script", "tool_calls": true}]}
+    }));
+    let mut after = document(json!({
+        "integrations": {"plugins": [
+            {"plugin": "gents/script", "tool_calls": true},
+            {"plugin": "gents/darwin", "tool_calls": true},
+            {"plugin": "acme/custom_pack"}
+        ]}
+    }));
+    after.list_hidden_after_wiring(&before);
+    assert!(after.hidden_tool_names.iter().any(|name| name == "darwin"));
+    assert!(after
+        .hidden_tool_names
+        .iter()
+        .any(|name| name == "custom_pack"));
+    assert!(!after.hidden_tool_names.iter().any(|name| name == "script"));
+
+    let mut operator_hoisted = after.clone();
+    operator_hoisted
+        .hidden_tool_names
+        .retain(|name| name != "darwin");
+    let mut after_rewire = operator_hoisted.clone();
+    after_rewire.list_hidden_after_wiring(&operator_hoisted);
+    assert!(!after_rewire
+        .hidden_tool_names
+        .iter()
+        .any(|name| name == "darwin"));
+    assert!(after_rewire
+        .hidden_tool_names
+        .iter()
+        .any(|name| name == "custom_pack"));
 }
 
 #[test]

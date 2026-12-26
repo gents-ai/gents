@@ -191,6 +191,7 @@ pub struct PooledServerGeneration {
     server_id: String,
     wave_id: String,
     co_tenants: Vec<String>,
+    effective_concurrency: usize,
     workloads: BTreeMap<String, PooledWorkload>,
     home_dir: PathBuf,
     workspace_dir: PathBuf,
@@ -363,6 +364,7 @@ impl PooledServerGeneration {
             server_id: server_id.to_owned(),
             wave_id: spec.wave_id.clone(),
             co_tenants: spec.co_tenants.clone(),
+            effective_concurrency: spec.effective_concurrency(),
             workloads: spec.workloads.clone(),
             home_dir,
             workspace_dir,
@@ -520,6 +522,7 @@ impl PooledServerGeneration {
             server_id: server_id.to_owned(),
             wave_id: spec.wave_id.clone(),
             co_tenants: spec.co_tenants.clone(),
+            effective_concurrency: spec.effective_concurrency(),
             workloads: spec.workloads.clone(),
             home_dir,
             workspace_dir,
@@ -538,6 +541,10 @@ impl PooledServerGeneration {
 
     pub fn wave_id(&self) -> &str {
         &self.wave_id
+    }
+
+    pub fn effective_concurrency(&self) -> usize {
+        self.effective_concurrency
     }
 
     pub fn cluster(&self) -> &EvalCluster {
