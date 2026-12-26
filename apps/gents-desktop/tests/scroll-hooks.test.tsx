@@ -1,8 +1,17 @@
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useRef } from "react";
+import type { RenderedToolCallView } from "@source-inc/gents-desktop-client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { INTENT_MS, useFollowNewest, useScrollEdges } from "../src/ui/lib/scroll";
+import {
+  ActivityGroup,
+  GroupStateContext,
+  useGroupState,
+} from "../src/ui/screens/ActivityGroup";
+import { groupTranscript } from "../src/ui/screens/transcript-groups";
+import { NO_WORKERS } from "../src/ui/screens/workers";
+import { renderIn, testApp } from "./app-fixture";
 
 function Box({
   rows,
@@ -187,6 +196,102 @@ describe("a capped box that follows its newest row", () => {
     expect(viewport.scrollTop).toBe(400);
     view.rerender(<Box rows={2} />);
     expect(viewport.scrollTop).toBe(400);
+  });
+});
+
+const step = (index: number): RenderedToolCallView =>
+  ({
+    itemKey: `step-${index}`,
+    toolName: "command",
+    statusKind: "running",
+    reconstruction: { state: "ready" },
+    presentation: {
+      kind: "command",
+      command: `make part-${index}`,
+      exitCode: null,
+      timedOut: false,
+      failed: false,
+      durationMs: null,
+      cwd: "~",
+      executionMode: "sandboxed",
+      networkMode: "disabled",
+      stdout: "",
+      stderr: "",
+      fallbackOutput: null,
+    },
+  }) as unknown as RenderedToolCallView;
+
+/* a group of a turn that still runs, as the transcript draws it */
+function Working({ steps }: { steps: number }) {
+  const state = useGroupState("session-1");
+  const [entry] = groupTranscript([
+    {
+      kind: "toolGroup",
+      itemKey: "group",
+      messageSequence: 1,
+      tools: Array.from({ length: steps }, (_, index) => step(index)),
+    },
+  ] as never);
+  return (
+    <GroupStateContext.Provider value={state}>
+      <ActivityGroup entry={entry as never} workers={NO_WORKERS} />
+    </GroupStateContext.Provider>
+  );
+}
+
+describe("a group's box that follows its newest step", () => {
+  it("still follows after the group is folded and opened again as steps arrive", () => {
+    const view = renderIn(testApp(), <Working steps={2} />);
+    const header = () => screen.getByRole("button", { name: /make part/ });
+    /* the header takes the whole click: it is outside the box */
+    const click = () => {
+      const button = header();
+      fireEvent.pointerDown(button);
+      fireEvent.pointerUp(button);
+      fireEvent.click(button);
+    };
+    const viewport = view.container.querySelector<HTMLElement>(
+      "[data-slot=scroll-area-viewport]",
+    )!;
+    let height = 500;
+    let steps = 2;
+    /* a step arrives, and the browser reports the scroll that put it in view */
+    const arrive = () => {
+      height += 100;
+      steps += 1;
+      sized(viewport, height);
+      view.rerender(<Working steps={steps} />);
+      act(() => void viewport.dispatchEvent(new Event("scroll")));
+    };
+    const foot = () => height - 100;
+
+    /* a group that still works starts folded */
+    click();
+    expect(header().getAttribute("aria-expanded")).toBe("true");
+    sized(viewport, height);
+    arrive();
+    expect(viewport.scrollTop).toBe(foot());
+
+    click();
+    expect(header().getAttribute("aria-expanded")).toBe("false");
+    /* a scroll the layout makes as the group shuts is not the reader's,
+       however soon after their click */
+    now += INTENT_MS / 2;
+    scrollTo(viewport, 50);
+    arrive();
+    expect(viewport.scrollTop).toBe(foot());
+    arrive();
+    expect(viewport.scrollTop).toBe(foot());
+
+    now += 5 * INTENT_MS;
+    click();
+    expect(header().getAttribute("aria-expanded")).toBe("true");
+    now += INTENT_MS / 2;
+    scrollTo(viewport, 50);
+    arrive();
+    expect(viewport.scrollTop).toBe(foot());
+    arrive();
+    expect(viewport.scrollTop).toBe(foot());
   });
 });
 
