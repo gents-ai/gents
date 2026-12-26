@@ -5631,7 +5631,6 @@ dependencies = [
  "identity",
  "libc",
  "net",
- "notify",
  "nuclei",
  "rapidhash",
  "serde",

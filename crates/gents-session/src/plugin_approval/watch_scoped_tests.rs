@@ -1,6 +1,6 @@
 use super::*;
-use gents_session::plugin_approval as approval;
-use gents_session::plugin_approval::workspace::{self, Mode, Settings, WorkspaceKey};
+use crate::plugin_approval as approval;
+use crate::plugin_approval::workspace::{self, Mode, Settings, WorkspaceKey};
 
 struct Workspace {
     root: tempfile::TempDir,
@@ -89,7 +89,7 @@ impl Workspace {
             "kind": "command", "argv": ["echo", "approved"],
             "cwd": self.settings.workspace.path,
             "root": self.root.path().canonicalize().unwrap(),
-            "policy": gents_session::command_policy::CommandExecutionPolicy::write_capable(),
+            "policy": crate::command_policy::CommandExecutionPolicy::write_capable(),
         });
         serde_json::from_value(value).unwrap()
     }
@@ -103,7 +103,7 @@ async fn until_pending_changes(
     nuclei::time::timeout(Duration::from_secs(5), async {
         loop {
             signalled(receive).await;
-            if pending.refresh(home).unwrap() {
+            if pending.refresh(home).unwrap().0 {
                 break;
             }
         }
@@ -118,7 +118,7 @@ async fn changing_workspace_permissions_removes_an_orphaned_prompt_immediately()
     let (send, mut receive) = mpsc::channel(1);
     let _watch = QueueWatch::start(&fixture.home, send).unwrap();
     let mut pending = PendingQueue::default();
-    assert!(!pending.refresh(&fixture.home).unwrap());
+    assert!(!pending.refresh(&fixture.home).unwrap().0);
     fixture.file();
     until_pending_changes(&fixture.home, &mut pending, &mut receive).await;
     assert_eq!(pending.seen.len(), 1);
@@ -145,7 +145,7 @@ async fn choosing_another_chats_permissions_keeps_this_chats_prompt() {
     let (send, mut receive) = mpsc::channel(1);
     let _watch = QueueWatch::start(&fixture.home, send).unwrap();
     let mut pending = PendingQueue::default();
-    assert!(!pending.refresh(&fixture.home).unwrap());
+    assert!(!pending.refresh(&fixture.home).unwrap().0);
     fixture.file();
     until_pending_changes(&fixture.home, &mut pending, &mut receive).await;
     assert_eq!(pending.seen.len(), 1);
@@ -157,10 +157,10 @@ async fn choosing_another_chats_permissions_keeps_this_chats_prompt() {
         .with_session(Some("another-chat"))
         .unwrap();
     workspace::save_mode(&fixture.home, &sibling, 0, Mode::FullAccess, None).unwrap();
-    assert!(!pending.refresh(&fixture.home).unwrap());
+    assert!(!pending.refresh(&fixture.home).unwrap().0);
     assert_eq!(pending.seen.len(), 1);
     let mut reattached = PendingQueue::default();
-    assert!(reattached.refresh(&fixture.home).unwrap());
+    assert!(reattached.refresh(&fixture.home).unwrap().0);
     assert_eq!(reattached.seen, pending.seen);
     fixture.change_mode();
     until_pending_changes(&fixture.home, &mut pending, &mut receive).await;
@@ -191,7 +191,7 @@ async fn atomic_permission_replacements_remain_observable_without_queue_activity
         home.clone(),
         Duration::from_secs(3_600),
         subscriptions.changes(),
-        move |_| {
+        move |_, _| {
             let revision = workspace::resolve(&observing_home, &observing_key, None)
                 .unwrap()
                 .unwrap()
@@ -277,44 +277,8 @@ async fn changing_permissions_cancels_the_waiting_question() {
     assert!(!fixture.question_file().exists());
 }
 
-#[test]
-fn command_question_reports_execution_network_without_changing_approval_policy() {
-    use crate::plugin_access::{ApprovalSubjectView, PluginApprovalView};
-    use gents_loop::tool_policy::{CommandExecutionMode as Mode, CommandNetworkMode as Network};
-
-    let fixture = Workspace::new();
-    for mode in [
-        Mode::WorkspaceWrite,
-        Mode::ArtifactWrite,
-        Mode::ReadOnly,
-        Mode::Unrestricted,
-    ] {
-        for network in [Network::Inherit, Network::Enabled, Network::Disabled] {
-            let policy = gents_session::command_policy::CommandExecutionPolicy::write_capable()
-                .with_mode(mode)
-                .with_network_mode(network);
-            let mut wire = serde_json::to_value(fixture.command()).unwrap();
-            wire["binding"]["action"]["policy"] = serde_json::to_value(&policy).unwrap();
-            let request: Request = serde_json::from_value(wire).unwrap();
-            let view = PluginApprovalView::from(&request);
-            let ApprovalSubjectView::Command {
-                execution_mode,
-                network_mode,
-                ..
-            } = view.subject
-            else {
-                panic!("expected a command approval");
-            };
-            assert_eq!(execution_mode, mode);
-            assert_eq!(network_mode, policy.effective_network_mode());
-            assert_eq!(request.command().unwrap().policy.network_mode, network);
-        }
-    }
-}
-
 #[nuclei::test]
 async fn command_questions_resume_once_without_granting_filesystem_access() {
-    use crate::plugin_access::{ApprovalSubjectView, PluginApprovalView};
     let fixture = Workspace::new();
     let request = fixture.command();
     approval::mark_listening(&fixture.home).unwrap();
@@ -325,9 +289,8 @@ async fn command_questions_resume_once_without_granting_filesystem_access() {
     let answer = async {
         until_pending_changes(&fixture.home, &mut pending, &mut receive).await;
         let questions = approval::pending_requests(&fixture.home).unwrap();
-        let view = PluginApprovalView::from(&questions[0]);
-        assert!(matches!(view.subject, ApprovalSubjectView::Command { .. }));
-        assert_eq!(view.answers, [Answer::Once, Answer::Deny]);
+        assert!(questions[0].command().is_some());
+        assert_eq!(questions[0].answers(), [Answer::Once, Answer::Deny]);
         assert!(approval::decide(&fixture.home, &request.id, Answer::AlwaysFolder).is_err());
         assert_eq!(approval::pending_requests(&fixture.home).unwrap().len(), 1);
         approval::decide(&fixture.home, &request.id, Answer::Once).unwrap();

@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use crate::plugin_approval::{self as approval, Answer, Request};
 use gents_protocol::operations::pack::BindAccess;
-use gents_session::plugin_approval::{self as approval, Answer, Request};
 use notify::event::{AccessKind, CreateKind, Flag, ModifyKind, RenameMode};
 use notify::{Event, EventKind};
 use nuclei::sync::{mpsc, watch};
@@ -12,7 +12,7 @@ use super::{
     QueueWatch,
 };
 
-#[path = "approvals_watch_scoped_tests.rs"]
+#[path = "watch_scoped_tests.rs"]
 mod scoped;
 
 fn now_ms() -> u64 {
@@ -65,7 +65,7 @@ fn spawn_watch_with_ticks(
     home: PathBuf,
     heartbeat_interval: Duration,
     subscriptions: super::PromptActivity,
-    observed: impl FnMut(bool) + Send + 'static,
+    observed: impl FnMut(bool, Vec<Request>) + Send + 'static,
 ) -> (nuclei::Task<()>, watch::Receiver<u64>) {
     let (ticks_tx, ticks_rx) = watch::channel(0u64);
     let task = nuclei::spawn(watch_queue_with_ticks(
@@ -95,14 +95,14 @@ async fn await_heartbeat_ticks(ticks: &mut watch::Receiver<u64>, count: u64) {
 fn pending_changes_include_questions_and_answers() {
     let home = tempfile::tempdir().unwrap();
     let mut pending = PendingQueue::default();
-    assert!(!pending.refresh(home.path()).unwrap());
+    assert!(!pending.refresh(home.path()).unwrap().0);
     assert!(pending.expires_at.is_none());
     file_question(home.path(), "q1");
-    assert!(pending.refresh(home.path()).unwrap());
+    assert!(pending.refresh(home.path()).unwrap().0);
     assert!(pending.expires_at.is_some());
-    assert!(!pending.refresh(home.path()).unwrap());
+    assert!(!pending.refresh(home.path()).unwrap().0);
     approval::decide(home.path(), "q1", Answer::Once).unwrap();
-    assert!(pending.refresh(home.path()).unwrap());
+    assert!(pending.refresh(home.path()).unwrap().0);
     assert!(pending.expires_at.is_none());
 }
 
@@ -140,7 +140,7 @@ async fn filesystem_notifications_cover_atomic_questions_and_decisions() {
     file_question(home.path(), "q1");
     loop {
         signalled(&mut receive).await;
-        if pending.refresh(home.path()).unwrap() {
+        if pending.refresh(home.path()).unwrap().0 {
             break;
         }
     }
@@ -148,7 +148,7 @@ async fn filesystem_notifications_cover_atomic_questions_and_decisions() {
     approval::decide(home.path(), "q1", Answer::Once).unwrap();
     loop {
         signalled(&mut receive).await;
-        if pending.refresh(home.path()).unwrap() {
+        if pending.refresh(home.path()).unwrap().0 {
             break;
         }
     }
@@ -165,11 +165,11 @@ async fn a_partial_question_is_announced_when_its_write_finishes() {
     std::fs::write(&path, b"{").unwrap();
     signalled(&mut receive).await;
     watch.reattach(home.path()).unwrap();
-    assert!(!pending.refresh(home.path()).unwrap());
+    assert!(!pending.refresh(home.path()).unwrap().0);
     std::fs::write(&path, serde_json::to_vec(&question("q1")).unwrap()).unwrap();
     loop {
         signalled(&mut receive).await;
-        if pending.refresh(home.path()).unwrap() {
+        if pending.refresh(home.path()).unwrap().0 {
             break;
         }
     }
@@ -185,7 +185,7 @@ async fn native_watch_recovers_after_the_queue_is_replaced() {
         home.path().to_owned(),
         Duration::from_millis(100),
         active.changes(),
-        move |changed| {
+        move |changed, _| {
             if changed {
                 let _ = send.try_send(());
             }
@@ -230,7 +230,7 @@ async fn native_heartbeat_keeps_listening_without_queue_reads_or_webview_command
         home.path().to_owned(),
         Duration::from_millis(100),
         active.changes(),
-        move |changed| {
+        move |changed, _| {
             let _ = send.try_send(changed);
         },
     ));
@@ -279,7 +279,7 @@ async fn a_replaced_queue_root_reattaches_the_current_format_watch() {
         home.path().to_owned(),
         Duration::from_millis(100),
         active.changes(),
-        move |changed| {
+        move |changed, _| {
             if changed {
                 let _ = send.try_send(());
             }
@@ -315,7 +315,7 @@ async fn a_short_waiter_deadline_expires_without_waiting_for_the_heartbeat() {
         home.path().to_owned(),
         Duration::from_secs(60),
         active.changes(),
-        move |changed| {
+        move |changed, _| {
             let _ = send.try_send(changed);
         },
     ));
@@ -361,7 +361,7 @@ async fn native_watch_advertises_only_while_a_prompt_is_subscribed() {
         home.path().to_owned(),
         Duration::from_millis(20),
         active.changes(),
-        move |changed| {
+        move |changed, _| {
             if changed {
                 let _ = send.try_send(changed);
             }
@@ -403,6 +403,21 @@ async fn native_watch_advertises_only_while_a_prompt_is_subscribed() {
     task.abort();
 }
 
+#[test]
+fn listener_renewal_does_not_recreate_a_removed_home() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path().join("home");
+    std::fs::create_dir(&home).unwrap();
+    let prompts = subscribed_prompt();
+    let active = prompts.changes();
+    let (send, _receive) = mpsc::channel(1);
+    let watch = super::renew(&home, &send, &active, None).unwrap();
+    std::fs::remove_dir_all(&home).unwrap();
+    assert!(super::renew(&home, &send, &active, Some(watch)).is_none());
+    assert!(approval::mark_listening(&home).is_err());
+    assert!(!home.exists());
+}
+
 #[nuclei::test]
 async fn an_unavailable_queue_does_not_advertise_a_prompt_listener() {
     let home = tempfile::tempdir().unwrap();
@@ -414,7 +429,7 @@ async fn an_unavailable_queue_does_not_advertise_a_prompt_listener() {
         home.path().to_owned(),
         Duration::from_millis(20),
         active.changes(),
-        |_| panic!("an unavailable queue must not be announced"),
+        |_, _| panic!("an unavailable queue must not be announced"),
     );
     await_heartbeat_ticks(&mut ticks, 3).await;
     assert!(!queue.join(".listening").exists());
@@ -434,7 +449,7 @@ async fn an_incompatible_question_does_not_advertise_a_prompt_listener() {
         home.path().to_owned(),
         Duration::from_millis(20),
         active.changes(),
-        |_| panic!("an incompatible queue must not be announced"),
+        |_, _| panic!("an incompatible queue must not be announced"),
     );
     await_heartbeat_ticks(&mut ticks, 3).await;
     assert_eq!(
@@ -458,7 +473,7 @@ fn unrelated_home_changes_do_not_exhaust_watch_descriptors() {
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--exact",
-                "approvals_watch::tests::unrelated_home_changes_do_not_exhaust_watch_descriptors",
+                "plugin_approval::watch::tests::unrelated_home_changes_do_not_exhaust_watch_descriptors",
                 "--nocapture",
             ])
             .env(CHILD, "1")
@@ -530,4 +545,81 @@ fn unrelated_home_changes_do_not_exhaust_watch_descriptors() {
             assert_eq!(approval::pending_requests(home.path()).unwrap().len(), 1);
         })
         .unwrap();
+}
+
+/// A queue read held inside the blocking pool: its entry is a pipe, whose read
+/// waits until the writer this holds is dropped.
+#[cfg(target_os = "linux")]
+struct HeldRead {
+    _writer: std::fs::File,
+}
+
+#[cfg(target_os = "linux")]
+impl HeldRead {
+    /// Answers once a read of the queue waits on the pipe.
+    async fn entered(home: &Path) -> Self {
+        let pipe = approval::queue_dir(home).join("held.json");
+        let made = std::process::Command::new("mkfifo").arg(&pipe).status();
+        assert!(made.unwrap().success());
+        let opened = nuclei::task::spawn_blocking(move || {
+            let writer = std::fs::OpenOptions::new().write(true).open(&pipe).unwrap();
+            std::fs::remove_file(&pipe).unwrap();
+            writer
+        });
+        let ceiling = gents_store::test_support::STALL_CEILING;
+        let writer = nuclei::time::timeout(ceiling, opened).await;
+        Self {
+            _writer: writer.expect("no read of the queue began"),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[nuclei::test(threads = 0)]
+async fn a_question_filed_during_a_held_read_is_told_and_the_runtime_stays_free() {
+    let home = tempfile::tempdir().unwrap();
+    let (send, mut receive) = mpsc::channel(8);
+    let active = subscribed_prompt();
+    let task = nuclei::spawn(watch_queue(
+        home.path().to_owned(),
+        gents_store::test_support::UNREACHED_DEADLINE,
+        active.changes(),
+        move |_, requests| {
+            let ids: Vec<_> = requests.into_iter().map(|request| request.id).collect();
+            let _ = send.try_send(ids);
+        },
+    ));
+    assert!(signalled(&mut receive).await.is_empty());
+    let held = HeldRead::entered(home.path()).await;
+    nuclei::spawn(async {}).await;
+    file_question(home.path(), "q1");
+    drop(held);
+    while signalled(&mut receive).await != ["q1"] {}
+    drop(active);
+    task.await;
+}
+
+#[cfg(target_os = "linux")]
+#[nuclei::test(threads = 0)]
+async fn a_listener_dropped_during_a_held_read_is_not_marked_again() {
+    let home = tempfile::tempdir().unwrap();
+    let (send, mut receive) = mpsc::channel(8);
+    let active = subscribed_prompt();
+    let task = nuclei::spawn(watch_queue(
+        home.path().to_owned(),
+        gents_store::test_support::UNREACHED_DEADLINE,
+        active.changes(),
+        move |_, _| {
+            let _ = send.try_send(());
+        },
+    ));
+    signalled(&mut receive).await;
+    let held = HeldRead::entered(home.path()).await;
+    drop(active);
+    let mark = approval::queue_dir(home.path()).join(".listening");
+    let marked = std::fs::File::options().write(true).open(&mark).unwrap();
+    marked.set_modified(UNIX_EPOCH).unwrap();
+    drop(held);
+    task.await;
+    assert_eq!(mark.metadata().unwrap().modified().unwrap(), UNIX_EPOCH);
 }

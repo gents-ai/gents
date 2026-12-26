@@ -15,7 +15,7 @@ use super::markdown::{self, Look, Marks};
 use super::sent::NOT_SENT_ROW;
 use super::table::table_rows;
 use crate::sample::{changes, Running, Tone, CHAT};
-use crate::source::{Agent, Change, Context, Prompt, Queued};
+use crate::source::{Agent, Answer, Change, Context, Prompt, Queued};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChatLine {
@@ -78,9 +78,14 @@ pub struct Tool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolState {
     Running,
+    /// It runs nothing yet: it waits for a person to approve it.
+    Waiting,
     Done,
     Failed,
 }
+
+/// What the row of a call that waits for approval ends in.
+const WAITING: &str = "waiting for you";
 
 impl Tool {
     /// The tool's line, `{verb}  {subject}`, showing `item`.
@@ -104,6 +109,7 @@ impl Tool {
     fn row(&self, opener: Option<&str>, width: usize) -> (String, Marks) {
         let (mark, marked, subject_tone) = match self.state {
             ToolState::Running => ('…', Tone::Accent, Tone::Plain),
+            ToolState::Waiting => ('!', Tone::Warn, Tone::Plain),
             ToolState::Done => ('✓', Tone::Label, Tone::Label),
             ToolState::Failed => ('✗', Tone::Del, Tone::Plain),
         };
@@ -127,16 +133,28 @@ impl Tool {
             (2..2 + cells(&self.verb), Look::toned(Tone::Secondary)),
             (at..at + cells(&subject), Look::toned(subject_tone)),
         ];
-        if let Some(reason) = &self.reason {
+        if let Some(reason) = self.said() {
             let at = cells(&left) + pad;
-            marks.push((at..at + cells(reason), Look::toned(Tone::Del)));
+            let tone = match self.state {
+                ToolState::Waiting => Tone::Warn,
+                _ => Tone::Del,
+            };
+            marks.push((at..at + cells(reason), Look::toned(tone)));
         }
         (format!("{left}{:pad$}{right}", ""), marks)
     }
 
-    /// What its row ends in: its reason and `opener`.
+    /// Why it failed, or that it waits for you.
+    fn said(&self) -> Option<&str> {
+        match self.state {
+            ToolState::Waiting => Some(WAITING),
+            _ => self.reason.as_deref(),
+        }
+    }
+
+    /// What its row ends in: what it says and `opener`.
     fn right(&self, opener: Option<&str>) -> String {
-        let right = [self.reason.as_deref(), opener].into_iter().flatten();
+        let right = [self.said(), opener].into_iter().flatten();
         right.collect::<Vec<_>>().join("  ")
     }
 }
@@ -320,6 +338,37 @@ impl Tab {
             shell: None,
             runs: Vec::new(),
             wrapped: Wrapped::default(),
+        }
+    }
+
+    /// The rows of the calls the tab's approvals name wait for you, and a row whose approval is
+    /// gone runs again until its call says otherwise. A file change's rows are its call's id and
+    /// a number.
+    pub(super) fn mark_waiting(&mut self) {
+        let asked = self
+            .prompts
+            .iter()
+            .filter_map(|prompt| match &prompt.answer {
+                Answer::Approve { tool, .. } => tool.as_deref(),
+                _ => None,
+            });
+        let asked: Vec<&str> = asked.collect();
+        let waits = |item: &str| {
+            asked.iter().any(|call| {
+                let rest = item.strip_prefix(call);
+                rest.is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
+        };
+        for line in &mut self.lines {
+            let Some(tool) = line.tool.as_deref_mut() else {
+                continue;
+            };
+            let waits = line.item.as_deref().is_some_and(waits);
+            tool.state = match tool.state {
+                ToolState::Running if waits => ToolState::Waiting,
+                ToolState::Waiting if !waits => ToolState::Running,
+                state => state,
+            };
         }
     }
 

@@ -419,6 +419,7 @@ impl App {
         }
         let width = self.size.0;
         let answers = self.layer_answers();
+        let reads_diff = self.d_reads_diff();
         let item_keys = self.listed_entry().is_some();
         let editing = (self.layers.iter())
             .any(|layer| matches!(layer.kind, LayerKind::Form | LayerKind::Setup));
@@ -432,6 +433,7 @@ impl App {
                     top.selected = 0;
                 }
             }
+            Action::SecondAct if reads_diff => self.toggle_approval_diff(),
             Action::Submit if answers => self.enter_panel(),
             Action::Choose(n) if answers => self.choose_digit(n),
             Action::Submit => self.submit_layer(),

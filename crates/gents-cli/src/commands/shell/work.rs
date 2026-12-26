@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 
+use anyhow::Context as _;
 use chrono::{DateTime, Local, NaiveDate};
 use gents_documents::mailbox_write_decl::{MailboxAction, MailboxKind};
 use gents_observe::client_projection::store::ClientStore;
@@ -10,6 +11,7 @@ use gents_protocol::job::{
 use gents_protocol::mailbox_question::{MailboxQuestion, MailboxQuestionAnswer};
 use gents_protocol::operations::mailbox::MailboxReply;
 use gents_protocol::tool_call::ToolCallState;
+use gents_session::plugin_approval::Request;
 use gents_session::session::mailbox::MailboxItem;
 use gents_shell::source::{Answer, BackgroundCall, Day, Job, JobEnd, MailboxEntry, Prompt};
 use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
@@ -278,46 +280,121 @@ pub(super) fn prompt(item: &MailboxItem) -> Option<Prompt> {
     })
 }
 
-/// `session`'s asks and gates asked of `principal`, oldest first, from items listed newest
-/// first.
-pub(super) fn prompts(items: &[MailboxItem], principal: &str, session: &str) -> Vec<Prompt> {
+/// A tool approval as the prompt that answers it. It has no dismissal: denying it is one.
+fn approval(request: &Request) -> Prompt {
+    let action = request.binding().map(|binding| &binding.action);
+    let changes = action.is_some_and(gents_tools::native::previews_file_mutation);
+    Prompt {
+        item: request.id.clone(),
+        kind: "approval".to_string(),
+        title: request.prompt(),
+        summary: None,
+        answer: Answer::Approve {
+            tool: request.tool_call_doc_id.clone(),
+            always: super::approvals::always(request).map(|(_, covers)| covers),
+            diff: changes && request.tool_call_doc_id.is_some(),
+        },
+        dismissable: false,
+    }
+}
+
+/// When `request` was asked, as a document's times are written.
+fn asked_at(request: &Request) -> String {
+    let at = i64::try_from(request.created_at_ms).ok();
+    let at = at.and_then(DateTime::from_timestamp_millis);
+    at.map(|at| at.to_rfc3339()).unwrap_or_default()
+}
+
+/// Orders by when each was asked, so one that arrives later waits behind the one being
+/// answered.
+fn oldest_first<T>(mut asked: Vec<(String, T)>) -> Vec<T> {
+    asked.sort_by_key(|(at, _)| DateTime::parse_from_rfc3339(at).ok());
+    asked.into_iter().map(|(_, asked)| asked).collect()
+}
+
+/// The diff the file change `request` asks about would make, from its call's recorded arguments
+/// and the file as it is now.
+pub(super) async fn approval_diff(
+    access: &ConfigAccess,
+    node: &str,
+    requester: Option<&str>,
+    request: Request,
+) -> anyhow::Result<String> {
+    use gents_observe::observe::run_timeline_fetch::load_accepted_tool_calls;
+    let session = request
+        .session_id
+        .as_deref()
+        .context("it names no session")?;
+    let call = request.tool_call_doc_id.clone();
+    let call = call.context("it names no tool call")?;
+    let calls = load_accepted_tool_calls(access, node, session, requester, &[call]).await?;
+    let call = calls
+        .into_iter()
+        .next()
+        .context("its call is not recorded")?;
+    nuclei::task::spawn_blocking(move || {
+        let binding = request.binding().context("it changes no file")?;
+        gents_tools::native::preview_file_mutation(&binding.action, &call.args)
+    })
+    .await
+}
+
+/// `session`'s asks and gates asked of `principal`, from items listed newest first, and its
+/// tool `approvals`, oldest first.
+pub(super) fn prompts(
+    items: &[MailboxItem],
+    approvals: &[Request],
+    principal: &str,
+    session: &str,
+) -> Vec<Prompt> {
     let asked = |item: &&MailboxItem| {
         item.session_id.as_deref() == Some(session)
             && item.target_node_did == principal
             && [MailboxKind::Ask.as_str(), MailboxKind::Gate.as_str()].contains(&item.kind.as_str())
     };
-    items
-        .iter()
-        .rev()
-        .filter(asked)
-        .filter_map(prompt)
-        .collect()
+    let items = items.iter().rev().filter(asked);
+    let items = items.filter_map(|item| Some((item.created_at.clone(), prompt(item)?)));
+    let approvals = approvals.iter();
+    let approvals = approvals.filter(|request| request.session_id.as_deref() == Some(session));
+    let approvals = approvals.map(|request| (asked_at(request), approval(request)));
+    oldest_first(items.chain(approvals).collect())
 }
 
-/// Every item asked of `principal`, oldest first, from items listed newest first, each placed
-/// at its session in `store`.
+/// Every item asked of `principal`, from items listed newest first, and every tool approval,
+/// oldest first, each placed at its session in `store`.
 pub(super) fn mailbox(
     items: &[MailboxItem],
+    approvals: &[Request],
     principal: &str,
     store: &ClientStore,
     today: NaiveDate,
 ) -> Vec<MailboxEntry> {
     let asked = items.iter().rev();
     let asked = asked.filter(|item| item.target_node_did == principal);
-    asked
-        .filter_map(|item| {
-            Some(MailboxEntry {
-                prompt: prompt(item)?,
-                agent: item.target_agent_did.clone(),
-                day: super::items::day(&item.created_at, today),
-                when: when(&item.created_at, today),
-                opens: item
-                    .session_id
-                    .as_deref()
-                    .and_then(|session| super::items::placed(store, session)),
-            })
-        })
-        .collect()
+    let entry = |prompt, agent, at: &str, session: Option<&str>| MailboxEntry {
+        prompt,
+        agent,
+        day: super::items::day(at, today),
+        when: when(at, today),
+        opens: session.and_then(|session| super::items::placed(store, session)),
+    };
+    let asked = asked.filter_map(|item| {
+        let (at, agent) = (item.created_at.clone(), item.target_agent_did.clone());
+        let shown = entry(prompt(item)?, agent, &at, item.session_id.as_deref());
+        Some((at, shown))
+    });
+    let approvals = approvals.iter().map(|request| {
+        let (at, session) = (asked_at(request), request.session_id.as_deref());
+        let sessions = store.sessions.iter();
+        let agent = sessions
+            .filter(|row| Some(row.session_id.as_str()) == session)
+            .map(|row| row.agent_did.clone())
+            .next()
+            .unwrap_or_default();
+        let shown = entry(approval(request), agent, &at, session);
+        (at, shown)
+    });
+    oldest_first(asked.chain(approvals).collect())
 }
 
 /// The options ticked at `picks`, with the trimmed text as their note, or without ticks the
@@ -739,7 +816,7 @@ mod tests {
         };
         let items = [at(8), at(7), at(3)];
 
-        let listed = mailbox(&items, "did:key:z", &ClientStore::default(), today);
+        let listed = mailbox(&items, &[], "did:key:z", &ClientStore::default(), today);
 
         let when: Vec<_> = listed.iter().map(|entry| entry.when.as_str()).collect();
         assert_eq!(when, ["Dec 3", "yest", "10:42"], "oldest first");

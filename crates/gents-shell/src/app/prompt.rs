@@ -3,7 +3,9 @@ use std::time::{Duration, Instant};
 use ratatui::layout::Rect;
 
 use super::bang::SHELL_PLACEHOLDER;
+use super::changes::diff_rows;
 use super::markdown::Look;
+use super::picks::DiffRead;
 use super::transcript::{clip, elapsed, ChatLine, MarkedRows, Tab, ToolState};
 use super::{App, Mode, Pane};
 use crate::draw::panel::{self, Panel};
@@ -11,8 +13,12 @@ use crate::draw::spinner::{self, ELAPSED_AFTER, FILL_EVERY, SPIN_EVERY};
 use crate::keys::KeySet;
 use crate::layout::NARROW_W;
 use crate::sample::{RunState, Running, Tone};
-use crate::source::{Answer, Connection, Intent, MailboxEntry, Prompt};
+use crate::source::{Answer, ApprovalChoice, Connection, Intent, MailboxEntry, Prompt};
 
+/// The second choice of an approval whose answer is never remembered: it keeps its place, so 3
+/// always denies.
+const NO_ALWAYS: &str = "always: not offered, each file change is approved on its own";
+const NO_ALWAYS_NOTICE: &str = "each file change is approved on its own: allow it or deny it";
 const MUST_ANSWER: &str = "this question needs an answer; it cannot be dismissed";
 /// The message box while no agent can run: enter opens Setup.
 const NO_AGENT: &str = "No agent can answer yet. Press enter to connect a model.";
@@ -26,6 +32,8 @@ pub(crate) enum Choice {
     Acknowledge,
     /// The prompt's one answer: its document's key is copied.
     CopyKey,
+    /// A tool approval's answer.
+    Approve(ApprovalChoice),
     Option(usize),
     /// The message box takes the answer.
     Words,
@@ -40,6 +48,13 @@ pub(crate) fn choices(prompt: &Prompt) -> Vec<(Choice, &'static str)> {
         Answer::Ack => return vec![(Choice::Acknowledge, "ok")],
         Answer::Document { .. } => return vec![(Choice::CopyKey, "copy the key")],
         Answer::Reply => return vec![(Choice::Words, "type your answer")],
+        Answer::Approve { .. } => {
+            return vec![
+                (Choice::Approve(ApprovalChoice::Allow), "allow"),
+                (Choice::Approve(ApprovalChoice::Always), "always"),
+                (Choice::Approve(ApprovalChoice::Deny), "deny"),
+            ]
+        }
         Answer::Choose {
             options,
             free_text,
@@ -100,13 +115,25 @@ pub(super) fn typed(prompt: &Prompt) -> bool {
     matches!(prompt.answer, Answer::Reply | Answer::Choose { .. })
 }
 
+/// What an approval's "always" covers, where it is offered.
+fn always(prompt: &Prompt) -> Option<&str> {
+    match &prompt.answer {
+        Answer::Approve { always, .. } => always.as_deref(),
+        _ => None,
+    }
+}
+
+fn has_diff(prompt: &Prompt) -> bool {
+    matches!(prompt.answer, Answer::Approve { diff: true, .. })
+}
+
 /// Whether `prompt` has nothing to pick, so it is answered in words: a reply, or a question with
 /// no options and no skip. Its own words and a skip are choices like its options.
 fn takes_words(prompt: &Prompt) -> bool {
     match &prompt.answer {
         Answer::Reply => true,
         Answer::Choose { options, skip, .. } => options.is_empty() && !skip,
-        Answer::Ack | Answer::Document { .. } => false,
+        Answer::Ack | Answer::Document { .. } | Answer::Approve { .. } => false,
     }
 }
 
@@ -144,8 +171,14 @@ impl App {
                 body.push((format!("answer with {document}"), Tone::Secondary));
                 (&[][..], key.as_str())
             }
-            Answer::Ack | Answer::Reply => (&[][..], ""),
+            Answer::Ack | Answer::Reply | Answer::Approve { .. } => (&[][..], ""),
         };
+        match &picks.diff {
+            DiffRead::Hidden => {}
+            DiffRead::Reading => body.push(("reading the diff".to_string(), Tone::Label)),
+            DiffRead::Read(Ok(diff)) => body.extend(diff_rows(diff)),
+            DiffRead::Read(Err(why)) => body.push((why.clone(), Tone::Warn)),
+        }
         let key = if self.size.0 < NARROW_W { "" } else { key };
         let several = several(prompt);
         if several {
@@ -159,6 +192,11 @@ impl App {
                     (format!("[{tick}] {}", options[at]), String::new())
                 }
                 Choice::Option(at) => (options[at].clone(), String::new()),
+                Choice::Approve(ApprovalChoice::Always) => {
+                    let covers = always(prompt).unwrap_or(NO_ALWAYS);
+                    (covers.to_string(), String::new())
+                }
+                Choice::Approve(_) => (word.to_string(), String::new()),
                 Choice::Acknowledge | Choice::CopyKey => (word.to_string(), key.to_string()),
                 Choice::Words | Choice::Skip => (word.to_string(), String::new()),
             });
@@ -398,6 +436,30 @@ impl App {
         }
     }
 
+    /// Whether `d` shows or hides the whole diff of the approval the keys answer.
+    pub(crate) fn d_reads_diff(&self) -> bool {
+        let keys = match self.layers.is_empty() {
+            true => self.choices_have_keys(),
+            false => self.layer_answers(),
+        };
+        keys && self.answered().is_some_and(has_diff)
+    }
+
+    /// The approval's diff shows in its panel, read when first asked for, or hides again.
+    pub(super) fn toggle_approval_diff(&mut self) {
+        let Some(item) = self.answered().map(|prompt| prompt.item.clone()) else {
+            return;
+        };
+        let picks = self.picks_for(&item);
+        picks.scroll = 0;
+        if picks.diff != DiffRead::Hidden {
+            picks.diff = DiffRead::Hidden;
+        } else if !self.says_lost() {
+            self.picks_for(&item).diff = DiffRead::Reading;
+            self.emit(Intent::ReadApprovalDiff { item });
+        }
+    }
+
     /// Whether a panel's choices have the keys: the focused panel's, or the right pane's subagent
     /// question's while the pane has them and the tab asks nothing first.
     pub(crate) fn choices_have_keys(&self) -> bool {
@@ -472,6 +534,16 @@ impl App {
                 if let Answer::Document { key, .. } = answer {
                     self.notice = Some(format!("copied the item key {key}"));
                     self.clipboard = Some(key);
+                }
+            }
+            Choice::Approve(ApprovalChoice::Always)
+                if matches!(answer, Answer::Approve { always: None, .. }) =>
+            {
+                self.notice = Some(NO_ALWAYS_NOTICE.to_string());
+            }
+            Choice::Approve(choice) => {
+                if !self.says_lost() {
+                    self.emit(Intent::Approve { item, choice });
                 }
             }
             Choice::Option(at) if several => self.toggle_tick(&item, at),
@@ -653,11 +725,12 @@ mod tests {
     use ratatui::crossterm::event::Event;
 
     use crate::app::layers::LayerKind;
+    use crate::app::transcript::ToolState;
     use crate::app::{App, Mode, Pane};
     use crate::draw::panel::Panel;
     use crate::keys::KeySet::{self, Emacs, Regular, Vim};
     use crate::sample::{Opens, RunState, Running, Tone};
-    use crate::source::{Answer, Intent, Prompt, Update};
+    use crate::source::{Answer, ApprovalChoice, Intent, Prompt, Update};
     use crate::testing::{
         click_text, connected, drain, find, kinds, numbered, press, right_pane, screen, sent,
         shows_words, type_text,
@@ -1453,5 +1526,168 @@ mod tests {
         assert!(sent(&intended).is_empty());
         assert_eq!(app.notice, None);
         assert_eq!(app.tabs[0].prompts.len(), 1);
+    }
+
+    fn approval(item: &str, always: Option<&str>, diff: bool) -> Prompt {
+        Prompt {
+            kind: "approval".to_string(),
+            title: "Edit /srv/notes.txt?".to_string(),
+            ..prompt(
+                item,
+                Answer::Approve {
+                    tool: Some("t1".to_string()),
+                    always: always.map(str::to_string),
+                    diff,
+                },
+                false,
+            )
+        }
+    }
+
+    fn approve(item: &str, choice: ApprovalChoice) -> Intent {
+        Intent::Approve {
+            item: item.to_string(),
+            choice,
+        }
+    }
+
+    const COVERS: &str = "always: this agent may run this exact command for /srv";
+
+    #[test]
+    fn an_approval_is_allowed_always_allowed_or_denied_per_key_set() {
+        for set in [Regular, Vim, Emacs] {
+            for (key, choice) in [
+                ("1", ApprovalChoice::Allow),
+                ("2", ApprovalChoice::Always),
+                ("3", ApprovalChoice::Deny),
+            ] {
+                let (mut app, intended) = showing(set, vec![approval("a1", Some(COVERS), false)]);
+                assert_eq!(labels(&app), ["allow", COVERS, "deny"]);
+                app.focus = Pane::Panel;
+                press(&mut app, key);
+                assert_eq!(sent(&intended), [approve("a1", choice)], "{set:?} {key}");
+            }
+        }
+    }
+
+    /// A file change's answer is never remembered, so 2 says so and 3 still denies.
+    #[test]
+    fn a_file_changes_always_is_not_offered_and_says_why() {
+        for set in [Regular, Vim, Emacs] {
+            let (mut app, intended) = showing(set, vec![approval("a1", None, true)]);
+            let not_offered = "always: not offered, each file change is approved on its own";
+            assert_eq!(labels(&app), ["allow", not_offered, "deny"]);
+            app.focus = Pane::Panel;
+            press(&mut app, "2");
+            assert!(sent(&intended).is_empty(), "{set:?}");
+            let said = "each file change is approved on its own: allow it or deny it";
+            assert_eq!(app.notice.as_deref(), Some(said));
+            press(&mut app, "3");
+            assert_eq!(sent(&intended), [approve("a1", ApprovalChoice::Deny)]);
+        }
+    }
+
+    #[test]
+    fn d_shows_and_hides_the_whole_diff_per_key_set() {
+        for set in [Regular, Vim, Emacs] {
+            let (mut app, intended) = showing(set, vec![approval("a1", None, true)]);
+            app.focus = Pane::Panel;
+            let s = screen(&app);
+            assert!(s[s.len() - 2].contains("d full diff"), "{set:?}: {s:#?}");
+            press(&mut app, "d");
+            let read = Intent::ReadApprovalDiff {
+                item: "a1".to_string(),
+            };
+            assert_eq!(sent(&intended), [read], "{set:?}");
+            app.apply(Update::ApprovalDiff {
+                item: "a1".to_string(),
+                diff: Ok("@@ line 1\n-    1 | a\n+    1 | b".to_string()),
+            });
+            let shown = [
+                ("@@ line 1".to_string(), Tone::Label),
+                ("-    1 | a".to_string(), Tone::Del),
+                ("+    1 | b".to_string(), Tone::Add),
+            ];
+            assert_eq!(panel(&app).body, shown, "{set:?}");
+            press(&mut app, "d");
+            assert!(panel(&app).body.is_empty(), "{set:?}");
+            assert!(sent(&intended).is_empty(), "hiding reads nothing");
+        }
+    }
+
+    #[test]
+    fn a_long_diff_scrolls_in_the_panel_and_an_unread_one_says_why() {
+        let (mut app, _intended) = showing(Vim, vec![approval("a1", None, true)]);
+        app.focus = Pane::Panel;
+        press(&mut app, "d");
+        let lines: Vec<String> = (1..=80).map(|n| format!("+{n:>5} | line {n}")).collect();
+        app.apply(Update::ApprovalDiff {
+            item: "a1".to_string(),
+            diff: Ok(lines.join("\n")),
+        });
+        assert!(find(&screen(&app), "| line 80").is_none());
+        for _ in 0..10 {
+            press(&mut app, "pgdn");
+        }
+        let s = screen(&app);
+        assert!(find(&s, "| line 80").is_some(), "{s:#?}");
+        assert!(find(&s, "3 deny").is_some(), "the choices stay: {s:#?}");
+
+        press(&mut app, "d d");
+        app.apply(Update::ApprovalDiff {
+            item: "a1".to_string(),
+            diff: Err("no diff to show: gone".to_string()),
+        });
+        let said = [("no diff to show: gone".to_string(), Tone::Warn)];
+        assert_eq!(panel(&app).body, said);
+    }
+
+    #[test]
+    fn a_command_has_no_diff_to_read() {
+        let (mut app, intended) = showing(Vim, vec![approval("a1", Some(COVERS), false)]);
+        app.focus = Pane::Panel;
+        let s = screen(&app);
+        assert!(!s[s.len() - 2].contains("full diff"), "{s:#?}");
+        press(&mut app, "d");
+        assert!(sent(&intended).is_empty());
+    }
+
+    #[test]
+    fn the_call_an_approval_waits_on_reads_waiting_for_you() {
+        let running = |item: &str, verb: &str| {
+            crate::app::transcript::Tool {
+                verb: verb.to_string(),
+                subject: "notes.txt".to_string(),
+                state: ToolState::Running,
+                since: None,
+                reason: None,
+            }
+            .line(Some(item.to_string()))
+        };
+        let (mut app, _intended) = showing(Vim, Vec::new());
+        for line in [running("t1/0", "edit"), running("t10/0", "edit")] {
+            let session = "s1".to_string();
+            app.apply(Update::Item { session, line });
+        }
+        let ends = |app: &App| {
+            let rows = app.conversation_rows(60).into_iter();
+            let rows = rows.filter(|(row, _)| row.contains("notes.txt"));
+            rows.map(|(row, _)| row).collect::<Vec<_>>()
+        };
+        let ask = |prompts| Update::Prompts {
+            session: "s1".to_string(),
+            prompts,
+        };
+        app.apply(ask(vec![approval("a1", None, true)]));
+        let waits = "! edit  notes.txt                            waiting for you";
+        let runs = "… edit  notes.txt";
+        assert_eq!(ends(&app), [waits, runs]);
+        app.apply(Update::Item {
+            session: "s1".to_string(),
+            line: running("t1/0", "edit"),
+        });
+        assert_eq!(ends(&app), [waits, runs], "a row told again still waits");
+        app.apply(ask(Vec::new()));
+        assert_eq!(ends(&app), [runs, runs], "answered, it runs");
     }
 }

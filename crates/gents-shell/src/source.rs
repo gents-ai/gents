@@ -126,6 +126,16 @@ pub enum Intent {
         /// The ticked options' 0-based positions; empty when the text alone answers.
         picks: Vec<usize>,
     },
+    /// Answers the approval a prompt shows.
+    Approve {
+        item: String,
+        choice: ApprovalChoice,
+    },
+    /// Reads the whole diff the approval `item` would make: answered with
+    /// `Update::ApprovalDiff`.
+    ReadApprovalDiff {
+        item: String,
+    },
     /// The Diff view shows the working tree: `agent`'s connection reads its tool root's.
     WorkingTree {
         agent: String,
@@ -464,6 +474,11 @@ pub enum Update {
     Prompts {
         session: String,
         prompts: Vec<Prompt>,
+    },
+    /// The unified diff the approval `item` would make, or why it could not be read.
+    ApprovalDiff {
+        item: String,
+        diff: Result<String, String>,
     },
     /// The open mailbox items asked of this node, oldest first, replaced whole.
     Mailbox(Vec<MailboxEntry>),
@@ -985,9 +1000,12 @@ pub struct MailboxEntry {
 }
 
 impl MailboxEntry {
-    /// A gate, or an item answered by choosing or typing.
+    /// A gate, a tool approval, or an item answered by choosing or typing.
     pub fn needs_you(&self) -> bool {
-        let asks = matches!(self.prompt.answer, Answer::Reply | Answer::Choose { .. });
+        let asks = matches!(
+            self.prompt.answer,
+            Answer::Reply | Answer::Choose { .. } | Answer::Approve { .. }
+        );
         self.prompt.kind == "gate" || asks
     }
 }
@@ -1018,6 +1036,24 @@ pub enum Answer {
         collection: String,
         key: String,
     },
+    /// By allowing or denying a tool call that waits for it.
+    Approve {
+        /// The transcript item of the waiting call, where its approval names one.
+        tool: Option<String>,
+        /// What "always" would cover, as its choice reads; none where the runtime remembers no
+        /// answer for this kind of call.
+        always: Option<String>,
+        /// Whether the call changes a file and so has a diff to read.
+        diff: bool,
+    },
+}
+
+/// What a person answers a tool approval with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApprovalChoice {
+    Allow,
+    Always,
+    Deny,
 }
 
 /// One file a turn changed, as the runtime recorded it.

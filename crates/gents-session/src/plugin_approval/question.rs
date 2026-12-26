@@ -16,6 +16,10 @@ pub struct Request {
     pub created_at_ms: u64,
     /// The waiting call publishes its actual deadline, including shorter waits.
     pub expires_at_ms: u64,
+    /// The `AgentToolCall` document of the call that waits on the answer.
+    /// Absent when no call of its own is recorded for it, as for a plugin's
+    /// nested call.
+    pub tool_call_doc_id: Option<String>,
     subject: Subject,
     command_grant: bool,
 }
@@ -78,9 +82,15 @@ impl Request {
             session_id,
             created_at_ms,
             expires_at_ms: created_at_ms.saturating_add(WAIT.as_millis() as u64),
+            tool_call_doc_id: None,
             subject,
             command_grant: false,
         }
+    }
+
+    pub fn for_tool_call(mut self, tool_call_doc_id: Option<String>) -> Self {
+        self.tool_call_doc_id = tool_call_doc_id;
+        self
     }
 
     pub fn binding(&self) -> Option<&workspace::Binding> {
@@ -206,6 +216,8 @@ struct WireRequest {
     command_grant: bool,
     #[serde(default)]
     session_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tool_call_doc_id: Option<String>,
     created_at_ms: u64,
     expires_at_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -263,6 +275,7 @@ impl TryFrom<WireRequest> for Request {
             command_grant: wire.command_grant,
             id: wire.id,
             session_id: wire.session_id,
+            tool_call_doc_id: wire.tool_call_doc_id,
             created_at_ms: wire.created_at_ms,
             expires_at_ms: wire.expires_at_ms,
             subject,
@@ -276,6 +289,7 @@ impl From<Request> for WireRequest {
             command_grant: request.command_grant,
             id: request.id,
             session_id: request.session_id,
+            tool_call_doc_id: request.tool_call_doc_id,
             created_at_ms: request.created_at_ms,
             expires_at_ms: request.expires_at_ms,
             binding: None,

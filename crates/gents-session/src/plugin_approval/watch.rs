@@ -4,26 +4,29 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
-use gents_session::plugin_approval as approval;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use nuclei::sync::{mpsc, watch};
+use nuclei::task::spawn_blocking;
 use nuclei::time::Instant;
 
-pub(crate) const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
+use crate::plugin_approval::{self as approval, Request};
 
-pub(crate) struct PromptSubscriptions {
+pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(5);
+
+pub struct PromptSubscriptions {
     windows: BTreeMap<String, BTreeSet<String>>,
     active: watch::Sender<bool>,
     renewal: Arc<Mutex<()>>,
 }
 
-pub(crate) struct PromptActivity {
+#[derive(Clone)]
+pub struct PromptActivity {
     active: watch::Receiver<bool>,
     renewal: Arc<Mutex<()>>,
 }
 
 impl PromptActivity {
-    pub(crate) fn is_active(&self) -> bool {
+    pub fn is_active(&self) -> bool {
         *self.active.borrow()
     }
 
@@ -48,28 +51,28 @@ impl Default for PromptSubscriptions {
 }
 
 impl PromptSubscriptions {
-    pub(crate) fn changes(&self) -> PromptActivity {
+    pub fn changes(&self) -> PromptActivity {
         PromptActivity {
             active: self.active.subscribe(),
             renewal: Arc::clone(&self.renewal),
         }
     }
 
-    pub(crate) fn token_count(&self) -> usize {
+    pub fn token_count(&self) -> usize {
         self.windows.values().map(BTreeSet::len).sum()
     }
 
-    pub(crate) fn contains_token(&self, window: &str, token: &str) -> bool {
+    pub fn contains_token(&self, window: &str, token: &str) -> bool {
         self.windows
             .get(window)
             .is_some_and(|tokens| tokens.contains(token))
     }
 
-    pub(crate) fn contains_window(&self, window: &str) -> bool {
+    pub fn contains_window(&self, window: &str) -> bool {
         self.windows.contains_key(window)
     }
 
-    pub(crate) fn subscribe(&mut self, window: &str, token: String) {
+    pub fn subscribe(&mut self, window: &str, token: String) {
         self.windows
             .entry(window.to_owned())
             .or_default()
@@ -77,7 +80,7 @@ impl PromptSubscriptions {
         self.update();
     }
 
-    pub(crate) fn unsubscribe(&mut self, window: &str, token: &str) {
+    pub fn unsubscribe(&mut self, window: &str, token: &str) {
         if let Some(tokens) = self.windows.get_mut(window) {
             tokens.remove(token);
             if tokens.is_empty() {
@@ -87,7 +90,7 @@ impl PromptSubscriptions {
         self.update();
     }
 
-    pub(crate) fn remove_window(&mut self, window: &str) {
+    pub fn remove_window(&mut self, window: &str) {
         self.windows.remove(window);
         self.update();
     }
@@ -105,6 +108,18 @@ impl PromptSubscriptions {
     }
 }
 
+/// Dropping the subscriptions ends them all, so a renewal already on its way to
+/// the blocking pool finds nobody listening.
+impl Drop for PromptSubscriptions {
+    fn drop(&mut self) {
+        self.windows.clear();
+        self.update();
+    }
+}
+
+/// Whether the waiting requests are others than last time, and every one of them.
+type Read = (bool, Vec<Request>);
+
 #[derive(Default)]
 struct PendingQueue {
     seen: BTreeSet<String>,
@@ -112,7 +127,7 @@ struct PendingQueue {
 }
 
 impl PendingQueue {
-    fn refresh(&mut self, home: &Path) -> Result<bool> {
+    fn refresh(&mut self, home: &Path) -> Result<Read> {
         let requests = approval::pending_requests(home)?;
         let now_ms = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
         self.expires_at = requests
@@ -125,10 +140,10 @@ impl PendingQueue {
                 ))
             })
             .min();
-        let current = requests.into_iter().map(|request| request.id).collect();
+        let current = requests.iter().map(|request| request.id.clone()).collect();
         let changed = current != self.seen;
         self.seen = current;
-        Ok(changed)
+        Ok((changed, requests))
     }
 }
 
@@ -242,21 +257,24 @@ async fn until_expiry(expiry: Option<Instant>) {
     }
 }
 
-pub(crate) async fn watch_queue(
+/// Follows `home`'s approval queue, telling `observed` each read of it and
+/// whether the waiting requests changed. Filesystem work runs on the blocking
+/// pool; `observed` runs on the caller's runtime.
+pub async fn watch_queue(
     home: PathBuf,
     heartbeat_interval: Duration,
     subscriptions: PromptActivity,
-    observed: impl FnMut(bool) + Send,
+    observed: impl FnMut(bool, Vec<Request>) + Send,
 ) {
     watch_queue_inner(home, heartbeat_interval, subscriptions, observed, || {}).await;
 }
 
 #[cfg(test)]
-pub(crate) async fn watch_queue_with_ticks(
+async fn watch_queue_with_ticks(
     home: PathBuf,
     heartbeat_interval: Duration,
     subscriptions: PromptActivity,
-    observed: impl FnMut(bool) + Send,
+    observed: impl FnMut(bool, Vec<Request>) + Send,
     on_heartbeat: impl FnMut() + Send,
 ) {
     watch_queue_inner(
@@ -273,7 +291,7 @@ async fn watch_queue_inner(
     home: PathBuf,
     heartbeat_interval: Duration,
     mut subscriptions: PromptActivity,
-    mut observed: impl FnMut(bool) + Send,
+    mut observed: impl FnMut(bool, Vec<Request>) + Send,
     mut on_heartbeat: impl FnMut() + Send,
 ) {
     let (send, mut receive) = mpsc::channel(1);
@@ -297,56 +315,28 @@ async fn watch_queue_inner(
             }
             _ = heartbeat.tick() => {
                 if subscriptions.is_active() {
-                    if watcher.is_none() {
-                        match QueueWatch::start(&home, send.clone()) {
-                            Ok(watch) => {
-                                if let Err(error) = approval::pending_requests(&home) {
-                                    tracing::warn!(%error, "validating the plugin approval queue");
-                                } else {
-                                    watcher = Some(watch);
-                                    let _ = send.try_send(());
-                                }
-                            }
-                            Err(error) => {
-                                tracing::warn!(%error, "starting plugin approval filesystem watch");
-                            }
-                        }
-                    }
-                    if watcher.is_some() {
-                        if let Err(error) = subscriptions.renew_listener(&home) {
-                            tracing::warn!(%error, "refreshing the plugin approval listener");
-                            watcher = None;
-                        }
-                    }
+                    let (home, changes) = (home.clone(), send.clone());
+                    let (activity, watch) = (subscriptions.clone(), watcher.take());
+                    watcher = spawn_blocking(move || renew(&home, &changes, &activity, watch)).await;
                 }
                 on_heartbeat();
             }
             _ = receive.recv() => {
-                if !subscriptions.is_active() {
-                    continue;
-                }
-                let Some(watch) = watcher.as_mut() else {
+                let Some(watch) = watcher.take() else {
                     continue;
                 };
-                if let Err(error) = watch.reattach(&home) {
-                    tracing::warn!(%error, "restoring plugin approval filesystem watch");
-                    watcher = None;
-                    continue;
-                }
-                match pending.refresh(&home) {
-                    Ok(changed) => {
-                        match subscriptions.renew_listener(&home) {
-                            Ok(true) => observed(changed),
-                            Ok(false) => {}
-                            Err(error) => {
-                                tracing::warn!(%error, "refreshing the plugin approval listener");
-                                watcher = None;
-                            }
-                        }
-                    }
-                    Err(error) => {
-                        watcher = None;
-                        tracing::warn!(%error, "reading changed plugin approvals");
+                let (home, activity) = (home.clone(), subscriptions.clone());
+                let mut queue = std::mem::take(&mut pending);
+                let (queue, read) = spawn_blocking(move || {
+                    let read = reread(&home, &activity, watch, &mut queue);
+                    (queue, read)
+                })
+                .await;
+                pending = queue;
+                if let Some((watch, seen)) = read {
+                    watcher = Some(watch);
+                    if let Some((changed, requests)) = seen {
+                        observed(changed, requests);
                     }
                 }
             }
@@ -355,8 +345,16 @@ async fn watch_queue_inner(
                     pending.expires_at = None;
                     continue;
                 }
-                match pending.refresh(&home) {
-                    Ok(changed) => observed(changed),
+                let home = home.clone();
+                let mut queue = std::mem::take(&mut pending);
+                let (queue, seen) = spawn_blocking(move || {
+                    let seen = queue.refresh(&home);
+                    (queue, seen)
+                })
+                .await;
+                pending = queue;
+                match seen {
+                    Ok((changed, requests)) => observed(changed, requests),
                     Err(error) => {
                         pending.expires_at = None;
                         tracing::warn!(%error, "expiring plugin approval requests");
@@ -367,28 +365,75 @@ async fn watch_queue_inner(
     }
 }
 
-#[cfg(feature = "tauri-host")]
-pub(crate) fn spawn_plugin_approvals_watch<R>(
-    app: tauri::AppHandle<R>,
-    home: PathBuf,
-    subscriptions: PromptActivity,
-) -> edge::Task<()>
-where
-    R: tauri::Runtime,
-{
-    use tauri::Emitter;
-    crate::runtime_setup::desktop_edge().spawn(watch_queue(
-        home,
-        HEARTBEAT_INTERVAL,
-        subscriptions,
-        move |changed| {
-            if changed {
-                let _ = app.emit(crate::contract::PLUGIN_APPROVALS_CHANGED_EVENT, ());
+/// One heartbeat: starts the watch when there is none, then marks the queue as
+/// listened to. The watch it answers is the one to keep.
+fn renew(
+    home: &Path,
+    changes: &mpsc::Sender<()>,
+    activity: &PromptActivity,
+    watch: Option<QueueWatch>,
+) -> Option<QueueWatch> {
+    if !activity.is_active() || !home.is_dir() {
+        return None;
+    }
+    let watch = match watch {
+        Some(watch) => watch,
+        None => {
+            let watch = match QueueWatch::start(home, changes.clone()) {
+                Ok(watch) => watch,
+                Err(error) => {
+                    tracing::warn!(%error, "starting plugin approval filesystem watch");
+                    return None;
+                }
+            };
+            if let Err(error) = approval::pending_requests(home) {
+                tracing::warn!(%error, "validating the plugin approval queue");
+                return None;
             }
-        },
-    ))
+            let _ = changes.try_send(());
+            watch
+        }
+    };
+    match activity.renew_listener(home) {
+        Ok(_) => Some(watch),
+        Err(error) => {
+            tracing::warn!(%error, "refreshing the plugin approval listener");
+            None
+        }
+    }
+}
+
+/// Reads the queue after a change. No watch is kept once nobody subscribes or
+/// it fails, so the next subscribed heartbeat starts one and reads again.
+fn reread(
+    home: &Path,
+    activity: &PromptActivity,
+    mut watch: QueueWatch,
+    pending: &mut PendingQueue,
+) -> Option<(QueueWatch, Option<Read>)> {
+    if !activity.is_active() || !home.is_dir() {
+        return None;
+    }
+    if let Err(error) = watch.reattach(home) {
+        tracing::warn!(%error, "restoring plugin approval filesystem watch");
+        return None;
+    }
+    let seen = match pending.refresh(home) {
+        Ok(seen) => seen,
+        Err(error) => {
+            tracing::warn!(%error, "reading changed plugin approvals");
+            return None;
+        }
+    };
+    match activity.renew_listener(home) {
+        Ok(told) => Some((watch, told.then_some(seen))),
+        Err(error) => {
+            tracing::warn!(%error, "refreshing the plugin approval listener");
+            None
+        }
+    }
 }
 
 #[cfg(test)]
-#[path = "approvals_watch_tests.rs"]
+#[path = "watch_tests.rs"]
 mod tests;
