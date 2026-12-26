@@ -349,6 +349,144 @@ async fn background_wake_identity_notifier_traces() {
     }
 }
 
+/// Whether the published notification `key` is in a claimed wake's receipt or
+/// some wake of its session is still pending.
+async fn notification_keeps_a_wake(db: &AgentHome, session_id: &str, key: &str) -> bool {
+    let session = escape_graphql_string(session_id);
+    let response = db
+        .agent_access
+        .execute(&format!(
+            r#"{{ AgentRequest(filter: {{ session_id: {{ _eq: "{session}" }}, execution_origin: {{ _eq: "scheduled" }} }}) {{ lifecycle_state background_completion_notification_keys_json }} }}"#
+        ))
+        .await
+        .unwrap();
+    let wakes = response["data"]["AgentRequest"].as_array().unwrap();
+    assert!(!wakes.is_empty(), "the session has a wake");
+    wakes.iter().any(|wake| {
+        wake["lifecycle_state"] == "pending"
+            || wake["background_completion_notification_keys_json"]
+                .as_str()
+                .is_some_and(|keys| {
+                    serde_json::from_str::<Vec<String>>(keys)
+                        .unwrap()
+                        .iter()
+                        .any(|received| received == key)
+                })
+    })
+}
+
+/// A completion coalesces into a pending wake while the runtime claims it,
+/// and either commits first. Its notification stays in a claimed wake's receipt
+/// or under a pending wake.
+#[nuclei::test]
+async fn a_completion_coalescing_into_a_wake_being_claimed_is_not_lost() {
+    use gents_lean_vocab::tla::replay::{Red, Trace};
+    use gents_session::test_support::{ClaimedRequest, Stage};
+    use gents_store::test_support::paused_transaction::{PausedTransaction, TransactionCheckpoint};
+    let trace = Trace::load(
+        include_str!(
+            "../../gents/proofs/tla/generated/traces/MCBackgroundWakeClaimReuseUnfenced.json"
+        ),
+        "BackgroundWakeClaim",
+        &[],
+    );
+    let steps = trace
+        .steps
+        .iter()
+        .map(|step| step.action.as_str())
+        .collect::<Vec<_>>();
+    let [.., completion_commit, claim_commit] = steps[..] else {
+        panic!("the trace ends with both commits");
+    };
+    assert_eq!((completion_commit, claim_commit), ("Commit", "ClaimCommit"));
+    let mut claim_commits_first = steps.clone();
+    let last = steps.len() - 1;
+    claim_commits_first.swap(last - 1, last);
+    let mut kept = Vec::new();
+    for steps in [steps, claim_commits_first] {
+        let session = "completion-during-claim";
+        let db = AgentHome::start(session).await;
+        let mut fixture = canonical_background_fixture(&db, session).await;
+        let mut tools = Vec::new();
+        for _ in 0..2 {
+            tools.push(fixture.prepare_notification("notification").await.unwrap());
+        }
+        let selection = fixture.writer.terminal_output(&fixture.parent.doc_id).await;
+        fixture
+            .lifecycle
+            .terminalize_owned(RequestTerminalOutcome::Completed, selection, None)
+            .await
+            .unwrap();
+        let key = |index: usize| format!("background-completion-notification:claim-{index}:tool");
+        let publish = |index: usize| {
+            let (fixture, tool, key) = (&fixture, &tools[index], key(index));
+            async move {
+                fixture
+                    .publish_prepared_notification(
+                        "notification",
+                        &key,
+                        "review notifications",
+                        background_hints(&fixture.parent),
+                        None,
+                        tool,
+                    )
+                    .await
+                    .unwrap()
+            }
+        };
+        let wake = publish(0).await.request.unwrap().doc_id;
+        let mut lifecycle = ClaimedRequest::existing(&db, &db.binding, &wake)
+            .origin(ExecutionOrigin::Scheduled)
+            .backend("backend-test")
+            .drive(Stage::Admitted)
+            .await
+            .lifecycle;
+        let mut claim = Some(PausedTransaction::named_attempts(
+            &["lifecycle.claim_request"],
+            lifecycle.claim_with_identity(),
+        ));
+        let mut completion = Some(PausedTransaction::named_attempts(
+            &["lifecycle.enqueue_background_completion"],
+            publish(1),
+        ));
+        for step in &steps[2..] {
+            match *step {
+                "ClaimRead" => {
+                    let claim = claim.as_mut().unwrap();
+                    while !matches!(
+                        claim.next_checkpoint().await.expect("the claim commits"),
+                        TransactionCheckpoint::Commit(_)
+                    ) {}
+                }
+                "Read" => {
+                    let completion = completion.as_mut().unwrap();
+                    while !matches!(
+                        completion
+                            .next_checkpoint()
+                            .await
+                            .expect("the completion commits"),
+                        TransactionCheckpoint::Commit(_)
+                    ) {}
+                }
+                "ClaimCommit" => {
+                    claim.take().unwrap().finish().await.unwrap();
+                }
+                "Commit" => {
+                    completion.take().unwrap().finish().await;
+                }
+                action => panic!("unmapped claim race action {action}"),
+            }
+        }
+        for index in 0..2 {
+            kept.push(notification_keeps_a_wake(&db, session, &key(index)).await);
+        }
+    }
+    trace.check(
+        Red::Defect,
+        &[("NotificationKeepsAWake", kept.iter().all(|kept| *kept))],
+    );
+}
+
 #[nuclei::test]
 async fn restart_before_claim_preserves_pending_input_until_the_wake_completes() {
     let db = AgentHome::start("background-restart-before-claim").await;
