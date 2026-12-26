@@ -1,0 +1,190 @@
+//! Stopping a selected backlog of pending automated requests (Lean
+//! `RequestBacklog`).
+
+use anyhow::{Context, Result};
+use gents_protocol::document_query::{
+    fields::agent_request as fields, get, Filter, Query, Selection,
+};
+use gents_protocol::request_lifecycle::RequestLifecycleState;
+use gents_store::config_client::ConfigAccess;
+use gents_store::graphql::escape_graphql_string;
+
+use super::interrupt_before_claim_in_txn;
+use crate::request::lifecycle::ExecutionOrigin;
+
+const PAGE: u64 = 100;
+
+/// Lean `RequestBacklog.StopStep`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum StopStep {
+    Interrupt,
+    Leave,
+}
+
+/// Lean `RequestBacklog.stopStep`.
+pub(crate) fn stop_step(state: RequestLifecycleState) -> StopStep {
+    match state {
+        RequestLifecycleState::Pending => StopStep::Interrupt,
+        _ => StopStep::Leave,
+    }
+}
+
+/// Lean `RequestBacklog.Selection`, within one node.
+#[derive(Debug, Clone, Copy)]
+pub struct BacklogSelection<'a> {
+    pub node_did: &'a str,
+    pub trigger_id: Option<&'a str>,
+    pub agent_did: Option<&'a str>,
+}
+
+impl BacklogSelection<'_> {
+    /// Lean `RequestBacklog.Selection.named`.
+    pub fn named(&self) -> bool {
+        self.trigger_id.is_some() || self.agent_did.is_some()
+    }
+
+    /// Lean `RequestBacklog.Selection.selects`, of the requests still pending.
+    async fn page(&self, access: &ConfigAccess, skip: u64, limit: u64) -> Result<Vec<String>> {
+        let node_did = escape_graphql_string(self.node_did);
+        let pending = RequestLifecycleState::Pending.as_str();
+        let scheduled = ExecutionOrigin::Scheduled.as_str();
+        let mut named = String::new();
+        for (field, value) in [
+            (fields::CAUSED_BY_TRIGGER_ID.name(), self.trigger_id),
+            (fields::AGENT_DID.name(), self.agent_did),
+        ] {
+            if let Some(value) = value {
+                let value = escape_graphql_string(value);
+                named.push_str(&format!(r#", {field}: {{ _eq: "{value}" }}"#));
+            }
+        }
+        let query = format!(
+            r#"{{
+                AgentRequest(
+                    filter: {{
+                        node_did: {{ _eq: "{node_did}" }},
+                        lifecycle_state: {{ _eq: "{pending}" }},
+                        execution_origin: {{ _eq: "{scheduled}" }},
+                        caused_by_trigger_kind: {{ _in: ["event", "schedule"] }}{named}
+                    }},
+                    order: [{{ created_at: ASC }}, {{ _docID: ASC }}],
+                    limit: {limit},
+                    offset: {skip}
+                ) {{ _docID }}
+            }}"#
+        );
+        let response = access.execute(&query).await?;
+        response["data"]["AgentRequest"]
+            .as_array()
+            .context("backlog query omitted rows")?
+            .iter()
+            .map(|row| {
+                get(row, fields::DOC_ID)
+                    .map(ToOwned::to_owned)
+                    .context("backlog row omitted its physical identity")
+            })
+            .collect()
+    }
+}
+
+/// A selected request the store refused to interrupt; it is still pending.
+#[derive(Debug)]
+pub struct RefusedStop {
+    pub request_doc_id: String,
+    pub error: anyhow::Error,
+}
+
+#[derive(Debug, Default)]
+pub struct BacklogStop {
+    pub stopped: u64,
+    pub refused: Vec<RefusedStop>,
+    /// Whether pending requests are left that this run did not reach.
+    pub more: bool,
+}
+
+/// Interrupts up to `limit` selected requests, oldest first, each in its own
+/// transaction (Lean `RequestBacklog.run`). A refused request stays pending
+/// ahead of the rest, so pages start after the ones already refused.
+pub async fn stop_backlog(
+    access: &ConfigAccess,
+    selection: BacklogSelection<'_>,
+    limit: u64,
+) -> Result<BacklogStop> {
+    let mut run = BacklogStop::default();
+    if !selection.named() {
+        return Ok(run);
+    }
+    while run.stopped < limit {
+        let passed_over = run.refused.len() as u64;
+        let page = selection
+            .page(access, passed_over, PAGE.min(limit - run.stopped))
+            .await?;
+        if page.is_empty() {
+            break;
+        }
+        for request_doc_id in page {
+            match stop_pending(access, &request_doc_id, selection.node_did).await {
+                Ok(StopStep::Interrupt) => run.stopped += 1,
+                Ok(StopStep::Leave) => {}
+                Err(error) => run.refused.push(RefusedStop {
+                    request_doc_id,
+                    error,
+                }),
+            }
+        }
+    }
+    let passed_over = run.refused.len() as u64;
+    run.more = !selection.page(access, passed_over, 1).await?.is_empty();
+    Ok(run)
+}
+
+async fn stop_pending(
+    access: &ConfigAccess,
+    request_doc_id: &str,
+    node_did: &str,
+) -> Result<StopStep> {
+    let query = Query::select(
+        Selection::new()
+            .field(fields::REQUEST_ID)
+            .field(fields::SESSION_ID)
+            .field(fields::LIFECYCLE_STATE),
+    )
+    .filter(Filter::eq(fields::DOC_ID, request_doc_id))
+    .filter(Filter::eq(fields::NODE_DID, node_did))
+    .limit(1)
+    .render();
+    access
+        .transact_signed_conflict_rebuild("interrupt.backlog", |txn| {
+            let query = &query;
+            Box::pin(async move {
+                let response = txn.run(query).await?;
+                let row = response["data"]["AgentRequest"]
+                    .as_array()
+                    .and_then(|rows| rows.first())
+                    .context("selected request is no longer readable")?;
+                let state = RequestLifecycleState::parse(
+                    get(row, fields::LIFECYCLE_STATE)
+                        .context("selected request omitted its state")?,
+                )?;
+                let step = stop_step(state);
+                if step == StopStep::Interrupt {
+                    interrupt_before_claim_in_txn(
+                        txn,
+                        request_doc_id,
+                        node_did,
+                        get(row, fields::REQUEST_ID)
+                            .context("selected request omitted its logical identity")?,
+                        get(row, fields::SESSION_ID)
+                            .context("selected request omitted its session")?,
+                    )
+                    .await?;
+                }
+                Ok::<_, anyhow::Error>(step)
+            })
+        })
+        .await
+}
+
+#[cfg(test)]
+mod tests;

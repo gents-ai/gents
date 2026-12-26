@@ -13,6 +13,7 @@ use nuclei::sync::watch;
 
 use gents_store::graphql::escape_graphql_string;
 
+pub mod backlog;
 mod scoped;
 
 pub const INTERRUPT_DRAIN_REASON: &str =
@@ -318,16 +319,8 @@ async fn interrupt_request_matching_in_txn(
     match state {
         Some(state) if state.is_terminal() => Ok(Ok(RequestInterrupt::Settled)),
         Some(RequestLifecycleState::Pending) => {
-            let at = interrupt_pending_in_txn(
-                txn,
-                physical,
-                node_did,
-                request_id,
-                "interrupted before claim",
-            )
-            .await?
-            .context("pending request read by id was not interrupted")?;
-            crate::request::hooks::points::session_halt(txn, node_did, session_id).await?;
+            let at = interrupt_before_claim_in_txn(txn, physical, node_did, request_id, session_id)
+                .await?;
             Ok(Ok(RequestInterrupt::InterruptedBeforeClaim { at }))
         }
         _ => {
@@ -364,6 +357,28 @@ async fn interrupt_request_matching_in_txn(
             }))
         }
     }
+}
+
+/// Interrupts a request this transaction read as pending, and stages its
+/// session's halt hook.
+async fn interrupt_before_claim_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    doc_id: &str,
+    node_did: &str,
+    request_id: &str,
+    session_id: &str,
+) -> Result<String> {
+    let at = interrupt_pending_in_txn(
+        txn,
+        doc_id,
+        node_did,
+        request_id,
+        "interrupted before claim",
+    )
+    .await?
+    .context("pending request read by id was not interrupted")?;
+    crate::request::hooks::points::session_halt(txn, node_did, session_id).await?;
+    Ok(at)
 }
 
 /// Moves a pending request to interrupted by a write of its own row, which a

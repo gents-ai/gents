@@ -3,10 +3,10 @@ use std::time::Duration;
 
 use chrono::Utc;
 use gents_protocol::operations::request::{
-    MessageSendBody, MessageSendInput, MessageSendRoute, ReissueDecision, ReissueKind,
-    ReissueParent, ReissueReceipt, RequestInterruptInput, RequestInterruptReceipt, RequestLookup,
-    RequestMatches, RequestOperationError, RequestReceipt, RequestRef, RequestReissueInput,
-    RequestWaitInput,
+    BacklogStopInput, BacklogStopReceipt, BacklogStopRefusal, MessageSendBody, MessageSendInput,
+    MessageSendRoute, ReissueDecision, ReissueKind, ReissueParent, ReissueReceipt,
+    RequestInterruptInput, RequestInterruptReceipt, RequestLookup, RequestMatches,
+    RequestOperationError, RequestReceipt, RequestRef, RequestReissueInput, RequestWaitInput,
 };
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose,
@@ -810,6 +810,45 @@ pub async fn interrupt_at(
         }
         Err(SessionInterruptError::Store(error)) => Err(RequestOperationError::passthrough(error)),
     }
+}
+
+/// Stops up to `limit` of the selected pending automated requests. The
+/// requests alone record progress, so the same call continues after a cancel,
+/// a failure or a restart.
+pub async fn stop_backlog(
+    access: &ConfigAccess,
+    input: BacklogStopInput,
+) -> Result<BacklogStopReceipt, RequestOperationError> {
+    use crate::request::interrupt::backlog::{self, BacklogSelection};
+    let node_did = target::required("node_did", &input.node_did)?;
+    let trigger_id = target::nonblank(input.trigger_id);
+    let agent_did = target::nonblank(input.agent_did);
+    let selection = BacklogSelection {
+        node_did,
+        trigger_id: trigger_id.as_deref(),
+        agent_did: agent_did.as_deref(),
+    };
+    if !selection.named() {
+        return Err(RequestOperationError::FieldRequired(
+            "trigger_id or agent_did",
+        ));
+    }
+    let run = backlog::stop_backlog(access, selection, input.limit)
+        .await
+        .map_err(RequestOperationError::passthrough)?;
+    Ok(BacklogStopReceipt {
+        node_did: node_did.to_owned(),
+        stopped: run.stopped,
+        refused: run
+            .refused
+            .into_iter()
+            .map(|refused| BacklogStopRefusal {
+                request_doc_id: refused.request_doc_id,
+                reason: format!("{:#}", refused.error),
+            })
+            .collect(),
+        more: run.more,
+    })
 }
 
 #[cfg(test)]

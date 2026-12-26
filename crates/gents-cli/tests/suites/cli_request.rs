@@ -268,6 +268,89 @@ async fn request_show_expanded_view_surfaces_background_tools_and_child_lineage(
     Ok(())
 }
 
+/// The backlog names an agent this node does not run, so nothing but the
+/// command settles it.
+#[nuclei::test(threads = 2)]
+async fn request_stop_backlog_ends_a_triggers_pending_requests_a_run_at_a_time() -> Result<()> {
+    let home = CliServedMockHome::builder("cli-stop-backlog").initialize()?;
+    let node_did = home.node_did().to_owned();
+    let served = home.serve().await?;
+    let home_dir = served.home_dir().to_path_buf();
+    let graphql = served.graphql().to_owned();
+    for (index, cause) in [
+        r#"execution_origin: "scheduled", caused_by_trigger_kind: "event", caused_by_trigger_id: "flood""#,
+        r#"execution_origin: "scheduled", caused_by_trigger_kind: "event", caused_by_trigger_id: "flood""#,
+        r#"execution_origin: "scheduled", caused_by_trigger_kind: "event", caused_by_trigger_id: "flood""#,
+        r#"execution_origin: "scheduled", caused_by_trigger_kind: "event", caused_by_trigger_id: "other""#,
+        r#"execution_origin: "interactive""#,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        graphql_query(
+            &graphql,
+            &format!(
+                r#"mutation {{ create_AgentRequest(input: {{ purpose: "normal",
+                    request_id: "backlog-{index}", node_did: "{node_did}",
+                    requester_did: "{node_did}", agent_did: "absent-agent",
+                    session_id: "backlog-session-{index}", content: "fire {index}",
+                    lifecycle_state: "pending", {cause},
+                    created_at: "2026-05-20T10:00:0{index}Z", retry_count: 0
+                }}) {{ _docID }} }}"#
+            ),
+        )
+        .await?;
+    }
+    let stop = [
+        "utils",
+        "debug",
+        "request",
+        "stop-backlog",
+        "--graphql",
+        &graphql,
+        "--output",
+        "json",
+        "--limit",
+        "2",
+    ];
+    assert!(
+        run_cli_json(&home_dir, &stop).is_err(),
+        "a selection is required"
+    );
+    let mut stop = stop.to_vec();
+    stop.extend(["--trigger-id", "flood"]);
+    for (stopped, more) in [(2, true), (1, false), (0, false)] {
+        let receipt = run_cli_json(&home_dir, &stop)?;
+        assert_eq!(receipt["stopped"], stopped, "{receipt}");
+        assert_eq!(receipt["more"], more, "{receipt}");
+        assert_eq!(receipt["refused"], serde_json::json!([]), "{receipt}");
+    }
+    let left = graphql_query(
+        &graphql,
+        r#"{ AgentRequest(filter: { agent_did: { _eq: "absent-agent" } }, order: { created_at: ASC }) { lifecycle_state }
+            AgentSession(filter: { agent_did: { _eq: "absent-agent" } }) { session_id } }"#,
+    )
+    .await?;
+    let states: Vec<_> = left["data"]["AgentRequest"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|row| row["lifecycle_state"].as_str())
+        .collect();
+    assert_eq!(
+        states,
+        [
+            "interrupted",
+            "interrupted",
+            "interrupted",
+            "pending",
+            "pending"
+        ]
+    );
+    assert_eq!(left["data"]["AgentSession"], serde_json::json!([]));
+    Ok(())
+}
+
 async fn create_started_session(
     graphql: &str,
     node: &gents_store::identity::KeyIdentity,

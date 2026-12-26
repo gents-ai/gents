@@ -238,6 +238,34 @@ pub struct RequestInterruptReceipt {
     pub already_interrupted: bool,
 }
 
+/// Stops a node's pending requests that an event or schedule trigger caused:
+/// those of a trigger, of an Agent, or of both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BacklogStopInput {
+    pub node_did: String,
+    pub trigger_id: Option<String>,
+    pub agent_did: Option<String>,
+    /// The most requests one call stops.
+    pub limit: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BacklogStopRefusal {
+    pub request_doc_id: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BacklogStopReceipt {
+    pub node_did: String,
+    pub stopped: u64,
+    /// Requests that could not be stopped and are still pending.
+    pub refused: Vec<BacklogStopRefusal>,
+    /// Whether pending requests are left that this call did not reach; the
+    /// same call continues.
+    pub more: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum MailboxCauseRefusal {

@@ -1326,6 +1326,31 @@ pub(crate) async fn project_refused_request_session_in_txn(
     project_refused_request_onto_session_in_txn(txn, request, now, rows.decoded.is_empty()).await
 }
 
+/// Lean `RequestBacklog.RefusedSession`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+enum RefusedSession {
+    Leave,
+    Advance,
+    Create,
+}
+
+/// Lean `RequestBacklog.refusedSession`.
+fn refused_session(
+    session_exists: bool,
+    background_wake: bool,
+    client_request: bool,
+    interactive: bool,
+) -> RefusedSession {
+    if session_exists {
+        RefusedSession::Advance
+    } else if interactive && !background_wake && !client_request {
+        RefusedSession::Create
+    } else {
+        RefusedSession::Leave
+    }
+}
+
 async fn project_refused_request_onto_session_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request: &AgentRequest,
@@ -1333,7 +1358,13 @@ async fn project_refused_request_onto_session_in_txn(
     new_session: bool,
 ) -> Result<()> {
     let is_bg_wake = super::is_background_completion_request(&request.input);
-    if new_session && (is_bg_wake || is_client_request_in_txn(txn, request).await?) {
+    let projection = refused_session(
+        !new_session,
+        is_bg_wake,
+        new_session && is_client_request_in_txn(txn, request).await?,
+        request.execution_origin.as_deref() == Some(ExecutionOrigin::Interactive.as_str()),
+    );
+    if projection == RefusedSession::Leave {
         return Ok(());
     }
     if !is_bg_wake {
@@ -1394,6 +1425,23 @@ async fn project_refused_request_onto_session_in_txn(
     };
     session::advance_refused_request_observation_in_txn(txn, &incoming, preview, now).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod refused_session_tests {
+    use super::*;
+
+    #[test]
+    fn refused_session_matches_lean() {
+        gents_lean_vocab::families::request_backlog_refused_session::replay(|input| {
+            refused_session(
+                input.session_exists,
+                input.background_wake,
+                input.client_request,
+                input.interactive,
+            )
+        });
+    }
 }
 
 #[cfg(test)]

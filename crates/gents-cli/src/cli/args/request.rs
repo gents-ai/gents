@@ -15,6 +15,11 @@ pub(crate) enum RequestCommand {
     Show(RequestShowArgs),
     #[command(about = "Signal interrupt on an in-flight request (idempotent latch)")]
     Interrupt(RequestInterruptArgs),
+    #[command(
+        about = "Stop pending requests that an event or schedule trigger caused",
+        long_about = "Stop pending requests that an event or schedule trigger caused, oldest first. Each request is interrupted before its claim, in its own transaction, and opens no session. Requests already running, manual runs and messages are left. Disable the trigger first so that it fires no more; when the output says more are pending, run the same command again."
+    )]
+    StopBacklog(RequestStopBacklogArgs),
     #[command(about = "Inspect pending user messages and their physical queue identities")]
     Pending(RequestPendingArgs),
     #[command(about = "Replace a pending message with newly signed text")]
@@ -127,6 +132,35 @@ pub(crate) struct RequestSubmitArgs {
     pub(crate) timeout_secs: u64,
     #[arg(long, default_value_t = 1)]
     pub(crate) poll_secs: u64,
+}
+
+#[derive(clap::Args)]
+#[command(group(clap::ArgGroup::new("selection").required(true).multiple(true).args(["trigger_id", "agent_did"])))]
+pub(crate) struct RequestStopBacklogArgs {
+    #[arg(long)]
+    pub(crate) home: Option<PathBuf>,
+    #[arg(long)]
+    pub(crate) graphql: Option<String>,
+    #[arg(long)]
+    pub(crate) node_did: Option<String>,
+    #[arg(long, help = "Stop the requests this trigger caused")]
+    pub(crate) trigger_id: Option<String>,
+    #[arg(long, help = "Stop the requests of this agent")]
+    pub(crate) agent_did: Option<String>,
+    #[arg(
+        long,
+        default_value_t = 1000,
+        value_parser = clap::value_parser!(u64).range(1..=10_000),
+        help = "Most requests to stop in this run"
+    )]
+    pub(crate) limit: u64,
+    #[arg(
+        long,
+        value_enum,
+        default_value_t = OutputFormat::Text,
+        help = "Output format; use json for scripts"
+    )]
+    pub(crate) output: OutputFormat,
 }
 
 #[derive(clap::Args)]
