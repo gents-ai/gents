@@ -1,8 +1,19 @@
-import { useRef, useState, type ReactElement, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { NodeAvatar, nodeAvatarOf } from "./AgentAvatar";
 import { ArrowUpRight, Copy, MessageSquarePlus, Play } from "lucide-react";
 import { toast } from "sonner";
-import type { NodeView } from "../../hooks/fleetStore";
+import type { SessionSummary } from "@source-inc/gents-desktop-client";
+import { nodeOf, sessionKeyOf, type NodeView } from "../../hooks/fleetStore";
 import {
   HoverCard,
   HoverCardContent,
@@ -28,7 +39,19 @@ import { closestWindow, resetsIn, usageLevel, UsageRing } from "./agent/Provider
 import { Skeleton } from "@gents/ui/components/skeleton";
 import { SUBSCRIPTION } from "./agent/inferenceKinds";
 import { InferenceSummary, OnlineStatus } from "./NodeFacts";
-import { useHomeDid, useNodeReach } from "@/hooks/useClient";
+import {
+  useHomeDid,
+  useNodeCount,
+  useNodeReach,
+  useSelectedNodeDid,
+} from "@/hooks/useClient";
+import { useFleet } from "@/hooks/useFleet";
+import { useSessionQuestions } from "@/hooks/useSessionQuestions";
+import { turnLabel } from "@/lib/live";
+import { useMediaQuery } from "@/lib/media";
+import { useIsNew } from "@/lib/seen";
+import { SessionStatus } from "./SessionStatus";
+import { useMinute, when } from "./time";
 import { isLocalNode } from "@/lib/firstRun";
 import { useLocalServerRun } from "./agent/LocalServer";
 import { useHomeFolder } from "@/hooks/useHomeFolder";
@@ -554,5 +577,205 @@ function NewSessionWith({
     >
       <MessageSquarePlus className="size-3" /> New session
     </button>
+  );
+}
+
+const OPEN_AFTER = 500;
+/* once a card of a list shows, its neighbor's opens this soon: long enough
+   that a row crossed on the way to the card doesn't take it */
+const NEXT_AFTER = 80;
+
+/** Whether cards open here at all: not where nothing hovers, as on a touch
+    layout, where a row's tap goes to its session. */
+const useHoverCards = () => !useMediaQuery("(hover: none)");
+
+type CardGroup = {
+  /** the session whose card shows */
+  open: string | null;
+  show: (key: string, shown: boolean) => void;
+};
+const SessionCardGroup = createContext<CardGroup | null>(null);
+
+/** The session cards of one list. One shows at a time, and while one shows
+    the next row's opens without the wait, so the pointer moving down the
+    list reads each. */
+export function SessionHoverCards({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const show = useCallback(
+    (key: string, shown: boolean) =>
+      setOpen((now) => (shown ? key : now === key ? null : now)),
+    [],
+  );
+  const group = useMemo(() => ({ open, show }), [open, show]);
+  return (
+    <SessionCardGroup.Provider value={group}>{children}</SessionCardGroup.Provider>
+  );
+}
+
+/** A session's details beside its row, once the pointer rests on it or it
+    has the keyboard's focus. */
+export function SessionHoverCard({
+  session,
+  suspended = false,
+  side = "right",
+  sideOffset,
+  children,
+}: {
+  session: SessionSummary;
+  /** how far from the row the card opens, where the row sits inside
+      something the card should clear */
+  sideOffset?: number;
+  /** while something else of the row's is open, as its menu: the card
+      closes and stays closed */
+  suspended?: boolean;
+  side?: "right" | "bottom" | "top" | "left";
+  children: ReactElement;
+}) {
+  const group = useContext(SessionCardGroup);
+  const offered = useHoverCards();
+  const [own, setOwn] = useState(false);
+  const key = sessionKeyOf(session);
+  const open = (group ? group.open === key : own) && !suspended;
+  const show = group?.show;
+  const setOpen = useCallback(
+    (shown: boolean) => (show ? show(key, shown) : setOwn(shown)),
+    [show, key],
+  );
+  /* as on a node's card: a row followed with a mouse leaves the pointer on
+     it, and the card must not open over the session it led to until the
+     pointer leaves and returns */
+  const followed = useRef(false);
+  const pressedBy = useRef<string | null>(null);
+  useEffect(() => {
+    if (suspended) setOpen(false);
+  }, [suspended, setOpen]);
+  if (!offered) return children;
+  return (
+    <HoverCard
+      open={open}
+      onOpenChange={(next) => setOpen(next && !suspended && !followed.current)}
+    >
+      <HoverCardTrigger
+        delay={group?.open ? NEXT_AFTER : OPEN_AFTER}
+        render={children}
+        onPointerDown={(event) => {
+          pressedBy.current = event.pointerType;
+        }}
+        onClick={(event) => {
+          const parked =
+            event.detail > 0 &&
+            pressedBy.current !== null &&
+            pressedBy.current !== "touch";
+          pressedBy.current = null;
+          if (!parked) return;
+          followed.current = true;
+          setOpen(false);
+        }}
+        onPointerLeave={() => {
+          followed.current = false;
+        }}
+      />
+      <HoverCardContent
+        side={side}
+        align="start"
+        sideOffset={sideOffset}
+        /* its top at the row's */
+        alignOffset={0}
+        className="w-80"
+        data-testid="session-hover-card"
+      >
+        <SessionFacts session={session} />
+      </HoverCardContent>
+    </HoverCard>
+  );
+}
+
+const fullDate = (iso: string | null) =>
+  iso
+    ? new Date(iso).toLocaleString(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : null;
+
+/* in the card's content, so it reads the app only once the card is open */
+function SessionFacts({ session: c }: { session: SessionSummary }) {
+  const node = useFleet((s) => nodeOf(s, c.nodeDid));
+  const nodes = useNodeCount();
+  const selected = useSelectedNodeDid();
+  const fresh = useIsNew(c);
+  const asked = useSessionQuestions(c).length > 0;
+  const now = useMinute();
+  const title = c.title ?? "Untitled session";
+  const agent = agentOf(node, c.agentDid);
+  const state = asked
+    ? "Waiting on your answer"
+    : (turnLabel(c.turnState) ?? "Finished") + (fresh ? " · new since you looked" : "");
+  const started = fullDate(c.createdAt);
+  const active = fullDate(c.updatedAt);
+  return (
+    <>
+      <a
+        href={href({ name: "session", sessionId: c.sessionId, nodeDid: c.nodeDid })}
+        className={cn(
+          /* the row's own size: the card is the row read in full, not a page's heading */
+          "line-clamp-4 text-xs leading-snug font-medium wrap-anywhere text-foreground",
+          LINK,
+        )}
+      >
+        {title}
+      </a>
+      <Facts>
+        <Line
+          label="Agent"
+          to={
+            agent
+              ? {
+                  name: "agent",
+                  nodeDid: c.nodeDid,
+                  section: "agents",
+                  item: agent.agentDid,
+                }
+              : undefined
+          }
+        >
+          {agentName(c.agentDid, node)}
+        </Line>
+        {/* one node, the active one, is no news */}
+        {(nodes > 1 || c.nodeDid !== selected) && (
+          <Line
+            label="Node"
+            title={c.nodeDid}
+            to={node ? nodeSection(c.nodeDid, "agent") : undefined}
+          >
+            {node ? (node.node.displayName ?? node.label) : shortDid(c.nodeDid)}
+          </Line>
+        )}
+        <Line label="State">
+          <span className="flex min-w-0 items-center gap-1.5">
+            {/* the words beside it say the same */}
+            <span aria-hidden className="grid shrink-0">
+              <SessionStatus turnState={c.turnState} fresh={fresh} />
+            </span>
+            <span className="truncate">{state}</span>
+          </span>
+        </Line>
+        {(started || active) && (
+          <Line
+            label={started ? "Started" : "Active"}
+            title={[started && `Started ${started}`, active && `Last active ${active}`]
+              .filter(Boolean)
+              .join(" · ")}
+          >
+            {[
+              started && when(c.createdAt, now),
+              active && `${started ? "last active " : ""}${when(c.updatedAt, now)}`,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </Line>
+        )}
+      </Facts>
+    </>
   );
 }
