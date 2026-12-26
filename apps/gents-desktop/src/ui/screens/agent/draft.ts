@@ -123,6 +123,8 @@ export function useDraft<T extends object>(
   };
 }
 
+export type DraftState<T extends object> = ReturnType<typeof useDraft<T>>;
+
 export const fromLines = (text: string) =>
   text
     .split(/[\n,]/)
