@@ -9,6 +9,7 @@ use gents_protocol::file_changes::content_hash;
 use gents_protocol::operations::document::{
     DocumentDeleteError, DocumentDeletePreview, DocumentDeleteReceipt, OperationActor,
 };
+use gents_protocol::operations::NextCall;
 use gents_session::session::output_render::ordered;
 use gents_store::config_client::{ConfigClientError, TransactionFailure};
 
@@ -676,29 +677,26 @@ fn delete_guidance(
         ),
         error => gents_protocol::error_chain::ErrorChain(error).to_string(),
     };
-    let requested = |collection: &str| {
-        targets
-            .iter()
-            .find(|(_, target, _)| target.collection().graphql_type() == collection)
-            .map(|(resource, _, _)| resource.as_str())
-    };
-    let next_call = match error {
+    let missing = match error {
         DocumentDeleteError::TargetMissing { collection, .. } => {
-            requested(collection).map(|resource| json!({"argv":[resource,"list"]}))
+            SelfConfigTarget::from_collection_name(collection)
         }
-        DocumentDeleteError::StillReferenced { collection, id, .. } => HELP_INDEX
-            .iter()
-            .find(|(resource, _)| {
-                matches!(
-                    cleanup_target(resource),
-                    Ok(CleanupTarget::Document(target))
-                        if target.collection().graphql_type() == *collection
-                )
-            })
-            .map(|(resource, _)| json!({"argv":[resource,"get"],"target_id":id})),
         _ => None,
-    }
-    .unwrap_or_else(|| json!({"argv":["help","cleanup"]}));
+    };
+    let next_call = missing
+        .or_else(|| targets.first().map(|(_, target, _)| *target))
+        .and_then(|target| delete::recovery(error, target))
+        .and_then(|recovery| match recovery.next_call {
+            NextCall::VerbHelp { .. } => None,
+            call => {
+                let mut call = guidance::next_call(call);
+                if let Some(id) = recovery.document {
+                    call["target_id"] = json!(id);
+                }
+                Some(call)
+            }
+        })
+        .unwrap_or_else(|| json!({"argv":["help","cleanup"]}));
     CommandGuidance { message, next_call }
 }
 
@@ -753,26 +751,10 @@ pub(super) fn cleanup_target_granted_with_catalog(
 }
 
 pub(super) fn cleanup_target(name: &str) -> Result<CleanupTarget> {
-    Ok(match name {
-        "agent" => CleanupTarget::Document(SelfConfigTarget::Agent),
-        "context" => CleanupTarget::Document(SelfConfigTarget::AgentContext),
-        "tools" => CleanupTarget::Document(SelfConfigTarget::Tools),
-        "agent-target" => CleanupTarget::Document(SelfConfigTarget::AgentTarget),
-        "profile" => CleanupTarget::Document(SelfConfigTarget::InferenceProfile),
-        "sampling" => CleanupTarget::Document(SelfConfigTarget::InferenceSampling),
-        "execution" => CleanupTarget::Document(SelfConfigTarget::InferenceExecution),
-        "retry-policy" => CleanupTarget::Document(SelfConfigTarget::InferenceRetryPolicy),
-        "compaction" => CleanupTarget::Document(SelfConfigTarget::Compaction),
-        "backend" => CleanupTarget::Document(SelfConfigTarget::InferenceBackend),
-        "mcp-service" => CleanupTarget::Document(SelfConfigTarget::ToolServiceRegistry),
-        "task" => CleanupTarget::Document(SelfConfigTarget::Task),
-        "schedule" => CleanupTarget::Document(SelfConfigTarget::Schedule),
-        "trigger" => CleanupTarget::Document(SelfConfigTarget::Trigger),
-        "event-source" => CleanupTarget::Document(SelfConfigTarget::EventSource),
-        "datastore" => CleanupTarget::Document(SelfConfigTarget::DatastoreToolSurface),
-        "skill" => CleanupTarget::Document(SelfConfigTarget::Skill),
-        "page" => CleanupTarget::Document(SelfConfigTarget::Page),
-        "source" => CleanupTarget::Source,
-        other => bail!("unknown cleanup resource {other:?}; see [\"help\",\"cleanup\"]"),
-    })
+    if name == "source" {
+        return Ok(CleanupTarget::Source);
+    }
+    SelfConfigTarget::from_resource(name)
+        .map(CleanupTarget::Document)
+        .with_context(|| format!("unknown cleanup resource {name:?}; see [\"help\",\"cleanup\"]"))
 }

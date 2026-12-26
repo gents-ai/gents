@@ -1,5 +1,4 @@
 use anyhow::Result;
-use gents_protocol::operations::inference::InferenceDocument;
 
 use crate::cli::*;
 
@@ -32,7 +31,7 @@ pub(crate) async fn dispatch(command: ConfigCommand, edge: edge::Edge) -> Result
             BackendCommand::Pool(args) => backend::backend_pool(args).await,
             BackendCommand::List(args) => crud::config_list(crud::BACKEND_SPEC, args).await,
             BackendCommand::Show(args) => crud::config_show(crud::BACKEND_SPEC, args).await,
-            BackendCommand::Rm(args) => crud::inference_rm(InferenceDocument::Backend, args).await,
+            BackendCommand::Rm(args) => crud::config_rm(crud::BACKEND_SPEC, args).await,
         },
         ConfigCommand::Agent { command } => match command {
             AgentCommand::Set(args) => behavior::agent_set(args).await,
@@ -60,7 +59,7 @@ pub(crate) async fn dispatch(command: ConfigCommand, edge: edge::Edge) -> Result
             ToolsConfigCommand::Set(args) => tools::tools_set(args).await,
             ToolsConfigCommand::List(args) => crud::config_list(crud::TOOLS_SPEC, args).await,
             ToolsConfigCommand::Show(args) => crud::config_show(crud::TOOLS_SPEC, args).await,
-            ToolsConfigCommand::Rm(args) => tools::tools_rm(args).await,
+            ToolsConfigCommand::Rm(args) => crud::config_rm(crud::TOOLS_SPEC, args).await,
             ToolsConfigCommand::AgentTargetEntry(args) => tools::agent_target_entry_command(args),
             ToolsConfigCommand::Explain(command) => crate::commands::tools::dispatch(command).await,
         },
@@ -69,9 +68,7 @@ pub(crate) async fn dispatch(command: ConfigCommand, edge: edge::Edge) -> Result
             InferenceProfileCommand::SetAccount(args) => profile::profile_set_account(args).await,
             InferenceProfileCommand::List(args) => profile::profile_list(args).await,
             InferenceProfileCommand::Show(args) => profile::profile_show(args).await,
-            InferenceProfileCommand::Rm(args) => {
-                crud::inference_rm(InferenceDocument::Profile, args).await
-            }
+            InferenceProfileCommand::Rm(args) => crud::config_rm(crud::PROFILE_SPEC, args).await,
         },
         ConfigCommand::Trigger { command } => match command {
             ConfigTriggerCommand::List(args) => crud::config_list(crud::TRIGGER_SPEC, args).await,

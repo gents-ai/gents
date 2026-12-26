@@ -46,6 +46,44 @@ async fn config_tools_list_show_and_remove_canonical_document() -> Result<()> {
         ],
     )?;
     assert_list_show_rm(&home, &graphql, "tools", "Tools", "tools_id", "extra-tools").await?;
+
+    let profile = init["inference_profile_id"]
+        .as_str()
+        .context("init reports its profile")?;
+    let shown = run_cli_json(
+        &home,
+        &["config", "profile", "show", "--graphql", &graphql, profile],
+    )?;
+    let backend = shown["backend_id"].as_str().context("profile backend")?;
+    let remove = |command: &str, id: &str| {
+        run_cli_failure_stderr(&home, &["config", command, "rm", "--graphql", &graphql, id])
+    };
+    let in_use = remove("backend", backend)?;
+    assert!(
+        in_use.contains("refused: after the delete, InferenceProfile")
+            && in_use.contains("Next: gents config profile show "),
+        "{in_use}"
+    );
+    for (command, next) in [
+        ("backend", "Next: gents config backend list"),
+        ("profile", "Next: gents config profile list"),
+        ("tools", "Next: gents config tools list"),
+    ] {
+        let missing = remove(command, "absent")?;
+        assert!(missing.contains(next), "{command}: {missing}");
+    }
+    let contexts = graphql_query(&graphql, "{ AgentContext { tools_id } }").await?;
+    let selected = contexts["data"]["AgentContext"]
+        .as_array()
+        .context("agent contexts")?
+        .iter()
+        .find_map(|context| context["tools_id"].as_str().filter(|id| !id.is_empty()))
+        .context("a Tools document referenced by an AgentContext")?;
+    let selected = remove("tools", selected)?;
+    assert!(
+        selected.contains("Next: gents utils data query find --collection AgentContext"),
+        "the reference to correct is the Context's, not the Tools': {selected}"
+    );
     drop(server);
     Ok(())
 }

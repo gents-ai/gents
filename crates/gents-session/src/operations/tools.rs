@@ -4,8 +4,7 @@
 
 use crate::agent_operations::tools_operation::{finish, save_tools, ToolsActor};
 use crate::agent_operations::OperatorGrants;
-use gents_inference::resolved::ProviderProfilePolicy;
-use gents_protocol::operations::document::{DocumentDeleteReceipt, OperationActor};
+use gents_protocol::operations::document::OperationActor;
 use gents_protocol::operations::tools::{ToolsOperationError, ToolsSaveInput};
 use gents_store::config_client::ConfigAccess;
 
@@ -55,27 +54,4 @@ pub async fn preview_save(
     installed: Option<InstalledPlugins<'_>>,
 ) -> Result<ToolsReceipt, ToolsOperationError> {
     run(access, owner, input, installed, false).await
-}
-
-/// A person's delete: one call, scoped to `owner`.
-pub async fn delete(
-    access: &ConfigAccess,
-    owner: &str,
-    tools_id: &str,
-) -> Result<DocumentDeleteReceipt, ToolsOperationError> {
-    let targets = [(
-        gents_documents::patch::SelfConfigTarget::Tools.collection(),
-        tools_id.to_owned(),
-    )];
-    gents_documents::operations::delete::delete(
-        access,
-        "operations.tools.delete",
-        owner,
-        &targets,
-        OperationActor::User,
-        None,
-        &ProviderProfilePolicy,
-    )
-    .await
-    .map_err(ToolsOperationError::Delete)
 }

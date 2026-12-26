@@ -1,6 +1,4 @@
-use gents_protocol::operations::document::{
-    DocumentDeleteReceipt, DocumentOperationError, DocumentReceipt, OperationActor, WriteMode,
-};
+use gents_protocol::operations::document::{DocumentOperationError, DocumentReceipt, WriteMode};
 use gents_protocol::operations::mcp_service::{
     EndpointHost, EndpointScheme, EndpointStorage, McpRegisterInput, McpServiceOperationError,
     StoredToggle, Toggle,
@@ -275,30 +273,4 @@ pub async fn save(
 /// saves one.
 pub fn document_patch(document: &ToolServiceRegistry) -> anyhow::Result<SelfConfigPatch> {
     super::write::whole_document_patch(SelfConfigTarget::ToolServiceRegistry, document)
-}
-
-/// Deletes one MCP service of `owner` through the one document delete.
-pub async fn delete(
-    access: &ConfigAccess,
-    actor: OperationActor,
-    owner: &str,
-    service_id: &str,
-    digest: Option<&str>,
-    policy: &dyn AdvertisedProfilePolicy,
-) -> Result<DocumentDeleteReceipt, McpServiceFailure> {
-    let targets = [(
-        SelfConfigTarget::ToolServiceRegistry.collection(),
-        service_id.to_owned(),
-    )];
-    super::delete::delete(
-        access,
-        "operations.mcp_service.delete",
-        owner,
-        &targets,
-        actor,
-        digest,
-        policy,
-    )
-    .await
-    .map_err(|error| OperationFailure::Operation(McpServiceOperationError::Delete(error)))
 }

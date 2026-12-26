@@ -29,7 +29,6 @@ fn confirmed_delete_prunes_locally_and_warns_when_refresh_fails() {
         &last_mutation_error,
         Err(anyhow!("replica unavailable")),
         "delete task",
-        "config_task_delete",
         "deleted",
         |rows| rows.tasks.retain(|row| row.task_id != "deleted"),
     );

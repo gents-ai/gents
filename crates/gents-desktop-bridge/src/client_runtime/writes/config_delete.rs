@@ -1,43 +1,36 @@
 use std::sync::RwLock as StdRwLock;
 
-use anyhow::{bail, Result};
+use anyhow::Result;
 
 use super::ClientRuntime;
+use gents_documents::patch::SelfConfigTarget;
 use gents_observe::client_projection::observe::ObservedStore;
 use gents_observe::client_projection::store::{ClientStore, ClientStoreRows};
+use gents_session::operations::document;
+use gents_store::client_error::delete_operation_failure;
 
 #[cfg(test)]
 mod tests;
 
 impl ClientRuntime {
     pub async fn delete_skill(&self, skill_id: &str, source_node_did: &str) -> Result<()> {
-        let access = self.operator_access(source_node_did)?;
-        let deleted =
-            gents_observe::client_operations::delete_skill_on(&access, source_node_did, skill_id)
-                .await;
-        self.finish_config_delete(
-            deleted.map(|_| ()),
+        self.delete_document(
+            SelfConfigTarget::Skill,
             "delete skill",
-            "config_skill_delete",
             skill_id,
             source_node_did,
             |rows| {
                 rows.skills
-                    .retain(|row| !(row.skill_id == skill_id && row.node_did == source_node_did))
+                    .retain(|row| row.skill_id != skill_id || row.node_did != source_node_did)
             },
         )
         .await
     }
 
     pub async fn delete_task(&self, task_id: &str, source_node_did: &str) -> Result<()> {
-        let access = self.operator_access(source_node_did)?;
-        let deleted =
-            gents_observe::client_operations::delete_task_on(&access, source_node_did, task_id)
-                .await;
-        self.finish_config_delete(
-            confirm_deleted(deleted, "Task", "task_id", task_id),
+        self.delete_document(
+            SelfConfigTarget::Task,
             "delete task",
-            "config_task_delete",
             task_id,
             source_node_did,
             |rows| rows.tasks.retain(|row| row.task_id != task_id),
@@ -46,17 +39,9 @@ impl ClientRuntime {
     }
 
     pub async fn delete_schedule(&self, schedule_id: &str, source_node_did: &str) -> Result<()> {
-        let access = self.operator_access(source_node_did)?;
-        let deleted = gents_observe::client_operations::delete_schedule_on(
-            &access,
-            source_node_did,
-            schedule_id,
-        )
-        .await;
-        self.finish_config_delete(
-            confirm_deleted(deleted, "Schedule", "schedule_id", schedule_id),
+        self.delete_document(
+            SelfConfigTarget::Schedule,
             "delete schedule",
-            "config_schedule_delete",
             schedule_id,
             source_node_did,
             |rows| rows.schedules.retain(|row| row.schedule_id != schedule_id),
@@ -65,20 +50,30 @@ impl ClientRuntime {
     }
 
     pub async fn delete_trigger(&self, trigger_id: &str, source_node_did: &str) -> Result<()> {
-        let access = self.operator_access(source_node_did)?;
-        let deleted = gents_observe::client_operations::delete_trigger_on(
-            &access,
-            source_node_did,
-            trigger_id,
-        )
-        .await;
-        self.finish_config_delete(
-            confirm_deleted(deleted, "Trigger", "trigger_id", trigger_id),
+        self.delete_document(
+            SelfConfigTarget::Trigger,
             "delete trigger",
-            "config_trigger_delete",
             trigger_id,
             source_node_did,
             |rows| rows.triggers.retain(|row| row.trigger_id != trigger_id),
+        )
+        .await
+    }
+
+    pub async fn delete_event_source(
+        &self,
+        event_source_id: &str,
+        source_node_did: &str,
+    ) -> Result<()> {
+        self.delete_document(
+            SelfConfigTarget::EventSource,
+            "delete event source",
+            event_source_id,
+            source_node_did,
+            |rows| {
+                rows.event_sources
+                    .retain(|row| row.event_source_id != event_source_id)
+            },
         )
         .await
     }
@@ -88,17 +83,9 @@ impl ClientRuntime {
         backend_id: &str,
         source_node_did: &str,
     ) -> Result<()> {
-        let access = self.operator_access(source_node_did)?;
-        let deleted = gents_observe::client_operations::delete_inference_backend_on(
-            &access,
-            source_node_did,
-            backend_id,
-        )
-        .await;
-        self.finish_config_delete(
-            confirm_deleted(deleted, "InferenceBackend", "backend_id", backend_id),
+        self.delete_document(
+            SelfConfigTarget::InferenceBackend,
             "delete inference backend",
-            "config_backend_delete",
             backend_id,
             source_node_did,
             |rows| {
@@ -114,17 +101,9 @@ impl ClientRuntime {
         profile_id: &str,
         source_node_did: &str,
     ) -> Result<()> {
-        let access = self.operator_access(source_node_did)?;
-        let deleted = gents_observe::client_operations::delete_inference_profile_on(
-            &access,
-            source_node_did,
-            profile_id,
-        )
-        .await;
-        self.finish_config_delete(
-            confirm_deleted(deleted, "InferenceProfile", "profile_id", profile_id),
+        self.delete_document(
+            SelfConfigTarget::InferenceProfile,
             "delete inference profile",
-            "config_profile_delete",
             profile_id,
             source_node_did,
             |rows| {
@@ -136,14 +115,9 @@ impl ClientRuntime {
     }
 
     pub async fn delete_tools(&self, tools_id: &str, source_node_did: &str) -> Result<()> {
-        let access = self.operator_access(source_node_did)?;
-        let deleted =
-            gents_observe::client_operations::delete_tools_on(&access, source_node_did, tools_id)
-                .await;
-        self.finish_config_delete(
-            deleted.map(|_| ()),
+        self.delete_document(
+            SelfConfigTarget::Tools,
             "delete tools",
-            "config_tools_delete",
             tools_id,
             source_node_did,
             |rows| {
@@ -155,17 +129,9 @@ impl ClientRuntime {
     }
 
     pub async fn delete_tool_service(&self, service_id: &str, source_node_did: &str) -> Result<()> {
-        let access = self.operator_access(source_node_did)?;
-        let deleted = gents_observe::client_operations::delete_tool_service_registry_on(
-            &access,
-            source_node_did,
-            service_id,
-        )
-        .await;
-        self.finish_config_delete(
-            deleted.map(|_| ()),
+        self.delete_document(
+            SelfConfigTarget::ToolServiceRegistry,
             "delete tool service",
-            "config_tool_service_delete",
             service_id,
             source_node_did,
             |rows| {
@@ -177,14 +143,9 @@ impl ClientRuntime {
     }
 
     pub async fn delete_agent(&self, agent_did: &str, source_node_did: &str) -> Result<()> {
-        let access = self.operator_access(source_node_did)?;
-        let deleted =
-            gents_observe::client_operations::delete_agent_on(&access, source_node_did, agent_did)
-                .await;
-        self.finish_config_delete(
-            confirm_deleted(deleted, "Agent", "agent_did", agent_did),
+        self.delete_document(
+            SelfConfigTarget::Agent,
             "delete agent",
-            "config_agent_delete",
             agent_did,
             source_node_did,
             |rows| {
@@ -196,17 +157,9 @@ impl ClientRuntime {
     }
 
     pub async fn delete_context(&self, context_id: &str, source_node_did: &str) -> Result<()> {
-        let access = self.operator_access(source_node_did)?;
-        let deleted = gents_observe::client_operations::delete_agent_context_on(
-            &access,
-            source_node_did,
-            context_id,
-        )
-        .await;
-        self.finish_config_delete(
-            confirm_deleted(deleted, "AgentContext", "context_id", context_id),
+        self.delete_document(
+            SelfConfigTarget::AgentContext,
             "delete context",
-            "config_context_delete",
             context_id,
             source_node_did,
             |rows| rows.contexts.retain(|row| row.context_id != context_id),
@@ -214,51 +167,36 @@ impl ClientRuntime {
         .await
     }
 
-    async fn finish_config_delete(
+    async fn delete_document(
         &self,
-        result: Result<()>,
-        action_label: &str,
+        target: SelfConfigTarget,
         action: &str,
-        row_id: &str,
+        id: &str,
         source_node_did: &str,
         prune: impl FnOnce(&mut ClientStoreRows),
     ) -> Result<()> {
-        match result {
-            Ok(()) => {
-                let refresh_result = self.refresh_node(source_node_did).await;
-                complete_confirmed_delete(
-                    self.stores.ensure(source_node_did).as_ref(),
-                    &self.last_mutation_error,
-                    refresh_result,
-                    action_label,
-                    action,
-                    row_id,
-                    prune,
-                );
-                Ok(())
-            }
-            Err(error) => Err(self.record_mutation_error(action_label, error)),
+        let access = self.operator_access(source_node_did)?;
+        if let Err(error) = document::delete(&access, source_node_did, target, id).await {
+            let next = document::recovery(&error, target).map(|recovery| recovery.next_call);
+            return Err(self.record_mutation_error(action, delete_operation_failure(error, next)));
         }
+        let refresh_result = self.refresh_node(source_node_did).await;
+        complete_confirmed_delete(
+            self.stores.ensure(source_node_did).as_ref(),
+            &self.last_mutation_error,
+            refresh_result,
+            action,
+            id,
+            prune,
+        );
+        Ok(())
     }
-}
-
-pub(super) fn confirm_deleted(
-    deleted: Result<usize>,
-    document: &str,
-    key: &str,
-    id: &str,
-) -> Result<()> {
-    if deleted? == 0 {
-        bail!("no {document} document with {key} {id:?}");
-    }
-    Ok(())
 }
 
 fn complete_confirmed_delete(
     store: &ObservedStore,
     last_mutation_error: &StdRwLock<Option<String>>,
     refresh_result: Result<crate::client_runtime::StoreRefresh>,
-    action_label: &str,
     action: &str,
     row_id: &str,
     prune: impl FnOnce(&mut ClientStoreRows),
@@ -270,9 +208,8 @@ fn complete_confirmed_delete(
                 .expect("mutation error lock poisoned") = None;
         }
         Err(error) => {
-            let warning = format!(
-                "{action_label} succeeded, but refreshing the source snapshot failed: {error}"
-            );
+            let warning =
+                format!("{action} succeeded, but refreshing the source snapshot failed: {error}");
             *last_mutation_error
                 .write()
                 .expect("mutation error lock poisoned") = Some(warning);

@@ -3,6 +3,8 @@ use gents_desktop_bridge::client_runtime::ClientRuntime;
 use gents_documents::{
     Agent, InferenceBackend, InferenceProfile, Node, Schedule, SkillDocument, Task, Tools, Trigger,
 };
+use gents_protocol::operations::NextCall;
+use gents_store::client_error::{BridgeError, BridgeErrorCode};
 use gents_store::client_journal::paths::DesktopPaths;
 use serde_json::json;
 use std::sync::Arc;
@@ -433,11 +435,32 @@ async fn enrolled_desktop_saves_agent_with_on_prem_profile() -> Result<()> {
         .delete_inference_backend("local-desktop", node_did)
         .await
         .expect_err("deleting a backend used by a profile must fail");
-    let bridge = gents_store::client_error::BridgeError::classify_transport_error(error);
+    let bridge = BridgeError::classify_transport_error(error);
     assert!(
         bridge.message.contains("profile-desktop") && bridge.message.contains("local-desktop"),
         "expected dependent profile and backend in message: {}",
         bridge.message
+    );
+    assert_eq!(bridge.operation_code.as_deref(), Some("still_referenced"));
+    assert_eq!(
+        bridge.next_call.as_deref(),
+        Some(
+            &NextCall::Inspect {
+                resource: "profile"
+            }
+            .into()
+        )
+    );
+    let missing = core
+        .delete_task("absent", node_did)
+        .await
+        .expect_err("deleting an absent task must fail");
+    let missing = BridgeError::classify_transport_error(missing);
+    assert_eq!(missing.code, BridgeErrorCode::NotFound);
+    assert_eq!(missing.operation_code.as_deref(), Some("target_missing"));
+    assert_eq!(
+        missing.next_call.as_deref(),
+        Some(&NextCall::List { resource: "task" }.into())
     );
     assert_eq!(
         bridge.message.matches("profile-desktop").count(),

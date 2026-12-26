@@ -121,11 +121,3 @@ pub async fn upsert_inference_profile_on(
     )
     .await
 }
-
-pub async fn delete_inference_profile_on(
-    access: &ConfigAccess,
-    node_did: &str,
-    id: &str,
-) -> Result<usize> {
-    super::inference::remove_document(access, InferenceDocument::Profile, node_did, id).await
-}

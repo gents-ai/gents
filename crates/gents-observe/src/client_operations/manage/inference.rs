@@ -47,18 +47,6 @@ pub(super) async fn put_document(
     Ok(receipt.warnings)
 }
 
-pub(super) async fn remove_document(
-    access: &ConfigAccess,
-    document: InferenceDocument,
-    node_did: &str,
-    id: &str,
-) -> Result<usize> {
-    let receipt = operations::remove(access, node_did, document, id)
-        .await
-        .map_err(|error| refusal(error, document, "remove"))?;
-    Ok(usize::from(receipt.removed))
-}
-
 pub async fn upsert_inference_backend_on(
     access: &ConfigAccess,
     document: &InferenceBackend,
@@ -70,12 +58,4 @@ pub async fn upsert_inference_backend_on(
     )
     .await?;
     Ok(())
-}
-
-pub async fn delete_inference_backend_on(
-    access: &ConfigAccess,
-    node_did: &str,
-    id: &str,
-) -> Result<usize> {
-    remove_document(access, InferenceDocument::Backend, node_did, id).await
 }

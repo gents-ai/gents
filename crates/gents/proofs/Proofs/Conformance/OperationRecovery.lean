@@ -11,6 +11,7 @@ deriving instance Lean.ToJson for
   DocumentResource,
   DocumentError,
   DocumentDeleteError,
+  DeleteAddress,
   GoalError,
   InferenceDocument,
   InferenceVerb,
@@ -37,6 +38,7 @@ attribute [conformance_function]
   agentRecovery
   agentEditRecovery
   documentRecovery
+  deleteRecoveryAddress
   documentDeleteRecovery
   goalRecovery
   inferenceRecovery
