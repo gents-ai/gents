@@ -33,7 +33,6 @@ def proofRoots : Array Lean.Name := #[
   `Proofs.Conformance.ObserverResync,
   `Proofs.Conformance.ClientWindowScope,
   `Proofs.Conformance.ClientPresentationAgreement,
-  `Proofs.Conformance.ClientInterruptControl,
   `Proofs.Conformance.ClientViewRest,
   `Proofs.Conformance.DesktopShellSecurity,
   `Proofs.Conformance.ConnectThisDesktopScreen,

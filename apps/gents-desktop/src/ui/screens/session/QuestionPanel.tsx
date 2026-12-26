@@ -186,6 +186,8 @@ function QuestionForm({
   const skip = () => void send({ option_ids: [], free_text: null, skip: true });
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    /* WebKit can send the IME's final key with code 229 after compositionend. */
+    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
     const typing = event.target instanceof HTMLInputElement;
     /* an empty field has no caret to move; ← and → step through the questions */
     const caret = event.target instanceof HTMLInputElement && event.target.value !== "";

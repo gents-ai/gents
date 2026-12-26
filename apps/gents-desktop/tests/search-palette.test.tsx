@@ -13,7 +13,7 @@ import {
   SearchButton,
   SearchPalette,
 } from "../src/ui/screens/SearchPalette";
-import { node, renderIn, renderRouted, testApp } from "./app-fixture";
+import { node, publish, renderIn, renderRouted, testApp } from "./app-fixture";
 import { useExclusivePopover } from "../src/ui/hooks/useExclusivePopover";
 import { MailboxStack } from "../src/ui/screens/MailboxStack";
 import { avatarSrc } from "@/lib/avatar";
@@ -222,6 +222,67 @@ describe("the search palette", () => {
     expect(screen.getByRole("option", { name: "Go to packs" })).toHaveAttribute(
       "aria-selected",
       "true",
+    );
+  });
+
+  it.each(["keyboard", "hover"])(
+    "keeps the %s choice when a running session moves above it",
+    (input) => {
+      const first = session("first", { updatedAt: "2026-10-26T11:00:00Z" });
+      const chosen = session("chosen", { updatedAt: "2026-10-26T10:00:00Z" });
+      const live = session("live", {
+        turnState: "running",
+        updatedAt: "2026-10-26T09:00:00Z",
+      });
+      const app = testApp({
+        deployments: [node({ sessions: [first, chosen, live] })],
+        selection: { nodeDid: NODE, sessionId: "live" },
+      });
+      const view = renderRouted(
+        app,
+        { name: "session", nodeDid: NODE, sessionId: "live" },
+        () => <SearchPalette />,
+      );
+      act(() => openSearch({ kind: "session" }));
+      const box = screen.getByRole("combobox", { name: "Search" });
+      if (input === "keyboard") fireEvent.keyDown(box, { key: "ArrowDown" });
+      else fireEvent.mouseMove(screen.getByText("chosen"));
+      const row = screen.getByRole("option", { selected: true });
+      expect(row).toHaveTextContent("chosen");
+
+      const updated = { ...live, updatedAt: "2026-10-26T12:00:00Z" };
+      act(() => publish(app, [node({ sessions: [first, chosen, updated] })]));
+      expect(screen.getAllByRole("option")[0]).toHaveTextContent("live");
+      expect(box).toHaveAttribute("aria-activedescendant", row.id);
+      expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
+        "chosen",
+      );
+      fireEvent.keyDown(box, { key: "Enter" });
+      expect(view.nav().route).toEqual({
+        name: "session",
+        sessionId: "chosen",
+        nodeDid: NODE,
+      });
+    },
+  );
+
+  it("follows Show more when a group appears above it, then selects the first revealed row", () => {
+    const app = testApp({ deployments: [node()] });
+    renderIn(app, <SearchPalette />);
+    act(() => openSearch());
+    const box = screen.getByRole("combobox", { name: "Search" });
+    fireEvent.keyDown(box, { key: "ArrowUp" });
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
+      "Show 4 more",
+    );
+    act(() => publish(app, [node({ mailboxItems: [question] })]));
+    fireEvent.keyDown(box, { key: "Enter" });
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
+      "Go to packs",
+    );
+    act(() => publish(app, [node()]));
+    expect(screen.getByRole("option", { selected: true })).toHaveTextContent(
+      "Go to packs",
     );
   });
 

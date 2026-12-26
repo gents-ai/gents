@@ -72,21 +72,13 @@ async fn config_tools_list_show_and_remove_canonical_document() -> Result<()> {
         let missing = remove(command, "absent")?;
         assert!(missing.contains(next), "{command}: {missing}");
     }
-    let tools = run_cli_json(
-        &home,
-        &[
-            "config",
-            "tools",
-            "list",
-            "--graphql",
-            &graphql,
-            "--output",
-            "json",
-        ],
-    )?;
-    let selected = tools["items"][0]["tools_id"]
-        .as_str()
-        .context("agent Tools")?;
+    let contexts = graphql_query(&graphql, "{ AgentContext { tools_id } }").await?;
+    let selected = contexts["data"]["AgentContext"]
+        .as_array()
+        .context("agent contexts")?
+        .iter()
+        .find_map(|context| context["tools_id"].as_str().filter(|id| !id.is_empty()))
+        .context("a Tools document referenced by an AgentContext")?;
     let selected = remove("tools", selected)?;
     assert!(
         selected.contains("Next: gents utils data query find --collection AgentContext"),

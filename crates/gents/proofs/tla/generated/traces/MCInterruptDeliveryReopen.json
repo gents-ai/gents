@@ -1,0 +1,130 @@
+{
+  "config": "MCInterruptDeliveryReopen",
+  "constants": {
+    "Fault": "Reopen"
+  },
+  "expect": "violates StableFeedback",
+  "spec": "InterruptDelivery",
+  "steps": [
+    {
+      "action": "Commit",
+      "actor": null,
+      "after": {
+        "cancelled": false,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "initial",
+        "writing": true
+      },
+      "before": {
+        "cancelled": false,
+        "committed": false,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "initial",
+        "writing": true
+      }
+    },
+    {
+      "action": "Read",
+      "actor": null,
+      "after": {
+        "cancelled": true,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "signal",
+        "writing": true
+      },
+      "before": {
+        "cancelled": false,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "initial",
+        "writing": true
+      }
+    },
+    {
+      "action": "FinishWrite",
+      "actor": null,
+      "after": {
+        "cancelled": true,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "signal",
+        "writing": false
+      },
+      "before": {
+        "cancelled": true,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "signal",
+        "writing": true
+      }
+    },
+    {
+      "action": "Settle",
+      "actor": null,
+      "after": {
+        "cancelled": true,
+        "committed": true,
+        "display": "interrupted",
+        "failed": false,
+        "feed": false,
+        "seen": "interrupted",
+        "step": "signal",
+        "writing": false
+      },
+      "before": {
+        "cancelled": true,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "running",
+        "step": "signal",
+        "writing": false
+      }
+    },
+    {
+      "action": "Refresh",
+      "actor": null,
+      "after": {
+        "cancelled": true,
+        "committed": true,
+        "display": "running",
+        "failed": false,
+        "feed": false,
+        "seen": "interrupted",
+        "step": "signal",
+        "writing": false
+      },
+      "before": {
+        "cancelled": true,
+        "committed": true,
+        "display": "interrupted",
+        "failed": false,
+        "feed": false,
+        "seen": "interrupted",
+        "step": "signal",
+        "writing": false
+      }
+    }
+  ]
+}

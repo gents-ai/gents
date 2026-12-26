@@ -95,4 +95,29 @@ theorem only_a_takeover_that_never_applied_goes_back (pending : Pending) (start 
       start = .notCertified ∧ startPart .backup pending = .active := by
   cases pending <;> cases start <;> simp [settle, startPart]
 
+/-- Decision: a pending activation must reopen the verified genesis record
+regardless of how the device originally entered the home. The creator's
+initial activation alone may use the genesis it created locally. -/
+def activeNeedsRecord (joined pendingActivation : Bool) : Bool :=
+  joined || pendingActivation
+
+inductive RecoveryVoter where
+  | unverified
+  | notListed
+  | listed
+  deriving DecidableEq, Repr
+
+/-- External premise: Vera reports whether the certified committee of the
+successor epoch lists the proposed holder at the exact cut. Until that is
+known and true, an account vote must not be recorded: recording an ineligible
+cut would fence recovery at a later, eligible cut in the same term. -/
+def mayJournalRecovery (voter : RecoveryVoter) : Bool := decide (voter = .listed)
+
+theorem creator_reopening_pending_activation_uses_record :
+    activeNeedsRecord false true = true := rfl
+
+theorem no_vote_without_certified_membership (voter : RecoveryVoter) :
+    mayJournalRecovery voter = true → voter = .listed := by
+  cases voter <;> simp [mayJournalRecovery]
+
 end DeviceRole

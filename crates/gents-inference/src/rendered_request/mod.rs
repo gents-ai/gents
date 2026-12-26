@@ -651,7 +651,7 @@ mod tests {
     }
 
     #[nuclei::test]
-    async fn capture_block_content_key_lookup_uses_in_scan_instead_of_session_prefix_scan() {
+    async fn capture_block_content_key_lookup_uses_exact_match_instead_of_session_prefix_scan() {
         use gents_store::config_client::ConfigAccess;
         use gents_store::graphql::escape_graphql_string;
 
@@ -738,16 +738,15 @@ mod tests {
             agent_did: String::new(),
         };
 
-        // Multi-key lookup: exact composite (content_key, session_doc_id) InScan
-        // — neither the 24 unrelated session_a blocks, nor session_b's copies,
-        // nor the unbound row are fetched.
+        // Multi-key lookup: exact composite `(content_key, session_doc_id)`
+        // `ExactMatch` per alias — neither the 24 unrelated session_a blocks,
+        // nor session_b's copies, nor the unbound row are fetched.
         let multi = sink::stored_blocks_query(&scope, &[key_1.as_str(), key_2.as_str()]);
         let rows = access.read(&multi).await.unwrap();
-        let found: std::collections::BTreeMap<String, String> = rows["data"]
-            ["RenderedRequestBlock"]
-            .as_array()
-            .unwrap()
-            .iter()
+        let data = rows["data"].as_object().unwrap();
+        let found: std::collections::BTreeMap<String, String> = ["view_0", "view_1"]
+            .into_iter()
+            .flat_map(|alias| data[alias].as_array().unwrap().iter())
             .map(|row| {
                 (
                     row["content_key"].as_str().unwrap().to_owned(),
@@ -774,12 +773,10 @@ mod tests {
             "multi-key lookup must fetch only the 2 matching composite entries (docFetches={doc_fetches}, indexFetches={index_fetches}): {explain:#}"
         );
 
-        // Singleton lookup (Filter::any_of lowers to _eq): exact composite match.
+        // Singleton lookup: exact composite match.
         let single = sink::stored_blocks_query(&scope, &[key_1.as_str()]);
         let single_rows = access.read(&single).await.unwrap();
-        let single_arr = single_rows["data"]["RenderedRequestBlock"]
-            .as_array()
-            .unwrap();
+        let single_arr = single_rows["data"]["view_0"].as_array().unwrap();
         assert_eq!(single_arr.len(), 1);
         assert_eq!(single_arr[0]["_docID"].as_str(), Some(doc_a1.as_str()));
         let single_explained = access
@@ -795,6 +792,79 @@ mod tests {
         );
 
         node.shutdown().await.expect("node shutdown");
+
+        // Legacy migrated home with `(session_doc_id, content_key)` unique
+        // index plus the reconciled ordinary `(content_key, session_doc_id)`
+        // index: exact-match aliases must STILL use `ExactMatch` (1 fetch per
+        // key), never a session-wide `PrefixScan`.
+        let legacy = std::sync::Arc::new(
+            gents_store::test_support::node_builder()
+                .build()
+                .await
+                .unwrap(),
+        );
+        for policy in gents_protocol::schemas::BuiltInPolicy::ALL {
+            legacy
+                .add_dac_policy_with_counter(policy.definition(), 0)
+                .await
+                .unwrap();
+        }
+        let ids = gents_protocol::schemas::HomePolicyIds::node_store();
+        legacy
+            .add_collection(
+                &ids.render(gents_store::test_support::LEGACY_RENDERED_REQUEST_BLOCK_SDL),
+            )
+            .await
+            .unwrap();
+        gents_store::schema::ensure_runtime_schemas(&legacy)
+            .await
+            .unwrap();
+        for index in 0..48 {
+            seed_block(
+                &legacy,
+                Some(session_a),
+                &format!("legacy-unrelated-{index}"),
+            )
+            .await;
+        }
+        let (legacy_doc_1, legacy_key_1) =
+            seed_block(&legacy, Some(session_a), "legacy-shared-1").await;
+        let (legacy_doc_2, legacy_key_2) =
+            seed_block(&legacy, Some(session_a), "legacy-shared-2").await;
+        let legacy_access = ConfigAccess::local(legacy.clone());
+        let legacy_query =
+            sink::stored_blocks_query(&scope, &[legacy_key_1.as_str(), legacy_key_2.as_str()]);
+        let legacy_rows = legacy_access.read(&legacy_query).await.unwrap();
+        let legacy_data = legacy_rows["data"].as_object().unwrap();
+        let legacy_found: std::collections::BTreeMap<String, String> = ["view_0", "view_1"]
+            .into_iter()
+            .flat_map(|alias| legacy_data[alias].as_array().unwrap().iter())
+            .map(|row| {
+                (
+                    row["content_key"].as_str().unwrap().to_owned(),
+                    row["_docID"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            legacy_found,
+            std::collections::BTreeMap::from([
+                (legacy_key_1, legacy_doc_1),
+                (legacy_key_2, legacy_doc_2),
+            ])
+        );
+        let legacy_explained = legacy_access
+            .execute_with_variables(&explain_document(&legacy_query), &legacy_query.variables)
+            .await
+            .unwrap();
+        let legacy_explain = &legacy_explained["data"]["explain"];
+        let legacy_docs = sum_metric(legacy_explain, "docFetches");
+        let legacy_idx = sum_metric(legacy_explain, "indexFetches");
+        assert!(
+            legacy_docs == 2 && legacy_idx == 2,
+            "legacy migrated home must fetch only 2 exact entries without scanning session blocks (docFetches={legacy_docs}, indexFetches={legacy_idx}): {legacy_explain:#}"
+        );
+        legacy.shutdown().await.expect("legacy node shutdown");
     }
 }
 

@@ -80,7 +80,7 @@ EOF
 cat >> "$source_root/crates/consumer/Cargo.toml" <<'EOF'
 cmake-dependency = { path = "../../../cmake-dependency" }
 EOF
-export RUSTC_WRAPPER= CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=2
+export RUSTC_WRAPPER='' CARGO_BUILD_JOBS=1 RUST_TEST_THREADS=2
 for profile in debug release fast-dev; do
     cargo_profile="$profile"
     [[ "$profile" != debug ]] || cargo_profile=dev

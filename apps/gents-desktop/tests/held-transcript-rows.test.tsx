@@ -109,6 +109,22 @@ describe("held transcript history", () => {
     expect(result.current.items.map((row) => row.itemKey)).toEqual(["message-20"]);
     expect(load).toHaveBeenCalledTimes(2);
   });
+  it("does not fetch the same older page twice while the first is waiting to land", async () => {
+    const load = vi.fn().mockResolvedValue(page());
+    const { result } = renderHook(() =>
+      useHeldRows("node", "session", [message(20)], true, load),
+    );
+    const pending: (() => void)[] = [];
+    const nearTop = () => result.current.loadOlder((land) => pending.push(land));
+    await act(async () => nearTop());
+    await act(async () => nearTop());
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(result.current.loading).toBe("older");
+    act(() => pending[0]!());
+    expect(result.current.items).toEqual([message(10), message(20)]);
+    expect(result.current.loading).toBeNull();
+  });
+
   it("drops a read that a jump replaced, and settles only on the jump's own read", async () => {
     const older = deferred<SessionRowsView>();
     const around = deferred<SessionRowsView>();

@@ -6,12 +6,39 @@ when the active device is gone. Who approves a switch is
 
 namespace DeviceSwitch
 
+/-- The eligibility of a device in the committee immediately after the cut. -/
+inductive Eligibility where
+  | unenrolled
+  | pending
+  | eligible
+  deriving DecidableEq, Repr
+
+/-- A certified transport key changes what Vera requires of a successor.
+External premise: a node with a certified binding must already hold and use
+its hybrid transport key to form the holder proof; installing the key in
+local storage does not change the running host's startup credentials. A proved absent binding is
+still usable under the classical transport suite. -/
+def transportReady (bindingCertified credentialLoaded : Bool) : Bool :=
+  !bindingCertified || credentialLoaded
+
+/-- A listed voter awaiting its live transport credentials is still pending
+as a takeover candidate. -/
+def withTransport (eligibility : Eligibility) (transportReady : Bool) : Eligibility :=
+  if eligibility == .eligible && !transportReady then .pending else eligibility
+
+theorem a_certified_transport_without_a_loaded_credential_is_not_ready :
+    transportReady true false = false := rfl
+
+theorem a_voter_without_usable_transport_cannot_be_eligible :
+    withTransport .eligible false = .pending := rfl
+
 /-- A device of the home as the one that switches sees it: its transport key
 (an abstract natural, ordered as the keys' bytes are) and the height of its
 newest block. -/
 structure Candidate where
   key : Nat
   height : Nat
+  eligibility : Eligibility
   deriving DecidableEq, Repr
 
 /-- The better of two candidates: the newer block, ties to the lower key. -/
@@ -21,13 +48,14 @@ def better (a b : Candidate) : Candidate :=
   else if b.key < a.key then b else a
 
 /-- Decision: the device a switch moves the home to: the most caught-up
-candidate, so the term voids as few blocks as it can, and of equally
+eligible candidate, so the term voids as few blocks as it can, and of equally
 caught-up ones the lowest key, so every device that sees the same
 candidates picks the same one.
 External premise: vera.rs approves a takeover only on a backup whose newest
 block is at or below the cut, so the holder with the newest block is the one
 another backup approves. -/
-def chosen : List Candidate → Option Candidate
+def chosen (candidates : List Candidate) : Option Candidate :=
+  match candidates.filter (fun c => c.eligibility == .eligible) with
   | [] => none
   | c :: cs => some (cs.foldl better c)
 
@@ -65,6 +93,29 @@ def activeGone (stale answers : Bool) : Bool :=
 theorem an_answering_device_is_never_gone (stale : Bool) : activeGone stale true = false := by
   cases stale <;> rfl
 
+/-- A stale backup probes the other devices after losing its holder. Submit
+a later term to Vera only when a single active respondent names itself as
+holder and no local switch is pending. A later term must also supersede
+any undelivered outgoing handover. Verify before recording a pending
+follow so a restart uses only a certified address. An active reply always prevents a competing election. -/
+def tryFollow (uniqueActive namesPeer newer supersedesHandover settled : Bool) : Bool :=
+  uniqueActive && namesPeer && newer && supersedesHandover && settled
+
+theorem follow_needs_a_later_term (a b c d : Bool) : tryFollow a b false c d = false := by
+  simp [tryFollow]
+
+theorem pending_switch_blocks_follow (a b c d : Bool) : tryFollow a b c d false = false := by
+  simp [tryFollow]
+
+theorem undelivered_handover_protected (a b c d : Bool) :
+    tryFollow a b c false d = false := by simp [tryFollow]
+
+theorem ambiguous_holder_blocks_follow (a b c d : Bool) :
+    tryFollow false a b c d = false := by simp [tryFollow]
+
+theorem reply_names_its_sender (a b c d : Bool) :
+    tryFollow a false b c d = false := by simp [tryFollow]
+
 /-- How the successor answered the certificate of a handover. -/
 inductive Delivery where
   | tookOver
@@ -96,5 +147,16 @@ def afterDelivery : Delivery → AfterDelivery
 theorem only_a_refused_certificate_is_resumed (delivery : Delivery) :
     afterDelivery delivery = .resume ↔ delivery = .refused := by
   cases delivery <;> simp [afterDelivery]
+
+/-- Decision: the outgoing device requests the successor's signed RPC route
+only after confirmed delivery, within the remaining delivery budget.
+A route refusal or timeout leaves `afterDelivery` unchanged: the outgoing
+device must follow the certificate regardless of its ability to route RPCs.
+An unanswered certificate may still have been accepted and remains fenced. -/
+def requestFollowRoute (delivery : Delivery) : Bool :=
+  delivery == .tookOver
+
+theorem an_unanswered_successor_is_not_asked_for_a_route :
+    requestFollowRoute .unanswered = false := rfl
 
 end DeviceSwitch

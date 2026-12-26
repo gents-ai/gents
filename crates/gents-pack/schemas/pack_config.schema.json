@@ -2943,6 +2943,40 @@
           "description": "Search memory with each request's text and add the matches to its\ncontext. Requires the `memory` tool. Unset is disabled.",
           "x-gents-substitution-kind": "boolean"
         },
+        "inject_imported_sessions": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "As `inject_sessions`, for sessions imported from other programs. Unset\nis disabled.",
+          "x-gents-substitution-kind": "boolean"
+        },
+        "inject_sessions": {
+          "anyOf": [
+            {
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Add excerpts of the requester's earlier sessions with this Agent to\neach request's context. Requires the `sessions` tool and is independent\nof `inject`. Unset is disabled.",
+          "x-gents-substitution-kind": "boolean"
+        },
         "max_experience_chars": {
           "anyOf": [
             {
@@ -2977,6 +3011,24 @@
             }
           ],
           "description": "Characters of facts placed in context. Unset is 2400.",
+          "x-gents-substitution-kind": "integer"
+        },
+        "max_session_chars": {
+          "anyOf": [
+            {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            {
+              "pattern": "(^|[^$])(\\$\\$)*\\$\\{[^}]*\\}",
+              "type": "string",
+              "x-gents-note": "A ${VAR} or ${VAR:-default} substitution, resolved from the environment when the pack loads."
+            }
+          ],
+          "description": "Characters of session excerpts placed in context, native and imported\ntogether. Unset is 2400.",
           "x-gents-substitution-kind": "integer"
         },
         "top_k": {
@@ -5698,6 +5750,14 @@
       "properties": {
         "model": {
           "type": "string"
+        },
+        "options": {
+          "additionalProperties": true,
+          "description": "Fields added to every speech request for options the server takes\nbeyond the OpenAI ones, such as mlx-audio's `stream`,\n`streaming_interval`, `instruct` and `lang_code`. They may not name a\nfield Gents sets itself (`model`, `input`, `voice`, `response_format`),\nand the response must stay raw PCM.",
+          "type": [
+            "object",
+            "null"
+          ]
         },
         "sample_rate": {
           "anyOf": [

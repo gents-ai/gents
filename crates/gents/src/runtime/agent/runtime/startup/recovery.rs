@@ -197,19 +197,11 @@ fn build_recovery_report(
     match outcome.tool_calls {
         Ok(report) => {
             counts.tool_calls_recovered = report.tool_calls_recovered;
-            counts.tool_call_notifications_repaired = report.notifications_repaired;
             if report.tool_calls_recovered > 0 {
                 tracing::info!(
                     node_did = %node_did,
                     count = report.tool_calls_recovered,
                     "recovered stuck tool calls"
-                );
-            }
-            if report.notifications_repaired > 0 {
-                tracing::info!(
-                    node_did = %node_did,
-                    count = report.notifications_repaired,
-                    "repaired tool-call notifications"
                 );
             }
         }

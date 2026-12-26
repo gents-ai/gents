@@ -133,7 +133,7 @@ const initial = (): Preferences => ({
   navWidth: NAV_WIDTH.initial,
   zoom: 1,
   sentTurn: "anchor",
-  followUp: "queue",
+  followUp: "steer",
   pinnedSessions: [],
   flags: {},
   navLayout: DEFAULT_NAV_LAYOUT,

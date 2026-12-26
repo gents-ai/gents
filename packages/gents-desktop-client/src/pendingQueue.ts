@@ -21,9 +21,18 @@ export function pendingRows(
   queued: readonly PendingTurnView[],
   queue: readonly PendingQueueEntryView[] | null,
 ): PendingRow[] {
-  const listed = new Map(
-    queue?.map((entry, index) => [entry.requestId, { entry, index }]),
-  );
+  const listed = new Map<
+    string,
+    { entry: PendingQueueEntryView; index: number } | null
+  >();
+  // The displayed row can precede the physical listing. Never bind actions
+  // to an arbitrary twin when the logical id is ambiguous.
+  queue?.forEach((entry, index) => {
+    listed.set(
+      entry.requestId,
+      listed.has(entry.requestId) ? null : { entry, index },
+    );
+  });
   return queued.map((turn) => {
     if (turn.origin) return { kind: "automated", turn };
     const slot = listed.get(turn.requestId);
@@ -125,9 +134,8 @@ export type QueueSteer = Omit<
   "nodeDid" | "sessionId"
 >;
 
-/** What steering `queue[index]` takes with it: every message queued before
-    it, all steerable and run with its settings, or nothing; the runtime's
-    steer refuses anything else. */
+/** Moving the target to the front rewrites this prefix. Only the
+    target changes delivery. The earlier messages keep their order. */
 export function steerRun(
   queue: readonly PendingQueueEntryView[],
   index: number,

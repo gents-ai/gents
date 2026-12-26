@@ -126,6 +126,7 @@ where
     pub final_text: Option<String>,
     pub natural_finished: bool,
     pub final_message_doc_id: Option<String>,
+    pending_complete_turn: bool,
     pending_tool_internal_ids: Vec<String>,
     active_provider_attempt: Option<(usize, u32)>,
     active_capture_scope: Option<gents_protocol::rendered_request::CaptureScope>,
@@ -236,6 +237,7 @@ where
             final_text: None,
             natural_finished: false,
             final_message_doc_id: None,
+            pending_complete_turn: false,
             pending_tool_internal_ids: Vec::new(),
             active_provider_attempt: None,
             active_capture_scope: None,
@@ -256,6 +258,14 @@ where
 
     pub async fn validate_execution(&self) -> Result<(), L::Error> {
         self.lifecycle.validate_owned_execution().await
+    }
+
+    /// True between publishing a complete tool-free assistant turn
+    /// (`ProviderTurnReady`) and its local finish/intake decision, so graceful
+    /// shutdown lets the already-published answer finish instead of parking and
+    /// replaying a duplicate provider turn.
+    pub fn awaiting_complete_turn_finish(&self) -> bool {
+        self.pending_complete_turn
     }
 
     pub async fn next_flush_deadline(&self) -> Option<crate::rt::time::Instant> {
@@ -330,6 +340,7 @@ where
                     .await;
                 self.active_provider_attempt = Some((turn, attempt));
                 self.active_capture_scope = Some(capture_scope);
+                self.pending_complete_turn = false;
                 Ok(StreamAction::Continue)
             }
             Ok(LoopStreamItem::ProviderTurnReady {
@@ -354,6 +365,7 @@ where
                 if published.accepted_tools.len() != self.pending_tool_internal_ids.len() {
                     return Err(StreamProcessorError::AcceptedToolBindingsMismatch);
                 }
+                let accepted_tools_empty = published.accepted_tools.is_empty();
                 let accepted = self
                     .pending_tool_internal_ids
                     .drain(..)
@@ -367,6 +379,7 @@ where
                 self.final_message_doc_id = Some(published.message_doc_id);
                 self.active_provider_attempt = None;
                 self.active_capture_scope = None;
+                self.pending_complete_turn = accepted_tools_empty;
                 self.assistant_turn = AssistantTurnAccumulator::default();
                 self.committed_text_len = self.streamed_text.len();
                 Ok(StreamAction::Continue)
@@ -467,6 +480,7 @@ where
                     .await;
                 let finished = matches!(result, Ok(crate::loop_stream::FinishOrIntake::Finished));
                 let _ = reply.send(result);
+                self.pending_complete_turn = false;
                 if finished {
                     self.lifecycle.record_end_reason(
                         crate::request_end_reason::request_end_reason(stop_reason),
@@ -479,6 +493,7 @@ where
                 }
             }
             Ok(LoopStreamItem::Final { text, stop_reason }) => {
+                self.pending_complete_turn = false;
                 self.lifecycle
                     .record_end_reason(crate::request_end_reason::request_end_reason(stop_reason));
                 self.assistant_turn.reconcile_text(&text);
@@ -562,10 +577,14 @@ where
                     }
                     Err(error) => Err(StreamProcessorError::hook(error)),
                 };
+                if !matches!(&result, Ok(published) if published.folded.is_empty()) {
+                    self.pending_complete_turn = false;
+                }
                 let _ = reply.send(result);
                 Ok(StreamAction::Continue)
             }
             Ok(LoopStreamItem::OutputObligationPending { reminder }) => {
+                self.pending_complete_turn = false;
                 self.flush_pending().await?;
                 let key =
                     gents_protocol::output::authored::output_obligation_key(self.authored_index);
@@ -1280,6 +1299,105 @@ mod tests {
                     })
                     .collect()
             },
+        );
+    }
+
+    #[nuclei::test]
+    async fn steering_boundary_clears_pending_complete_turn_on_continuation() {
+        use std::collections::VecDeque;
+        use std::sync::Mutex;
+
+        use crate::loop_stream::{FoldedPrompt, LoopStreamItem};
+        use crate::test_support::doubles::{
+            SteeringProcessorHookDouble, StreamProcessorLifecycleDouble,
+            StreamProcessorWriterDouble,
+        };
+
+        let hook = SteeringProcessorHookDouble {
+            responses: Mutex::new(VecDeque::from([
+                Ok(Vec::new()),
+                Ok(vec![FoldedPrompt {
+                    key: "steering-1".to_owned(),
+                    message: Message::user("follow up before finish"),
+                }]),
+                Err("steering read failed".to_owned()),
+            ])),
+        };
+        let writer = StreamProcessorWriterDouble;
+        let mut lifecycle = StreamProcessorLifecycleDouble;
+        let mut processor = super::StreamProcessor::new(
+            &hook,
+            &writer,
+            &mut lifecycle,
+            "req-doc-1",
+            ProviderInputProfile::OpenAiChatCompletions,
+        );
+
+        processor
+            .process_item(Ok(LoopStreamItem::ProviderTurnReady {
+                turn: 0,
+                attempt: 0,
+                message: Message::assistant("first answer"),
+                message_time_reply: None,
+            }))
+            .await
+            .unwrap();
+        assert!(
+            processor.awaiting_complete_turn_finish(),
+            "tool-free ProviderTurnReady must mark awaiting_complete_turn_finish"
+        );
+
+        let (reply_tx, reply_rx) = nuclei::sync::oneshot::channel();
+        processor
+            .process_item(Ok(LoopStreamItem::SteeringBoundary {
+                include_time: false,
+                reply: reply_tx,
+            }))
+            .await
+            .unwrap();
+        assert!(reply_rx.await.unwrap().unwrap().folded.is_empty());
+        assert!(
+            processor.awaiting_complete_turn_finish(),
+            "empty SteeringBoundary keeps awaiting_complete_turn_finish so FinishOrIntake can finish"
+        );
+
+        let (reply_tx, reply_rx) = nuclei::sync::oneshot::channel();
+        processor
+            .process_item(Ok(LoopStreamItem::SteeringBoundary {
+                include_time: false,
+                reply: reply_tx,
+            }))
+            .await
+            .unwrap();
+        assert_eq!(reply_rx.await.unwrap().unwrap().folded.len(), 1);
+        assert!(
+            !processor.awaiting_complete_turn_finish(),
+            "non-empty SteeringBoundary continues to another turn and must re-enable graceful shutdown"
+        );
+
+        processor
+            .process_item(Ok(LoopStreamItem::ProviderTurnReady {
+                turn: 1,
+                attempt: 0,
+                message: Message::assistant("second answer"),
+                message_time_reply: None,
+            }))
+            .await
+            .unwrap();
+        assert!(processor.awaiting_complete_turn_finish());
+
+        let (reply_tx, reply_rx) = nuclei::sync::oneshot::channel();
+        processor
+            .process_item(Ok(LoopStreamItem::SteeringBoundary {
+                include_time: false,
+                reply: reply_tx,
+            }))
+            .await
+            .unwrap();
+        assert!(reply_rx.await.unwrap().is_err());
+        assert!(
+            !processor.awaiting_complete_turn_finish(),
+            "failed SteeringBoundary must also clear awaiting_complete_turn_finish"
         );
     }
 }

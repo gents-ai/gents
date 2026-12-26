@@ -1,0 +1,4 @@
+[[permission]]
+identifier = "preview"
+description = "Relay preview requests to the spawning node over its private pipe."
+commands.allow = ["preview"]

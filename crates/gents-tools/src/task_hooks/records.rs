@@ -516,6 +516,14 @@ pub async fn recover_task_hook_records(
                 continue;
             }
         };
+        match request_resolved(&access, &record).await {
+            Ok(true) => {}
+            Ok(false) => continue,
+            Err(error) => {
+                tracing::warn!(request_id = %record.request_id, %error, "task hook recovery could not read its request; retrying next pass");
+                continue;
+            }
+        }
         let Some(handle) = store.claim(record.clone()) else {
             continue;
         };
@@ -523,7 +531,7 @@ pub async fn recover_task_hook_records(
             Ok(true) => {}
             Ok(false) => continue,
             Err(error) => {
-                tracing::warn!(request_id = %record.request_id, %error, "task hook recovery could not read its request; retrying next pass");
+                tracing::warn!(request_id = %record.request_id, %error, "task hook recovery could not reverify its request; retrying next pass");
                 continue;
             }
         }

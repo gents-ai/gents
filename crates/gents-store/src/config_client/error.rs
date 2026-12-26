@@ -114,7 +114,7 @@ pub enum ConfigClientError {
     #[error("GraphQL subscription handshake timed out")]
     SubscriptionHandshake(#[source] nuclei::time::error::Elapsed),
     #[error("reading GraphQL subscription events")]
-    SubscriptionStream(#[source] Box<eventsource_stream::EventStreamError<net::Error>>),
+    SubscriptionStream(#[source] Box<crate::sse::EventStreamError<net::Error>>),
     #[error("unexpected GraphQL subscription event: {0}")]
     SubscriptionEvent(String),
     /// The runtime ended the stream because its subscriber no longer holds

@@ -8,7 +8,76 @@ use gents_observe::observe::runtime_trace::RequestTraceAttrs;
 
 pub(super) mod prepare;
 
-const CANCELLATION_GRACE_PERIOD: std::time::Duration = std::time::Duration::from_millis(100);
+/// Preserve the typed source for the normal ownership and store recovery path.
+#[derive(Debug, thiserror::Error)]
+#[error("could not confirm received output during interrupt")]
+pub(super) struct InterruptWriteFailure(#[source] pub(super) anyhow::Error);
+
+impl InterruptWriteFailure {
+    pub(super) fn occurs_in(error: &anyhow::Error) -> bool {
+        gents_protocol::error_chain::find_source::<Self>(error.as_ref()).is_some()
+    }
+}
+
+/// Waits until an actual `InterruptIntent` is observed on `interrupt_rx`.
+/// Channel closure with `None` (e.g. when the interrupt observer exits on
+/// graceful shutdown) pends forever instead of firing a spurious interrupt.
+pub(super) async fn wait_for_interrupt(
+    interrupt_rx: &mut nuclei::sync::watch::Receiver<
+        Option<gents_session::request::interrupt::InterruptIntent>,
+    >,
+) {
+    loop {
+        if interrupt_rx.borrow_and_update().is_some() {
+            return;
+        }
+        if interrupt_rx.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+/// Waits until graceful shutdown is signalled (`true`). Ignores spurious
+/// `false` notifications and never fires if the sender is dropped while `false`.
+pub(super) async fn wait_for_shutdown(shutdown: &mut nuclei::sync::watch::Receiver<bool>) {
+    loop {
+        if *shutdown.borrow() {
+            return;
+        }
+        if shutdown.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
+pub(super) enum PreparationOutcome<T> {
+    Ready(T),
+    Interrupted,
+    Shutdown,
+}
+
+/// Like [`prepare_unless_interrupted`], also stopping on graceful shutdown with
+/// user interruption strictly prioritized over shutdown.
+pub(super) async fn prepare_unless_stopped<T>(
+    interrupt_rx: &mut nuclei::sync::watch::Receiver<
+        Option<gents_session::request::interrupt::InterruptIntent>,
+    >,
+    shutdown: &mut nuclei::sync::watch::Receiver<bool>,
+    preparation: impl std::future::Future<Output = T>,
+) -> PreparationOutcome<T> {
+    if interrupt_rx.borrow_and_update().is_some() {
+        return PreparationOutcome::Interrupted;
+    }
+    if *shutdown.borrow() {
+        return PreparationOutcome::Shutdown;
+    }
+    nuclei::select! {
+        biased;
+        () = wait_for_interrupt(interrupt_rx) => PreparationOutcome::Interrupted,
+        () = wait_for_shutdown(shutdown) => PreparationOutcome::Shutdown,
+        result = preparation => PreparationOutcome::Ready(result),
+    }
+}
 
 /// Callers must flush received auxiliary output after interruption. The future
 /// must not own a recorded host command (task hook, tool call) or a terminal
@@ -23,20 +92,10 @@ pub(super) async fn prepare_unless_interrupted<T>(
     if interrupt_rx.borrow_and_update().is_some() {
         return None;
     }
-    let mut preparation = std::pin::pin!(preparation);
-    loop {
-        nuclei::select! {
-            biased;
-            changed = interrupt_rx.changed() => {
-                if changed.is_err() {
-                    return Some(preparation.await);
-                }
-                if interrupt_rx.borrow_and_update().is_some() {
-                    return None;
-                }
-            }
-            result = preparation.as_mut() => return Some(result),
-        }
+    nuclei::select! {
+        biased;
+        () = wait_for_interrupt(interrupt_rx) => None,
+        result = preparation => Some(result),
     }
 }
 
@@ -164,11 +223,20 @@ impl AgentDaemon {
         )?;
         let effective_seed = effective_sampling.seed;
         let admitted = self.load_admission(&request, lifecycle.resumed_from_backend());
-        let Some(admitted) = prepare_unless_interrupted(&mut interrupt_rx, admitted).await else {
-            return Ok(HandleRequestOutcome::Interrupted(
-                RequestInterruptionSource::Claimed,
-            ));
-        };
+        let admitted =
+            match prepare_unless_stopped(&mut interrupt_rx, &mut shutdown, admitted).await {
+                PreparationOutcome::Ready(admitted) => admitted,
+                PreparationOutcome::Interrupted => {
+                    return Ok(HandleRequestOutcome::Interrupted(
+                        RequestInterruptionSource::Claimed,
+                    ));
+                }
+                PreparationOutcome::Shutdown => {
+                    return Ok(HandleRequestOutcome::Shutdown(anyhow::anyhow!(
+                        "shutdown requested before inference"
+                    )));
+                }
+            };
         let prepare::LoadedAdmission {
             resume_from_history,
             resume_same_request,
@@ -239,7 +307,17 @@ impl AgentDaemon {
                     request.session_id.clone(),
                 )),
             ));
+            let key = gents_inference::inference_observation::InferenceKey {
+                node: request.node_did.clone(),
+                session: request.session_id.clone(),
+                request: request.request_id.clone(),
+                generation: lifecycle.execution_generation()?.to_owned(),
+            };
+            let observations = self.inference_observations.clone();
+            let observation =
+                std::sync::LazyLock::new(move || observations.begin(key).map(std::sync::Arc::new));
             let inputs = prepare::RequestInputs {
+                observation: &|| std::sync::LazyLock::force(&observation).clone(),
                 request: &request,
                 request_commit_cid: &request_commit_cid,
                 agent_name: &agent_name,
@@ -256,17 +334,35 @@ impl AgentDaemon {
                 worker,
             };
             let preparation = self.prepare_request_input(&*lifecycle, inputs);
-            let Some(prepared) = prepare_unless_interrupted(&mut interrupt_rx, preparation).await
-            else {
-                flush_received_preparation_partial(
-                    capture_scope.as_ref(),
-                    "interrupted request preparation",
-                )
-                .await?;
-                return Ok(HandleRequestOutcome::Interrupted(
-                    RequestInterruptionSource::Preparation,
-                ));
-            };
+            let prepared =
+                match prepare_unless_stopped(&mut interrupt_rx, &mut shutdown, preparation).await {
+                    PreparationOutcome::Ready(prepared) => prepared,
+                    PreparationOutcome::Interrupted => {
+                        flush_received_preparation_partial(
+                            capture_scope.as_ref(),
+                            "interrupted request preparation",
+                        )
+                        .await?;
+                        return Ok(HandleRequestOutcome::Interrupted(
+                            RequestInterruptionSource::Preparation,
+                        ));
+                    }
+                    PreparationOutcome::Shutdown => {
+                        flush_received_preparation_partial(
+                            capture_scope.as_ref(),
+                            "shutdown during request preparation",
+                        )
+                        .await?;
+                        if interrupt_rx.borrow().is_some() {
+                            return Ok(HandleRequestOutcome::Interrupted(
+                                RequestInterruptionSource::Preparation,
+                            ));
+                        }
+                        return Ok(HandleRequestOutcome::Shutdown(anyhow::anyhow!(
+                            "shutdown requested during request preparation"
+                        )));
+                    }
+                };
             let prepared = match prepared {
                 Ok(prepared) => prepared,
                 Err(error)
@@ -308,14 +404,15 @@ impl AgentDaemon {
                     workspace_cwd_set = trace_attrs.workspace_cwd_set,
                 ))
                 .await;
+            drop(observation);
 
             // A failed or timed-out graceful drain has an uncertain durable
             // extent: do not claim the received bytes were saved.
-            if result
-                .as_ref()
-                .err()
-                .is_some_and(super::ShutdownDrainFailure::occurs_in)
-            {
+            if result.as_ref().err().is_some_and(|error| {
+                super::ShutdownDrainFailure::occurs_in(error)
+                    || InterruptWriteFailure::occurs_in(error)
+                    || gents_session::request::lifecycle::ExecutionOwnershipLost::occurs_in(error)
+            }) {
                 return result;
             }
 
@@ -391,17 +488,11 @@ async fn resolve_inference_outcome(
             )));
         }
 
-        let flow_span = tracing::info_span!(
-            "interrupt.flow",
+        tracing::info!(
             request_id = %lifecycle.request().request_id,
             interrupt_at = %interrupt_at,
+            "interrupt.flow"
         );
-        async {
-            nuclei::time::sleep(CANCELLATION_GRACE_PERIOD).await;
-            Ok::<_, anyhow::Error>(())
-        }
-        .instrument(flow_span)
-        .await?;
         return Ok(HandleRequestOutcome::Interrupted(
             RequestInterruptionSource::Inference,
         ));
