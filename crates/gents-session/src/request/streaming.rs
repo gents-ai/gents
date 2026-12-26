@@ -550,10 +550,9 @@ impl DefraStreamWriter {
             lifecycle.execution_generation()?,
             canonical::ProviderPublicationPlan {
                 final_flush: Some(segment),
-                message_key: format!(
-                    "provider:{}:{}",
-                    request.doc_id,
-                    serde_json::to_string(&source)?
+                message_key: gents_protocol::output::rows::provider_message_key(
+                    &request.doc_id,
+                    &source,
                 ),
                 encoded: encoded.clone(),
                 expected,

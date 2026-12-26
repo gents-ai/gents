@@ -251,7 +251,7 @@ async fn a_version_3_home_is_refused_byte_identical() -> TestResult {
     assert_refused_byte_identical(
         &fixture.home,
         &fixture.data,
-        IncompatibleStoreKind::UnknownLineage,
+        IncompatibleStoreKind::OtherVersionSchema,
         true,
     )
     .await
@@ -307,17 +307,27 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
     write_manifest(&fixture.data, &older_manifest)?;
     fs::rename(
         fixture.data.join(PROVENANCE_MARKER),
-        fixture.data.join(".gents-private-backend-v3"),
+        fixture.data.join(".gents-private-backend-v4"),
     )?;
     assert_refused_byte_identical(
         &fixture.home,
         &fixture.data,
-        IncompatibleStoreKind::UnknownLineage,
+        IncompatibleStoreKind::OtherVersionSchema,
+        true,
+    )
+    .await?;
+    let mut legacy_manifest = older_manifest.clone();
+    legacy_manifest.contract_version = STORE_CONTRACT_VERSION - 1;
+    write_manifest(&fixture.data, &legacy_manifest)?;
+    assert_refused_byte_identical(
+        &fixture.home,
+        &fixture.data,
+        IncompatibleStoreKind::OtherVersionSchema,
         true,
     )
     .await?;
     fs::rename(
-        fixture.data.join(".gents-private-backend-v3"),
+        fixture.data.join(".gents-private-backend-v4"),
         fixture.data.join(PROVENANCE_MARKER),
     )?;
     fs::write(manifest_path(&fixture.data), &original_manifest_bytes)?;
@@ -325,7 +335,7 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
     // 3. Newer lineage marker refused as ForeignVersion (never offered for deletion).
     fs::rename(
         fixture.data.join(PROVENANCE_MARKER),
-        fixture.data.join(".gents-private-backend-v5"),
+        fixture.data.join(".gents-private-backend-v6"),
     )?;
     assert_refused_byte_identical(
         &fixture.home,
@@ -335,7 +345,7 @@ async fn fresh_1_0_store_writes_typed_manifest_and_refuses_incompatible_homes_by
     )
     .await?;
     fs::rename(
-        fixture.data.join(".gents-private-backend-v5"),
+        fixture.data.join(".gents-private-backend-v6"),
         fixture.data.join(PROVENANCE_MARKER),
     )?;
 
