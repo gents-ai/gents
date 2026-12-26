@@ -1348,7 +1348,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                     return (
                       <div
                         key={entryKey(entry)}
-                        {...list.attributes(index, start)}
+                        {...list.attributes(index, start, entry.kind === "group")}
                         className="grid min-w-0 grid-cols-[minmax(0,1fr)]"
                       >
                         {entry.kind === "item" ? (
