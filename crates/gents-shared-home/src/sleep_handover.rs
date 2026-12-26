@@ -32,9 +32,9 @@ pub(crate) enum SleepSignalError {
 
 /// Until `shutdown`: before each sleep `signals` announces, run `leave` with
 /// `allowance` or the system's allowance, whichever is shorter, and release
-/// the delay lock once it finished or that time ran out, so the system sleeps
-/// either way. A hand-over that did not finish leaves the device as `leave`
-/// left it.
+/// the delay lock once it finished or that time ran out. Once begun, the
+/// handover owns the proposal pause until it settles; releasing the lock
+/// or observing shutdown cannot cancel it.
 pub(crate) async fn hand_over_before_sleep<S, L, F>(
     mut signals: S,
     allowance: Duration,
@@ -59,12 +59,23 @@ pub(crate) async fn hand_over_before_sleep<S, L, F>(
                     continue;
                 };
                 let budget = allowance.min(signals.allowance());
-                nuclei::select! {
+                let stopping = shutdown.clone();
+                let handover = async {
+                    // Shutdown can win the selection before the first poll.
+                    if !*stopping.borrow() {
+                        leave(budget).await;
+                    }
+                };
+                futures::pin_mut!(handover);
+                let finished = nuclei::select! {
                     biased;
-                    _ = shutdown.wait_for(|stopping| *stopping) => return,
-                    _ = nuclei::time::timeout(budget, leave(budget)) => {}
-                }
+                    _ = shutdown.wait_for(|stopping| *stopping) => false,
+                    result = nuclei::time::timeout(budget, &mut handover) => result.is_ok(),
+                };
                 drop(held);
+                if !finished {
+                    handover.await;
+                }
             }
             Some(false) => {
                 if lock.is_none() {

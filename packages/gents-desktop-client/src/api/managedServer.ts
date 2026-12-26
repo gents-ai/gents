@@ -7,6 +7,7 @@ type ManagedServerCommand =
   | "enrollManagedServer"
   | "restartManagedServer"
   | "resetManagedServer"
+  | "resetClient"
   | "repairManagedServer"
   | "validateManagedServerRoot"
   | "selectAgentWorkspaceRoot"
@@ -43,6 +44,11 @@ export function createManagedServerCommands(
           disposition: disposition ?? null,
           fullReset: fullReset ?? false,
         },
+      }),
+    resetClient: (confirmation, disposition) =>
+      invokeDesktop("desktop_client_reset", {
+        confirmation: confirmation ?? null,
+        disposition: disposition ?? null,
       }),
     validateManagedServerRoot: (path) =>
       invokeDesktop("desktop_managed_server_validate_root", {

@@ -16,11 +16,13 @@ pub(crate) fn alone(
     policies: Vec<EmbeddedVeraPolicy>,
 ) -> anyhow::Result<EmbeddedVeraConfig> {
     Ok(EmbeddedVeraConfig {
+        transport: defra_node::EmbeddedVeraTransport::default(),
         device: EmbeddedVeraDevice::Alone,
         dialable: None,
         data_dir: directory.join("vera"),
         deployment: EmbeddedVeraDeployment {
             chain_id: 9403,
+            sealed_bulletin: false,
             threshold: 1,
             devices: Vec::new(),
             operator_keys: vec![
