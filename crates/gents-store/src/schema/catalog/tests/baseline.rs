@@ -935,21 +935,19 @@ async fn agent_message_keeps_its_current_schema_and_rows() {
 }
 
 #[nuclei::test]
-async fn runtime_locality_rejects_branchable_metadata_even_when_schema_cid_matches() {
+async fn runtime_locality_rejects_a_branchable_agent_before_installing_collections() {
     let node = fresh_node().await;
-    let sdl = gents_protocol::schemas::HomePolicyIds::node_store()
-        .render(schemas::AGENT)
-        .replace("type Agent ", "type Agent @branchable ");
-    assert_ne!(sdl, schemas::AGENT);
-    node.add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(&sdl))
-        .await
-        .unwrap();
+    let ids = gents_protocol::schemas::HomePolicyIds::node_store();
+    let agent = ids.render(schemas::AGENT);
+    let sdl = agent.replace("type Agent ", "type Agent @branchable ");
+    assert_ne!(sdl, agent);
+    node.add_collection(&sdl).await.unwrap();
     let before = node.get_collection(schemas::AGENT_NAME).unwrap().unwrap();
-    let expected = baseline(gents_protocol::schemas::HomePolicyIds::node_store())
+    let expected = baseline(ids)
         .iter()
         .find(|entry| entry.name == schemas::AGENT_NAME)
         .unwrap();
-    assert_eq!(before.version_id, expected.expected_version.unwrap());
+    assert_ne!(before.version_id, expected.expected_version.unwrap());
     assert!(before.is_branchable);
     let error = ensure_runtime(&node).await.unwrap_err();
     assert!(

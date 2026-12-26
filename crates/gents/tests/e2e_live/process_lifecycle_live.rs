@@ -674,6 +674,7 @@ async fn second_signed_principal_runtime_is_denied_foreign_process_handle() {
             id: "foreign-read",
             text: &format!("Call process with exactly {{\"argv\":[\"read\",{}]}}. Do not list or search for another process. After the error, acknowledge briefly.", job["tool_call_id"]),
             delivery: Default::default(),
+            valid_until: None,
         },
     )
     .await;

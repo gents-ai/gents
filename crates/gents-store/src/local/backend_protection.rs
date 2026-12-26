@@ -23,12 +23,12 @@ use crate::identity::NodeIdentity;
 /// This build's lineage marker (Lean `BackendPreflight.markerPrefix`):
 /// [`MARKER_PREFIX`] followed by [`VERSION`]. A new lineage bumps this name,
 /// [`VERSION`] and [`DOMAIN`] together.
-const MARKER: &str = ".gents-private-backend-v4";
+const MARKER: &str = ".gents-private-backend-v5";
 pub(crate) use super::store_migration::MARKER_PREFIX;
 const VERSION: u64 = super::store_migration::LINEAGE_VERSION;
 pub const LINEAGE_VERSION: u64 = VERSION;
 pub const PROVENANCE_MARKER: &str = MARKER;
-const DOMAIN: &[u8] = b"gents private backend fresh store v4\0";
+const DOMAIN: &[u8] = b"gents private backend fresh store v5\0";
 type MarkerMac = Hmac<Sha256>;
 
 #[derive(Debug, thiserror::Error)]
@@ -168,10 +168,10 @@ pub fn lineage_refusal(
 /// reading only directory names and `.gents-store-manifest.json` without
 /// writing a byte.
 pub(crate) fn refuse_lineage(data: &Path, before_lock: bool) -> Result<()> {
-    use super::store_migration::{inspect_store_disposition, OpenDisposition, StoreMigrationError};
+    use super::store_migration::{inspect_store_refusal, StoreMigrationError};
     use gents_protocol::operations::install_repair::{IncompatibleStore, IncompatibleStoreKind};
 
-    let disposition = match inspect_store_disposition(data, VERSION, false, before_lock) {
+    let refusal = match inspect_store_refusal(data, before_lock) {
         Ok(disposition) => disposition,
         Err(StoreMigrationError::Io(source))
         | Err(StoreMigrationError::ReadManifest { source, .. }) => {
@@ -184,18 +184,16 @@ pub(crate) fn refuse_lineage(data: &Path, before_lock: bool) -> Result<()> {
             }))
         }
     };
-    match disposition {
-        OpenDisposition::Open => Ok(()),
-        OpenDisposition::RefuseOlder | OpenDisposition::Migrate => {
+    match refusal {
+        None => Ok(()),
+        Some(IncompatibleStoreKind::UnknownLineage) => {
             Err(BackendProtectionError::MissingProvenance)
         }
-        OpenDisposition::RefuseNewer => Err(BackendProtectionError::NewerLineage),
-        OpenDisposition::RefuseCorrupt => {
-            Err(BackendProtectionError::Incompatible(IncompatibleStore {
-                kind: IncompatibleStoreKind::UnsupportedOrCorrupt,
-                data_path: data.to_path_buf(),
-            }))
-        }
+        Some(IncompatibleStoreKind::ForeignVersion) => Err(BackendProtectionError::NewerLineage),
+        Some(kind) => Err(BackendProtectionError::Incompatible(IncompatibleStore {
+            kind,
+            data_path: data.to_path_buf(),
+        })),
     }
 }
 
@@ -283,7 +281,7 @@ async fn build_configured_within(
         if let Some(record) = record {
             use document_acp::{SharedDevice, VeraConnection};
             match (record.connection, record.transport, record.membership) {
-                (VeraConnection::Solo, None, None) => {}
+                (VeraConnection::Solo { .. }, None, None) => {}
                 (
                     VeraConnection::Shared {
                         account,
@@ -348,7 +346,7 @@ async fn build_configured_within(
 /// failed with `error` starts its node once more on a port the system picks:
 /// the start was refused the kept port and `hooks` decide so
 /// (`HomeReach.restartsFresh`).
-pub fn restarts_fresh(
+pub async fn restarts_fresh(
     error: &BackendProtectionError,
     hooks: Option<&dyn document_acp::SharedHomeLifecycle>,
     data: &Path,
@@ -361,7 +359,7 @@ pub fn restarts_fresh(
     );
     match hooks {
         Some(hooks) if refused && asked == document_acp::ListenAsk::Kept => {
-            Ok(hooks.restarts_fresh(data, own_node)?)
+            Ok(hooks.restarts_fresh(data, own_node).await?)
         }
         _ => Ok(false),
     }
@@ -525,6 +523,7 @@ pub struct FreshBackendStore<'a> {
     data: PathBuf,
     _lock: &'a StoreLock,
     durability: storage::backends::DurabilityMode,
+    shared_sealed_bulletin: bool,
     release_wait: std::time::Duration,
 }
 
@@ -543,6 +542,7 @@ impl<'a> FreshBackendStore<'a> {
             data,
             _lock: lock,
             durability: storage::backends::DurabilityMode::Immediate,
+            shared_sealed_bulletin: false,
             release_wait: super::home::STORE_RELEASE_WAIT,
         })
     }
@@ -550,6 +550,13 @@ impl<'a> FreshBackendStore<'a> {
     #[must_use]
     pub fn with_durability(mut self, durability: storage::backends::DurabilityMode) -> Self {
         self.durability = durability;
+        self
+    }
+
+    /// Enable encrypted bulletin in a newly created shared Vera home's genesis.
+    #[must_use]
+    pub fn with_shared_sealed_bulletin(mut self, enabled: bool) -> Self {
+        self.shared_sealed_bulletin = enabled;
         self
     }
 
@@ -574,7 +581,7 @@ impl<'a> FreshBackendStore<'a> {
             node,
             nac_owner,
             document_acp,
-            &document_acp::VeraConnection::Solo,
+            &document_acp::VeraConnection::default(),
             None,
         )
         .await
@@ -636,9 +643,16 @@ impl<'a> FreshBackendStore<'a> {
         .with_storage_durability(self.durability)
         .with_node_identity_did(did.clone())
         .with_node_acp_owner(nac_owner.as_str());
-        let (builder, new_device) =
-            document_acp::configure_fresh(builder, &self.data, key, document_acp, node, connection)
-                .await?;
+        let (builder, new_device) = document_acp::configure_fresh_with_bulletin(
+            builder,
+            &self.data,
+            key,
+            document_acp,
+            node,
+            connection,
+            self.shared_sealed_bulletin,
+        )
+        .await?;
         let (builder, host_setup) = if let document_acp::VeraConnection::Shared {
             account,
             device:
@@ -685,7 +699,7 @@ impl<'a> FreshBackendStore<'a> {
             {
                 postponed_device_group::admit(&node, &did, &anchor.account, false).await?;
             }
-            if !matches!(connection, document_acp::VeraConnection::Solo) {
+            if !matches!(connection, document_acp::VeraConnection::Solo { .. }) {
                 crate::schema::catalog::ensure_admission_schema(&node)
                     .await
                     .map_err(|error| BackendProtectionError::Schema(error.into()))?;
@@ -716,7 +730,7 @@ impl<'a> FreshBackendStore<'a> {
                                 .as_mut()
                                 .ok_or(BackendProtectionError::InvalidProvenance)?
                                 .membership =
-                                Some(document_acp::membership_of(&node, registration).await?);
+                                Some(document_acp::membership_of(&node, registration)?);
                         }
                         #[cfg(not(feature = "vera"))]
                         let _ = (account_signer, device);
@@ -946,6 +960,9 @@ pub struct ProtectedBackendStore<'a> {
 }
 
 impl<'a> ProtectedBackendStore<'a> {
+    pub fn data_path(&self) -> &Path {
+        &self.data
+    }
     pub async fn open(data: &Path, key: &StoreKey, lock: &'a StoreLock) -> Result<Self> {
         let data = check_lock(data, lock).await?;
         let listed = data.clone();
@@ -1150,6 +1167,7 @@ impl ProtectedBackendStore<'_> {
                 "defra-temp-preflight",
             )
             .with_storage_durability(self.durability)
+            .with_compiled_queries(false)
             .with_node_identity_did(did.to_owned())
             .with_node_acp_enabled();
             let builder = match gents_protocol::graphql::process_edge() {
@@ -1191,7 +1209,7 @@ impl ProtectedBackendStore<'_> {
                 }
                 Ok(started) => {
                     if let Some(hooks) = hooks {
-                        if let Err(error) = hooks.settle_started(&self.data) {
+                        if let Err(error) = hooks.settle_started(&self.data).await {
                             let _ =
                                 close_temporary_node(started, &self.data, self.release_wait).await;
                             return Err(error.into());
@@ -1200,7 +1218,7 @@ impl ProtectedBackendStore<'_> {
                     return Ok(started);
                 }
                 Err(error) => {
-                    if !restarts_fresh(&error, hooks, &self.data, did, listen)? {
+                    if !restarts_fresh(&error, hooks, &self.data, did, listen).await? {
                         return Err(error);
                     }
                     listen = document_acp::ListenAsk::Fresh;
@@ -1374,7 +1392,7 @@ impl PreflightProtectedBackendStore<'_> {
                 }
                 Ok(node) => {
                     if let Some(hooks) = hooks {
-                        if let Err(error) = hooks.settle_started(&self.store.data) {
+                        if let Err(error) = hooks.settle_started(&self.store.data).await {
                             let _ = close_temporary_node(
                                 node,
                                 &self.store.data,
@@ -1396,7 +1414,9 @@ impl PreflightProtectedBackendStore<'_> {
                     return Ok((node, admission));
                 }
                 Err(error) => {
-                    if !restarts_fresh(&error, hooks, &self.store.data, runtime.did(), listen)? {
+                    if !restarts_fresh(&error, hooks, &self.store.data, runtime.did(), listen)
+                        .await?
+                    {
                         return Err(error);
                     }
                     listen = document_acp::ListenAsk::Fresh;

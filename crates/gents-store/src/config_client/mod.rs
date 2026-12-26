@@ -36,6 +36,7 @@ pub mod client_request_input;
 pub mod client_signed_agent;
 pub mod client_signed_socket;
 mod device_group;
+pub use device_group::{AccountSigningError, DEVICE_NODE_RELATIONS};
 #[cfg(feature = "embedded-node")]
 pub mod placement_fence;
 #[cfg(feature = "vera")]
