@@ -259,7 +259,10 @@ async fn replay_missing_pushes(
                 if let TransportEvent::TwoStreamRequest { request, .. } = &event {
                     assert_eq!(request.doc_id, doc_id);
                     let message_id = request.message_id.clone();
-                    break (message_id, owner.handle_transport_event(event).await);
+                    break (
+                        message_id,
+                        owner.handle_transport_event(event.into_dyn()).await,
+                    );
                 }
             }
         };

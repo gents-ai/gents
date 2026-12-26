@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 use super::document_acp::DocumentAcp;
 
 pub(crate) const MARKER_PREFIX: &str = ".gents-private-backend-v";
-pub const LINEAGE_VERSION: u64 = 4;
+pub const LINEAGE_VERSION: u64 = 5;
 pub const STORE_MANIFEST_FILE: &str = ".gents-store-manifest.json";
-pub const STORE_CONTRACT_VERSION: u32 = 1;
+pub const STORE_CONTRACT_VERSION: u32 = 2;
 pub const STORAGE_BACKEND_REGOLITH: &str = "regolith";
 const MIGRATION_JOURNAL_VERSION: u32 = 1;
 
@@ -119,6 +119,7 @@ pub enum OpenDisposition {
     Open,
     Migrate,
     RefuseOlder,
+    RefuseOlderContract,
     RefuseNewer,
     RefuseCorrupt,
 }
@@ -286,14 +287,13 @@ pub fn open_disposition(
         (Lineage::Newer, _) | (_, ManifestState::NewerContract) => OpenDisposition::RefuseNewer,
         (_, ManifestState::CorruptOrMismatched) => OpenDisposition::RefuseCorrupt,
         (Lineage::Current, ManifestState::Matching) => OpenDisposition::Open,
-        (Lineage::Current, ManifestState::Absent | ManifestState::OlderContract) => {
-            OpenDisposition::RefuseOlder
-        }
+        (Lineage::Current, ManifestState::Absent) => OpenDisposition::RefuseOlder,
+        (Lineage::Current, ManifestState::OlderContract) => OpenDisposition::RefuseOlderContract,
         (Lineage::Older, ManifestState::OlderContract) => {
             if migratable_from {
                 OpenDisposition::Migrate
             } else {
-                OpenDisposition::RefuseOlder
+                OpenDisposition::RefuseOlderContract
             }
         }
         (Lineage::Older, ManifestState::Absent) => OpenDisposition::RefuseOlder,
@@ -309,7 +309,7 @@ pub fn open_disposition(
             if before_lock && migratable_from {
                 OpenDisposition::Migrate
             } else {
-                OpenDisposition::RefuseOlder
+                OpenDisposition::RefuseOlderContract
             }
         }
     }
@@ -607,6 +607,24 @@ pub fn inspect_store_disposition(
         migratable_from,
         before_lock,
     ))
+}
+
+pub(crate) fn inspect_store_refusal(
+    data: &Path,
+    before_lock: bool,
+) -> Result<Option<gents_protocol::operations::install_repair::IncompatibleStoreKind>> {
+    use gents_protocol::operations::install_repair::IncompatibleStoreKind;
+    Ok(
+        match inspect_store_disposition(data, LINEAGE_VERSION, false, before_lock)? {
+            OpenDisposition::Open => None,
+            OpenDisposition::RefuseOlder => Some(IncompatibleStoreKind::UnknownLineage),
+            OpenDisposition::RefuseOlderContract | OpenDisposition::Migrate => {
+                Some(IncompatibleStoreKind::OtherVersionSchema)
+            }
+            OpenDisposition::RefuseNewer => Some(IncompatibleStoreKind::ForeignVersion),
+            OpenDisposition::RefuseCorrupt => Some(IncompatibleStoreKind::UnsupportedOrCorrupt),
+        },
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

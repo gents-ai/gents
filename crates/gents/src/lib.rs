@@ -2,6 +2,9 @@
 //!
 //! Lean models live in `crates/gents/proofs/Proofs/Runtime/`; test fixtures live in `src/test_support/` (`test-fixtures`).
 
+// The test store's embedded Vera startup future exceeds the default trait depth.
+#![cfg_attr(all(test, feature = "vera"), recursion_limit = "256")]
+
 #[cfg(test)]
 mod client_observation_tests;
 

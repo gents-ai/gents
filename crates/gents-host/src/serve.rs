@@ -723,12 +723,19 @@ async fn serve_foreground(
         tool_ceiling = tool_ceiling.with_cli_tool(parse_cli_tool_arg(cli_tool_arg)?);
     }
 
+    let own_hub_member = if args.always_on.is_some() && p2p_transport != P2pTransportArg::None {
+        let path = server_p2p_key_path(&home_dir, &args)?;
+        Some(gents_shared_home::device_hub::device_peer_id(&executor, &path).await?)
+    } else {
+        None
+    };
     let device_hub = match args.always_on {
         Some(bind) => Some(
             gents_shared_home::device_hub::run_device_hub(
                 &executor,
                 &home_dir.join(gents_store::local::home::HUB_SECRET_KEY_FILE_NAME),
                 bind,
+                own_hub_member.iter().cloned(),
             )
             .await?,
         ),
@@ -913,6 +920,10 @@ async fn serve_foreground(
     };
     *store_lifetime = Some(store_access.clone());
     let mut runtime = runtime.retain_shutdown_owner(node.clone(), store_access.clone());
+    #[cfg(feature = "vera")]
+    if let Some(hub) = device_hub {
+        runtime.hub_watch = Some(hub.watch_membership(node.clone(), own_hub_member));
+    }
     let _metrics_listener = metrics_listener.map(|listener| {
         tracing::info!(
             addr = %listener.addr(),
@@ -1500,12 +1511,15 @@ async fn serve_foreground(
     runtime_result
 }
 
+type HubWatch = (nuclei::sync::oneshot::Sender<()>, edge::Task<()>);
+
 struct ServeRuntime {
     executor: edge::Edge,
     shutdown_tx: watch::Sender<bool>,
     shutdown_rx: Option<watch::Receiver<bool>>,
     handle: Option<edge::Task<Result<()>>>,
     device_watch: Option<edge::Task<()>>,
+    hub_watch: Option<HubWatch>,
     eval_supervisor: Option<Arc<crate::eval_supervisor::EvalRunSupervisor>>,
     shutdown_owner: Option<(
         Arc<gents::defra_node::Node>,
@@ -1522,6 +1536,7 @@ impl ServeRuntime {
             shutdown_rx: Some(shutdown_rx),
             handle: None,
             device_watch: None,
+            hub_watch: None,
             eval_supervisor: None,
             shutdown_owner: None,
         }
@@ -1570,7 +1585,8 @@ impl ServeRuntime {
 
     async fn shutdown_node(&mut self, graceful: bool) {
         if let Some((node, access)) = self.shutdown_owner.take() {
-            shutdown_claimed_node(&self.executor, node, access, graceful).await;
+            let hub_watch = self.hub_watch.take();
+            shutdown_claimed_node(&self.executor, node, access, hub_watch, graceful).await;
         }
     }
 
@@ -1614,6 +1630,7 @@ impl Drop for ServeRuntime {
         self.shutdown_tx.send_replace(true);
         let handle = self.handle.take();
         let device_watch = self.device_watch.take();
+        let hub_watch = self.hub_watch.take();
         if let Some((node, access)) = self.shutdown_owner.take() {
             let executor = self.executor.clone();
             let _cleanup = self.executor.spawn(async move {
@@ -1638,7 +1655,7 @@ impl Drop for ServeRuntime {
                     }
                 }
                 join_device_watch(device_watch).await;
-                shutdown_claimed_node(&executor, node, access, false).await;
+                shutdown_claimed_node(&executor, node, access, hub_watch, false).await;
             });
         }
     }
@@ -1656,6 +1673,7 @@ async fn shutdown_claimed_node(
     executor: &edge::Edge,
     node: Arc<gents::defra_node::Node>,
     access: gents_store::config_client::ConfigAccess,
+    hub_watch: Option<HubWatch>,
     #[cfg_attr(not(feature = "vera"), allow(unused_variables))] graceful: bool,
 ) {
     let shutdown = executor.spawn(async move {
@@ -1670,6 +1688,10 @@ async fn shutdown_claimed_node(
             {
                 tracing::warn!(%error, "could not hand the shared home over before shutdown");
             }
+        }
+        if let Some((stop, watch)) = hub_watch {
+            let _ = stop.send(());
+            join_device_watch(Some(watch)).await;
         }
         if let Err(error) = node.shutdown().await {
             tracing::warn!(error = %gents_protocol::error_chain::ErrorChain(&error), "failed to shut down embedded node");
@@ -2102,6 +2124,18 @@ async fn shared_home_hubs(
     .await
 }
 
+fn server_p2p_key_path(home_dir: &Path, args: &ServeArgs) -> Result<PathBuf> {
+    let path = args
+        .p2p_secret_key_path
+        .clone()
+        .unwrap_or_else(|| default_p2p_secret_key_path(home_dir));
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)
+            .with_context(|| format!("creating P2P key directory {}", parent.display()))?;
+    }
+    Ok(path)
+}
+
 fn resolve_server_p2p_config(
     home_dir: &Path,
     args: &ServeArgs,
@@ -2137,28 +2171,8 @@ fn resolve_server_p2p_config(
         rate_limit_rate,
     )?;
 
-    let secret_key_path = args
-        .p2p_secret_key_path
-        .clone()
-        .unwrap_or_else(|| default_p2p_secret_key_path(home_dir));
-    if let Some(parent) = secret_key_path.parent() {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("creating P2P key directory {}", parent.display()))?;
-    }
-    let bind = SocketAddr::new(
-        args.p2p_bind_addr
-            .unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
-        args.p2p_port.unwrap_or(0),
-    );
+    let secret_key_path = server_p2p_key_path(home_dir, args)?;
     Ok(Some(defra_node::PincConfig {
-        bind,
-        public_addrs: args.p2p_public_addrs.clone(),
-        allowlist: defra_node::defra_pinc::PincAllowlistConfig::AcceptAll,
-        hubs: gents_shared_home::device_hub::node_hubs(&args.p2p_hubs, listed_hubs),
-        secret_key_path: Some(secret_key_path),
-        peer_key: defra_node::PeerKeySource::File,
-        load_persisted_collections: true,
-        rebroadcast_on_merge: false,
         sync: defra_node::SyncTuning {
             max_concurrent_dag_fetches,
             max_concurrent_push_tasks,
@@ -2169,8 +2183,82 @@ fn resolve_server_p2p_config(
             replicator_retry_intervals: None,
             ..Default::default()
         },
-        ..Default::default()
+        ..home_pinc_config(
+            secret_key_path,
+            args.p2p_bind_addr,
+            args.p2p_port,
+            args.p2p_public_addrs.clone(),
+            gents_shared_home::device_hub::node_hubs(&args.p2p_hubs, listed_hubs),
+        )
     }))
+}
+
+#[cfg(feature = "vera")]
+pub fn offline_device_channel_config(
+    home: &Path,
+    data: &Path,
+    node_did: &str,
+    device: &str,
+) -> Result<Option<defra_node::PincConfig>> {
+    if !gents_shared_home::recorded_devices(data)?
+        .iter()
+        .any(|recorded| recorded.key == device && recorded.node != node_did)
+    {
+        return Ok(None);
+    }
+    let settings = gents_service::network_settings::NetworkSettings::read(home)?;
+    let listed = gents_shared_home::listed_hubs(data)?;
+    Ok(Some(home_pinc_config(
+        default_p2p_secret_key_path(home),
+        settings.p2p_bind_addr,
+        settings.p2p_port,
+        settings.p2p_public_addrs,
+        gents_shared_home::device_hub::node_hubs(&settings.p2p_hubs, &listed),
+    )))
+}
+
+#[cfg(feature = "vera")]
+pub fn offline_pairing_channel_config(
+    home: &Path,
+    data: &Path,
+    bind: SocketAddr,
+) -> Result<defra_node::PincConfig> {
+    anyhow::ensure!(
+        !bind.ip().is_unspecified() && bind.port() != 0,
+        "pairing needs a reachable PINC listen address"
+    );
+    let settings = gents_service::network_settings::NetworkSettings::read(home)?;
+    let listed = gents_shared_home::listed_hubs(data)?;
+    Ok(home_pinc_config(
+        default_p2p_secret_key_path(home),
+        Some(bind.ip()),
+        Some(bind.port()),
+        settings.p2p_public_addrs,
+        gents_shared_home::device_hub::node_hubs(&settings.p2p_hubs, &listed),
+    ))
+}
+
+fn home_pinc_config(
+    secret_key_path: PathBuf,
+    bind_addr: Option<IpAddr>,
+    port: Option<u16>,
+    public_addrs: Vec<SocketAddr>,
+    hubs: Vec<String>,
+) -> defra_node::PincConfig {
+    defra_node::PincConfig {
+        bind: SocketAddr::new(
+            bind_addr.unwrap_or(IpAddr::V4(Ipv4Addr::LOCALHOST)),
+            port.unwrap_or(0),
+        ),
+        public_addrs,
+        allowlist: defra_node::defra_pinc::PincAllowlistConfig::AcceptAll,
+        hubs,
+        secret_key_path: Some(secret_key_path),
+        peer_key: defra_node::PeerKeySource::File,
+        load_persisted_collections: true,
+        rebroadcast_on_merge: false,
+        ..Default::default()
+    }
 }
 
 /// Upper bound matching `nuclei::sync::Semaphore::MAX_PERMITS` (`usize::MAX >> 3`).
@@ -2638,6 +2726,30 @@ mod shim_host_tests {
     use super::*;
 
     const READINESS_DEADLINE: &str = "readiness deadline";
+
+    #[cfg(feature = "vera")]
+    #[nuclei::test]
+    async fn agent_drain_keeps_the_relay_until_node_shutdown() -> Result<()> {
+        let edge = gents_store::test_support::test_edge();
+        let directory = tempfile::tempdir()?;
+        let hub = gents_shared_home::device_hub::run_device_hub(
+            &edge,
+            &directory.path().join("hub.key"),
+            "127.0.0.1:0".parse()?,
+            [],
+        )
+        .await?;
+        let node = Arc::new(crate::test_support::fixture_node_builder().build().await?);
+        let access = gents_store::config_client::ConfigAccess::local(node.clone());
+        let mut runtime = ServeRuntime::new(edge).retain_shutdown_owner(node.clone(), access);
+        runtime.hub_watch = Some(hub.watch_membership(node.clone(), None));
+        runtime.finish(Ok(())).await?;
+        let (stop, task) = runtime.hub_watch.as_ref().expect("relay during handover");
+        assert!(!stop.is_closed() && !task.is_finished());
+        runtime.shutdown_node(true).await;
+        assert!(runtime.hub_watch.is_none() && node.is_shutdown());
+        Ok(())
+    }
 
     async fn probe_startup_readiness(
         input: &gents_lean_vocab::families::startup_readiness_observe_outcome::ObserveInput<String>,

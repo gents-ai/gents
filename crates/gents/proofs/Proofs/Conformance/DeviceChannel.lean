@@ -5,7 +5,7 @@ namespace DeviceChannel
 
 deriving instance Lean.ToJson for Ask, Verdict
 
-attribute [conformance_function] admit takesAnswer
+attribute [conformance_function] admit takesAnswer approvalNames
 
 end DeviceChannel
 
