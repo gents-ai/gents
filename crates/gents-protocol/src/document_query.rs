@@ -262,32 +262,11 @@ impl Expr {
         Self::Not(Box::new(self))
     }
 
-    /// Whether any condition is on a related document or inside a JSON value.
-    fn is_nested(&self) -> bool {
-        match self {
-            Self::Nested { .. } => true,
-            Self::Group { members, .. } => members.iter().any(Self::is_nested),
-            Self::Not(inner) => inner.is_nested(),
-            Self::Compare { .. } | Self::Null { .. } | Self::Contains { .. } => false,
-        }
-    }
-
     /// The related document or JSON value this one condition is on.
     fn nested(&self) -> Option<&'static str> {
         match self {
             Self::Nested { field, .. } => Some(field),
             _ => None,
-        }
-    }
-
-    /// Whether `condition` is one of those that must all hold.
-    fn requires(&self, condition: &Expr) -> bool {
-        match self {
-            Self::Group {
-                operator: "_and",
-                members,
-            } => members.iter().any(|member| member.requires(condition)),
-            expr => expr == condition,
         }
     }
 
@@ -1576,33 +1555,6 @@ where
     }
 }
 
-/// The `docID` argument and filter that select what a write names, the
-/// document inside the filter when the argument would hide the filter.
-fn write_target<'a>(
-    doc_id: Option<&'a str>,
-    filter: Option<&Expr>,
-    argument_hides: impl Fn(&Expr) -> bool,
-) -> (Option<&'a str>, Option<Expr>) {
-    match (doc_id, filter) {
-        (Some(doc_id), Some(filter)) if argument_hides(filter) => {
-            let named = Expr::compare(
-                "_docID",
-                "_eq",
-                kind::DocId::GRAPHQL,
-                Value::String(doc_id.to_owned()),
-            );
-            let filter = filter.clone();
-            let filter = if filter.requires(&named) {
-                filter
-            } else {
-                filter.and(named)
-            };
-            (None, Some(filter))
-        }
-        (doc_id, filter) => (doc_id, filter.cloned()),
-    }
-}
-
 #[derive(Debug, Clone, PartialEq)]
 struct RawUpdate {
     doc_id: Option<String>,
@@ -1642,21 +1594,14 @@ impl RawUpdate {
     }
 
     #[inline(never)]
-    /// External premise: the pinned DefraDB ignores the whole filter of an
-    /// update that passes `docID` when the filter follows a relation.
     fn render(&self, collection: &'static str) -> Rendered {
         let mut variables = Variables::default();
         let mut arguments = Vec::new();
-        let (doc_id, filter) = write_target(
-            self.doc_id.as_deref(),
-            self.filter.as_ref(),
-            Expr::is_nested,
-        );
-        if let Some(doc_id) = doc_id {
+        if let Some(doc_id) = &self.doc_id {
             let reference = variables.bind_doc_id(doc_id);
             arguments.push(format!("docID: {reference}"));
         }
-        if let Some(filter) = &filter {
+        if let Some(filter) = &self.filter {
             arguments.push(format!("filter: {}", render_filter(filter, &mut variables)));
         }
         let input = variables.bind(
@@ -1751,17 +1696,14 @@ impl RawDelete {
     }
 
     #[inline(never)]
-    /// External premise: the pinned DefraDB ignores the filter of a delete that
-    /// passes `docID`.
     fn render(&self, collection: &'static str) -> Rendered {
         let mut variables = Variables::default();
         let mut arguments = Vec::new();
-        let (doc_id, filter) = write_target(self.doc_id.as_deref(), self.filter.as_ref(), |_| true);
-        if let Some(doc_id) = doc_id {
+        if let Some(doc_id) = &self.doc_id {
             let reference = variables.bind_doc_id(doc_id);
             arguments.push(format!("docID: {reference}"));
         }
-        if let Some(filter) = &filter {
+        if let Some(filter) = &self.filter {
             arguments.push(format!("filter: {}", render_filter(filter, &mut variables)));
         }
         Rendered {
@@ -2063,46 +2005,33 @@ mod tests {
     }
 
     #[test]
-    fn a_write_conditioned_on_a_relation_names_its_document_in_the_filter() {
+    fn a_conditional_write_sends_both_the_document_and_relation_filter() {
         use gents_schemas::fields::agent_message as message;
         let filter =
             || filed_under_session("did:node", "s1").and(Filter::eq(message::MESSAGE_KEY, "key"));
-        let named = "{filed_under: {node_did: {_eq: $v0}, session_id: {_eq: $v1}}, message_key: {_eq: $v2}, _docID: {_eq: $v3}}";
+        let named = "docID: $v0, filter: {filed_under: {node_did: {_eq: $v1}, session_id: {_eq: $v2}}, message_key: {_eq: $v3}}";
         let update = Update::<message::Doc>::doc("bae-1", Input::new().set(message::ROLE, "user"))
             .filter(filter())
             .render();
         assert!(
             update
                 .document
-                .contains(&format!("update_AgentMessage(filter: {named}, input: $v4)")),
+                .contains(&format!("update_AgentMessage({named}, input: $v4)")),
             "{}",
             update.document
         );
-        assert_eq!(update.variables["v3"], "bae-1");
+        assert_eq!(update.variables["v0"], json!(["bae-1"]));
         let delete = Delete::<message::Doc>::doc("bae-1")
             .filter(filter())
             .render();
         assert!(
             delete
                 .document
-                .contains(&format!("delete_AgentMessage(filter: {named})")),
+                .contains(&format!("delete_AgentMessage({named})")),
             "{}",
             delete.document
         );
-        let already_named = Delete::<message::Doc>::doc("bae-1")
-            .filter(filter().and(Filter::eq(message::DOC_ID, "bae-1")))
-            .render();
-        assert_eq!(already_named, delete);
-        let conditional = Delete::<message::Doc>::doc("bae-1")
-            .filter(Filter::eq(message::ROLE, "user"))
-            .render();
-        assert!(
-            conditional
-                .document
-                .contains("delete_AgentMessage(filter: {role: {_eq: $v0}, _docID: {_eq: $v1}})"),
-            "{}",
-            conditional.document
-        );
+        assert_eq!(delete.variables["v0"], json!(["bae-1"]));
     }
 
     #[test]

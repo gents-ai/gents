@@ -1,4 +1,6 @@
-use gents_protocol::document_query::{fields::agent_message as message, Filter, Query, Selection};
+use gents_protocol::document_query::{
+    fields::agent_message as message, filed_under_session, Filter, Query, Selection,
+};
 use gents_protocol::operations::session::{SteerReceipt, SteerStatus};
 use gents_protocol::output::rows::provider_turn_index;
 use gents_protocol::request_input::QueueDelivery;
@@ -30,6 +32,7 @@ fn is_steer(row: &AgentRequestRow) -> bool {
 
 #[derive(Debug, Clone)]
 pub struct SteerHeadMessages {
+    pub scope: SessionScope,
     pub request_doc_ids: Vec<String>,
 }
 
@@ -54,6 +57,10 @@ impl View for SteerHeadMessages {
                 .field(message::MESSAGE_KEY)
                 .field(message::SEQUENCE),
         )
+        .filter(filed_under_session(
+            &self.scope.node_did,
+            &self.scope.session_id,
+        ))
         .filter(Filter::any_of(
             message::REQUEST_DOC_ID,
             &self.request_doc_ids,
@@ -178,6 +185,7 @@ pub async fn load_steer_receipts(
         gents_store::views::read_view(
             access,
             &SteerHeadMessages {
+                scope: scope.clone(),
                 request_doc_ids: folded_heads,
             },
         )

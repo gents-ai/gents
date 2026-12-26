@@ -1261,13 +1261,6 @@ async fn client_goal_control_cannot_publish_user_graph_as_the_agent() {
             let command_doc = crate::goal::client_submission::publish(&client, &command, &[])
                 .await
                 .unwrap();
-            crate::goal::client_submission::grant_command_relationships(
-                &client,
-                &command,
-                &command_doc,
-            )
-            .await
-            .unwrap();
             let persisted = client
                 .execute(&format!(
                     r#"{{ AgentSessionGoalControl(docID: "{}") {{ intent_json }} }}"#,

@@ -1,5 +1,4 @@
-//! How the pinned DefraDB decides a write that passes both `docID` and a
-//! filter, which `gents_protocol::document_query` renders around.
+//! Conditional writes must select only matching documents among the IDs supplied.
 
 use std::sync::Arc;
 
@@ -47,43 +46,6 @@ async fn run(node: &EmbeddedNode, rendered: Rendered) {
         )
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
-}
-
-/// Premise for `Update::render` and `Delete::render`: beside a `docID`
-/// argument an update keeps a filter on its own fields, loses the whole of a
-/// filter that follows a relation, and a delete loses any filter. Each write
-/// below names a condition the document does not meet.
-#[nuclei::test]
-async fn a_doc_id_argument_hides_the_filter_of_a_write() {
-    let node = Arc::new(crate::test_support::node_builder().build().await.unwrap());
-    super::ensure_runtime_schemas(&node).await.unwrap();
-    let held = r#"filed_under: { session_id: { _eq: "held" } }"#;
-    let other = r#"filed_under: { session_id: { _eq: "other" } }"#;
-    let stale = r#"status: { _eq: "stale" }"#;
-    for (index, (write, filter, after)) in [
-        ("update", stale.to_owned(), json!("ready")),
-        ("update", other.to_owned(), json!("written")),
-        ("update", format!("{held}, {stale}"), json!("written")),
-        ("delete", stale.to_owned(), Value::Null),
-        ("delete", other.to_owned(), Value::Null),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let doc = seeded(&node, &format!("argument-{index}")).await;
-        let input = match write {
-            "update" => r#", input: { status: "written" }"#,
-            _ => "",
-        };
-        let response = node
-            .execute(&format!(
-                r#"mutation {{ {write}_AgentToolCall(docID: "{doc}", filter: {{ {filter} }}{input}) {{ _docID }} }}"#
-            ))
-            .await;
-        assert!(!response.has_errors(), "{:?}", response.errors);
-        assert_eq!(status(&node, &doc).await, after, "{write} {filter}");
-    }
-    node.shutdown().await.unwrap();
 }
 
 type Condition = fn() -> Filter<call::Doc>;

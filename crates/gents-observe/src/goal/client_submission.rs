@@ -207,14 +207,7 @@ pub async fn recover_session_goal_control(
 ) -> Result<Option<SessionGoalControlReceipt>> {
     validate_prepared(signer, command).await?;
     match retained_control(access, command).await? {
-        Some(row) => match receipt_row(access, &{
-            let document = document_id(&row)?;
-            grant_command_relationships(access, command, &document).await?;
-
-            document
-        })
-        .await?
-        {
+        Some(row) => match receipt_row(access, &document_id(&row)?).await? {
             Some(receipt) => verified_receipt(&receipt, signer, command).await,
             None => Ok(None),
         },
@@ -243,7 +236,6 @@ pub async fn submit_prepared_session_goal_control(
             },
         }
     };
-    grant_command_relationships(access, command, &document).await?;
     if let ConfigAccess::Graphql(endpoint) = access {
         if endpoint.requires_client_delegation().await? {
             let mut url = url::Url::parse(endpoint.url())?;
@@ -368,19 +360,7 @@ pub async fn submit_prepared_session_goal_control(
 /// The command's author links it to its session and Agent in one transaction
 /// (`Background.ProcessControl.ClientIntent`): outside a transaction a native
 /// relationship change also requires `get-collection`, which a collaborating
-/// User need not hold. Linking an already linked command is a no-op.
-pub(super) async fn grant_command_relationships(
-    access: &ConfigAccess,
-    command: &SessionGoalControl,
-    document: &str,
-) -> Result<()> {
-    access
-        .transact_write("goal.link_session_control", |txn| {
-            Box::pin(async move { stage_command_relationships(txn, command, document).await })
-        })
-        .await
-}
-
+/// User need not hold. Recovery must not require a second grant.
 async fn stage_command_relationships(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     command: &SessionGoalControl,
