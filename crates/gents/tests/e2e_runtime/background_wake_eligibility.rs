@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 use gents::runtime::agent::DocumentRuntimeOptions;
 use gents::test_support::running_runtime::{AgentRuntimeHome, BootedRuntime};
 use gents_documents::{
-    BashMode, BashTools, DesiredStateApplyDocument, DesiredStateApplyPlan, HostTools, Tools,
+    AgentTargetDocument, AgentTools, BashMode, BashTools, DesiredStateApplyDocument,
+    DesiredStateApplyPlan, HostTools, Tools,
 };
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamChunk, StreamPlan, StreamResponse,
@@ -23,7 +24,7 @@ fn read_line_args(input: &HeldProcess) -> Value {
     json!({"command": "head", "args": ["-n", "1", input.input()]})
 }
 
-fn spawn_bash_chunk(call_id: &str, input: &HeldProcess) -> StreamChunk {
+pub(super) fn spawn_bash_chunk(call_id: &str, input: &HeldProcess) -> StreamChunk {
     StreamChunk::tool_call(
         call_id,
         "process",
@@ -36,7 +37,11 @@ fn list_processes_chunk(call_id: &str) -> StreamChunk {
     StreamChunk::tool_call(call_id, "process", json!({"argv": ["list"]}).to_string())
 }
 
-async fn configure_bg_bash(home: &AgentRuntimeHome, root: &std::path::Path) {
+async fn configure_bg_bash(
+    home: &AgentRuntimeHome,
+    root: &std::path::Path,
+    targets: Vec<AgentTargetDocument>,
+) {
     crate::support::fixtures::configure_agent_tools_as(
         &home.home.user_access,
         home.home.node_did(),
@@ -56,9 +61,24 @@ async fn configure_bg_bash(home: &AgentRuntimeHome, root: &std::path::Path) {
                 }),
                 ..Default::default()
             }),
+            agents: (!targets.is_empty()).then(|| AgentTools {
+                target_ids: targets
+                    .iter()
+                    .map(|target| target.target_id.clone())
+                    .collect(),
+                enabled: Some(true),
+            }),
             ..Default::default()
         },
-        Vec::new(),
+        targets
+            .into_iter()
+            .map(|target| {
+                (
+                    Collection::AgentTarget,
+                    serde_json::to_value(target).unwrap(),
+                )
+            })
+            .collect(),
     )
     .await;
 }
@@ -120,8 +140,19 @@ async fn configure_execution_limits(
         .unwrap();
 }
 
-async fn boot_bg_runtime(home: &AgentRuntimeHome, root: &std::path::Path) -> BootedRuntime {
-    configure_bg_bash(home, root).await;
+pub(super) async fn boot_bg_runtime(
+    home: &AgentRuntimeHome,
+    root: &std::path::Path,
+) -> BootedRuntime {
+    boot_bg_runtime_with_targets(home, root, Vec::new()).await
+}
+
+pub(super) async fn boot_bg_runtime_with_targets(
+    home: &AgentRuntimeHome,
+    root: &std::path::Path,
+    targets: Vec<AgentTargetDocument>,
+) -> BootedRuntime {
+    configure_bg_bash(home, root, targets).await;
     let runtime = BootedRuntime::boot(
         home,
         DocumentRuntimeOptions {
