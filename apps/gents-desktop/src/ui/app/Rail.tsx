@@ -191,7 +191,9 @@ export function Rail({ route, settings }: { route: Route; settings: ReactNode })
           the foot stays; the badges overhang their icons, so the list keeps
           room for them, as the panel's does */}
       <NavScroll>
-        <div className="flex flex-col items-center gap-2 py-1.5">
+        {/* the panel's top items sit 4px apart, and each icon opens where
+            the rail's was */}
+        <div className="flex flex-col items-center gap-1 py-1.5">
           {drawNavRows(rows, drawRow, (id) => (
             <div
               key={id}

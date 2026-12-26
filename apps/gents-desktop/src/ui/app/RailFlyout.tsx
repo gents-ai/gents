@@ -351,13 +351,17 @@ export function NavPanel({
           is too short for them, and the foot stays */}
       <NavScroll>
         <div className="flex flex-col gap-2 py-1.5">
-          {drawNavRows(rows, drawRow, (id) => (
-            <div
-              key={id}
-              data-testid="nav-divider"
-              className="mx-3 my-1 h-px bg-border"
-            />
-          ))}
+          {/* the top items keep the sessions' rhythm below them; the
+              sections stay further apart */}
+          <div className="flex flex-col gap-1">
+            {drawNavRows(rows, drawRow, (id) => (
+              <div
+                key={id}
+                data-testid="nav-divider"
+                className="mx-3 my-1 h-px bg-border"
+              />
+            ))}
+          </div>
           {drawNavRows(sections, drawSection, (id) => (
             <div
               key={id}
