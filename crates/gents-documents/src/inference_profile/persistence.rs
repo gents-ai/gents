@@ -5,23 +5,30 @@ use crate::{DesiredStateApplyDocument, DesiredStateApplyPlan};
 use gents_store::collection::Collection;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 
+async fn tenant_profiles_in_txn(
+    txn: &ConfigApplyTxn<'_>,
+    node_did: &str,
+) -> Result<Vec<(String, InferenceProfile)>> {
+    crate::desired_state::read::list_records(
+        txn,
+        Collection::InferenceProfile,
+        node_did,
+        crate::config_projection(Collection::InferenceProfile, None)?.0,
+        |_, tenant_id, row| {
+            let profile =
+                serde_json::from_value(row).context("decoding scoped InferenceProfile")?;
+            Ok((tenant_id.to_owned(), profile))
+        },
+    )
+    .await
+}
+
 pub async fn list_inference_profiles_in_txn(
     txn: &ConfigApplyTxn<'_>,
     node_did: &str,
 ) -> Result<Vec<InferenceProfile>> {
-    let fields = crate::config_projection(Collection::InferenceProfile, None)?
-        .0
-        .join(" ");
-    let response = txn
-        .execute(&format!(
-            r#"{{ InferenceProfile(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ {fields} }} }}"#,
-            gents_store::graphql::escape_graphql_string(node_did)
-        ))
-        .await?;
-    gents_protocol::graphql::graphql_rows_from_response(&response, "InferenceProfile")
-        .into_iter()
-        .map(|row| serde_json::from_value(row).context("decoding scoped InferenceProfile"))
-        .collect()
+    let profiles = tenant_profiles_in_txn(txn, node_did).await?;
+    Ok(profiles.into_iter().map(|(_, profile)| profile).collect())
 }
 
 pub async fn list_inference_profiles_for_tenant_in_txn(
@@ -29,28 +36,12 @@ pub async fn list_inference_profiles_for_tenant_in_txn(
     node_did: &str,
     tenant_id: &str,
 ) -> Result<Vec<InferenceProfile>> {
-    let fields = crate::config_projection(Collection::InferenceProfile, None)?
-        .0
-        .join(" ");
-    let response = txn
-        .execute(&format!(
-            r#"{{ InferenceProfile(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ tenant_id {fields} }} }}"#,
-            gents_store::graphql::escape_graphql_string(node_did)
-        ))
-        .await?;
-    gents_protocol::graphql::graphql_rows_from_response(&response, "InferenceProfile")
+    let profiles = tenant_profiles_in_txn(txn, node_did).await?;
+    Ok(profiles
         .into_iter()
-        .filter(|row| {
-            row.get("tenant_id")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or(gents_store::identity::DEFAULT_TENANT_ID)
-                == tenant_id
-        })
-        .map(|row| {
-            crate::decode_desired_state_document(&row)
-                .context("decoding tenant-scoped InferenceProfile")
-        })
-        .collect()
+        .filter(|(tenant, _)| tenant == tenant_id)
+        .map(|(_, profile)| profile)
+        .collect())
 }
 
 pub async fn write_inference_profile_document(

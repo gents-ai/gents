@@ -311,7 +311,8 @@ fn inspect(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::output::{OutputOutcome, StreamPayload};
+    use crate::output::reconstruction::reconstruct_stream;
+    use crate::output::{OutputOutcome, PayloadRef, StreamPayload};
 
     fn segment(
         input: &gents_lean_vocab::families::open_output_shape_inspect::RecordInput<String>,
@@ -421,6 +422,49 @@ mod tests {
                 });
             case.check(
                 gents_lean_vocab::families::open_output_shape_inspect::Output { full, shape },
+            );
+        }
+    }
+
+    #[test]
+    fn a_closure_is_read_from_the_records_of_its_own_session() {
+        use gents_lean_vocab::families::open_output_shape_filed_text as family;
+
+        for case in family::cases::<String>() {
+            let records: Vec<_> = case
+                .input
+                .iter()
+                .map(|input| {
+                    let record =
+                        serde_json::from_value(serde_json::to_value(&input.record).unwrap())
+                            .unwrap();
+                    let mut filed = segment(&record);
+                    filed.session_id = format!("session-{}", input.session);
+                    if record.close {
+                        filed.close = Some(SourceClose::Closed {
+                            outcome: OutputOutcome::Complete,
+                            segments: 1,
+                            stream_bytes: vec![3],
+                        });
+                    }
+                    (record.id.to_string(), filed)
+                })
+                .collect();
+            let observed: Vec<_> = records
+                .iter()
+                .map(|(id, segment)| ObservedSegment {
+                    doc_id: id,
+                    segment,
+                })
+                .collect();
+            let reference = PayloadRef {
+                close_doc_id: "10".into(),
+                stream: 0,
+            };
+            case.check(
+                reconstruct_stream(&observed, &[], &[], &reference)
+                    .ok()
+                    .map(|stream| stream.text),
             );
         }
     }

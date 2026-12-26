@@ -511,7 +511,14 @@ async fn close_engines_are_disjoint_and_unsigned_replies_do_not_prevent_expiry()
         .replace("did:test:agent", fixture_root().did())
         .replace("operator", fixture_agent(AGENT_NONCE).did());
     fixture_agent_access(&node, AGENT_NONCE)
-        .write("test.mailbox.event_child", &event_child)
+        .write(
+            "test.mailbox.event_child",
+            &gents_store::test_support::filed_rows_as(
+                &fixture_agent_access(&node, AGENT_NONCE),
+                &event_child,
+            )
+            .await,
+        )
         .await
         .unwrap();
     let observer_report = sweep_open_mailbox_items_with_close_collections(
@@ -556,7 +563,14 @@ async fn close_engines_are_disjoint_and_unsigned_replies_do_not_prevent_expiry()
         .replace("did:test:agent", fixture_root().did())
         .replace("operator", fixture_agent(AGENT_NONCE).did());
     fixture_agent_access(&node, AGENT_NONCE)
-        .write("test.mailbox.unsigned_reply", &create_request)
+        .write(
+            "test.mailbox.unsigned_reply",
+            &gents_store::test_support::filed_rows_as(
+                &fixture_agent_access(&node, AGENT_NONCE),
+                &create_request,
+            )
+            .await,
+        )
         .await
         .unwrap();
     let report = sweep_open_mailbox_items_with_close_collections(
@@ -595,7 +609,14 @@ async fn close_engines_are_disjoint_and_unsigned_replies_do_not_prevent_expiry()
         .replace("did:test:agent", fixture_root().did())
         .replace("operator", fixture_agent(AGENT_NONCE).did());
     fixture_agent_access(&node, AGENT_NONCE)
-        .write("test.mailbox.unrelated_request", &unrelated_request)
+        .write(
+            "test.mailbox.unrelated_request",
+            &gents_store::test_support::filed_rows_as(
+                &fixture_agent_access(&node, AGENT_NONCE),
+                &unrelated_request,
+            )
+            .await,
+        )
         .await
         .unwrap();
     let request_only = sweep_open_mailbox_items_with_close_collections(

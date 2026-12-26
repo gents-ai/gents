@@ -1,10 +1,11 @@
 use anyhow::{bail, Context, Result};
 use gents_protocol::document_query::{fields::session_search_chunk, Filter, Query, Selection};
+use gents_protocol::session::filed_session_scope_filter;
 use gents_session::session::TxnCanonicalReader;
 use gents_store::config_client::ConfigApplyTxn;
 use serde_json::{json, Value};
 
-use super::discovery::{quoted, rows, scope};
+use super::discovery::rows;
 use super::{guided, SessionOptions};
 
 const DEFAULT_SKETCH_UNITS: usize = 6;
@@ -104,9 +105,8 @@ async fn load_exchange_context(
 
     let prev_headers = rows(
         txn.execute(&format!(
-            "{{AgentMessage(filter: {{{},session_id: {{_eq: {}}},sequence: {{_le: {turn_start}}}}},order: {{sequence: DESC}},limit: {EXCHANGE_SCAN_LIMIT}) {{{}}}}}",
-            scope(node_did, requester),
-            quoted(session_id),
+            "{{AgentMessage(filter: {{{},sequence: {{_le: {turn_start}}}}},order: {{sequence: DESC}},limit: {EXCHANGE_SCAN_LIMIT}) {{{}}}}}",
+            filed_session_scope_filter(node_did, session_id, requester),
             gents_protocol::output::rows::AGENT_MESSAGE_FIELDS
         ))
         .await?,
@@ -114,9 +114,8 @@ async fn load_exchange_context(
     )?;
     let next_headers = rows(
         txn.execute(&format!(
-            "{{AgentMessage(filter: {{{},session_id: {{_eq: {}}},sequence: {{_ge: {turn_end}}}}},order: {{sequence: ASC}},limit: {EXCHANGE_SCAN_LIMIT}) {{{}}}}}",
-            scope(node_did, requester),
-            quoted(session_id),
+            "{{AgentMessage(filter: {{{},sequence: {{_ge: {turn_end}}}}},order: {{sequence: ASC}},limit: {EXCHANGE_SCAN_LIMIT}) {{{}}}}}",
+            filed_session_scope_filter(node_did, session_id, requester),
             gents_protocol::output::rows::AGENT_MESSAGE_FIELDS
         ))
         .await?,
@@ -459,9 +458,8 @@ async fn load_range_anchors(
 
     let first_headers = rows(
         txn.execute(&format!(
-            "{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}{range_clause}}},order: {{sequence: ASC}},limit: {EXCHANGE_SCAN_LIMIT}) {{{}}}}}",
-            scope(node_did, requester),
-            quoted(session_id),
+            "{{AgentMessage(filter: {{{}{range_clause}}},order: {{sequence: ASC}},limit: {EXCHANGE_SCAN_LIMIT}) {{{}}}}}",
+            filed_session_scope_filter(node_did, session_id, requester),
             gents_protocol::output::rows::AGENT_MESSAGE_FIELDS
         ))
         .await?,
@@ -469,9 +467,8 @@ async fn load_range_anchors(
     )?;
     let last_headers = rows(
         txn.execute(&format!(
-            "{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}{range_clause}}},order: {{sequence: DESC}},limit: {EXCHANGE_SCAN_LIMIT}) {{{}}}}}",
-            scope(node_did, requester),
-            quoted(session_id),
+            "{{AgentMessage(filter: {{{}{range_clause}}},order: {{sequence: DESC}},limit: {EXCHANGE_SCAN_LIMIT}) {{{}}}}}",
+            filed_session_scope_filter(node_did, session_id, requester),
             gents_protocol::output::rows::AGENT_MESSAGE_FIELDS
         ))
         .await?,
@@ -564,6 +561,7 @@ async fn load_indexed_sketch_candidates(
     .filter(Filter::all([
         Filter::eq(session_search_chunk::NODE_DID, node_did),
         Filter::eq(session_search_chunk::SESSION_ID, session_id),
+        gents_protocol::document_query::filed_under_session(node_did, session_id),
         Filter::is_null(session_search_chunk::SUPERSEDED_AT),
     ]))
     .limit(500)
@@ -648,9 +646,8 @@ async fn load_unindexed_sketch_candidates(
     let range_clause = sequence_range_clause(from_sequence, to_sequence);
     let headers = rows(
         txn.execute(&format!(
-            "{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}{range_clause}}},order: {{sequence: ASC}},limit: {MAX_UNINDEXED_SKETCH_TURNS}) {{{}}}}}",
-            scope(node_did, requester),
-            quoted(session_id),
+            "{{AgentMessage(filter: {{{}{range_clause}}},order: {{sequence: ASC}},limit: {MAX_UNINDEXED_SKETCH_TURNS}) {{{}}}}}",
+            filed_session_scope_filter(node_did, session_id, requester),
             gents_protocol::output::rows::AGENT_MESSAGE_FIELDS
         ))
         .await?,
@@ -971,9 +968,8 @@ pub(super) async fn scan(
         };
         let headers = rows(
             txn.execute(&format!(
-                "{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}{seq_filter}}},order: {{sequence: ASC}},limit: {SCAN_PAGE_SIZE}) {{{}}}}}",
-                scope(node_did, requester),
-                quoted(session_id),
+                "{{AgentMessage(filter: {{{}{seq_filter}}},order: {{sequence: ASC}},limit: {SCAN_PAGE_SIZE}) {{{}}}}}",
+                filed_session_scope_filter(node_did, session_id, requester),
                 gents_protocol::output::rows::AGENT_MESSAGE_FIELDS
             ))
             .await?,

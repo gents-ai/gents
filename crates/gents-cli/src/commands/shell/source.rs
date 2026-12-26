@@ -687,25 +687,31 @@ async fn read_chat(
     }
 }
 
-/// The rows of the requests the shell sent and has not read the end of.
-async fn unended_requests(
+/// The rows of the requests the shell sent and has not read the end of, each from the session it
+/// was sent in.
+pub(super) async fn unended_requests(
     access: &ConfigAccess,
     node: &str,
-    requests: Vec<String>,
+    requests: RapidHashMap<String, String>,
 ) -> Result<Vec<AgentRequestRow>, String> {
-    let rows = RequestRows::new(Scope::Node(node.to_owned())).request_ids(requests);
+    let ids = requests.keys().cloned().collect();
+    let rows = RequestRows::new(Scope::Node(node.to_owned())).request_ids(ids);
     let read = access.read_view(&rows).await;
-    read.map_err(|error| format!("{error:#}"))
+    let mut rows = read.map_err(|error| format!("{error:#}"))?;
+    rows.retain(|row| requests.get(&row.request_id) == row.session_id.as_ref());
+    Ok(rows)
 }
 
-/// The images the newest row of `request` names, read from the session that holds them: none when
-/// the request is not readable.
+/// The images `request` of `session` names, read from the session that holds them: none when the
+/// request is not readable.
 async fn sent_images(
     access: &ConfigAccess,
     node: &str,
+    session: String,
     request: &str,
 ) -> Result<Vec<Image>, String> {
     let rows = RequestRows::new(Scope::Node(node.to_owned()))
+        .session_id(session)
         .request_ids(vec![request.to_owned()])
         .limit(1);
     let rows = access.read_view(&rows).await;
@@ -972,7 +978,8 @@ struct Source {
     /// What each of `open` was last told.
     chats: RapidHashMap<String, Chat>,
     /// The requests the shell sent whose end is not read yet.
-    unended: RapidHashSet<String>,
+    /// The session of each request the shell sent whose end it has not read.
+    unended: RapidHashMap<String, String>,
     /// This node's agents as setup lists them, which names subagents.
     agents: Vec<AgentView>,
     /// Every agent the shell was ever told, which a turn may go to: its runtime answers a
@@ -1091,7 +1098,7 @@ impl Source {
             updates,
             open: RapidHashSet::new(),
             chats: RapidHashMap::new(),
-            unended: RapidHashSet::new(),
+            unended: RapidHashMap::new(),
             agents: Vec::new(),
             shown_agents: Vec::new(),
             told_agents: Vec::new(),
@@ -1326,8 +1333,9 @@ impl Source {
         }
         match intent {
             Intent::Open { session, .. } => self.open(session).await,
-            Intent::Watch { requests } => {
-                self.unended.extend(requests);
+            Intent::Watch { session, requests } => {
+                let sent = requests.into_iter().map(|sent| (sent, session.clone()));
+                self.unended.extend(sent);
                 self.read_ended();
             }
             Intent::Send {
@@ -1408,12 +1416,16 @@ impl Source {
                     let _ = updates.send(Input::Runtime(Update::ImageRead { tab, image }));
                 });
             }
-            Intent::ReadSentImages { tab, request } => {
+            Intent::ReadSentImages {
+                tab,
+                session,
+                request,
+            } => {
                 let (work, node) = (self.work.clone(), self.principal.clone());
                 let updates = self.updates.clone();
                 self.spawn(async move {
                     let images = match work {
-                        Ok(work) => sent_images(&work.access(), &node, &request).await,
+                        Ok(work) => sent_images(&work.access(), &node, session, &request).await,
                         Err(why) => Err(why),
                     };
                     let update = Update::SentImages {
@@ -2538,7 +2550,7 @@ impl Source {
         if self.unended.is_empty() {
             return;
         }
-        let requests = self.unended.iter().cloned().collect();
+        let requests = self.unended.clone();
         let (node, done) = (self.principal.clone(), self.watching.clone());
         self.spawn(async move {
             let read = unended_requests(&work.access(), &node, requests).await;
@@ -3120,7 +3132,7 @@ impl Source {
         let session = self.session_for(tab, session);
         let resent = request
             .clone()
-            .is_some_and(|sent| !self.unended.insert(sent));
+            .is_some_and(|sent| self.unended.insert(sent, session.clone()).is_some());
         let input = MessageSendInput {
             node_did: self.principal.clone(),
             session_id: Some(session.clone()),

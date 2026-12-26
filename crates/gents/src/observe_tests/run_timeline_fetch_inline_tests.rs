@@ -66,7 +66,7 @@ async fn job_rows_keep_child_request_id_none() {
             Box::pin(async move {
                 let response = txn.execute_client_signed_create(
                     "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                    &serde_json::json!({"input":input}), gents_protocol::schemas::AGENT_REQUEST,
+                    &serde_json::json!({"input":gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(input)).await}), gents_protocol::schemas::AGENT_REQUEST,
                 ).await?;
                 gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                 Ok::<_, anyhow::Error>(())
@@ -101,7 +101,9 @@ async fn fetches_complete_inference_provenance() {
 
     let response = node
         .execute(
-            r#"mutation {
+            &gents_store::test_support::filed_rows(
+                &node,
+                r#"mutation {
                 create_AgentSession(input: {
                     session_id: "session-timeline"
                     node_did: "did:test:agent"
@@ -119,6 +121,8 @@ async fn fetches_complete_inference_provenance() {
                     created_at: "2026-08-14T12:00:00Z"
                 }) { _docID }
             }"#,
+            )
+            .await,
         )
         .await;
     assert!(
@@ -129,10 +133,14 @@ async fn fetches_complete_inference_provenance() {
     let request_doc_id = created_doc_id(&response, "create_AgentRequest");
 
     let response = node
-        .execute(&format!(
-            r#"mutation {{
+        .execute(
+            &gents_store::test_support::filed_rows(
+                &node,
+                &format!(
+                    r#"mutation {{
                 create_InferenceCall(input: {{
                     call_id: "inference-1"
+                    session_id: "session-timeline"
                     runtime_instance_id: "runtime-a"
                     request_id: "request-timeline"
                     request_doc_id: "{request_doc_id}"
@@ -153,7 +161,10 @@ async fn fetches_complete_inference_provenance() {
                     cached_input_tokens: 2
                 }}) {{ _docID }}
             }}"#,
-        ))
+                ),
+            )
+            .await,
+        )
         .await;
     assert!(!response.has_errors(), "seed calls: {:?}", response.errors);
     let access = ConfigAccess::local(node.clone());
@@ -291,7 +302,7 @@ async fn call_rows_carry_the_serving_account() {
                 Box::pin(async move {
                     let response = txn.execute_with_variables(
                         "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input: $input) {_docID}}",
-                        &serde_json::json!({"input": input}),
+                        &gents_store::test_support::filed_under(input, session_doc),
                     ).await?;
                     let doc = gents_store::graphql::created_doc_id(&response, "InferenceCall")?;
                     txn.add_resource_relationship("InferenceCall", &doc, "parent", "sessions", session_doc).await?;
@@ -426,7 +437,11 @@ async fn fetches_native_goal_history_without_projecting_usage_only_commits() {
     let response = access
         .write(
             "test.timeline_request",
-            &request.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &request.graphql_mutation().unwrap(),
+            )
+            .await,
         )
         .await
         .unwrap();

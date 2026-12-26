@@ -111,7 +111,12 @@ def selectionCases : List SelectionCase :=
   , ⟨"projection_wrong_actual_node", {source 1 with projections :=
         [{projection 1 with scope := {scope with node := "foreign"}}]}, .rejected⟩
   , ⟨"projection_foreign_stored_owner", {source 1 with projections :=
-        [{projection 1 with owner := "foreign"}]}, .rejected⟩
+        [{projection 1 with owner := "foreign"}]}, .selected 0 0 1 false⟩
+  , ⟨"foreign_projection_beside_the_owners", {source 1 with projections :=
+        [{projection 1 with id := 3600, owner := "foreign"}, projection 1]}, .selected 1 0 0 false⟩
+  , ⟨"foreign_projection_of_an_active_tool", {source 1 with
+        tools := [{tool 1 with state := .running}],
+        projections := [{projection 1 with owner := "foreign"}]}, .selected 0 1 0 false⟩
   , ⟨"invalid_empty_capture_not_empty_inventory", {source 1 with projections :=
         [{projection 1 with changes := []}]}, .rejected⟩
   , ⟨"duplicate_paths_in_capture", {source 1 with projections :=
@@ -331,10 +336,10 @@ theorem cursor_cannot_skip_partial_page :
     pageFromSnapshot largeSnapshot (some ⟨largeSnapshot, 1⟩) = .rejected := by
   native_decide
 
-theorem owner_change_rejects_the_snapshot :
+theorem another_owners_projection_is_not_the_tools :
     summary ({large with projections := large.projections.map fun value =>
       if value.tool = 1 then {value with owner := "foreign-node"} else value} : SourceInput) =
-      .rejected := by native_decide
+      .selected 64 0 1 false := by native_decide
 
 theorem physical_input_reordering_preserves_snapshot :
     (snapshot ({ source 2 with

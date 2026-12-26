@@ -255,7 +255,7 @@ async fn matches_trigger(
     if filter.caused_by_trigger_id.is_none() && filter.caused_by_correlation.is_none() {
         return Ok(true);
     }
-    let mut predicate = gents_protocol::session::session_scope_filter(
+    let mut predicate = gents_protocol::session::filed_session_scope_filter(
         &session.node_did,
         &session.session_id,
         session.requester_did.as_deref(),

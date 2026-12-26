@@ -14,10 +14,7 @@ use defra_node::Node as EmbeddedNode;
 use gents_loop::tool::ToolDefinition;
 use gents_loop::tool::ToolDyn;
 use gents_loop::tool::{Tool, ToolCallEnvelope};
-use gents_protocol::document_query::{
-    fields::{agent_request, agent_session},
-    Filter, Query, Selection,
-};
+use gents_protocol::document_query::{fields::agent_session, Filter, Query, Selection};
 use gents_protocol::tool_names::MEMORY_TOOL_NAME;
 use gents_store::collection::Collection;
 use gents_store::config_client::ConfigAccess;
@@ -589,6 +586,7 @@ impl<'a> MemoryStore<'a> {
         let value = self
             .read(
                 &Query::select(Selection::owned("_docID session_id"))
+                    .filter(Filter::eq(agent_session::NODE_DID, self.node_did))
                     .filter(Filter::eq(agent_session::SESSION_ID, &session_id))
                     .limit(1)
                     .render(),
@@ -599,26 +597,6 @@ impl<'a> MemoryStore<'a> {
             .and_then(Value::as_str)
         {
             return Ok((session_id, doc_id.to_owned()));
-        }
-        if let Some(request_id) = runtime.and_then(|runtime| runtime.request_id.as_deref()) {
-            let value = self
-                .read(
-                    &Query::select(Selection::owned("session_doc_id session_id"))
-                        .filter(Filter::eq(agent_request::REQUEST_ID, request_id))
-                        .limit(1)
-                        .render(),
-                )
-                .await?;
-            if let Some(row) = value.pointer("/data/AgentRequest/0") {
-                if let Some(doc_id) = row.get("session_doc_id").and_then(Value::as_str) {
-                    let session = row
-                        .get("session_id")
-                        .and_then(Value::as_str)
-                        .unwrap_or(&session_id)
-                        .to_owned();
-                    return Ok((session, doc_id.to_owned()));
-                }
-            }
         }
         Err(refuse(format!(
             "session {session_id} has no readable document"
@@ -1033,5 +1011,63 @@ mod tests {
                 gents_documents::patch::SelfConfigTarget::Agent.collection_name()
             )
         );
+    }
+
+    /// A memory is filed only under the session its call names. A foreign
+    /// request with the caller's request_id offers no other.
+    #[nuclei::test]
+    async fn a_foreign_request_names_no_session_for_a_memory() {
+        use gents_session::test_support::{file_row, AgentHome};
+        let home = AgentHome::start("memory-foreign-request").await;
+        let file_foreign = |request_id: &'static str, session: &'static str| {
+            file_row(
+                &home.user_access,
+                home.node_did(),
+                session,
+                home.agent_did(),
+                ("AgentRequest", gents_protocol::schemas::AGENT_REQUEST),
+                json!({
+                    "request_id": request_id, "retry_key": session, "purpose": "normal",
+                    "node_did": home.node_did(), "session_id": "gone", "session_doc_id": session,
+                    "agent_did": home.agent_did(), "content": "foreign",
+                    "executed_model_name": "foreign-model",
+                    "lifecycle_state": "completed", "created_at": "2026-01-01T00:00:00Z",
+                }),
+            )
+        };
+        file_foreign("subject", "foreign-session").await;
+        let embedder = embedder().await.unwrap();
+        let tool = MemoryTool {
+            node: home.node.clone(),
+            node_did: home.node_did().to_owned(),
+            agent_did: home.agent_did().to_owned(),
+            access: home.agent_access.clone(),
+        };
+        let store = tool.store(&embedder).await.unwrap();
+        let runtime = gents_loop::tool_call_lifecycle::runtime::CurrentToolRuntimeContext {
+            deadline_at: None,
+            cancellation_token: Default::default(),
+            workspace_cwd: None,
+            session_id: Some("gone".into()),
+            live_output: None,
+            background: false,
+            correlation: None,
+            source_fields: Default::default(),
+            requester_did: None,
+            node_did: None,
+            agent_did: None,
+            request_id: Some("subject".into()),
+        };
+        let refused = store.session_scope(Some(&runtime), None).await.unwrap_err();
+        assert!(
+            refused.to_string().contains("no readable document"),
+            "{refused}"
+        );
+        let context = store
+            .caller_context(Some("subject"), Some("gone"))
+            .await
+            .unwrap();
+        assert_eq!(context.executed_model_name, None);
+        home.node.shutdown().await.expect("node shutdown");
     }
 }

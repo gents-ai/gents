@@ -728,7 +728,14 @@ async fn task_assignment_root_fences_older_chain_even_when_its_child_is_newer() 
             .await
             .unwrap();
         access
-            .write("test.assignment_root", &create.graphql_mutation().unwrap())
+            .write(
+                "test.assignment_root",
+                &gents_store::test_support::filed_rows_as(
+                    &access,
+                    &create.graphql_mutation().unwrap(),
+                )
+                .await,
+            )
             .await
             .unwrap();
     }
@@ -770,7 +777,14 @@ async fn task_assignment_root_fences_older_chain_even_when_its_child_is_newer() 
             .await
             .unwrap();
         access
-            .write("test.old_continuation", &child.graphql_mutation().unwrap())
+            .write(
+                "test.old_continuation",
+                &gents_store::test_support::filed_rows_as(
+                    &access,
+                    &child.graphql_mutation().unwrap(),
+                )
+                .await,
+            )
             .await
             .unwrap();
         let response = access.execute(&query).await.unwrap();

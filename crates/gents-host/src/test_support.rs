@@ -566,12 +566,12 @@ impl ClientHome {
                     let response = txn
                         .execute_with_variables(
                             "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) {_docID} }",
-                            &serde_json::json!({"input": {
+                            &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({
                                 "node_did": node_did, "session_id": session_id,
                                 "requester_did": agent_did, "agent_did": agent_did,
                                 "created_at": "2026-10-24T00:00:00Z",
                                 "relationships_pending": false,
-                            }}),
+                            })).await}),
                         )
                         .await?;
                     let session_doc =

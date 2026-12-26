@@ -246,7 +246,8 @@ fn extent_streams_from_closing(
         });
     };
     let same_source = |r: &ObservedSegment<'_>| {
-        r.segment.request_doc_id == closing.segment.request_doc_id
+        r.segment.session_id == closing.segment.session_id
+            && r.segment.request_doc_id == closing.segment.request_doc_id
             && r.segment.source == closing.segment.source
     };
     let closure_conflict = ReconstructionError::ConflictingClosures {

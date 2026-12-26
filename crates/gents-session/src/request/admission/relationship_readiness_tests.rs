@@ -186,7 +186,7 @@ async fn exercise_readiness(same_agent: bool, cases: Vec<ReadinessCase>) {
                 let response = txn
                     .execute_client_signed_create(
                         "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                        &serde_json::json!({"input": input}),
+                        &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(input)).await}),
                         gents_protocol::schemas::AGENT_REQUEST,
                     )
                     .await?;

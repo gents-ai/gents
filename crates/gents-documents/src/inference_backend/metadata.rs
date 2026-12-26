@@ -103,7 +103,7 @@ pub(crate) async fn prepare_backend_metadata_in_txn(
             allow_overage: *allow_overage,
         },
         BackendAuth::Credential { id, version } => {
-            let stored = backend_credential_in_txn(txn, id).await?;
+            let stored = backend_credential_in_txn(txn, &backend.node_did, id).await?;
             anyhow::ensure!(
                 stored.version == *version && stored.node_did == backend.node_did,
                 "existing backend credential does not match metadata"
@@ -127,7 +127,7 @@ pub(crate) async fn prepare_backend_metadata_in_txn(
                 .context("unsupported backend credential")?;
             let previous_id = match prior_auth {
                 Some(BackendAuth::Credential { id, version }) => {
-                    let stored = backend_credential_in_txn(txn, &id).await?;
+                    let stored = backend_credential_in_txn(txn, &backend.node_did, &id).await?;
                     anyhow::ensure!(
                         stored.version == version && stored.node_did == backend.node_did,
                         "existing backend credential does not match metadata"
@@ -174,6 +174,9 @@ pub(crate) async fn prepare_backend_metadata_in_txn(
 
 /// Publish a secret and its public selection under the same actor and native
 /// transaction. A supplied secret must match every part of that selection.
+/// An Agent that may write a selected backend reads no Node, so the stored row
+/// is found among those whose author may configure the Node; only a new row
+/// needs the Node it is filed under.
 pub(crate) async fn write_backend_metadata_in_txn(
     txn: &ConfigApplyTxn<'_>,
     metadata: &InferenceBackendMetadata,
@@ -198,7 +201,7 @@ pub(crate) async fn write_backend_metadata_in_txn(
             put_backend_credential_in_txn(txn, secret).await?;
         }
         (BackendAuthSelection::Credential { id, version }, None) => {
-            let secret = backend_credential_in_txn(txn, &id).await?;
+            let secret = backend_credential_in_txn(txn, &metadata.node_did, &id).await?;
             anyhow::ensure!(
                 secret.matches_binding(
                     &metadata.node_did,
@@ -222,11 +225,17 @@ pub(crate) async fn write_backend_metadata_in_txn(
     let node = gents_store::graphql::escape_graphql_string(&metadata.node_did);
     let backend = gents_store::graphql::escape_graphql_string(&metadata.backend_id);
     let query = format!(
-        r#"{{ InferenceBackendMetadata(filter: {{node_did: {{_eq: "{node}"}}, backend_id: {{_eq: "{backend}"}}}}, limit: 2) {{ _docID }} }}"#
+        r#"{{ InferenceBackendMetadata(filter: {{node_did: {{_eq: "{node}"}}, backend_id: {{_eq: "{backend}"}}}}) {{ _docID _nodeID }} }}"#
     );
-    let response = txn.execute(&query).await?;
-    let rows =
+    let response = txn
+        .execute_configuration(&metadata.node_did, &query, &["InferenceBackendMetadata"])
+        .await?;
+    let mut rows =
         gents_protocol::graphql::graphql_rows_from_response(&response, "InferenceBackendMetadata");
+    if rows.len() > 1 {
+        let node_doc = crate::registered_node_doc_in_txn(txn, &metadata.node_did).await?;
+        rows.retain(|row| row["_nodeID"].as_str() == Some(node_doc.as_str()));
+    }
     anyhow::ensure!(rows.len() <= 1, "ambiguous backend metadata identity");
     let mut input = serde_json::to_value(metadata)?;
     let fields = input
@@ -266,6 +275,8 @@ pub(crate) async fn write_backend_metadata_in_txn(
         );
         Ok(changed)
     } else {
+        let node_doc = crate::registered_node_doc_in_txn(txn, &metadata.node_did).await?;
+        input["_nodeID"] = serde_json::Value::String(node_doc.clone());
         input["creation_nonce"] = serde_json::Value::String(uuid::Uuid::new_v4().to_string());
         let response = txn.execute_client_signed_create(
             "mutation($input: InferenceBackendMetadataMutationInputArg!) { create_InferenceBackendMetadata(input: $input) { _docID } }",
@@ -275,8 +286,13 @@ pub(crate) async fn write_backend_metadata_in_txn(
             &response,
             "InferenceBackendMetadata",
         )?;
-        crate::publish_node_child_in_txn(txn, "InferenceBackendMetadata", &doc, &metadata.node_did)
-            .await?;
+        crate::node_document_publication::publish_configuration_managers_in_txn(
+            txn,
+            "InferenceBackendMetadata",
+            &doc,
+            &node_doc,
+        )
+        .await?;
         let observation_input = serde_json::json!({
             "node_did": metadata.node_did.as_str(), "backend_id": metadata.backend_id.as_str(),
             "metadata_doc_id": doc.as_str()

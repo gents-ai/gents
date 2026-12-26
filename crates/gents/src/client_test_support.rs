@@ -304,6 +304,18 @@ impl ServedRuntimeHome {
         session_id: &str,
         requester_did: &str,
     ) -> String {
+        self.agent_session_naming(binding, session_id, requester_did, None)
+            .await
+    }
+
+    /// [`Self::agent_session`], indexed under the session it says started it.
+    pub async fn agent_session_naming(
+        &self,
+        binding: &AgentIdentityBinding,
+        session_id: &str,
+        requester_did: &str,
+        starter: Option<&gents_protocol::session::SessionReference>,
+    ) -> String {
         let agent_doc = self.agent_doc_id(binding).await;
         let node_did = self.node_did().to_owned();
         let agent_did = binding.agent_did.clone();
@@ -315,12 +327,14 @@ impl ServedRuntimeHome {
                     let response = txn
                         .execute_with_variables(
                             "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) {_docID} }",
-                            &serde_json::json!({"input": {
+                            &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({
                                 "node_did": node_did, "session_id": session_id,
                                 "requester_did": requester_did, "agent_did": agent_did,
                                 "created_at": "2026-10-24T00:00:00Z",
                                 "relationships_pending": false,
-                            }}),
+                                "started_by_node_did": starter.map(|source| &source.node_did),
+                                "started_by_session_id": starter.map(|source| &source.session_id),
+                            })).await}),
                         )
                         .await?;
                     let session_doc =
@@ -338,6 +352,13 @@ impl ServedRuntimeHome {
                         &session_doc,
                         "working_agent",
                         &agent_did.parse()?,
+                    )
+                    .await?;
+                    gents_session::session::interrupt_marker::create_in_txn(
+                        txn,
+                        &session_doc,
+                        node_did,
+                        session_id,
                     )
                     .await?;
                     Ok::<_, anyhow::Error>(session_doc)

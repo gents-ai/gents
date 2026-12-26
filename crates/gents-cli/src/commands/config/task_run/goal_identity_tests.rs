@@ -61,7 +61,7 @@ async fn set_goal(
                         "mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}",
                         &json!({"input": {
                             "goal_id": goal, "node_did": node_did, "session_id": session,
-                            "session_doc_id": session_doc, "agent_did": agent_did,
+                            "_filed_underID": session_doc, "session_doc_id": session_doc, "agent_did": agent_did,
                             "requester_did": agent_did, "creator_did": agent_did,
                             "parent_linked": true, "objective": "Task work", "status": "active",
                             "created_at": NOW, "updated_at": NOW,

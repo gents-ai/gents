@@ -153,7 +153,7 @@ async fn persist_client_signed_refresh(
             let query = &query;
             let patch = &patch;
             Box::pin(async move {
-                let response = txn.execute(query).await?;
+                let response = rows::stored_rows_in_txn(txn, &credential.node_did, query).await?;
                 let Some(current) = oauth_credentials_from_response(&response)
                     .into_iter()
                     .next()
@@ -323,7 +323,7 @@ impl DbCredentialBearer {
     async fn load_credential(&self) -> std::result::Result<OAuthCredential, OAuthCredentialError> {
         let access = self.config_access()?;
         let Some(credential) =
-            lookup_oauth_credential_by_id_on(&access, &self.credential_id).await?
+            lookup_oauth_credential_by_id_on(&access, &self.node_did, &self.credential_id).await?
         else {
             let label = self.cached().await.map_or_else(
                 || self.product.name.to_owned(),

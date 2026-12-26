@@ -18,6 +18,8 @@ pub mod preview;
 #[cfg(feature = "embedded-node")]
 mod projection_policy;
 #[cfg(feature = "embedded-node")]
+mod replicated_documents;
+#[cfg(feature = "embedded-node")]
 pub mod runtime_document_projection;
 pub mod scratch;
 pub mod storage_backend;

@@ -31,7 +31,8 @@ async fn drain_pending_session_requests_where_in_txn(
     reason: &str,
     should_drain: fn(&AgentRequestRow) -> bool,
 ) -> Result<Vec<String>> {
-    let scope = gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
+    let scope =
+        gents_protocol::session::filed_session_scope_filter(node_did, session_id, requester_did);
     let response = {
         use gents_protocol::document_query::{
             fields::agent_request as fields, session_scope, Filter, Query, Selection,
@@ -119,6 +120,7 @@ async fn drain_pending_session_requests_where_in_txn(
             crate::request::hooks::points::request_terminal(
                 txn,
                 node_did,
+                doc_id,
                 &row.request_id,
                 RequestLifecycleState::Interrupted,
                 reason,

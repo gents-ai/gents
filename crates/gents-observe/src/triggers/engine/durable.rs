@@ -10,16 +10,18 @@ use gents_protocol::request_lifecycle::EnqueuedAgentRequest;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequest;
 use gents_protocol::trigger_delivery::{FireIdentity, TriggerFire};
-use gents_session::request::lifecycle::admit_client_request_in_txn;
 use gents_session::request::lifecycle::materialize::{
     refuse_retired_reserved_cause, sign_request, RequestSigner,
+};
+use gents_session::request::lifecycle::{
+    admit_client_request_in_txn, ensure_request_session_in_txn, runtime_publication,
 };
 #[cfg(feature = "embedded-node")]
 use gents_session::request::lifecycle::{
     stage_revoke_execution_preserving_output, stage_supersede_parked_execution,
     RequestTerminalOutcome, TerminalizeResult,
 };
-use gents_store::config_client::ConfigApplyTxn;
+use gents_store::config_client::{ConfigApplyTxn, OwnedRowsQuery};
 use gents_store::graphql::escape_graphql_string;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use recovery::recover_outcomes;
@@ -95,26 +97,17 @@ impl PreparedFire {
         let budget = self.max_fires_per_hour;
         let response = txn
             .execute(&format!(
-                "{{ TriggerFire(filter: {{owner_did: {{_eq: \"{owner}\"}}, trigger_id: {{_eq: \"{trigger_id}\"}}, actor_did: {{_eq: \"{actor}\"}}, created_at: {{_gt: \"{cutoff}\"}}}}, limit: {budget}) {{ fire_key }} }}",
+                "{{ TriggerFire(filter: {{owner_did: {{_eq: \"{owner}\"}}, trigger_id: {{_eq: \"{trigger_id}\"}}, actor_did: {{_eq: \"{actor}\"}}, created_at: {{_gt: \"{cutoff}\"}}}}) {{ _docID }} }}",
             ))
             .await?;
-        let admitted = response["data"]["TriggerFire"]
-            .as_array()
-            .context("fire budget query omitted rows")?
+        let admitted = txn
+            .documents_owned_by_actor("TriggerFire", &fire_doc_ids(&response)?)
+            .await?
             .len();
         if !fire_budget_exhausted(budget, admitted) {
             return Ok(None);
         }
-        let replay = txn
-            .execute(&format!(
-                "{{ TriggerFire(filter: {{fire_key: {{_eq: \"{}\"}}}}, limit: 1) {{ fire_key }} }}",
-                escape_graphql_string(&fire.fire_key)
-            ))
-            .await?;
-        if replay["data"]["TriggerFire"]
-            .as_array()
-            .is_some_and(|rows| !rows.is_empty())
-        {
+        if fire_is_receipted(txn, fire).await? {
             return Ok(None);
         }
         let reason = budget_stop_reason(logical_trigger_id, budget);
@@ -196,12 +189,16 @@ async fn observe_goal_outcome_binding(
     }
     let response = {
         use gents_protocol::document_query::{
-            fields::agent_request as fields, Filter, Query, Selection,
+            fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
         };
         txn.run(
             &Query::select(Selection::doc_id())
                 .filter(Filter::eq(fields::NODE_DID, &fire.identity.owner_did))
                 .filter(Filter::eq(fields::SESSION_ID, &fire.session_id))
+                .filter(filed_under_session(
+                    &fire.identity.owner_did,
+                    &fire.session_id,
+                ))
                 .filter(Filter::eq(fields::REQUEST_ID, &fire.request_id))
                 .render(),
         )
@@ -292,14 +289,34 @@ pub async fn stage_fire_request(
     fire: &TriggerFire,
     request_mutation: &str,
 ) -> Result<bool> {
-    if !stage_fire_receipt(txn, fire).await? {
+    if fire_is_receipted(txn, fire).await? {
         return Ok(false);
     }
-    txn.execute(request_mutation).await?;
+    let request = gents_store::test_support::filed_rows_in_txn(txn, request_mutation).await;
+    stage_fire_receipt(txn, fire).await?;
+    txn.execute(&request).await?;
     Ok(true)
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
 pub async fn stage_fire_receipt(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) -> Result<bool> {
+    if fire_is_receipted(txn, fire).await? {
+        return Ok(false);
+    }
+    let session = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+        txn,
+        &fire.identity.owner_did,
+        &fire.session_id,
+    )
+    .await?
+    .context("fire receipt session is unavailable")?;
+    create_fire_receipt(txn, fire, &session.doc_id).await?;
+    Ok(true)
+}
+
+/// Whether the acting Agent or User already admitted this fire. A receipt
+/// someone else filed answers for nobody but its own creator.
+async fn fire_is_receipted(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) -> Result<bool> {
     ensure!(
         gents_documents::event_trigger::outcome_source_allowed(
             &fire.identity.source_collection,
@@ -320,22 +337,45 @@ pub async fn stage_fire_receipt(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) ->
             fields::trigger_fire as fields, Filter, Query, Selection,
         };
         txn.run(
-            &Query::select(Selection::new().field(fields::REQUEST_ID))
+            &Query::select(Selection::doc_id())
                 .filter(Filter::eq(fields::FIRE_KEY, &fire.fire_key))
                 .render(),
         )
         .await?
     };
-    if prior["data"]["TriggerFire"]
+    let prior = fire_doc_ids(&prior)?;
+    Ok(!txn
+        .documents_owned_by_actor("TriggerFire", &prior)
+        .await?
+        .is_empty())
+}
+
+fn fire_doc_ids(response: &serde_json::Value) -> Result<Vec<String>> {
+    response["data"]["TriggerFire"]
         .as_array()
-        .is_some_and(|rows| !rows.is_empty())
-    {
-        return Ok(false);
-    }
+        .context("fire receipt query omitted rows")?
+        .iter()
+        .map(|row| {
+            Ok(row["_docID"]
+                .as_str()
+                .context("fire receipt lacks physical identity")?
+                .to_owned())
+        })
+        .collect()
+}
+
+/// File the receipt of a fire [`fire_is_receipted`] found unadmitted under
+/// the session its request joins.
+async fn create_fire_receipt(
+    txn: &ConfigApplyTxn<'_>,
+    fire: &TriggerFire,
+    session_doc_id: &str,
+) -> Result<()> {
     let actor = fire_sequence_actor(txn, &fire.identity);
     let mut persisted = fire.clone();
     persisted.identity = fire.persisted_identity();
     let mut input = serde_json::to_value(&persisted)?;
+    input["_filed_underID"] = session_doc_id.into();
     input["actor_did"] = actor.into();
     input["fire_sequence"] = next_fire_sequence(txn, &fire.identity, actor).await?.into();
     txn.execute_client_signed_create(
@@ -344,7 +384,7 @@ pub async fn stage_fire_receipt(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) ->
         gents_protocol::schemas::TRIGGER_FIRE,
     )
     .await?;
-    Ok(true)
+    Ok(())
 }
 
 /// The transaction actor owning this receipt's sequence partition. Managed
@@ -354,8 +394,9 @@ fn fire_sequence_actor<'a>(txn: &'a ConfigApplyTxn<'_>, identity: &'a FireIdenti
     txn.actor_did().unwrap_or(&identity.owner_did)
 }
 
-/// One past the highest `fire_sequence` of the admitting actor's receipts for
-/// this Trigger. `(owner_did, trigger_id, actor_did, fire_sequence)` is a
+/// One past the highest `fire_sequence` of the receipts the admitting actor
+/// created for this Trigger, skipping numbers a receipt naming that actor but
+/// created by another already holds. `(owner_did, trigger_id, actor_did, fire_sequence)` is a
 /// unique index, so a receipt committed by the same actor after that read
 /// aborts this transaction and its owner admits again on a fresh read, while
 /// re-targeting the Trigger to another Agent starts a clean sequence under
@@ -366,17 +407,37 @@ async fn next_fire_sequence(
     identity: &FireIdentity,
     actor: &str,
 ) -> Result<i64> {
-    let response = txn
-        .execute(&format!(
-            r#"{{ TriggerFire(filter: {{ owner_did: {{ _eq: "{owner}" }}, trigger_id: {{ _eq: "{trigger}" }}, actor_did: {{ _eq: "{actor}" }} }}, order: {{ fire_sequence: DESC }}, limit: 1) {{ fire_sequence }} }}"#,
-            owner = gents_store::graphql::escape_graphql_string(&identity.owner_did),
-            trigger = gents_store::graphql::escape_graphql_string(identity.logical_trigger_id()),
-            actor = gents_store::graphql::escape_graphql_string(actor),
-        ))
+    let filter = format!(
+        r#"owner_did: {{ _eq: "{}" }}, trigger_id: {{ _eq: "{}" }}, actor_did: {{ _eq: "{}" }}"#,
+        escape_graphql_string(&identity.owner_did),
+        escape_graphql_string(identity.logical_trigger_id()),
+        escape_graphql_string(actor),
+    );
+    let receipts = txn
+        .first_owned_rows(
+            OwnedRowsQuery {
+                collection: "TriggerFire",
+                filter: &filter,
+                order: "fire_sequence: DESC",
+                fields: "fire_sequence",
+            },
+            1,
+        )
         .await?;
-    Ok(response["data"]["TriggerFire"][0]["fire_sequence"]
-        .as_i64()
-        .map_or(0, |highest| highest + 1))
+    let sequence = |row: &serde_json::Value| row["fire_sequence"].as_i64();
+    let highest = receipts.own.first().and_then(sequence);
+    let taken: std::collections::BTreeSet<_> =
+        receipts.passed.iter().filter_map(sequence).collect();
+    let mut next = match highest {
+        Some(highest) => highest
+            .checked_add(1)
+            .context("fire sequence is exhausted")?,
+        None => 0,
+    };
+    while taken.contains(&next) {
+        next = next.checked_add(1).context("fire sequence is exhausted")?;
+    }
+    Ok(next)
 }
 
 pub async fn stage_session_child_relationships(
@@ -440,14 +501,14 @@ pub async fn stage_outcome(
     } else {
         reason
     };
+    let handoff_id = fire.outcome_id();
+    if outcome_published(txn, fire).await? || !fire_filed_with_its_request(txn, fire).await? {
+        return Ok(false);
+    }
     ensure!(
         fire.identity.matches_fire_key(&fire.fire_key),
         "noncanonical outcome fire identity"
     );
-    let handoff_id = fire.outcome_id();
-    if outcome_published(txn, fire).await? {
-        return Ok(false);
-    }
     let source_handoff_id = fire
         .source_handoff_id
         .as_ref()
@@ -468,6 +529,7 @@ pub async fn stage_outcome(
         attempt: fire.attempt,
         created_at: now.into(),
     };
+    let mut input = serde_json::to_value(&outcome)?;
     let session = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
         txn,
         &fire.identity.owner_did,
@@ -475,6 +537,7 @@ pub async fn stage_outcome(
     )
     .await?
     .context("Task outcome session is unavailable")?;
+    input["_filed_underID"] = session.doc_id.clone().into();
     let tenant_id = FireIdentity::parse_fire_key(&fire.fire_key)
         .map(|parsed| parsed.tenant_id().to_owned())
         .unwrap_or_default();
@@ -482,7 +545,7 @@ pub async fn stage_outcome(
         declared_outcome_readers(txn, &fire.identity.owner_did, &tenant_id, &fire.task_id).await?;
     let response = txn.execute_client_signed_create(
         "mutation($input: FireOutcomeMutationInputArg!) { create_FireOutcome(input: $input) { _docID } }",
-        &serde_json::json!({"input":outcome}),
+        &serde_json::json!({"input": input}),
         gents_protocol::schemas::FIRE_OUTCOME,
     ).await?;
     let doc_id = gents_store::graphql::created_doc_id(&response, "FireOutcome")?;
@@ -547,13 +610,47 @@ pub(crate) async fn stage_outcome_reader(
 
 pub const FIRE_FIELDS: &str = "fire_key owner_did trigger_id source_collection source_doc_id task_id request_id session_id goal_id goal_objective goal_token_budget goal_max_infrastructure_retries goal_assignment_applied emit_outcome queued_serial source_handoff_id reply_session_id shard_id attempt created_at";
 
+/// Whether the fire's receipt and the request it names are both filed under the
+/// session the receipt names. A receipt filed elsewhere settles nothing there.
+async fn fire_filed_with_its_request(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) -> Result<bool> {
+    use gents_protocol::document_query::{
+        fields::{agent_request, trigger_fire},
+        filed_under_session, Filter, Query, QuerySet, Selection,
+    };
+    let (owner, session) = (&fire.identity.owner_did, &fire.session_id);
+    let receipt = Query::select(Selection::doc_id())
+        .filter(filed_under_session(owner, session))
+        .filter(Filter::eq(trigger_fire::FIRE_KEY, &fire.fire_key))
+        .limit(1);
+    let request = Query::select(Selection::doc_id())
+        .filter(filed_under_session(owner, session))
+        .filter(Filter::eq(agent_request::REQUEST_ID, &fire.request_id))
+        .limit(1);
+    let response = txn
+        .run(&QuerySet::new().plain(&receipt).plain(&request).render())
+        .await?;
+    ["TriggerFire", "AgentRequest"]
+        .into_iter()
+        .map(|collection| {
+            Ok(!response["data"][collection]
+                .as_array()
+                .context("Task outcome binding query omitted rows")?
+                .is_empty())
+        })
+        .try_fold(true, |all, filed: Result<bool>| Ok(all && filed?))
+}
+
 async fn outcome_published(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) -> Result<bool> {
     let response = {
         use gents_protocol::document_query::{
-            fields::fire_outcome as fields, Filter, Query, Selection,
+            fields::fire_outcome as fields, filed_under_session, Filter, Query, Selection,
         };
         txn.run(
             &Query::select(Selection::new().field(fields::HANDOFF_ID))
+                .filter(filed_under_session(
+                    &fire.identity.owner_did,
+                    &fire.session_id,
+                ))
                 .filter(Filter::eq(fields::HANDOFF_ID, fire.outcome_id()))
                 .render(),
         )
@@ -568,6 +665,7 @@ async fn outcome_published(txn: &ConfigApplyTxn<'_>, fire: &TriggerFire) -> Resu
 pub(crate) async fn publish_request_outcome(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
+    session_id: &str,
     request_id: &str,
     terminal_state: RequestLifecycleState,
     reason: &str,
@@ -575,11 +673,12 @@ pub(crate) async fn publish_request_outcome(
 ) -> Result<()> {
     let response = {
         use gents_protocol::document_query::{
-            fields::trigger_fire as fields, Filter, Query, Selection,
+            fields::trigger_fire as fields, filed_under_session, Filter, Query, Selection,
         };
         txn.run(
             &Query::select(Selection::owned(FIRE_FIELDS))
                 .filter(Filter::eq(fields::OWNER_DID, owner))
+                .filter(filed_under_session(owner, session_id))
                 .filter(Filter::eq(fields::REQUEST_ID, request_id))
                 .render(),
         )
@@ -602,17 +701,19 @@ pub(crate) async fn publish_request_outcome(
 pub(crate) async fn publish_goal_outcomes(
     txn: &ConfigApplyTxn<'_>,
     owner: &str,
+    session_id: &str,
     goal_id: &str,
     reason: &str,
     now: &str,
 ) -> Result<()> {
     let response = {
         use gents_protocol::document_query::{
-            fields::trigger_fire as fields, Filter, Query, Selection,
+            fields::trigger_fire as fields, filed_under_session, Filter, Query, Selection,
         };
         txn.run(
             &Query::select(Selection::owned(FIRE_FIELDS))
                 .filter(Filter::eq(fields::OWNER_DID, owner))
+                .filter(filed_under_session(owner, session_id))
                 .filter(Filter::eq(fields::GOAL_ID, goal_id))
                 .render(),
         )
@@ -726,7 +827,7 @@ pub async fn admit_trigger_delivery(
                     if let Some(stop) = prepared.stage_budget(txn).await? {
                         return Ok::<_, anyhow::Error>(Err(stop));
                     }
-                    let fresh = stage_fire_receipt(txn, &prepared.receipt).await?;
+                    let fresh = !fire_is_receipted(txn, &prepared.receipt).await?;
                     let mut create = create.clone();
                     if fresh {
                         if prepared.target_existing && prepared.receipt.goal_id.is_none() {
@@ -803,6 +904,36 @@ pub async fn supersede_trigger_requests_in_txn(
         Some(id) => scope.and(Filter::ne(fields::REQUEST_ID, id)),
         None => scope,
     };
+    // Each fire filed its request as this actor. A request another creator
+    // filed under the Trigger's name is neither settled nor waited for.
+    let mut own = txn
+        .run(
+            &Query::select(Selection::doc_id())
+                .filter(scope.clone())
+                .filter(Filter::any_of(
+                    fields::LIFECYCLE_STATE,
+                    RequestLifecycleState::unsettled_execution()
+                        .chain([
+                            RequestLifecycleState::Pending,
+                            RequestLifecycleState::WorkspaceBindingPending,
+                        ])
+                        .map(RequestLifecycleState::as_str),
+                ))
+                .render(),
+        )
+        .await?;
+    txn.retain_rows_owned_by_actor(&mut own, "AgentRequest")
+        .await?;
+    let own: Vec<&str> = own["data"]["AgentRequest"]
+        .as_array()
+        .context("supersession omitted the actor's requests")?
+        .iter()
+        .filter_map(|row| row["_docID"].as_str())
+        .collect();
+    if own.is_empty() {
+        return Ok(0);
+    }
+    let scope = scope.and(Filter::any_of(fields::DOC_ID, own));
     let pending_sources = [
         RequestLifecycleState::Pending,
         RequestLifecycleState::WorkspaceBindingPending,
@@ -826,7 +957,11 @@ pub async fn supersede_trigger_requests_in_txn(
             .set(fields::TERMINALIZED_AT, now.as_str())
             .set(fields::TERMINAL_REDRIVE_ATTEMPTS, 0_i32),
     )
-    .returning(Selection::doc_id().field(fields::REQUEST_ID))
+    .returning(
+        Selection::doc_id()
+            .field(fields::REQUEST_ID)
+            .field(fields::SESSION_ID),
+    )
     .render();
     let response = txn.run(&mutation).await?;
     let pending = response["data"]["update_AgentRequest"]
@@ -836,6 +971,9 @@ pub async fn supersede_trigger_requests_in_txn(
         publish_request_outcome(
             txn,
             owner,
+            row["session_id"]
+                .as_str()
+                .context("superseded request lacks its session")?,
             row["request_id"]
                 .as_str()
                 .context("superseded request lacks ID")?,
@@ -891,7 +1029,7 @@ async fn stage_task_delivery(
     continue_existing: bool,
     create: &gents_protocol::request_admission::AgentRequestCreate,
 ) -> Result<TaskDeliveryAdmission> {
-    let fresh = stage_fire_receipt(txn, fire).await?;
+    let fresh = !fire_is_receipted(txn, fire).await?;
     stage_task_delivery_with_receipt(txn, fire, continue_existing, false, create, fresh, None).await
 }
 
@@ -1027,10 +1165,14 @@ async fn stage_task_delivery_with_receipt(
                 .actor_did()
                 .context("client Task admission requires its signer")?
                 .to_owned();
+            let (session, _, _) = ensure_request_session_in_txn(txn, create, &actor).await?;
+            create_fire_receipt(txn, fire, &session).await?;
             admit_client_request_in_txn(txn, create, &[], &actor).await?;
         } else {
             refuse_retired_reserved_cause(create)?;
-            gents_session::request::lifecycle::runtime_publication::publish(txn, create).await?;
+            let reserved = runtime_publication::reserve(txn, create).await?;
+            create_fire_receipt(txn, fire, &reserved.session_doc_id).await?;
+            runtime_publication::publish_reserved(txn, create, &reserved).await?;
         }
     }
     let query = {
@@ -1042,7 +1184,10 @@ async fn stage_task_delivery_with_receipt(
             .filter(Filter::eq(fields::REQUEST_ID, &fire.request_id))
             .render()
     };
-    let response = txn.run(&query).await?;
+    // The receipt is this actor's own, and it filed the request with it.
+    let mut response = txn.run(&query).await?;
+    txn.retain_rows_owned_by_actor(&mut response, "AgentRequest")
+        .await?;
     let rows = response
         .pointer("/data/AgentRequest")
         .and_then(serde_json::Value::as_array)
@@ -1076,6 +1221,7 @@ async fn stage_task_delivery_with_receipt(
             };
             Query::select(Selection::doc_id())
                 .filter(Filter::eq(fields::FIRE_KEY, &fire.fire_key))
+                .filter(Filter::eq(fields::FILED_UNDER_ID, &session.doc_id))
                 .limit(2)
                 .render()
         };

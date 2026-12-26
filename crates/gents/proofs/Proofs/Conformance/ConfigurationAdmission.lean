@@ -1,0 +1,26 @@
+import Proofs.Store.Identity.ConfigurationAdmission
+import Proofs.Conformance.Family
+
+namespace Identity.ConfigurationAdmission
+
+deriving instance Lean.ToJson for Subject, Tier, Author, Admission, Row,
+  ObservationFault
+
+attribute [conformance_function] admit observationFault
+
+/-- Every collection the runtime admits rows of. -/
+private def collections : List String :=
+  ["DefaultAgentSelection", "Agent", "AgentContext", "CompactionConfig", "Tools", "AgentTarget",
+   "Skill", "DatastoreToolSurface", "InferenceProfile", "InferenceSampling",
+   "InferenceExecution", "InferenceRetryPolicy", "InferenceBackendMetadata", "Task", "Schedule",
+   "Trigger", "EventSource", "ToolServiceRegistry", "InferenceBackendObservation",
+   "CertifiedAssignmentState", "TenantRegistration", "OAuthCredential"]
+
+@[conformance_family]
+def classification : Conformance.Family Row Subject where
+  inputs := collections.flatMap fun collection =>
+    [false, true].flatMap fun command => [false, true].flatMap fun hooks =>
+      [false, true].map fun filed => ⟨collection, command, hooks, filed⟩
+  model := subjectOf
+
+end Identity.ConfigurationAdmission

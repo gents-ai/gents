@@ -50,12 +50,24 @@ where
     R: gents_store::config_client::ConfigRead,
 {
     let escaped_request_doc_id = gents_store::graphql::escape_graphql_string(request_doc_id);
+    let request = reader
+        .execute_read(&format!(
+            r#"{{ AgentRequest(docID: "{escaped_request_doc_id}") {{ {} }} }}"#,
+            gents_protocol::session::FILED_UNDER_ID
+        ))
+        .await?;
+    let filed_under = request
+        .pointer("/data/AgentRequest/0")
+        .and_then(|row| row[gents_protocol::session::FILED_UNDER_ID].as_str())
+        .with_context(|| format!("request document {request_doc_id} names no filed session"))?;
+    let filed_under = gents_store::graphql::escape_graphql_string(filed_under);
     let nonterminal = gents_protocol::tool_call::ToolCallState::nonterminal_graphql_list();
     let query = format!(
         r#"{{
             AgentToolCall(
                 filter: {{
                     request_doc_id: {{ _eq: "{escaped_request_doc_id}" }},
+                    _filed_underID: {{ _eq: "{filed_under}" }},
                     await_mode: {{ _eq: "background" }},
                     lifecycle_state: {{ _in: {nonterminal} }}
                 }}
@@ -93,7 +105,8 @@ pub async fn request_foreground_backgrounding(
     tool_call_id: &str,
 ) -> Result<bool> {
     use gents_protocol::document_query::{
-        fields::agent_tool_call as fields, Filter, Input, Query, Selection, Update,
+        fields::agent_tool_call as fields, filed_under_session, Filter, Input, Query, Selection,
+        Update,
     };
     let lookup = Query::select(
         Selection::doc_id()
@@ -108,6 +121,7 @@ pub async fn request_foreground_backgrounding(
     )
     .filter(Filter::eq(fields::NODE_DID, node_did))
     .filter(Filter::eq(fields::SESSION_ID, session_id))
+    .filter(filed_under_session(node_did, session_id))
     .filter(Filter::eq(fields::REQUEST_ID, request_id))
     .filter(Filter::eq(fields::TOOL_CALL_ID, tool_call_id))
     .limit(2)
@@ -167,6 +181,7 @@ pub async fn request_foreground_backgrounding(
     .filter(Filter::eq(fields::DOC_ID, doc))
     .filter(Filter::eq(fields::NODE_DID, node_did))
     .filter(Filter::eq(fields::SESSION_ID, session_id))
+    .filter(filed_under_session(node_did, session_id))
     .filter(Filter::eq(fields::REQUEST_ID, request_id))
     .filter(Filter::eq(fields::TOOL_CALL_ID, tool_call_id))
     .filter(Filter::eq(fields::LIFECYCLE_STATE, "running"))

@@ -492,7 +492,7 @@ pub async fn fork_edit_on(
                     EditForkDecision::Reuse => {
                         use gents_protocol::document_query::{
                             fields::{agent_message, agent_output_segment, agent_session},
-                            Filter, Query, QuerySet, Selection,
+                            filed_under_session, Filter, Query, QuerySet, Selection,
                         };
                         let rows = txn
                             .run(
@@ -504,6 +504,10 @@ pub async fn fork_edit_on(
                                                 params.caller_node_did,
                                             ))
                                             .filter(Filter::eq(agent_message::SESSION_ID, &child))
+                                            .filter(filed_under_session(
+                                                params.caller_node_did,
+                                                &child,
+                                            ))
                                             .filter(Filter::eq(agent_message::PARENT_LINKED, false))
                                             .limit(1),
                                     )
@@ -515,6 +519,10 @@ pub async fn fork_edit_on(
                                             ))
                                             .filter(Filter::eq(
                                                 agent_output_segment::SESSION_ID,
+                                                &child,
+                                            ))
+                                            .filter(filed_under_session(
+                                                params.caller_node_did,
                                                 &child,
                                             ))
                                             .filter(Filter::eq(
@@ -820,12 +828,7 @@ const FORK_INVENTORY_FIELDS: &str = "_docID tool_call_doc_id observation_doc_id 
 /// creator and readable by the fork's Agent, and never resolved through the
 /// source afterwards. Only projections the forking actor can read are copied;
 /// a hidden or missing one leaves that tool's coverage unknown in the fork.
-/// A copied source projection must be visible to the forking actor. Where the
-/// backend observes its owner, that owner must be the source session's Agent
-/// (native capture) or the source session's owner (an earlier fork's copy).
-/// DefraDB's HTTP owner observation only answers whether the caller itself
-/// owns a document, so an Agent-owned projection's owner is unobservable to a
-/// client fork; the destination owner is the trust root for its own copies.
+/// [`retain_source_projections`] decides which of them the source holds.
 async fn copy_fork_inventory(
     txn: &ConfigApplyTxn<'_>,
     source: ForkInventorySource<'_>,
@@ -842,7 +845,7 @@ async fn copy_fork_inventory(
     use gents_protocol::document_query::{
         fields::tool_file_inventory as inventory, Filter, Query, Selection,
     };
-    let response = txn
+    let mut response = txn
         .run(
             &Query::select(Selection::owned(FORK_INVENTORY_FIELDS))
                 .filter(Filter::eq(inventory::NODE_DID, params.caller_node_did))
@@ -851,52 +854,20 @@ async fn copy_fork_inventory(
                 .render(),
         )
         .await?;
-    let mut selected = Vec::new();
+    if let Some(rows) = response["data"]["ToolFileInventory"].as_array_mut() {
+        rows.retain(|row| {
+            row["tool_call_doc_id"]
+                .as_str()
+                .is_some_and(|tool| source.tools.contains(tool))
+        });
+    }
+    retain_source_projections(txn, &source, &mut response).await?;
+    let selected = rows(&response, "ToolFileInventory")?;
     let mut seen = BTreeSet::new();
-    for row in rows(&response, "ToolFileInventory")? {
-        let tool = text(&row, "tool_call_doc_id")?;
-        if !source.tools.contains(tool) {
-            continue;
-        }
+    for row in &selected {
         anyhow::ensure!(
-            seen.insert(tool.to_owned()),
+            seen.insert(text(row, "tool_call_doc_id")?.to_owned()),
             "fork source has ambiguous file inventory projections"
-        );
-        anyhow::ensure!(
-            text(&row, "node_did")? == params.caller_node_did
-                && text(&row, "session_id")? == params.source_session_id
-                && text(&row, "requester_did")? == requester,
-            "fork inventory projection crossed exact source scope"
-        );
-        selected.push(row);
-    }
-    if selected.is_empty() {
-        return Ok(());
-    }
-    let session_owner = txn
-        .document_owners("AgentSession", &[source.session_doc_id.to_owned()])
-        .await?
-        .into_iter()
-        .find(|row| row.doc_id == source.session_doc_id)
-        .and_then(|row| row.owner)
-        .map(|owner| owner.as_str().to_owned());
-    let ids = selected
-        .iter()
-        .map(|row| text(row, "_docID").map(str::to_owned))
-        .collect::<Result<Vec<_>>>()?;
-    for chunk in ids.chunks(::query::owners::MAX_OWNER_OBSERVATIONS) {
-        let owners = txn.document_owners("ToolFileInventory", chunk).await?;
-        anyhow::ensure!(
-            owners.len() == chunk.len()
-                && owners.iter().zip(chunk).all(|(row, id)| {
-                    row.doc_id == *id
-                        && row.visible
-                        && row.owner.as_ref().is_none_or(|owner| {
-                            owner.as_str() == source.agent_did
-                                || session_owner.as_deref() == Some(owner.as_str())
-                        })
-                }),
-            "fork inventory projection is not owned by its source session"
         );
     }
     let reader = identity::Did::new(agent_did)?;
@@ -923,6 +894,68 @@ async fn copy_fork_inventory(
         txn.add_actor_relationship("ToolFileInventory", &doc_id, "reader", &reader)
             .await?;
     }
+    Ok(())
+}
+
+/// Keeps each projection its one owner created (Lean
+/// `Projection.expectedOwner`): the source's Agent for a tool of the source
+/// session, and the session's creator for a tool it inherited.
+async fn retain_source_projections(
+    txn: &ConfigApplyTxn<'_>,
+    source: &ForkInventorySource<'_>,
+    projections: &mut Value,
+) -> Result<()> {
+    use gents_protocol::document_query::{
+        fields::agent_tool_call as call, session_scope, Filter, Query, Selection,
+    };
+    let params = source.params;
+    let own = txn
+        .run(
+            &Query::select(Selection::doc_id())
+                .filter(
+                    session_scope::<call::Doc>(
+                        params.caller_node_did,
+                        params.source_session_id,
+                        params.caller_requester_did,
+                    )
+                    .and(Filter::any_of(
+                        call::DOC_ID,
+                        source.tools.iter().map(String::as_str),
+                    )),
+                )
+                .render(),
+        )
+        .await?;
+    let own = rows(&own, "AgentToolCall")?
+        .iter()
+        .map(|row| Ok(text(row, "_docID")?.to_owned()))
+        .collect::<Result<BTreeSet<_>>>()?;
+    let session = txn
+        .document_creators("AgentSession", &[source.session_doc_id.to_owned()])
+        .await?;
+    let owners: [&[&str]; 2] = [
+        &[source.agent_did],
+        &session
+            .get(source.session_doc_id)
+            .map(String::as_str)
+            .into_iter()
+            .collect::<Vec<_>>(),
+    ];
+    let (native, inherited): (Vec<Value>, Vec<Value>) = rows(projections, "ToolFileInventory")?
+        .into_iter()
+        .partition(|row| {
+            row["tool_call_doc_id"]
+                .as_str()
+                .is_some_and(|tool| own.contains(tool))
+        });
+    let mut kept = Vec::new();
+    for (group, owner) in [native, inherited].into_iter().zip(owners) {
+        let mut group = json!({ "data": { "ToolFileInventory": group } });
+        txn.retain_rows_created_by(&mut group, "ToolFileInventory", owner)
+            .await?;
+        kept.extend(rows(&group, "ToolFileInventory")?);
+    }
+    projections["data"]["ToolFileInventory"] = Value::Array(kept);
     Ok(())
 }
 
@@ -967,9 +1000,10 @@ fn fork_compaction(
 
 async fn create_compaction(
     txn: &ConfigApplyTxn<'_>,
-    row: Value,
+    mut row: Value,
     session_doc_id: &str,
 ) -> Result<()> {
+    row["_filed_underID"] = json!(session_doc_id);
     let response = txn
         .execute_client_signed_create(
             "mutation($input: CompactionEntryMutationInputArg!) { create_CompactionEntry(input: $input) { _docID } }",
@@ -1396,6 +1430,8 @@ async fn fork_in_txn(
 }
 
 #[cfg(test)]
+mod inventory_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use gents_protocol::output::{
@@ -1563,24 +1599,21 @@ mod tests {
         let mutation = format!(
             r#"mutation($input: AgentMutationInputArg!) {{ update_Agent(docID: "{doc}", input: $input) {{ _docID }} }}"#
         );
-        gents_store::config_client::ConfigAccess::local_as(
-            db.node.clone(),
-            identity::Did::new(&node_did).unwrap(),
-        )
-        .transact_write("test.disable_fork_agent", |txn| {
-            let mutation = &mutation;
-            Box::pin(async move {
-                txn.execute_client_signed_update(
-                    mutation,
-                    &serde_json::json!({"input":{"enabled":false}}),
-                    gents_protocol::schemas::AGENT,
-                )
-                .await?;
-                Ok::<_, anyhow::Error>(())
+        client
+            .transact_write("test.disable_fork_agent", |txn| {
+                let mutation = &mutation;
+                Box::pin(async move {
+                    txn.execute_client_signed_update(
+                        mutation,
+                        &serde_json::json!({"input":{"enabled":false}}),
+                        gents_protocol::schemas::AGENT,
+                    )
+                    .await?;
+                    Ok::<_, anyhow::Error>(())
+                })
             })
-        })
-        .await
-        .unwrap();
+            .await
+            .unwrap();
         let before = session_rewrite_rows(&client).await;
         let history = history_on(&client, CHILD, &node_did, Some(user.did()), None)
             .await

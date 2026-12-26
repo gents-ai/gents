@@ -32,7 +32,7 @@ where
     let response = txn
         .execute_read(&format!(
             r#"{{ AgentRequest(filter: {{
-        node_did: {{ _eq: "{escaped_did}" }}, session_id: {{ _eq: "{escaped_session}" }}
+        node_did: {{ _eq: "{escaped_did}" }}, filed_under: {{ node_did: {{ _eq: "{escaped_did}" }}, session_id: {{ _eq: "{escaped_session}" }} }}, session_id: {{ _eq: "{escaped_session}" }}
     }}, order: [{{ created_at: DESC }}, {{ request_id: DESC }}]) {{ {fields} }} }}"#
         ))
         .await?;
@@ -122,7 +122,7 @@ impl SessionRequests {
                 gents_store::graphql::graphql_string_list_literal(batch.iter().map(String::as_str));
             let response = txn
                 .execute_read(&format!(
-                    r#"{{ AgentRequest(filter: {{ _docID: {{ _in: {ids} }}, node_did: {{ _eq: "{escaped_did}" }}, session_id: {{ _eq: "{escaped_session}" }} }}) {{ {fields} }} }}"#
+                    r#"{{ AgentRequest(filter: {{ _docID: {{ _in: {ids} }}, node_did: {{ _eq: "{escaped_did}" }}, filed_under: {{ node_did: {{ _eq: "{escaped_did}" }}, session_id: {{ _eq: "{escaped_session}" }} }}, session_id: {{ _eq: "{escaped_session}" }} }}) {{ {fields} }} }}"#
                 ))
                 .await?;
             let page: Vec<AgentRequestRow> = serde_json::from_value(
@@ -379,18 +379,44 @@ mod tests {
                             gents_protocol::graphql::graphql_input_literal(&input).unwrap();
                         format!("mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}")
                     };
-                    let r = txn.execute(&create(insert("req-root", None, None))).await?;
+                    let r = txn
+                        .execute(
+                            &gents_store::test_support::filed_rows_in_txn(
+                                txn,
+                                &create(insert("req-root", None, None)),
+                            )
+                            .await,
+                        )
+                        .await?;
                     let root = gents_store::graphql::created_doc_id(&r, "AgentRequest")?;
                     let c = txn
-                        .execute(&create(insert("req-child", Some(&root), None)))
+                        .execute(
+                            &gents_store::test_support::filed_rows_in_txn(
+                                txn,
+                                &create(insert("req-child", Some(&root), None)),
+                            )
+                            .await,
+                        )
                         .await?;
                     let child = gents_store::graphql::created_doc_id(&c, "AgentRequest")?;
                     let t = txn
-                        .execute(&create(insert("req-retry", None, Some(&child))))
+                        .execute(
+                            &gents_store::test_support::filed_rows_in_txn(
+                                txn,
+                                &create(insert("req-retry", None, Some(&child))),
+                            )
+                            .await,
+                        )
                         .await?;
                     let retry = gents_store::graphql::created_doc_id(&t, "AgentRequest")?;
                     let u = txn
-                        .execute(&create(insert("req-unrelated", None, None)))
+                        .execute(
+                            &gents_store::test_support::filed_rows_in_txn(
+                                txn,
+                                &create(insert("req-unrelated", None, None)),
+                            )
+                            .await,
+                        )
                         .await?;
                     let unrelated = gents_store::graphql::created_doc_id(&u, "AgentRequest")?;
                     Ok::<_, anyhow::Error>((root, child, retry, unrelated))

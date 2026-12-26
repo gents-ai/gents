@@ -252,6 +252,10 @@ theorem wrong_physical_and_logical_witnesses :
 
 theorem unrelated_parent_is_excluded_not_invalid :
     evaluateNamed "wrong_parent_physical" =
+      some (.ok ⟨(0, 0), (0, 0)⟩, .ok ⟨(0, 0), (0, 0)⟩) ∧
+    evaluateNamed "wrong_parent_agent" =
+      some (.ok ⟨(0, 0), (0, 0)⟩, .ok ⟨(0, 0), (0, 0)⟩) ∧
+    evaluateNamed "wrong_parent_session" =
       some (.ok ⟨(0, 0), (0, 0)⟩, .ok ⟨(0, 0), (0, 0)⟩) := by
   native_decide
 
@@ -463,12 +467,8 @@ theorem receipts_replayed_across_purposes_or_missing_fail_closed :
       some (.error .mismatchedCallId, .error .mismatchedCallId) := by
   native_decide
 
-theorem receipt_naming_the_parent_with_another_scope_fails_closed :
+theorem receipt_naming_another_logical_parent_fails_closed :
     evaluateNamed "wrong_parent_logical" =
-      some (.error .invalidAuxiliaryBinding, .error .invalidAuxiliaryBinding) ∧
-    evaluateNamed "wrong_parent_agent" =
-      some (.error .invalidAuxiliaryBinding, .error .invalidAuxiliaryBinding) ∧
-    evaluateNamed "wrong_parent_session" =
       some (.error .invalidAuxiliaryBinding, .error .invalidAuxiliaryBinding) := by
   native_decide
 

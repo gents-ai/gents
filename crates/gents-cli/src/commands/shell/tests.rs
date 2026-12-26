@@ -58,6 +58,15 @@ pub(super) fn did(name: &str) -> String {
     gents_host::test_support::fixture_agent_named(name).agent_did
 }
 
+/// The key of the fixture's Agent named `name`.
+fn agent_identity(name: &str) -> Arc<dyn gents_store::identity::NodeIdentity> {
+    gents_store::identity::resolve_agent_identity(
+        &gents_session::test_support::lineage_fixtures::fixture_signer(),
+        &gents_host::test_support::fixture_agent_named(name),
+    )
+    .unwrap()
+}
+
 pub(super) async fn within<F>(future: F) -> F::Output
 where
     F: std::future::Future,
@@ -312,7 +321,12 @@ impl ChatNode {
         let answered = match request.trim_start().starts_with("mutation") {
             true => {
                 let written = access.transact_write("test.chat_node", |txn| {
-                    Box::pin(async move { txn.execute(request).await })
+                    Box::pin(async move {
+                        txn.execute(
+                            &gents_store::test_support::filed_rows_in_txn(txn, request).await,
+                        )
+                        .await
+                    })
                 });
                 written.await
             }
@@ -328,7 +342,22 @@ impl ChatNode {
             .access()
             .transact_write("test.chat_node.create", |txn| {
                 let (mutation, variables) = (mutation, &variables);
-                Box::pin(async move { txn.execute_with_variables(mutation, variables).await })
+                Box::pin(async move {
+                    let mut variables = variables.clone();
+                    if let Some(input) = variables.get_mut("input") {
+                        *input = gents_store::test_support::filed_input_in_txn(
+                            txn,
+                            collection,
+                            input.take(),
+                        )
+                        .await;
+                    }
+                    txn.execute_with_variables(
+                        &gents_store::test_support::filed_rows_in_txn(txn, mutation).await,
+                        &variables,
+                    )
+                    .await
+                })
             })
             .await
             .unwrap();
@@ -413,11 +442,27 @@ impl ChatNode {
     ) -> AgentRequestRow {
         let at = self.next_at();
         let agent = did("a");
+        let requester = self.opened_by(session).await;
         self.run(&format!(
-            r#"mutation {{ create_AgentRequest(input: {{ request_id: "{id}", purpose: "normal", node_did: "{OWNER}", requester_did: "{OWNER}", agent_did: "{agent}", session_id: "{session}", {fields}, lifecycle_state: "{state}", interrupt_generation: 0, execution_generation: "g-{id}", execution_lease_secs: 300, execution_lease_expires_at: "2126-01-01T00:00:00Z", created_at: "{at}" }}) {{ _docID }} }}"#
+            r#"mutation {{ create_AgentRequest(input: {{ request_id: "{id}", purpose: "normal", node_did: "{OWNER}", requester_did: "{requester}", agent_did: "{agent}", session_id: "{session}", {fields}, lifecycle_state: "{state}", interrupt_generation: 0, execution_generation: "g-{id}", execution_lease_secs: 300, execution_lease_expires_at: "2126-01-01T00:00:00Z", created_at: "{at}" }}) {{ _docID }} }}"#
         ))
         .await;
         self.request_row(id).await
+    }
+
+    /// Who opened `session`, which its requests come from; the runtime when no such session is
+    /// written yet.
+    async fn opened_by(&self, session: &str) -> String {
+        let session = escape_graphql_string(session);
+        let rows = self
+            .run(&format!(
+                r#"{{ AgentSession(filter: {{ session_id: {{ _eq: "{session}" }} }}) {{ requester_did }} }}"#
+            ))
+            .await;
+        rows["AgentSession"][0]["requester_did"]
+            .as_str()
+            .unwrap_or(OWNER)
+            .to_string()
     }
 
     pub(super) async fn request_row(&self, id: &str) -> AgentRequestRow {
@@ -583,22 +628,19 @@ impl ChatNode {
     }
 
     /// `agent`'s session `child`, started by `request` of its parent as `agent_new` starts one:
-    /// its opening request names the parent's, and its receipt is the runtime's.
+    /// its opening request names the parent's, and the parent's Agent signs its receipt.
     pub(super) async fn child(&self, request: &AgentRequestRow, child: &str, agent: &str) {
         use gents_protocol::session::{
             SessionCreationCause, SessionCreationReceipt, SessionCreationStarter,
             SessionProvenance, SessionReference,
         };
-        use gents_store::identity::NodeIdentity as _;
         let parent = request.doc_id.clone().unwrap();
         // `agent_new` records the call that started it beside the request.
         let caused = format!(
             r#"caused_by_parent_request_doc_id: "{}", caused_by_parent_tool_call_doc_id: "fixture-call", content: "{child} job""#,
             escape_graphql_string(&parent)
         );
-        let id = format!("{child}-r1");
-        let opening = self.request_with(child, &id, "completed", &caused).await;
-        let opened = opening.doc_id.clone().unwrap();
+        let starter = agent_identity("a");
         let source = SessionReference {
             node_did: OWNER.to_string(),
             session_id: request.session_id.clone().unwrap(),
@@ -607,10 +649,10 @@ impl ChatNode {
         let mut session =
             gents_session::test_support::lineage_fixtures::fixture_session(OWNER, child);
         session.agent_did = did(agent);
+        session.requester_did = Some(starter.did().to_string());
         session.created_at = self.next_at();
         let mut provenance = SessionProvenance {
             parent_request_doc_id: Some(parent.clone()),
-            opening_request_doc_id: Some(opened.clone()),
             started_by: Some(source.clone()),
             ..Default::default()
         };
@@ -622,6 +664,10 @@ impl ChatNode {
         let doc = self
             .create(mutation, json!({ "input": input }), "AgentSession")
             .await;
+        let id = format!("{child}-r1");
+        let opening = self.request_with(child, &id, "completed", &caused).await;
+        let opened = opening.doc_id.clone().unwrap();
+        provenance.opening_request_doc_id = Some(opened.clone());
         let mut receipt = SessionCreationReceipt {
             node_did: OWNER.to_string(),
             session_id: child.to_string(),
@@ -637,8 +683,7 @@ impl ChatNode {
             }),
             signature: Vec::new(),
         };
-        let signer = gents_session::test_support::lineage_fixtures::fixture_signer();
-        receipt.signature = signer.sign(&receipt.signing_payload()).await.unwrap();
+        receipt.signature = starter.sign(&receipt.signing_payload()).await.unwrap();
         provenance.creation_receipt = Some(receipt);
         let input = json!({ "provenance": provenance });
         let input = gents_protocol::graphql::graphql_input_literal(&input).unwrap();
@@ -1845,6 +1890,7 @@ async fn record(
     use gents_protocol::file_changes::{
         FileChangeImages, FileImage, FilePermissions, ToolFileChanges, FILE_CHANGES_VERSION,
     };
+    use gents_store::identity::NodeIdentity as _;
     let image = |text: Option<&str>| match text {
         None => FileImage::Missing,
         Some(text) => FileImage::File {
@@ -1878,7 +1924,31 @@ async fn record(
         "requester_did": request.requester_did, "file_changes": changes,
     }});
     let mutation = "mutation($input: ToolFileChangeMutationInputArg!) { create_ToolFileChange(input: $input) { _docID } }";
-    node.create(mutation, input, "ToolFileChange").await;
+    // Only the session's Agent records what its tools changed.
+    let agent = agent_identity("a");
+    let actor: ::identity::Did = agent.did().parse().unwrap();
+    gents_store::identity::GrantSet::AgentBaseline
+        .grant(
+            &ConfigAccess::local_as(node._node.clone(), OWNER.parse().unwrap()),
+            &actor,
+        )
+        .await
+        .unwrap();
+    ConfigAccess::local_managed_agent(node._node.clone(), actor, agent.as_ref())
+        .unwrap()
+        .transact_write("test.chat_node.edit", |txn| {
+            let input = &input;
+            Box::pin(async move {
+                let created = txn.execute_with_variables(mutation, input).await?;
+                let doc = gents_store::graphql::created_doc_id(&created, "ToolFileChange")?;
+                let reader = test_user().did().parse()?;
+                txn.add_actor_relationship("ToolFileChange", &doc, "reader", &reader)
+                    .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
 }
 
 #[nuclei::test]
@@ -2260,7 +2330,14 @@ async fn a_source_told_to_watch_a_request_tells_its_end() {
 
     let fresh = open_shell(node.work());
     fresh.ready().await;
+    for (session, read) in [("elsewhere", 0), ("s1", 1)] {
+        let watched = [(sent.request_id.clone(), session.to_string())];
+        let access = node.access();
+        let rows = source::unended_requests(&access, OWNER, watched.into_iter().collect()).await;
+        assert_eq!(rows.unwrap().len(), read, "{session}");
+    }
     fresh.intend(Intent::Watch {
+        session: "s1".to_string(),
         requests: vec![sent.request_id.clone()],
     });
     let ended = Update::Ended {
@@ -3298,7 +3375,19 @@ async fn a_recall_reads_back_the_images_its_request_holds() {
     shell
         .until(|update| matches!(update, Update::Turn { .. }))
         .await;
-    shell.intend(Intent::ReadSentImages { tab: 1, request });
+    let read_from = |session: &str| Intent::ReadSentImages {
+        tab: 1,
+        session: session.into(),
+        request: request.clone(),
+    };
+    shell.intend(read_from("elsewhere"));
+    let read = shell
+        .until(|update| matches!(update, Update::SentImages { .. }))
+        .await;
+    assert!(
+        matches!(read.last(), Some(Update::SentImages { images: Ok(images), .. }) if images.is_empty())
+    );
+    shell.intend(read_from("with-image"));
     let read = shell
         .until(|update| matches!(update, Update::SentImages { .. }))
         .await;
@@ -3792,6 +3881,7 @@ fn job_row(session: &str, call: &str) -> Value {
         "request_id": "r1",
         "request_doc_id": "bae-r1",
         "node_did": "did:key:z6MkNode",
+        "filed_under": { "node_did": "did:key:z6MkNode", "session_id": session },
         "requester_did": null,
         "lifecycle_state": "running",
         "started_at": "2026-11-05T12:00:00Z",
@@ -3849,7 +3939,9 @@ fn background_row(tool: &str, state: &str) -> Value {
         "lifecycle_state": state,
         "await_mode": "background",
         "started_at": null,
+        "node_did": "did:key:z6MkNode",
         "session_id": "s1",
+        "filed_under": { "node_did": "did:key:z6MkNode", "session_id": "s1" },
     })
 }
 
@@ -4994,7 +5086,7 @@ async fn an_agents_inference_call_reads_as_the_clis_user() {
             Box::pin(async move {
                 txn.execute_with_variables(
                     "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                    &json!({ "input": request }),
+                    &json!({ "input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!(request)).await}),
                 )
                 .await
             })
@@ -5014,7 +5106,7 @@ async fn an_agents_inference_call_reads_as_the_clis_user() {
             let created = txn
                 .execute_with_variables(
                     "mutation($input: InferenceCallMutationInputArg!) { create_InferenceCall(input: $input) { _docID } }",
-                    &json!({ "input": call }),
+                    &gents_store::test_support::filed_under(&call, session),
                 )
                 .await?;
             let call = gents_protocol::graphql::extract_mutation_doc_id(&created, "InferenceCall")?;

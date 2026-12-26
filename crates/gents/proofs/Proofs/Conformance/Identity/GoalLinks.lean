@@ -21,7 +21,7 @@ structure LinkInput where
 
 def LinkInput.of (collection actor mode : String) (commit : Bool) : LinkInput :=
   { collection, actor, mode, commit
-    steps := if mode == "recovery" || mode == "partial" then
+    steps := if mode == "recovery" then
       [⟨true, false, true⟩, ⟨true, true, false⟩, ⟨true, true, true⟩] else [] }
 
 def linkInputs : List LinkInput :=
@@ -29,8 +29,7 @@ def linkInputs : List LinkInput :=
     (["user", "agent"].flatMap fun actor =>
       [LinkInput.of collection actor "fresh" false,
        LinkInput.of collection actor "fresh" true,
-       LinkInput.of collection actor "recovery" true,
-       LinkInput.of collection actor "partial" true]) ++
+       LinkInput.of collection actor "recovery" true]) ++
     [LinkInput.of collection "user" "foreign" true]
 
 def LinkInput.author (i : LinkInput) : String :=
@@ -43,8 +42,7 @@ def LinkInput.owner (i : LinkInput) : Option String :=
   (committed.objects.find? (fun object => object.id == "goal")).map (·.owner)
 
 def LinkInput.initial (i : LinkInput) : GoalLinks :=
-  if i.mode == "fresh" then publishGoalLinks i.commit
-  else if i.mode == "partial" then ⟨true, false, false⟩ else {}
+  if i.mode == "fresh" then publishGoalLinks i.commit else fileGoal
 
 def afterSteps : GoalLinks → List Step → List GoalLinks
   | _, [] => []

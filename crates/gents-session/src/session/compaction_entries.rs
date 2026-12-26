@@ -676,7 +676,8 @@ pub(super) async fn save_compaction_entry_with_access(
                     let source_versions_json = serde_json::to_value(&source_message_versions)?;
                     use gents_protocol::document_query::{Create, Input};
                     let input = Input::new()
-                        .set(fields::COMPACTION_KEY, &compaction_key)
+                        .set(fields::FILED_UNDER_ID, &session_doc_id)
+.set(fields::COMPACTION_KEY, &compaction_key)
                         .set(fields::SESSION_ID, session_id)
                         .set(fields::NODE_DID, node_did)
                         .set(fields::REQUEST_ID, request_id)

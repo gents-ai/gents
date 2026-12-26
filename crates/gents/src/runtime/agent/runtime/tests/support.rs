@@ -135,14 +135,14 @@ pub(super) async fn create_user_agent_session(
                 let response = txn
                     .execute_client_signed_create(
                         "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                        &serde_json::json!({"input": {
+                        &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({
                             "session_id": session_id,
                             "node_did": node_did,
                             "requester_did": requester_did,
                             "agent_did": agent_did,
                             "relationships_pending": false,
                             "created_at": "2026-11-04T00:00:00Z"
-                        }}),
+                        })).await}),
                         gents_protocol::schemas::AGENT_SESSION,
                     )
                     .await?;
@@ -295,7 +295,8 @@ pub(super) async fn create_held_agent_request(
     let response = access
         .write(
             "test.runtime.create_request",
-            &create.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(&access, &create.graphql_mutation().unwrap())
+                .await,
         )
         .await
         .unwrap();

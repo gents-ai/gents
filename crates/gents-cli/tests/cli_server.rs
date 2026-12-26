@@ -1055,6 +1055,27 @@ async fn server_exposes_prometheus_metrics_endpoint() -> Result<()> {
         Some(true)
     );
 
+    // The Node observes these rows as their author, so the operator lets it open
+    // a session with the default Agent.
+    let agent = support::graphql::graphql_query(
+        &graphql,
+        &format!(
+            r#"{{ Agent(filter: {{ agent_did: {{ _eq: "{}" }} }}, limit: 2) {{ _docID }} }}"#,
+            escape_graphql_string(&default_agent_did)
+        ),
+    )
+    .await?;
+    gents_store::config_client::ConfigAccess::Graphql(support::graphql::served_endpoint(&graphql))
+        .add_actor_relationship(
+            "Agent",
+            first_graphql_row(&agent, "Agent")?["_docID"]
+                .as_str()
+                .context("default Agent physical ID")?,
+            "session_writer",
+            &node_did.parse()?,
+        )
+        .await?;
+
     for mutation in [
         format!(
             r#"mutation {{ create_AgentSession(input: {{ session_id: "self-budget-session", node_did: "{}", agent_did: "{}", created_at: "2026-06-02T09:59:00Z" }}) {{ _docID }} }}"#,

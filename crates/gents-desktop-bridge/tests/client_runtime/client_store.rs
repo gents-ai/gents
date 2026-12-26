@@ -68,7 +68,7 @@ async fn local_request_refresh_preserves_projection_boundaries_and_database_trut
                     let response = txn
                         .execute_with_variables(
                             &format!("mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{_docID}} }}"),
-                            &serde_json::json!({"input": input}),
+                            &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, collection, input).await}),
                         )
                         .await?;
                     gents_store::graphql::created_doc_id(&response, collection)
@@ -186,6 +186,7 @@ async fn terminal_operator_request_refreshes_non_replicated_agent_config() -> Re
         "requester_did": node_did,
         "agent_did": "did:test:hosted-amy:default",
         "session_id": "session-terminal-config",
+        "filed_under": {"node_did": node_did, "session_id": "session-terminal-config"},
         "content": "make research the default",
         "lifecycle_state": "completed"
     });
@@ -448,6 +449,7 @@ async fn another_sessions_request_event_does_not_reject_the_selected_patch() -> 
                     "purpose": "normal", "node_did": node_did, "requester_did": node_did,
                     "agent_did": "did:test:hosted-fence:default",
                     "session_id": "session-selected", "content": "run it",
+                    "filed_under": {"node_did": node_did, "session_id": "session-selected"},
                     "lifecycle_state": "processing"
                 }],
             });
@@ -628,10 +630,9 @@ async fn served_observer_syncs_updates_bursts_transcripts_conflicts_and_node_sco
         runtime
             .user_graphql_access()
             .write(
-                "test.client_store.race_session",
-                &format!(
+                "test.client_store.race_session", &gents_store::test_support::filed_rows_as(&runtime.user_graphql_access(), &format!(
                     r#"mutation {{ create_AgentSession(input: {{ node_did: "{escaped_alpha}", session_id: "race-{i}", requester_did: "{requester}", agent_did: "{escaped_alpha}", created_at: "2026-11-04T00:00:00Z" }}) {{ _docID }} }}"#
-                ),
+                )).await,
             )
             .await?;
     }
@@ -651,10 +652,9 @@ async fn served_observer_syncs_updates_bursts_transcripts_conflicts_and_node_sco
         runtime
             .user_graphql_access()
             .write(
-                "test.client_store.burst_request",
-                &format!(
+                "test.client_store.burst_request", &gents_store::test_support::filed_rows_as(&runtime.user_graphql_access(), &format!(
                     r#"mutation {{ create_AgentRequest(input: {{ request_id: "burst-{i}", purpose: "normal", node_did: "{escaped_alpha}", requester_did: "{requester}", agent_did: "{escaped_alpha}", session_id: "burst-{i}", content: "burst", lifecycle_state: "processing", created_at: "2026-11-04T00:00:{i:02}Z" }}) {{ _docID }} }}"#
-                ),
+                )).await,
             )
             .await?;
     }
@@ -674,7 +674,11 @@ async fn served_observer_syncs_updates_bursts_transcripts_conflicts_and_node_sco
         .user_graphql_access()
         .write(
             "test.client_store.transcript",
-            &format!("mutation {{ {messages} }}"),
+            &gents_store::test_support::filed_rows_as(
+                &runtime.user_graphql_access(),
+                &format!("mutation {{ {messages} }}"),
+            )
+            .await,
         )
         .await?;
     timeout(STALL_CEILING, async {
@@ -717,7 +721,9 @@ async fn served_observer_syncs_updates_bursts_transcripts_conflicts_and_node_sco
         .user_graphql_access()
         .write(
             "test.client_store.conflicting_headers",
-            r#"mutation {
+            &gents_store::test_support::filed_rows_as(
+                &runtime.user_graphql_access(),
+                r#"mutation {
             first: create_AgentMessage(input: {
                 message_key: "conflict:1", session_id: "conflict", node_did: "did:conflict",
                 publication: {kind: "fork", origin_message_doc_id: "origin-a"},
@@ -731,6 +737,8 @@ async fn served_observer_syncs_updates_bursts_transcripts_conflicts_and_node_sco
                 blocks: null, created_at: "2026-05-07T00:00:01Z"
             }) { _docID }
         }"#,
+            )
+            .await,
         )
         .await?;
     assert!(
@@ -758,7 +766,11 @@ async fn served_observer_syncs_updates_bursts_transcripts_conflicts_and_node_sco
         .user_graphql_access()
         .write(
             "test.client_store.scoped_transcript",
-            &format!("mutation {{ {transcript} }}"),
+            &gents_store::test_support::filed_rows_as(
+                &runtime.user_graphql_access(),
+                &format!("mutation {{ {transcript} }}"),
+            )
+            .await,
         )
         .await?;
     let only_alpha = |core: &ClientRuntime| {

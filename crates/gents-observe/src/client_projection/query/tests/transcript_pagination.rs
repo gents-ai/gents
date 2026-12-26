@@ -55,7 +55,12 @@ async fn transcript_pages_bound_canonical_headers_and_keep_stable_cursors() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let response = node.execute(&format!("mutation {{ {headers} }}")).await;
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(&node, &format!("mutation {{ {headers} }}"))
+                .await,
+        )
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
 
     let tip = load_session_transcript_page_on(
@@ -123,7 +128,12 @@ async fn transcript_windows_read_either_way_from_a_message_number() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let response = node.execute(&format!("mutation {{ {headers} }}")).await;
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(&node, &format!("mutation {{ {headers} }}"))
+                .await,
+        )
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
 
     let read = |window| {
@@ -264,7 +274,12 @@ async fn transcript_pages_preserve_acp_scope_and_sequence_cursors() {
         ),
     ]
     .join("\n");
-    let response = node.execute(&format!("mutation {{ {headers} }}")).await;
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(&node, &format!("mutation {{ {headers} }}"))
+                .await,
+        )
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
     let page = load_session_transcript_page_on(
         &fixture_view_access(&node),
@@ -288,7 +303,11 @@ async fn transcript_pages_preserve_acp_scope_and_sequence_cursors() {
         canonical_header("equal_old", "equal:old", "equal", "did:test:node", None, 1),
     ]
     .join("\n");
-    let response = node.execute(&format!("mutation {{ {equal} }}")).await;
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(&node, &format!("mutation {{ {equal} }}")).await,
+        )
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
     let page = load_session_transcript_page_on(
         &fixture_view_access(&node),
@@ -335,14 +354,23 @@ async fn transcript_pages_preserve_acp_scope_and_sequence_cursors() {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let response = node.execute(&format!("mutation {{ {ordered} }}")).await;
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(&node, &format!("mutation {{ {ordered} }}"))
+                .await,
+        )
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
     let legacy = node
         .execute(
-            r#"mutation {
+            &gents_store::test_support::filed_rows(
+                &node,
+                r#"mutation {
         create_AgentToolCall(input:{node_did:"did:test:node", session_id:"equal",
             tool_call_key:"unsequenced", tool_name:"legacy", tool_call_id:"old"}) { _docID }
     }"#,
+            )
+            .await,
         )
         .await;
     assert!(!legacy.has_errors(), "{:?}", legacy.errors);
@@ -377,7 +405,11 @@ async fn storage_rejects_same_session_sequence_twins() {
         canonical_header("second", "twins:second", "twins", "did:test:node", None, 2),
     ]
     .join("\n");
-    let response = node.execute(&format!("mutation {{ {twins} }}")).await;
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(&node, &format!("mutation {{ {twins} }}")).await,
+        )
+        .await;
     assert!(
         response.has_errors(),
         "same-session sequence twins must be rejected"
@@ -417,7 +449,11 @@ async fn transcript_pages_bound_tool_groups_without_reintroducing_response_rows(
         .map(|sequence| tool(sequence, sequence))
         .collect::<Vec<_>>()
         .join("\n");
-    let response = node.execute(&format!("mutation {{ {tools} }}")).await;
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(&node, &format!("mutation {{ {tools} }}")).await,
+        )
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
 
     let page = load_session_transcript_page_on(
@@ -463,7 +499,12 @@ async fn transcript_pages_bound_tool_groups_without_reintroducing_response_rows(
         })
         .collect::<Vec<_>>()
         .join("\n");
-    let response = node.execute(&format!("mutation {{ {headers} }}")).await;
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(&node, &format!("mutation {{ {headers} }}"))
+                .await,
+        )
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
     for (window, first, last) in [
         (TranscriptWindow::Tip, 314, 321),
@@ -512,7 +553,12 @@ async fn transcript_pages_bound_tool_groups_without_reintroducing_response_rows(
         .map(|id| tool(id, 321))
         .collect::<Vec<_>>()
         .join("\n");
-    let response = node.execute(&format!("mutation {{ {tip_group} }}")).await;
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(&node, &format!("mutation {{ {tip_group} }}"))
+                .await,
+        )
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
     let full = read(TranscriptWindow::Tip).await.unwrap();
     assert_eq!(
@@ -539,7 +585,13 @@ async fn transcript_pages_bound_tool_groups_without_reintroducing_response_rows(
         .collect::<Vec<_>>()
         .join("\n");
     let response = node
-        .execute(&format!("mutation {{ {same_sequence} }}"))
+        .execute(
+            &gents_store::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ {same_sequence} }}"),
+            )
+            .await,
+        )
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
     for (window, first, last) in [
@@ -614,7 +666,12 @@ async fn operator_reads_a_local_child_session_under_its_own_scope() {
         ),
     ]
     .join("\n");
-    let response = node.execute(&format!("mutation {{ {headers} }}")).await;
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(&node, &format!("mutation {{ {headers} }}"))
+                .await,
+        )
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
 
     let desktop_page = load_session_transcript_page_on(
@@ -660,7 +717,7 @@ async fn transcript_payload_page_batches_exact_dependencies_without_reading_othe
     );
     ensure_runtime_schemas(&node).await.expect("schemas");
     for sequence in 1..=40 {
-        let response = ConfigAccess::write_local(&node, "test.payload_page", &format!(r#"mutation {{
+        let response = ConfigAccess::write_local(&node, "test.payload_page", &gents_store::test_support::filed_rows(&node, &format!(r#"mutation {{
             segment: create_AgentOutputSegment(input: {{
                 node_did: "node", requester_did: "reader", session_id: "paged-payload",
                 request_doc_id: "request-{sequence}", source: {{kind: "authored", key: "answer"}},
@@ -669,12 +726,12 @@ async fn transcript_payload_page_batches_exact_dependencies_without_reading_othe
                 payload: "x", close: {{kind: "closed", outcome: "complete", segments: 1, stream_bytes: [1]}},
                 created_at: "2026-10-03T00:00:00Z"
             }}) {{ _docID }}
-        }}"#)).await.expect("segment");
+        }}"#)).await).await.expect("segment");
         let close = response["data"]["segment"][0]["_docID"]
             .as_str()
             .expect("segment id");
         let close = escape_graphql_string(close);
-        ConfigAccess::write_local(&node, "test.payload_page", &format!(r#"mutation {{
+        ConfigAccess::write_local(&node, "test.payload_page", &gents_store::test_support::filed_rows(&node, &format!(r#"mutation {{
             create_AgentMessage(input: {{
                 message_key: "answer-{sequence}", session_id: "paged-payload", node_did: "node", requester_did: "reader",
                 request_doc_id: "request-{sequence}", publication: {{kind: "request_execution", execution_generation: "generation"}},
@@ -682,12 +739,12 @@ async fn transcript_payload_page_batches_exact_dependencies_without_reading_othe
                 blocks: [{{type: "text", text: {{output: {{close_doc_id: "{close}", stream: 0}}, presentation: {{kind: "full"}}}}}}],
                 created_at: "2026-10-03T00:00:00Z"
             }}) {{ _docID }}
-        }}"#)).await.expect("header");
+        }}"#)).await).await.expect("header");
     }
-    ConfigAccess::write_local(&node, "test.unrelated_history", r#"mutation {
+    ConfigAccess::write_local(&node, "test.unrelated_history", &gents_store::test_support::filed_rows(&node, r#"mutation {
         create_AgentOutputSegment(input: {node_did:"node", requester_did:"reader", session_id:"paged-payload",
             request_doc_id:"request-40", source:{kind:"authored", key:"unreferenced"}, payload:"must not read"}) { _docID }
-    }"#).await.expect("unrelated history");
+    }"#).await).await.expect("unrelated history");
     let page = load_session_transcript_page_on(
         &fixture_view_access(&node),
         "paged-payload",
@@ -732,12 +789,96 @@ async fn transcript_payload_page_batches_exact_dependencies_without_reading_othe
     assert!(other.store.transcript_messages.is_empty());
     assert!(other.canonical_dependencies.output_segments.is_empty());
 
+    // Segments of the same request and source in another session are neither
+    // read nor counted.
+    ConfigAccess::write_local(
+        &node,
+        "test.other_session_segments",
+        &gents_store::test_support::filed_rows(
+            &node,
+            r#"mutation {
+        overlapping: create_AgentOutputSegment(input: {
+            node_did:"node", requester_did:"reader", session_id:"elsewhere",
+            request_doc_id:"request-40", source:{kind:"authored", key:"answer"},
+            writer:{kind:"request_execution", execution_generation:"generation"}, ordinal:0,
+            runs:[{stream:0, bytes:1, declaration:{block_index:0, part_index:0,
+                payload:{kind:"text"}}}], payload:"y", created_at:"2026-10-03T00:00:01Z"
+        }) { _docID }
+        closing: create_AgentOutputSegment(input: {
+            node_did:"node", requester_did:"reader", session_id:"elsewhere",
+            request_doc_id:"request-40", source:{kind:"authored", key:"answer"},
+            writer:{kind:"request_execution", execution_generation:"generation"},
+            payload:"", close:{kind:"closed", outcome:"complete", segments:1, stream_bytes:[1]},
+            created_at:"2026-10-03T00:00:01Z"
+        }) { _docID }
+    }"#,
+        )
+        .await,
+    )
+    .await
+    .unwrap();
+    let intact = load_session_transcript_page_on(
+        &fixture_view_access(&node),
+        "paged-payload",
+        Some("node"),
+        Some("reader"),
+        None,
+        Some(1),
+    )
+    .await
+    .unwrap();
+    assert_eq!(intact.canonical_dependencies.output_segments.len(), 1);
+    assert!(matches!(
+        project_canonical_message(
+            &intact.store.transcript_messages[0],
+            &intact.canonical_dependencies.output_segments,
+            &[],
+            &[],
+        ),
+        CanonicalMessageProjection::Ready(_)
+    ));
+
+    // A fork's message names a closure of its source session, and is read with
+    // that session's segments.
+    let close = escape_graphql_string(&intact.canonical_dependencies.output_segments[0].doc_id);
+    ConfigAccess::write_local(&node, "test.forked_message", &gents_store::test_support::filed_rows(&node, &format!(r#"mutation {{
+        create_AgentMessage(input: {{
+            message_key: "answer-40", session_id: "forked", node_did: "node", requester_did: "reader",
+            request_doc_id: "request-40", publication: {{kind: "request_execution", execution_generation: "generation"}},
+            outcome: "complete", sequence: 1, role: "assistant",
+            blocks: [{{type: "text", text: {{output: {{close_doc_id: "{close}", stream: 0}}, presentation: {{kind: "full"}}}}}}],
+            created_at: "2026-10-03T00:00:00Z"
+        }}) {{ _docID }}
+    }}"#)).await).await.unwrap();
+    let forked = load_session_transcript_page_on(
+        &fixture_view_access(&node),
+        "forked",
+        Some("node"),
+        Some("reader"),
+        None,
+        Some(1),
+    )
+    .await
+    .unwrap();
+    assert_eq!(forked.canonical_dependencies.output_segments.len(), 1);
+    assert!(matches!(
+        project_canonical_message(
+            &forked.store.transcript_messages[0],
+            &forked.canonical_dependencies.output_segments,
+            &[],
+            &[],
+        ),
+        CanonicalMessageProjection::Ready(_)
+    ));
+
     // Look for other documents even when the named closure already has all
     // the bytes. A second physical close must still invalidate the answer.
     ConfigAccess::write_local(
         &node,
         "test.closure_twin",
-        r#"mutation {
+        &gents_store::test_support::filed_rows(
+            &node,
+            r#"mutation {
         create_AgentOutputSegment(input: {
             node_did:"node", requester_did:"reader", session_id:"paged-payload",
             request_doc_id:"request-40", source:{kind:"authored", key:"answer"},
@@ -746,6 +887,8 @@ async fn transcript_payload_page_batches_exact_dependencies_without_reading_othe
             created_at:"2026-10-03T00:00:01Z"
         }) { _docID }
     }"#,
+        )
+        .await,
     )
     .await
     .unwrap();
@@ -789,7 +932,7 @@ async fn multi_source_canonical_dependency_overflow_bails_before_later_waves() {
         let response = ConfigAccess::write_local(
             &node,
             "test.multi_source_overflow_close",
-            &format!(
+            &gents_store::test_support::filed_rows(&node, &format!(
                 r#"mutation {{
                     segment: create_AgentOutputSegment(input: {{
                         node_did: "node", requester_did: "reader", session_id: "overflow-multi",
@@ -800,7 +943,7 @@ async fn multi_source_canonical_dependency_overflow_bails_before_later_waves() {
                         created_at: "2026-10-03T00:00:00Z"
                     }}) {{ _docID }}
                 }}"#
-            ),
+            )).await,
         )
         .await
         .expect("close segment");
@@ -838,7 +981,13 @@ async fn multi_source_canonical_dependency_overflow_bails_before_later_waves() {
             ConfigAccess::write_local(
                 &node,
                 "test.multi_source_overflow_seed",
-                &format!("mutation {{ create_AgentOutputSegment(input: {input}) {{ _docID }} }}"),
+                &gents_store::test_support::filed_rows(
+                    &node,
+                    &format!(
+                        "mutation {{ create_AgentOutputSegment(input: {input}) {{ _docID }} }}"
+                    ),
+                )
+                .await,
             )
             .await
             .expect("seed extra segments");
@@ -861,7 +1010,7 @@ async fn multi_source_canonical_dependency_overflow_bails_before_later_waves() {
     ConfigAccess::write_local(
         &node,
         "test.multi_source_overflow_header",
-        &format!(
+        &gents_store::test_support::filed_rows(&node, &format!(
             r#"mutation {{
                 create_AgentMessage(input: {{
                     message_key: "answer-1", session_id: "overflow-multi", node_did: "node", requester_did: "reader",
@@ -871,7 +1020,7 @@ async fn multi_source_canonical_dependency_overflow_bails_before_later_waves() {
                     created_at: "2026-10-03T00:00:00Z"
                 }}) {{ _docID }}
             }}"#
-        ),
+        )).await,
     )
     .await
     .expect("header");
@@ -918,12 +1067,16 @@ async fn a_window_brings_results_delivered_after_its_cut_but_not_as_rows() {
         .expect("schemas");
     let created = node
         .execute(
-            r#"mutation { t: create_AgentToolCall(input: {
+            &gents_store::test_support::filed_rows(
+                &node,
+                r#"mutation { t: create_AgentToolCall(input: {
                 tool_call_key: "results:tool", node_did: "did:test:node", session_id: "results",
                 request_doc_id: "request-results", message_sequence: 2,
                 tool_name: "list_files", tool_call_id: "call-1",
                 status: "completed", lifecycle_state: "completed"
             }) { _docID } }"#,
+            )
+            .await,
         )
         .await;
     assert!(!created.has_errors(), "{:?}", created.errors);
@@ -952,7 +1105,12 @@ async fn a_window_brings_results_delivered_after_its_cut_but_not_as_rows() {
         message("m4", "results:reply", 4, "assistant", "[]"),
     ]
     .join("\n");
-    let response = node.execute(&format!("mutation {{ {messages} }}")).await;
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(&node, &format!("mutation {{ {messages} }}"))
+                .await,
+        )
+        .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
 
     let cut = load_session_transcript_window_on(
@@ -1015,7 +1173,9 @@ async fn running_tool_pages_read_only_their_open_output_source() {
     let response = ConfigAccess::write_local(
         &node,
         "test.live_tool_page",
-        r#"mutation {
+        &gents_store::test_support::filed_rows(
+            &node,
+            r#"mutation {
         call: create_AgentToolCall(input: {
             tool_call_key:"running-tool", node_did:"node", requester_did:"reader",
             request_doc_id:"request", request_id:"request-id", session_id:"live-page",
@@ -1024,6 +1184,8 @@ async fn running_tool_pages_read_only_their_open_output_source() {
             status:"running", lifecycle_state:"running"
         }) { _docID }
     }"#,
+        )
+        .await,
     )
     .await
     .unwrap();
@@ -1034,7 +1196,7 @@ async fn running_tool_pages_read_only_their_open_output_source() {
         ("other-node", "reader", tool),
         ("node", "reader", "unrelated-tool"),
     ] {
-        ConfigAccess::write_local(&node, "test.live_tool_output", &format!(r#"mutation {{
+        ConfigAccess::write_local(&node, "test.live_tool_output", &gents_store::test_support::filed_rows(&node, &format!(r#"mutation {{
             create_AgentOutputSegment(input: {{
                 node_did:"{}", requester_did:"{}", session_id:"live-page", request_doc_id:"request",
                 source:{{kind:"tool_call", tool_call_doc_id:"{}"}},
@@ -1042,7 +1204,7 @@ async fn running_tool_pages_read_only_their_open_output_source() {
                 runs:[{{stream:0, bytes:11, declaration:{{block_index:0, part_index:0, payload:{{kind:"tool_output"}}}}}}],
                 payload:"live output", created_at:"2026-10-03T00:00:00Z"
             }}) {{ _docID }}
-        }}"#, escape_graphql_string(owner), escape_graphql_string(reader), escape_graphql_string(source), escape_graphql_string(source))).await.unwrap();
+        }}"#, escape_graphql_string(owner), escape_graphql_string(reader), escape_graphql_string(source), escape_graphql_string(source))).await).await.unwrap();
     }
     let page = load_session_transcript_page_on(
         &fixture_view_access(&node),
@@ -1096,7 +1258,7 @@ async fn running_tool_pages_read_only_their_open_output_source() {
     assert_eq!(streams[0].text, "live output");
 
     let tool_id = escape_graphql_string(tool);
-    ConfigAccess::write_local(&node, "test.completed_spawn_output", &format!(r#"mutation {{
+    ConfigAccess::write_local(&node, "test.completed_spawn_output", &gents_store::test_support::filed_rows(&node, &format!(r#"mutation {{
         update_AgentToolCall(docID:"{tool_id}", input:{{
             lifecycle_state:"completed"
         }}) {{ _docID }}
@@ -1107,7 +1269,7 @@ async fn running_tool_pages_read_only_their_open_output_source() {
             payload:"", close:{{kind:"closed", outcome:"complete", segments:1, stream_bytes:[11]}},
             created_at:"2026-10-03T00:00:01Z"
         }}) {{ _docID }}
-    }}"#)).await.unwrap();
+    }}"#)).await).await.unwrap();
     let retained = load_session_transcript_page_on(
         &fixture_view_access(&node),
         "live-page",

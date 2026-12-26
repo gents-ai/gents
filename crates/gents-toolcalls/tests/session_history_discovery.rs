@@ -14,7 +14,7 @@ async fn seed(
     title: &str,
     closed: bool,
 ) {
-    ConfigAccess::write_local(node, "test.sessions.discovery", &format!(r#"mutation {{create_AgentSession(input: {{node_did: {},requester_did: {},session_id: {},agent_did: "engineer",created_at: "2025-01-01T00:00:00Z",closed_at: {},title: {{text: {},source: "user"}},tags: ["release"]}}) {{_docID}}}}"#,quoted(agent),requester.map(quoted).unwrap_or_else(||"null".into()),quoted(id),if closed {quoted("2025-01-02T00:00:00Z")}else{"null".into()},quoted(title))).await.unwrap();
+    ConfigAccess::write_local(node, "test.sessions.discovery", &gents_store::test_support::filed_rows(node, &format!(r#"mutation {{create_AgentSession(input: {{node_did: {},requester_did: {},session_id: {},agent_did: "engineer",created_at: "2025-01-01T00:00:00Z",closed_at: {},title: {{text: {},source: "user"}},tags: ["release"]}}) {{_docID}}}}"#,quoted(agent),requester.map(quoted).unwrap_or_else(||"null".into()),quoted(id),if closed {quoted("2025-01-02T00:00:00Z")}else{"null".into()},quoted(title))).await).await.unwrap();
 }
 
 async fn call(tool: &SessionHistoryTool, params: Value) -> Value {
@@ -320,7 +320,11 @@ async fn transcript_inlines_failed_tool_error_previews_and_stubs_large_successes
     let created = caller_access
         .write(
             "test.transcript.worker_request",
-            &opening.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(
+                &caller_access,
+                &opening.graphql_mutation().unwrap(),
+            )
+            .await,
         )
         .await
         .unwrap();

@@ -38,7 +38,8 @@ async fn signed_request(
     let response = access
         .write(
             "test.retained_fire_request",
-            &request.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(access, &request.graphql_mutation().unwrap())
+                .await,
         )
         .await
         .unwrap();
@@ -77,22 +78,17 @@ async fn task_session(access: &ConfigAccess, owner: &str, agent: &str, session: 
         .unwrap();
 }
 
-/// Goals bind their physical session when one exists for their owner/session.
-async fn goal_document(access: &ConfigAccess, input: Value) -> String {
+/// A Goal of `agent`, filed under the session it names, which `agent` opens when
+/// the case names one the home does not hold.
+async fn goal_document(access: &ConfigAccess, agent: &str, input: Value) -> String {
     let result = access
         .transact_write("test.retained_fire_goal", |txn| {
             let mut input = input.clone();
             Box::pin(async move {
-                if let Some(session) =
-                    gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
-                        txn,
-                        input["node_did"].as_str().unwrap(),
-                        input["session_id"].as_str().unwrap(),
-                    )
-                    .await?
-                {
-                    input["session_doc_id"] = session.doc_id.into();
-                }
+                input["agent_did"] = agent.into();
+                input = gents_store::test_support::filed_input_in_txn(txn, "Goal", input).await;
+                input.as_object_mut().unwrap().remove("agent_did");
+                input["session_doc_id"] = input["_filed_underID"].clone();
                 let response = txn.execute_with_variables(
                     "mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}",
                     &json!({"input":input}),
@@ -224,7 +220,7 @@ async fn retained_task_outcomes_follow_modeled_assignment_history() {
             .await
             .unwrap();
         let old_doc = if let Some(retained) = &case.input.retained {
-            Some(goal_document(&access, json!({
+            Some(goal_document(&access, agent.did(), json!({
                 "goal_id":"task-goal",
                 "node_did": if retained.owner == "owner-a" { identity.did() } else { other.did() },
                 "session_id": retained.session,
@@ -287,7 +283,7 @@ async fn retained_task_outcomes_follow_modeled_assignment_history() {
                     .unwrap();
             }
             if let Some(current) = &case.input.current {
-                goal_document(&access, json!({
+                goal_document(&access, agent.did(), json!({
                     "goal_id":"fresh-goal",
                     "node_did":if current.owner == "owner-a" { identity.did() } else { other.did() },
                     "session_id":current.session, "objective":"Fresh assignment", "status":current.status,

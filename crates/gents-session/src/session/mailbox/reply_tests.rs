@@ -77,11 +77,30 @@ async fn persisted_request(
     if tamper_signature {
         create.content = "Tampered after signing".into();
     }
-    let response = node.execute(&create.graphql_mutation().unwrap()).await;
+    let response = node
+        .execute(
+            &gents_store::test_support::filed_rows(node, &create.graphql_mutation().unwrap()).await,
+        )
+        .await;
     let doc = single_mutation_document(&response, "create_AgentRequest")
         .unwrap()
         .unwrap();
     let doc_id = doc["_docID"].as_str().unwrap();
+    let session = node
+        .execute(r#"{ AgentSession(filter: { session_id: { _eq: "session-1" } }) { _docID } }"#)
+        .await;
+    let session = gents_store::graphql::rows::<Value>(&session, "AgentSession")
+        .unwrap()
+        .remove(0);
+    node.add_dac_actor_relationship_by(
+        gents_store::test_support::fixture_root().did(),
+        "AgentSession",
+        session["_docID"].as_str().unwrap(),
+        "working_agent",
+        gents_store::test_support::fixture_agent(tests::AGENT_NONCE).did(),
+    )
+    .await
+    .unwrap();
     node.add_dac_actor_relationship_by(
         gents_store::test_support::fixture_root().did(),
         "AgentRequest",

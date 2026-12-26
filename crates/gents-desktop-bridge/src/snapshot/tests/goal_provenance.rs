@@ -28,8 +28,8 @@ async fn goal_provenance_cases() -> GoalProvenance {
     let guest =
         gents_store::identity::KeyIdentity::load_or_create(home.path().join("guest.key"), None)
             .unwrap();
-    // The guest is a second enrolled User whom the Agent lets write its
-    // sessions.
+    // The guest is a second enrolled User who administers the Agent, so it
+    // may write into the User's session.
     gents_store::identity::GrantSet::OperatorUser
         .grant(
             &runtime.runtime_access(),
@@ -46,7 +46,7 @@ async fn goal_provenance_cases() -> GoalProvenance {
         .add_actor_relationship(
             "Agent",
             &agent_doc,
-            "session_writer",
+            "administrator",
             &::identity::Did::new(guest.did()).unwrap(),
         )
         .await
@@ -133,7 +133,11 @@ async fn goal_provenance_cases() -> GoalProvenance {
         let written = author_access
             .write(
                 "goal_provenance.fixture",
-                &create.graphql_mutation().unwrap(),
+                &gents_store::test_support::filed_rows_as(
+                    &author_access,
+                    &create.graphql_mutation().unwrap(),
+                )
+                .await,
             )
             .await
             .unwrap();
@@ -167,7 +171,7 @@ async fn goal_provenance_cases() -> GoalProvenance {
             } else {
                 &doc
             };
-            let goal = agent_access.write("goal_provenance.goal", &format!(r#"mutation {{ create_Goal(input: {{
+            let goal = agent_access.write("goal_provenance.goal", &gents_store::test_support::filed_rows_as(&agent_access, &format!(r#"mutation {{ create_Goal(input: {{
                 goal_id: "{goal_literal}", node_did: "{}", session_id: "session", creation_key: "{goal_literal}",
                 session_doc_id: "{}", agent_did: "{}",
                 objective: "Review the changes", status: "active", assignment_root_request_doc_id: "{}",
@@ -175,7 +179,7 @@ async fn goal_provenance_cases() -> GoalProvenance {
             }}) {{_docID}} }}"#, gents_store::graphql::escape_graphql_string(identity.did()),
                 gents_store::graphql::escape_graphql_string(&session_doc),
                 gents_store::graphql::escape_graphql_string(&binding.agent_did),
-                gents_store::graphql::escape_graphql_string(request_binding))).await.unwrap();
+                gents_store::graphql::escape_graphql_string(request_binding))).await).await.unwrap();
             let goal_doc = gents_store::graphql::created_doc_id(&goal, "Goal").unwrap();
             // A Goal is a session child, as the Goal owner links it.
             agent_access
@@ -265,8 +269,7 @@ async fn goal_provenance_cases() -> GoalProvenance {
         }
         let control = author_access
             .write(
-                "goal_provenance.control",
-                &format!(
+                "goal_provenance.control", &gents_store::test_support::filed_rows_as(&author_access, &format!(
                     r#"mutation {{ create_AgentSessionGoalControl(input: {{
             command_id: "{}", requester_did: "{}", node_did: "{}", agent_did: "{}", session_id: "session",
             session_doc_id: "{}", intent_json: "{}"
@@ -279,7 +282,7 @@ async fn goal_provenance_cases() -> GoalProvenance {
                     gents_store::graphql::escape_graphql_string(
                         &serde_json::to_string(&command).unwrap()
                     )
-                ),
+                )).await,
             )
             .await
             .unwrap();
@@ -310,7 +313,7 @@ async fn goal_provenance_cases() -> GoalProvenance {
             agent_access.transact_write("goal_provenance.receipt", |txn| Box::pin(async {
                 let result = txn.execute_with_variables(
                     "mutation($input: AgentSessionGoalReceiptMutationInputArg!) { create_AgentSessionGoalReceipt(input: $input) { _docID } }",
-                    &serde_json::json!({"input": {"command_doc_id": control_doc, "command_id": command.command_id,
+                    &serde_json::json!({"input": {"_controlID": control_doc, "command_doc_id": control_doc, "command_id": command.command_id,
                         "receipt_json": serde_json::to_string(&receipt)?}}),
                 ).await?;
                 let receipt_doc = gents_store::graphql::created_doc_id(&result, "AgentSessionGoalReceipt")?;

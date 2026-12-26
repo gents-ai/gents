@@ -77,7 +77,7 @@ async fn create_session(node: &Arc<EmbeddedNode>, actor: &dyn NodeIdentity) -> R
     ConfigAccess::transact_local_write(
         node, Some(::identity::Did::new(actor.did())?), "test.archive.create",
         |txn| Box::pin(async move {
-            let result = txn.execute(r#"mutation { create_AgentSession(input: {
+            let result = txn.execute( &gents_store::test_support::filed_rows_in_txn(txn, r#"mutation { create_AgentSession(input: {
                 session_id: "archive-session", node_did: "runtime", requester_did: "other-requester",
                 agent_did: "engineer", created_at: "2026-01-01T00:00:00Z",
                 tags: ["keep"], title: {text: "Keep this title", source: "user"},
@@ -85,7 +85,7 @@ async fn create_session(node: &Arc<EmbeddedNode>, actor: &dyn NodeIdentity) -> R
                 observation: {last_activity_at: "2026-01-02T00:00:00Z", preview: "working",
                     latest_request: {request_doc_id: "physical", request_id: "running",
                         lifecycle_state: "processing"}}
-            }) {_docID} }"#).await?;
+            }) {_docID} }"#).await).await?;
             Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(&result, "AgentSession")?)
         }),
     ).await
@@ -95,12 +95,12 @@ async fn create_work(node: &Arc<EmbeddedNode>, actor: &dyn NodeIdentity) {
     let physical = ConfigAccess::transact_local_write(
         node, Some(::identity::Did::new(actor.did()).unwrap()), "test.archive.work",
         |txn| Box::pin(async move {
-            let value = txn.execute(r#"mutation { create_AgentRequest(input: {
+            let value = txn.execute( &gents_store::test_support::filed_rows_in_txn(txn, r#"mutation { create_AgentRequest(input: {
                 request_id: "running", purpose: "normal", node_did: "runtime",
                 requester_did: "other-requester", session_id: "archive-session",
                 agent_did: "engineer", lifecycle_state: "processing", content: "Original input",
                 created_at: "2026-01-01T00:00:00Z"
-            }) {_docID} }"#).await?;
+            }) {_docID} }"#).await).await?;
             let physical = gents_store::graphql::created_doc_id(&value, "AgentRequest")?;
             txn.execute(&format!(r#"mutation {{ update_AgentSession(
                 filter: {{session_id: {{_eq: "archive-session"}}, node_did: {{_eq: "runtime"}}}},
@@ -304,7 +304,14 @@ resources:
                     .id(gents_protocol::schemas::BuiltInPolicy::Household)
             ),
             &format!("@policy(id: \"{policy}\", resource: \"sessions\")"),
-        );
+        )
+        .replace(" @policy(relation: \"parent\")", "");
+    gents_store::test_support::acp_policies::install_identity_acp_policies(&node)
+        .await
+        .unwrap();
+    gents_store::test_support::register_with_related(&node, gents_protocol::schemas::AGENT)
+        .await
+        .unwrap();
     ConfigAccess::local(Arc::clone(&node))
         .add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(&schema))
         .await
@@ -393,12 +400,9 @@ async fn concurrent_archive_calls_commit_one_revision() {
     gents_store::test_support::acp_policies::install_identity_acp_policies(&node)
         .await
         .unwrap();
-    node.add_collection(
-        &gents_protocol::schemas::HomePolicyIds::node_store()
-            .render(gents_protocol::schemas::AGENT_SESSION),
-    )
-    .await
-    .unwrap();
+    gents_store::test_support::register_with_related(&node, gents_protocol::schemas::AGENT_SESSION)
+        .await
+        .unwrap();
     create_session(&node, &actor).await.unwrap();
     let ready = nuclei::sync::Barrier::new(16);
     let calls = (0..16).map(|_| async {
@@ -516,19 +520,24 @@ async fn authenticated_http_archive_uses_the_same_durable_transaction_owner() ->
     access
         .add_resource_relationship("Agent", &agent_doc, "parent", "nodes", &node_doc)
         .await?;
+    access
+        .add_actor_relationship(
+            "Agent",
+            &agent_doc,
+            "session_writer",
+            &::identity::Did::new(agent.did())?,
+        )
+        .await?;
     let creator = ConfigAccess::local_managed_agent(
         node.clone(),
         ::identity::Did::new(agent.did())?,
         agent.as_ref(),
     )?;
-    let created = creator.write("test.archive.session", &format!(
+    let created = creator.write("test.archive.session", &gents_store::test_support::filed_rows_as(&creator, &format!(
         r#"mutation {{ create_AgentSession(input: {{session_id: "archive-session", node_did: "{}", requester_did: "{}", agent_did: "{}", created_at: "2026-01-01T00:00:00Z"}}) {{ _docID }} }}"#,
         escape_graphql_string(runtime.did()), escape_graphql_string(agent.did()), escape_graphql_string(worker.did()),
-    )).await?;
+    )).await).await?;
     let session_doc = gents_store::graphql::created_doc_id(&created, "AgentSession")?;
-    creator
-        .add_resource_relationship("AgentSession", &session_doc, "parent", "agents", &agent_doc)
-        .await?;
     creator
         .add_actor_relationship(
             "AgentSession",

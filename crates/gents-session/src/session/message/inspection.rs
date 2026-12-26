@@ -6,6 +6,7 @@ use defra_node::Node as EmbeddedNode;
 use gents_protocol::message::{AssistantContent, Message, UserContent};
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
+use gents_protocol::session::FILED_UNDER_SELECTION;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -247,10 +248,10 @@ async fn request_row(
 
 async fn request_row_by_request_id(
     txn: &ConfigApplyTxn<'_>,
-    scope: &str,
+    filed_scope: &str,
     request_id: &str,
 ) -> Result<Option<AgentRequestRow>> {
-    let response = txn.execute(&format!("{{AgentRequest(filter: {{{scope}, request_id: {{_eq: {}}}}}, limit: 1) {{_docID request_id lifecycle_state failure_reason created_at claimed_at terminalized_at request_hop}}}}", quoted(request_id))).await?;
+    let response = txn.execute(&format!("{{AgentRequest(filter: {{{filed_scope}, request_id: {{_eq: {}}}}}, limit: 1) {{_docID request_id lifecycle_state failure_reason created_at claimed_at terminalized_at request_hop}}}}", quoted(request_id))).await?;
     rows(&response, "AgentRequest")?
         .into_iter()
         .next()
@@ -322,7 +323,7 @@ async fn messages(
     args: &AgentSessionReadArgs,
     request_doc_id: Option<&str>,
 ) -> Result<Value> {
-    let scope = gents_protocol::session::session_scope_filter(
+    let scope = gents_protocol::session::filed_session_scope_filter(
         &target.node_did,
         &target.session_id,
         target.requester_did.as_deref(),
@@ -664,13 +665,14 @@ pub async fn read_session(
     let access = ConfigAccess::local_as(node.clone(), identity);
     let response = access
         .execute(&format!(
-            "{{AgentRequest(filter: {{node_did: {{_eq: {}}}, request_id: {{_eq: {}}}, requester_did: {{_eq: {}}}}}, limit: 2) {{session_id}}}}",
+            "{{AgentRequest(filter: {{node_did: {{_eq: {}}}, request_id: {{_eq: {}}}, requester_did: {{_eq: {}}}}}) {{{FILED_UNDER_SELECTION}}}}}",
             quoted(&caller.node_did),
             quoted(request_id),
             quoted(&caller.agent_did),
         ))
         .await?;
-    let owners = rows(&response, "AgentRequest")?;
+    let mut owners = rows(&response, "AgentRequest")?;
+    owners.retain(gents_protocol::session::filed_under_named_session);
     let (owner_match, session_id) = match owners.as_slice() {
         [] => (OwnerMatch::Zero, String::new()),
         [row] => (
@@ -756,7 +758,7 @@ pub async fn agent_session_read(
         let args = args.clone();
         let observation_started_at = observation_started_at.clone();
         Box::pin(async move {
-            let scope = gents_protocol::session::session_scope_filter(&target.node_did, &target.session_id, target.requester_did.as_deref());
+            let scope = gents_protocol::session::filed_session_scope_filter(&target.node_did, &target.session_id, target.requester_did.as_deref());
             let response = {
                 use gents_protocol::document_query::{
                     fields::agent_session::Doc as AgentSession, session_scope, Query, Selection,

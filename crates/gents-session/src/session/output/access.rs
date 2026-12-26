@@ -6,7 +6,6 @@ use rapidhash::{HashMapExt, RapidHashMap};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use gents_protocol::output::rows::request_output_segments_query;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
 
 #[derive(Clone, Copy)]
@@ -17,15 +16,20 @@ pub enum ReadAccess<'a, 'txn> {
     Config(&'a ConfigAccess),
 }
 
+/// The session a request's output is filed under and the physical request.
+pub(super) type RequestKey = (String, String);
+
 /// One scoped read only, never a replacement for an authoritative transaction.
 /// Cache positive immutable facts, not missing dependencies: a later node query
 /// can observe replication filling a gap. The caller fixes agent/requester scope.
 #[derive(Default)]
 pub(super) struct ReadCache {
     pub(super) headers: BTreeMap<String, gents_protocol::output::rows::TranscriptMessageRow>,
-    pub(super) requests: BTreeMap<String, Arc<RequestOutputRows>>,
-    pub(super) sources:
-        RapidHashMap<(String, OutputSource), Vec<gents_protocol::output::rows::OutputSegmentRow>>,
+    pub(super) requests: BTreeMap<RequestKey, Arc<RequestOutputRows>>,
+    pub(super) sources: RapidHashMap<
+        (RequestKey, OutputSource),
+        Vec<gents_protocol::output::rows::OutputSegmentRow>,
+    >,
     pub(super) source_reads: bool,
     /// Rows the caller read by an exact scoped query in the same transaction;
     /// each still passes coordinate validation before it enters `headers`.
@@ -159,17 +163,6 @@ impl RequestOutputRows {
 }
 
 impl ReadAccess<'_, '_> {
-    pub(super) async fn request_segment_values(
-        self,
-        request_doc_id: &str,
-        operation: &str,
-    ) -> Result<Vec<serde_json::Value>> {
-        let response = self
-            .query(&request_output_segments_query(request_doc_id), operation)
-            .await?;
-        Ok(rows_value(&response, "AgentOutputSegment")?.to_vec())
-    }
-
     pub(super) async fn query(self, document: &str, operation: &str) -> Result<serde_json::Value> {
         match self {
             #[cfg(feature = "embedded-node")]

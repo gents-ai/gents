@@ -14,7 +14,7 @@ use super::types::{DiscoveredSession, DiscoveredTurn};
 pub(crate) const CHUNK_CHARS: usize = 4_000;
 const CHUNK_OVERLAP_CHARS: usize = 300;
 const CHUNK_SELECT: &str =
-    "_docID chunk_key session_id chunk_index turn_start turn_end text created_at";
+    "_docID chunk_key node_did session_id filed_under { node_did session_id } chunk_index turn_start turn_end text created_at";
 
 #[derive(Debug, Clone)]
 pub(crate) struct PreparedChunk {
@@ -53,8 +53,9 @@ pub struct SessionChunkHit {
     pub dense_rank: Option<usize>,
 }
 
-/// The chunks one search ranks. Fields beside the Node narrow the candidates
-/// before ranking; what the reader may use is decided on the session rows.
+/// The chunks one search ranks, narrowed before ranking by the session each is
+/// filed under; a chunk's own copy of that identity is its writer's text. What
+/// the reader may use is decided on the session rows.
 #[derive(Debug, Clone, Copy)]
 pub struct ChunkSearchScope<'a> {
     pub node_did: &'a str,
@@ -71,22 +72,19 @@ pub struct RequesterSessions<'a> {
 
 impl ChunkSearchScope<'_> {
     fn filter(&self) -> String {
-        let mut clauses = vec![
-            format!(
-                "{{node_did: {{_eq: \"{}\"}}}}",
-                escape_graphql_string(self.node_did)
-            ),
-            "{superseded_at: {_eq: null}}".to_owned(),
-        ];
+        let mut session = format!(
+            "node_did: {{_eq: \"{}\"}}",
+            escape_graphql_string(self.node_did)
+        );
         if let Some(within) = &self.within {
-            clauses.push(format!(
-                "{{agent_did: {{_eq: \"{}\"}}}}, {{requester_did: {{_eq: \"{}\"}}}}, {{session_id: {{_ne: \"{}\"}}}}",
+            session.push_str(&format!(
+                ", agent_did: {{_eq: \"{}\"}}, requester_did: {{_eq: \"{}\"}}, session_id: {{_ne: \"{}\"}}",
                 escape_graphql_string(within.agent_did),
                 escape_graphql_string(within.requester_did),
                 escape_graphql_string(within.except_session_id),
             ));
         }
-        format!("{{_and: [{}]}}", clauses.join(", "))
+        format!("{{superseded_at: {{_eq: null}}, {session}, filed_under: {{{session}}}}}")
     }
 }
 
@@ -368,6 +366,7 @@ pub(crate) async fn load_active_chunk_state(
     .filter(Filter::all([
         Filter::eq(session_search_chunk::NODE_DID, node_did),
         Filter::eq(session_search_chunk::SESSION_ID, session_id),
+        gents_protocol::document_query::filed_under_session(node_did, session_id),
     ]))
     .render();
     let response = access
@@ -467,6 +466,7 @@ pub(crate) async fn write_session_chunks_in_txn(
         let mut input = serde_json::json!({
             "chunk_key": chunk_key,
             "session_id": scope.session_id,
+            "_filed_underID": scope.session_doc_id,
             "session_doc_id": scope.session_doc_id,
             "node_did": scope.node_did,
             "agent_did": scope.agent_did,
@@ -637,6 +637,9 @@ fn parse_chunk_rows(value: &Value, require_positive_score: bool) -> Vec<RawChunk
                         if score <= 0.0 {
                             return None;
                         }
+                    }
+                    if !gents_protocol::session::filed_under_named_session(row) {
+                        return None;
                     }
                     Some(RawChunkHit {
                         doc_id: row.get("_docID")?.as_str()?.to_owned(),

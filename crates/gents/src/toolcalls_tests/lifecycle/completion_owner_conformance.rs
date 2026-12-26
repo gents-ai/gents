@@ -73,7 +73,9 @@ async fn create_failed_wake(admission: &PublishedAdmission, mutation: &str) {
                 )
                 .await?
                 .context("fixture Agent unavailable")?;
-                let response = txn.execute(mutation).await?;
+                let response = txn
+                    .execute(&gents_store::test_support::filed_rows_in_txn(txn, mutation).await)
+                    .await?;
                 let request_doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                 gents_session::request::lifecycle::stage_request_relationships_in_txn(
                     txn,

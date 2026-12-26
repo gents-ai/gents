@@ -1,10 +1,11 @@
 use gents_protocol::document_query::fields::agent_request::{self as fields, Doc};
 use gents_protocol::document_query::{
-    rows, session_scope, Collection, Filter, Query, Rendered, Selection,
+    filed_under_session, rows, session_scope, Collection, Filter, Query, Rendered, Selection,
 };
 use gents_protocol::operations::request::{RequestOperationError, RequestReceipt};
 use gents_protocol::request_admission::{AgentRequestCreate, SIGNED_REQUEST_FIELDS};
 use gents_protocol::row::AgentRequestRow;
+use gents_protocol::session::filed_under_named_session;
 use gents_store::config_client::ConfigAccess;
 
 #[derive(Debug, thiserror::Error)]
@@ -36,15 +37,31 @@ pub(super) async fn read_rows(
     decode_rows(&response)
 }
 
+/// [`read_rows`] of requests selected by their ID alone, without a limit: one
+/// filed under a session its text does not name is left out before decoding.
+pub(super) async fn read_filed_rows(
+    access: &ConfigAccess,
+    query: Query<Doc>,
+) -> Result<Vec<AgentRequestRow>, RequestOperationError> {
+    let response = access
+        .read(&query.render())
+        .await
+        .map_err(RequestOperationError::passthrough_error)?;
+    rows(&response, Doc::NAME)
+        .iter()
+        .filter(|row| filed_under_named_session(row))
+        .map(decode_row)
+        .collect()
+}
+
+fn decode_row(row: &serde_json::Value) -> Result<AgentRequestRow, RequestOperationError> {
+    serde_json::from_value(row.clone()).map_err(RequestOperationError::passthrough_error)
+}
+
 fn decode_rows(
     response: &serde_json::Value,
 ) -> Result<Vec<AgentRequestRow>, RequestOperationError> {
-    rows(response, Doc::NAME)
-        .iter()
-        .map(|row| {
-            serde_json::from_value(row.clone()).map_err(RequestOperationError::passthrough_error)
-        })
-        .collect()
+    rows(response, Doc::NAME).iter().map(decode_row).collect()
 }
 
 pub(super) fn scoped(node_did: &str, requester_did: Option<&str>, query: Query<Doc>) -> Query<Doc> {
@@ -62,13 +79,12 @@ pub(super) async fn requests_by_id(
     request_id: &str,
     doc_id: Option<&str>,
 ) -> Result<Vec<AgentRequestRow>, RequestOperationError> {
-    let mut query =
-        Query::select(request_selection()).filter(Filter::eq(fields::REQUEST_ID, request_id));
+    let mut query = Query::select(request_selection().filed_session())
+        .filter(Filter::eq(fields::REQUEST_ID, request_id));
     if let Some(doc) = doc_id {
         query = query.filter(Filter::eq(fields::DOC_ID, doc));
     }
-    let query = scoped(node_did, requester_did, query).limit(2).render();
-    read_rows(access, &query).await
+    read_filed_rows(access, scoped(node_did, requester_did, query)).await
 }
 
 pub(super) async fn receipt(
@@ -81,6 +97,7 @@ pub(super) async fn receipt(
 ) -> Result<RequestReceipt, RequestOperationError> {
     let query = Query::select(Selection::owned(SIGNED_REQUEST_FIELDS))
         .filter(session_scope(node_did, session_id, Some(requester_did)))
+        .filter(filed_under_session(node_did, session_id))
         .filter(Filter::eq(fields::REQUEST_ID, request_id))
         .limit(2)
         .render();
@@ -157,6 +174,7 @@ pub(super) async fn latest_session_request(
         .map_err(RequestOperationError::passthrough)
 }
 
+/// Refuses `request_id` when the sender already holds a request of that ID.
 pub(super) async fn ensure_request_id_fresh(
     access: &ConfigAccess,
     node_did: &str,
@@ -165,10 +183,17 @@ pub(super) async fn ensure_request_id_fresh(
     let query = Query::select(Selection::doc_id())
         .filter(Filter::eq(fields::NODE_DID, node_did))
         .filter(Filter::eq(fields::REQUEST_ID, request_id))
-        .limit(1)
         .render();
     let response = access
-        .read(&query)
+        .transact_readonly("request.id_fresh", |txn| {
+            let query = &query;
+            Box::pin(async move {
+                let mut response = txn.run(query).await?;
+                txn.retain_rows_owned_by_actor(&mut response, Doc::NAME)
+                    .await?;
+                Ok::<_, gents_store::config_client::ConfigClientError>(response)
+            })
+        })
         .await
         .map_err(RequestOperationError::passthrough_error)?;
     if rows(&response, Doc::NAME).is_empty() {

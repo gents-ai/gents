@@ -66,7 +66,11 @@ async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
     let created = caller_access
         .write(
             "test.inspection.worker_request",
-            &opening.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(
+                &caller_access,
+                &opening.graphql_mutation().unwrap(),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -140,7 +144,11 @@ async fn trigger_worker_inspection_reads_canonical_output_status_and_goal() {
     caller_access
         .write(
             "test.inspection.steering",
-            &queued.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(
+                &caller_access,
+                &queued.graphql_mutation().unwrap(),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -392,7 +400,11 @@ async fn agent_session_read_surfaces_failed_tool_error_previews_in_one_hop() {
     let created = caller_access
         .write(
             "test.inspection.error_worker_request",
-            &opening.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(
+                &caller_access,
+                &opening.graphql_mutation().unwrap(),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -646,7 +658,14 @@ async fn agent_session_read_with_request_id_returns_targeted_request_after_newer
             .await
             .unwrap();
         let created = caller_access
-            .write("test.inspection.req", &create.graphql_mutation().unwrap())
+            .write(
+                "test.inspection.req",
+                &gents_store::test_support::filed_rows_as(
+                    &caller_access,
+                    &create.graphql_mutation().unwrap(),
+                )
+                .await,
+            )
             .await
             .unwrap();
         let doc_id = gents_store::graphql::created_doc_id(&created, "AgentRequest").unwrap();

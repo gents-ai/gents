@@ -1268,6 +1268,7 @@ async fn client_signed_create_batch_and_batched_resource_relationships_work_over
     }
     let ids = gents_protocol::schemas::HomePolicyIds::node_store();
     for sdl in [
+        gents_protocol::schemas::AGENT,
         gents_protocol::schemas::AGENT_SESSION,
         gents_protocol::schemas::SESSION_SEARCH_CHUNK,
     ] {
@@ -1291,18 +1292,22 @@ async fn client_signed_create_batch_and_batched_resource_relationships_work_over
             let user_did = user.did().to_owned();
             let reader_did = identity::Did::new(reader.did()).unwrap();
             Box::pin(async move {
+                let input = crate::test_support::filed_input_in_txn(
+                    txn,
+                    "AgentSession",
+                    json!({
+                        "session_id": "batch-rel-session",
+                        "node_did": runtime_did,
+                        "requester_did": user_did,
+                        "agent_did": "did:key:agent",
+                        "created_at": "2026-12-04T00:00:00Z"
+                    }),
+                )
+                .await;
                 let resp = txn
                     .execute_client_signed_create(
                         "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                        &json!({
-                            "input": {
-                                "session_id": "batch-rel-session",
-                                "node_did": runtime_did,
-                                "requester_did": user_did,
-                                "agent_did": "did:key:agent",
-                                "created_at": "2026-12-04T00:00:00Z"
-                            }
-                        }),
+                        &json!({ "input": input }),
                         gents_protocol::schemas::AGENT_SESSION,
                     )
                     .await?;
@@ -1319,6 +1324,7 @@ async fn client_signed_create_batch_and_batched_resource_relationships_work_over
             json!({
                 "chunk_key": format!("batch-rel-session:chunk:{i}"),
                 "session_id": "batch-rel-session",
+                "_filed_underID": session_doc,
                 "session_doc_id": session_doc,
                 "node_did": runtime.did(),
                 "agent_did": "did:key:agent",

@@ -1,81 +1,17 @@
 use std::collections::BTreeSet;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result};
 use serde::Deserialize;
 
 use super::inference::{
     aggregate_inference_usage, latest_context_from_detail_rows, INFERENCE_DETAIL_FIELDS,
 };
 use super::{
-    clean, decode, quoted_graphql_list, CompactionRow, InvestigationCallsEnvelope,
-    InvestigationEnvelope, SessionCompactionEvent, SessionInvestigationSnapshot,
-    SessionRequestEvent, SessionToolCallStats,
+    clean, quoted_graphql_list, CompactionRow, InvestigationCallsEnvelope, InvestigationEnvelope,
+    SessionCompactionEvent, SessionInvestigationSnapshot, SessionRequestEvent,
+    SessionToolCallStats,
 };
-use gents_store::config_client::ConfigRead;
 use gents_store::graphql::escape_graphql_string;
-
-pub async fn load_session_investigation(
-    access: &dyn ConfigRead,
-    node_did: &str,
-    session_id: &str,
-) -> Result<SessionInvestigationSnapshot> {
-    let node_did = node_did.trim();
-    let session_id = session_id.trim();
-    if node_did.is_empty() || session_id.is_empty() {
-        bail!("sessions get requires a running node DID and non-empty session_id");
-    }
-
-    let response = access
-        .execute_read(&session_investigation_query(node_did, session_id))
-        .await?;
-    let envelope: InvestigationEnvelope = decode(response.get("data"), "session investigation")?;
-    if envelope.requests.is_empty() {
-        bail!("session '{session_id}' has no requests owned by this agent");
-    }
-
-    let request_doc_ids = envelope
-        .requests
-        .iter()
-        .filter_map(|request| clean(request.doc_id.as_ref()))
-        .collect::<Vec<_>>();
-    if request_doc_ids.len() != envelope.requests.len() {
-        bail!("session investigation contains a request without a physical document ID");
-    }
-    let response = access
-        .execute_read(&session_investigation_calls_query(
-            node_did,
-            session_id,
-            &request_doc_ids,
-        ))
-        .await?;
-    let calls: InvestigationCallsEnvelope =
-        decode(response.get("data"), "session investigation calls")?;
-
-    let mut audit_usage = Vec::with_capacity(envelope.requests.len());
-    for request in &envelope.requests {
-        let observation =
-            match gents_session::usage::title_audit_usage::load_parent_inclusive_audit_usage(
-                access, request,
-            )
-            .await
-            {
-                Ok(usage) => gents_session::usage::title_audit_usage::ParentAuditUsageObservation::Available { usage },
-                Err(error) => gents_session::usage::title_audit_usage::ParentAuditUsageObservation::Unavailable {
-                    parent_request_doc_id: request.doc_id.clone(),
-                    parent_request_id: request.request_id.clone(),
-                    error: gents_protocol::error_chain::ErrorChain(&error).to_string(),
-                },
-            };
-        audit_usage.push(observation);
-    }
-    let mut snapshot = build_session_investigation(node_did, session_id, envelope, calls)?;
-    snapshot.parent_inclusive_audit_usage = audit_usage;
-    Ok(snapshot)
-}
-
-fn session_investigation_query(node_did: &str, session_id: &str) -> String {
-    session_investigation_scoped_query(node_did, session_id, None)
-}
 
 pub(super) fn session_investigation_scoped_query(
     node_did: &str,
@@ -91,6 +27,7 @@ pub(super) fn session_investigation_scoped_query(
             )
         })
         .unwrap_or_default();
+    let filed_under = gents_protocol::session::filed_under_filter(node_did, session_id);
     let node_did = escape_graphql_string(node_did);
     let session_id = escape_graphql_string(session_id);
     format!(
@@ -104,7 +41,7 @@ pub(super) fn session_investigation_scoped_query(
                 agent_did
             }}
             AgentRequest(
-                filter: {{ _and: [
+                filter: {{ {filed_under}, _and: [
                 {requester_filter}
                     {{ purpose: {{ _eq: "normal" }} }},
                     {{ node_did: {{ _eq: "{node_did}" }} }},
@@ -128,7 +65,7 @@ pub(super) fn session_investigation_scoped_query(
                 caused_by_parent_request_id
             }}
             AgentToolCall(
-                filter: {{ _and: [
+                filter: {{ {filed_under}, _and: [
                 {requester_filter}
                     {{ node_did: {{ _eq: "{node_did}" }} }},
                     {{ session_id: {{ _eq: "{session_id}" }} }}
@@ -140,7 +77,7 @@ pub(super) fn session_investigation_scoped_query(
                 latency_ms
             }}
             CompactionEntry(
-                filter: {{ _and: [
+                filter: {{ {filed_under}, _and: [
                 {requester_filter}
                     {{ node_did: {{ _eq: "{node_did}" }} }},
                     {{ session_id: {{ _eq: "{session_id}" }} }}
@@ -155,7 +92,7 @@ pub(super) fn session_investigation_scoped_query(
                 compacted_tokens
             }}
             ProviderContextReduction(
-                filter: {{ _and: [
+                filter: {{ {filed_under}, _and: [
                 {requester_filter}
                     {{ node_did: {{ _eq: "{node_did}" }} }},
                     {{ session_id: {{ _eq: "{session_id}" }} }}
@@ -190,14 +127,6 @@ pub(super) fn session_investigation_scoped_query(
     )
 }
 
-pub(super) fn session_investigation_calls_query(
-    node_did: &str,
-    session_id: &str,
-    request_doc_ids: &[String],
-) -> String {
-    session_investigation_calls_scoped_query(node_did, session_id, request_doc_ids, None)
-}
-
 pub(super) fn session_investigation_calls_scoped_query(
     node_did: &str,
     session_id: &str,
@@ -214,6 +143,7 @@ pub(super) fn session_investigation_calls_scoped_query(
             )
         })
         .unwrap_or_default();
+    let filed_under = gents_protocol::session::filed_under_filter(node_did, session_id);
     let node_did = escape_graphql_string(node_did);
     let mut call_request_ids = request_doc_ids.to_vec();
     let import_coord = format!("import:{session_id}");
@@ -241,7 +171,7 @@ pub(super) fn session_investigation_calls_scoped_query(
     format!(
         r#"{{
             InferenceCall(
-                filter: {{ _and: [
+                filter: {{ {filed_under}, _and: [
                     {{ node_did: {{ _eq: "{node_did}" }} }},
                     {{ request_doc_id: {{ _in: [{call_request_doc_ids}] }} }}
                 ] }},

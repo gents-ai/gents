@@ -730,8 +730,8 @@ async fn an_agent_never_removes_a_relation_of_a_session_it_published() {
                 let created = txn
                     .execute_with_variables(
                         "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                        &json!({"input": {"node_did": node_did, "session_id": "custody",
-                            "requester_did": user.as_str(), "agent_did": agent_did}}),
+                        &json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({"node_did": node_did, "session_id": "custody",
+                            "requester_did": user.as_str(), "agent_did": agent_did})).await}),
                     )
                     .await?;
                 let doc = gents_store::graphql::created_doc_id(&created, "AgentSession")?;

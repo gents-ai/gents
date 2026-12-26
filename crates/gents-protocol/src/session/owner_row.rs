@@ -134,6 +134,47 @@ pub fn session_scope_filter(
     )
 }
 
+/// [`session_scope_filter`] for a collection whose rows are filed under a
+/// session through a `filed_under` relation: only rows of that session count.
+pub fn filed_session_scope_filter(
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+) -> String {
+    format!(
+        "{}, {}",
+        session_scope_filter(node_did, session_id, requester_did),
+        filed_under_filter(node_did, session_id)
+    )
+}
+
+/// Rows filed under one session, whatever session their own text names.
+pub fn filed_under_filter(node_did: &str, session_id: &str) -> String {
+    format!(
+        r#"filed_under: {{ node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }} }}"#,
+        escape_graphql_string(node_did),
+        escape_graphql_string(session_id)
+    )
+}
+
+/// The field that holds the relation a session's row is filed under.
+pub const FILED_UNDER_ID: &str = "_filed_underID";
+
+/// Selects what [`filed_under_named_session`] reads.
+pub const FILED_UNDER_SELECTION: &str = "node_did session_id filed_under { node_did session_id }";
+
+/// Whether a row read with [`FILED_UNDER_SELECTION`] is filed under the
+/// session its own text names.
+pub fn filed_under_named_session(row: &Value) -> bool {
+    row.get("filed_under").is_some_and(|session| {
+        ["node_did", "session_id"].iter().all(|field| {
+            session
+                .get(field)
+                .is_some_and(|value| value.is_string() && row.get(field) == Some(value))
+        })
+    })
+}
+
 impl From<&super::AgentSession> for SessionScope {
     fn from(session: &super::AgentSession) -> Self {
         Self {

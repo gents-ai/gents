@@ -186,5 +186,5 @@ pub(crate) async fn lookup_oauth_credential_by_id(
         .node_identity_did()
         .expect("credential lookup requires a runtime identity");
     let access = super::runtime_credential_access(node, node_did)?;
-    super::lookup_oauth_credential_by_id_on(&access, credential_id).await
+    super::lookup_oauth_credential_by_id_on(&access, node_did, credential_id).await
 }

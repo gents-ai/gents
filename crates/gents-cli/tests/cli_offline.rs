@@ -1,6 +1,8 @@
 //! The `cli_pack` suite builds a Rust plugin, so it also needs the wasm32-wasip1
 //! target and the Afterburner tools on PATH.
 
+#[path = "suites/cli_accounts.rs"]
+mod cli_accounts;
 #[path = "suites/cli_config_diff.rs"]
 mod cli_config_diff;
 #[path = "suites/cli_config_export_import.rs"]

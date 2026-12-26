@@ -94,6 +94,8 @@ impl OrphanedBackgroundToolReport {
 struct RunningToolCallRow {
     #[serde(rename = "_docID")]
     doc_id: String,
+    #[serde(default, rename = "_filed_underID")]
+    filed_under: Option<String>,
     #[serde(default)]
     request_id: Option<String>,
     #[serde(default)]
@@ -160,6 +162,8 @@ impl RunningToolCallRow {
 struct TerminalBackgroundToolRow {
     #[serde(rename = "_docID")]
     doc_id: String,
+    #[serde(default, rename = "_filed_underID")]
+    filed_under: Option<String>,
     #[serde(default)]
     request_id: Option<String>,
     #[serde(default)]
@@ -721,14 +725,18 @@ impl super::ToolCallLifecycle {
                 tracing::warn!(doc_id = %row.doc_id, "skipping completion redrive without request_doc_id");
                 continue;
             };
-            let scope = gents_protocol::session::session_scope_filter(
+            let Some(filed_under) = non_empty(row.filed_under.as_deref()) else {
+                tracing::warn!(doc_id = %row.doc_id, "skipping completion redrive filed under no session");
+                continue;
+            };
+            let scope = parent_request_scope(
                 node_did,
                 session_id,
                 row.requester_did.as_deref(),
+                filed_under,
             );
             let Some((access, _parent)) = selected_parent_request(
                 &accesses,
-                node_did,
                 request_id,
                 request_doc_id,
                 &scope,
@@ -966,6 +974,7 @@ mod tests {
         // The real private row shape; no test-only re-encoding is exposed.
         let row = |status: &str| TerminalBackgroundToolRow {
             doc_id: "tool-doc".into(),
+            filed_under: None,
             request_id: None,
             request_doc_id: None,
             node_did: None,
@@ -1138,6 +1147,7 @@ async fn load_running_tool_call_rows_with_filter(
             filter: {{ lifecycle_state: {{ _eq: "running" }}{extra_filter} }}
         ) {{
             _docID
+            _filed_underID
             request_id
             request_doc_id
             requester_did
@@ -1189,6 +1199,7 @@ async fn load_pending_background_completion_rows(
         };
         Query::select(
             Selection::doc_id()
+                .field(fields::FILED_UNDER_ID)
                 .field(fields::REQUEST_ID)
                 .field(fields::REQUEST_DOC_ID)
                 .field(fields::NODE_DID)
@@ -1267,25 +1278,18 @@ fn background_completion_projection(
     }
 }
 
-/// `exact` narrows the lookup to one physical request (`_docID`) within an
-/// exact session scope filter.
+/// The request `request_doc_id` when `scope` holds it under `request_id`.
 async fn lookup_parent_request(
     access: &gents_store::config_client::ConfigAccess,
-    node_did: &str,
     request_id: &str,
-    exact: Option<(&str, &str)>,
+    request_doc_id: &str,
+    scope: &str,
 ) -> Result<Option<AgentRequestRow>> {
-    let escaped_request_id = escape_graphql_string(request_id);
-    let filter = match exact {
-        Some((doc_id, scope)) => format!(
-            r#"_docID: {{ _eq: "{}" }}, request_id: {{ _eq: "{escaped_request_id}" }}, {scope}"#,
-            escape_graphql_string(doc_id)
-        ),
-        None => format!(
-            r#"node_did: {{ _eq: "{}" }}, request_id: {{ _eq: "{escaped_request_id}" }}"#,
-            escape_graphql_string(node_did)
-        ),
-    };
+    let filter = format!(
+        r#"_docID: {{ _eq: "{}" }}, request_id: {{ _eq: "{}" }}, {scope}"#,
+        escape_graphql_string(request_doc_id),
+        escape_graphql_string(request_id)
+    );
     let query = format!(
         r#"{{ AgentRequest(filter: {{ {filter} }}, limit: 2) {{
             _docID request_id node_did requester_did session_id agent_did lifecycle_state
@@ -1301,11 +1305,24 @@ async fn lookup_parent_request(
         .context("AgentRequest field missing from parent recovery query")?;
     let rows: Vec<AgentRequestRow> = serde_json::from_value(value.clone())
         .context("decode parent AgentRequest rows for tool-call recovery")?;
-    anyhow::ensure!(
-        exact.is_none() || rows.len() <= 1,
-        "background parent scope is ambiguous"
-    );
+    anyhow::ensure!(rows.len() <= 1, "background parent scope is ambiguous");
     Ok(rows.into_iter().next())
+}
+
+/// The scope a tool call's parent request must have: the call's request text
+/// is its author's, so only a request of the session the call is filed under
+/// may speak for it.
+fn parent_request_scope(
+    node_did: &str,
+    session_id: &str,
+    requester_did: Option<&str>,
+    filed_under: &str,
+) -> String {
+    format!(
+        r#"{}, _filed_underID: {{ _eq: "{}" }}"#,
+        gents_protocol::session::session_scope_filter(node_did, session_id, requester_did),
+        escape_graphql_string(filed_under)
+    )
 }
 
 async fn selected_running_parent<'a>(
@@ -1318,23 +1335,24 @@ async fn selected_running_parent<'a>(
         AgentRequestRow,
     )>,
 > {
-    let (Some(request_doc_id), Some(request_id)) = (
+    let (Some(request_doc_id), Some(request_id), Some(filed_under)) = (
         non_empty(row.request_doc_id.as_deref()),
         non_empty(row.request_id.as_deref()),
+        non_empty(row.filed_under.as_deref()),
     ) else {
         return Ok(None);
     };
     if row.node_did.as_deref() != Some(node_did) {
         return Ok(None);
     }
-    let scope = gents_protocol::session::session_scope_filter(
+    let scope = parent_request_scope(
         node_did,
         &row.session_id,
         row.requester_did.as_deref(),
+        filed_under,
     );
     selected_parent_request(
         accesses,
-        node_did,
         request_id,
         request_doc_id,
         &scope,
@@ -1345,7 +1363,6 @@ async fn selected_running_parent<'a>(
 
 async fn selected_parent_request<'a>(
     accesses: &'a RecoveryAccesses,
-    node_did: &str,
     request_id: &str,
     request_doc_id: &str,
     scope: &str,
@@ -1360,9 +1377,7 @@ async fn selected_parent_request<'a>(
         let Some(access) = accesses.get(did) else {
             return Ok(None);
         };
-        let Some(parent) =
-            lookup_parent_request(access, node_did, request_id, Some((request_doc_id, scope)))
-                .await?
+        let Some(parent) = lookup_parent_request(access, request_id, request_doc_id, scope).await?
         else {
             return Ok(None);
         };
@@ -1372,9 +1387,7 @@ async fn selected_parent_request<'a>(
         return Ok(None);
     }
     for (agent_did, access) in accesses {
-        let Some(parent) =
-            lookup_parent_request(access, node_did, request_id, Some((request_doc_id, scope)))
-                .await?
+        let Some(parent) = lookup_parent_request(access, request_id, request_doc_id, scope).await?
         else {
             continue;
         };
@@ -1403,6 +1416,7 @@ async fn selected_agent_observes_terminal_tool(
         };
         Query::select(
             Selection::doc_id()
+                .field(fields::FILED_UNDER_ID)
                 .field(fields::REQUEST_ID)
                 .field(fields::REQUEST_DOC_ID)
                 .field(fields::REQUESTER_DID)
@@ -1444,20 +1458,21 @@ async fn selected_agent_observes_terminal_tool(
         {
             continue;
         }
-        let (Some(request_id), Some(request_doc_id)) = (
+        let (Some(request_id), Some(request_doc_id), Some(filed_under)) = (
             non_empty(row.request_id.as_deref()),
             non_empty(row.request_doc_id.as_deref()),
+            non_empty(row.filed_under.as_deref()),
         ) else {
             continue;
         };
-        let scope = gents_protocol::session::session_scope_filter(
+        let scope = parent_request_scope(
             node_did,
             &row.session_id,
             row.requester_did.as_deref(),
+            filed_under,
         );
         let Some(parent) =
-            lookup_parent_request(access, node_did, request_id, Some((request_doc_id, &scope)))
-                .await?
+            lookup_parent_request(access, request_id, request_doc_id, &scope).await?
         else {
             continue;
         };
@@ -1825,14 +1840,14 @@ mod actor_read_tests {
             Some(parent.request().doc_id.as_str())
         );
         assert_eq!(access.actor_did().as_deref(), selected.agent_did.as_deref());
-        let scope = gents_protocol::session::session_scope_filter(
+        let scope = parent_request_scope(
             &admission.node_did,
             &row.session_id,
             row.requester_did.as_deref(),
+            row.filed_under.as_deref().unwrap(),
         );
         assert!(selected_parent_request(
             &accesses,
-            &admission.node_did,
             row.request_id.as_deref().unwrap(),
             row.request_doc_id.as_deref().unwrap(),
             &scope,
@@ -1843,7 +1858,6 @@ mod actor_read_tests {
         .is_none());
         assert!(selected_parent_request(
             &accesses,
-            &admission.node_did,
             row.request_id.as_deref().unwrap(),
             row.request_doc_id.as_deref().unwrap(),
             &scope,
@@ -1890,6 +1904,85 @@ mod actor_read_tests {
         )
         .await
         .unwrap());
+        node.shutdown().await.unwrap();
+    }
+
+    #[nuclei::test]
+    async fn a_call_filed_under_another_session_has_no_parent_in_the_session_it_names() {
+        let (admission, parent) = published_admission_with_owner(PublishedAdmissionOptions {
+            name: "recovery-filed-parent".into(),
+            tool_name: Some("bash".into()),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let node = admission.node.clone();
+        let access = admission.tool.access().unwrap();
+        let request = parent.request();
+        let elsewhere = gents_session::test_support::create_agent_owned_session(
+            &access,
+            &admission.node_did,
+            "elsewhere",
+            request.requester_did.as_deref(),
+        )
+        .await;
+        let input = serde_json::json!({
+            "tool_call_key": "elsewhere-call", "tool_call_id": "elsewhere-call",
+            "request_id": request.request_id, "request_doc_id": request.doc_id,
+            "session_id": request.session_id, "session_doc_id": elsewhere,
+            "agent_did": request.agent_did, "creator_did": request.agent_did,
+            "node_did": admission.node_did, "requester_did": request.requester_did,
+            "tool_name": "bash", "await_mode": "background",
+            "lifecycle_state": "running", "status": "running",
+        });
+        let created = access
+            .transact_write("test.call_filed_elsewhere", |txn| {
+                let variables = gents_store::test_support::filed_under(&input, &elsewhere);
+                Box::pin(async move {
+                    txn.execute_with_variables(
+                        "mutation($input: AgentToolCallMutationInputArg!) { create_AgentToolCall(input: $input) { _docID } }",
+                        &variables,
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
+        let foreign = gents_store::graphql::created_doc_id(&created, "AgentToolCall").unwrap();
+
+        let identities: Vec<std::sync::Arc<dyn gents_store::identity::NodeIdentity>> =
+            vec![std::sync::Arc::new(access.managed_agent_signer().unwrap())];
+        let accesses = recovery_accesses(&node, &admission.node_did, &identities).unwrap();
+        let rows = load_running_tool_call_rows_for_agent(&admission.node_did, &accesses)
+            .await
+            .unwrap();
+        let row = rows.iter().find(|row| row.doc_id == foreign).unwrap();
+        assert!(selected_running_parent(&admission.node_did, row, &accesses)
+            .await
+            .unwrap()
+            .is_none());
+
+        let refused = crate::background::completion::append_background_tool_completion_for_parent(
+            &node,
+            &access,
+            &request.doc_id,
+            &crate::background::completion::BackgroundToolCompletion {
+                parent_session_id: &request.session_id,
+                parent_request_id: &request.request_id,
+                tool_call_doc_id: &foreign,
+                tool_name: "bash",
+                status: "completed",
+                result: "",
+                reason: None,
+                wake: gents_protocol::request_lifecycle::RequestHopCause::Continuation,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(
+            format!("{refused:#}").contains("requires one exact physical lifecycle row"),
+            "{refused:#}"
+        );
         node.shutdown().await.unwrap();
     }
 }

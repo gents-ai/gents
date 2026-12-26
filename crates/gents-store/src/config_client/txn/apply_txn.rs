@@ -172,6 +172,11 @@ impl<'a> ConfigApplyTxn<'a> {
         }
     }
 
+    /// Whether this transaction runs over HTTP, where rows arrive unadmitted.
+    pub fn is_client(&self) -> bool {
+        matches!(self.backend, TxnBackend::Http { .. })
+    }
+
     #[cfg(feature = "embedded-node")]
     pub(crate) fn local_node(&self) -> Option<&Arc<EmbeddedNode>> {
         match &self.backend {

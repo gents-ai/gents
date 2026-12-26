@@ -70,7 +70,11 @@ async fn seed_modeled_rows(
         let result = ConfigAccess::write_local(
             node,
             "test.seed_closure",
-            &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows(
+                node,
+                &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -111,7 +115,7 @@ async fn session_rows(access: &ConfigAccess, session: &str) -> Vec<AgentRequestR
             &RequestRows::new(gents_session::views::transcript::Scope::Node(
                 "closure-node".into(),
             ))
-            .session_id(Some(session.to_owned())),
+            .session_id(session.to_owned()),
         )
         .await
         .unwrap()
@@ -146,8 +150,7 @@ async fn generated_request_closures_use_exact_database_dependencies() {
     );
     let outside_scope = ConfigAccess::write_local(
         &node,
-        "test.seed_unavailable_successor",
-        r#"mutation { create_AgentRequest(input: { purpose: "normal", request_id: "unavailable-successor", node_did: "another-node", session_id: "another-session" }) { _docID } }"#,
+        "test.seed_unavailable_successor", &gents_store::test_support::filed_rows(&node, r#"mutation { create_AgentRequest(input: { purpose: "normal", request_id: "unavailable-successor", node_did: "another-node", session_id: "another-session" }) { _docID } }"#).await,
     )
     .await
     .unwrap();
@@ -263,7 +266,11 @@ async fn partial_twin_seed_keeps_the_full_projection_order() {
         ConfigAccess::write_local(
             &node,
             "test.seed_ordered_twins",
-            &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            &gents_store::test_support::filed_rows(
+                &node,
+                &format!("mutation {{ create_AgentRequest(input: {input}) {{ _docID }} }}"),
+            )
+            .await,
         )
         .await
         .unwrap();

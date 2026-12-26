@@ -46,6 +46,7 @@ pub async fn source(actors: &RequestActors, session: &str) -> Source {
 /// The bound session-child fields the canonical writer adds for its actor.
 fn bind(actors: &RequestActors, source: &Source, variables: &mut serde_json::Value) {
     let input = &mut variables["input"];
+    input["_filed_underID"] = source.session_doc.clone().into();
     input["session_doc_id"] = source.session_doc.clone().into();
     input["agent_did"] = actors.agent_did().into();
     input["creator_did"] = actors.agent_did().into();

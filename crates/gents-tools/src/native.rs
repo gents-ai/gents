@@ -92,10 +92,12 @@ pub use lsp::{
     lsp_action_authorized, lsp_advertised, lsp_apply_authorized, result_looks_failed,
     result_path_matches, LspAction, LspMutationSource,
 };
+#[cfg(any(test, feature = "test-fixtures"))]
+pub use session_history::load_session_investigation;
 pub use session_history::{
-    build_session_history_tool, load_session_history_snapshot_with_access,
-    load_session_investigation, SessionCompactionEvent, SessionHistoryRow, SessionHistorySnapshot,
-    SessionInvestigationSnapshot, SessionRequestEvent, SessionToolCallStats,
+    build_session_history_tool, load_session_history_snapshot_with_access, SessionCompactionEvent,
+    SessionHistoryRow, SessionHistorySnapshot, SessionInvestigationSnapshot, SessionRequestEvent,
+    SessionToolCallStats,
 };
 #[cfg(test)]
 pub(crate) use shared::apply_workspace_authority;

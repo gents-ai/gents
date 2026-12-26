@@ -1,4 +1,5 @@
-type InferenceBackendMetadata @policy(id: "$household", resource: "shared_inference_backends") @index(fields: ["node_did", "backend_id"], unique: true) {
+type InferenceBackendMetadata @governed(root: "gents") @policy(id: "$household", resource: "shared_inference_backends") @index(fields: ["node_did", "backend_id"], unique: true) {
+    node: Node @immutable @policy(relation: "parent")
     backend_id: String
     node_did: String @index
     creation_nonce: String

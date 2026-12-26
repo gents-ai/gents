@@ -135,13 +135,17 @@ async fn receding_tip_discards_both_halves_of_the_narrow_read() {
     ConfigAccess::write_local(
         &node,
         "test.moving_tip",
-        &format!(
-            r#"mutation {{
+        &gents_store::test_support::filed_rows(
+            &node,
+            &format!(
+                r#"mutation {{
         {headers}
         create_AgentToolCall(input:{{node_did:"node", session_id:"moving", tool_call_key:"call",
             message_sequence:2, tool_name:"tool", tool_call_id:"call"}}) {{ _docID }}
     }}"#
-        ),
+            ),
+        )
+        .await,
     )
     .await
     .unwrap();

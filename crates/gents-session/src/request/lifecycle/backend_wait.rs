@@ -118,9 +118,25 @@ async fn load_wait_metadata(
     request_doc_id: &str,
 ) -> anyhow::Result<Option<BackendWaitMetadata>> {
     let doc = gents_store::graphql::escape_graphql_string(request_doc_id);
+    let request = txn
+        .execute_local_response(&format!(
+            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{doc}" }} }}, limit: 1) {{ request_id node_did session_id }} }}"#
+        ))
+        .await?;
+    let Some(request) = gents_store::graphql::first_row::<gents_protocol::row::AgentRequestRow>(
+        &request,
+        "AgentRequest",
+    )?
+    else {
+        return Ok(None);
+    };
+    let filed = gents_protocol::session::filed_under_filter(
+        request.node_did.as_deref().unwrap_or_default(),
+        request.session_id.as_deref().unwrap_or_default(),
+    );
     let response = txn
         .execute_local_response(&format!(
-            r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{doc}" }} }}, limit: 1) {{
+            r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{doc}" }}, {filed} }}, limit: 1) {{
                 _docID node_did claim_cid attempts retry_at wait_started_at wait_kind
             }} }}"#
         ))
@@ -539,7 +555,7 @@ async fn park_in_txn(
     let doc_id = escape_graphql_string(request_doc_id);
     let response = txn.execute_local_response(&format!(r#"{{ AgentRequest(
         filter: {{ _docID: {{ _eq: "{doc_id}" }} }}, limit: 1) {{
-        _docID request_id purpose node_did requester_did session_id lifecycle_state backend_id
+        _docID request_id purpose node_did requester_did session_id session_doc_id lifecycle_state backend_id
         deadline execution_generation execution_lease_expires_at interrupt_generation terminal_output
     }} }}"#)).await?;
     let row = gents_store::graphql::first_row::<AgentRequestRow>(&response, "AgentRequest")?
@@ -696,7 +712,8 @@ async fn park_in_txn(
             }
         }
     }
-    let tools = txn.execute_local_response(&format!(r#"{{ AgentToolCall(filter: {{ request_doc_id: {{ _eq: "{doc_id}" }},
+    let filed = gents_protocol::session::filed_under_filter(agent, session);
+    let tools = txn.execute_local_response(&format!(r#"{{ AgentToolCall(filter: {{ request_doc_id: {{ _eq: "{doc_id}" }}, {filed},
         lifecycle_state: {{ _in: ["pending", "running"] }},
         _or: [{{ await_mode: {{ _eq: "foreground" }} }}, {{ await_mode: {{ _eq: null }} }}] }}, limit: 1) {{ _docID }} }}"#)).await?;
     let pending = tools
@@ -749,8 +766,13 @@ async fn park_in_txn(
         )
     } else {
         let agent = escape_graphql_string(agent);
+        let session_doc = escape_graphql_string(
+            row.session_doc_id
+                .as_deref()
+                .context("request names no session document")?,
+        );
         format!(
-            r#"mutation {{ create_AgentRequestBackendWait(input: {{ request_doc_id: "{doc_id}", node_did: "{agent}", claim_cid: "{claim_cid}", attempts: {next_attempt}, retry_at: "{retry_at}", wait_started_at: "{wait_started_at}", wait_kind: "{wait_kind}" }}) {{ _docID }} }}"#
+            r#"mutation {{ create_AgentRequestBackendWait(input: {{ _filed_underID: "{session_doc}", request_doc_id: "{doc_id}", node_did: "{agent}", claim_cid: "{claim_cid}", attempts: {next_attempt}, retry_at: "{retry_at}", wait_started_at: "{wait_started_at}", wait_kind: "{wait_kind}" }}) {{ _docID }} }}"#
         )
     };
     let response = txn.execute_local_response(&mutation).await?;

@@ -157,13 +157,13 @@ async fn event_configuration_publication_rebinding_and_revocation_use_native_gra
         0,
     )
     .await?;
-    for (name, schema) in gents_protocol::schemas::RUNTIME_COLLECTION_NAMES
+    for (name, schema) in gents_protocol::schemas::ALL_COLLECTION_NAMES
         .iter()
-        .zip(gents_protocol::schemas::RUNTIME_ALL)
+        .zip(gents_protocol::schemas::ALL)
         .chain(
-            gents_protocol::schemas::ALL_COLLECTION_NAMES
+            gents_protocol::schemas::RUNTIME_COLLECTION_NAMES
                 .iter()
-                .zip(gents_protocol::schemas::ALL),
+                .zip(gents_protocol::schemas::RUNTIME_ALL),
         )
     {
         if Collection::ALL
@@ -727,6 +727,14 @@ async fn event_configuration_publication_rebinding_and_revocation_use_native_gra
                 let staged_fire = &staged_fire;
                 let modeled_generation = &modeled_generation;
                 Box::pin(async move {
+                    gents_session::test_support::stage_agent_owned_session_in_txn(
+                        txn,
+                        &staged_fire.identity.owner_did,
+                        &staged_fire.session_id,
+                        None,
+                        &staged_fire.created_at,
+                    )
+                    .await?;
                     gents_observe::triggers::engine::durable::stage_fire_receipt(txn, staged_fire)
                         .await?;
                     gents_documents::event_consumer::validate_event_admission(
@@ -902,13 +910,13 @@ async fn event_configuration_publication_rebinding_and_revocation_use_native_gra
     let mut replacement = pending.clone();
     replacement.invocation_id = "new-agent-invocation".into();
     replacement.agent_did = second.did().into();
-    assert!(crate::triggers::callback::create_pending_invocation(
-        &node,
-        &second_access,
-        &replacement
-    )
-    .await
-    .is_err());
+    let stored =
+        crate::triggers::callback::create_pending_invocation(&node, &second_access, &replacement)
+            .await?;
+    assert_eq!(stored.invocation_id, replacement.invocation_id);
+    let kept = crate::triggers::callback::create_pending_invocation(&node, &first_access, &pending)
+        .await?;
+    assert_eq!(kept.invocation_id, pending.invocation_id);
     for case in gents_lean_vocab::families::household_callback_binding_rebound::cases() {
         let actor = if case.input.role == "agent" {
             &first_access

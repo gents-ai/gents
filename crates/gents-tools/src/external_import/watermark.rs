@@ -183,7 +183,14 @@ pub struct StoredCursor {
 
 const CURSOR_FIELDS: &str = "_docID agent_did cursor_key source source_path session_id \
     last_mtime_ms last_byte_offset last_step_index content_hash include_tool_outputs \
-    generation status skip_reason imported_at";
+    generation status skip_reason imported_at node_did agent { node_did agent_did }";
+
+/// Whether a cursor belongs to the Agent it names.
+fn filed_under_its_agent(row: &Value) -> bool {
+    ["node_did", "agent_did"]
+        .iter()
+        .all(|field| row[field].is_string() && row["agent"][field] == row[field])
+}
 
 pub async fn load_cursors(
     access: &ConfigAccess,
@@ -211,7 +218,7 @@ pub async fn load_cursors(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    for row in rows {
+    for row in rows.into_iter().filter(filed_under_its_agent) {
         if let Some(cursor) = decode_cursor(&row) {
             map.insert(cursor.cursor_key.clone(), cursor);
         }
@@ -240,19 +247,21 @@ pub async fn load_all_node_cursors(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    Ok(rows.iter().filter_map(decode_cursor).collect())
+    Ok(rows
+        .iter()
+        .filter(|row| filed_under_its_agent(row))
+        .filter_map(decode_cursor)
+        .collect())
 }
 
 pub async fn load_cursor_in_txn(
     txn: &ConfigApplyTxn<'_>,
-    node_did: &str,
-    agent_did: &str,
+    agent_doc_id: &str,
     cursor_key: &str,
 ) -> Result<Option<StoredCursor>> {
     let rendered = Query::select(Selection::owned(CURSOR_FIELDS))
         .filter(Filter::all([
-            Filter::eq(external_import_cursor::NODE_DID, node_did),
-            Filter::eq(external_import_cursor::AGENT_DID, agent_did),
+            Filter::eq(external_import_cursor::AGENT_ID, agent_doc_id),
             Filter::eq(external_import_cursor::CURSOR_KEY, cursor_key),
         ]))
         .limit(1)
@@ -290,8 +299,7 @@ pub async fn upsert_cursor_in_txn(
     expected_offset: Option<i64>,
     write: CursorWrite<'_>,
 ) -> Result<String> {
-    let existing =
-        load_cursor_in_txn(txn, write.node_did, write.agent_did, write.cursor_key).await?;
+    let existing = load_cursor_in_txn(txn, write.agent_doc_id, write.cursor_key).await?;
     if let Some(current) = &existing {
         if let Some(exp_gen) = expected_generation {
             anyhow::ensure!(
@@ -342,6 +350,7 @@ pub async fn upsert_cursor_in_txn(
         Ok(existing.doc_id)
     } else {
         let agent_did_parsed = identity::Did::new(write.agent_did)?;
+        input["_agentID"] = serde_json::json!(write.agent_doc_id);
         input["cursor_key"] = serde_json::json!(write.cursor_key);
         input["node_did"] = serde_json::json!(write.node_did);
         input["agent_did"] = serde_json::json!(write.agent_did);

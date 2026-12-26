@@ -204,7 +204,7 @@ async fn session_create_returns_its_physical_receipt() {
         Box::pin(async move {
             let response = txn.execute_with_variables(
                 "mutation($input:AgentSessionMutationInputArg!){create_AgentSession(input:$input){_docID}}",
-                &json!({"input": input}),
+                &json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!(input)).await}),
             ).await?;
             let response = gents::defra_node::QueryResponse::success(response["data"].clone());
             let created = gents_store::graphql::single_mutation_document(&response, "create_AgentSession")?.expect("create must return a physical document");

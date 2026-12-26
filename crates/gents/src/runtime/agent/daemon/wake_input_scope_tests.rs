@@ -281,7 +281,9 @@ async fn wake(
             let mutation = &mutation;
             let agent_did = &agent_did;
             Box::pin(async move {
-                let result = txn.execute(mutation).await?;
+                let result = txn
+                    .execute(&gents_store::test_support::filed_rows_in_txn(txn, mutation).await)
+                    .await?;
                 let doc = gents_store::graphql::created_doc_id(&result, "AgentRequest")?;
                 txn.add_resource_relationship("AgentRequest", &doc, "parent", "agents", agent_doc)
                     .await?;
@@ -704,6 +706,7 @@ async fn generated_goal_wake_receipts_scope_claims_and_exact_acknowledgement() {
                             "created_at": "2026-10-21T00:00:00Z", "updated_at": "2026-10-21T00:00:00Z"
                         });
                         Box::pin(async move {
+                            let input = gents_store::test_support::filed_input_in_txn(txn, "Goal", input).await;
                             txn.execute_with_variables(
                                 "mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}",
                                 &serde_json::json!({"input": input}),

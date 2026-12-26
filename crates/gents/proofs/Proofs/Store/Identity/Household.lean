@@ -108,7 +108,10 @@ a plugin whose staging was dropped (`Hooks.OwedDelivery`). Decision: it is
 node-owned operational state, because the runtime
 must redrive it whatever the owing actor's own grants are. Only its native
 owner, the node key, creates, updates and deletes it: `update` and `delete`
-name no relation. Its read is its parent Node's `update`, Node administration
+name no relation. Its creation is its parent Node's `attest`, which the node key
+and the Node's owner hold, and the Node is part of the unique delivery key, so a
+record another actor files never takes this Node's key.
+Its read is its parent Node's `update`, Node administration
 (the Node owner and its administrators); `runtime_reader` and `agent_manager`
 do not read it, because a record names sessions, requests and actors across
 every Agent of the Node. No relation grants it to an Agent, a session or a
@@ -146,6 +149,14 @@ manages it and no permission names it, so only the Agent's owner places it and
 holding it grants nothing: the receiving node reads it only as a certified
 assignment whose creator is the issuer it trusts
 (`only_the_owner_places_an_agent`, `a_host_grants_no_permission`).
+
+`agent_children` holds what an Agent's automation records under its own Agent:
+callback invocations and results, and event groups. Decision: its create gate
+is the Agent's `memory_write`, which the Agent itself and whoever administers it
+hold and a `session_writer` or `reader` does not, and every unique index of its
+collections is composite with the gated parent, so no other author files a row
+under the Agent or takes one of its keys (`Identity.AgentChildAccess`). The
+parent is stored with the row, so a committed row is linked.
 
 `agent_memory` holds an Agent's experience: its problems, attempts, outcomes,
 alias rows and alias guard (`Tools.Memory.Experience`); `agent_memory_facts`
@@ -204,7 +215,8 @@ def policy : List ResourceDefinition :=
       relations := [⟨"parent", ["nodes"], []⟩]
       permissions := [permission "read" [] [("parent", "read")],
         permission "update" [] [("parent", "update")],
-        permission "delete" [] [("parent", "delete")]] }
+        permission "delete" [] [("parent", "delete")]]
+      create := some ("parent", "update") }
   , { name := "tenants"
       relations := [⟨"parent", ["nodes"], []⟩,
         ⟨"tenant_owner", ["actor"],
@@ -217,7 +229,8 @@ def policy : List ResourceDefinition :=
         permission "update" ["tenant_owner", "administrator"] [],
         permission "delete" ["tenant_owner"] [],
         permission "tenant_admin" ["tenant_owner", "administrator"] [],
-        permission "manage_agents" ["tenant_owner", "administrator", "agent_manager"] []] }
+        permission "manage_agents" ["tenant_owner", "administrator", "agent_manager"] []]
+      create := some ("parent", "create_tenant") }
   , { name := "tenant_default_agent_selections"
       relations := [⟨"parent", ["tenants"], []⟩]
       permissions := [permission "read" [] [("parent", "read"), ("parent", "manage_agents")],
@@ -258,7 +271,8 @@ def policy : List ResourceDefinition :=
       permissions := [permission "read" ["runtime_writer"] [],
         permission "use" ["uses", "runtime_writer"] [],
         permission "update" ["runtime_writer"] [],
-        permission "delete" [] []] }
+        permission "delete" [] []]
+      create := some ("parent", "delete") }
   , { name := "tenant_agents"
       relations := [⟨"parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
         ⟨"workspace_selected_by", ["tenant_agents->executor", "agents->executor"], []⟩,
@@ -290,7 +304,8 @@ def policy : List ResourceDefinition :=
       permissions := [permission "read" ["uses", "reader", "writer", "selected_by"] [("parent", "read")],
         permission "use" ["uses"] [("parent", "read")],
         permission "update" ["writer"] [("parent", "update")],
-        permission "delete" [] [("parent", "delete")]] }
+        permission "delete" [] [("parent", "delete")]]
+      create := some ("parent", "update") }
   , { name := "default_agent_selections"
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"tenant_parent", ["tenants"], []⟩]
       permissions := [permission "read" [] [("parent", "read"), ("parent", "manage_agents"), ("tenant_parent", "read"), ("tenant_parent", "manage_agents")],
@@ -303,7 +318,8 @@ def policy : List ResourceDefinition :=
   , { name := "owed_deliveries"
       relations := [⟨"parent", ["nodes"], []⟩]
       permissions := [permission "read" [] [("parent", "update")],
-        permission "update" [] [], permission "delete" [] []] }
+        permission "update" [] [], permission "delete" [] []]
+      create := some ("parent", "attest") }
   , { name := "application_pairings"
       relations := [⟨"parent", ["nodes"], []⟩]
       permissions := [permission "read" [] [("parent", "read")],
@@ -340,7 +356,8 @@ def policy : List ResourceDefinition :=
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"tenant_parent", ["tenants"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
       permissions := [permission "read" ["runtime_writer"] [],
         permission "update" ["runtime_writer"] [],
-        permission "delete" [] []] }
+        permission "delete" [] []]
+      create := some ("parent", "update") }
   , { name := "agents"
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"tenant_parent", ["tenants"], []⟩, ⟨"reader", ["actor"], []⟩,
         ⟨"workspace_selected_by", ["configuration->reader", "agents->executor"], []⟩,
@@ -365,14 +382,16 @@ def policy : List ResourceDefinition :=
       permissions := [permission "read" ["reader", "working_agent", "archive"] [("parent", "session_read")],
         permission "update" ["working_agent", "archive"] [("parent", "session_admin")],
         permission "interrupt" ["working_agent"] [("parent", "session_admin")],
-        permission "delete" [] [("parent", "session_admin")]] }
+        permission "delete" [] [("parent", "session_admin")]]
+      create := some ("parent", "invoke") }
   , { name := "delivered_requests"
       relations := [⟨"parent", ["agents"], []⟩, ⟨"session", ["sessions"], []⟩,
         ⟨"working_agent", ["actor"], []⟩,
         ⟨"reader", ["actor"], []⟩]
       permissions := [permission "read" ["working_agent", "reader"] [("parent", "session_read"), ("session", "read")],
         permission "update" ["working_agent"] [("parent", "session_admin"), ("session", "delete")],
-        permission "delete" [] [("parent", "session_admin"), ("session", "delete")]] }
+        permission "delete" [] [("parent", "session_admin"), ("session", "delete")]]
+      create := some ("session", "update") }
   , { name := "request_retry_budgets"
       relations := [⟨"parent", ["delivered_requests"], []⟩]
       permissions := [permission "read" [] [("parent", "read")],
@@ -381,7 +400,8 @@ def policy : List ResourceDefinition :=
       relations := [⟨"parent", ["sessions"], []⟩, ⟨"working_agent", ["actor"], []⟩]
       permissions := [permission "read" ["working_agent"] [("parent", "read")],
         permission "update" ["working_agent"] [("parent", "delete")],
-        permission "delete" [] [("parent", "delete")]] }
+        permission "delete" [] [("parent", "delete")]]
+      create := some ("parent", "update") }
   , { name := "goal_policies"
       relations := [⟨"parent", ["agents"], []⟩, ⟨"reader", ["actor"], []⟩]
       permissions := [permission "read" ["reader"] [("parent", "session_read")],
@@ -391,12 +411,14 @@ def policy : List ResourceDefinition :=
   , { name := "goal_receipts"
       relations := [⟨"parent", ["goal_controls"], []⟩, ⟨"reader", ["actor"], []⟩]
       permissions := [permission "read" ["reader"] [("parent", "read")],
-        permission "update" [] [], permission "delete" [] []] }
+        permission "update" [] [], permission "delete" [] []]
+      create := some ("parent", "update") }
   , { name := "agent_children"
       relations := [⟨"parent", ["agents"], []⟩]
       permissions := [permission "read" [] [("parent", "session_read")],
         permission "update" [] [("parent", "session_admin")],
-        permission "delete" [] [("parent", "session_admin")]] }
+        permission "delete" [] [("parent", "session_admin")]]
+      create := some ("parent", "memory_write") }
   , { name := "agent_memory"
       relations := [⟨"parent", ["agents"], []⟩]
       permissions := [permission "read" [] [("parent", "memory_read")],
@@ -425,12 +447,14 @@ def policy : List ResourceDefinition :=
         ⟨"working_agent", ["actor"], []⟩]
       permissions := [permission "read" ["reader", "working_agent"] [("parent", "read")],
         permission "update" ["working_agent"] [("parent", "delete")],
-        permission "delete" [] [("parent", "delete")]] }
+        permission "delete" [] [("parent", "delete")]]
+      create := some ("parent", "update") }
   , { name := "session_interrupts"
       relations := [⟨"parent", ["sessions"], []⟩]
       permissions := [permission "read" [] [("parent", "read")],
         permission "update" [] [("parent", "interrupt")],
-        permission "delete" [] [("parent", "delete")]] }
+        permission "delete" [] [("parent", "delete")]]
+      create := some ("parent", "interrupt") }
   , { name := "command_task_runs"
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
       permissions := [permission "read" ["runtime_writer"] [("parent", "update")],
@@ -455,6 +479,73 @@ def policy : List ResourceDefinition :=
         permission "update" [] [],
         permission "delete" [] [("parent", "delete")]]
       create := some ("parent", "attest") } ]
+
+/-- Why each resource without a create gate has none. `readTier`: the
+runtime takes a row by its recorded owner, never by the parent it names
+(`Identity.ConfigurationAdmission`). `root`: nothing is above it to gate it.
+`transport`: gated on homes whose policy is `transportV2Policy`. `unread`: no
+collection of a runtime home is bound to it. `signed`: a
+reader takes a row only with its recorded writer's signature, whatever parent
+it names, and that writer holds nothing on the parent
+(`Identity.RequestRetryBudget`). `parentless`: it has no parent
+relation, so a row names nobody else's parent. `open`: no gate is decided
+yet; this list only shrinks. `configuration` is `open`: a gate names one
+relation while its rows are filed under a Node or a Tenant, and the runtime
+view admits them by owner (`Identity.ConfigurationAdmission`). -/
+inductive Ungated where
+  | readTier
+  | root
+  | transport
+  | unread
+  | signed
+  | parentless
+  | open
+  deriving DecidableEq, Repr
+
+def ungated : List (String × Ungated) :=
+  [("nodes", .root), ("device_groups", .root),
+   ("configuration", .open), ("default_agent_selections", .readTier),
+   ("agents", .readTier),
+   ("discovery", .transport), ("scoped_discovery", .transport),
+   ("enrollment_records", .transport),
+   ("tenant_default_agent_selections", .unread), ("tenant_configuration", .unread),
+   ("tenant_pack_approvals", .unread), ("tenant_workspace_roots", .unread),
+   ("tenant_source_workspaces", .unread),
+   ("tenant_agents", .unread),
+   ("request_retry_budgets", .signed),
+   ("operations", .open), ("application_pairings", .open),
+   ("pairing_observations", .open), ("workspace_roots", .open),
+   ("workspaces", .open),
+   ("workspace_children", .open), ("source_workspaces", .open)]
+
+/-- The resources of the policies kept beside `policy`: the mailbox, the client
+journal and the retained file images. -/
+def separatelyGoverned : List (String × Ungated) :=
+  [("mailbox_items", .parentless), ("journals", .parentless), ("file_images", .parentless)]
+
+/-- The relation a collection of `resource` binds to an `@immutable` relation
+field, or `none` for a resource whose missing gate is explained. -/
+def boundRelation (resource : String) : Option String :=
+  ((policy.find? (·.name == resource)).bind (·.create)).map (·.1)
+
+/-- Every resource has a create gate or a stated reason, never both, and no
+reason outlives its resource: a resource added to `policy` fails here until its
+creators are decided. -/
+theorem every_resource_is_gated_or_explained :
+    policy.all (fun resource =>
+      resource.create.isSome != ungated.any (·.1 == resource.name)) &&
+    ungated.all (fun entry => policy.any (·.name == entry.1)) = true := by native_decide
+
+/-- A gate names one relation of its resource, and that relation admits objects
+of exactly one resource, which defines what the gate requires. -/
+theorem every_gate_is_decidable :
+    policy.all (fun resource => match resource.create with
+      | none => true
+      | some (relation, required) =>
+        match (resource.relations.find? (·.name == relation)).map (·.types) with
+        | some [parent] => policy.any (fun target =>
+            target.name == parent && target.permissions.any (·.name == required))
+        | _ => false) = true := by native_decide
 
 def transportV2Policy : List ResourceDefinition := policy.map fun resource =>
   if resource.name == "nodes" then
@@ -588,8 +679,8 @@ theorem committed_agent_session_has_parent (state : State) (sessionId agent agen
     (commitAgentSession state sessionId agent agentId true).relations =
       ⟨"sessions", sessionId, "parent", .object "agents" agentId⟩ :: state.relations := by rfl
 
-/-- Conditional atomic-publication contract for an agent child. ACP1 does not
-ensure the actor or parent merely because the child contains their identifiers. -/
+/-- The row of an agent child and its parent, which one create stores. Whether
+the creator may name that parent is its create gate (`gatedCreateAllowed`). -/
 def commitAgentChild (state : State) (childId agent agentId : String) (commit : Bool) : State :=
   if commit then
     { state with
@@ -759,7 +850,11 @@ External premise (defradb.rs `db::create_gate`, `defra.acp.create_gate`): in a
 governed collection DefraDB derives `relation` from the field bound to it with
 `@policy(relation:)` and checks `collection.create` (`relation->required`) over
 it before the create writes; under Vera, vera.rs checks it again when it
-registers the document with that relationship. -/
+registers the document with that relationship. The parent may be created in the
+same transaction, or its registration may still be owed: its recorded creator
+holds every permission on it. The embedded store decides inside the transaction
+and meets this. The session tier is gated only on a home whose provider meets
+it. -/
 def gatedCreateAllowed (definitions : List ResourceDefinition) (state : State)
     (actor resource parentResource parentId : String) : Bool :=
   match (definitions.find? (·.name == resource)).bind (·.create) with
@@ -772,7 +867,12 @@ relationship): on a resource with a create gate `(relation, required)`, a
 `relation` relationship names an object on which its requester holds
 `required`, as at creation, so a gated document is filed under a parent only by
 whoever may create under it, its owner included. Any other relationship
-passes. -/
+passes. The embedded store meets this from the defradb.rs release that
+checks later relationships; the pinned one checks none. On an external provider
+only the provider can decide it: it holds once vera.rs decides a later
+relationship of a gated object as a create, so a shared home needs a Vera
+release with that rule. Until then an owner there may link its document under a
+parent it cannot write, and no reader detects it. -/
 def parentLinkAllowed (definitions : List ResourceDefinition) (state : State) (actor : DID)
     (relation : Relation) : Bool :=
   match (definitions.find? (·.name == relation.resource)).bind (·.create) with
@@ -809,6 +909,66 @@ theorem the_working_agent_reads_but_cannot_change_its_goal_policy :
      gatedCreateAllowed policy goalPolicyFixture "user" "goal_policies" "agents" "worker",
      allowed 5 goalPolicyFixture "stranger" "goal_policies" "policy" "read"] =
     [true, false, false, false, true, true, false] := by native_decide
+
+/-- A user's session with its working Agent, another Agent of the same Node, a
+`session_writer` who may invoke the working Agent, and a reader of the
+session. The other Agent and the session writer own sessions of their own. -/
+def sessionTierFixture : State :=
+  { objects := [⟨"nodes", "node", "user"⟩, ⟨"agents", "worker", "user"⟩,
+      ⟨"agents", "other", "user"⟩, ⟨"sessions", "session", "user"⟩,
+      ⟨"sessions", "guest-session", "guest"⟩, ⟨"sessions", "other-session", "other"⟩,
+      ⟨"delivered_requests", "request", "user"⟩, ⟨"goal_controls", "goal", "worker"⟩],
+    relations := [⟨"agents", "worker", "parent", .object "nodes" "node"⟩,
+      ⟨"agents", "worker", "executor", .actor "worker"⟩,
+      ⟨"agents", "worker", "session_writer", .actor "guest"⟩,
+      ⟨"agents", "other", "parent", .object "nodes" "node"⟩,
+      ⟨"agents", "other", "executor", .actor "other"⟩,
+      ⟨"sessions", "session", "parent", .object "agents" "worker"⟩,
+      ⟨"sessions", "session", "working_agent", .actor "worker"⟩,
+      ⟨"sessions", "session", "reader", .actor "reader"⟩,
+      ⟨"sessions", "guest-session", "parent", .object "agents" "worker"⟩,
+      ⟨"sessions", "guest-session", "working_agent", .actor "worker"⟩,
+      ⟨"sessions", "other-session", "parent", .object "agents" "other"⟩,
+      ⟨"delivered_requests", "request", "parent", .object "agents" "worker"⟩,
+      ⟨"delivered_requests", "request", "session", .object "sessions" "session"⟩,
+      ⟨"delivered_requests", "request", "working_agent", .actor "worker"⟩,
+      ⟨"goal_controls", "goal", "parent", .object "sessions" "session"⟩,
+      ⟨"goal_controls", "goal", "working_agent", .actor "worker"⟩],
+    enrolled := [] }
+
+/-- The parent each session-tier gate decides on in `sessionTierFixture`. -/
+def sessionTierParents : List (String × String × String) :=
+  [("children", "sessions", "session"), ("delivered_requests", "sessions", "session"),
+   ("goal_controls", "sessions", "session"), ("session_interrupts", "sessions", "session"),
+   ("goal_receipts", "goal_controls", "goal")]
+
+/-- Only the session's owner and its working Agent write into a session.
+Another Agent of the Node, whoever may only invoke the working Agent, a reader
+and an unrelated actor file nothing there, though each may write into a session of its
+own. -/
+theorem only_the_owner_and_working_agent_write_into_a_session :
+    sessionTierParents.all (fun (resource, parentResource, parent) =>
+      gatedCreateAllowed policy sessionTierFixture "worker" resource parentResource parent) &&
+    ["children", "delivered_requests", "goal_controls", "session_interrupts"].all (fun resource =>
+      gatedCreateAllowed policy sessionTierFixture "user" resource "sessions" "session" &&
+      gatedCreateAllowed policy sessionTierFixture "guest" resource "sessions" "guest-session" &&
+      gatedCreateAllowed policy sessionTierFixture "other" resource "sessions" "other-session") &&
+    sessionTierParents.all (fun (resource, parentResource, parent) =>
+      ["other", "guest", "reader", "stranger"].all (fun actor =>
+        !gatedCreateAllowed policy sessionTierFixture actor resource parentResource parent)) =
+      true := by native_decide
+
+/-- A session is opened on an Agent by whoever may invoke it. -/
+theorem only_an_invoker_opens_a_session :
+    ["worker", "user", "guest", "other", "reader", "stranger"].map (fun actor =>
+      gatedCreateAllowed policy sessionTierFixture actor "sessions" "agents" "worker") =
+      [true, true, true, false, false, false] := by native_decide
+
+/-- A row filed under the writer's own session is not relinked to another's. -/
+theorem a_session_row_is_not_relinked_to_anothers_session :
+    ["other", "guest", "reader"].all (fun actor =>
+      !parentLinkAllowed policy sessionTierFixture actor
+        ⟨"children", "row", "parent", .object "sessions" "session"⟩) = true := by native_decide
 
 /-- A manual command-Task run (`command_task_runs`): created by Node
 administration (`parent->update`) with `runtime_writer` granted to the hosting
@@ -1270,6 +1430,15 @@ def sweepPublication (state : PendingPublication) (parentOk readerOk : Bool) : P
     clearPublicationMarker (grantReader (grantParent state parentOk) readerOk)
   else state
 
+/-- A receipt is filed under its command by its own create, so it is readable
+through that parent while its reader grant is still pending. -/
+def beginFiledPublication : PendingPublication :=
+  { beginPublication with parentGranted := true }
+
+theorem filed_publication_completes_with_its_reader_grant :
+    (sweepPublication beginFiledPublication true false).pending = true ∧
+      (sweepPublication beginFiledPublication true true).pending = false := by decide
+
 theorem failed_grants_remain_pending :
     (sweepPublication beginPublication false false).pending = true := by rfl
 
@@ -1292,7 +1461,7 @@ theorem completed_marker_does_not_fence_owner_revocation :
     let revoked := ownerRevokesParent completed
     revoked.pending = false ∧ revoked.parentGranted = false := by decide
 
-/-- Callback publication records an unlinked document before the owner grants
+/-- A deferred publication records an unlinked document before the owner grants
 its parent and marks the link complete. Grant success includes an already-present
 result. A retry must preserve a successful grant; visibility and cursor
 advancement remain separate observations. -/
@@ -1327,8 +1496,8 @@ cannot select a node or another agent as a substitute actor.
 External premise (defradb.rs): outside a native transaction a relationship
 change also requires node `get-collection`, which every document write
 requires too, so an Agent creator holds it through its baseline
-(`NodeProvisioning.requiredPermissions`). Callback and fork-child repair commit
-the grant and the marker in one native transaction as the creator for
+(`NodeProvisioning.requiredPermissions`). Fork-child repair commits the grant
+and the marker in one native transaction as the creator for
 atomicity, so only the `grantSucceeded = markSucceeded` outcomes arise
 there; the unequal outcomes remain modeled for children whose grant committed
 separately. -/
@@ -1562,9 +1731,13 @@ def runtimeUseRevoked (nodeReader credentialWriter : Bool) : State :=
   let state := if nodeReader then apply runtimeUseFixture (.revoke nodeReaderGrant) else runtimeUseFixture
   if credentialWriter then apply state (.revoke credentialWriterGrant) else state
 
+/-- Decision: an account also needs the runtime's read of its Node. Whether the
+account's author may store one is decided on the Node
+(`ConfigurationAdmission.only_the_node_side_stores_an_account`), so a runtime
+that cannot read its Node uses no account a User stored. -/
 def runtimeMayUseFor (use : RuntimeUse) (nodeReader credentialWriter : Bool) : Bool :=
-  runtimeMayUse 5 (runtimeUseRevoked nodeReader credentialWriter) "runtime"
-    use.document.1 use.document.2
+  let mayUse := runtimeMayUse 5 (runtimeUseRevoked nodeReader credentialWriter) "runtime"
+  mayUse use.document.1 use.document.2 && mayUse "nodes" "node"
 
 def hostingRuntimeReads (bypass : Bool) (use : RuntimeUse) (nodeReader credentialWriter : Bool) : Bool :=
   nativeRead bypass 5 (runtimeUseRevoked nodeReader credentialWriter) "runtime"
@@ -1583,10 +1756,9 @@ theorem revoked_grants_stop_every_use :
       RuntimeUse.all.map (hostingRuntimeReads false · true true) = [false, false, false, false] := by
   native_decide
 
-/-- Revoking `runtime_reader` stops the backend, hop-cap and agent-creation
-uses; the credential stays usable through its own `runtime_writer`. -/
-theorem revoked_node_reader_leaves_the_credential_writer :
-    RuntimeUse.all.map (runtimeMayUseFor · true false) = [true, false, false, false] := by
+/-- Revoking `runtime_reader` alone stops every use. -/
+theorem revoked_node_reader_stops_every_use :
+    RuntimeUse.all.map (runtimeMayUseFor · true false) = [false, false, false, false] := by
   native_decide
 
 /-- Revoking `runtime_writer` stops the credential read immediately because

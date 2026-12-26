@@ -290,7 +290,64 @@ impl ConfigAccess {
     }
 }
 
+impl ConfigAccess {
+    /// [`ConfigApplyTxn::read_configuration_view`] in its own snapshot.
+    pub async fn read_configuration_view<V>(
+        &self,
+        node_did: &str,
+        view: &V,
+    ) -> Result<Vec<V::Row>, ViewError>
+    where
+        V: View + Sync,
+        V::Row: Send,
+    {
+        self.transact_readonly("configuration.view", |txn| {
+            Box::pin(txn.read_configuration_view(node_did, view))
+        })
+        .await
+    }
+}
+
 impl ConfigApplyTxn<'_> {
+    /// The rows of a configuration view whose owner may configure `node_did`,
+    /// refused before decoding as [`Self::execute_configuration`] does. A
+    /// contained row that does not decode is left out alone. The view must
+    /// select `_docID` and, where the collection has one, `tenant_id`.
+    pub async fn read_configuration_view<V>(
+        &self,
+        node_did: &str,
+        view: &V,
+    ) -> Result<Vec<V::Row>, ViewError>
+    where
+        V: View,
+    {
+        use crate::config_client::ConfigRead as _;
+        let collection = V::Collection::NAME;
+        let actor = self.reader_did().ok_or(ViewError::ActorRequired)?;
+        let query = view.query(&actor);
+        let (mut response, contained) = self
+            .admitted_rendered(node_did, &query.render(), &[collection])
+            .await?;
+        if let Some(rows) = response
+            .get_mut("data")
+            .and_then(|data| data.get_mut(collection))
+            .and_then(Value::as_array_mut)
+        {
+            rows.retain(|row| {
+                let doc_id = row.get("_docID").and_then(Value::as_str);
+                let Some(doc_id) = doc_id.filter(|doc_id| contained.contains(*doc_id)) else {
+                    return true;
+                };
+                let decoded = view.decode_rows(Value::Array(vec![row.clone()]));
+                if let Err(error) = &decoded {
+                    tracing::warn!(collection, doc_id, %error, "leaving out a configuration row that does not decode");
+                }
+                decoded.is_ok()
+            });
+        }
+        decode(view, &response, collection, query.is_count())
+    }
+
     pub async fn read_view<V>(&self, view: &V) -> Result<Vec<V::Row>, ViewError>
     where
         V: View,

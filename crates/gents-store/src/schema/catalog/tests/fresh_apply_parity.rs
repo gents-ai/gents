@@ -3,10 +3,9 @@
 //! ingest SDL into an empty store and converge on the same collection-creation
 //! path in the pinned defradb, so the genesis CIDs minted here stand in for
 //! what a phone mints. The two apply paths seed their SDL parsers with
-//! different known-type sets, which is only guaranteed equivalent while every
-//! client-authored SDL is single-type and relation-free — a relation field's
-//! CID embeds the target collection's identity, making genesis CIDs depend on
-//! the co-registered set.
+//! different known-type sets. A relation commits to the collection ID of its
+//! target, so a client installs the collections one relates to with it or
+//! before it, and mints the same CID whatever else it installs.
 
 use super::common::fresh_node;
 use crate::schema::catalog::{ensure_runtime, SchemaError};
@@ -47,40 +46,6 @@ fn current_sdl(name: &str) -> &'static str {
         .unwrap_or_else(|| panic!("{name} is not in the protocol schema catalog"))
 }
 
-/// Precondition of the client model (see module doc): every client-authored
-/// SDL uses only scalar field types.
-#[test]
-fn client_authored_sdls_are_relation_free() {
-    const SCALAR_KINDS: &[&str] = &["String", "Int", "Float", "Boolean", "DateTime", "JSON"];
-    for &name in CLIENT_AUTHORED_COLLECTIONS {
-        for line in current_sdl(name).lines() {
-            // GraphQL SDL comments run from `#` to end of line; the `type`
-            // header is skipped: its directives may embed `fields: [...]`
-            // arguments that are not field declarations.
-            let code = line.split('#').next().unwrap_or_default();
-            let trimmed = code.trim();
-            if trimmed.is_empty() || trimmed.starts_with("type ") {
-                continue;
-            }
-            let Some((_, after_colon)) = code.split_once(": ") else {
-                continue;
-            };
-            let kind = after_colon
-                .split_whitespace()
-                .next()
-                .unwrap_or_default()
-                .trim_matches(|c| matches!(c, '[' | ']' | '!'));
-            assert!(
-                SCALAR_KINDS.contains(&kind),
-                "{name} field `{}` uses non-scalar type {kind:?}; client-authored \
-                 collections must stay relation-free (or, if DefraDB gained a new scalar \
-                 kind, extend SCALAR_KINDS) — see the module doc",
-                line.trim()
-            );
-        }
-    }
-}
-
 #[nuclei::test]
 async fn client_authored_collections_stay_fresh_apply_compatible() {
     let server_arm = async {
@@ -93,10 +58,10 @@ async fn client_authored_collections_stay_fresh_apply_compatible() {
     let client_arm = async {
         let client = fresh_node().await;
         for &name in CLIENT_AUTHORED_COLLECTIONS {
-            client
-                .add_collection(
-                    &gents_protocol::schemas::HomePolicyIds::node_store().render(current_sdl(name)),
-                )
+            if client.get_collection(name).unwrap().is_some() {
+                continue;
+            }
+            crate::test_support::register_with_related(&client, current_sdl(name))
                 .await
                 .unwrap_or_else(|error| panic!("client fresh-apply {name}: {error}"));
         }
@@ -160,9 +125,11 @@ async fn identity_policy_catalog_matches_applied_schemas() {
             "{name} identity policy directive and startup catalog must agree"
         );
         if let Some((_, resource)) = binding {
-            node.add_collection(&ids.render(sdl))
-                .await
-                .expect("apply policy-bound schema");
+            if node.get_collection(name).unwrap().is_none() {
+                crate::test_support::register_with_related(&node, sdl)
+                    .await
+                    .expect("apply policy-bound schema");
+            }
             let collection = node.get_collection(name).unwrap().expect("collection");
             let policy = collection.policy.expect("native policy binding");
             assert_eq!(policy.id, ids.id(BuiltInPolicy::Household), "{name}");

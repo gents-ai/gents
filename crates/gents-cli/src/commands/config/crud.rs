@@ -643,20 +643,33 @@ mod tests {
             node.clone(),
             identity::Did::new(node.node_identity_did().context("fixture Node identity")?)?,
         );
-        for owner in ["owner-a", "owner-b"] {
+        let owners = ["owner-a", "owner-b"].map(|name| {
+            let key = gents_store::test_support::test_identity(name);
+            gents_store::identity::NodeIdentity::did(&key).to_owned()
+        });
+        let [owner_a, owner_b] = [owners[0].as_str(), owners[1].as_str()];
+        for owner in [owner_a, owner_b] {
+            gents_documents::test_support::bootstrap_signed_test_node(&access, owner).await;
+            let node_doc = access
+                .transact_readonly("test.backend.node", |txn| {
+                    Box::pin(async move {
+                        gents_documents::registered_node_doc_in_txn(txn, owner).await
+                    })
+                })
+                .await?;
             access.write("test.backend.metadata", &format!(
-                r#"mutation {{ create_InferenceBackendMetadata(input: {{node_did: "{owner}", backend_id: "same", name: "{owner}", provider_kind: "OpenAiCompatible", endpoint: "http://127.0.0.1:9/v1", auth_kind: "credential", credential_id: "private-ref", credential_version: "version"}}) {{_docID}} }}"#
+                r#"mutation {{ create_InferenceBackendMetadata(input: {{_nodeID: "{node_doc}", node_did: "{owner}", backend_id: "same", name: "{owner}", provider_kind: "OpenAiCompatible", endpoint: "http://127.0.0.1:9/v1", auth_kind: "credential", credential_id: "private-ref", credential_version: "version"}}) {{_docID}} }}"#
             )).await?;
         }
-        let rows = query_collection(&access, BACKEND_SPEC, "owner-a", None).await?;
+        let rows = query_collection(&access, BACKEND_SPEC, owner_a, None).await?;
         assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0]["name"], "owner-a");
+        assert_eq!(rows[0]["name"], owner_a);
         assert_eq!(rows[0]["auth"]["kind"], "credential");
         assert!(rows[0]["_docID"].as_str().is_some());
         assert!(!rows[0].to_string().contains("secret"));
-        let exact = load_one(&access, BACKEND_SPEC, "owner-b", "same").await?;
-        assert_eq!(exact["name"], "owner-b");
-        assert!(load_one(&access, BACKEND_SPEC, "owner-a", "missing")
+        let exact = load_one(&access, BACKEND_SPEC, owner_b, "same").await?;
+        assert_eq!(exact["name"], owner_b);
+        assert!(load_one(&access, BACKEND_SPEC, owner_a, "missing")
             .await
             .is_err());
         node.shutdown().await?;

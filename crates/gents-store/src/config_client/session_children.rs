@@ -172,6 +172,7 @@ async fn output_segment_bound_variables_with_flag(
     )
     .await?;
     let mut variables = output_segment_create_variables(segment)?;
+    variables["input"]["_filed_underID"] = session_doc.clone().into();
     variables["input"]["session_doc_id"] = session_doc.clone().into();
     variables["input"]["agent_did"] = agent.into();
     variables["input"]["creator_did"] = txn
@@ -284,6 +285,7 @@ pub fn fork_output_segment_bound_variables_for_session(
         "fork session child binding requires physical session and agent identities"
     );
     let mut variables = output_segment_create_variables(segment)?;
+    variables["input"]["_filed_underID"] = session_doc.clone().into();
     variables["input"]["session_doc_id"] = session_doc.into();
     variables["input"]["agent_did"] = agent.into();
     variables["input"]["creator_did"] = txn
@@ -302,6 +304,7 @@ fn transcript_message_variables_with_binding(
     parent_linked: bool,
 ) -> Result<serde_json::Value> {
     let mut variables = transcript_message_create_variables(message)?;
+    variables["input"]["_filed_underID"] = session_doc.clone().into();
     variables["input"]["session_doc_id"] = session_doc.into();
     variables["input"]["agent_did"] = agent.into();
     variables["input"]["creator_did"] = creator.into();

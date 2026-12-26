@@ -7,8 +7,8 @@ use serde::Serialize;
 
 use crate::config_client::ConfigRead;
 use crate::graphql::{
-    composite_commits_at, composite_commits_query, unique_newest_composite_commit, CompositeCommit,
-    GraphqlResponseError,
+    composite_commits_at, composite_commits_query, composite_commits_selection,
+    unique_newest_composite_commit, CompositeCommit, GraphqlResponseError,
 };
 use crate::identity::commit_signer_did;
 
@@ -55,6 +55,53 @@ pub async fn document_signers(
         "_commits",
     )?;
     signers_of(commits)
+}
+
+/// Who signed the creation of each of `doc_ids`, read as `access`. A document
+/// whose creation this reader cannot attribute is absent.
+pub async fn document_creators(
+    access: &dyn ConfigRead,
+    doc_ids: &[String],
+) -> Result<rapidhash::RapidHashMap<String, String>, GraphqlResponseError> {
+    let mut creators = rapidhash::RapidHashMap::default();
+    for batch in doc_ids.chunks(CREATOR_BATCH) {
+        let response = access.execute_read(&creation_commits_query(batch)).await?;
+        for (index, doc_id) in batch.iter().enumerate() {
+            let alias = creation_alias(index);
+            let commits = composite_commits_at(
+                response.get("data").and_then(|data| data.get(&alias)),
+                &alias,
+            )?;
+            match signers_of(commits) {
+                Ok(signers) => {
+                    if let Some(created) = signers.created {
+                        creators.insert(doc_id.clone(), created);
+                    }
+                }
+                Err(GraphqlResponseError::CommitSigner { .. }) => {}
+                Err(other) => return Err(other),
+            }
+        }
+    }
+    Ok(creators)
+}
+
+const CREATOR_BATCH: usize = 64;
+
+fn creation_alias(index: usize) -> String {
+    format!("creation{index}")
+}
+
+fn creation_commits_query(doc_ids: &[String]) -> String {
+    let selections = doc_ids
+        .iter()
+        .enumerate()
+        .map(|(index, doc_id)| {
+            let alias = creation_alias(index);
+            format!("{alias}: {}", composite_commits_selection(doc_id))
+        })
+        .collect::<Vec<_>>();
+    format!("query {{ {} }}", selections.join(" "))
 }
 
 fn signers_of(commits: Vec<CompositeCommit>) -> Result<DocumentSigners, GraphqlResponseError> {

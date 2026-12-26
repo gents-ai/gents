@@ -597,8 +597,10 @@ async fn read_account_usage_as(
             let resolved_auth = match &backend.auth {
                 BackendAuth::Credential { id, version } => {
                     let Ok(secret) =
-                        gents_documents::backend_credential::backend_credential_in_txn(access, id)
-                            .await
+                        gents_documents::backend_credential::backend_credential_in_txn(
+                            access, node_did, id,
+                        )
+                        .await
                     else {
                         return Ok(unavailable("no key"));
                     };

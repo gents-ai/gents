@@ -57,7 +57,9 @@ async fn create_enrollment_request(
         .transact_write("test.enrollment_request", |txn| {
             let (mutation, working_agent) = (&mutation, &working_agent);
             Box::pin(async move {
-                let response = txn.execute(mutation).await?;
+                let response = txn
+                    .execute(&gents_store::test_support::filed_rows_in_txn(txn, mutation).await)
+                    .await?;
                 let doc_id = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                 txn.add_actor_relationship("AgentRequest", &doc_id, "working_agent", working_agent)
                     .await?;

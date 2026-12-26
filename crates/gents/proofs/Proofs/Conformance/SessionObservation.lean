@@ -67,6 +67,8 @@ structure Observed where
   tags : List String
   deriving ToJson
 
+/-- A request is filed under its session, so every trace ensures the session
+before it creates a request in it. -/
 structure State where
   session : Option Document := none
   rows : List RequestFact := []
@@ -143,8 +145,8 @@ logical request id. -/
 def nullRequesterRefresh : Trace :=
   { session := { node := 1, session := 1, requester := none, agent := 1 }
     steps :=
-      [ { kind := .create, row := some (row 1 1 0 .processing) }
-      , { kind := .ensure, now := 1000 }
+      [ { kind := .ensure, now := 1000 }
+      , { kind := .create, row := some (row 1 1 0 .processing) }
       , { kind := .advance, target := 0, preview := "prompt", now := 1000 }
       , { kind := .finish, target := 0, state := .completed }
       , { kind := .refresh, target := 0, terminal := true, reply := some "Finished", now := 1000 }
@@ -160,8 +162,8 @@ its request id sorts lower. -/
 def sameSecondClaim : Trace :=
   { session := { node := 1, session := 1, requester := none, agent := 1 }
     steps :=
-      [ { kind := .create, row := some (row 1 9 0 .claimed) }
-      , { kind := .ensure, now := 0 }
+      [ { kind := .ensure, now := 0 }
+      , { kind := .create, row := some (row 1 9 0 .claimed) }
       , { kind := .advance, target := 0, preview := "first", now := 0 }
       , { kind := .finish, target := 0, state := .completed, terminalizedAt := some 400 }
       , { kind := .refresh, target := 0, terminal := true, reply := some "first reply", now := 400 }
@@ -178,8 +180,8 @@ heads follow a newer request until it is advanced. -/
 def requesterScoped : Trace :=
   { session := { node := 1, session := 1, requester := some 2, agent := 1 }
     steps :=
-      [ { kind := .create, row := some (row 1 1 0 .processing (some 2)) }
-      , { kind := .ensure, now := 0 }
+      [ { kind := .ensure, now := 0 }
+      , { kind := .create, row := some (row 1 1 0 .processing (some 2)) }
       , { kind := .advance, target := 0, preview := "one", now := 0 }
       , { kind := .refresh, target := 0, now := 100 }
       , { kind := .reopen, now := 200 }

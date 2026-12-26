@@ -2,7 +2,8 @@
 # Absent requester scope grants no wildcard authority. Projection/listing
 # orders by created_at then the logical session_id / request_id labels, never
 # the physical document ID.
-type AgentSession @policy(id: "$household", resource: "sessions") @index(fields: ["node_did", "session_id"], unique: true) {
+type AgentSession @governed(root: "gents") @policy(id: "$household", resource: "sessions") @index(fields: ["node_did", "session_id"], unique: true) {
+    agent: Agent @immutable @policy(relation: "parent")
     session_id: String @index @immutable
     node_did: String @index @immutable
     requester_did: String @index @immutable

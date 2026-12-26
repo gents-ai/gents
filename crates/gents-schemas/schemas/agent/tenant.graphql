@@ -1,4 +1,5 @@
-type Tenant @policy(id: "$household", resource: "tenants") @index(fields: ["node_did", "tenant_id"], unique: true) {
+type Tenant @governed(root: "gents") @policy(id: "$household", resource: "tenants") @index(fields: ["node_did", "tenant_id"], unique: true) {
+    node: Node @immutable @policy(relation: "parent")
     tenant_id: String @index @immutable
     node_did: String @index @immutable
     display_name: String

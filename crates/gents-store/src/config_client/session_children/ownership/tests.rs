@@ -25,8 +25,8 @@ async fn publication_matches_atomic_session_child_model() {
             ConfigAccess::local_managed_agent(node.clone(), actor.clone(), agent.as_ref()).unwrap();
         let reader_access =
             ConfigAccess::local_as(node.clone(), identity::Did::new(reader.did()).unwrap());
-        let session = access.write("test.child.session", &format!(
-            r#"mutation {{ create_AgentSession(input: {{node_did: "{}", session_id: "child-test", agent_did: "{}", created_at: "2026-11-04T00:00:00Z"}}) {{_docID}} }}"#, runtime.did(), agent.did())).await.unwrap();
+        let session = access.write("test.child.session", &crate::test_support::filed_rows_as(&access, &format!(
+            r#"mutation {{ create_AgentSession(input: {{node_did: "{}", session_id: "child-test", agent_did: "{}", created_at: "2026-11-04T00:00:00Z"}}) {{_docID}} }}"#, runtime.did(), agent.did())).await).await.unwrap();
         let session_doc = crate::graphql::created_doc_id(&session, "AgentSession").unwrap();
         access
             .add_actor_relationship(
@@ -51,7 +51,7 @@ async fn publication_matches_atomic_session_child_model() {
             Box::pin(async move {
                 let response = txn.execute_with_variables(
                     "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
-                    &json!({"input": {"node_did": runtime_did, "session_id": "child-test", "session_doc_id": session_doc,
+                    &json!({"input": {"node_did": runtime_did, "session_id": "child-test", "_filed_underID": session_doc, "session_doc_id": session_doc,
                         "agent_did": agent_did, "creator_did": creator, "parent_linked": case.input.parent_linked,
                         "message_key": "child-test", "sequence": 1, "role": "assistant", "created_at": "2026-11-04T00:00:00Z"}}),
                 ).await?;
@@ -106,6 +106,18 @@ async fn publication_matches_atomic_session_child_model() {
             assert!(hit);
             result.unwrap();
         } else {
+            if name == "completed_revoked" {
+                access
+                    .delete_resource_relationship(
+                        "AgentMessage",
+                        &message,
+                        "parent",
+                        "sessions",
+                        &session_doc,
+                    )
+                    .await
+                    .unwrap();
+            }
             let target = SessionChildTarget::message(&message);
             let future = publish_session_children_with_access(
                 &access,
@@ -170,8 +182,8 @@ async fn recovery_links_every_pending_child_across_pages() {
         .write_with_variables(
             "test.child.session",
             "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-            &json!({"input": {"node_did": runtime.did(), "session_id": "paged", "agent_did": agent.did(),
-                "created_at": "2026-11-04T00:00:00Z"}}),
+            &json!({"input": crate::test_support::filed_input_as(&access, "AgentSession", json!({"node_did": runtime.did(), "session_id": "paged", "agent_did": agent.did(),
+                "created_at": "2026-11-04T00:00:00Z"})).await}),
         )
         .await
         .unwrap();
@@ -185,7 +197,7 @@ async fn recovery_links_every_pending_child_across_pages() {
                     txn.execute_with_variables(
                         "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
                         &json!({"input": {"node_did": runtime_did, "session_id": "paged",
-                            "session_doc_id": session_doc, "agent_did": agent_did, "creator_did": agent_did,
+                            "_filed_underID": session_doc, "session_doc_id": session_doc, "agent_did": agent_did, "creator_did": agent_did,
                             "parent_linked": false, "message_key": format!("paged-{sequence}"),
                             "sequence": sequence, "role": "assistant", "created_at": "2026-11-04T00:00:00Z"}}),
                     )
@@ -236,8 +248,8 @@ async fn targeted_publication_links_multiple_collections_and_ignores_untargeted_
         .write_with_variables(
             "test.targeted.session",
             "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-            &json!({"input": {"node_did": runtime.did(), "session_id": "targeted", "agent_did": agent.did(),
-                "created_at": "2026-11-04T00:00:00Z"}}),
+            &json!({"input": crate::test_support::filed_input_as(&access, "AgentSession", json!({"node_did": runtime.did(), "session_id": "targeted", "agent_did": agent.did(),
+                "created_at": "2026-11-04T00:00:00Z"})).await}),
         )
         .await
         .unwrap();
@@ -259,19 +271,19 @@ async fn targeted_publication_links_multiple_collections_and_ignores_untargeted_
             Box::pin(async move {
                 let m1 = txn.execute_with_variables(
                     "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
-                    &json!({"input": {"node_did": runtime_did, "session_id": "targeted", "session_doc_id": session_doc,
+                    &json!({"input": {"node_did": runtime_did, "session_id": "targeted", "_filed_underID": session_doc, "session_doc_id": session_doc,
                         "agent_did": agent_did, "creator_did": agent_did, "parent_linked": false,
                         "message_key": "targeted-1", "sequence": 1, "role": "assistant", "created_at": "2026-11-04T00:00:00Z"}}),
                 ).await?;
                 let m2 = txn.execute_with_variables(
                     "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
-                    &json!({"input": {"node_did": runtime_did, "session_id": "targeted", "session_doc_id": session_doc,
+                    &json!({"input": {"node_did": runtime_did, "session_id": "targeted", "_filed_underID": session_doc, "session_doc_id": session_doc,
                         "agent_did": agent_did, "creator_did": agent_did, "parent_linked": false,
                         "message_key": "untargeted-sibling", "sequence": 2, "role": "assistant", "created_at": "2026-11-04T00:00:00Z"}}),
                 ).await?;
                 let seg = txn.execute_with_variables(
                     "mutation($input: AgentOutputSegmentMutationInputArg!) { create_AgentOutputSegment(input: $input) { _docID } }",
-                    &json!({"input": {"node_did": runtime_did, "session_id": "targeted", "session_doc_id": session_doc,
+                    &json!({"input": {"node_did": runtime_did, "session_id": "targeted", "_filed_underID": session_doc, "session_doc_id": session_doc,
                         "agent_did": agent_did, "creator_did": agent_did, "parent_linked": false,
                         "request_doc_id": "req-1", "source": {"kind": "authored", "key": "targeted-seg"},
                         "writer": {"kind": "tool_execution", "tool_call_doc_id": "tool-1"}, "ordinal": 0, "payload": "ok",
@@ -279,7 +291,7 @@ async fn targeted_publication_links_multiple_collections_and_ignores_untargeted_
                 ).await?;
                 let tool = txn.execute_with_variables(
                     "mutation($input: AgentToolCallMutationInputArg!) { create_AgentToolCall(input: $input) { _docID } }",
-                    &json!({"input": {"node_did": runtime_did, "session_id": "targeted", "session_doc_id": session_doc,
+                    &json!({"input": {"node_did": runtime_did, "session_id": "targeted", "_filed_underID": session_doc, "session_doc_id": session_doc,
                         "agent_did": agent_did, "creator_did": agent_did, "parent_linked": false,
                         "tool_call_key": "targeted-tool-1", "request_id": "req-1", "request_doc_id": "req-1",
                         "tool_name": "echo", "tool_call_id": "call-1", "lifecycle_state": "pending", "await_mode": "foreground"}}),
@@ -287,7 +299,7 @@ async fn targeted_publication_links_multiple_collections_and_ignores_untargeted_
                 let goal = txn.execute_with_variables(
                     "mutation($input: GoalMutationInputArg!) { create_Goal(input: $input) { _docID } }",
                     &json!({"input": {"goal_id": "targeted-goal-1", "node_did": runtime_did, "session_id": "targeted",
-                        "session_doc_id": session_doc, "agent_did": agent_did, "creator_did": agent_did, "parent_linked": false,
+                        "_filed_underID": session_doc, "session_doc_id": session_doc, "agent_did": agent_did, "creator_did": agent_did, "parent_linked": false,
                         "objective": "Verify targeted link", "status": "active",
                         "created_at": "2026-11-04T00:00:00Z", "updated_at": "2026-11-04T00:00:00Z"}}),
                 ).await?;
@@ -337,7 +349,10 @@ async fn targeted_publication_links_multiple_collections_and_ignores_untargeted_
         .as_array()
         .unwrap()
         .len();
-    assert_eq!(reader_msgs, 1);
+    assert_eq!(
+        reader_msgs, 2,
+        "a message is readable from the session it is filed under"
+    );
 
     let sibling_row = access
         .execute(&format!(
@@ -357,14 +372,17 @@ async fn targeted_publication_links_multiple_collections_and_ignores_untargeted_
             .unwrap(),
         1
     );
-    let reader_msgs_after = reader_access
-        .execute(r#"{ AgentMessage(filter: { session_id: { _eq: "targeted" } }) { _docID } }"#)
+    let sibling_after = access
+        .execute(&format!(
+            r#"{{ AgentMessage(docID: "{}") {{ parent_linked }} }}"#,
+            escape_graphql_string(&sibling_msg)
+        ))
         .await
-        .unwrap()["data"]["AgentMessage"]
-        .as_array()
-        .unwrap()
-        .len();
-    assert_eq!(reader_msgs_after, 2);
+        .unwrap();
+    assert_eq!(
+        sibling_after["data"]["AgentMessage"][0]["parent_linked"],
+        json!(true)
+    );
 
     node.shutdown().await.unwrap();
 }
@@ -396,8 +414,8 @@ async fn recovery_batches_pending_children_and_falls_back_on_mixed_batch_error()
         .write_with_variables(
             "test.batch.session",
             "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-            &json!({"input": {"node_did": runtime.did(), "session_id": "batched", "agent_did": agent.did(),
-                "created_at": "2026-11-04T00:00:00Z"}}),
+            &json!({"input": crate::test_support::filed_input_as(&access, "AgentSession", json!({"node_did": runtime.did(), "session_id": "batched", "agent_did": agent.did(),
+                "created_at": "2026-11-04T00:00:00Z"})).await}),
         )
         .await
         .unwrap();
@@ -426,7 +444,7 @@ async fn recovery_batches_pending_children_and_falls_back_on_mixed_batch_error()
                     txn.execute_with_variables(
                         "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
                         &json!({"input": {"node_did": runtime_did, "session_id": "batched",
-                            "session_doc_id": session_doc, "agent_did": agent_did, "creator_did": agent_did,
+                            "_filed_underID": session_doc, "session_doc_id": session_doc, "agent_did": agent_did, "creator_did": agent_did,
                             "parent_linked": false, "message_key": format!("batch-ok-{sequence}"),
                             "sequence": sequence, "role": "assistant", "created_at": "2026-11-04T00:00:00Z"}}),
                     )
@@ -436,7 +454,7 @@ async fn recovery_batches_pending_children_and_falls_back_on_mixed_batch_error()
                     .execute_with_variables(
                         "mutation($input: AgentMessageMutationInputArg!) { create_AgentMessage(input: $input) { _docID } }",
                         &json!({"input": {"node_did": runtime_did, "session_id": "batched",
-                            "session_doc_id": session_doc, "agent_did": agent_did, "creator_did": reader_did,
+                            "_filed_underID": session_doc, "session_doc_id": session_doc, "agent_did": agent_did, "creator_did": reader_did,
                             "parent_linked": false, "message_key": "batch-bad-owner",
                             "sequence": 99, "role": "assistant", "created_at": "2026-11-04T00:00:00Z"}}),
                     )
@@ -491,7 +509,10 @@ async fn recovery_batches_pending_children_and_falls_back_on_mixed_batch_error()
         .as_array()
         .unwrap()
         .len();
-    assert_eq!(reader_rows, 18);
+    assert_eq!(
+        reader_rows, 19,
+        "every message is readable from the session it is filed under"
+    );
 
     let bad_row = access
         .execute(&format!(

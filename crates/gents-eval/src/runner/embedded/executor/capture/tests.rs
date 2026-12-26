@@ -63,8 +63,7 @@ async fn delegation_case_capture_excludes_session_title_requests() {
         let purpose = escape_graphql_string(purpose);
         ConfigAccess::write_local(
             &home.node,
-            "eval.test.normal_request_capture",
-            &format!(r#"mutation {{ create_AgentRequest(input: {{request_id: "{purpose}", purpose: "{purpose}", node_did: "{did}", agent_did: "{did}:research-helper", content: "ECHO-111", lifecycle_state: "completed"}}) {{ _docID }} }}"#),
+            "eval.test.normal_request_capture", &gents_store::test_support::filed_rows(&home.node, &format!(r#"mutation {{ create_AgentRequest(input: {{request_id: "{purpose}", purpose: "{purpose}", node_did: "{did}", agent_did: "{did}:research-helper", session_id: "{purpose}-session", content: "ECHO-111", lifecycle_state: "completed"}}) {{ _docID }} }}"#)).await,
         )
         .await
         .unwrap();
@@ -812,10 +811,10 @@ async fn retained_capture_uses_the_evaluator_actor_for_document_access() {
     let reader = KeyIdentity::load_or_create(directory.path().join("reader.key"), None).unwrap();
     let owner =
         ConfigAccess::local_as(home.node.clone(), ::identity::Did::new(home.did()).unwrap());
-    owner.write("eval.test.capture_actor", &format!(
-        "mutation {{create_AgentRequest(input: {{request_id: \"owned\", node_did: \"{}\", agent_did: \"owned-agent\", purpose: \"normal\"}}) {{_docID}}}}",
+    owner.write("eval.test.capture_actor", &gents_store::test_support::filed_rows_as(&owner, &format!(
+        "mutation {{create_AgentRequest(input: {{request_id: \"owned\", node_did: \"{}\", agent_did: \"owned-agent\", session_id: \"s\", purpose: \"normal\"}}) {{_docID}}}}",
         escape_graphql_string(home.did()),
-    )).await.unwrap();
+    )).await).await.unwrap();
     let reader_did = ::identity::Did::new(reader.did()).unwrap();
     for permission in [NodePermission::CollectionGet, NodePermission::DocumentRead] {
         owner

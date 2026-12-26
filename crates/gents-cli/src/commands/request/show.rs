@@ -121,6 +121,7 @@ async fn load_request_show_snapshot(
     let blocked = gents_observe::goal::blocked_turn::blocked_turn(
         access,
         &request_node_did,
+        canonical_request.session_id.as_deref().unwrap_or_default(),
         request_id,
     )
     .await

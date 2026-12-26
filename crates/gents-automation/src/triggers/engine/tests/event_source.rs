@@ -1404,15 +1404,13 @@ async fn scenario_per_group_recovery_and_timeout(node: &Arc<defra_node::Node>, o
                 )
                 .await?
                 .ok_or_else(|| anyhow::anyhow!("fixture Agent is unavailable"))?;
-                let created = txn
-                    .execute_with_variables(
-                        "mutation($input:EventGroupStateMutationInputArg!){create_EventGroupState(input:$input){_docID}}",
-                        &serde_json::json!({"input": state}),
-                    )
-                    .await?;
-                let doc = gents_store::graphql::created_doc_id(&created, "EventGroupState")?;
-                txn.add_resource_relationship("EventGroupState", &doc, "parent", "agents", &parent)
-                    .await?;
+                let mut input = serde_json::to_value(state)?;
+                input["_agentID"] = parent.into();
+                txn.execute_with_variables(
+                    "mutation($input:EventGroupStateMutationInputArg!){create_EventGroupState(input:$input){_docID}}",
+                    &serde_json::json!({"input": input}),
+                )
+                .await?;
                 Ok::<_, anyhow::Error>(())
             })
         })

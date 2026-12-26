@@ -373,6 +373,106 @@ async fn installed_agents_reuse_bindings_and_reject_stale_preparation() {
     node.shutdown().await.expect("node shutdown");
 }
 
+/// Slots and removals read the documents admitted under their Node.
+#[nuclei::test]
+async fn slots_and_removals_read_admitted_documents() {
+    let (_directory, root, node, access) = fixture().await;
+    let installed = load(&access, &node, &root, "one", "Worker").await;
+    install(&access, root.did(), &installed).await.unwrap();
+    let expected = &installed.agent_bindings["worker"];
+    let runtime_access = ConfigAccess::local_as(node.clone(), root.did().parse().unwrap());
+    let unrelated = nuclei::task::spawn_blocking(|| {
+        gents_store::test_support::test_identity("elsewhere-pack-rows")
+    })
+    .await;
+    gents_store::identity::GrantSet::AgentBaseline
+        .grant(&runtime_access, &unrelated.did().parse().unwrap())
+        .await
+        .unwrap();
+    let ConfigAccess::Graphql(endpoint) = &access else {
+        unreachable!("the fixture's User is an HTTP client");
+    };
+    let foreign = ConfigAccess::Graphql(
+        gents_store::config_client::GraphqlEndpoint::as_principal(endpoint.url(), unrelated.did())
+            .with_client_signing_capability(unrelated.client_signing_capability().unwrap())
+            .unwrap(),
+    );
+    for (collection, sdl, input) in [
+        (
+            "Agent",
+            gents_protocol::schemas::AGENT,
+            json!({"agent_did": unrelated.did(), "node_did": root.did(), "creation_nonce": "elsewhere", "context_id": "elsewhere"}),
+        ),
+        (
+            "AgentContext",
+            gents_protocol::schemas::AGENT_CONTEXT,
+            json!({"node_did": root.did()}),
+        ),
+        (
+            "Tools",
+            gents_protocol::schemas::TOOLS,
+            json!({"node_did": root.did()}),
+        ),
+    ] {
+        let doc = foreign
+            .transact_write("test.pack.create", |txn| {
+                let input = json!({"input": input});
+                Box::pin(async move {
+                    let created = txn
+                        .execute_client_signed_create(
+                            &format!("mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"),
+                            &input,
+                            sdl,
+                        )
+                        .await?;
+                    Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(
+                        &created, collection,
+                    )?)
+                })
+            })
+            .await
+            .unwrap();
+        for reader in [root.did().to_owned(), access.actor_did().unwrap()] {
+            foreign
+                .add_actor_relationship(collection, &doc, "reader", &reader.parse().unwrap())
+                .await
+                .unwrap();
+        }
+    }
+    let variable = agent_binding_variable("worker");
+    for access in [&access, &runtime_access] {
+        let bound = explicit_binding(access, root.did(), "fixture/one", "worker", &|name| {
+            (name == variable).then(|| expected.agent_did.clone())
+        })
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(&bound, expected);
+    }
+    let refused = explicit_binding(
+        &runtime_access,
+        root.did(),
+        "fixture/one",
+        "worker",
+        &|name| (name == variable).then(|| unrelated.did().to_owned()),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        refused.to_string().contains("is not an Agent of this node"),
+        "{refused:#}"
+    );
+    let selections = super::super::visible_plugin_selections(
+        &runtime_access,
+        root.did(),
+        &std::collections::BTreeSet::from(["fixture/plugin".to_owned()]),
+    )
+    .await
+    .unwrap();
+    assert!(selections.is_empty(), "{selections:?}");
+    node.shutdown().await.expect("node shutdown");
+}
+
 #[test]
 fn dependency_reference_matches_lean() {
     gents_lean_vocab::families::contracts_pack_installation_identity_reference::replay(|i| {

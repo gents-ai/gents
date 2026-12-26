@@ -369,9 +369,10 @@ impl MemoryStore<'_> {
         offset: usize,
     ) -> anyhow::Result<(usize, Option<usize>)> {
         let limit = limit.clamp(1, MAX_INGEST_LIMIT);
+        let filed_under = gents_protocol::session::filed_under_filter(self.node_did, session_id);
         let value = self
             .read_document(&format!(
-                "{{AgentMessage(filter: {{session_id: {{_eq: \"{}\"}}, node_did: {{_eq: \"{}\"}}}}, order: [{{sequence: ASC}}], limit: {limit}, offset: {offset}) {{ message_key sequence blocks }}}}",
+                "{{AgentMessage(filter: {{session_id: {{_eq: \"{}\"}}, node_did: {{_eq: \"{}\"}}, {filed_under}}}, order: [{{sequence: ASC}}], limit: {limit}, offset: {offset}) {{ message_key sequence blocks }}}}",
                 gents_store::graphql::escape_graphql_string(session_id),
                 gents_store::graphql::escape_graphql_string(self.node_did),
                 limit = limit + 1,

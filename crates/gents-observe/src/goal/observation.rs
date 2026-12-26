@@ -52,6 +52,7 @@ struct SweepSessionRow {
 
 #[derive(Deserialize)]
 struct SweepGoalRow {
+    #[serde(rename = "_filed_underID")]
     session_doc_id: Option<String>,
     #[serde(flatten)]
     goal: GoalDocument,
@@ -205,7 +206,7 @@ async fn plan_full_agent_scopes_in_txn(
     }
 
     let goals_query =
-        Query::select(Selection::owned(GOAL_FIELDS).field(goal_fields::SESSION_DOC_ID))
+        Query::select(Selection::owned(GOAL_FIELDS).field(goal_fields::FILED_UNDER_ID))
             .filter(
                 Filter::eq(goal_fields::NODE_DID, identity.did())
                     .and(Filter::eq(goal_fields::AGENT_DID, agent_did)),
@@ -236,7 +237,7 @@ async fn plan_full_agent_scopes_in_txn(
         Selection::doc_id()
             .field(obs_fields::NODE_DID)
             .field(obs_fields::SESSION_ID)
-            .field(obs_fields::SESSION_DOC_ID)
+            .field(obs_fields::FILED_UNDER_ID)
             .field(obs_fields::REQUESTER_DID)
             .field(obs_fields::OBSERVATION_JSON),
     )
@@ -456,6 +457,7 @@ struct ObservationRow {
     doc_id: String,
     node_did: String,
     session_id: String,
+    #[serde(rename = "_filed_underID")]
     session_doc_id: String,
     requester_did: Option<String>,
     observation_json: Option<String>,
@@ -472,13 +474,14 @@ async fn rows_in_txn(
         Selection::doc_id()
             .field(fields::NODE_DID)
             .field(fields::SESSION_ID)
-            .field(fields::SESSION_DOC_ID)
+            .field(fields::FILED_UNDER_ID)
             .field(fields::REQUESTER_DID)
             .field(fields::OBSERVATION_JSON),
     )
     .filter(
         Filter::eq(fields::NODE_DID, &session.session.node_did)
-            .and(Filter::eq(fields::SESSION_ID, &session.session.session_id)),
+            .and(Filter::eq(fields::SESSION_ID, &session.session.session_id))
+            .and(Filter::eq(fields::FILED_UNDER_ID, &session.doc_id)),
     )
     .render();
     let response = txn.run(&rendered).await?;
@@ -922,6 +925,7 @@ pub(crate) async fn project_session_goal_for_agent(
                 observation.signature = signer.sign(&observation.signing_payload()?).await?;
                 let input = serde_json::json!({
                     "node_did": observation.node_did, "session_id": observation.session_id,
+                    "_filed_underID": observation.session_doc_id,
                     "session_doc_id": observation.session_doc_id, "requester_did": observation.requester_did,
                     "agent_did": observation.agent_did,
                     "observation_json": serde_json::to_string(&observation)?,

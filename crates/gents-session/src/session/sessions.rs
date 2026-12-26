@@ -11,20 +11,12 @@ pub(crate) async fn stage_plugin_job_session_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     create: &gents_protocol::request_admission::AgentRequestCreate,
 ) -> Result<String> {
-    let session_doc = stage_caused_session_in_txn(
+    let (session_doc, agent) = stage_caused_session_in_txn(
         txn,
         create,
         gents_protocol::request_input::SessionCreationIntent::PluginJob,
     )
     .await?;
-    let (agent, _) = gents_documents::read_desired_state_record_in_txn(
-        txn,
-        gents_store::collection::Collection::Agent,
-        &create.node_did,
-        &create.agent_did,
-    )
-    .await?
-    .context("job child Agent is unavailable")?;
     stage_created_session_relationships_in_txn(
         txn,
         &session_doc,
@@ -130,19 +122,22 @@ pub(crate) async fn stage_agent_new_session_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     create: &gents_protocol::request_admission::AgentRequestCreate,
 ) -> Result<String> {
-    stage_caused_session_in_txn(
+    let (session_doc, _) = stage_caused_session_in_txn(
         txn,
         create,
         gents_protocol::request_input::SessionCreationIntent::AgentNew,
     )
-    .await
+    .await?;
+    Ok(session_doc)
 }
 
+/// The created session and the Agent it is filed under. `create` is not bound
+/// to its physical targets yet, so the Agent is read here.
 async fn stage_caused_session_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     create: &gents_protocol::request_admission::AgentRequestCreate,
     expected: gents_protocol::request_input::SessionCreationIntent,
-) -> Result<String> {
+) -> Result<(String, String)> {
     use gents_protocol::request_input::SessionCreationIntent;
     use gents_protocol::row::AgentRequestRow;
     use gents_protocol::session::SessionProvenance;
@@ -245,9 +240,18 @@ async fn stage_caused_session_in_txn(
         started_by: Some(source.clone()),
         ..Default::default()
     };
+    let (agent, _) = gents_documents::read_desired_state_record_in_txn(
+        txn,
+        gents_store::collection::Collection::Agent,
+        &create.node_did,
+        &create.agent_did,
+    )
+    .await?
+    .context("new session's Agent is unavailable")?;
     let response = txn.execute_with_variables(
         "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
         &serde_json::json!({"input": {
+            "_agentID": agent,
             "session_id": create.session_id, "node_did": create.node_did,
             "requester_did": create.requester_did, "agent_did": create.agent_did,
             "created_at": create.created_at, "title": create.input.initial_title,
@@ -258,7 +262,7 @@ async fn stage_caused_session_in_txn(
     let session_doc = gents_store::graphql::created_doc_id(&response, "AgentSession")?;
     super::interrupt_marker::create_in_txn(txn, &session_doc, &create.node_did, &create.session_id)
         .await?;
-    Ok(session_doc)
+    Ok((session_doc, agent))
 }
 
 async fn verify_caused_opening_in_txn(
@@ -603,12 +607,17 @@ pub struct NewAgentSession<'a> {
 
 impl NewAgentSession<'_> {
     /// The fields a created session's signed first block holds.
-    pub(crate) fn create_input(&self, relationships_pending: bool) -> serde_json::Value {
+    pub(crate) fn create_input(
+        &self,
+        agent_doc_id: Option<&str>,
+        relationships_pending: bool,
+    ) -> serde_json::Value {
         let started_by = self
             .provenance
             .as_ref()
             .and_then(|provenance| provenance.started_by.as_ref());
         serde_json::json!({
+            "_agentID": agent_doc_id,
             "session_id": self.session_id, "node_did": self.node_did,
             "requester_did": self.requester_did, "agent_did": self.agent_did,
             "created_at": self.created_at, "title": self.title,
@@ -782,9 +791,17 @@ async fn ensure_session_with_pending_in_txn(
         origin.creation_receipt = None;
     }
 
+    let agent = gents_documents::read_desired_state_record_in_txn(
+        txn,
+        gents_store::collection::Collection::Agent,
+        node_did,
+        agent_did,
+    )
+    .await?
+    .map(|(agent, _)| agent);
     let created = txn.execute_client_signed_create(
         "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-        &serde_json::json!({"input": session.create_input(relationships_pending)}),
+        &serde_json::json!({"input": session.create_input(agent.as_deref(), relationships_pending)}),
         gents_protocol::schemas::AGENT_SESSION,
     ).await?;
     let mut provenance = session.provenance;
@@ -1094,7 +1111,8 @@ pub(super) async fn max_sequence_in_txn(
     node_did: &str,
     requester_did: Option<&str>,
 ) -> Result<u32> {
-    let scope = gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
+    let scope =
+        gents_protocol::session::filed_session_scope_filter(node_did, session_id, requester_did);
     let response = txn.execute(&format!(r#"{{ AgentMessage(filter: {{ {scope} }}, order: {{sequence: DESC}}, limit: 1) {{ sequence }} }}"#)).await?;
     let rows = response
         .get("data")
@@ -1275,10 +1293,14 @@ mod relationship_publication_tests {
             .add_actor_relationship("Agent", &agent_doc, "reader", &collaborator_did)
             .await
             .unwrap();
-        let session = owner.write("test.session_relationship_session", &format!(
+        admin
+            .add_actor_relationship("Agent", &agent_doc, "session_writer", &creator_did)
+            .await
+            .unwrap();
+        let session = owner.write("test.session_relationship_session", &gents_store::test_support::filed_rows_as(&owner, &format!(
             r#"mutation {{ create_AgentSession(input: {{ node_did: "{}", session_id: "child", requester_did: "{}", agent_did: "{}", relationships_pending: false, created_at: "2026-01-01T00:00:00Z" }}) {{ _docID }} }}"#,
             node_identity.did(), creator.did(), creator.did(),
-        )).await.unwrap();
+        )).await).await.unwrap();
         let session_doc = gents_store::graphql::created_doc_id(&session, "AgentSession").unwrap();
         gents_store::test_support::relationships::actor_in_txn(
             &owner,
@@ -1333,8 +1355,8 @@ mod invoke_session_isolation_tests {
         access.transact_write("test.invoke.session", |txn| Box::pin(async move {
             let result = txn.execute_with_variables(
                 "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                &serde_json::json!({"input":{"node_did":node_did, "session_id":session,
-                    "requester_did":txn.actor_did(), "agent_did":target_did}}),
+                &serde_json::json!({"input":gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({"node_did":node_did, "session_id":session,
+                    "requester_did":txn.actor_did(), "agent_did":target_did})).await}),
             ).await?;
             let doc = gents_store::graphql::created_doc_id(&result, "AgentSession")?;
             super::stage_session_relationships_in_txn(txn, &doc, target_doc, &identity::Did::new(target_did)?).await?;
@@ -1494,6 +1516,19 @@ mod invoke_session_isolation_tests {
             ("sibling", "sessions", "sibling-session", "read", 0),
             visible(&target_access, &existing).await?,
         ));
+        // A taken session ID is refused to whoever asks second, who neither
+        // joins the session holding it nor learns whose it is.
+        let taken = create_session(
+            &caller_access,
+            "other-session",
+            &target_doc,
+            root.did(),
+            target.did(),
+        )
+        .await
+        .expect_err("one node holds a session ID once");
+        assert!(!format!("{taken:#}").contains(&existing), "{taken:#}");
+        assert!(!visible(&caller_access, &existing).await?);
         let caller_did = identity::Did::new(caller.did())?;
         owner
             .add_actor_relationship("AgentSession", &existing, "reader", &caller_did)

@@ -85,7 +85,7 @@ impl Fixture {
         access.transact_write("test.edit.session", |txn| Box::pin(async {
             let response = txn.execute_client_signed_create(
                 "mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }",
-                &serde_json::json!({"input": {"session_id":SESSION,"node_did":identity.did(),"requester_did":identity.did(),"agent_did":binding.agent_did,"relationships_pending":false,"created_at":"2026-10-10T00:00:00Z"}}),
+                &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({"session_id":SESSION,"node_did":identity.did(),"requester_did":identity.did(),"agent_did":binding.agent_did,"relationships_pending":false,"created_at":"2026-10-10T00:00:00Z"})).await}),
                 gents_protocol::schemas::AGENT_SESSION).await?;
             let doc = gents_store::graphql::created_doc_id(&response, "AgentSession")?;
             txn.add_resource_relationship("AgentSession", &doc, "parent", "agents", &agent_doc).await?;
@@ -258,7 +258,7 @@ impl Fixture {
             Box::pin(async move {
                 let response = txn.execute_client_signed_create(
                     "mutation($input: AgentSessionInputEditMutationInputArg!) { create_AgentSessionInputEdit(input: $input) { _docID } }",
-                    &serde_json::json!({"input":input}), gents_protocol::schemas::AGENT_SESSION_INPUT_EDIT,
+                    &gents_store::test_support::filed_under(input, &command.session_doc_id), gents_protocol::schemas::AGENT_SESSION_INPUT_EDIT,
                 ).await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "AgentSessionInputEdit")?;
                 txn.add_resource_relationship("AgentSessionInputEdit", &doc, "parent", "sessions", &command.session_doc_id).await?;
@@ -708,7 +708,7 @@ async fn session_input_edit_malformed_intent_matches_lean_model() {
                 Box::pin(async move {
                     let response = txn.execute_client_signed_create(
                         "mutation($input: AgentSessionInputEditMutationInputArg!) { create_AgentSessionInputEdit(input: $input) { _docID } }",
-                        &serde_json::json!({"input": {"command_id":"malformed", "requester_did":identity.did(), "node_did":identity.did(), "session_id":SESSION, "intent_json":"not-json"}}),
+                        &serde_json::json!({"input": {"_filed_underID":session, "command_id":"malformed", "requester_did":identity.did(), "node_did":identity.did(), "session_id":SESSION, "intent_json":"not-json"}}),
                         gents_protocol::schemas::AGENT_SESSION_INPUT_EDIT,
                     ).await?;
                     let doc = gents_store::graphql::created_doc_id(&response, "AgentSessionInputEdit")?;

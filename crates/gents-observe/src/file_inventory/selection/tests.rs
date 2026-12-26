@@ -25,12 +25,16 @@ async fn canonical_selection_reuses_the_callers_read_snapshot() {
                 ConfigAccess::write_local(
                     &writer,
                     "test.hydration.concurrent_selection",
-                    &format!(
-                        r#"mutation {{ create_CompactionEntry(input: {{
+                    &gents_store::test_support::filed_rows(
+                        &writer,
+                        &format!(
+                            r#"mutation {{ create_CompactionEntry(input: {{
                     compaction_key: "atomic-compaction", session_id: "atomic-session",
                     node_did: "{did}", requester_did: "{did}", sequence: 1
                     }}) {{ _docID }} }}"#,
-                    ),
+                        ),
+                    )
+                    .await,
                 )
                 .await
             })
@@ -98,12 +102,18 @@ async fn canonical_selection_enumerates_multiple_native_cursor_pages() {
                         "other-session"
                     };
                     let response = txn
-                        .execute_local_response(&format!(
-                            r#"mutation {{ create_CompactionEntry(input: {{
+                        .execute_local_response(
+                            &gents_store::test_support::filed_rows_in_txn(
+                                txn,
+                                &format!(
+                                    r#"mutation {{ create_CompactionEntry(input: {{
                         compaction_key: "paged-{index}", session_id: "{session}",
                         node_did: "{did}", requester_did: "{did}", sequence: {index}
                         }}) {{ _docID }} }}"#
-                        ))
+                                ),
+                            )
+                            .await,
+                        )
                         .await?;
                     let row = gents_store::graphql::single_mutation_document(
                         &response,
@@ -114,6 +124,25 @@ async fn canonical_selection_enumerates_multiple_native_cursor_pages() {
                         expected.insert(row["_docID"].as_str().unwrap().to_owned());
                     }
                 }
+                let misfiled = gents_store::test_support::filed_input_in_txn(
+                    txn,
+                    "CompactionEntry",
+                    serde_json::json!({
+                        "node_did": request.node_did, "session_id": "other-session",
+                    }),
+                )
+                .await;
+                let mut row = serde_json::json!({
+                    "compaction_key": "misfiled", "session_id": request.session_id,
+                    "node_did": request.node_did, "requester_did": request.requester_did,
+                    "sequence": 132,
+                });
+                row["_filed_underID"] = misfiled["_filed_underID"].clone();
+                txn.execute(&format!(
+                    "mutation {{ create_CompactionEntry(input: {}) {{ _docID }} }}",
+                    gents_protocol::graphql::graphql_input_literal(&row)?
+                ))
+                .await?;
                 Ok::<_, anyhow::Error>(expected)
             })
         },
@@ -128,7 +157,7 @@ async fn canonical_selection_enumerates_multiple_native_cursor_pages() {
             let request = &request;
             let expected = &expected;
             Box::pin(async move {
-                let filter = gents_protocol::session::session_scope_filter(
+                let filter = gents_protocol::session::filed_session_scope_filter(
                     &request.node_did,
                     &request.session_id,
                     Some(&request.requester_did),
@@ -235,10 +264,14 @@ async fn generated_terminal_selections_preserve_superseded_requests() -> Result<
         let response = access
             .write(
                 "test.hydration.terminal_selection",
-                &format!(
-                    "mutation {{ create_AgentRequest(input: {}) {{ _docID }} }}",
-                    gents_protocol::graphql::graphql_input_literal(&value)?
-                ),
+                &gents_store::test_support::filed_rows_as(
+                    &access,
+                    &format!(
+                        "mutation {{ create_AgentRequest(input: {}) {{ _docID }} }}",
+                        gents_protocol::graphql::graphql_input_literal(&value)?
+                    ),
+                )
+                .await,
             )
             .await?;
         let physical = gents_protocol::graphql::extract_mutation_doc_id(&response, "AgentRequest")?;

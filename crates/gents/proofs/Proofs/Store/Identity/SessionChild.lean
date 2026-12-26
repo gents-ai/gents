@@ -87,6 +87,25 @@ def recoverSessionChild (publication : ParentPublication)
     { publication with parentGranted := true, parentLinked := true }
   else publication
 
+/-- A child of a session as its creation leaves it. The row's immutable
+`filed_under` relation is its `parent`, stored with the row itself, so a stored
+child is granted from the start and only its marker is pending; a creator who
+may not `update` the session stores none. -/
+def fileSessionChild (creatorMayUpdate commit : Bool) : ParentPublication :=
+  let filed := creatorMayUpdate && commit
+  { committed := filed, parentGranted := filed, parentLinked := false }
+
+theorem unprivileged_creator_files_no_child (commit : Bool) :
+    fileSessionChild false commit = ⟨false, false, false⟩ := by rfl
+
+theorem stored_child_is_granted (creatorMayUpdate commit : Bool) :
+    (fileSessionChild creatorMayUpdate commit).parentGranted =
+      (fileSessionChild creatorMayUpdate commit).committed := by rfl
+
+theorem failed_recovery_keeps_the_filed_grant :
+    recoverSessionChild (fileSessionChild true true) (some "agent") (some "agent")
+      (some "agent") false true = fileSessionChild true true := by decide
+
 theorem session_child_missing_owner_does_not_link :
     recoverSessionChild beginParentPublication none (some "agent") (some "agent") true true =
       beginParentPublication := by decide
@@ -222,9 +241,20 @@ structure ChildScopeCase where
   grantOk : Bool := true
   markOk : Bool := true
   committed : Bool := true
-  parentGranted : Bool := false
+  revoked : Bool := false
   parentLinked : Bool := false
   deriving Repr
+
+/-- Only the session's own Agent may file a child under it here: the case's
+other native owners hold no relationship to the session. -/
+def ChildScopeCase.creatorMayFile (c : ChildScopeCase) : Bool :=
+  c.nativeOwner == some c.binding.sessionAgent
+
+def ChildScopeCase.initial (c : ChildScopeCase) : ParentPublication :=
+  let filed := fileSessionChild c.creatorMayFile c.committed
+  { filed with
+    parentGranted := filed.parentGranted && !c.revoked
+    parentLinked := c.parentLinked }
 
 def childScopeCases : List ChildScopeCase :=
   [ { name := "paired_title_segment", binding := {} },
@@ -270,7 +300,7 @@ def childScopeCases : List ChildScopeCase :=
     { name := "failed_grant", binding := {}, nativeOwner := some "agent", creator := some "agent", authenticated := some "agent", grantOk := false, markOk := true },
     { name := "failed_marker", binding := {}, nativeOwner := some "agent", creator := some "agent", authenticated := some "agent", grantOk := true, markOk := false },
     { name := "uncommitted", binding := {}, committed := false },
-    { name := "completed_then_revoked", binding := {}, parentLinked := true } ]
+    { name := "completed_then_revoked", binding := {}, parentLinked := true, revoked := true } ]
 
 /-- Fresh Goal and claim documents, their physical session and working-Agent
 relationships, and the linked marker commit as one native transaction. The
@@ -286,6 +316,11 @@ structure GoalLinks where
 def publishGoalLinks (commit : Bool) : GoalLinks :=
   if commit then ⟨true, true, true⟩ else {}
 
+/-- A Goal or claim row is filed under its session by its own create, so an
+incomplete publication already has its parent; its worker grant and marker are
+what repair adds. -/
+def fileGoal : GoalLinks := ⟨true, false, false⟩
+
 def goalRepairAllowed (actor nativeOwner : String) (state : GoalLinks) : Bool :=
   actor == nativeOwner && !state.linked
 
@@ -297,11 +332,13 @@ def repairGoalLinks (state : GoalLinks) (parentOk workerOk markOk : Bool) : Goal
 theorem fresh_goal_grants_commit_together :
     publishGoalLinks true = ⟨true, true, true⟩ ∧ publishGoalLinks false = {} := by decide
 
-theorem failed_goal_repair_does_not_publish_partial_grants :
-    repairGoalLinks {} true false true = {} := by decide
+theorem filed_goal_repair_commits_together :
+    repairGoalLinks fileGoal true false true = fileGoal ∧
+      repairGoalLinks fileGoal true true false = fileGoal ∧
+      repairGoalLinks fileGoal true true true = ⟨true, true, true⟩ := by decide
 
 theorem foreign_goal_creator_cannot_repair :
-    goalRepairAllowed "user" "agent" {} = false := by decide
+    goalRepairAllowed "user" "agent" fileGoal = false := by decide
 
 theorem completed_goal_does_not_restore_revoked_parent :
     repairGoalLinks ⟨false, true, true⟩ true true true = ⟨false, true, true⟩ := by decide

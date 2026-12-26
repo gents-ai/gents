@@ -401,11 +401,11 @@ mod tests {
         // A second managed Agent of the same node: ACP hides the owner's rows.
         let binding =
             gents_store::identity::provision_agent_identity(admission.runtime.as_ref()).unwrap();
-        gents_inference::test_support::install_test_agent_binding(
-            &admission.node,
+        gents_inference::test_support::install_test_agent_binding_with_access(
             admission.runtime.did(),
             "foreign control Agent",
             &binding,
+            &admission.client,
         )
         .await;
         let foreign =

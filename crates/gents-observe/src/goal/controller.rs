@@ -71,6 +71,7 @@ pub(crate) async fn update_goal_fields_if_status_observed(
                 crate::triggers::engine::durable::publish_goal_outcomes(
                     txn,
                     &updated.node_did,
+                    &updated.session_id,
                     &updated.goal_id,
                     &updated.status,
                     &Utc::now().to_rfc3339(),

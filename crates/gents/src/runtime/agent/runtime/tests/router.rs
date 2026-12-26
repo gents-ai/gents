@@ -158,6 +158,19 @@ async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
         "hello",
     )
     .await;
+    let access = gents_store::config_client::ConfigAccess::local_managed_agent(
+        node.clone(),
+        agent_did.parse().unwrap(),
+        agent.as_ref(),
+    )
+    .unwrap();
+    access
+        .write(
+            "test.router.session_gone",
+            r#"mutation { delete_AgentSession(filter: { session_id: { _eq: "unresolved-session" } }) { _docID } }"#,
+        )
+        .await
+        .unwrap();
     let resolved = Arc::new(
         crate::runtime::agent::PendingAgent::new("unresolved-session")
             .with_identity_binding_for_test(binding)
@@ -215,12 +228,6 @@ async fn unresolvable_session_terminalizes_the_request_at_the_attempt_bound() {
         .await
     });
 
-    let access = gents_store::config_client::ConfigAccess::local_managed_agent(
-        node.clone(),
-        agent_did.parse().unwrap(),
-        agent.as_ref(),
-    )
-    .unwrap();
     let deadline = nuclei::time::Instant::now() + Duration::from_secs(10);
     let reason = loop {
         let response = access
@@ -1102,10 +1109,9 @@ impl UnhealthyRouting {
             .unwrap();
         self.agent_access()
             .write(
-                "test.runtime.park_request_wait",
-                &format!(
+                "test.runtime.park_request_wait", &gents_store::test_support::filed_rows_as(&self.agent_access(), &format!(
                     r#"mutation {{ create_AgentRequestBackendWait(input: {{ request_doc_id: "{doc}", node_did: "{node}", claim_cid: "claim-parked", attempts: 1, retry_at: "{past}", wait_started_at: "{past}" }}) {{ _docID }} }}"#
-                ),
+                )).await,
             )
             .await
             .unwrap();

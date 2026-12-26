@@ -315,7 +315,11 @@ async fn a_lost_commit_receipt_is_decided_by_the_durable_row() {
     let created = access
         .write(
             "test.session_message.incompatible_head",
-            &incompatible.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &incompatible.graphql_mutation().unwrap(),
+            )
+            .await,
         )
         .await
         .unwrap();

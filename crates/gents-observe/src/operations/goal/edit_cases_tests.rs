@@ -110,9 +110,9 @@ async fn generated_goal_edit_cases_drive_real_transactions() {
                                 let created = txn
                                     .execute_client_signed_create(
                                         "mutation($input: AgentSessionMutationInputArg!) {create_AgentSession(input: $input) {_docID}}",
-                                        &serde_json::json!({"input": {"node_did": signer.did(), "session_id": session_id,
+                                        &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentSession", serde_json::json!({"node_did": signer.did(), "session_id": session_id,
                                             "requester_did": user.did(), "agent_did": agent.did(),
-                                            "created_at": "2026-11-04T00:00:00Z"}}),
+                                            "created_at": "2026-11-04T00:00:00Z"})).await}),
                                         gents_protocol::schemas::AGENT_SESSION,
                                     )
                                     .await?;

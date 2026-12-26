@@ -1,5 +1,5 @@
 use gents_protocol::document_query::{
-    fields::agent_request as request, Direction, Filter, Query, Selection,
+    fields::agent_request as request, filed_under_session, Direction, Filter, Query, Selection,
 };
 use gents_protocol::request_admission::RequestPurpose;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
@@ -8,7 +8,7 @@ use gents_protocol::views::View;
 
 use serde::Deserialize as _;
 
-use super::transcript::Scope;
+use super::transcript::{decode_filed_rows, filed_rows, Scope};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub enum RequestOrder {
@@ -32,7 +32,7 @@ pub struct RequestRows {
     public_only: bool,
     trigger_id: Option<String>,
     created_at: Option<Option<String>>,
-    session_id: Option<Option<String>>,
+    session_id: Option<String>,
     seeds: Option<Vec<String>>,
     order: RequestOrder,
     limit: Option<u64>,
@@ -123,7 +123,7 @@ impl RequestRows {
         self
     }
 
-    pub fn session_id(mut self, session_id: Option<String>) -> Self {
+    pub fn session_id(mut self, session_id: String) -> Self {
         self.session_id = Some(session_id);
         self
     }
@@ -188,14 +188,14 @@ impl View for RequestRows {
 
     fn decode_rows(&self, rows: serde_json::Value) -> serde_json::Result<Vec<Self::Row>> {
         if !self.show_unreadable {
-            return serde_json::from_value(rows);
+            return decode_filed_rows(rows);
         }
-        decode_request_rows(rows, Some)
+        decode_request_rows(filed_rows(rows)?, Some)
     }
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
-        let mut query =
-            Query::select(Selection::all().field(request::DOC_ID)).filter(self.scope.filter(
+        let mut query = Query::select(Selection::all().field(request::DOC_ID).filed_session())
+            .filter(self.scope.filter(
                 request::NODE_DID,
                 request::SESSION_ID,
                 request::REQUESTER_DID,
@@ -231,10 +231,9 @@ impl View for RequestRows {
             });
         }
         if let Some(session_id) = &self.session_id {
-            query = query.filter(match session_id {
-                Some(session_id) => Filter::eq(request::SESSION_ID, session_id),
-                None => Filter::is_null(request::SESSION_ID),
-            });
+            query = query
+                .filter(Filter::eq(request::SESSION_ID, session_id))
+                .filter(filed_under_session(self.scope.node_did(), session_id));
         }
         if let Some(page) = &self.seeds {
             let mut alternatives = vec![
@@ -315,7 +314,7 @@ impl View for CausedRequests {
     type Row = AgentRequestRow;
 
     fn query(&self, _reader_did: &str) -> Query<Self::Collection> {
-        Query::select(Selection::all().field(request::DOC_ID))
+        Query::select(Selection::all().field(request::DOC_ID).filed_session())
             .filter(Filter::any_of(
                 request::CAUSED_BY_PARENT_REQUEST_DOC_ID,
                 &self.parent_document_ids,

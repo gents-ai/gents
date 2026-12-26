@@ -14,6 +14,7 @@ struct QueueReceipt {
     fire_key: String,
     trigger_id: String,
     queued_serial: bool,
+    filed_under: Option<gents_protocol::row::FiledSession>,
 }
 
 impl QueueReceipt {
@@ -101,7 +102,7 @@ pub async fn claim_queue_allows(
     );
     let candidate = {
         use gents_protocol::document_query::{
-            fields::agent_request as fields, Filter, Query, Selection,
+            fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
         };
         Query::select(
             Selection::doc_id()
@@ -111,6 +112,7 @@ pub async fn claim_queue_allows(
         )
         .filter(Filter::eq(fields::DOC_ID, &request.doc_id))
         .filter(Filter::eq(fields::NODE_DID, &request.node_did))
+        .filter(filed_under_session(&request.node_did, &request.session_id))
         .filter(Filter::eq(fields::PURPOSE, "normal"))
         .filter(Filter::any_of(
             fields::LIFECYCLE_STATE,
@@ -132,22 +134,20 @@ pub async fn claim_queue_allows(
         return Ok(false);
     }
     let candidate_request_id = candidate_row.request_id.clone();
-    let session_filter = match candidate_row.session_id.as_deref() {
-        Some(session_id) if !session_id.is_empty() => format!(
-            "session_id: {{ _eq: \"{}\" }}",
-            escape_graphql_string(session_id)
-        ),
-        Some(_) | None => {
-            "_or: [{ session_id: { _eq: null } }, { session_id: { _eq: \"\" } }]".to_owned()
-        }
-    };
+    if candidate_row.session_id.as_deref() != Some(request.session_id.as_str()) {
+        return Ok(false);
+    }
+    let session_filter = format!(
+        r#"session_id: {{ _eq: "{session}" }}, filed_under: {{ node_did: {{ _eq: "{owner}" }}, session_id: {{ _eq: "{session}" }} }}"#,
+        session = escape_graphql_string(&request.session_id),
+    );
     let mut session_requests = Vec::new();
     let mut seen_session_docs = Vec::new();
     loop {
         let seek = doc_id_seek_filter(&seen_session_docs);
         let response = txn
             .execute_local_response(&format!(
-                r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{owner}" }}, purpose: {{ _eq: "normal" }}, lifecycle_state: {{ _in: {nonterminal} }}, {session_filter}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id session_id lifecycle_state }} }}"#,
+                r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{owner}" }}, purpose: {{ _eq: "normal" }}, lifecycle_state: {{ _in: {nonterminal} }}, {session_filter}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id node_did session_id filed_under {{ node_did session_id }} lifecycle_state }} }}"#,
                 limit = CLAIM_QUEUE_PAGE_SIZE + 1,
             ))
             .await?;
@@ -177,17 +177,13 @@ pub async fn claim_queue_allows(
         }
     }
 
-    let session_request_ids = session_requests
-        .iter()
-        .map(|row| row.request_id.as_str())
-        .collect::<Vec<_>>();
     let session_receipts =
-        claim_receipts_for_request_ids(txn, &request.node_did, &session_request_ids).await?;
+        claim_receipts_for_requests(txn, &request.node_did, &session_requests).await?;
 
     let candidate_receipt = session_receipts.get(candidate_request_id.as_str());
     let serial_trigger = candidate_receipt
         .filter(|receipt| receipt.queued_serial)
-        .map(|receipt| receipt.trigger_id.clone());
+        .map(|receipt| (receipt.trigger_id.clone(), receipt.doc_id.clone()));
 
     let mut observations = Vec::with_capacity(session_requests.len());
     let mut observation_by_doc = rapidhash::RapidHashMap::with_capacity_and_hasher(
@@ -204,14 +200,18 @@ pub async fn claim_queue_allows(
         observations.push(observation);
     }
 
-    if let Some(trigger_id) = serial_trigger.as_deref() {
-        let trigger = escape_graphql_string(trigger_id);
+    if let Some((trigger_id, candidate_receipt_doc)) = serial_trigger {
+        let admitted_by = fire_owners(txn, &[candidate_receipt_doc])
+            .await?
+            .into_values()
+            .next();
+        let trigger = escape_graphql_string(&trigger_id);
         let mut seen_trigger_docs = Vec::new();
         loop {
             let seek = doc_id_seek_filter(&seen_trigger_docs);
             let response = txn
                 .execute_local_response(&format!(
-                    r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{owner}" }}, caused_by_trigger_id: {{ _eq: "{trigger}" }}, purpose: {{ _eq: "normal" }}, lifecycle_state: {{ _in: {nonterminal} }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id session_id lifecycle_state }} }}"#,
+                    r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{owner}" }}, caused_by_trigger_id: {{ _eq: "{trigger}" }}, purpose: {{ _eq: "normal" }}, lifecycle_state: {{ _in: {nonterminal} }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id node_did session_id filed_under {{ node_did session_id }} lifecycle_state }} }}"#,
                     limit = CLAIM_QUEUE_PAGE_SIZE + 1,
                 ))
                 .await?;
@@ -227,25 +227,31 @@ pub async fn claim_queue_allows(
             let more = request_page.len() > CLAIM_QUEUE_PAGE_SIZE;
             request_page.truncate(CLAIM_QUEUE_PAGE_SIZE);
             let mut advanced = false;
-            let mut receipt_request_ids = Vec::with_capacity(request_page.len());
             for row in &request_page {
                 let doc_id = row
                     .doc_id
                     .clone()
                     .context("claim trigger request row omitted _docID")?;
                 seen_trigger_docs.push(doc_id);
-                receipt_request_ids.push(row.request_id.as_str());
                 advanced = true;
             }
-            receipt_request_ids.sort_unstable();
-            receipt_request_ids.dedup();
+            request_page.retain(|row| !row.names_another_session());
             let receipt_by_request =
-                claim_receipts_for_request_ids(txn, &request.node_did, &receipt_request_ids)
-                    .await?;
+                claim_receipts_for_requests(txn, &request.node_did, &request_page).await?;
+            let receipt_docs = receipt_by_request
+                .values()
+                .map(|receipt| receipt.doc_id.clone())
+                .collect::<Vec<_>>();
+            let receipt_owners = fire_owners(txn, &receipt_docs).await?;
             for row in request_page {
                 let Some(receipt) = receipt_by_request.get(row.request_id.as_str()) else {
                     continue;
                 };
+                if admitted_by.is_none()
+                    || receipt_owners.get(receipt.doc_id.as_str()) != admitted_by.as_ref()
+                {
+                    continue;
+                }
                 let document = row.doc_id.clone().unwrap_or_default();
                 if let Some(index) = observation_by_doc.get(document.as_str()).copied() {
                     observations[index].trigger = receipt.queue_trigger_key();
@@ -294,26 +300,51 @@ pub async fn claim_queue_allows(
     Ok(crate::request::lifecycle::arrival_order::observed_claim_allowed(candidate, &observations))
 }
 
-async fn claim_receipts_for_request_ids(
+/// The actor that admitted each fire: a Trigger's fires share a serial queue
+/// only with fires the same actor admitted, so a receipt filed by anyone else
+/// holds no place in it.
+async fn fire_owners(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    fire_docs: &[String],
+) -> Result<rapidhash::RapidHashMap<String, identity::Did>> {
+    if fire_docs.is_empty() {
+        return Ok(rapidhash::RapidHashMap::default());
+    }
+    Ok(txn
+        .document_owners("TriggerFire", fire_docs)
+        .await?
+        .into_iter()
+        .filter_map(|observed| Some((observed.doc_id, observed.owner?)))
+        .collect())
+}
+
+/// The fire receipt of each request, among receipts filed under the request's
+/// own session.
+async fn claim_receipts_for_requests(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     owner_did: &str,
-    request_ids: &[&str],
+    requests: &[AgentRequestRow],
 ) -> Result<rapidhash::RapidHashMap<String, QueueReceipt>> {
     let owner = escape_graphql_string(owner_did);
     let mut receipts = rapidhash::RapidHashMap::default();
+    let mut session_by_request = rapidhash::RapidHashMap::default();
+    let mut request_ids = Vec::with_capacity(requests.len());
+    for row in requests {
+        if session_by_request
+            .insert(row.request_id.as_str(), row.session_id.as_deref())
+            .is_none()
+        {
+            request_ids.push(row.request_id.as_str());
+        }
+    }
     for request_batch in request_ids.chunks(CLAIM_QUEUE_PAGE_SIZE) {
-        let mut seen_ids = rapidhash::RapidHashSet::default();
-        let ids = gents_store::graphql::graphql_string_list_literal(
-            request_batch
-                .iter()
-                .filter_map(|request_id| seen_ids.insert(*request_id).then_some(*request_id)),
-        );
+        let ids = gents_store::graphql::graphql_string_list_literal(request_batch.iter().copied());
         let mut seen_docs = Vec::new();
         loop {
             let seek = doc_id_seek_filter(&seen_docs);
             let response = txn
                 .execute_local_response(&format!(
-                    r#"{{ TriggerFire(filter: {{ owner_did: {{ _eq: "{owner}" }}, request_id: {{ _in: {ids} }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id fire_key trigger_id queued_serial }} }}"#,
+                    r#"{{ TriggerFire(filter: {{ owner_did: {{ _eq: "{owner}" }}, request_id: {{ _in: {ids} }}{seek} }}, order: [{{ _docID: ASC }}], limit: {limit}) {{ _docID request_id fire_key trigger_id queued_serial filed_under {{ node_did session_id }} }} }}"#,
                     limit = CLAIM_QUEUE_PAGE_SIZE + 1,
                 ))
                 .await?;
@@ -331,8 +362,18 @@ async fn claim_receipts_for_request_ids(
             let mut advanced = false;
             for receipt in page {
                 seen_docs.push(receipt.doc_id.clone());
-                receipts.insert(receipt.request_id.clone(), receipt);
                 advanced = true;
+                let session = session_by_request
+                    .get(receipt.request_id.as_str())
+                    .copied()
+                    .flatten();
+                if receipt
+                    .filed_under
+                    .as_ref()
+                    .is_some_and(|filed| filed.is(Some(owner_did), session))
+                {
+                    receipts.insert(receipt.request_id.clone(), receipt);
+                }
             }
             if !more || !advanced {
                 break;

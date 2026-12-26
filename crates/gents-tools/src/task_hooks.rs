@@ -578,7 +578,7 @@ pub async fn resolve_request_task_hooks(
     access: &gents_store::config_client::ConfigAccess,
     request: &AgentRequest,
 ) -> Result<(Vec<TaskHook>, bool)> {
-    let task_id = match load_fire_task_id(access, &request.node_did, &request.request_id).await? {
+    let task_id = match load_fire_task_id(access, request).await? {
         Some(task_id) => Some(task_id),
         None if request.has_automated_trigger_lineage() => {
             let trigger_id = request
@@ -636,14 +636,15 @@ struct TaskIdRow {
 
 async fn load_fire_task_id(
     access: &gents_store::config_client::ConfigAccess,
-    node_did: &str,
-    request_id: &str,
+    request: &AgentRequest,
 ) -> Result<Option<String>> {
     use gents_protocol::document_query::{
-        fields::trigger_fire as fields, Filter, Query, Selection,
+        fields::trigger_fire as fields, filed_under_session, Filter, Query, Selection,
     };
+    let request_id = &request.request_id;
     let query = Query::select(Selection::new().field(fields::TASK_ID))
-        .filter(Filter::eq(fields::OWNER_DID, node_did))
+        .filter(Filter::eq(fields::OWNER_DID, &request.node_did))
+        .filter(filed_under_session(&request.node_did, &request.session_id))
         .filter(Filter::eq(fields::REQUEST_ID, request_id))
         .limit(2)
         .render();
@@ -664,12 +665,17 @@ async fn load_trigger_task_id(
     trigger_id: &str,
 ) -> Result<Option<String>> {
     use gents_protocol::document_query::{fields::trigger as fields, Filter, Query, Selection};
-    let query = Query::select(Selection::new().field(fields::TASK_ID))
-        .filter(Filter::eq(fields::NODE_DID, node_did))
-        .filter(Filter::eq(fields::TRIGGER_ID, trigger_id))
-        .limit(2)
-        .render();
-    let response = access.read(&query).await?;
+    let query = Query::select(
+        Selection::doc_id()
+            .field(fields::TENANT_ID)
+            .field(fields::TASK_ID),
+    )
+    .filter(Filter::eq(fields::NODE_DID, node_did))
+    .filter(Filter::eq(fields::TRIGGER_ID, trigger_id))
+    .render();
+    let response = access
+        .run_configuration(node_did, &query, &["Trigger"])
+        .await?;
     let rows: Vec<TaskIdRow> = serde_json::from_value(response["data"]["Trigger"].clone())?;
     anyhow::ensure!(
         rows.len() <= 1,
@@ -686,13 +692,15 @@ async fn load_task(
     task_id: &str,
 ) -> Result<Option<Task>> {
     let (fields, _) = config_projection(Collection::Task, None)?;
-    let response = access.execute(
+    let response = access.execute_configuration(
+        node_did,
         &format!(
-            "{{ Task(filter: {{ node_did: {{_eq: \"{}\"}}, task_id: {{_eq: \"{}\"}} }}, limit: 2) {{ {} }} }}",
+            "{{ Task(filter: {{ node_did: {{_eq: \"{}\"}}, task_id: {{_eq: \"{}\"}} }}) {{ _docID tenant_id {} }} }}",
             escape_graphql_string(node_did),
             escape_graphql_string(task_id),
             fields.join(" "),
         ),
+        &["Task"],
     )
     .await?;
     let rows: Vec<serde_json::Value> = serde_json::from_value(response["data"]["Task"].clone())?;
@@ -700,9 +708,13 @@ async fn load_task(
         rows.len() <= 1,
         "ambiguous Task {task_id:?} for {node_did:?}"
     );
-    let Some(row) = rows.into_iter().next() else {
+    let Some(mut row) = rows.into_iter().next() else {
         return Ok(None);
     };
+    if let Some(row) = row.as_object_mut() {
+        row.remove("_docID");
+        row.remove("tenant_id");
+    }
     let (_, canonical) = config_projection(Collection::Task, Some(&row))?;
     let canonical = canonical.context("Task row has no canonical configuration")?;
     serde_json::from_value(canonical)

@@ -255,13 +255,14 @@ pub async fn load_session_goal_usage(
 ) -> UsageResult<gents_protocol::session_token_usage::SessionTokenUsage> {
     let rendered = {
         use gents_protocol::document_query::{
-            fields::agent_request as fields, Filter, Query, Selection,
+            fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
         };
         Query::select(Selection::owned(
             gents_protocol::request_admission::SIGNED_REQUEST_RECEIPT_FIELDS,
         ))
         .filter(Filter::eq(fields::NODE_DID, node_did))
         .filter(Filter::eq(fields::SESSION_ID, session_id))
+        .filter(filed_under_session(node_did, session_id))
         .filter(Filter::any_of(fields::PURPOSE, ["normal", "access-review"]))
         .render()
     };
@@ -328,8 +329,10 @@ pub async fn session_goal_usage_from_rows(
         .map(|doc| format!("\"{}\"", escape_graphql_string(doc)))
         .collect::<Vec<_>>()
         .join(", ");
+    let session = one_session(&requests)?;
+    let filed = gents_protocol::session::filed_under_filter(node_did, session);
     let response = txn.execute(&format!(
-        r#"{{ InferenceCall(filter: {{ node_did: {{ _eq: "{}" }}, request_doc_id: {{ _in: [{docs}] }} }}) {{ _docID node_did call_id request_doc_id request_id backend_id call_state ended_at prompt_tokens completion_tokens cached_input_tokens cache_creation_input_tokens reasoning_output_tokens provider_total_tokens usage_completeness }} }}"#,
+        r#"{{ InferenceCall(filter: {{ node_did: {{ _eq: "{}" }}, request_doc_id: {{ _in: [{docs}] }}, {filed} }}) {{ _docID node_did call_id request_doc_id request_id backend_id call_state ended_at prompt_tokens completion_tokens cached_input_tokens cache_creation_input_tokens reasoning_output_tokens provider_total_tokens usage_completeness }} }}"#,
         escape_graphql_string(node_did),
     )).await?;
     let raw_calls = response
@@ -337,6 +340,16 @@ pub async fn session_goal_usage_from_rows(
         .and_then(serde_json::Value::as_array)
         .context("goal usage query omitted InferenceCall rows")?;
     project_goal_catalog(&request_ids, decode_calls_for_node(raw_calls, node_did)?)
+}
+
+/// The one session a usage read's requests belong to.
+fn one_session<'a>(requests: &[&'a AgentRequestRow]) -> UsageResult<&'a str> {
+    let mut sessions = requests.iter().map(|request| request.session_id.as_deref());
+    let session = nonempty(sessions.next().flatten(), "goal request session")?;
+    if sessions.any(|other| other != Some(session)) {
+        return Err(anyhow::anyhow!("goal usage requests span sessions").into());
+    }
+    Ok(session)
 }
 
 /// The named core read of a session's charged token total (Lean
@@ -452,9 +465,10 @@ async fn load_parent_catalog(
     }
     gents_store::identity::request_receipt::verify_request_receipt_signature(parent)?;
 
+    let filed = gents_protocol::session::filed_under_filter(agent, session);
     let response = access.execute_read(
         &format!(
-            r#"{{ AgentRequest(filter: {{ caused_by_parent_request_doc_id: {{ _eq: "{parent_doc}" }}, purpose: {{ _in: ["title-audit", "access-review"] }} }}) {{ {} }} }}"#,
+            r#"{{ AgentRequest(filter: {{ {filed}, caused_by_parent_request_doc_id: {{ _eq: "{parent_doc}" }}, purpose: {{ _in: ["title-audit", "access-review"] }} }}) {{ {} }} }}"#,
             gents_protocol::request_admission::SIGNED_REQUEST_FIELDS
         ),
     )
@@ -482,7 +496,7 @@ async fn load_parent_catalog(
         .join(", ");
     let response = access.execute_read(
         &format!(
-            r#"{{ InferenceCall(filter: {{ request_doc_id: {{ _in: [{docs}] }} }}) {{ _docID node_did call_id request_doc_id request_id backend_id call_state ended_at prompt_tokens completion_tokens cached_input_tokens cache_creation_input_tokens reasoning_output_tokens provider_total_tokens usage_completeness }} }}"#
+            r#"{{ InferenceCall(filter: {{ request_doc_id: {{ _in: [{docs}] }}, {filed} }}) {{ _docID node_did call_id request_doc_id request_id backend_id call_state ended_at prompt_tokens completion_tokens cached_input_tokens cache_creation_input_tokens reasoning_output_tokens provider_total_tokens usage_completeness }} }}"#
         ),
     )
     .await?;
@@ -585,7 +599,9 @@ mod tests {
             .transact_write("test.title_usage.write", |txn| {
                 let mutation = &mutation;
                 Box::pin(async move {
-                    let response = txn.execute(mutation).await?;
+                    let response = txn
+                        .execute(&gents_store::test_support::filed_rows_in_txn(txn, mutation).await)
+                        .await?;
                     let collection = if mutation.contains("create_AgentRequest") {
                         "AgentRequest"
                     } else {
@@ -604,7 +620,9 @@ mod tests {
     /// sees: the catalog reads calls by their request documents, not by who
     /// may read them.
     async fn write_call(node: &std::sync::Arc<defra_node::Node>, mutation: &str) -> String {
-        let response = node.execute(mutation).await;
+        let response = node
+            .execute(&gents_store::test_support::filed_rows(node, mutation).await)
+            .await;
         assert!(
             !response.has_errors(),
             "call row write failed: {:?}",

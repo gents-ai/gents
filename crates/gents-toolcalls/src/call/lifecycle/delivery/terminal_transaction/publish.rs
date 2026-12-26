@@ -138,7 +138,7 @@ pub(super) async fn transition_lifecycle(
         session,
         tool_id,
         name,
-        requester_filter,
+        filed_scope,
         ..
     } = terminalization;
     let (started_at, latency_ms) = match started_at {
@@ -189,12 +189,12 @@ pub(super) async fn transition_lifecycle(
         Some(receipt) => serde_json::json!({"plugin_receipt": receipt}),
         None => serde_json::json!({}),
     };
-    let lifecycle = txn.execute_with_variables(&format!(r#"mutation{receipt_variable} {{ update_AgentToolCall(docID: "{tool}", filter: {{
+    let lifecycle = txn.execute_with_variables(&format!(r#"mutation{receipt_variable} {{ update_AgentToolCall(filter: {{
         _docID: {{ _eq: "{tool}" }}, request_doc_id: {{ _eq: "{request}" }},
         session_id: {{ _eq: "{session}" }}, node_did: {{ _eq: "{agent}" }},
         tool_call_id: {{ _eq: "{tool_id}" }}, tool_name: {{ _eq: "{name}" }},
         message_sequence: {{ _eq: {message_sequence} }},
-        lifecycle_state: {{ _eq: "{expected}" }}{requester_filter}{spawned_filter}{effect_filter} }}, input: {{
+        lifecycle_state: {{ _eq: "{expected}" }}{filed_scope}{spawned_filter}{effect_filter} }}, input: {{
         status: "{}", lifecycle_state: "{state}", started_at: {started_at},
         deadline_at: "{deadline_at}", completed_at: "{completed_at}", latency_ms: {latency_ms}{failure}{cancel}{plugin_receipt_field}
     }}) {{ _docID request_id }} }}"#, escape_graphql_string(terminal_status)), &variables).await?;
@@ -224,7 +224,7 @@ pub(super) async fn bind_plugin_terminal_output(
         request,
         agent,
         session,
-        requester_filter,
+        filed_scope,
         ..
     } = terminalization;
     let state = fields.state.as_str();
@@ -237,9 +237,9 @@ pub(super) async fn bind_plugin_terminal_output(
             presentation: delivered_presentation.clone(),
         };
         let updated = txn.execute_with_variables(&format!(
-            r#"mutation($terminal_output: JSON) {{ update_AgentToolCall(docID: "{tool}", filter: {{
-                request_doc_id: {{ _eq: "{request}" }}, session_id: {{ _eq: "{session}" }},
-                node_did: {{ _eq: "{agent}" }}, lifecycle_state: {{ _eq: "{state}" }}{requester_filter}
+            r#"mutation($terminal_output: JSON) {{ update_AgentToolCall(filter: {{
+                _docID: {{ _eq: "{tool}" }}, request_doc_id: {{ _eq: "{request}" }}, session_id: {{ _eq: "{session}" }},
+                node_did: {{ _eq: "{agent}" }}, lifecycle_state: {{ _eq: "{state}" }}{filed_scope}
             }}, input: {{ terminal_output: $terminal_output }}) {{ _docID }} }}"#
         ), &serde_json::json!({"terminal_output": terminal_output})).await?;
         anyhow::ensure!(

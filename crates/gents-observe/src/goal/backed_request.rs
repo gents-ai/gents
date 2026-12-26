@@ -102,9 +102,10 @@ async fn stage_goal_backed_request(
 
     let existing = {
         use gents_protocol::document_query::{
-            fields::agent_request as fields, Filter, Query, Selection,
+            fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
         };
         let rendered = Query::select(Selection::owned(SIGNED_REQUEST_FIELDS))
+            .filter(filed_under_session(node_did, session_id))
             .filter(Filter::eq(fields::RETRY_KEY, retry_key))
             .render();
         txn.run(&rendered).await?
@@ -340,13 +341,14 @@ pub(crate) async fn stage_goal_backed_request_with_identity_in_txn(
         .context("goal-backed request requires a stable retry_key")?;
     let staged = {
         use gents_protocol::document_query::{
-            fields::agent_request as fields, Filter, Query, Selection,
+            fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
         };
         let rendered = Query::select(
             Selection::doc_id()
                 .field(fields::REQUEST_ID)
                 .field(fields::SESSION_ID),
         )
+        .filter(filed_under_session(&request.node_did, &request.session_id))
         .filter(Filter::eq(fields::RETRY_KEY, retry_key))
         .limit(2)
         .render();

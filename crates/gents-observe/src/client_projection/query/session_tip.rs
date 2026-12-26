@@ -408,15 +408,19 @@ mod tests {
             ConfigAccess::write_local(
                 &node,
                 "test.tip_seed",
-                &format!("mutation {{ {mutations} }}"),
+                &gents_store::test_support::filed_rows(
+                    &node,
+                    &format!("mutation {{ {mutations} }}"),
+                )
+                .await,
             )
             .await
             .unwrap();
         }
-        ConfigAccess::write_local(&node, "test.tip_history", r#"mutation {
+        ConfigAccess::write_local(&node, "test.tip_history", &gents_store::test_support::filed_rows(&node, r#"mutation {
             create_AgentOutputSegment(input: {node_did:"agent", session_id:"session",
                 request_doc_id:"completed", source:{kind:"not_a_source"}, payload:"historic"}) { _docID }
-        }"#).await.unwrap();
+        }"#).await).await.unwrap();
         for (id, state) in [
             ("completed", RequestLifecycleState::Completed),
             ("active", RequestLifecycleState::Processing),
@@ -517,15 +521,14 @@ mod tests {
             .unwrap();
         ConfigAccess::write_local(
             &node,
-            "test.tip_open_stream",
-            r#"mutation { create_AgentOutputSegment(input: {
+            "test.tip_open_stream", &gents_store::test_support::filed_rows(&node, r#"mutation { create_AgentOutputSegment(input: {
                 node_did: "agent", session_id: "session", request_doc_id: "doc-head",
                 requester_did: "reader",
                 source: {kind: "provider_turn", scope: "inference.0", turn_index: 0, attempt: 0}, ordinal: 0,
                 writer: {kind: "request_execution", execution_generation: "generation-1"},
                 runs: [{stream: 0, bytes: 5, declaration: {block_index: 0, part_index: 0, payload: {kind: "text"}}}],
                 payload: "hello", created_at: "2026-09-30T00:00:00Z"
-            }) { _docID } }"#,
+            }) { _docID } }"#).await,
         )
         .await
         .unwrap();

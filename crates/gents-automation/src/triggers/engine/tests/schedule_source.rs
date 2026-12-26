@@ -828,6 +828,8 @@ async fn trigger_engine_enqueues_agent_request_for_due_schedule_e2e() {
     let node = Arc::new(
         defra_node::Node::builder()
             .with_node_identity_did(behavior.node_did())
+            .with_node_acp_owner(behavior.node_did())
+            .with_node_acp_enabled()
             .with_http(defra_node::HttpConfig::with_listener(listener).unwrap())
             .build()
             .await
@@ -835,6 +837,17 @@ async fn trigger_engine_enqueues_agent_request_for_due_schedule_e2e() {
     );
     ensure_runtime_schemas(node.as_ref()).await.unwrap();
     let owner_did = behavior.node_did().to_string();
+    gents_store::test_support::grant_operator_user(&node, runtime.as_ref(), &user).await;
+    gents_store::identity::GrantSet::AgentBaseline
+        .grant(
+            &gents_store::config_client::ConfigAccess::local_as(
+                node.clone(),
+                identity::Did::new(&owner_did).unwrap(),
+            ),
+            &identity::Did::new(&behavior.agent_did).unwrap(),
+        )
+        .await
+        .unwrap();
     let past = (Utc::now() - ChronoDuration::seconds(1)).to_rfc3339();
     let endpoint = gents_store::config_client::GraphqlEndpoint::as_principal(
         format!("http://{address}/api/v0/graphql"),

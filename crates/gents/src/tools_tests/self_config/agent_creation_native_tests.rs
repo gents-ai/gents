@@ -1984,18 +1984,40 @@ async fn agent_creates_and_configures_child_with_native_ownership() -> Result<()
         inference_slots: std::collections::BTreeMap::from([("model".into(), "profile".into())]),
         expected_digest: None,
     };
-    let pack: Value = serde_json::from_str(
-        &installer
-            .documents(
-                gents_protocol::operations::pack::PackOperation::Install,
-                &args,
-                &distribution,
-                true,
-                Default::default(),
-                &[],
-            )
-            .await?,
-    )?;
+    let install = || {
+        installer.documents(
+            gents_protocol::operations::pack::PackOperation::Install,
+            &args,
+            &distribution,
+            true,
+            Default::default(),
+            &[],
+        )
+    };
+    let refused = install().await.unwrap_err();
+    assert!(
+        format!("{refused:#}").contains("only an administrator of the Node adds an Agent"),
+        "{refused:#}"
+    );
+    user_access
+        .transact_write("test.agent_creator.pack_administration", |txn| {
+            let (runtime, creator) = (&runtime, &creator);
+            Box::pin(async move {
+                gents_documents::grant_node_administration(txn, runtime.did(), &creator.agent_did)
+                    .await
+            })
+        })
+        .await?;
+    let pack: Value = serde_json::from_str(&install().await?)?;
+    user_access
+        .transact_write("test.agent_creator.pack_administration_revoked", |txn| {
+            let (runtime, creator) = (&runtime, &creator);
+            Box::pin(async move {
+                gents_documents::revoke_node_administration(txn, runtime.did(), &creator.agent_did)
+                    .await
+            })
+        })
+        .await?;
     let pack_child = pack["install"]["agents"]["worker"]
         .as_str()
         .context("pack child missing")?;

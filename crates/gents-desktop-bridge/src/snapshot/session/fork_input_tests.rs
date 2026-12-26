@@ -119,17 +119,21 @@ async fn real_fork_reads_exact_input_metadata_and_preserves_provider_history() {
             r#"mutation {{ create_AgentSession(input: {{node_did:"{amy}", agent_did:"{agent}", session_id:"source", created_at:"2026-10-26T00:00:00Z"}}) {{ _docID }} }}"#
         ),
     ] {
-        ConfigAccess::write_local(&node, "test.fork_input", &mutation)
-            .await
-            .unwrap();
+        ConfigAccess::write_local(
+            &node,
+            "test.fork_input",
+            &gents_store::test_support::filed_rows(&node, &mutation).await,
+        )
+        .await
+        .unwrap();
     }
-    let response = ConfigAccess::write_local(&node, "test.fork_input", &format!(r#"mutation {{
+    let response = ConfigAccess::write_local(&node, "test.fork_input", &gents_store::test_support::filed_rows(&node, &format!(r#"mutation {{
         create_AgentRequest(input: {{purpose:"normal", node_did:"{amy}", agent_did:"{agent}",
             request_id:"goal-continuation", session_id:"source", lifecycle_state:"completed",
             caused_by_trigger_kind:"goal", caused_by_trigger_id:"goal",
             input:{{queue:{{source:"goal",policy:"coalesce",key:"goal:source"}},goal_continuation:{{sequence:3,wrapup:false}}}},
             created_at:"2026-10-26T00:00:00Z"}}) {{ _docID }}
-    }}"#)).await.unwrap();
+    }}"#)).await).await.unwrap();
     let request_doc = gents_store::graphql::created_doc_id(&response, "AgentRequest").unwrap();
     let mut rows = ClientStoreRows::default();
     push_canonical_text_message(
@@ -152,7 +156,12 @@ async fn real_fork_reads_exact_input_metadata_and_preserves_provider_history() {
             let response = txn
                 .execute_with_variables(
                     CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                    &output_segment_create_variables(&segment)?,
+                    &gents_store::test_support::filed_variables_in_txn(
+                        txn,
+                        "AgentOutputSegment",
+                        output_segment_create_variables(&segment)?,
+                    )
+                    .await,
                 )
                 .await?;
             let close = gents_store::graphql::created_doc_id(&response, "AgentOutputSegment")?;
@@ -161,7 +170,12 @@ async fn real_fork_reads_exact_input_metadata_and_preserves_provider_history() {
             }
             txn.execute_with_variables(
                 CREATE_AGENT_MESSAGE_MUTATION,
-                &transcript_message_create_variables(&header)?,
+                &gents_store::test_support::filed_variables_in_txn(
+                    txn,
+                    "AgentMessage",
+                    transcript_message_create_variables(&header)?,
+                )
+                .await,
             )
             .await?;
             Ok::<_, anyhow::Error>(())

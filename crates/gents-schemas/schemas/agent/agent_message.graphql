@@ -1,4 +1,9 @@
-type AgentMessage @policy(id: "$household", resource: "children") @index(fields: ["node_did", "session_id", "sequence"], unique: true) {
+type AgentMessage
+  @governed(root: "gents")
+  @policy(id: "$household", resource: "children")
+  @index(fields: ["sequence", "_filed_underID"], unique: true)
+  @index(fields: ["node_did", "session_id", "sequence"]) {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
     message_key: String @index @immutable
     session_id: String @index @immutable
     session_doc_id: String @immutable

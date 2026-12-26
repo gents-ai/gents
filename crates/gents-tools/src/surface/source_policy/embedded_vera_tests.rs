@@ -17,7 +17,7 @@ use gents_store::local::backend_protection::{
 };
 use gents_store::local::document_acp::{DocumentAcp, DocumentAcpError};
 
-const RESOURCE: &str = "secret_configuration";
+const RESOURCE: &str = "configuration";
 const DOCUMENT: &str = "bae-embedded-vera-owner-only";
 const AGENT_DOCUMENT: &str = "bae-embedded-vera-agent-owned";
 

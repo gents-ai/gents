@@ -292,7 +292,8 @@ async fn load_message_header_ids(
     requester_did: Option<&str>,
     extra_filter: &str,
 ) -> Result<Vec<String>> {
-    let scope = gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
+    let scope =
+        gents_protocol::session::filed_session_scope_filter(node_did, session_id, requester_did);
     let query = format!(
         r#"{{
             AgentMessage(
@@ -402,7 +403,8 @@ async fn load_tool_observations(
     extra_args: &str,
     extra_filter: &str,
 ) -> Result<Vec<ToolLifecycleObservation>> {
-    let scope = gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
+    let scope =
+        gents_protocol::session::filed_session_scope_filter(node_did, session_id, requester_did);
     let query = format!(
         r#"{{
             AgentToolCall(
@@ -724,16 +726,62 @@ pub(super) fn resolve_tool_payloads_indexed(
     Ok(row)
 }
 
+/// The requests in batches that each share one session, with the filter for the
+/// rows filed under it. A request the reader cannot see has no session here,
+/// so nothing is read for it.
+async fn filed_request_batches(
+    access: &ConfigAccess,
+    request_doc_ids: &[String],
+) -> Result<Vec<(String, Vec<String>)>> {
+    use gents_protocol::document_query::{
+        fields::agent_request as fields, Filter, Query, Selection,
+    };
+    let mut sessions = BTreeMap::<(String, String), BTreeSet<String>>::new();
+    for batch in request_doc_ids.chunks(REQUEST_DOC_BATCH_SIZE) {
+        let query = Query::select(
+            Selection::doc_id()
+                .field(fields::NODE_DID)
+                .field(fields::SESSION_ID),
+        )
+        .filter(Filter::any_of(fields::DOC_ID, batch))
+        .render();
+        let response = access.read(&query).await?;
+        for row in response
+            .pointer("/data/AgentRequest")
+            .and_then(serde_json::Value::as_array)
+            .context("timeline request sessions query omitted rows")?
+        {
+            let text = |field: &str| row.get(field).and_then(serde_json::Value::as_str);
+            if let (Some(doc_id), Some(node_did), Some(session_id)) =
+                (text("_docID"), text("node_did"), text("session_id"))
+            {
+                sessions
+                    .entry((node_did.to_owned(), session_id.to_owned()))
+                    .or_default()
+                    .insert(doc_id.to_owned());
+            }
+        }
+    }
+    Ok(sessions
+        .into_iter()
+        .flat_map(|((node_did, session_id), requests)| {
+            let filed_under = gents_protocol::session::filed_under_filter(&node_did, &session_id);
+            requests
+                .into_iter()
+                .collect::<Vec<_>>()
+                .chunks(REQUEST_DOC_BATCH_SIZE)
+                .map(|batch| (filed_under.clone(), batch.to_vec()))
+                .collect::<Vec<_>>()
+        })
+        .collect())
+}
+
 pub async fn load_timeline_inference_calls_for_requests(
     access: &ConfigAccess,
     request_doc_ids: &[String],
 ) -> Result<Vec<TimelineInferenceCallRow>> {
-    const BATCH_SIZE: usize = 128;
     let mut rows = Vec::new();
-    for batch in request_doc_ids.chunks(BATCH_SIZE) {
-        if batch.is_empty() {
-            continue;
-        }
+    for (filed_under, batch) in filed_request_batches(access, request_doc_ids).await? {
         let request_ids = batch
             .iter()
             .map(|id| format!("\"{}\"", escape_graphql_string(id)))
@@ -742,7 +790,7 @@ pub async fn load_timeline_inference_calls_for_requests(
         let query = format!(
             r#"{{
             InferenceCall(
-                filter: {{ request_doc_id: {{ _in: [{request_ids}] }} }}
+                filter: {{ request_doc_id: {{ _in: [{request_ids}] }}, {filed_under} }}
             ) {{
                 _docID
                 call_id
@@ -829,10 +877,11 @@ pub(super) async fn load_timeline_rendered_requests_for_requests(
     }
     let requester_did = requester_did.unwrap_or_default();
     let scope = format!(
-        r#"node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }}, requester_did: {{ _eq: "{}" }}"#,
+        r#"node_did: {{ _eq: "{}" }}, session_id: {{ _eq: "{}" }}, requester_did: {{ _eq: "{}" }}, {}"#,
         escape_graphql_string(node_did),
         escape_graphql_string(session_id),
         escape_graphql_string(requester_did),
+        gents_protocol::session::filed_under_filter(node_did, session_id),
     );
     let mut rows = Vec::new();
     for batch in request_doc_ids.chunks(REQUEST_DOC_BATCH_SIZE) {
@@ -883,36 +932,6 @@ pub(super) async fn load_timeline_rendered_requests_for_requests(
     Ok(rows)
 }
 
-pub(super) async fn load_timeline_rendered_requests_for_request(
-    access: &ConfigAccess,
-    request_id: &str,
-) -> Result<Vec<TimelineRenderedRequestRow>> {
-    let query = format!(
-        r#"{{
-            RenderedRequest(
-                filter: {{ request_id: {{ _eq: "{}" }} }},
-                order: {{ created_at: ASC }}
-            ) {{
-                _docID
-                capture_key
-                request_doc_id
-                request_id
-                session_id
-                capture_scope
-                turn_index
-                attempt
-                capture_version
-                model_name
-                source
-                provenance_json
-                created_at
-            }}
-        }}"#,
-        escape_graphql_string(request_id)
-    );
-    load_rows(access, "RenderedRequest", &query).await
-}
-
 pub(super) async fn load_timeline_compactions_for_requests(
     access: &ConfigAccess,
     node_did: &str,
@@ -923,7 +942,8 @@ pub(super) async fn load_timeline_compactions_for_requests(
     if request_doc_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let scope = gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
+    let scope =
+        gents_protocol::session::filed_session_scope_filter(node_did, session_id, requester_did);
     let mut rows = Vec::new();
     for batch in request_doc_ids.chunks(REQUEST_DOC_BATCH_SIZE) {
         if batch.is_empty() {
@@ -977,12 +997,8 @@ pub async fn load_timeline_provider_context_reductions_for_requests(
     access: &ConfigAccess,
     request_doc_ids: &[String],
 ) -> Result<Vec<TimelineProviderContextReductionRow>> {
-    const BATCH_SIZE: usize = 128;
     let mut rows = Vec::new();
-    for batch in request_doc_ids.chunks(BATCH_SIZE) {
-        if batch.is_empty() {
-            continue;
-        }
+    for (filed_under, batch) in filed_request_batches(access, request_doc_ids).await? {
         let request_ids = batch
             .iter()
             .map(|id| format!("\"{}\"", escape_graphql_string(id)))
@@ -991,7 +1007,7 @@ pub async fn load_timeline_provider_context_reductions_for_requests(
         let query = format!(
             r#"{{
             ProviderContextReduction(
-                filter: {{ request_doc_id: {{ _in: [{request_ids}] }} }}
+                filter: {{ request_doc_id: {{ _in: [{request_ids}] }}, {filed_under} }}
             ) {{
                 _docID
                 reduction_key
@@ -1048,12 +1064,14 @@ pub async fn load_timeline_provider_context_reductions_for_requests(
 
 pub(super) async fn load_timeline_rendered_request_refs(
     access: &ConfigAccess,
+    node_did: &str,
+    session_id: &str,
     request_doc_id: &str,
 ) -> Result<Vec<TimelineRenderedRequestRef>> {
     let query = format!(
         r#"{{
             RenderedRequest(
-                filter: {{ request_doc_id: {{ _eq: "{}" }} }},
+                filter: {{ request_doc_id: {{ _eq: "{}" }}, {} }},
                 order: {{ created_at: ASC }}
             ) {{
                 _docID
@@ -1061,7 +1079,8 @@ pub(super) async fn load_timeline_rendered_request_refs(
                 request_commit_cid
             }}
         }}"#,
-        escape_graphql_string(request_doc_id)
+        escape_graphql_string(request_doc_id),
+        gents_protocol::session::filed_under_filter(node_did, session_id)
     );
     load_rows(access, "RenderedRequest", &query).await
 }

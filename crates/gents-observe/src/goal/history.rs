@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use gents_protocol::session::FILED_UNDER_ID;
 use gents_session::goal_history::{
     load_goal_composite_commits, load_goal_doc_ids_for_session, load_goal_snapshots, GoalDocument,
 };
@@ -72,20 +73,23 @@ pub(crate) fn assignment_history_read(
     node_did: &str,
     session_id: &str,
 ) -> gents_session::request::hooks::hook::Query {
-    gents_session::request::hooks::hook::Query::select("Goal", ASSIGNMENT_IDENTITY_FIELDS)
-        .eq("node_did", node_did)
-        .eq("session_id", session_id)
-        .revisions(GOAL_FIELDS)
+    gents_session::request::hooks::hook::Query::select(
+        "Goal",
+        format!("{ASSIGNMENT_IDENTITY_FIELDS} {FILED_UNDER_ID}"),
+    )
+    .eq("node_did", node_did)
+    .eq("session_id", session_id)
+    .revisions(GOAL_FIELDS)
 }
 
 /// The assignment versions the rows of `assignment_history_read` show. A
 /// version's snapshot holds its assignment identity only.
-pub(crate) fn assignment_versions_from_rows(
+pub(crate) fn assignment_versions_from_rows<'a>(
     expected_node_did: &str,
     expected_session_id: &str,
-    rows: &[gents_session::request::hooks::effect::Row],
+    rows: impl IntoIterator<Item = &'a gents_session::request::hooks::effect::Row>,
 ) -> Result<Vec<GoalAssignmentVersion>> {
-    let mut versions = Vec::with_capacity(rows.len());
+    let mut versions = Vec::new();
     for row in rows {
         let revision = row
             .value

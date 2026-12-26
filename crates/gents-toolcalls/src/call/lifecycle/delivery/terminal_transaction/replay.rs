@@ -26,7 +26,7 @@ pub(super) async fn competing_terminal_permits(
         tool_id,
         name,
         message_sequence,
-        requester_filter,
+        filed_scope,
         expected,
         fields,
         terminal_status,
@@ -40,7 +40,7 @@ pub(super) async fn competing_terminal_permits(
             _docID: {{ _eq: "{tool}" }}, request_doc_id: {{ _eq: "{request}" }},
             session_id: {{ _eq: "{session}" }}, node_did: {{ _eq: "{agent}" }},
             tool_call_id: {{ _eq: "{tool_id}" }}, tool_name: {{ _eq: "{name}" }},
-            message_sequence: {{ _eq: {message_sequence} }}{requester_filter}
+            message_sequence: {{ _eq: {message_sequence} }}{filed_scope}
         }}, limit: 2) {{ lifecycle_state status tool_failure_class cancel_cause terminal_output }} }}"#
             ))
             .await?;
@@ -100,14 +100,15 @@ pub(super) async fn delivery_replay_permits(
         session,
         tool_id,
         name,
-        requester_filter,
+        filed_scope,
         ..
     } = terminalization;
     let delivery_key = tool_delivery_key(session_id, tool_doc_id);
     let delivery_key_escaped = escape_graphql_string(&delivery_key);
     let (source, writer) = tool_output_identity(tool_doc_id);
+    let filed_under = gents_protocol::session::filed_under_filter(node_did, session_id);
     let existing = txn.execute(&format!(
-        r#"{{ AgentMessage(filter: {{ message_key: {{ _eq: "{delivery_key_escaped}" }}, session_id: {{ _eq: "{session}" }}, node_did: {{ _eq: "{agent}" }} }}, limit: 2) {{ {AGENT_MESSAGE_FIELDS} }} }}"#
+        r#"{{ AgentMessage(filter: {{ message_key: {{ _eq: "{delivery_key_escaped}" }}, session_id: {{ _eq: "{session}" }}, node_did: {{ _eq: "{agent}" }}, {filed_under} }}, limit: 2) {{ {AGENT_MESSAGE_FIELDS} }} }}"#
     )).await?;
     let existing_rows = existing["data"]["AgentMessage"]
         .as_array()
@@ -153,7 +154,7 @@ pub(super) async fn delivery_replay_permits(
             _docID: {{ _eq: "{tool}" }}, request_doc_id: {{ _eq: "{request}" }},
             session_id: {{ _eq: "{session}" }}, node_did: {{ _eq: "{agent}" }},
             tool_call_id: {{ _eq: "{tool_id}" }}, tool_name: {{ _eq: "{name}" }},
-            message_sequence: {{ _eq: {message_sequence} }}{requester_filter}
+            message_sequence: {{ _eq: {message_sequence} }}{filed_scope}
         }}, limit: 2) {{ lifecycle_state status tool_failure_class cancel_cause terminal_output }} }}"#
                 ))
                 .await?;
@@ -289,7 +290,7 @@ pub(super) async fn closed_source_permits(
         session,
         tool_id,
         name,
-        requester_filter,
+        filed_scope,
         ..
     } = terminalization;
     let (_, writer) = tool_output_identity(tool_doc_id);
@@ -304,7 +305,7 @@ pub(super) async fn closed_source_permits(
             _docID: {{ _eq: "{tool}" }}, request_doc_id: {{ _eq: "{request}" }},
             session_id: {{ _eq: "{session}" }}, node_did: {{ _eq: "{agent}" }},
             tool_call_id: {{ _eq: "{tool_id}" }}, tool_name: {{ _eq: "{name}" }},
-            message_sequence: {{ _eq: {message_sequence} }}{requester_filter}
+            message_sequence: {{ _eq: {message_sequence} }}{filed_scope}
         }}, limit: 2) {{ lifecycle_state status tool_failure_class cancel_cause terminal_output }} }}"#
             ))
             .await?;

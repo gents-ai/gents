@@ -493,3 +493,133 @@ async fn explain_records_broken_filter_as_structured_failure() -> Result<()> {
     home.store.node.shutdown().await?;
     Ok(())
 }
+
+/// The request a receipt names is the one filed in the receipt's session.
+#[nuclei::test]
+async fn explain_follows_the_request_filed_in_the_receipts_session() -> Result<()> {
+    let home = SignedHome::start("trigger-explain-request", Extensions::none()).await;
+    let node_did = home.node_did().to_owned();
+    let agent = home.create_agent("Worker", &AdmitAllProfiles).await;
+    home.node_access()
+        .add_collection("type Parcel { title: String }")
+        .await?;
+    apply(
+        &home.user_access,
+        vec![
+            (
+                Collection::Task,
+                json!({
+                    "node_did": node_did, "task_id": "parcel-task",
+                    "agent_did": agent.agent_did, "prompt_template": "handle {{ doc.title }}",
+                }),
+            ),
+            (
+                Collection::EventSource,
+                json!({
+                    "node_did": node_did, "event_source_id": "parcel-src",
+                    "source_collection": "Parcel", "event_kind": "created",
+                }),
+            ),
+            (
+                Collection::Trigger,
+                json!({
+                    "node_did": node_did, "trigger_id": "parcel-trig", "task_id": "parcel-task",
+                    "source": { "kind": "event", "event_source_id": "parcel-src" },
+                }),
+            ),
+        ],
+    )
+    .await?;
+    let created = home
+        .node_access()
+        .write(
+            "test.trigger_explain.create_parcel",
+            "mutation { create_Parcel(input: { title: \"hello\" }) { _docID } }",
+        )
+        .await?;
+    let doc_id = gents_store::graphql::created_doc_id(&created, "Parcel")?;
+    let identity = FireIdentity {
+        owner_did: node_did.clone(),
+        trigger_id: "parcel-trig".into(),
+        source_collection: "Parcel".into(),
+        source_doc_id: doc_id.clone(),
+    };
+    let access = &home.user_access;
+    let (worker, node) = (agent.agent_did.as_str(), node_did.as_str());
+    let file = |collection: &'static str, schema: &'static str, filed: &'static str, row: Value| async move {
+        let mut parent = row.clone();
+        parent["session_id"] = filed.into();
+        parent["node_did"] = node.into();
+        parent["agent_did"] = worker.into();
+        let parent = gents_store::test_support::filed_input_as(access, collection, parent).await;
+        let mut row = row;
+        row["_filed_underID"] = parent["_filed_underID"].clone();
+        access
+            .transact_write("test.trigger_explain.file", |txn| {
+                let input = json!({ "input": &row });
+                Box::pin(async move {
+                    txn.execute_client_signed_create(
+                        &format!("mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"),
+                        &input,
+                        schema,
+                    )
+                    .await
+                    .map(|_| ())
+                })
+            })
+            .await
+    };
+    let request = |state: &str| {
+        json!({
+            "purpose": "normal", "node_did": node_did, "agent_did": agent.agent_did,
+            "session_id": "fired", "request_id": "fired-request", "content": "hello",
+            "retry_key": state, "lifecycle_state": state, "created_at": "2026-01-01T00:00:00Z",
+        })
+    };
+    file(
+        "TriggerFire",
+        gents_protocol::schemas::TRIGGER_FIRE,
+        "fired",
+        json!({
+            "fire_key": identity.fire_key(), "owner_did": node_did,
+            "trigger_id": identity.trigger_id, "source_collection": "Parcel",
+            "source_doc_id": doc_id, "task_id": "parcel-task", "request_id": "fired-request",
+            "session_id": "fired", "created_at": "2026-01-01T00:00:00Z",
+        }),
+    )
+    .await?;
+    let explain = || async {
+        access
+            .transact_readonly("test.trigger_explain.request", |txn| {
+                let (owner, doc_id) = (node_did.as_str(), doc_id.as_str());
+                Box::pin(async move {
+                    explain_trigger_in_txn(txn, owner, "parcel-trig", Some(doc_id)).await
+                })
+            })
+            .await
+    };
+
+    let schema = gents_protocol::schemas::AGENT_REQUEST;
+    let mut names_another_node = request("interrupted");
+    names_another_node["node_did"] = "did:key:elsewhere".into();
+    for (session, row) in [
+        ("elsewhere", request("failed")),
+        ("fired", names_another_node),
+    ] {
+        file("AgentRequest", schema, session, row).await?;
+        let missing = explain().await?;
+        assert_eq!(
+            step(&missing, "request")["detail"],
+            "request fired-request is missing"
+        );
+    }
+    file("AgentRequest", schema, "fired", request("completed")).await?;
+    let found = explain().await?;
+    assert_eq!(step(&found, "request")["status"], json!("passed"));
+    assert_eq!(
+        step(&found, "request")["detail"],
+        "request fired-request is completed"
+    );
+    home.store.node.shutdown().await?;
+    Ok(())
+}

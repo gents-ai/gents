@@ -123,9 +123,10 @@ async fn seed_raw(access: &ConfigAccess, input: Value) {
     let did = input["node_did"].as_str().unwrap().to_owned();
     access
         .transact_write("test.seed_raw", |txn| {
-            let input = input.clone();
+            let mut input = input.clone();
             let did = did.clone();
             Box::pin(async move {
+                input["_nodeID"] = gents_documents::registered_node_doc_in_txn(txn, &did).await?.into();
                 let response = txn.execute_client_signed_create(
                     "mutation($input: OAuthCredentialMutationInputArg!) { create_OAuthCredential(input: $input) { _docID } }",
                     &json!({ "input": input }),

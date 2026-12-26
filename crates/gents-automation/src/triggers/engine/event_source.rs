@@ -67,7 +67,7 @@ fn captured_source_field(doc: &serde_json::Value, field: &str) -> anyhow::Result
 
 #[cfg(test)]
 pub(super) use super::event_delivery::group_candidate_eligible;
-use super::event_delivery::{self, Delivery, GroupOutcome, GROUP_RECOVERY_PAGE_SIZE};
+use super::event_delivery::{self, Delivery, GroupOutcome};
 
 fn take_due_group_batch(
     mut due: Vec<GroupTrackingKey>,
@@ -783,23 +783,14 @@ impl EventSource {
             let rows = nuclei::select! {
                 biased;
                 _ = self.cancel.cancelled() => anyhow::bail!("event source seeding cancelled"),
-                rows = super::event_delivery::source_scan::load_source_rows(&access, collection,
-                    (collection == "CallbackResult").then_some("parent_linked"), None) => rows?,
+                rows = super::event_delivery::source_scan::load_source_rows(&access, collection, None, None) => rows?,
             };
             let actor_seen = visible_by_actor.entry(actor.clone()).or_default();
             for row in rows {
                 let id = row["_docID"]
                     .as_str()
                     .context("event source seed lacks document ID")?;
-                if collection == "CallbackResult" && row["parent_linked"].as_bool() != Some(true) {
-                    let pending = triggers_by_actor.get(&actor).into_iter().flatten().cloned();
-                    deferred_by_doc
-                        .entry(id.to_owned())
-                        .or_default()
-                        .extend(pending);
-                } else {
-                    actor_seen.insert(id.to_owned());
-                }
+                actor_seen.insert(id.to_owned());
             }
         }
         for ((actor, filter, field), correlated_trigger_ids) in correlation_probes {
@@ -1512,7 +1503,7 @@ impl EventSource {
         let (_, logical_trigger_id) =
             gents_protocol::trigger_delivery::split_scoped_automation_key(&trigger.trigger_id);
         let query = Query::select(
-            Selection::new()
+            Selection::doc_id()
                 .field(fields::CAUSED_BY_CORRELATION)
                 .field(fields::REQUEST_ID)
                 .field(fields::RETRY_KEY),
@@ -1521,9 +1512,8 @@ impl EventSource {
         .filter(Filter::eq(fields::AGENT_DID, &trigger.task.agent_did))
         .filter(Filter::eq(fields::CAUSED_BY_TRIGGER_ID, logical_trigger_id))
         .filter(Filter::any_of(fields::CAUSED_BY_CORRELATION, correlations))
-        .limit(GROUP_RECOVERY_PAGE_SIZE as u64)
         .render();
-        let response = match access.read(&query).await {
+        let response = match super::production_materializer::own_requests(access, &query).await {
             Ok(response) => response,
             Err(error) => {
                 tracing::warn!(
@@ -1567,46 +1557,25 @@ impl EventSource {
                 (key, correlation.clone())
             })
             .collect::<RapidHashMap<_, _>>();
-        use gents_protocol::document_query::{
-            fields::event_group_state as fields, Filter, Query, Selection,
-        };
-        let query = Query::select(
-            Selection::new()
-                .field(fields::GROUP_KEY)
-                .field(fields::QUIESCED_AT),
-        )
-        .filter(Filter::eq(fields::NODE_DID, delivery.owner()))
-        .filter(Filter::any_of(
-            fields::GROUP_KEY,
-            keys_to_correlations.keys(),
-        ))
-        .limit(GROUP_RECOVERY_PAGE_SIZE as u64)
-        .render();
-        let response = match access.read(&query).await {
-            Ok(response) => response,
+        let keys = keys_to_correlations
+            .keys()
+            .map(String::as_str)
+            .collect::<Vec<_>>();
+        match event_delivery::quiesced_groups(access, delivery, &keys).await {
+            Ok(quiesced) => keys_to_correlations
+                .into_iter()
+                .filter(|(key, _)| quiesced.contains(key))
+                .map(|(_, correlation)| correlation)
+                .collect(),
             Err(error) => {
                 tracing::warn!(
                     consumer = ?delivery.consumer(),
                     error = %error,
                     "event-trigger durable quiescence prune failed; invalid groups may be rechecked",
                 );
-                return RapidHashSet::new();
+                RapidHashSet::new()
             }
-        };
-        response
-            .get("data")
-            .and_then(|data| data.get("EventGroupState"))
-            .and_then(serde_json::Value::as_array)
-            .into_iter()
-            .flatten()
-            .filter(|row| row.get("quiesced_at").is_some_and(|value| !value.is_null()))
-            .filter_map(|row| {
-                row.get("group_key")
-                    .and_then(serde_json::Value::as_str)
-                    .and_then(|key| keys_to_correlations.get(key))
-                    .cloned()
-            })
-            .collect()
+        }
     }
 
     async fn recover_trigger_group_page(
@@ -2007,28 +1976,6 @@ impl EventSource {
                     continue;
                 }
             };
-            match event_delivery::callback_result_ready(&access, collection_name, source_doc_id)
-                .await
-            {
-                Ok(true) => {}
-                Ok(false) => {
-                    build.correlation_pending = true;
-                    build.deferred.push((
-                        trigger.trigger_id.clone(),
-                        "callback parent link".to_owned(),
-                    ));
-                    continue;
-                }
-                Err(error) => {
-                    tracing::warn!(trigger_id = %trigger.trigger_id, %error, "callback result readiness unavailable");
-                    build.correlation_pending = true;
-                    build.deferred.push((
-                        trigger.trigger_id.clone(),
-                        "callback parent link".to_owned(),
-                    ));
-                    continue;
-                }
-            }
             let probe_outcome = match self.probe_filter(&access, source_doc_id, &trigger).await {
                 Ok(probe) => ProbeOutcomeKind::from_source_probe(probe.outcome()),
                 Err(err) => {

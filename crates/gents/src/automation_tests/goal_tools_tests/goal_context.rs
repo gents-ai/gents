@@ -44,7 +44,8 @@ async fn request(
     let response = access
         .write(
             "test.goal_tool_signed_request",
-            &request.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(access, &request.graphql_mutation().unwrap())
+                .await,
         )
         .await
         .unwrap();
@@ -195,6 +196,7 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                             txn.execute_with_variables("mutation($doc: [ID!], $input: GoalMutationInputArg!) {update_Goal(docID: $doc, input: $input) {_docID}}", &json!({"doc":[doc],"input":input})).await?;
                             Ok(doc)
                         } else {
+                            let input = gents_store::test_support::filed_input_in_txn(txn, "Goal", input).await;
                             let response=txn.execute_with_variables("mutation($input: GoalMutationInputArg!) {create_Goal(input: $input) {_docID}}",&json!({"input":input})).await?;
                             gents_store::graphql::created_doc_id(&response,"Goal")
                         }
@@ -217,10 +219,10 @@ async fn generated_goal_tool_context_uses_the_signed_callers_assignment() {
                     )
                     .creation_key
                 };
-                access.write("test.goal_tool_original_claim", &format!(r#"mutation {{create_GoalCreationClaim(input: {{creation_key: "{}", goal_id: "{}", node_did: "{}", session_id: "{}", objective: "Original caller goal", created_at: "2026-10-21T00:00:00Z"}}) {{_docID}}}}"#,
+                access.write("test.goal_tool_original_claim", &gents_store::test_support::filed_rows_as(&access, &format!(r#"mutation {{create_GoalCreationClaim(input: {{creation_key: "{}", goal_id: "{}", node_did: "{}", session_id: "{}", objective: "Original caller goal", created_at: "2026-10-21T00:00:00Z"}}) {{_docID}}}}"#,
                     gents_store::graphql::escape_graphql_string(&creation_key),
                     gents_store::graphql::escape_graphql_string(&goal_id(identity.did(), &session, id)),
-                    gents_store::graphql::escape_graphql_string(identity.did()),gents_store::graphql::escape_graphql_string(&session))).await.unwrap();
+                    gents_store::graphql::escape_graphql_string(identity.did()),gents_store::graphql::escape_graphql_string(&session))).await).await.unwrap();
             }
             for id in &case.retire_documents {
                 agent_access

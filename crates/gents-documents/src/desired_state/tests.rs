@@ -174,13 +174,24 @@ where
 /// An out-of-band row for an InferenceBackend identity. Backends are stored as
 /// `InferenceBackendMetadata` (their credential lives apart), so an injected
 /// duplicate or drift targets that physical collection.
-fn backend_metadata_mutation(owner: &str, id: &str, name: &str) -> String {
-    format!(
-        r#"mutation {{ create_InferenceBackendMetadata(input: {{node_did: "{}", backend_id: "{}", name: "{}", provider_kind: "OpenAiCompatible", endpoint: "http://127.0.0.1:8000/v1", auth_kind: "unauthenticated", enabled: true}}) {{ _docID }} }}"#,
+async fn backend_metadata_mutation(
+    access: &ConfigAccess,
+    owner: &str,
+    id: &str,
+    name: &str,
+) -> Result<String> {
+    let node = access
+        .transact_readonly("test.backend_node", |txn| {
+            Box::pin(async move { crate::registered_node_doc_in_txn(txn, owner).await })
+        })
+        .await?;
+    Ok(format!(
+        r#"mutation {{ create_InferenceBackendMetadata(input: {{_nodeID: "{}", node_did: "{}", backend_id: "{}", name: "{}", provider_kind: "OpenAiCompatible", endpoint: "http://127.0.0.1:8000/v1", auth_kind: "unauthenticated", enabled: true}}) {{ _docID }} }}"#,
+        escape_graphql_string(&node),
         escape_graphql_string(owner),
         escape_graphql_string(id),
         escape_graphql_string(name),
-    )
+    ))
 }
 
 #[nuclei::test]
@@ -381,10 +392,12 @@ async fn ambiguous_scope_aborts_transaction_including_prior_staged_writes() -> R
         .write(
             "test.desired.duplicate",
             &backend_metadata_mutation(
+                &access,
                 "did:key:z6Mkmuzzq2Ea9TgVB5EnaeY655fERuo15hrBtsL2oT3arco7",
                 "z_duplicate",
                 "Distinct document",
-            ),
+            )
+            .await?,
         )
         .await?;
     assert!(apply(
@@ -508,7 +521,7 @@ async fn read_records_rejects_duplicate_live_documents_naming_them() -> Result<(
     access
         .write(
             "test.read_records.duplicate",
-            &backend_metadata_mutation(owner, "dup", "Second"),
+            &backend_metadata_mutation(&access, owner, "dup", "Second").await?,
         )
         .await?;
     let error = access

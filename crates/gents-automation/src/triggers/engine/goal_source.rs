@@ -856,14 +856,14 @@ impl GoalSource {
                 active: AgentRequest(
                     filter: {{
                         node_did: {{ _eq: "{node_did}" }},
-                        session_id: {{ _eq: "{session_id}" }},
+                        filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }}, session_id: {{ _eq: "{session_id}" }},
                         purpose: {{ _eq: "normal" }},
                         lifecycle_state: {{ _in: ["workspaceBindingPending", "pending", "claimed", "processing", "waitingForBackend", "resumingBackend"] }}
                     }},
                     limit: 1
                 ) {{ _docID }}
                 window: AgentRequest(
-                    filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }},
+                    filter: {{ node_did: {{ _eq: "{node_did}" }}, filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }}, session_id: {{ _eq: "{session_id}" }} }},
                     order: [{{ created_at: DESC }}, {{ request_id: DESC }}],
                     limit: {limit}
                 ) {{ {signed_fields} }}
@@ -950,7 +950,7 @@ impl GoalSource {
                                     filter: {{
                                         _docID: {{ _in: [{quoted}] }},
                                         node_did: {{ _eq: "{node_did}" }},
-                                        session_id: {{ _eq: "{session_id}" }}
+                                        filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }}, session_id: {{ _eq: "{session_id}" }}
                                     }}
                                 ) {{ {signed_fields} }}
                             }}"#
@@ -1009,7 +1009,7 @@ impl GoalSource {
                                     AgentRequest(
                                         filter: {{
                                             node_did: {{ _eq: "{node_did}" }},
-                                            session_id: {{ _eq: "{session_id}" }},
+                                            filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }}, session_id: {{ _eq: "{session_id}" }},
                                             purpose: {{ _eq: "normal" }},
                                             caused_by_parent_request_doc_id: {{ _eq: "{escaped_parent}" }},
                                             caused_by_trigger_kind: {{ _eq: "goal" }},
@@ -1069,7 +1069,7 @@ impl GoalSource {
             let next_query = format!(
                 r#"{{
                     AgentRequest(
-                        filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }}, _docID: {{ _nin: [{quoted}] }} }},
+                        filter: {{ node_did: {{ _eq: "{node_did}" }}, filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }}, session_id: {{ _eq: "{session_id}" }}, _docID: {{ _nin: [{quoted}] }} }},
                         order: [{{ created_at: DESC }}, {{ request_id: DESC }}],
                         limit: {limit}
                     ) {{ {signed_fields} }}
@@ -1127,11 +1127,12 @@ impl GoalSource {
     ) -> Result<bool> {
         let rendered = {
             use gents_protocol::document_query::{
-                fields::agent_request as fields, Filter, Query, Selection,
+                fields::agent_request as fields, filed_under_session, Filter, Query, Selection,
             };
             Query::select(Selection::doc_id())
                 .filter(Filter::eq(fields::NODE_DID, &goal.node_did))
                 .filter(Filter::eq(fields::SESSION_ID, &goal.session_id))
+                .filter(filed_under_session(&goal.node_did, &goal.session_id))
                 .filter(Filter::eq(fields::PURPOSE, "normal"))
                 .filter(Filter::eq(fields::CAUSED_BY_TRIGGER_ID, &goal.goal_id))
                 .filter(Filter::eq(fields::CAUSED_BY_TRIGGER_KIND, "goal"))
@@ -1180,24 +1181,27 @@ impl GoalSource {
                 .as_deref()
                 .context("Goal activity session missing")?,
         );
+        let filed_under = format!(
+            r#"filed_under: {{ node_did: {{ _eq: "{owner}" }}, session_id: {{ _eq: "{session}" }} }}"#
+        );
         let shape_fields = gents_protocol::output::rows::AGENT_OUTPUT_SEGMENT_SHAPE_FIELDS;
         let segment_fields = gents_protocol::output::rows::AGENT_OUTPUT_SEGMENT_FIELDS;
         let access = ConfigAccess::local_as(self.node.clone(), actor.clone());
         let query = format!(
             r#"{{
                 InferenceCall(
-                    filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }}, call_state: {{ _eq: "completed" }} }},
+                    filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }}, {filed_under}, call_state: {{ _eq: "completed" }} }},
                     limit: 1
                 ) {{ call_id }}
-                turn_calls: AgentToolCall(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }} }}) {{
+                turn_calls: AgentToolCall(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }}, {filed_under} }}) {{
                     _docID tool_name tool_call_id lifecycle_state deadline_at
                 }}
-                unavailable_controls: AgentToolCall(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }},
+                unavailable_controls: AgentToolCall(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }}, {filed_under},
                     node_did: {{ _eq: "{owner}" }}, requester_did: {{ _eq: "{requester}" }}, session_id: {{ _eq: "{session}" }},
                     tool_name: {{ _eq: "goal" }},
                     lifecycle_state: {{ _eq: "failed" }}, tool_failure_class: {{ _eq: "serviceUnavailable" }}
                 }}, limit: 1) {{ _docID }}
-                provider_shapes: AgentOutputSegment(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }}, source_key: {{ _like: "provider_turn:%" }} }}) {{ {shape_fields} }}
+                provider_shapes: AgentOutputSegment(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }}, {filed_under}, source_key: {{ _like: "provider_turn:%" }} }}) {{ {shape_fields} }}
             }}"#
         );
         let response = access.execute(&query).await?;
@@ -1286,7 +1290,7 @@ impl GoalSource {
                     .collect::<Vec<_>>()
                     .join(", ");
                 roots.push(format!(
-                    r#"call_segments: AgentOutputSegment(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }}, source_key: {{ _in: [{quoted_keys}] }} }}) {{ {segment_fields} }}"#
+                    r#"call_segments: AgentOutputSegment(filter: {{ request_doc_id: {{ _eq: "{request_doc_id}" }}, {filed_under}, source_key: {{ _in: [{quoted_keys}] }} }}) {{ {segment_fields} }}"#
                 ));
             }
             if !roots.is_empty() {
@@ -1357,13 +1361,18 @@ impl GoalSource {
         &self,
         actor: &identity::Did,
         node_did: &str,
+        session_id: &str,
         request_id: &str,
     ) -> Result<Option<String>> {
         let call = ConfigAccess::transact_local_readonly(
             &self.node,
             Some(actor.clone()),
             "goal.last_failed_call",
-            |txn| Box::pin(last_failed_call_in_txn(txn, node_did, request_id)),
+            |txn| {
+                Box::pin(last_failed_call_in_txn(
+                    txn, node_did, session_id, request_id,
+                ))
+            },
         )
         .await?;
         Ok(call.and_then(|call| call.usage_limit().map(|limit| limit.reason.to_owned())))
@@ -1942,7 +1951,11 @@ mod tests {
         agent_access
             .write(
                 "test.goal_paged_requests",
-                &format!("mutation {{ create_AgentRequest(input: {req_batch}) {{ _docID }} }}"),
+                &gents_store::test_support::filed_rows_as(
+                    &agent_access,
+                    &format!("mutation {{ create_AgentRequest(input: {req_batch}) {{ _docID }} }}"),
+                )
+                .await,
             )
             .await
             .unwrap();
@@ -2022,9 +2035,15 @@ mod tests {
             .transact_write("test.goal_activity_segment", |txn| {
                 let seg_vars = &seg_vars;
                 Box::pin(async move {
+                    let input = gents_store::test_support::filed_input_in_txn(
+                        txn,
+                        "AgentOutputSegment",
+                        seg_vars["input"].clone(),
+                    )
+                    .await;
                     txn.execute_with_variables(
                         gents_protocol::output::rows::CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                        seg_vars,
+                        &serde_json::json!({ "input": input }),
                     )
                     .await?;
                     Ok::<_, anyhow::Error>(())
@@ -2043,14 +2062,13 @@ mod tests {
         // An active request in the session must short-circuit via limit: 1 active check.
         agent_access
             .write(
-                "test.goal_active_request",
-                &format!(
+                "test.goal_active_request", &gents_store::test_support::filed_rows_as(&agent_access, &format!(
                     r#"mutation {{ create_AgentRequest(input: {{ request_id: "req-active", session_id: "{}", node_did: "{}", agent_did: "{}", requester_did: "{}", execution_origin: "scheduled", lifecycle_state: "processing", created_at: "2026-10-01T00:03:00Z" }}) {{ _docID }} }}"#,
                     escape_graphql_string(&f.session),
                     escape_graphql_string(&owner_did),
                     escape_graphql_string(f.agent.did()),
                     escape_graphql_string(f.user.did()),
-                ),
+                )).await,
             )
             .await
             .unwrap();
@@ -2124,7 +2142,11 @@ mod tests {
         let wake_resp = agent_access
             .write(
                 "test.goal_wake_real",
-                &wake_create.graphql_mutation().unwrap(),
+                &gents_store::test_support::filed_rows_as(
+                    &agent_access,
+                    &wake_create.graphql_mutation().unwrap(),
+                )
+                .await,
             )
             .await
             .unwrap();
@@ -2166,7 +2188,13 @@ mod tests {
         agent_access
             .write(
                 "test.goal_audit_noise",
-                &format!("mutation {{ create_AgentRequest(input: {audit_batch}) {{ _docID }} }}"),
+                &gents_store::test_support::filed_rows_as(
+                    &agent_access,
+                    &format!(
+                        "mutation {{ create_AgentRequest(input: {audit_batch}) {{ _docID }} }}"
+                    ),
+                )
+                .await,
             )
             .await
             .unwrap();
@@ -2229,7 +2257,11 @@ mod tests {
         let folded_resp = agent_access
             .write(
                 "test.goal_wake_folded",
-                &folded_create.graphql_mutation().unwrap(),
+                &gents_store::test_support::filed_rows_as(
+                    &agent_access,
+                    &folded_create.graphql_mutation().unwrap(),
+                )
+                .await,
             )
             .await
             .unwrap();
@@ -2312,7 +2344,13 @@ mod tests {
         agent_access
             .write(
                 "test.goal_boundary_audits",
-                &format!("mutation {{ create_AgentRequest(input: {audit_batch}) {{ _docID }} }}"),
+                &gents_store::test_support::filed_rows_as(
+                    &agent_access,
+                    &format!(
+                        "mutation {{ create_AgentRequest(input: {audit_batch}) {{ _docID }} }}"
+                    ),
+                )
+                .await,
             )
             .await
             .unwrap();
@@ -2339,7 +2377,11 @@ mod tests {
         let folded_resp = agent_access
             .write(
                 "test.goal_boundary_folded",
-                &folded_create.graphql_mutation().unwrap(),
+                &gents_store::test_support::filed_rows_as(
+                    &agent_access,
+                    &folded_create.graphql_mutation().unwrap(),
+                )
+                .await,
             )
             .await
             .unwrap();

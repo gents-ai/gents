@@ -839,15 +839,27 @@ pub(super) async fn load_repository_with_access(
     repository_id: &str,
     node_did: &str,
 ) -> Result<RepositoryPlacementRef> {
-    let response = access
-        .execute(&repository_query(repository_id, node_did))
+    let mut response = access
+        .execute_configuration(
+            node_did,
+            &repository_query(repository_id, node_did),
+            &["RepositoryPlacement"],
+        )
         .await?;
+    for row in response["data"]["RepositoryPlacement"]
+        .as_array_mut()
+        .into_iter()
+        .flatten()
+        .filter_map(serde_json::Value::as_object_mut)
+    {
+        row.remove("_docID");
+    }
     selected_repository(decode_access_rows(&response, "RepositoryPlacement")?)
 }
 
 fn repository_query(repository_id: &str, node_did: &str) -> String {
     format!(
-        r#"{{ RepositoryPlacement(filter: {{repository_id: {{_eq:"{}"}},node_did: {{_eq:"{}"}}}},limit:2) {{repository_id node_did host_path enabled}} }}"#,
+        r#"{{ RepositoryPlacement(filter: {{repository_id: {{_eq:"{}"}},node_did: {{_eq:"{}"}}}},limit:2) {{_docID repository_id node_did host_path enabled}} }}"#,
         escape_graphql_string(repository_id),
         escape_graphql_string(node_did)
     )

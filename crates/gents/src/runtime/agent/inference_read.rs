@@ -67,7 +67,7 @@ async fn observation_route(
 ) -> anyhow::Result<ActivityRoute> {
     use gents_protocol::document_query::{
         fields::{agent_request, agent_session},
-        Filter, Query, QuerySet, Selection,
+        filed_under_session, Filter, Query, QuerySet, Selection,
     };
     let sessions = Query::select(Selection::doc_id())
         .filter(Filter::eq(agent_session::NODE_DID, &key.node))
@@ -76,6 +76,7 @@ async fn observation_route(
     let requests = Query::select(Selection::doc_id().field(agent_request::LIFECYCLE_STATE))
         .filter(Filter::eq(agent_request::NODE_DID, &key.node))
         .filter(Filter::eq(agent_request::SESSION_ID, &key.session))
+        .filter(filed_under_session(&key.node, &key.session))
         .filter(Filter::eq(agent_request::REQUEST_ID, &key.request))
         .filter(Filter::eq(
             agent_request::EXECUTION_GENERATION,
@@ -204,7 +205,7 @@ resources:
         let access = gents_store::config_client::ConfigAccess::local(node.clone());
         for schema in [
             format!("type AgentSession @branchable @policy(id: \"{policy}\", resource: \"documents\") {{ node_did: String session_id: String requester_did: String }}"),
-            format!("type AgentRequest @branchable @policy(id: \"{policy}\", resource: \"documents\") {{ node_did: String session_id: String requester_did: String request_id: String execution_generation: String lifecycle_state: String }}"),
+            format!("type AgentRequest @branchable @policy(id: \"{policy}\", resource: \"documents\") {{ node_did: String session_id: String requester_did: String request_id: String execution_generation: String lifecycle_state: String filed_under: AgentSession }}"),
         ] { access.add_collection(&gents_protocol::schemas::HomePolicyIds::node_store().render(&schema)).await.unwrap(); }
         let actor: identity::Did = requester.did().parse().unwrap();
         let owner_did: identity::Did = owner.did().parse().unwrap();
@@ -226,9 +227,10 @@ resources:
         let requester_did = owner.did();
         let (session_doc, request_doc) = gents_store::config_client::ConfigAccess::transact_local_write(&node, Some(owner_did), "test.activity.acp", |txn| {
             Box::pin(async move {
-                let session = txn.execute_with_variables("mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }", &serde_json::json!({"input":{"node_did":"runtime","session_id":"session","requester_did":requester_did}})).await?;
-                let request = txn.execute_with_variables("mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }", &serde_json::json!({"input":{"node_did":"runtime","session_id":"session","requester_did":requester_did,"request_id":"request","execution_generation":"generation","lifecycle_state":"processing"}})).await?;
-                Ok::<_, anyhow::Error>((gents_store::graphql::created_doc_id(&session, "AgentSession")?, gents_store::graphql::created_doc_id(&request, "AgentRequest")?))
+                let session = txn.execute_with_variables("mutation($input: AgentSessionMutationInputArg!) { create_AgentSession(input: $input) { _docID } }", &serde_json::json!({"input":serde_json::json!({"node_did":"runtime","session_id":"session","requester_did":requester_did})})).await?;
+                let session = gents_store::graphql::created_doc_id(&session, "AgentSession")?;
+                let request = txn.execute_with_variables("mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }", &serde_json::json!({"input":serde_json::json!({"node_did":"runtime","session_id":"session","requester_did":requester_did,"request_id":"request","execution_generation":"generation","lifecycle_state":"processing","_filed_underID":session})})).await?;
+                Ok::<_, anyhow::Error>((session, gents_store::graphql::created_doc_id(&request, "AgentRequest")?))
             })
         }).await.unwrap();
         assert_eq!(

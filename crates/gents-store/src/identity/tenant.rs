@@ -246,18 +246,23 @@ async fn find_tenant_doc_id(
         .map(str::to_owned))
 }
 
-async fn find_registration_doc_id(
+/// The `Tenant` or `TenantRegistration` filed under the Node `node_doc_id` that
+/// also names it: the `node_did` a row spells is its author's claim and alone
+/// files nothing.
+async fn find_filed_doc_id(
     access: &ConfigAccess,
-    node_did: &str,
+    collection: &str,
+    (node_doc_id, node_did): (&str, &str),
     tenant_id: &str,
 ) -> Result<Option<String>, TenantError> {
     let query = format!(
-        r#"{{ TenantRegistration(filter: {{ node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 1) {{ _docID status }} }}"#,
+        r#"{{ {collection}(filter: {{ _nodeID: {{ _eq: "{}" }}, node_did: {{ _eq: "{}" }}, tenant_id: {{ _eq: "{}" }} }}, limit: 1) {{ _docID }} }}"#,
+        escape_graphql_string(node_doc_id),
         escape_graphql_string(node_did),
         escape_graphql_string(tenant_id),
     );
     let response = access.execute(&query).await?;
-    Ok(graphql_rows_from_response(&response, "TenantRegistration")
+    Ok(graphql_rows_from_response(&response, collection)
         .first()
         .and_then(|row| row.get("_docID"))
         .and_then(serde_json::Value::as_str)
@@ -308,6 +313,7 @@ pub async fn create_tenant(
     let now = chrono::Utc::now().to_rfc3339();
     let tenant_vars = serde_json::json!({
         "input": {
+            "_nodeID": node_doc_id,
             "tenant_id": tenant_id,
             "node_did": node_did,
             "display_name": display_name,
@@ -323,7 +329,6 @@ pub async fn create_tenant(
     let tenant_doc_id = nac_access
         .transact_write("tenant.create", |txn| {
             let vars = tenant_vars.clone();
-            let node_doc = node_doc_id.clone();
             let owner = owner.clone();
             Box::pin(async move {
                 let created = txn
@@ -335,8 +340,6 @@ pub async fn create_tenant(
                     .await?;
                 let doc_id = crate::graphql::created_doc_id(&created, "Tenant")
                     .map_err(|_| ConfigClientError::ClientConfigurationUpdateInvalid)?;
-                txn.add_resource_relationship("Tenant", &doc_id, "parent", "nodes", &node_doc)
-                    .await?;
                 txn.add_actor_relationship("Tenant", &doc_id, "tenant_owner", &owner)
                     .await?;
                 Ok::<_, ConfigClientError>(doc_id)
@@ -346,6 +349,7 @@ pub async fn create_tenant(
 
     let reg_vars = serde_json::json!({
         "input": {
+            "_nodeID": node_doc_id,
             "tenant_id": tenant_id,
             "node_did": node_did,
             "tenant_doc_id": tenant_doc_id,
@@ -357,7 +361,6 @@ pub async fn create_tenant(
     let registration_doc_id = node_admin_access
         .transact_write("tenant_registration.create", |txn| {
             let vars = reg_vars.clone();
-            let node_doc = node_doc_id.clone();
             Box::pin(async move {
                 let reg_created = txn
                     .execute_client_signed_create(
@@ -368,14 +371,6 @@ pub async fn create_tenant(
                     .await?;
                 let reg_id = crate::graphql::created_doc_id(&reg_created, "TenantRegistration")
                     .map_err(|_| ConfigClientError::ClientConfigurationUpdateInvalid)?;
-                txn.add_resource_relationship(
-                    "TenantRegistration",
-                    &reg_id,
-                    "parent",
-                    "nodes",
-                    &node_doc,
-                )
-                .await?;
                 Ok::<_, ConfigClientError>(reg_id)
             })
         })
@@ -409,7 +404,14 @@ pub async fn ensure_default_tenant(
             node_did: node_did.to_owned(),
         })?;
     let now = chrono::Utc::now().to_rfc3339();
-    let tenant_doc_id = match find_tenant_doc_id(nac_access, node_did, DEFAULT_TENANT_NAME).await? {
+    let tenant_doc_id = match find_filed_doc_id(
+        nac_access,
+        "Tenant",
+        (&node_doc_id, node_did),
+        DEFAULT_TENANT_NAME,
+    )
+    .await?
+    {
         Some(existing) => {
             nac_access
                 .add_actor_relationship("Tenant", &existing, "tenant_owner", &owner)
@@ -419,6 +421,7 @@ pub async fn ensure_default_tenant(
         None => {
             let tenant_vars = serde_json::json!({
                 "input": {
+                    "_nodeID": node_doc_id,
                     "tenant_id": DEFAULT_TENANT_NAME,
                     "node_did": node_did,
                     "display_name": "Default",
@@ -430,7 +433,6 @@ pub async fn ensure_default_tenant(
             nac_access
                 .transact_write("tenant.ensure_default", |txn| {
                     let vars = tenant_vars.clone();
-                    let node_doc = node_doc_id.clone();
                     let owner = owner.clone();
                     Box::pin(async move {
                         let created = txn
@@ -442,10 +444,6 @@ pub async fn ensure_default_tenant(
                             .await?;
                         let doc_id = crate::graphql::created_doc_id(&created, "Tenant")
                             .map_err(|_| ConfigClientError::ClientConfigurationUpdateInvalid)?;
-                        txn.add_resource_relationship(
-                            "Tenant", &doc_id, "parent", "nodes", &node_doc,
-                        )
-                        .await?;
                         txn.add_actor_relationship("Tenant", &doc_id, "tenant_owner", &owner)
                             .await?;
                         Ok::<_, ConfigClientError>(doc_id)
@@ -454,9 +452,10 @@ pub async fn ensure_default_tenant(
                 .await?
         }
     };
-    let registration_doc_id = match find_registration_doc_id(
+    let registration_doc_id = match find_filed_doc_id(
         node_admin_access,
-        node_did,
+        "TenantRegistration",
+        (&node_doc_id, node_did),
         DEFAULT_TENANT_NAME,
     )
     .await?
@@ -465,6 +464,7 @@ pub async fn ensure_default_tenant(
         None => {
             let reg_vars = serde_json::json!({
                 "input": {
+                    "_nodeID": node_doc_id,
                     "tenant_id": DEFAULT_TENANT_NAME,
                     "node_did": node_did,
                     "tenant_doc_id": tenant_doc_id,
@@ -476,7 +476,6 @@ pub async fn ensure_default_tenant(
             node_admin_access
                     .transact_write("tenant_registration.ensure_default", |txn| {
                         let vars = reg_vars.clone();
-                        let node_doc = node_doc_id.clone();
                         Box::pin(async move {
                             let reg_created = txn
                                 .execute_client_signed_create(
@@ -490,14 +489,6 @@ pub async fn ensure_default_tenant(
                                 "TenantRegistration",
                             )
                             .map_err(|_| ConfigClientError::ClientConfigurationUpdateInvalid)?;
-                            txn.add_resource_relationship(
-                                "TenantRegistration",
-                                &reg_id,
-                                "parent",
-                                "nodes",
-                                &node_doc,
-                            )
-                            .await?;
                             Ok::<_, ConfigClientError>(reg_id)
                         })
                     })
@@ -529,8 +520,17 @@ mod embedded_tenant {
         }
         let runtime_did = parse_did(node_did)?;
         let runtime_access = ConfigAccess::local_as(Arc::clone(node), runtime_did);
-        let reg = find_registration_doc_id(&runtime_access, node_did, tenant_id).await?;
-        Ok(reg.is_some())
+        let Some(node_doc_id) = find_node_doc_id(&runtime_access, node_did).await? else {
+            return Ok(false);
+        };
+        let registration = find_filed_doc_id(
+            &runtime_access,
+            "TenantRegistration",
+            (&node_doc_id, node_did),
+            tenant_id,
+        )
+        .await?;
+        Ok(registration.is_some())
     }
 
     /// List all `tenant_id`s visible to `actor_did` on `node_did`
@@ -1050,8 +1050,18 @@ mod embedded_tenant {
         tenant_id: &str,
         member_dids: &[&str],
     ) -> Result<(), TenantError> {
-        if let Some(reg_doc_id) =
-            find_registration_doc_id(node_admin_access, node_did, tenant_id).await?
+        let node_doc_id = find_node_doc_id(node_admin_access, node_did)
+            .await?
+            .ok_or_else(|| TenantError::NodeNotFound {
+                node_did: node_did.to_owned(),
+            })?;
+        if let Some(reg_doc_id) = find_filed_doc_id(
+            node_admin_access,
+            "TenantRegistration",
+            (&node_doc_id, node_did),
+            tenant_id,
+        )
+        .await?
         {
             node_admin_access
                 .transact_write("tenant_registration.suspend", |txn| {
@@ -1110,9 +1120,10 @@ mod embedded_tenant {
             .ok_or_else(|| TenantError::NodeNotFound {
                 node_did: node_did.to_owned(),
             })?;
-        let registration_doc_id = match find_registration_doc_id(
+        let registration_doc_id = match find_filed_doc_id(
             node_admin_access,
-            node_did,
+            "TenantRegistration",
+            (&node_doc_id, node_did),
             tenant_id,
         )
         .await?
@@ -1122,6 +1133,7 @@ mod embedded_tenant {
                 let now = chrono::Utc::now().to_rfc3339();
                 let reg_vars = serde_json::json!({
                     "input": {
+                        "_nodeID": node_doc_id,
                         "tenant_id": tenant_id,
                         "node_did": node_did,
                         "tenant_doc_id": tenant_doc_id,
@@ -1133,7 +1145,6 @@ mod embedded_tenant {
                 node_admin_access
                 .transact_write("tenant_registration.reactivate", |txn| {
                     let vars = reg_vars.clone();
-                    let node_doc = node_doc_id.clone();
                     Box::pin(async move {
                         let created = txn
                             .execute_client_signed_create(
@@ -1144,14 +1155,6 @@ mod embedded_tenant {
                             .await?;
                         let reg_id = crate::graphql::created_doc_id(&created, "TenantRegistration")
                             .map_err(|_| ConfigClientError::ClientConfigurationUpdateInvalid)?;
-                        txn.add_resource_relationship(
-                            "TenantRegistration",
-                            &reg_id,
-                            "parent",
-                            "nodes",
-                            &node_doc,
-                        )
-                        .await?;
                         Ok::<_, ConfigClientError>(reg_id)
                     })
                 })
@@ -1235,8 +1238,12 @@ mod embedded_tenant {
         let runtime = parse_did(node_did)?;
         let actor = parse_did(actor_did)?;
         let runtime_access = ConfigAccess::local_as(Arc::clone(node), runtime.clone());
+        let Some(node_doc_id) = find_node_doc_id(&runtime_access, node_did).await? else {
+            return Ok(false);
+        };
         let query = format!(
-            r#"{{ TenantRegistration(filter: {{ node_did: {{ _eq: "{}" }} }}) {{ tenant_doc_id }} }}"#,
+            r#"{{ TenantRegistration(filter: {{ _nodeID: {{ _eq: "{}" }}, node_did: {{ _eq: "{}" }} }}) {{ tenant_doc_id }} }}"#,
+            escape_graphql_string(&node_doc_id),
             escape_graphql_string(node_did),
         );
         let response = runtime_access.execute(&query).await?;

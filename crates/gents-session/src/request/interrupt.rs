@@ -231,22 +231,28 @@ fn exact_request_filter(
     ))
 }
 
+/// The request `request_id` filed under the session `(node_did, session_id)`:
+/// another session may hold a request of the same logical ID.
 fn scoped_request_filter(
     request_id: &str,
     node_did: &str,
+    session_id: &str,
     requester_did: Option<&str>,
 ) -> Result<String> {
     anyhow::ensure!(
-        !request_id.trim().is_empty() && !node_did.trim().is_empty(),
-        "interrupt fetch requires logical request and node identity"
+        !request_id.trim().is_empty()
+            && !node_did.trim().is_empty()
+            && !session_id.trim().is_empty(),
+        "interrupt fetch requires logical request, node and session identity"
     );
     let logical = escape_graphql_string(request_id);
     let owner = escape_graphql_string(node_did);
     let requester = requester_did
         .map(|did| format!("\"{}\"", escape_graphql_string(did)))
         .unwrap_or_else(|| "null".into());
+    let filed = gents_protocol::session::filed_under_filter(node_did, session_id);
     Ok(format!(
-        "request_id:{{_eq:\"{logical}\"}},node_did:{{_eq:\"{owner}\"}},requester_did:{{_eq:{requester}}}"
+        "{filed},request_id:{{_eq:\"{logical}\"}},node_did:{{_eq:\"{owner}\"}},requester_did:{{_eq:{requester}}}"
     ))
 }
 
@@ -414,6 +420,7 @@ pub(crate) async fn interrupt_pending_in_txn(
     crate::request::hooks::points::request_terminal(
         txn,
         node_did,
+        doc_id,
         request_id,
         transition.to(),
         reason,
@@ -505,7 +512,8 @@ fn active_session_request_query(
     node_did: &str,
     requester_did: Option<&str>,
 ) -> String {
-    let scope = gents_protocol::session::session_scope_filter(node_did, session_id, requester_did);
+    let scope =
+        gents_protocol::session::filed_session_scope_filter(node_did, session_id, requester_did);
     format!(
         r#"{{AgentRequest(filter:{{{scope},purpose:{{_eq:"normal"}},lifecycle_state:{{_in:{claimed_or_processing}}}}},limit:2){{_docID request_id node_did requester_did session_id lifecycle_state}}}}"#,
         claimed_or_processing = RequestLifecycleState::unsettled_execution_graphql_list()

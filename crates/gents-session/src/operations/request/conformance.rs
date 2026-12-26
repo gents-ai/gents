@@ -344,7 +344,7 @@ async fn generated_latest_session_request_matches_lean() -> anyhow::Result<()> {
                     for row in &input.requests {
                         txn.execute_with_variables(
                             "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                            &serde_json::json!({"input": {
+                            &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", serde_json::json!({
                                 "request_id": request_id(row.request_id),
                                 "purpose": row.purpose,
                                 "node_did": did("node", Some(row.scope.node)),
@@ -355,7 +355,7 @@ async fn generated_latest_session_request_matches_lean() -> anyhow::Result<()> {
                                 "created_at": seconds(row.created_at),
                                 "terminalized_at": millis(row.terminalized_at),
                                 "lifecycle_state": row.state
-                            }}),
+                            })).await}),
                         )
                         .await?;
                     }

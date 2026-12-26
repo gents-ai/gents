@@ -23,8 +23,14 @@ pub async fn import_history_observation(
     let segment = history_observation_segment(observation);
     let response = node
         .execute_request(
-            defra_node::QueryRequest::new(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION)
-                .with_variables(output_segment_create_variables(&segment).unwrap()),
+            defra_node::QueryRequest::new(CREATE_AGENT_OUTPUT_SEGMENT_MUTATION).with_variables(
+                gents_store::test_support::filed_create_variables(
+                    node,
+                    CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
+                    output_segment_create_variables(&segment).unwrap(),
+                )
+                .await,
+            ),
         )
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
@@ -39,8 +45,14 @@ pub async fn import_history_observation(
     );
     let response = node
         .execute_request(
-            defra_node::QueryRequest::new(CREATE_AGENT_MESSAGE_MUTATION)
-                .with_variables(transcript_message_create_variables(&header).unwrap()),
+            defra_node::QueryRequest::new(CREATE_AGENT_MESSAGE_MUTATION).with_variables(
+                gents_store::test_support::filed_create_variables(
+                    node,
+                    CREATE_AGENT_MESSAGE_MUTATION,
+                    transcript_message_create_variables(&header).unwrap(),
+                )
+                .await,
+            ),
         )
         .await;
     assert!(!response.has_errors(), "{:?}", response.errors);
@@ -204,7 +216,12 @@ pub async fn import_history_observation_as(
                 let response = txn
                     .execute_with_variables(
                         CREATE_AGENT_OUTPUT_SEGMENT_MUTATION,
-                        &output_segment_create_variables(segment)?,
+                        &gents_store::test_support::filed_variables_in_txn(
+                            txn,
+                            "AgentOutputSegment",
+                            output_segment_create_variables(segment)?,
+                        )
+                        .await,
                     )
                     .await?;
                 let close = gents_store::graphql::created_doc_id(&response, "AgentOutputSegment")?;
@@ -212,7 +229,12 @@ pub async fn import_history_observation_as(
                 let response = txn
                     .execute_with_variables(
                         CREATE_AGENT_MESSAGE_MUTATION,
-                        &transcript_message_create_variables(&header)?,
+                        &gents_store::test_support::filed_variables_in_txn(
+                            txn,
+                            "AgentMessage",
+                            transcript_message_create_variables(&header)?,
+                        )
+                        .await,
                     )
                     .await?;
                 Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(
@@ -367,4 +389,25 @@ pub async fn signed_claimed_authored_request_with_retry(
         ClaimOutcome::Claimed
     );
     lifecycle
+}
+
+/// The create inputs of an observed message's rows.
+pub struct HistoryObservationRows;
+
+impl HistoryObservationRows {
+    pub fn segment(observation: HistoryObservation<'_>) -> serde_json::Value {
+        gents_protocol::output::rows::output_segment_create_variables(&history_observation_segment(
+            observation,
+        ))
+        .unwrap()["input"]
+            .clone()
+    }
+
+    pub fn header(observation: HistoryObservation<'_>, close_doc_id: &str) -> serde_json::Value {
+        gents_protocol::output::rows::transcript_message_create_variables(
+            &history_observation_header(observation, close_doc_id, "2026-01-01T00:00:00Z"),
+        )
+        .unwrap()["input"]
+            .clone()
+    }
 }

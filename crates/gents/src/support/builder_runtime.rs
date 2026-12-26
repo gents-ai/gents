@@ -213,6 +213,7 @@ pub async fn seed_session_message(
             Box::pin(async move {
                 let agent: identity::Did = agent_did.parse()?;
                 let mut variables = output_segment_create_variables(segment)?;
+                variables["input"]["_filed_underID"] = serde_json::json!(session_doc);
                 variables["input"]["session_doc_id"] = serde_json::json!(session_doc);
                 variables["input"]["agent_did"] = serde_json::json!(agent_did);
                 variables["input"]["creator_did"] = serde_json::json!(agent_did);
@@ -269,6 +270,7 @@ pub async fn seed_session_message(
                     created_at: segment.created_at.clone(),
                 };
                 let mut variables = transcript_message_create_variables(&message)?;
+                variables["input"]["_filed_underID"] = serde_json::json!(session_doc);
                 variables["input"]["session_doc_id"] = serde_json::json!(session_doc);
                 variables["input"]["agent_did"] = serde_json::json!(agent_did);
                 variables["input"]["creator_did"] = serde_json::json!(agent_did);

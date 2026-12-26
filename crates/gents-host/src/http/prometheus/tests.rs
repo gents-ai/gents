@@ -97,6 +97,8 @@ async fn failed_liveness_activity_read_degrades_to_claimed_at() {
                 "_docID": "doc-req-1",
                 "request_id": "req-1",
                 "node_did": "did:test:local",
+                "session_id": "session",
+                "filed_under": {"node_did": "did:test:local", "session_id": "session"},
                 "lifecycle_state": "processing",
                 "claimed_at": claimed_at,
             }],
@@ -146,17 +148,17 @@ async fn check_liveness_activity_reads() {
     let inference = "2026-10-01T00:02:15Z";
     let rows = json!({
         "AgentRequest": [
-            {"_docID": "tool-doc", "request_id": "tool", "node_did": "did:test:local", "lifecycle_state": "processing", "claimed_at": claim},
-            {"_docID": "infer-doc", "request_id": "inference", "node_did": "did:test:local", "lifecycle_state": "processing", "claimed_at": claim},
+            {"_docID": "tool-doc", "request_id": "tool", "node_did": "did:test:local", "session_id": "session", "filed_under": {"node_did": "did:test:local", "session_id": "session"}, "lifecycle_state": "processing", "claimed_at": claim},
+            {"_docID": "infer-doc", "request_id": "inference", "node_did": "did:test:local", "session_id": "session", "filed_under": {"node_did": "did:test:local", "session_id": "session"}, "lifecycle_state": "processing", "claimed_at": claim},
         ],
         "AgentToolCall": [
-            {"request_doc_id": "tool-doc", "node_did": "did:test:local", "request_id": "tool", "tool_call_key": "older-tool", "lifecycle_state": "completed", "completed_at": "2026-10-01T00:01:00Z"},
-            {"request_doc_id": "tool-doc", "node_did": "did:test:local", "request_id": "tool", "tool_call_key": "local-tool", "lifecycle_state": "completed", "completed_at": tool},
-            {"request_doc_id": "tool-doc", "node_did": "did:test:foreign", "request_id": "tool", "tool_call_key": "foreign-tool", "lifecycle_state": "completed", "completed_at": inference},
+            {"request_doc_id": "tool-doc", "node_did": "did:test:local", "session_id": "session", "filed_under": {"node_did": "did:test:local", "session_id": "session"}, "request_id": "tool", "tool_call_key": "older-tool", "lifecycle_state": "completed", "completed_at": "2026-10-01T00:01:00Z"},
+            {"request_doc_id": "tool-doc", "node_did": "did:test:local", "session_id": "session", "filed_under": {"node_did": "did:test:local", "session_id": "session"}, "request_id": "tool", "tool_call_key": "local-tool", "lifecycle_state": "completed", "completed_at": tool},
+            {"request_doc_id": "tool-doc", "node_did": "did:test:foreign", "session_id": "session", "filed_under": {"node_did": "did:test:foreign", "session_id": "session"}, "request_id": "tool", "tool_call_key": "foreign-tool", "lifecycle_state": "completed", "completed_at": inference},
         ],
         "InferenceCall": [
-            {"request_doc_id": "infer-doc", "node_did": "did:test:local", "call_id": "older-inference", "call_state": "completed", "ended_at": tool},
-            {"request_doc_id": "infer-doc", "node_did": "did:test:local", "call_id": "inference-call", "call_state": "running", "started_at": inference},
+            {"request_doc_id": "infer-doc", "node_did": "did:test:local", "session_id": "session", "filed_under": {"node_did": "did:test:local", "session_id": "session"}, "call_id": "older-inference", "call_state": "completed", "ended_at": tool},
+            {"request_doc_id": "infer-doc", "node_did": "did:test:local", "session_id": "session", "filed_under": {"node_did": "did:test:local", "session_id": "session"}, "call_id": "inference-call", "call_state": "running", "started_at": inference},
         ],
     });
     for stalled in [false, true] {
@@ -208,6 +210,121 @@ async fn check_liveness_activity_reads() {
             );
         }
     }
+}
+
+/// The scrape reads the store with its own documents: a request's progress is
+/// the activity filed under its session, and a row that only names the session
+/// in its text is no work of it.
+#[nuclei::test]
+async fn a_scrape_observes_the_progress_and_requests_filed_under_their_session() {
+    use super::store;
+    use crate::http::liveness::ProgressObservation;
+    use gents_store::config_client::ConfigAccess;
+    use serde_json::json;
+
+    let home = crate::test_support::ClientHome::new().await;
+    let binding = home.agent("scrape").await;
+    let session = home.agent_session(&binding, "session").await;
+    let other = home.agent_session(&binding, "other").await;
+    let node_did = home.node_did().to_owned();
+    let access = home.agent_access(&binding).await;
+    let create = |collection: &'static str, session: &str, mut input: serde_json::Value| {
+        input["node_did"] = node_did.clone().into();
+        input["requester_did"] = binding.agent_did.clone().into();
+        input["agent_did"] = binding.agent_did.clone().into();
+        input["session_id"] = "session".into();
+        let variables = gents_store::test_support::filed_under(&input, session);
+        let access = &access;
+        async move {
+            let response = access
+                .transact_write("test.scrape_liveness", |txn| {
+                    let variables = &variables;
+                    Box::pin(async move {
+                        txn.execute_with_variables(
+                            &format!("mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"),
+                            variables,
+                        )
+                        .await
+                    })
+                })
+                .await
+                .unwrap();
+            gents_store::graphql::created_doc_id(&response, collection).unwrap()
+        }
+    };
+    let request = |id: &str| {
+        json!({
+            "request_id": id, "purpose": "normal", "content": "work",
+            "lifecycle_state": "processing", "created_at": "2026-10-01T00:00:00Z",
+            "claimed_at": "2026-10-01T00:00:00Z",
+        })
+    };
+    let call = |id: &str, request: &str, state: &str, completed: Option<&str>| {
+        json!({
+            "tool_call_key": format!("session:{id}"), "tool_call_id": id, "tool_name": "bash",
+            "request_id": "filed", "request_doc_id": request, "message_sequence": 1,
+            "await_mode": "background", "status": state, "lifecycle_state": state,
+            "started_at": "2026-10-01T00:01:00Z", "completed_at": completed,
+        })
+    };
+    let filed = create("AgentRequest", &session, request("filed")).await;
+    create("AgentRequest", &other, request("elsewhere")).await;
+    let progress = "2026-10-01T00:02:00Z";
+    create(
+        "AgentToolCall",
+        &session,
+        call("done", &filed, "completed", Some(progress)),
+    )
+    .await;
+    create(
+        "AgentToolCall",
+        &session,
+        call("live", &filed, "running", None),
+    )
+    .await;
+    create(
+        "AgentToolCall",
+        &other,
+        call("elsewhere-live", &filed, "running", None),
+    )
+    .await;
+    create(
+        "AgentToolCall",
+        &other,
+        call(
+            "elsewhere-done",
+            &filed,
+            "completed",
+            Some("2026-10-01T00:03:00Z"),
+        ),
+    )
+    .await;
+
+    let ConfigAccess::Graphql(graphql) = &home.access else {
+        panic!("the client home is served over HTTP");
+    };
+    let liveness = store::load_scrape_metrics_core_data(graphql, &node_did)
+        .await
+        .unwrap()
+        .with_activity_reader(
+            graphql,
+            nuclei::time::Instant::now() + LIVENESS_ACTIVITY_BUDGET,
+            store::ActivityReader::Scrape,
+        )
+        .await
+        .liveness;
+    let calls = liveness
+        .active_tool_calls
+        .iter()
+        .map(|call| call.tool_call_id.as_str())
+        .collect::<Vec<_>>();
+    assert_eq!(calls, ["live"]);
+    let [observed] = liveness.requests.as_slice() else {
+        panic!("one filed request: {:?}", liveness.requests);
+    };
+    assert_eq!(observed.request_id, "filed");
+    assert_eq!(observed.progress_observation, ProgressObservation::Observed);
+    assert_eq!(observed.last_progress_at, Some(progress.parse().unwrap()));
 }
 
 use gents_protocol::row::{

@@ -1120,8 +1120,10 @@ async fn claimed_publication_replay_keeps_its_hop_across_a_same_second_write() {
         .unwrap();
     execute(
         &fixture.agent_access(),
-        &format!(
-            r#"mutation {{ create_AgentRequest(input: {{
+        &gents_store::test_support::filed_rows_as(
+            &fixture.agent_access(),
+            &format!(
+                r#"mutation {{ create_AgentRequest(input: {{
             request_id: "background-completion-same-second", purpose: "normal",
             node_did: "{}", requester_did: "{}", agent_did: "{}",
             session_id: "{SESSION}", content: "later work", execution_origin: "scheduled",
@@ -1129,12 +1131,14 @@ async fn claimed_publication_replay_keeps_its_hop_across_a_same_second_write() {
             retry_count: 0, retry_root_request: "background-completion-same-second",
             request_hop: {}
         }}) {{ _docID }} }}"#,
-            escape_graphql_string(fixture.identity.did()),
-            escape_graphql_string(fixture.user.did()),
-            escape_graphql_string(fixture.agent.did()),
-            escape_graphql_string(child.created_at.as_deref().unwrap()),
-            child.request_hop.unwrap_or(0) + 5,
-        ),
+                escape_graphql_string(fixture.identity.did()),
+                escape_graphql_string(fixture.user.did()),
+                escape_graphql_string(fixture.agent.did()),
+                escape_graphql_string(child.created_at.as_deref().unwrap()),
+                child.request_hop.unwrap_or(0) + 5,
+            ),
+        )
+        .await,
     )
     .await;
     let replay = publish_claimed_continuation_with_identity(

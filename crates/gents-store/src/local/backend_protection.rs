@@ -1359,7 +1359,9 @@ impl PreflightProtectedBackendStore<'_> {
                 listen,
             )
             .await?;
-            let builder = configure(builder);
+            let builder = configure(builder).with_replication_filter(Arc::new(
+                super::replicated_documents::ReplicatedDocuments,
+            ));
             let builder = match &self.transport {
                 Some(gate) => builder.with_replica_registration(gate.registration()),
                 None => builder,

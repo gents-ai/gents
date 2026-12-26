@@ -451,8 +451,9 @@ fn inventory(root: &Path) -> BTreeSet<Read> {
 }
 
 fn binding_value(value: &str) -> String {
-    let session =
-        |requester| gents_protocol::session::session_scope_filter("probe", "probe", requester);
+    let session = |requester| {
+        gents_protocol::session::filed_session_scope_filter("probe", "probe", requester)
+    };
     match value {
         "@session" => session(Some("probe")),
         "@session-absent" => session(None),
@@ -508,6 +509,52 @@ fn indexes_leave_limits_above_filtering(value: &Value) -> bool {
     let mut checks = Vec::new();
     collect(value, &mut checks);
     !checks.is_empty() && checks.into_iter().all(|check| check)
+}
+
+fn scans_every_session(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) => {
+            let sessions =
+                fields.get("collectionName").and_then(Value::as_str) == Some("AgentSession");
+            sessions && !fields.contains_key("indexName")
+                || fields.values().any(scans_every_session)
+        }
+        Value::Array(values) => values.iter().any(scans_every_session),
+        _ => false,
+    }
+}
+
+/// Typed `Filter::any` calls that name a filed session in an alternative, the
+/// `_or` shape whose plan reads every session.
+#[derive(Default)]
+struct FiledAlternatives(usize);
+impl<'ast> Visit<'ast> for FiledAlternatives {
+    fn visit_item_mod(&mut self, item: &'ast syn::ItemMod) {
+        if item.ident != "tests" && !test_only(&item.attrs) {
+            syn::visit::visit_item_mod(self, item);
+        }
+    }
+    fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
+        if !test_only(&item.attrs) {
+            syn::visit::visit_item_fn(self, item);
+        }
+    }
+    fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        let any = matches!(call.func.as_ref(), syn::Expr::Path(path)
+            if path.path.segments.last().is_some_and(|name| name.ident == "any")
+                && path.path.segments.iter().any(|name| name.ident == "Filter"));
+        let arguments = quote::ToTokens::to_token_stream(&call.args).to_string();
+        if any && (arguments.contains("filed_under") || arguments.contains("session_scope")) {
+            self.0 += 1;
+        }
+        syn::visit::visit_expr_call(self, call);
+    }
+}
+
+fn filed_alternatives(source: &str) -> usize {
+    let mut found = FiledAlternatives::default();
+    found.visit_file(&syn::parse_file(source).unwrap());
+    found.0
 }
 
 fn uses_index(value: &Value, index: &str) -> bool {
@@ -668,6 +715,50 @@ fn typed_queries_leave_ordered_bounded_reads_to_the_plan_screen() {
     );
 }
 
+#[test]
+fn typed_queries_name_a_filed_session_beside_their_alternatives() {
+    let nested = "fn read() { Filter::any(ids.map(|id| filed_under_session(node, id))); }";
+    let beside = "fn read() { query.filter(Filter::any(a)).filter(filed_under_session(n, s)); }";
+    assert_eq!(filed_alternatives(nested), 1);
+    assert_eq!(filed_alternatives(beside), 0);
+    let proofs = gents_lean_contract::proofs_dir().expect("runtime source anchor");
+    let root = proofs.ancestors().nth(3).expect("repository proofs layout");
+    let mut files = Vec::new();
+    source_files(&root.join("crates"), &mut files);
+    let found: Vec<_> = files
+        .iter()
+        .filter(|file| file.extension().is_some_and(|extension| extension == "rs"))
+        .filter_map(|file| {
+            let count = filed_alternatives(&std::fs::read_to_string(file).unwrap());
+            (count > 0).then(|| format!("{}: {count}", file.strip_prefix(root).unwrap().display()))
+        })
+        .collect();
+    assert_eq!(
+        found,
+        // `ScopedSessions` scopes the AgentSession itself.
+        ["crates/gents-session/src/views.rs: 1"],
+        "`filed_under` nested in `_or` reads every session; put it beside `_or`"
+    );
+}
+
+/// Screens a typed read over several sessions, which the literal inventory
+/// cannot see.
+async fn typed_view_scans_every_session<V>(node: &gents::defra_node::Node, view: &V) -> bool
+where
+    V: gents_protocol::views::View,
+{
+    let rendered = view.query("probe").render();
+    let (head, body) = rendered.document.split_once('{').unwrap();
+    let response = node
+        .execute_request(
+            gents::defra_node::QueryRequest::new(format!("{head}@explain {{{body}"))
+                .with_variables(rendered.variables),
+        )
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    scans_every_session(&response.data.unwrap())
+}
+
 /// Pinned DefraDB can bound an ordered index scan before its residual filter;
 /// an explicit order node keeps the result limit after filtering. Only exact
 /// templates whose filters constrain complete index prefixes bypass that guard.
@@ -717,6 +808,64 @@ async fn ordered_bounded_reads_keep_filtering_above_unbounded_scans() {
             .is_some_and(indexes_leave_limits_above_filtering),
         "residual filters must run before an index page is bounded: {unsafe_plan:?}"
     );
+    let probe = r#"filed_under: {node_did: {_eq: "probe"}, session_id: {_eq: "probe"}}"#;
+    for (filter, every_session) in [
+        (
+            format!("_and: [{{{probe}}}, {{purpose: {{_eq: \"normal\"}}}}]"),
+            true,
+        ),
+        (format!("_or: [{{{probe}}}, {{{probe}}}]"), true),
+        (
+            format!("{probe}, _or: [{{session_id: {{_eq: \"probe\"}}}}]"),
+            false,
+        ),
+    ] {
+        let query = format!("query @explain {{ AgentRequest(filter: {{{filter}}}) {{_docID}} }}");
+        let plan = gents_store::graphql::graphql_with_transaction_retry(
+            &node,
+            &query,
+            "checking filed session plans",
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            plan.data.as_ref().is_some_and(scans_every_session),
+            every_session,
+            "{query}: {plan:?}"
+        );
+    }
+    let session: gents_session::views::SessionRow = serde_json::from_value(serde_json::json!({
+        "_docID": "probe", "node_did": "probe", "session_id": "probe", "agent_did": "probe",
+        "created_at": "2026-01-01T00:00:00Z",
+    }))
+    .unwrap();
+    let sessions = gents_session::views::FiledSessions::of([&session]);
+    let requests = [("probe".to_owned(), "probe".to_owned())]
+        .into_iter()
+        .collect();
+    use gents_session::views::{turns, SessionRequestScopes};
+    for (view, every_session) in [
+        (
+            "SessionRequestScopes",
+            typed_view_scans_every_session(
+                &node,
+                &SessionRequestScopes {
+                    sessions: sessions.clone(),
+                },
+            )
+            .await,
+        ),
+        (
+            "SessionTurnRequests",
+            typed_view_scans_every_session(&node, &turns::SessionTurnRequests { sessions }).await,
+        ),
+        (
+            "SessionTurnCaptures",
+            typed_view_scans_every_session(&node, &turns::SessionTurnCaptures { requests }).await,
+        ),
+    ] {
+        assert!(!every_session, "{view} reads every session");
+    }
     let exceptions: Vec<OrderedIndexException> = serde_json::from_str(include_str!(
         "../fixtures/ordered_read_index_exceptions.json"
     ))
@@ -766,6 +915,12 @@ async fn ordered_bounded_reads_keep_filtering_above_unbounded_scans() {
             .await;
             match response {
                 Ok(response) if response.errors.is_empty() => {
+                    if response.data.as_ref().is_some_and(scans_every_session) {
+                        failures.push(format!(
+                            "{}: `filed_under` nested in `_and` or `_or` reads every session; put it beside them\n{query}",
+                            screen.read.path
+                        ));
+                    }
                     let sorted = response.data.as_ref().is_some_and(has_order_node);
                     if !sorted
                         && !response

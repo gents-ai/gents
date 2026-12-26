@@ -74,9 +74,15 @@ async fn create_request(db: &AgentHome, session_doc: &str, input: Value) -> Stri
             let literal = &literal;
             Box::pin(async move {
                 let response = txn
-                    .execute(&format!(
-                        "mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}"
-                    ))
+                    .execute(
+                        &gents_store::test_support::filed_rows_in_txn(
+                            txn,
+                            &format!(
+                                "mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}"
+                            ),
+                        )
+                        .await,
+                    )
                     .await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                 let (agent_doc, _) = gents_documents::read_desired_state_record_in_txn(

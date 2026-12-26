@@ -623,6 +623,22 @@ async fn page_lint_validate_and_ux_data_agree_on_duplicate_tools_and_page_only_s
         .as_str()
         .unwrap()
         .to_owned();
+    let nodes = fixture
+        .user_access()
+        .execute("{ Node { _docID } }")
+        .await
+        .unwrap();
+    fixture
+        .user_access()
+        .add_resource_relationship(
+            "DatastoreToolSurface",
+            &doc_id,
+            "parent",
+            "nodes",
+            nodes["data"]["Node"][0]["_docID"].as_str().unwrap(),
+        )
+        .await
+        .unwrap();
     fixture
         .user_access()
         .add_actor_relationship(

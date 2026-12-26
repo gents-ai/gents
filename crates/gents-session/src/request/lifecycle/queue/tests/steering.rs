@@ -251,7 +251,15 @@ async fn generated_owned_prepublication_terminals_retain_signed_admission_withou
         db.agent_access
             .transact_write("test.owned_steering_parent", |txn| {
                 let parent_mutation = &parent_mutation;
-                Box::pin(async move { Ok::<_, anyhow::Error>(txn.execute(parent_mutation).await?) })
+                Box::pin(async move {
+                    Ok::<_, anyhow::Error>(
+                        txn.execute(
+                            &gents_store::test_support::filed_rows_in_txn(txn, parent_mutation)
+                                .await,
+                        )
+                        .await?,
+                    )
+                })
             })
             .await
             .unwrap();

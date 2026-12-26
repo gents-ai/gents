@@ -78,6 +78,7 @@ async fn signed_pack_tool_with_registry(
     let fixture = SelfConfigFixture::new(label).await;
     fixture.grant_selected_configuration().await;
     fixture.grant_pack_install().await;
+    fixture.grant_node_administration().await;
     fixture.grant_agent_schema().await;
     let mut tool_config = config(&[]);
     tool_config.agent_did = fixture.agent_did().to_owned();
@@ -1724,7 +1725,7 @@ async fn config_creates_and_discovers_an_unauthenticated_local_backend() {
 
     let fixture = SelfConfigFixture::new("local-backend-create").await;
     fixture.grant_selected_configuration().await;
-    fixture.grant_node_reader().await;
+    fixture.grant_node_administration().await;
     let tools = fixture.tools(&["backend", "profile"]);
     let endpoint = format!("http://{address}/v1");
     let profiles_before: Value = serde_json::from_str(
@@ -3875,7 +3876,7 @@ async fn seed_account_view(
     fixture: &SelfConfigFixture,
 ) {
     use gents_inference::auth::credential::{
-        oauth_credential_id, upsert_oauth_credential, OAuthCredential,
+        oauth_credential_id, upsert_oauth_credential_on, OAuthCredential,
     };
     let node = &fixture.db.node;
     let owner = fixture.node_did();
@@ -3902,12 +3903,15 @@ async fn seed_account_view(
         provider_account_key: None,
         label: Some(label.to_string()),
     };
-    upsert_oauth_credential(node, &account(None, "Agentl", true))
+    upsert_oauth_credential_on(fixture.user_access(), &account(None, "Agentl", true))
         .await
         .unwrap();
-    upsert_oauth_credential(node, &account(Some("acct-l2"), "Work", false))
-        .await
-        .unwrap();
+    upsert_oauth_credential_on(
+        fixture.user_access(),
+        &account(Some("acct-l2"), "Work", false),
+    )
+    .await
+    .unwrap();
     let access = fixture.user_access();
     for (backend_id, kind, auth, endpoint) in [
         (
@@ -5186,6 +5190,7 @@ async fn pack_tool_with_local_read(
     let fixture = SelfConfigFixture::new(label).await;
     fixture.grant_selected_configuration().await;
     fixture.grant_pack_install().await;
+    fixture.grant_node_administration().await;
     fixture.grant_engineer_tool_sources().await;
     fixture.grant_agent_schema().await;
     fixture.publish_workspace_root(root).await;
@@ -5208,7 +5213,6 @@ async fn pack_tool_with_local_read(
 async fn install_chat_account_fences(fixture: &SelfConfigFixture) {
     let owner = fixture.db.node_identity.did();
     let access = &fixture.user_access;
-    let node = &fixture.db.node;
     for (id, auth) in [
         ("chat-original", json!({"kind":"node_oauth"})),
         (
@@ -5269,7 +5273,7 @@ async fn install_chat_account_fences(fixture: &SelfConfigFixture) {
             provider_account_key: None,
             label: None,
         };
-        gents_inference::auth::credential::upsert_oauth_credential(node, &credential)
+        gents_inference::auth::credential::upsert_oauth_credential_on(access, &credential)
             .await
             .unwrap();
     }

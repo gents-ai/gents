@@ -71,8 +71,11 @@ def clientInput : AdmissionInput :=
 
 def clientExisting : AgentSession.AdmissionState := admitRequest {} clientInput
 
+/-- A session is created under its Agent, so an interrupted publication lacks
+only the working Agent. -/
 def clientIncomplete : AgentSession.AdmissionState :=
-  { session := some clientRequested, sessionOwner := some 2, sessionDoc := some 8 }
+  { session := some clientRequested, sessionOwner := some 2, sessionDoc := some 8,
+    sessionParent := some 30 }
 
 def nextClientInput : AdmissionInput := { clientInput with requestDoc := 12 }
 

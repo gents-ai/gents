@@ -58,6 +58,7 @@ async fn plugin_profile_follows_the_immediate_callers_selection() -> anyhow::Res
         }
     }
     for schema in [
+        gents_protocol::schemas::NODE,
         gents_protocol::schemas::INFERENCE_PROFILE,
         gents_protocol::schemas::INFERENCE_BACKEND_METADATA,
     ] {
@@ -75,6 +76,17 @@ async fn plugin_profile_follows_the_immediate_callers_selection() -> anyhow::Res
     .await?;
     let owner = ConfigAccess::local_as(node.clone(), identity::Did::new(root.did())?);
     let node_did = gents_store::graphql::escape_graphql_string(root.did());
+    let node_doc = gents_store::graphql::created_doc_id(
+        &owner
+            .write(
+                "test.plugin_profile.node",
+                &format!(
+                    r#"mutation {{ create_Node(input: {{node_did: "{node_did}"}}) {{_docID}} }}"#
+                ),
+            )
+            .await?,
+        "Node",
+    )?;
     let agent_doc = gents_store::graphql::created_doc_id(
         &owner
             .write(
@@ -100,7 +112,7 @@ async fn plugin_profile_follows_the_immediate_callers_selection() -> anyhow::Res
             .write(
                 "test.plugin_profile.backend",
                 &format!(
-                    r#"mutation {{ create_InferenceBackendMetadata(input: {{node_did: "{node_did}", backend_id: "backend", name: "backend", provider_kind: "OpenAiCompatible", endpoint: "http://127.0.0.1:1/v1", auth_kind: "unauthenticated", enabled: true}}) {{_docID}} }}"#
+                    r#"mutation {{ create_InferenceBackendMetadata(input: {{_nodeID: "{node_doc}", node_did: "{node_did}", backend_id: "backend", name: "backend", provider_kind: "OpenAiCompatible", endpoint: "http://127.0.0.1:1/v1", auth_kind: "unauthenticated", enabled: true}}) {{_docID}} }}"#
                 ),
             )
             .await?,

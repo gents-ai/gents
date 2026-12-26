@@ -37,6 +37,8 @@ resources:
         expr: parent->update
       - name: delete
         expr: parent->delete
+    collection:
+      create: parent->update
   - name: tenants
     relations:
       - name: parent
@@ -64,6 +66,8 @@ resources:
         expr: tenant_owner + administrator
       - name: manage_agents
         expr: tenant_owner + administrator + agent_manager
+    collection:
+      create: parent->create_tenant
   - name: tenant_default_agent_selections
     relations:
       - name: parent
@@ -160,6 +164,8 @@ resources:
       - name: update
         expr: runtime_writer
       - name: delete
+    collection:
+      create: parent->delete
   - name: tenant_agents
     relations:
       - name: parent
@@ -234,6 +240,8 @@ resources:
         expr: writer + parent->update
       - name: delete
         expr: parent->delete
+    collection:
+      create: parent->update
   - name: default_agent_selections
     relations:
       - name: parent
@@ -265,6 +273,8 @@ resources:
         expr: parent->update
       - name: update
       - name: delete
+    collection:
+      create: parent->attest
   - name: application_pairings
     relations:
       - name: parent
@@ -420,6 +430,8 @@ resources:
       - name: update
         expr: runtime_writer
       - name: delete
+    collection:
+      create: parent->update
   - name: agents
     relations:
       - name: parent
@@ -489,6 +501,8 @@ resources:
         expr: working_agent + parent->session_admin
       - name: delete
         expr: parent->session_admin
+    collection:
+      create: parent->invoke
   - name: delivered_requests
     relations:
       - name: parent
@@ -506,6 +520,8 @@ resources:
         expr: working_agent + parent->session_admin + session->delete
       - name: delete
         expr: parent->session_admin + session->delete
+    collection:
+      create: session->update
   - name: request_retry_budgets
     relations:
       - name: parent
@@ -528,6 +544,8 @@ resources:
         expr: working_agent + parent->delete
       - name: delete
         expr: parent->delete
+    collection:
+      create: parent->update
   - name: goal_policies
     relations:
       - name: parent
@@ -554,6 +572,8 @@ resources:
         expr: reader + parent->read
       - name: update
       - name: delete
+    collection:
+      create: parent->update
   - name: agent_children
     relations:
       - name: parent
@@ -565,6 +585,8 @@ resources:
         expr: parent->session_admin
       - name: delete
         expr: parent->session_admin
+    collection:
+      create: parent->memory_write
   - name: agent_memory
     relations:
       - name: parent
@@ -634,6 +656,8 @@ resources:
         expr: working_agent + parent->delete
       - name: delete
         expr: parent->delete
+    collection:
+      create: parent->update
   - name: session_interrupts
     relations:
       - name: parent
@@ -645,6 +669,8 @@ resources:
         expr: parent->interrupt
       - name: delete
         expr: parent->delete
+    collection:
+      create: parent->interrupt
   - name: command_task_runs
     relations:
       - name: parent

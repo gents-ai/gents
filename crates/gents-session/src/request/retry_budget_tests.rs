@@ -53,7 +53,7 @@ async fn generated_pin_reads_match_the_model() {
                     .unwrap(),
             );
             rows.push(serde_json::json!({
-                "request_doc_id": request,
+                "_requestID": request,
                 "max_retries": pin.max_retries,
                 "signature": signature,
             }));
@@ -163,7 +163,8 @@ async fn the_working_agent_cannot_change_its_pinned_budget() {
         .write(
             "test.retry_budget.agent_forge",
             &format!(
-                r#"mutation {{ create_{PIN_COLLECTION}(input: {{ request_doc_id: "{}", node_did: "{}", max_retries: 100, signature: "{forged}" }}) {{ _docID }} }}"#,
+                r#"mutation {{ create_{PIN_COLLECTION}(input: {{ _requestID: "{}", request_doc_id: "{}", node_did: "{}", max_retries: 100, signature: "{forged}" }}) {{ _docID }} }}"#,
+                escape_graphql_string(&request_doc),
                 escape_graphql_string(&request_doc),
                 escape_graphql_string(&node_did),
             ),

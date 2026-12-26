@@ -1,5 +1,6 @@
-type GoalObservation @policy(id: "$household", resource: "children") {
-    session_doc_id: String @index(unique: true) @immutable
+type GoalObservation @index(fields: ["_filed_underID"], unique: true) @governed(root: "gents") @policy(id: "$household", resource: "children") {
+    filed_under: AgentSession @immutable @policy(relation: "parent")
+    session_doc_id: String @index @immutable
     agent_did: String @immutable
     node_did: String @index @immutable
     session_id: String @index @immutable

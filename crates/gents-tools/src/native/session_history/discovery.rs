@@ -3,12 +3,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{clamp_limit, guided, SessionHistoryTool, SessionOptions};
+use gents_protocol::session::filed_session_scope_filter;
 use gents_session::session::tool_presentation::{
     cached_failed_tool_output_in_txn, format_transcript_tool_result, harvest_page_tool_outputs,
     insert_failed_tool_fields, load_tool_call_outcomes_in_txn, ToolCallOutcomeRow,
 };
 use gents_session::session::TxnCanonicalReader;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
+#[cfg(any(test, feature = "test-fixtures"))]
 use gents_store::graphql::escape_graphql_string;
 use rapidhash::RapidHashMap;
 
@@ -97,16 +99,9 @@ struct Cursor {
     indexed_offset: Option<usize>,
 }
 
+#[cfg(any(test, feature = "test-fixtures"))]
 pub fn quoted(value: &str) -> String {
     format!("\"{}\"", escape_graphql_string(value))
-}
-
-pub(super) fn scope(agent: &str, requester: Option<&str>) -> String {
-    format!(
-        "node_did: {{_eq: {}}}, requester_did: {{_eq: {}}}",
-        quoted(agent),
-        requester.map(quoted).unwrap_or_else(|| "null".into())
-    )
 }
 
 fn page_view(
@@ -375,7 +370,8 @@ async fn execute(
                     &docs,
                     Some(requester),
                 );
-                let value = txn.execute(&query).await?;
+                let mut value = txn.execute(&query).await?;
+                retain_children_of(txn, &session, &mut value).await?;
                 let calls: super::InvestigationCallsEnvelope =
                     super::decode(value.get("data"), "session investigation calls")?;
                 Some(super::investigation::build_session_investigation(
@@ -694,6 +690,42 @@ async fn authorized_filtered_session(
     Ok(Some(row))
 }
 
+/// Keeps the child requests the session's own Agent created, whoever reads the
+/// session.
+async fn retain_children_of(
+    txn: &ConfigApplyTxn<'_>,
+    session: &Value,
+    response: &mut Value,
+) -> Result<()> {
+    let agent = session["agent_did"]
+        .as_str()
+        .context("session Agent DID missing")?;
+    let Some(children) = response["data"]
+        .get_mut("AgentRequest")
+        .and_then(Value::as_array_mut)
+    else {
+        return Ok(());
+    };
+    let ids = children
+        .iter()
+        .map(|row| row["_docID"].as_str().map(str::to_owned))
+        .collect::<Option<Vec<_>>>()
+        .context("child request has no physical ID")?;
+    let mut created = std::collections::BTreeSet::new();
+    for batch in ids.chunks(query::owners::MAX_OWNER_OBSERVATIONS) {
+        let owners = txn.document_owners("AgentRequest", batch).await?;
+        created.extend(owners.into_iter().filter_map(|row| {
+            (row.owner.as_ref().map(identity::Did::as_str) == Some(agent)).then_some(row.doc_id)
+        }));
+    }
+    children.retain(|row| {
+        row["_docID"]
+            .as_str()
+            .is_some_and(|id| created.contains(id))
+    });
+    Ok(())
+}
+
 async fn authorized_session(txn: &ConfigApplyTxn<'_>, node_did: &str, id: &str) -> Result<Value> {
     let mut sessions = txn
         .read_view(&gents_session::views::SessionPage {
@@ -754,9 +786,8 @@ async fn tool_output(
         (None, Some(key)) => {
             let headers = rows(
                 txn.execute(&format!(
-                    "{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}}},order: {{sequence: ASC}}) {{{}}}}}",
-                    scope(agent, requester),
-                    quoted(&session_id),
+                    "{{AgentMessage(filter: {{{}}},order: {{sequence: ASC}}) {{{}}}}}",
+                    filed_session_scope_filter(agent, &session_id, requester),
                     gents_protocol::output::rows::AGENT_MESSAGE_FIELDS
                 ))
                 .await?,
@@ -939,7 +970,16 @@ async fn transcript(
         (false, false) => format!(",sequence: {{{lower_clause}, {upper_clause}}}"),
     };
     let page_limit = limit.min(6);
-    let headers = rows(txn.execute(&format!("{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}{bounds}}},order: {{sequence: ASC}},limit: {}) {{{}}}}}",scope(agent,requester),quoted(id),page_limit+1,gents_protocol::output::rows::AGENT_MESSAGE_FIELDS)).await?,"AgentMessage")?;
+    let headers = rows(
+        txn.execute(&format!(
+            "{{AgentMessage(filter: {{{}{bounds}}},order: {{sequence: ASC}},limit: {}) {{{}}}}}",
+            filed_session_scope_filter(agent, id, requester),
+            page_limit + 1,
+            gents_protocol::output::rows::AGENT_MESSAGE_FIELDS
+        ))
+        .await?,
+        "AgentMessage",
+    )?;
     let mut reader = TxnCanonicalReader::new(txn, agent, requester);
     let observed = headers
         .iter()
@@ -1244,7 +1284,7 @@ async fn search_session(
         let bound = after
             .map(|sequence| format!(",sequence: {{_gt: {sequence}}}"))
             .unwrap_or_default();
-        let headers = rows(txn.execute(&format!("{{AgentMessage(filter: {{{},session_id: {{_eq: {}}}{bound}}},order: {{sequence: ASC}},limit: {SEARCH_MESSAGE_PAGE}) {{{}}}}}",scope(agent,requester),quoted(id),gents_protocol::output::rows::AGENT_MESSAGE_FIELDS)).await?,"AgentMessage")?;
+        let headers = rows(txn.execute(&format!("{{AgentMessage(filter: {{{}{bound}}},order: {{sequence: ASC}},limit: {SEARCH_MESSAGE_PAGE}) {{{}}}}}",filed_session_scope_filter(agent,id,requester),gents_protocol::output::rows::AGENT_MESSAGE_FIELDS)).await?,"AgentMessage")?;
         let observed = headers
             .iter()
             .map(gents_protocol::output::rows::decode_transcript_message_row)

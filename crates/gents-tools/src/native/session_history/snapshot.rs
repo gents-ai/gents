@@ -1,4 +1,3 @@
-use rapidhash::RapidHashSet;
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result};
@@ -45,10 +44,16 @@ async fn load_session_history_in_txn(
         .iter()
         .map(|row| row.session.session_id.clone())
         .collect::<Vec<_>>();
+    let session_docs = listed
+        .iter()
+        .map(|row| (row.doc_id.clone(), row.session.session_id.clone()))
+        .collect::<BTreeMap<_, _>>();
     let sessions = if ids.is_empty() {
         Vec::new()
     } else {
-        let response = txn.execute(&session_detail_query(node_did, &ids)).await?;
+        let response = txn
+            .execute(&session_detail_query(node_did, &listed))
+            .await?;
         let mut envelope: SessionDetailEnvelope =
             decode(response.get("data"), "session history details")?;
         envelope.sessions = listed
@@ -81,7 +86,7 @@ async fn load_session_history_in_txn(
             let response = txn
                 .execute(&session_request_timestamps_query(
                     node_did,
-                    &ids,
+                    &session_docs.keys().cloned().collect::<Vec<_>>(),
                     &request_doc_ids,
                 ))
                 .await?;
@@ -93,7 +98,7 @@ async fn load_session_history_in_txn(
                 .filter_map(|row| clean(row.doc_id.as_ref()).map(|doc_id| (doc_id, row.created_at)))
                 .collect()
         };
-        build_session_rows(&ids, envelope, &request_timestamps)?
+        build_session_rows(&ids, &session_docs, envelope, &request_timestamps)?
     };
     Ok(SessionHistorySnapshot {
         node_did: node_did.to_owned(),
@@ -102,30 +107,36 @@ async fn load_session_history_in_txn(
     })
 }
 
-fn session_detail_query(node_did: &str, session_ids: &[String]) -> String {
+fn session_detail_query(node_did: &str, sessions: &[gents_session::views::SessionRow]) -> String {
     let node_did = escape_graphql_string(node_did);
-    let list = quoted_graphql_list(session_ids);
+    let named = |key: fn(&gents_session::views::SessionRow) -> &String| {
+        quoted_graphql_list(&sessions.iter().map(key).cloned().collect::<Vec<_>>())
+    };
+    let docs = named(|row| &row.doc_id);
+    let ids = named(|row| &row.session.session_id);
     format!(
         r#"{{
             AgentRequest(
                 filter: {{ _and: [
                     {{ purpose: {{ _eq: "normal" }} }},
                     {{ node_did: {{ _eq: "{node_did}" }} }},
-                    {{ session_id: {{ _in: [{list}] }} }}
+                    {{ session_id: {{ _in: [{ids}] }} }},
+                    {{ _filed_underID: {{ _in: [{docs}] }} }}
                 ] }}
-                groupBy: [session_id]
+                groupBy: [_filed_underID]
             ) {{
-                session_id
+                _filed_underID
                 request_count: COUNT(GROUP: {{}})
             }}
             AgentMessage(
                 filter: {{ _and: [
                 {{ node_did: {{ _eq: "{node_did}" }} }},
-                {{ session_id: {{ _in: [{list}] }} }}
+                {{ session_id: {{ _in: [{ids}] }} }},
+                    {{ _filed_underID: {{ _in: [{docs}] }} }}
                 ] }}
-                groupBy: [session_id]
+                groupBy: [_filed_underID]
             ) {{
-                session_id
+                _filed_underID
                 message_count: COUNT(GROUP: {{}})
                 latest: GROUP(
                     filter: {{ _and: [
@@ -141,11 +152,12 @@ fn session_detail_query(node_did: &str, session_ids: &[String]) -> String {
             CompactionEntry(
                 filter: {{ _and: [
                     {{ node_did: {{ _eq: "{node_did}" }} }},
-                    {{ session_id: {{ _in: [{list}] }} }}
+                    {{ session_id: {{ _in: [{ids}] }} }},
+                    {{ _filed_underID: {{ _in: [{docs}] }} }}
                 ] }}
-                groupBy: [session_id]
+                groupBy: [_filed_underID]
             ) {{
-                session_id
+                _filed_underID
                 compaction_count: COUNT(GROUP: {{}})
                 latest: GROUP(
                     filter: {{ _and: [
@@ -164,17 +176,17 @@ fn session_detail_query(node_did: &str, session_ids: &[String]) -> String {
 
 fn session_request_timestamps_query(
     node_did: &str,
-    session_ids: &[String],
+    session_doc_ids: &[String],
     request_doc_ids: &[String],
 ) -> String {
     let node_did = escape_graphql_string(node_did);
-    let sessions = quoted_graphql_list(session_ids);
+    let sessions = quoted_graphql_list(session_doc_ids);
     let request_doc_ids = quoted_graphql_list(request_doc_ids);
     format!(
         r#"{{ AgentRequest(filter: {{ _and: [
             {{ purpose: {{ _eq: "normal" }} }},
             {{ node_did: {{ _eq: "{node_did}" }} }},
-            {{ session_id: {{ _in: [{sessions}] }} }},
+            {{ _filed_underID: {{ _in: [{sessions}] }} }},
             {{ _docID: {{ _in: [{request_doc_ids}] }} }}
         ] }}) {{ _docID created_at }} }}"#
     )
@@ -198,6 +210,7 @@ fn summary_timestamp(value: Option<&String>, label: &str) -> Result<Option<Strin
 
 fn build_session_rows(
     session_ids: &[String],
+    session_docs: &BTreeMap<String, String>,
     envelope: SessionDetailEnvelope,
     request_timestamps: &BTreeMap<String, Option<String>>,
 ) -> Result<Vec<SessionHistoryRow>> {
@@ -211,8 +224,7 @@ fn build_session_rows(
         .into_iter()
         .filter_map(|session| clean(Some(&session.session_id)).map(|id| (id, session)))
         .collect::<BTreeMap<_, _>>();
-    let session_id_set = session_ids.iter().cloned().collect::<RapidHashSet<_>>();
-    let aggregates = aggregate_by_session(requests, messages, compactions, &session_id_set)?;
+    let aggregates = aggregate_by_session(requests, messages, compactions, session_docs)?;
 
     session_ids
         .iter()
@@ -279,25 +291,23 @@ fn aggregate_by_session(
     requests: Vec<SessionRequestAggregateRow>,
     messages: Vec<SessionMessageAggregateRow>,
     compactions: Vec<SessionCompactionAggregateRow>,
-    session_id_set: &RapidHashSet<String>,
+    session_docs: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, SessionAggregate>> {
     let mut aggregates = BTreeMap::<String, SessionAggregate>::new();
 
     for request in requests {
-        let session_id = request.session_id.trim().to_string();
-        if !session_id_set.contains(&session_id) {
+        let Some(session_id) = session_docs.get(&request.filed_under) else {
             continue;
-        }
-        let aggregate = aggregates.entry(session_id).or_default();
+        };
+        let aggregate = aggregates.entry(session_id.clone()).or_default();
         aggregate.request_count = request.request_count;
     }
 
     for message in messages {
-        let session_id = message.session_id.trim().to_string();
-        if !session_id_set.contains(&session_id) {
+        let Some(session_id) = session_docs.get(&message.filed_under) else {
             continue;
-        }
-        let aggregate = aggregates.entry(session_id).or_default();
+        };
+        let aggregate = aggregates.entry(session_id.clone()).or_default();
         aggregate.message_count = message.message_count;
         aggregate.latest_message_at = message
             .latest
@@ -309,11 +319,10 @@ fn aggregate_by_session(
     }
 
     for compaction in compactions {
-        let session_id = compaction.session_id.trim().to_string();
-        if !session_id_set.contains(&session_id) {
+        let Some(session_id) = session_docs.get(&compaction.filed_under) else {
             continue;
-        }
-        let aggregate = aggregates.entry(session_id).or_default();
+        };
+        let aggregate = aggregates.entry(session_id.clone()).or_default();
         aggregate.compaction_count = compaction.compaction_count;
         aggregate.last_compacted_at = compaction
             .latest
@@ -341,8 +350,8 @@ struct SessionDetailEnvelope {
 
 #[derive(Debug, Deserialize)]
 struct SessionRequestAggregateRow {
-    #[serde(default)]
-    session_id: String,
+    #[serde(rename = "_filed_underID")]
+    filed_under: String,
     #[serde(default)]
     request_count: i64,
 }
@@ -363,8 +372,8 @@ struct SessionRequestTimestampRow {
 
 #[derive(Debug, Deserialize)]
 struct SessionMessageAggregateRow {
-    #[serde(default)]
-    session_id: String,
+    #[serde(rename = "_filed_underID")]
+    filed_under: String,
     #[serde(default)]
     message_count: i64,
     #[serde(default)]
@@ -373,8 +382,8 @@ struct SessionMessageAggregateRow {
 
 #[derive(Debug, Deserialize)]
 struct SessionCompactionAggregateRow {
-    #[serde(default)]
-    session_id: String,
+    #[serde(rename = "_filed_underID")]
+    filed_under: String,
     #[serde(default)]
     compaction_count: i64,
     #[serde(default)]

@@ -111,6 +111,25 @@ impl ProductionMaterializer {
     }
 }
 
+/// The AgentRequest rows of `rendered` this Agent created. Every fire it
+/// admits files its own request; another creator's request naming the Agent,
+/// the Trigger or the fire is not one.
+pub(super) async fn own_requests(
+    access: &gents_store::config_client::ConfigAccess,
+    rendered: &gents_protocol::document_query::Rendered,
+) -> Result<serde_json::Value> {
+    access
+        .transact_readonly("trigger.own_requests", |txn| {
+            Box::pin(async move {
+                let mut response = txn.run(rendered).await?;
+                txn.retain_rows_owned_by_actor(&mut response, "AgentRequest")
+                    .await?;
+                Ok(response)
+            })
+        })
+        .await
+}
+
 pub async fn recover_workspace_binding_pending_requests(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
@@ -142,13 +161,13 @@ pub async fn recover_workspace_binding_pending_requests(
             .filter(Filter::eq(fields::AGENT_DID, agent_identity.did()))
             .render()
         };
-        let response = gents_store::config_client::ConfigAccess::local_as(
+        let access = gents_store::config_client::ConfigAccess::local_as(
             node.clone(),
             identity::Did::new(agent_identity.did())?,
-        )
-        .read(&rendered)
-        .await
-        .context("load workspace-binding-pending AgentRequest rows as their Agent")?;
+        );
+        let response = own_requests(&access, &rendered)
+            .await
+            .context("load workspace-binding-pending AgentRequest rows as their Agent")?;
         staged.extend(rows::<AgentRequestRow>(
             &defra_node::QueryResponse::success(response["data"].clone()),
             "AgentRequest",
@@ -621,7 +640,17 @@ impl MaterializerHandle for ProductionMaterializer {
                 trigger_id = escaped_trigger_id,
                 request_exclusion_filter = request_exclusion_filter,
             );
-            let response = access.execute(&query).await?;
+            let response = access
+                .transact_readonly("trigger.active_requests", |txn| {
+                    let query = &query;
+                    Box::pin(async move {
+                        let mut response = txn.execute(query).await?;
+                        txn.retain_rows_owned_by_actor(&mut response, "AgentRequest")
+                            .await?;
+                        Ok::<_, anyhow::Error>(response)
+                    })
+                })
+                .await?;
             let resp = serde_json::from_value(response)?;
             let now = chrono::Utc::now();
             let rows = rows::<AgentRequestRow>(&resp, "AgentRequest")?;
@@ -683,12 +712,13 @@ impl MaterializerHandle for ProductionMaterializer {
                             use gents_protocol::document_query::{
                                 fields::trigger_fire as fire, Filter, Query, Selection,
                             };
-                            Query::select(Selection::new().field(fire::REQUEST_ID))
+                            Query::select(Selection::doc_id().field(fire::REQUEST_ID))
                                 .filter(Filter::eq(fire::FIRE_KEY, &key))
-                                .limit(2)
                                 .render()
                         };
-                        let result = txn.run(&rendered).await?;
+                        let mut result = txn.run(&rendered).await?;
+                        txn.retain_rows_owned_by_actor(&mut result, "TriggerFire")
+                            .await?;
                         let receipts = result["data"]["TriggerFire"]
                             .as_array()
                             .context("fire recovery omitted receipt rows")?;
@@ -708,10 +738,11 @@ impl MaterializerHandle for ProductionMaterializer {
                             Query::select(Selection::doc_id())
                                 .filter(Filter::eq(request::NODE_DID, &identity.owner_did))
                                 .filter(Filter::eq(request::REQUEST_ID, &request_id))
-                                .limit(2)
                                 .render()
                         };
-                        let result = txn.run(&rendered).await?;
+                        let mut result = txn.run(&rendered).await?;
+                        txn.retain_rows_owned_by_actor(&mut result, "AgentRequest")
+                            .await?;
                         anyhow::ensure!(
                             result["data"]["AgentRequest"]
                                 .as_array()
@@ -753,7 +784,7 @@ impl MaterializerHandle for ProductionMaterializer {
                     fields::agent_request as fields, Filter, Query, Selection,
                 };
                 Query::select(
-                    Selection::new()
+                    Selection::doc_id()
                         .field(fields::REQUEST_ID)
                         .field(fields::NODE_DID)
                         .field(fields::AGENT_DID)
@@ -761,7 +792,6 @@ impl MaterializerHandle for ProductionMaterializer {
                         .field(fields::RETRY_KEY),
                 )
                 .filter(Filter::eq(fields::REQUEST_ID, &expected.request_id))
-                .limit(2)
                 .render()
             };
             let access = gents_store::config_client::ConfigAccess::local_managed_agent(
@@ -769,7 +799,7 @@ impl MaterializerHandle for ProductionMaterializer {
                 identity::Did::new(&agent_did)?,
                 agent_identity.as_ref(),
             )?;
-            let response = access.read(&rendered).await?;
+            let response = own_requests(&access, &rendered).await?;
             let requests = response["data"]["AgentRequest"]
                 .as_array()
                 .context("deterministic Goal Task recovery omitted request rows")?
@@ -835,7 +865,7 @@ impl MaterializerHandle for ProductionMaterializer {
                 }
                 query.render()
             };
-            let response = access.read(&rendered).await?;
+            let response = own_requests(&access, &rendered).await?;
             let rows = response["data"]["AgentRequest"]
                 .as_array()
                 .context("materialized event-trigger group omitted rows")?;

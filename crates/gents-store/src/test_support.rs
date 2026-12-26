@@ -8,6 +8,7 @@ pub mod embedded_conductor;
 pub(crate) mod embedded_vera;
 #[cfg(unix)]
 mod executable_script;
+mod filed_rows;
 pub mod relationships;
 pub mod snapshot_reader;
 pub mod template_pool;
@@ -19,20 +20,89 @@ pub mod writer_counter;
 
 #[cfg(unix)]
 pub use executable_script::{copy_executable, hold_sibling, write_executable_script, HeldSibling};
+#[cfg(test)]
+pub(crate) use filed_rows::session_collections;
+pub use filed_rows::{
+    filed_create_variables, filed_create_variables_as, filed_input_as, filed_input_in_txn,
+    filed_rows, filed_rows_as, filed_rows_in_txn, filed_variables_in_txn,
+};
 pub use test_store::{NoToolSources, TestStore};
 
-/// Pre-reconciliation `RenderedRequestBlock` SDL whose unique index had
-/// `(session_doc_id, content_key)` before fresh homes swapped the field order.
-pub const LEGACY_RENDERED_REQUEST_BLOCK_SDL: &str = r#"
-type RenderedRequestBlock @policy(id: "$household", resource: "children") @index(fields: ["session_doc_id", "content_key"], unique: true) {
-    session_doc_id: String @index @immutable
-    agent_did: String @immutable
-    content_key: String @index @immutable
-    payload: String @immutable
-    byte_len: Int @immutable
-    created_at: String @immutable
+/// The backend collection of a home older than the ownership policy: no policy,
+/// no parent, and the key beside the configuration.
+pub const UNBOUND_LEGACY_BACKEND_SCHEMA: &str = r#"
+type InferenceBackend @index(fields: ["node_did", "backend_id"], unique: true) {
+    backend_id: String
+    node_did: String @index
+    name: String @index
+    provider_kind: String
+    endpoint: String
+    auth: JSON
 }
 "#;
+
+/// Registers `sdl`, one built-in collection, on `node` in one batch with every
+/// collection it relates to that the node does not hold; a session comes with
+/// the interrupt marker it is created with. Registers nothing twice.
+pub async fn register_with_related(
+    node: &defra_node::Node,
+    sdl: &'static str,
+) -> Result<(), defra_node::Error> {
+    use gents_protocol::schemas::{
+        HomePolicyIds, AGENT_SESSION, AGENT_SESSION_INTERRUPT, ALL, ALL_COLLECTION_NAMES,
+    };
+    let held = |sdl: &str| -> Result<bool, defra_node::Error> {
+        match ALL_COLLECTION_NAMES
+            .iter()
+            .zip(ALL)
+            .find(|(_, known)| **known == sdl)
+        {
+            Some((name, _)) => Ok(node.get_collection(name)?.is_some()),
+            None => Ok(false),
+        }
+    };
+    if held(sdl)? {
+        return Ok(());
+    }
+    let mut batch = vec![sdl];
+    let mut next = 0;
+    while let Some(sdl) = batch.get(next).copied() {
+        next += 1;
+        for kind in sdl.lines().filter_map(|line| {
+            let (_, kind) = line.split_once(": ")?;
+            kind.split_whitespace().next()
+        }) {
+            let related = ALL_COLLECTION_NAMES
+                .iter()
+                .zip(ALL)
+                .find(|(name, _)| **name == kind);
+            if let Some((name, related)) = related {
+                if !batch.contains(related) && node.get_collection(name)?.is_none() {
+                    batch.push(*related);
+                }
+            }
+        }
+        if sdl == AGENT_SESSION && !batch.contains(&AGENT_SESSION_INTERRUPT) {
+            batch.push(AGENT_SESSION_INTERRUPT);
+        }
+    }
+    node.add_collection(&HomePolicyIds::node_store().render(&batch.join("\n")))
+        .await?;
+    Ok(())
+}
+
+/// Create variables that file `input` under the session `session_doc_id`.
+pub fn filed_under(input: &serde_json::Value, session_doc_id: &str) -> serde_json::Value {
+    let mut input = input.clone();
+    input["_filed_underID"] = session_doc_id.into();
+    serde_json::json!({ "input": input })
+}
+
+/// A session with nothing but its identity, for rows a store fixture files
+/// directly. Returns its document.
+pub async fn bare_session(node: &defra_node::Node, node_did: &str, session_id: &str) -> String {
+    filed_rows::session(node, node_did, session_id).await
+}
 
 /// Minimal valid WASM identity lens (`next` -> pass through unchanged).
 pub const IDENTITY_LENS_WASM: &[u8] = &[

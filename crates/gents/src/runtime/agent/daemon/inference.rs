@@ -955,7 +955,7 @@ pub(super) mod tests {
                 Box::pin(async move {
                     let response = txn.execute_client_signed_create(
                         "mutation($input: AgentRequestMutationInputArg!) { create_AgentRequest(input: $input) { _docID } }",
-                        &serde_json::json!({"input":input}),
+                        &serde_json::json!({"input": gents_store::test_support::filed_input_in_txn(txn, "AgentRequest", input.clone()).await}),
                         gents_protocol::schemas::AGENT_REQUEST,
                     ).await?;
                     let doc_id = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
@@ -1201,7 +1201,7 @@ pub(super) mod tests {
         let query = format!(
             r#"{{
                 AgentMessage(
-                    filter: {{ session_id: {{ _eq: "{escaped_session_id}" }} }}
+                    filter: {{ filed_under: {{ session_id: {{ _eq: "{escaped_session_id}" }} }}, session_id: {{ _eq: "{escaped_session_id}" }} }}
                 ) {{
                     _docID
                     role
@@ -1331,7 +1331,7 @@ pub(super) mod tests {
         // The auxiliary title request is the Agent's own work, read as it.
         let agent_reader = admission.tool.access().unwrap();
         let query = format!(
-            r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }}, purpose: {{ _eq: "{title_purpose}" }} }}) {{ lifecycle_state caused_by_parent_request_id caused_by_parent_request_doc_id }} }}"#
+            r#"{{ AgentRequest(filter: {{ node_did: {{ _eq: "{node_did}" }}, filed_under: {{ node_did: {{ _eq: "{node_did}" }}, session_id: {{ _eq: "{session_id}" }} }}, session_id: {{ _eq: "{session_id}" }}, purpose: {{ _eq: "{title_purpose}" }} }}) {{ lifecycle_state caused_by_parent_request_id caused_by_parent_request_doc_id }} }}"#
         );
         let data =
             gents_store::test_support::rows_when(&agent_reader, "AgentRequest", &query, |data| {

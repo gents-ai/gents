@@ -7,7 +7,7 @@ use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_protocol::row::AgentRequestRow;
 use gents_store::config_client::ConfigAccess;
 
-use super::read::{read_rows, request_selection, scoped};
+use super::read::{read_rows, request_selection, requests_by_id, scoped};
 use crate::session::CanonicalRequestOutput;
 
 pub(super) enum Step {
@@ -116,24 +116,26 @@ impl<'a> Follower<'a> {
             .as_ref()
             .and_then(|row| row.doc_id.clone())
             .or_else(|| self.target_physical.clone());
-        let query = match physical {
-            Some(doc_id) => scoped(
-                &self.request.node_did,
-                None,
-                Query::select(request_selection()).filter(Filter::eq(fields::DOC_ID, doc_id)),
-            ),
-            None => scoped(
-                &self.request.node_did,
-                self.request.requester_did.as_deref(),
-                Query::select(request_selection()).filter(Filter::eq(
-                    fields::REQUEST_ID,
-                    self.current_request_id.as_str(),
-                )),
-            ),
-        }
-        .limit(2)
-        .render();
-        let mut rows = read_rows(access, &query).await?;
+        let mut rows = match physical {
+            Some(doc_id) => {
+                let query = scoped(
+                    &self.request.node_did,
+                    None,
+                    Query::select(request_selection()).filter(Filter::eq(fields::DOC_ID, doc_id)),
+                );
+                read_rows(access, &query.limit(2).render()).await?
+            }
+            None => {
+                requests_by_id(
+                    access,
+                    &self.request.node_did,
+                    self.request.requester_did.as_deref(),
+                    &self.current_request_id,
+                    None,
+                )
+                .await?
+            }
+        };
         if rows.len() > 1 {
             return Err(RequestOperationError::Ambiguous {
                 node_did: self.request.node_did.clone(),

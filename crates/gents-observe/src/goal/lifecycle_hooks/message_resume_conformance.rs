@@ -3,6 +3,7 @@ use gents_protocol::goal_status::GoalStatus;
 use gents_protocol::request_admission::RequestPurpose;
 use gents_protocol::request_input::{GoalAssignmentInput, RequestInput};
 use gents_protocol::row::AgentRequest;
+use gents_protocol::session::FILED_UNDER_ID;
 use gents_session::request::hooks::registry::ClaimApplied;
 
 const NODE: &str = "did:key:node";
@@ -51,6 +52,7 @@ fn goal_row(
             "goal_id": goal_id(goal),
             "session_id": SESSION,
             "session_doc_id": SESSION_DOC,
+            FILED_UNDER_ID: SESSION_DOC,
             "node_did": NODE,
             "agent_did": AGENT,
             "objective": "resume the blocked goal",

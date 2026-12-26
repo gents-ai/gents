@@ -41,7 +41,7 @@ fn load_graphql_schemas() -> BTreeMap<String, BTreeSet<String>> {
     schemas
 }
 
-fn derives_deserialize(attrs: &[syn::Attribute]) -> bool {
+pub(crate) fn derives_deserialize(attrs: &[syn::Attribute]) -> bool {
     attrs
         .iter()
         .filter(|attr| attr.path().is_ident("derive"))
@@ -67,7 +67,7 @@ fn derives_deserialize(attrs: &[syn::Attribute]) -> bool {
         })
 }
 
-fn serde_wire_field(field: &syn::Field) -> Option<String> {
+pub(crate) fn serde_wire_field(field: &syn::Field) -> Option<String> {
     let ident = field.ident.as_ref()?.to_string();
     let mut wire = ident;
     for attr in &field.attrs {
@@ -267,6 +267,8 @@ impl<'ast> Visit<'ast> for SelectionVisitor {
                     let ident = last.ident.to_string();
                     let wire = if ident == "DOC_ID" {
                         "_docID".to_owned()
+                    } else if ident == "FILED_UNDER_ID" {
+                        gents_protocol::session::FILED_UNDER_ID.to_owned()
                     } else {
                         ident.to_ascii_lowercase()
                     };

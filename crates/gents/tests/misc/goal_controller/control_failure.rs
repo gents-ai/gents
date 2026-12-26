@@ -213,7 +213,7 @@ async fn failed_control_as(
                 "agent_did":agent.did(),"creator_did":agent.did(),"parent_linked":true,
                 "request_id":request_id,"request_doc_id":parent,"tool_name":tool,
                 "status":"completed","lifecycle_state":"failed","tool_failure_class":"serviceUnavailable"});
-            let result = txn.execute_with_variables("mutation($input: AgentToolCallMutationInputArg!) {create_AgentToolCall(input:$input) {_docID}}", &serde_json::json!({"input": input})).await?;
+            let result = txn.execute_with_variables("mutation($input: AgentToolCallMutationInputArg!) {create_AgentToolCall(input:$input) {_docID}}", &gents_store::test_support::filed_under(&input, session)).await?;
             let doc = gents_store::graphql::created_doc_id(&result, "AgentToolCall")?;
             txn.add_resource_relationship("AgentToolCall", &doc, "parent", "sessions", session).await?;
             txn.add_actor_relationship("AgentToolCall", &doc, "working_agent", &agent.did().parse()?).await?;

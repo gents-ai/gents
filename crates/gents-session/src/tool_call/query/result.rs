@@ -40,8 +40,7 @@ impl ReadSource<'_, '_> {
 
     async fn canonical_payload(
         self,
-        request_doc_id: &str,
-        node_did: &str,
+        request: gents_protocol::output::rows::RequestOutputScope<'_>,
         requester_did: Option<&str>,
         payload: &PresentedPayload,
         tool_call_doc_id: &str,
@@ -57,8 +56,7 @@ impl ReadSource<'_, '_> {
             Self::Access(access) => {
                 crate::session::load_canonical_payload_with_access(
                     access,
-                    request_doc_id,
-                    node_did,
+                    request,
                     requester_did,
                     &payload.output,
                     &expected_source,
@@ -68,8 +66,7 @@ impl ReadSource<'_, '_> {
             Self::Txn(txn) => {
                 crate::session::load_canonical_payload_in_txn(
                     txn,
-                    request_doc_id,
-                    node_did,
+                    request,
                     requester_did,
                     &payload.output,
                     &expected_source,
@@ -230,10 +227,24 @@ async fn load_tool_file_change_observation_source(
                 .field(fields::FILE_CHANGES),
         )
         .filter(Filter::eq(fields::TOOL_CALL_DOC_ID, tool_call_doc_id))
-        .limit(2)
         .render()
     };
-    let response = source.run(&rendered).await?;
+    let scope = gents_protocol::session::SessionScope {
+        node_did: node_did.to_owned(),
+        session_id: session_id.to_owned(),
+        requester_did: requester_did.map(str::to_owned),
+    };
+    let reader = match source {
+        ReadSource::Access(access) => crate::file_contents::ContentReader::Access(access),
+        ReadSource::Txn(txn) => crate::file_contents::ContentReader::Transaction(txn),
+    };
+    let response = reader
+        .retain_captured_rows(
+            &scope,
+            source.run(&rendered).await?,
+            gents_protocol::schemas::TOOL_FILE_CHANGE_NAME,
+        )
+        .await?;
     let rows = response["data"]["ToolFileChange"]
         .as_array()
         .context("file change lookup omitted observations")?;
@@ -254,15 +265,6 @@ async fn load_tool_file_change_observation_source(
         .filter(|id| !id.is_empty())
         .context("file image observation has no physical identity")?
         .to_owned();
-    let scope = gents_protocol::session::SessionScope {
-        node_did: node_did.to_owned(),
-        session_id: session_id.to_owned(),
-        requester_did: requester_did.map(str::to_owned),
-    };
-    let reader = match source {
-        ReadSource::Access(access) => crate::file_contents::ContentReader::Access(access),
-        ReadSource::Txn(txn) => crate::file_contents::ContentReader::Transaction(txn),
-    };
     let (changes, contents) = crate::file_contents::decode_observation(
         reader,
         &scope,
@@ -409,9 +411,15 @@ pub(crate) async fn read_effect_acceptance_receipt(
 ) -> std::result::Result<Option<String>, ReadFailure> {
     let receipt_source =
         crate::session::plugin_effect_rows::receipt_source(scope.session_id, tool_call_doc_id);
-    let query =
-        gents_protocol::output::rows::source_output_segments_query(request_doc_id, &receipt_source)
-            .map_err(|error| ReadFailure::Unreadable(error.into()))?;
+    let query = gents_protocol::output::rows::source_output_segments_query(
+        gents_protocol::output::rows::RequestOutputScope {
+            node_did: scope.node_did,
+            session_id: scope.session_id,
+            request_doc_id,
+        },
+        &receipt_source,
+    )
+    .map_err(|error| ReadFailure::Unreadable(error.into()))?;
     let response = access
         .execute(&query)
         .await
@@ -531,8 +539,11 @@ async fn finish_tool_call_read(
             );
             let output = source
                 .canonical_payload(
-                    &request_doc_id,
-                    node_did,
+                    gents_protocol::output::rows::RequestOutputScope {
+                        node_did,
+                        session_id,
+                        request_doc_id: &request_doc_id,
+                    },
                     requester_did,
                     payload,
                     tool_call_doc_id,
@@ -560,7 +571,11 @@ async fn finish_tool_call_read(
             let receipt_source =
                 crate::session::plugin_effect_rows::receipt_source(session_id, tool_call_doc_id);
             let query = gents_protocol::output::rows::source_output_segments_query(
-                &request_doc_id,
+                gents_protocol::output::rows::RequestOutputScope {
+                    node_did,
+                    session_id,
+                    request_doc_id: &request_doc_id,
+                },
                 &receipt_source,
             )?;
             let response = source.execute(&query).await?;
@@ -718,7 +733,11 @@ async fn finish_tool_call_read(
         // authored payload; its output lives on the call's tool_call segment.
         let response = source
             .execute(&gents_protocol::output::rows::source_output_segments_query(
-                &expected_request_doc_id,
+                gents_protocol::output::rows::RequestOutputScope {
+                    node_did,
+                    session_id,
+                    request_doc_id: &expected_request_doc_id,
+                },
                 &OutputSource::ToolCall {
                     tool_call_doc_id: tool_call_doc_id.to_owned(),
                 },
@@ -749,8 +768,11 @@ async fn finish_tool_call_read(
     {
         let stream = crate::session::load_canonical_payload_in_txn(
             txn,
-            &expected_request_doc_id,
-            node_did,
+            gents_protocol::output::rows::RequestOutputScope {
+                node_did,
+                session_id,
+                request_doc_id: &expected_request_doc_id,
+            },
             requester_did,
             &text.output,
             &OutputSource::ToolCall {
@@ -1065,7 +1087,11 @@ async fn accept_derived(
             .context("plugin effect lacks request")?;
         let response = source
             .execute(&gents_protocol::output::rows::source_output_segments_query(
-                request,
+                gents_protocol::output::rows::RequestOutputScope {
+                    node_did,
+                    session_id,
+                    request_doc_id: request,
+                },
                 &OutputSource::ToolEffectArguments {
                     tool_call_doc_id: call.doc_id.clone(),
                 },

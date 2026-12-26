@@ -135,9 +135,15 @@ async fn load_candidates_short_circuits_when_no_failed_wakes_exist() {
             let session_doc = &session_doc;
             Box::pin(async move {
                 let response = txn
-                    .execute(&format!(
-                        "mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}"
-                    ))
+                    .execute(
+                        &gents_store::test_support::filed_rows_in_txn(
+                            txn,
+                            &format!(
+                                "mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}"
+                            ),
+                        )
+                        .await,
+                    )
                     .await?;
                 let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                 let (agent_doc, _) = gents_documents::read_desired_state_record_in_txn(
@@ -216,9 +222,15 @@ async fn redrive_skips_pin_queries_for_already_redriven_and_non_wake_rows() {
                     let session_doc = &session_doc;
                     Box::pin(async move {
                         let response = txn
-                            .execute(&format!(
+                            .execute(
+                                &gents_store::test_support::filed_rows_in_txn(
+                                    txn,
+                                    &format!(
                                 "mutation {{ create_AgentRequest(input: {literal}) {{ _docID }} }}"
-                            ))
+                            ),
+                                )
+                                .await,
+                            )
                             .await?;
                         let doc = gents_store::graphql::created_doc_id(&response, "AgentRequest")?;
                         let (agent_doc, _) = gents_documents::read_desired_state_record_in_txn(

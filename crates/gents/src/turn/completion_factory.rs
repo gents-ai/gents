@@ -283,7 +283,7 @@ pub(crate) async fn aggregate_token_budget_for_request(
             )
             .await?
         }
-        RequestPurpose::TitleAudit => load_prior_charged_tokens(access, &request.doc_id).await?,
+        RequestPurpose::TitleAudit => load_prior_charged_tokens(access, request).await?,
         RequestPurpose::AccessReview => unreachable!("review cannot mint a ledger"),
     };
     if used == 0 {
@@ -307,8 +307,9 @@ struct PriorUsageRow {
 
 async fn load_prior_charged_tokens(
     access: &gents_store::config_client::ConfigAccess,
-    request_doc_id: &str,
+    request: &AgentRequest,
 ) -> anyhow::Result<u64> {
+    let request_doc_id = request.doc_id.as_str();
     anyhow::ensure!(
         !request_doc_id.trim().is_empty(),
         "budget rehydration requires the physical request document ID"
@@ -316,13 +317,19 @@ async fn load_prior_charged_tokens(
     let query = format!(
         r#"{{
             InferenceCall(
-                filter: {{ request_doc_id: {{ _eq: "{}" }} }}
+                filter: {{ {} }}
             ) {{
                 prompt_tokens
                 completion_tokens
             }}
         }}"#,
-        escape_graphql_string(request_doc_id)
+        gents_protocol::output::rows::request_output_segments_filter(
+            gents_protocol::output::rows::RequestOutputScope {
+                node_did: &request.node_did,
+                session_id: &request.session_id,
+                request_doc_id
+            }
+        )
     );
     let resp = access.execute(&query).await?;
     let rows =
@@ -426,10 +433,11 @@ async fn load_session_calibration_rows(
     session_id: &str,
     model_name: &str,
 ) -> anyhow::Result<Vec<CalibrationCallRow>> {
+    let filed_under = gents_protocol::session::filed_under_filter(node_did, session_id);
     let query = format!(
         r#"{{
             InferenceCall(
-                filter: {{ _and: [
+                filter: {{ {filed_under}, _and: [
                     {{ node_did: {{ _eq: "{}" }} }},
                     {{ agent_did: {{ _eq: "{}" }} }},
                     {{ session_id: {{ _eq: "{}" }} }},
@@ -674,10 +682,11 @@ pub(crate) async fn load_session_cache_evidence(
             )
         })
         .unwrap_or_default();
+    let filed_under = gents_protocol::session::filed_under_filter(node_did, session_id);
     let query = format!(
         r#"{{
             InferenceCall(
-                filter: {{ _and: [
+                filter: {{ {filed_under}, _and: [
                     {{ node_did: {{ _eq: "{}" }} }},
                     {{ agent_did: {{ _eq: "{}" }} }},
                     {{ session_id: {{ _eq: "{}" }} }},

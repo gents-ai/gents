@@ -51,6 +51,14 @@ theorem only_the_node_owns_the_pin :
      allowed 6 pinned "stranger" "request_retry_budgets" "pin" "read") =
       (true, false, false, true, false) := by native_decide
 
+/-- The Node pins a request it holds nothing on, so no permission of the request
+admits the pin's only accepted writer: a create gate would refuse the Node. -/
+theorem the_node_holds_nothing_on_the_request :
+    (allowed 6 pinned "node" "delivered_requests" "request" "read",
+     allowed 6 pinned "node" "delivered_requests" "request" "update",
+     allowed 6 pinned "node" "delivered_requests" "request" "delete") =
+      (false, false, false) := by native_decide
+
 /-- A pin the working Agent creates itself is one it owns and may change:
 ACP alone cannot tell it from the Node's, which is why readers accept only a
 Node-signed pin. -/

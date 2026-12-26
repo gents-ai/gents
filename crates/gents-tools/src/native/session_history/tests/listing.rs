@@ -33,9 +33,13 @@ async fn sessions_marks_only_the_callers_own_session_in_concurrent_tool_scopes()
             escape_graphql_string(identity.did()),
             escape_graphql_string(session_id),
         );
-        ConfigAccess::write_local(&node, "test.sessions.current.session", &mutation)
-            .await
-            .unwrap();
+        ConfigAccess::write_local(
+            &node,
+            "test.sessions.current.session",
+            &filed_rows(&node, &mutation).await,
+        )
+        .await
+        .unwrap();
         let mut request = gents_protocol::request_admission::AgentRequestCreate::base(
             gents_protocol::request_admission::RequestPurpose::Normal,
             request_id,
@@ -58,7 +62,8 @@ async fn sessions_marks_only_the_callers_own_session_in_concurrent_tool_scopes()
         ConfigAccess::write_local(
             &node,
             "test.sessions.current.request",
-            &request.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows(&node, &request.graphql_mutation().unwrap())
+                .await,
         )
         .await
         .unwrap();

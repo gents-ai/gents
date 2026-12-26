@@ -98,7 +98,7 @@ async fn load_background_completion_diagnostics_scoped(
                         .context("diagnostics omitted wakes")?,
                 )
                 .context("decoding background completion wakes")?;
-                let notifications: Vec<NotificationRow> = if session_id.is_some() {
+                let notifications: Vec<NotificationRow> = if let Some(session_id) = session_id {
                     let wake_doc_ids = wakes
                         .iter()
                         .filter(|wake| {
@@ -113,6 +113,7 @@ async fn load_background_completion_diagnostics_scoped(
                     } else {
                         let notifications_query = notification_query(
                             node_did,
+                            session_id,
                             wake_doc_ids.into_iter().collect::<Vec<_>>().as_slice(),
                         );
                         let response = txn.execute(&notifications_query).await?;
@@ -179,8 +180,8 @@ fn diagnostics_query(node_did: &str, session_id: Option<&str>) -> String {
     let session_filter = session_id
         .map(|session_id| {
             format!(
-                "session_id: {{ _eq: \"{}\" }},",
-                escape_graphql_string(session_id)
+                r#"session_id: {{ _eq: "{session}" }}, filed_under: {{ node_did: {{ _eq: "{escaped_node_did}" }}, session_id: {{ _eq: "{session}" }} }},"#,
+                session = escape_graphql_string(session_id)
             )
         })
         .unwrap_or_default();
@@ -213,7 +214,8 @@ fn diagnostics_query(node_did: &str, session_id: Option<&str>) -> String {
     )
 }
 
-fn notification_query(node_did: &str, request_doc_ids: &[&str]) -> String {
+fn notification_query(node_did: &str, session_id: &str, request_doc_ids: &[&str]) -> String {
+    let filed = gents_protocol::session::filed_under_filter(node_did, session_id);
     let node_did = escape_graphql_string(node_did);
     let request_doc_ids = request_doc_ids
         .iter()
@@ -224,7 +226,7 @@ fn notification_query(node_did: &str, request_doc_ids: &[&str]) -> String {
         r#"{{
             notifications: AgentMessage(filter: {{
                 node_did: {{ _eq: "{node_did}" }},
-                request_doc_id: {{ _in: [{request_doc_ids}] }},
+                request_doc_id: {{ _in: [{request_doc_ids}] }}, {filed},
                 message_key: {{ _like: "background-completion-notification:%" }}
             }}, order: {{ created_at: DESC }}, limit: {NOTIFICATION_SCAN_LIMIT}) {{
                 message_key request_doc_id
@@ -592,7 +594,7 @@ mod tests {
         assert!(query.contains("session_id: { _eq: \"session\\\"one\" },"));
         assert!(!query.contains("notifications: AgentMessage"));
 
-        let notifications = notification_query("did:agent:amy", &["doc\"id"]);
+        let notifications = notification_query("did:agent:amy", "session", &["doc\"id"]);
         assert!(notifications.contains("request_doc_id: { _in: [\"doc\\\"id\"] }"));
         assert!(notifications
             .contains("message_key: { _like: \"background-completion-notification:%\" }"));
@@ -839,21 +841,13 @@ mod tests {
         let (builder, runtime) = gents_store::test_support::keyed_node_builder();
         let node = std::sync::Arc::new(builder.build().await?);
         gents_store::test_support::acp_policies::install_identity_acp_policies(&node).await?;
-        node.add_collection(
-            &gents_protocol::schemas::HomePolicyIds::node_store()
-                .render(gents_protocol::schemas::AGENT_REQUEST),
-        )
-        .await?;
-        node.add_collection(
-            &gents_protocol::schemas::HomePolicyIds::node_store()
-                .render(gents_protocol::schemas::AGENT_MESSAGE),
-        )
-        .await?;
-        node.add_collection(
-            &gents_protocol::schemas::HomePolicyIds::node_store()
-                .render(gents_protocol::schemas::AGENT_REQUEST_RETRY_BUDGET),
-        )
-        .await?;
+        for schema in [
+            gents_protocol::schemas::AGENT_REQUEST,
+            gents_protocol::schemas::AGENT_MESSAGE,
+            gents_protocol::schemas::AGENT_REQUEST_RETRY_BUDGET,
+        ] {
+            gents_store::test_support::register_with_related(&node, schema).await?;
+        }
         let access = ConfigAccess::local(node.clone());
         let owner = runtime.did();
         let mut failed = serde_json::json!({
@@ -876,10 +870,14 @@ mod tests {
             let created = access
                 .write(
                     "test.diagnostic.request",
-                    &format!(
-                        "mutation {{ create_AgentRequest(input:{}){{_docID}} }}",
-                        gents_protocol::graphql::graphql_input_literal(&value)?
-                    ),
+                    &gents_store::test_support::filed_rows_as(
+                        &access,
+                        &format!(
+                            "mutation {{ create_AgentRequest(input:{}){{_docID}} }}",
+                            gents_protocol::graphql::graphql_input_literal(&value)?
+                        ),
+                    )
+                    .await,
                 )
                 .await?;
             if value["request_id"] == "wake" {
@@ -898,10 +896,10 @@ mod tests {
             3,
         )
         .await?;
-        access.write("test.diagnostic.notification", &format!("mutation {{ create_AgentMessage(input:{}){{_docID}} }}", gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
+        access.write("test.diagnostic.notification", &gents_store::test_support::filed_rows_as(&access, &format!("mutation {{ create_AgentMessage(input:{}){{_docID}} }}", gents_protocol::graphql::graphql_input_literal(&serde_json::json!({
             "node_did":owner,"session_id":"shared-session","message_key":"background-completion-notification:child:agent",
             "request_doc_id":wake_doc_id,"role":"user","sequence":1,"created_at":"2026-08-12T00:00:01Z"
-        }))?)).await?;
+        }))?)).await).await?;
         let diagnostics = load_background_completion_diagnostics(&access, owner).await?;
         assert_eq!(diagnostics.epochs.len(), 1);
         assert_eq!(diagnostics.epochs[0].state, "retry_backoff");
@@ -917,10 +915,14 @@ mod tests {
         access
             .write(
                 "test.diagnostic.later_turn",
-                &format!(
-                    "mutation {{ create_AgentRequest(input:{}){{_docID}} }}",
-                    gents_protocol::graphql::graphql_input_literal(&failed)?
-                ),
+                &gents_store::test_support::filed_rows_as(
+                    &access,
+                    &format!(
+                        "mutation {{ create_AgentRequest(input:{}){{_docID}} }}",
+                        gents_protocol::graphql::graphql_input_literal(&failed)?
+                    ),
+                )
+                .await,
             )
             .await?;
         let diagnostics = load_background_completion_diagnostics(&access, owner).await?;

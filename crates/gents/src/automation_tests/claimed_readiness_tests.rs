@@ -217,7 +217,11 @@ async fn install_claim_with_terminal(
     access
         .write(
             "goal.claimed_readiness_test_parent",
-            &request.graphql_mutation().unwrap(),
+            &gents_store::test_support::filed_rows_as(
+                &access,
+                &request.graphql_mutation().unwrap(),
+            )
+            .await,
         )
         .await
         .unwrap();
@@ -699,7 +703,7 @@ async fn unclaimed_goal_follows_live_reconcile_status_and_modeled_readiness() {
                 "attempt":1, "call_state":"completed", "backend_id":"readiness-backend"});
             let response = txn.execute_with_variables(
                 "mutation($input: InferenceCallMutationInputArg!) {create_InferenceCall(input: $input) {_docID}}",
-                &json!({"input":input}),
+                &gents_store::test_support::filed_under(&input, session_doc),
             ).await?;
             let doc = gents_store::graphql::created_doc_id(&response, "InferenceCall")?;
             txn.add_resource_relationship("InferenceCall", &doc, "parent", "sessions", session_doc).await?;

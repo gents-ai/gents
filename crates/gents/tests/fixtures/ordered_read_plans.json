@@ -1,55 +1,38 @@
 [
   {
     "read": {
-      "path": "crates/gents-cli/src/commands/trace.rs",
-      "collection": "AgentToolCall",
-      "arguments": "$GENTS_filter$ order:{started_at:DESC}, limit:$GENTS_0$"
-    },
-    "bindings": [
-      {
-        "filter": "filter: {request_doc_id: {_eq: \"probe\"}},",
-        "0": "1"
-      },
-      {
-        "filter": "",
-        "0": "1"
-      },
-      {
-        "filter": "filter: {session_id: {_eq: \"probe\"}},",
-        "0": "1"
-      }
-    ]
-  },
-  {
-    "read": {
       "path": "crates/gents-host/src/http/prometheus/store.rs",
       "collection": "$GENTS_collection$",
-      "arguments": "filter: { request_doc_id: { _eq: \"$GENTS_request_doc_id$\" }, node_did: { _eq: \"$GENTS_node_did$\" }, $GENTS_field$: { _ne: null } }, order: { $GENTS_field$: DESC }, limit: 1"
+      "arguments": "filter: { request_doc_id: { _eq: \"$GENTS_request_doc_id$\" }, node_did: { _eq: \"$GENTS_node_did$\" }, $GENTS_filed_under$, $GENTS_field$: { _ne: null } }, order: { $GENTS_field$: DESC }, limit: 1"
     },
     "bindings": [
       {
         "collection": "AgentToolCall",
         "request_doc_id": "probe",
         "node_did": "probe",
-        "field": "started_at"
+        "field": "started_at",
+        "filed_under": "filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}}"
       },
       {
         "collection": "AgentToolCall",
         "request_doc_id": "probe",
         "node_did": "probe",
-        "field": "completed_at"
+        "field": "completed_at",
+        "filed_under": "filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}}"
       },
       {
         "collection": "InferenceCall",
         "request_doc_id": "probe",
         "node_did": "probe",
-        "field": "started_at"
+        "field": "started_at",
+        "filed_under": "filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}}"
       },
       {
         "collection": "InferenceCall",
         "request_doc_id": "probe",
         "node_did": "probe",
-        "field": "ended_at"
+        "field": "ended_at",
+        "filed_under": "filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}}"
       }
     ]
   },
@@ -91,13 +74,14 @@
     "read": {
       "path": "crates/gents-session/src/background_diagnostics.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, request_doc_id: { _in: [$GENTS_request_doc_ids$] }, message_key: { _like: \"background-completion-notification:%\" } }, order: { created_at: DESC }, limit: $GENTS_NOTIFICATION_SCAN_LIMIT$"
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, request_doc_id: { _in: [$GENTS_request_doc_ids$] }, $GENTS_filed$, message_key: { _like: \"background-completion-notification:%\" } }, order: { created_at: DESC }, limit: $GENTS_NOTIFICATION_SCAN_LIMIT$"
     },
     "bindings": [
       {
         "node_did": "probe",
         "request_doc_ids": "\"probe\"",
-        "NOTIFICATION_SCAN_LIMIT": "1"
+        "NOTIFICATION_SCAN_LIMIT": "1",
+        "filed": "filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}}"
       }
     ]
   },
@@ -110,7 +94,7 @@
     "bindings": [
       {
         "escaped_node_did": "probe",
-        "session_filter": "session_id: {_eq: \"probe\"},",
+        "session_filter": "session_id: {_eq: \"probe\"}, filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}},",
         "WAKE_SCAN_LIMIT": "1"
       }
     ]
@@ -119,42 +103,13 @@
     "read": {
       "path": "crates/gents-observe/src/goal/blocked_turn.rs",
       "collection": "InferenceCall",
-      "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, request_id: { _eq: \"$GENTS_request_id$\" }, call_state: { _eq: \"failed\" } }, order: [{ ended_at: DESC }, { attempt: DESC }], limit: 1"
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, $GENTS_filed_under$, request_id: { _eq: \"$GENTS_request_id$\" }, call_state: { _eq: \"failed\" } }, order: [{ ended_at: DESC }, { attempt: DESC }], limit: 1"
     },
     "bindings": [
       {
+        "node_did": "probe",
         "request_id": "probe",
-        "node_did": "probe"
-      }
-    ]
-  },
-  {
-    "read": {
-      "path": "crates/gents-automation/src/triggers/callback/documents.rs",
-      "collection": "CallbackInvocation",
-      "arguments": "filter: { owner_node_did: { _eq: \"$GENTS_owner$\" }, agent_did: { _eq: \"$GENTS_agent$\" }, lifecycle_state: { _eq: \"failed\" }, created_at: { _ge: \"$GENTS_cutoff$\" } }, order: { created_at: DESC }, limit: $GENTS_limit$"
-    },
-    "bindings": [
-      {
-        "owner": "probe",
-        "agent": "probe",
-        "cutoff": "2026-10-16T00:00:00Z",
-        "limit": "1"
-      }
-    ]
-  },
-  {
-    "read": {
-      "path": "crates/gents-automation/src/triggers/callback/documents.rs",
-      "collection": "CallbackInvocation",
-      "arguments": "filter: { owner_node_did: { _eq: \"$GENTS_owner$\" }, agent_did: { _eq: \"$GENTS_agent$\" }, lifecycle_state: { _eq: \"succeeded\" }, created_at: { _ge: \"$GENTS_cutoff$\" } }, order: { created_at: DESC }, limit: $GENTS_limit$"
-    },
-    "bindings": [
-      {
-        "owner": "probe",
-        "agent": "probe",
-        "cutoff": "2026-10-16T00:00:00Z",
-        "limit": "1"
+        "filed_under": "filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}}"
       }
     ]
   },
@@ -162,7 +117,7 @@
     "read": {
       "path": "crates/gents/src/turn/completion_factory.rs",
       "collection": "InferenceCall",
-      "arguments": "filter: { _and: [ { node_did: { _eq: \"$GENTS_0$\" } }, { agent_did: { _eq: \"$GENTS_1$\" } }, { session_id: { _eq: \"$GENTS_2$\" } }, { model_name: { _eq: \"$GENTS_3$\" } }, { call_kind: { _eq: \"inference\" } } ] }, order: [{ queued_at: DESC }, { call_seq: DESC }], limit: $GENTS_CALIBRATION_CALL_SCAN$"
+      "arguments": "filter: { $GENTS_filed_under$, _and: [ { node_did: { _eq: \"$GENTS_0$\" } }, { agent_did: { _eq: \"$GENTS_1$\" } }, { session_id: { _eq: \"$GENTS_2$\" } }, { model_name: { _eq: \"$GENTS_3$\" } }, { call_kind: { _eq: \"inference\" } } ] }, order: [{ queued_at: DESC }, { call_seq: DESC }], limit: $GENTS_CALIBRATION_CALL_SCAN$"
     },
     "bindings": [
       {
@@ -170,7 +125,8 @@
         "1": "probe",
         "2": "probe",
         "3": "probe",
-        "CALIBRATION_CALL_SCAN": "32"
+        "CALIBRATION_CALL_SCAN": "32",
+        "filed_under": "filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}}"
       }
     ]
   },
@@ -336,7 +292,7 @@
     "read": {
       "path": "crates/gents-session/src/request/lifecycle/queue/atomic_inputs.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: { session_id: { _eq: \"$GENTS_escaped_session_id$\" }, node_did: { _eq: \"$GENTS_escaped_node_did$\" } }, order: [{ node_did: DESC }, { session_id: DESC }, { sequence: DESC }], limit: 1"
+      "arguments": "filter: { filed_under: { node_did: { _eq: \"$GENTS_escaped_node_did$\" }, session_id: { _eq: \"$GENTS_escaped_session_id$\" } }, session_id: { _eq: \"$GENTS_escaped_session_id$\" }, node_did: { _eq: \"$GENTS_escaped_node_did$\" } }, order: [{ node_did: DESC }, { session_id: DESC }, { sequence: DESC }], limit: 1"
     },
     "bindings": [
       {
@@ -349,7 +305,7 @@
     "read": {
       "path": "crates/gents-session/src/request/lifecycle/queue/atomic_inputs.rs",
       "collection": "AgentRequest",
-      "arguments": "filter: { session_id: { _eq: \"$GENTS_escaped_session_id$\" }, node_did: { _eq: \"$GENTS_escaped_node_did$\" }, retry_key: { _ge: \"$GENTS_escaped_retry_key_min$\", _lt: \"$GENTS_escaped_retry_key_max$\" } }, order: { retry_key: DESC }, limit: 1"
+      "arguments": "filter: { filed_under: { node_did: { _eq: \"$GENTS_escaped_node_did$\" }, session_id: { _eq: \"$GENTS_escaped_session_id$\" } }, session_id: { _eq: \"$GENTS_escaped_session_id$\" }, node_did: { _eq: \"$GENTS_escaped_node_did$\" }, retry_key: { _ge: \"$GENTS_escaped_retry_key_min$\", _lt: \"$GENTS_escaped_retry_key_max$\" } }, order: { retry_key: DESC }, limit: 1"
     },
     "bindings": [
       {
@@ -392,25 +348,13 @@
     "read": {
       "path": "crates/gents-session/src/session/provider_context_reduction.rs",
       "collection": "RenderedRequest",
-      "arguments": "filter: { request_doc_id: { _eq: \"$GENTS_0$\" } capture_scope: { _like: \"inference.%\" } turn_index: { _ge: $GENTS_1$ } provenance_json: { _like: \"%$GENTS_2$%\" } }, order: [{ turn_index: DESC }, { attempt: DESC }], limit: 64"
+      "arguments": "filter: { $GENTS_0$ capture_scope: { _like: \"inference.%\" } turn_index: { _ge: $GENTS_1$ } provenance_json: { _like: \"%$GENTS_2$%\" } }, order: [{ turn_index: DESC }, { attempt: DESC }], limit: 64"
     },
     "bindings": [
       {
-        "0": "probe",
+        "0": "request_doc_id: {_eq: \"probe\"} filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}}",
         "1": "1",
         "2": "1"
-      }
-    ]
-  },
-  {
-    "read": {
-      "path": "crates/gents-observe/src/observe/run_timeline_fetch/request_loaders.rs",
-      "collection": "AgentRequest",
-      "arguments": "filter: { purpose: { _eq: \"normal\" }, request_id: { _eq: \"$GENTS_0$\" } }, order: { created_at: DESC }, limit: 2"
-    },
-    "bindings": [
-      {
-        "0": "probe"
       }
     ]
   },
@@ -511,13 +455,14 @@
     "read": {
       "path": "crates/gents-tools/src/native/context_budget.rs",
       "collection": "AgentRequest",
-      "arguments": "filter: { _and: [ { node_did: { _eq: \"$GENTS_node_did$\" } }, { session_id: { _eq: \"$GENTS_session_id$\" } } ] }, order: { created_at: DESC }, limit: $GENTS_RECENT_REQUEST_SCAN$"
+      "arguments": "filter: { $GENTS_filed_under$, _and: [ { node_did: { _eq: \"$GENTS_node_did$\" } }, { session_id: { _eq: \"$GENTS_session_id$\" } } ] }, order: { created_at: DESC }, limit: $GENTS_RECENT_REQUEST_SCAN$"
     },
     "bindings": [
       {
         "node_did": "probe",
         "RECENT_REQUEST_SCAN": "1",
-        "session_id": "probe"
+        "session_id": "probe",
+        "filed_under": "filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}}"
       }
     ]
   },
@@ -525,14 +470,15 @@
     "read": {
       "path": "crates/gents-tools/src/native/context_budget.rs",
       "collection": "InferenceCall",
-      "arguments": "filter: { _and: [ { node_did: { _eq: \"$GENTS_node_did$\" } }, { agent_did: { _eq: \"$GENTS_agent_did$\" } }, { call_kind: { _eq: \"inference\" } }, { request_id: { _in: [$GENTS_list$] } } ] }, order: { queued_at: DESC }, limit: $GENTS_RECENT_REQUEST_SCAN$"
+      "arguments": "filter: { $GENTS_filed_under$, _and: [ { node_did: { _eq: \"$GENTS_node_did$\" } }, { agent_did: { _eq: \"$GENTS_agent_did$\" } }, { call_kind: { _eq: \"inference\" } }, { request_id: { _in: [$GENTS_list$] } } ] }, order: { queued_at: DESC }, limit: $GENTS_RECENT_REQUEST_SCAN$"
     },
     "bindings": [
       {
         "node_did": "probe",
         "RECENT_REQUEST_SCAN": "1",
         "agent_did": "probe",
-        "list": "\"probe\""
+        "list": "\"probe\"",
+        "filed_under": "filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}}"
       }
     ]
   },
@@ -540,12 +486,11 @@
     "read": {
       "path": "crates/gents-tools/src/native/session_history/discovery.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$}$GENTS_bound$},order: {sequence: ASC},limit: $GENTS_SEARCH_MESSAGE_PAGE$"
+      "arguments": "filter: {$GENTS_0$$GENTS_bound$},order: {sequence: ASC},limit: $GENTS_SEARCH_MESSAGE_PAGE$"
     },
     "bindings": [
       {
         "0": "@session",
-        "1": "\"probe\"",
         "bound": ", sequence: {_gt: 100}",
         "SEARCH_MESSAGE_PAGE": "100"
       }
@@ -555,14 +500,13 @@
     "read": {
       "path": "crates/gents-tools/src/native/session_history/discovery.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$}$GENTS_bounds$},order: {sequence: ASC},limit: $GENTS_2$"
+      "arguments": "filter: {$GENTS_0$$GENTS_bounds$},order: {sequence: ASC},limit: $GENTS_1$"
     },
     "bindings": [
       {
         "0": "@session",
-        "1": "\"probe\"",
         "bounds": ", sequence: {_lt: 100}",
-        "2": "100"
+        "1": "100"
       }
     ]
   },
@@ -570,18 +514,16 @@
     "read": {
       "path": "crates/gents-tools/src/native/session_history/retrieval.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$}$GENTS_range_clause$},order: {sequence: ASC},limit: $GENTS_EXCHANGE_SCAN_LIMIT$"
+      "arguments": "filter: {$GENTS_0$$GENTS_range_clause$},order: {sequence: ASC},limit: $GENTS_EXCHANGE_SCAN_LIMIT$"
     },
     "bindings": [
       {
         "0": "@session",
-        "1": "\"probe\"",
         "range_clause": "",
         "EXCHANGE_SCAN_LIMIT": "64"
       },
       {
         "0": "@session",
-        "1": "\"probe\"",
         "range_clause": ",sequence: {_ge: 1, _le: 100}",
         "EXCHANGE_SCAN_LIMIT": "64"
       }
@@ -591,18 +533,16 @@
     "read": {
       "path": "crates/gents-tools/src/native/session_history/retrieval.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$}$GENTS_range_clause$},order: {sequence: ASC},limit: $GENTS_MAX_UNINDEXED_SKETCH_TURNS$"
+      "arguments": "filter: {$GENTS_0$$GENTS_range_clause$},order: {sequence: ASC},limit: $GENTS_MAX_UNINDEXED_SKETCH_TURNS$"
     },
     "bindings": [
       {
         "0": "@session",
-        "1": "\"probe\"",
         "range_clause": "",
         "MAX_UNINDEXED_SKETCH_TURNS": "64"
       },
       {
         "0": "@session",
-        "1": "\"probe\"",
         "range_clause": ",sequence: {_ge: 1, _le: 100}",
         "MAX_UNINDEXED_SKETCH_TURNS": "64"
       }
@@ -612,18 +552,16 @@
     "read": {
       "path": "crates/gents-tools/src/native/session_history/retrieval.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$}$GENTS_range_clause$},order: {sequence: DESC},limit: $GENTS_EXCHANGE_SCAN_LIMIT$"
+      "arguments": "filter: {$GENTS_0$$GENTS_range_clause$},order: {sequence: DESC},limit: $GENTS_EXCHANGE_SCAN_LIMIT$"
     },
     "bindings": [
       {
         "0": "@session",
-        "1": "\"probe\"",
         "range_clause": "",
         "EXCHANGE_SCAN_LIMIT": "64"
       },
       {
         "0": "@session",
-        "1": "\"probe\"",
         "range_clause": ",sequence: {_ge: 1, _le: 100}",
         "EXCHANGE_SCAN_LIMIT": "64"
       }
@@ -633,18 +571,16 @@
     "read": {
       "path": "crates/gents-tools/src/native/session_history/retrieval.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$}$GENTS_seq_filter$},order: {sequence: ASC},limit: $GENTS_SCAN_PAGE_SIZE$"
+      "arguments": "filter: {$GENTS_0$$GENTS_seq_filter$},order: {sequence: ASC},limit: $GENTS_SCAN_PAGE_SIZE$"
     },
     "bindings": [
       {
         "0": "@session",
-        "1": "\"probe\"",
         "seq_filter": "",
         "SCAN_PAGE_SIZE": "64"
       },
       {
         "0": "@session",
-        "1": "\"probe\"",
         "seq_filter": ",sequence: {_gt: 10, _le: 100}",
         "SCAN_PAGE_SIZE": "64"
       }
@@ -654,12 +590,11 @@
     "read": {
       "path": "crates/gents-tools/src/native/session_history/retrieval.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$},sequence: {_ge: $GENTS_turn_end$}},order: {sequence: ASC},limit: $GENTS_EXCHANGE_SCAN_LIMIT$"
+      "arguments": "filter: {$GENTS_0$,sequence: {_ge: $GENTS_turn_end$}},order: {sequence: ASC},limit: $GENTS_EXCHANGE_SCAN_LIMIT$"
     },
     "bindings": [
       {
         "0": "@session",
-        "1": "\"probe\"",
         "turn_end": "10",
         "EXCHANGE_SCAN_LIMIT": "64"
       }
@@ -669,12 +604,11 @@
     "read": {
       "path": "crates/gents-tools/src/native/session_history/retrieval.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: {$GENTS_0$,session_id: {_eq: $GENTS_1$},sequence: {_le: $GENTS_turn_start$}},order: {sequence: DESC},limit: $GENTS_EXCHANGE_SCAN_LIMIT$"
+      "arguments": "filter: {$GENTS_0$,sequence: {_le: $GENTS_turn_start$}},order: {sequence: DESC},limit: $GENTS_EXCHANGE_SCAN_LIMIT$"
     },
     "bindings": [
       {
         "0": "@session",
-        "1": "\"probe\"",
         "turn_start": "100",
         "EXCHANGE_SCAN_LIMIT": "64"
       }
@@ -784,7 +718,7 @@
     "read": {
       "path": "crates/gents-session/src/request/hooks/owed.rs",
       "collection": "AgentRequest",
-      "arguments": "filter: { session_id: { _eq: \"$GENTS_session$\" }, node_did: { _eq: \"$GENTS_node$\" } }, order: { created_at: DESC }, limit: 1"
+      "arguments": "filter: { filed_under: { node_did: { _eq: \"$GENTS_node$\" }, session_id: { _eq: \"$GENTS_session$\" } }, session_id: { _eq: \"$GENTS_session$\" }, node_did: { _eq: \"$GENTS_node$\" } }, order: { created_at: DESC }, limit: 1"
     },
     "bindings": [
       {
@@ -819,20 +753,6 @@
         "node": "probe",
         "escaped_horizon": "probe",
         "bound": "64"
-      }
-    ]
-  },
-  {
-    "read": {
-      "path": "crates/gents-observe/src/triggers/engine/durable.rs",
-      "collection": "TriggerFire",
-      "arguments": "filter: { owner_did: { _eq: \"$GENTS_owner$\" }, trigger_id: { _eq: \"$GENTS_trigger$\" }, actor_did: { _eq: \"$GENTS_actor$\" } }, order: { fire_sequence: DESC }, limit: 1"
-    },
-    "bindings": [
-      {
-        "owner": "probe",
-        "trigger": "probe",
-        "actor": "probe"
       }
     ]
   },
@@ -1068,14 +988,15 @@
     "read": {
       "path": "crates/gents-tools/src/memory/facts.rs",
       "collection": "AgentMessage",
-      "arguments": "filter: {session_id: {_eq: \"$GENTS_0$\"}, node_did: {_eq: \"$GENTS_1$\"}}, order: [{sequence: ASC}], limit: $GENTS_limit$, offset: $GENTS_offset$"
+      "arguments": "filter: {session_id: {_eq: \"$GENTS_0$\"}, node_did: {_eq: \"$GENTS_1$\"}, $GENTS_filed_under$}, order: [{sequence: ASC}], limit: $GENTS_limit$, offset: $GENTS_offset$"
     },
     "bindings": [
       {
         "0": "probe",
         "1": "probe",
         "limit": "10",
-        "offset": "0"
+        "offset": "0",
+        "filed_under": "filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}}"
       }
     ]
   },
@@ -1167,39 +1088,6 @@
   },
   {
     "read": {
-      "path": "crates/gents-automation/src/triggers/callback/documents.rs",
-      "collection": "$GENTS_collection$",
-      "arguments": "filter: { $GENTS_filter$$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
-    },
-    "bindings": [
-      {
-        "collection": "CallbackInvocation",
-        "filter": "parent_linked: { _eq: false }",
-        "seek": "",
-        "limit": "65"
-      },
-      {
-        "collection": "CallbackInvocation",
-        "filter": "parent_linked: { _eq: false }",
-        "seek": ", _docID: { _nin: [\"probe\"] }",
-        "limit": "65"
-      },
-      {
-        "collection": "CallbackResult",
-        "filter": "parent_linked: { _eq: false }",
-        "seek": "",
-        "limit": "65"
-      },
-      {
-        "collection": "CallbackResult",
-        "filter": "parent_linked: { _eq: false }",
-        "seek": ", _docID: { _nin: [\"probe\"] }",
-        "limit": "65"
-      }
-    ]
-  },
-  {
-    "read": {
       "path": "crates/gents-observe/src/triggers/engine/durable/recovery.rs",
       "collection": "TriggerFire",
       "arguments": "filter: { owner_did: { _eq: \"$GENTS_escaped_owner$\" }, emit_outcome: { _eq: true }$GENTS_seek$ }, order: [{ _docID: ASC }], limit: $GENTS_limit$"
@@ -1221,13 +1109,14 @@
     "read": {
       "path": "crates/gents-automation/src/triggers/engine/goal_source.rs",
       "collection": "AgentRequest",
-      "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, session_id: { _eq: \"$GENTS_session_id$\" } }, order: [{ created_at: DESC }, { request_id: DESC }], limit: $GENTS_limit$"
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, filed_under: { node_did: { _eq: \"$GENTS_node_did$\" }, session_id: { _eq: \"$GENTS_session_id$\" } }, session_id: { _eq: \"$GENTS_session_id$\" }, _docID: { _nin: [$GENTS_quoted$] } }, order: [{ created_at: DESC }, { request_id: DESC }], limit: $GENTS_limit$"
     },
     "bindings": [
       {
         "node_did": "probe",
         "session_id": "probe",
-        "limit": "65"
+        "limit": "65",
+        "quoted": "\"probe\""
       }
     ]
   },
@@ -1235,13 +1124,12 @@
     "read": {
       "path": "crates/gents-automation/src/triggers/engine/goal_source.rs",
       "collection": "AgentRequest",
-      "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, session_id: { _eq: \"$GENTS_session_id$\" }, _docID: { _nin: [$GENTS_quoted$] } }, order: [{ created_at: DESC }, { request_id: DESC }], limit: $GENTS_limit$"
+      "arguments": "filter: { node_did: { _eq: \"$GENTS_node_did$\" }, filed_under: { node_did: { _eq: \"$GENTS_node_did$\" }, session_id: { _eq: \"$GENTS_session_id$\" } }, session_id: { _eq: \"$GENTS_session_id$\" } }, order: [{ created_at: DESC }, { request_id: DESC }], limit: $GENTS_limit$"
     },
     "bindings": [
       {
         "node_did": "probe",
         "session_id": "probe",
-        "quoted": "\"probe\"",
         "limit": "65"
       }
     ]
@@ -1271,7 +1159,7 @@
     "read": {
       "path": "crates/gents/src/turn/completion_factory.rs",
       "collection": "InferenceCall",
-      "arguments": "filter: { _and: [ { node_did: { _eq: \"$GENTS_0$\" } }, { agent_did: { _eq: \"$GENTS_1$\" } }, { session_id: { _eq: \"$GENTS_2$\" } }, { model_name: { _eq: \"$GENTS_3$\" } }, { call_kind: { _eq: \"inference\" } }, { started_at: { _neq: null } }$GENTS_backend_filter$ ] }, order: [{ started_at: DESC }, { call_seq: DESC }], limit: 1"
+      "arguments": "filter: { $GENTS_filed_under$, _and: [ { node_did: { _eq: \"$GENTS_0$\" } }, { agent_did: { _eq: \"$GENTS_1$\" } }, { session_id: { _eq: \"$GENTS_2$\" } }, { model_name: { _eq: \"$GENTS_3$\" } }, { call_kind: { _eq: \"inference\" } }, { started_at: { _neq: null } }$GENTS_backend_filter$ ] }, order: [{ started_at: DESC }, { call_seq: DESC }], limit: 1"
     },
     "bindings": [
       {
@@ -1279,14 +1167,138 @@
         "1": "probe",
         "2": "probe",
         "3": "probe",
-        "backend_filter": ""
+        "backend_filter": "",
+        "filed_under": "filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}}"
       },
       {
         "0": "probe",
         "1": "probe",
         "2": "probe",
         "3": "probe",
-        "backend_filter": ", { backend_id: { _eq: \"probe\" } }"
+        "backend_filter": ", { backend_id: { _eq: \"probe\" } }",
+        "filed_under": "filed_under: {node_did: {_eq: \"probe\"}, session_id: {_eq: \"probe\"}}"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-store/src/config_client/txn/owned_rows.rs",
+      "collection": "$GENTS_collection$",
+      "arguments": "filter: { $GENTS_filter$$GENTS_seek$ }, order: [{ $GENTS_order$ }], limit: $GENTS_page_size$"
+    },
+    "bindings": [
+      {
+        "collection": "CallbackInvocation",
+        "filter": "owner_node_did: {_eq: \"probe\"}, agent_did: {_eq: \"probe\"}, lifecycle_state: {_eq: \"succeeded\"}, created_at: {_ge: \"2026-10-16T00:00:00Z\"}, _agentID: {_eq: \"probe\"}",
+        "seek": "",
+        "order": "created_at: DESC",
+        "page_size": "256"
+      },
+      {
+        "collection": "CallbackInvocation",
+        "filter": "owner_node_did: {_eq: \"probe\"}, agent_did: {_eq: \"probe\"}, lifecycle_state: {_eq: \"succeeded\"}, created_at: {_ge: \"2026-10-16T00:00:00Z\"}, _agentID: {_eq: \"probe\"}",
+        "seek": ", _docID: {_nin: [\"probe\"]}",
+        "order": "created_at: DESC",
+        "page_size": "256"
+      },
+      {
+        "collection": "CallbackInvocation",
+        "filter": "owner_node_did: {_eq: \"probe\"}, agent_did: {_eq: \"probe\"}, lifecycle_state: {_eq: \"failed\"}, created_at: {_ge: \"2026-10-16T00:00:00Z\"}, _agentID: {_eq: \"probe\"}",
+        "seek": "",
+        "order": "created_at: DESC",
+        "page_size": "256"
+      },
+      {
+        "collection": "CallbackInvocation",
+        "filter": "owner_node_did: {_eq: \"probe\"}, agent_did: {_eq: \"probe\"}, lifecycle_state: {_eq: \"failed\"}, created_at: {_ge: \"2026-10-16T00:00:00Z\"}, _agentID: {_eq: \"probe\"}",
+        "seek": ", _docID: {_nin: [\"probe\"]}",
+        "order": "created_at: DESC",
+        "page_size": "256"
+      },
+      {
+        "collection": "CallbackInvocation",
+        "filter": "owner_node_did: {_eq: \"probe\"}, invocation_id: {_eq: \"probe\"}, _agentID: {_eq: \"probe\"}",
+        "seek": "",
+        "order": "_docID: ASC",
+        "page_size": "2"
+      },
+      {
+        "collection": "CallbackInvocation",
+        "filter": "owner_node_did: {_eq: \"probe\"}, invocation_id: {_eq: \"probe\"}, _agentID: {_eq: \"probe\"}",
+        "seek": ", _docID: {_nin: [\"probe\"]}",
+        "order": "_docID: ASC",
+        "page_size": "64"
+      },
+      {
+        "collection": "CallbackInvocation",
+        "filter": "idempotency_key: {_eq: \"probe\"}, owner_node_did: {_eq: \"probe\"}, agent_did: {_eq: \"probe\"}, _agentID: {_eq: \"probe\"}",
+        "seek": "",
+        "order": "_docID: ASC",
+        "page_size": "2"
+      },
+      {
+        "collection": "CallbackInvocation",
+        "filter": "idempotency_key: {_eq: \"probe\"}, owner_node_did: {_eq: \"probe\"}, agent_did: {_eq: \"probe\"}, _agentID: {_eq: \"probe\"}",
+        "seek": ", _docID: {_nin: [\"probe\"]}",
+        "order": "_docID: ASC",
+        "page_size": "64"
+      },
+      {
+        "collection": "CallbackResult",
+        "filter": "invocation_id: {_in: [\"probe\"]}, owner_node_did: {_eq: \"probe\"}, agent_did: {_eq: \"probe\"}, _agentID: {_eq: \"probe\"}",
+        "seek": "",
+        "order": "_docID: ASC",
+        "page_size": "256"
+      },
+      {
+        "collection": "CallbackResult",
+        "filter": "invocation_id: {_in: [\"probe\"]}, owner_node_did: {_eq: \"probe\"}, agent_did: {_eq: \"probe\"}, _agentID: {_eq: \"probe\"}",
+        "seek": ", _docID: {_nin: [\"probe\"]}",
+        "order": "_docID: ASC",
+        "page_size": "256"
+      },
+      {
+        "collection": "CallbackResult",
+        "filter": "invocation_id: {_eq: \"probe\"}, owner_node_did: {_eq: \"probe\"}, agent_did: {_eq: \"probe\"}, _agentID: {_eq: \"probe\"}",
+        "seek": "",
+        "order": "_docID: ASC",
+        "page_size": "2"
+      },
+      {
+        "collection": "CallbackResult",
+        "filter": "invocation_id: {_eq: \"probe\"}, owner_node_did: {_eq: \"probe\"}, agent_did: {_eq: \"probe\"}, _agentID: {_eq: \"probe\"}",
+        "seek": ", _docID: {_nin: [\"probe\"]}",
+        "order": "_docID: ASC",
+        "page_size": "64"
+      },
+      {
+        "collection": "TriggerFire",
+        "filter": "owner_did: {_eq: \"probe\"}, trigger_id: {_eq: \"probe\"}, actor_did: {_eq: \"probe\"}",
+        "seek": "",
+        "order": "fire_sequence: DESC",
+        "page_size": "1"
+      },
+      {
+        "collection": "TriggerFire",
+        "filter": "owner_did: {_eq: \"probe\"}, trigger_id: {_eq: \"probe\"}, actor_did: {_eq: \"probe\"}",
+        "seek": ", _docID: {_nin: [\"probe\"]}",
+        "order": "fire_sequence: DESC",
+        "page_size": "64"
+      }
+    ]
+  },
+  {
+    "read": {
+      "path": "crates/gents-observe/src/observe/run_timeline_fetch/request_loaders.rs",
+      "collection": "AgentRequest",
+      "arguments": "filter: { $GENTS_filed$, node_did: { _eq: \"$GENTS_node$\" }, session_id: { _eq: \"$GENTS_session$\" }, purpose: { _eq: \"normal\" }, request_id: { _eq: \"$GENTS_request$\" } }, order: { created_at: DESC }, limit: 2"
+    },
+    "bindings": [
+      {
+        "filed": "filed_under: { node_did: { _eq: \"probe\" }, session_id: { _eq: \"probe\" } }",
+        "node": "probe",
+        "session": "probe",
+        "request": "probe"
       }
     ]
   }

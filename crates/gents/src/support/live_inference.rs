@@ -272,7 +272,7 @@ where
     let query = format!(
         r#"{{
             AgentMessage(
-                filter: {{ _docID: {{ _eq: "{}" }}, request_doc_id: {{ _eq: "{}" }}, session_id: {{ _eq: "{escaped_session}" }}, node_did: {{ _eq: "{}" }}, role: {{ _eq: "assistant" }}{requester_filter} }}, limit: 2
+                filter: {{ _docID: {{ _eq: "{}" }}, request_doc_id: {{ _eq: "{}" }}, filed_under: {{ session_id: {{ _eq: "{escaped_session}" }} }}, session_id: {{ _eq: "{escaped_session}" }}, node_did: {{ _eq: "{}" }}, role: {{ _eq: "assistant" }}{requester_filter} }}, limit: 2
             ) {{ message_key session_id node_did requester_did request_doc_id publication outcome sequence role native_id blocks created_at }}
             AgentOutputSegment(filter: {{ request_doc_id: {{ _eq: "{}" }}, node_did: {{ _eq: "{}" }}{requester_filter} }}) {{ _docID node_did requester_did session_id request_doc_id source ordinal writer runs payload close created_at }}
         }}"#,

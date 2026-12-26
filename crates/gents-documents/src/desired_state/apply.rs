@@ -236,9 +236,9 @@ async fn node_doc_id(txn: &ConfigApplyTxn<'_>, node_did: &str) -> Result<String>
 }
 
 /// What a Node's owner grants the Node's own key when it publishes the Node:
-/// reading the Node's documents, and attesting for it (Lean
-/// `Identity.SourceWorkspaceAccess`, `an_attestor_grants_only_attest`).
-const NODE_KEY_RELATIONS: [&str; 2] = ["runtime_reader", "attestor"];
+/// reading the Node's documents, attesting for it and filing its Tenants (Lean
+/// `Identity.ConfigurationCreateGates.nodeKeyRelations`).
+pub(crate) const NODE_KEY_RELATIONS: [&str; 3] = ["runtime_reader", "attestor", "tenant_creator"];
 
 pub(crate) async fn find_node_doc_id(
     txn: &ConfigApplyTxn<'_>,
@@ -736,7 +736,7 @@ pub(crate) async fn apply_desired_state_plan_with_semantics(
             &agent_did,
         )
         .await?
-        .context("created Agent disappeared during configuration publication")?;
+        .context("only an administrator of the Node adds an Agent to it")?;
         if let Some(context_id) = agent["context_id"].as_str() {
             let (context_doc, context) = read::read_record_scoped(
                 txn,

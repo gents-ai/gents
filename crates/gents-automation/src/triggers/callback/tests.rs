@@ -29,7 +29,6 @@ use super::{
     documents::create_callback_result_mutation, documents::succeeded_missing_result,
     documents::succeeded_repair_cutoff, documents::update_invocation_mutation,
     documents::CallbackInvocationDoc, documents::CallbackResultDoc,
-    documents::CallbackResultInvocationRow,
 };
 use super::{
     LIFECYCLE_DENIED, LIFECYCLE_FAILED, LIFECYCLE_PENDING, LIFECYCLE_RUNNING, LIFECYCLE_SUCCEEDED,
@@ -552,19 +551,6 @@ fn succeeded_without_result_repair_is_windowed_and_batched() {
             .map(|row| row.invocation_id.as_str())
             .collect::<Vec<_>>(),
         vec!["inv-gap"]
-    );
-
-    let projected: Vec<CallbackResultInvocationRow> = serde_json::from_value(json!([
-        { "invocation_id": "inv-ok" },
-        { "invocation_id": "inv-gap" }
-    ]))
-    .expect("narrow CallbackResult projection should decode without provenance fields");
-    assert_eq!(
-        projected
-            .iter()
-            .map(|row| row.invocation_id.as_str())
-            .collect::<Vec<_>>(),
-        vec!["inv-ok", "inv-gap"]
     );
 }
 
@@ -1420,7 +1406,7 @@ fn create_callback_result_mutation_renders_absent_fields_as_null_not_empty_strin
         created_at: Some("2024-01-01T00:00:00Z".to_owned()),
         ..sample_result("res-1", "inv-1", "did:key:zWriter")
     };
-    let mutation = create_callback_result_mutation(&result, "agent-doc", false);
+    let mutation = create_callback_result_mutation(&result, "agent-doc");
     assert!(mutation.contains("binding_id: null,"), "{mutation}");
     assert!(mutation.contains("workspace_id: null,"), "{mutation}");
     assert!(mutation.contains("work_unit_id: null,"), "{mutation}");
@@ -1437,7 +1423,7 @@ fn create_callback_result_mutation_renders_absent_fields_as_null_not_empty_strin
         caused_by_correlation: Some("corr-1".to_owned()),
         ..result
     };
-    let mutation = create_callback_result_mutation(&present, "agent-doc", false);
+    let mutation = create_callback_result_mutation(&present, "agent-doc");
     assert!(mutation.contains(r#"binding_id: "bind-1","#), "{mutation}");
     assert!(mutation.contains(r#"workspace_id: "ws-1","#), "{mutation}");
     assert!(
@@ -1591,128 +1577,6 @@ async fn callback_result_selection_ownership_and_missing_key_scenarios() {
     let rows: Vec<serde_json::Value> =
         serde_json::from_value(response["data"]["CallbackResult"].clone()).expect("rows");
     assert_eq!(rows, vec![json!({"invocation_id": "inv-a"})]);
-    node.shutdown().await.expect("node shutdown");
-}
-
-#[nuclei::test]
-async fn callback_result_visibility_and_repair_match_the_executable_cursor_contract() {
-    use gents_store::identity::{KeyIdentity, NodeIdentity};
-    let directory = tempfile::tempdir().unwrap();
-    let outsider =
-        KeyIdentity::load_or_create(directory.path().join("outsider.key"), None).unwrap();
-    let db = test_node("callback-visibility").await;
-    let node = db.node.clone();
-    let owner = db.node_identity.did();
-    super::seed_test_agent(&node, owner).await;
-    super::grant_test_node_read(&node, outsider.did()).await;
-    let agent = fixture_agent_did(FIXTURE_AGENT_NONCE);
-    let access = fixture_agent_access(&node, FIXTURE_AGENT_NONCE);
-    let agents = access.execute("{ Agent { _docID } }").await.unwrap();
-    let parent = agents["data"]["Agent"][0]["_docID"].as_str().unwrap();
-    let result = CallbackResultDoc {
-        agent_did: agent.clone(),
-        ..sample_result("repair-result", "repair-invocation", owner)
-    };
-    let written = access
-        .write(
-            "test.callback.repair_seed",
-            &create_callback_result_mutation(&result, parent, false),
-        )
-        .await
-        .unwrap();
-    let doc_id = gents_store::graphql::created_doc_id(&written, "CallbackResult").unwrap();
-    let mut engine = super::CallbackEngine::new(
-        node.clone(),
-        owner.into(),
-        None,
-        nuclei::sync::CancellationToken::new(),
-    );
-    engine.snapshots = Some(super::test_snapshot());
-    let outsider_access = gents_store::config_client::ConfigAccess::local_as(
-        node.clone(),
-        identity::Did::new(outsider.did()).unwrap(),
-    );
-    let mut interrupted_after_grant = false;
-    for case in gents_lean_vocab::families::event_delivery_durable_callback_result_ready::cases() {
-        let visible = case.input.visible;
-        let linked = case.input.linked;
-        if linked {
-            if !interrupted_after_grant {
-                gents_store::test_support::relationships::resource_in_txn(
-                    &access,
-                    "CallbackResult",
-                    &doc_id,
-                    "parent",
-                    "agents",
-                    parent,
-                    false,
-                )
-                .await
-                .unwrap();
-                assert!(
-                    !crate::triggers::engine::event_delivery::callback_result_ready(
-                        &access,
-                        "CallbackResult",
-                        &doc_id,
-                    )
-                    .await
-                    .unwrap()
-                );
-                interrupted_after_grant = true;
-            }
-            // Recovery repairs a crash between result creation, native grant,
-            // and publishing the marked revision.
-            super::documents::list_recoverable_invocations(&node, owner, &engine)
-                .await
-                .unwrap();
-        } else {
-            access.write("test.callback.repair_reset", &format!(
-                "mutation {{ update_CallbackResult(docID: \"{}\", input: {{parent_linked: false}}) {{_docID}} }}",
-                gents_store::graphql::escape_graphql_string(&doc_id),
-            )).await.unwrap();
-        }
-        let reader_access = if visible { &access } else { &outsider_access };
-        let ready = crate::triggers::engine::event_delivery::callback_result_ready(
-            reader_access,
-            "CallbackResult",
-            &doc_id,
-        )
-        .await
-        .unwrap();
-        case.check(ready);
-    }
-    let mut before_grant = result.clone();
-    before_grant.result_id = "repair-before-grant-result".into();
-    before_grant.invocation_id = "repair-before-grant-invocation".into();
-    let written = access
-        .write(
-            "test.callback.repair_before_grant",
-            &create_callback_result_mutation(&before_grant, parent, false),
-        )
-        .await
-        .unwrap();
-    let unlinked_doc = gents_store::graphql::created_doc_id(&written, "CallbackResult").unwrap();
-    assert!(
-        !crate::triggers::engine::event_delivery::callback_result_ready(
-            &access,
-            "CallbackResult",
-            &unlinked_doc,
-        )
-        .await
-        .unwrap()
-    );
-    super::documents::list_recoverable_invocations(&node, owner, &engine)
-        .await
-        .unwrap();
-    assert!(
-        crate::triggers::engine::event_delivery::callback_result_ready(
-            &access,
-            "CallbackResult",
-            &unlinked_doc,
-        )
-        .await
-        .unwrap()
-    );
     node.shutdown().await.expect("node shutdown");
 }
 
@@ -2237,8 +2101,7 @@ async fn callback_repository_placement_reads_with_selected_agent() -> anyhow::Re
 }
 
 #[nuclei::test]
-async fn callback_children_publish_atomically_and_duplicate_does_not_regrant() -> anyhow::Result<()>
-{
+async fn callback_children_publish_atomically_and_duplicate_writes_nothing() -> anyhow::Result<()> {
     use gents_store::identity::NodeIdentity;
     let visible = |response: &serde_json::Value, collection: &str| {
         !response["data"][collection].as_array().unwrap().is_empty()
@@ -2259,8 +2122,6 @@ async fn callback_children_publish_atomically_and_duplicate_does_not_regrant() -
         identity::Did::new(user.did())?,
     );
     let agent_did = fixture_agent_did(FIXTURE_AGENT_NONCE);
-    let parents = agent.execute("{Agent {_docID}}").await?;
-    let parent = parents["data"]["Agent"][0]["_docID"].as_str().unwrap();
     let invocation = CallbackInvocationDoc {
         agent_did: agent_did.clone(),
         callback_id: "callback".into(),
@@ -2274,28 +2135,13 @@ async fn callback_children_publish_atomically_and_duplicate_does_not_regrant() -
         ..sample_invocation("atomic-pending", owner, "doc")
     };
     super::documents::create_pending_invocation(&node, &agent, &invocation).await?;
-    let pending_query = "{CallbackInvocation(filter:{invocation_id:{_eq:\"atomic-pending\"}}){_docID parent_linked}}";
+    let pending_query =
+        "{CallbackInvocation(filter:{invocation_id:{_eq:\"atomic-pending\"}}){_docID}}";
     let pending = agent.execute(pending_query).await?;
-    let pending_doc = pending["data"]["CallbackInvocation"][0]["_docID"]
-        .as_str()
-        .unwrap();
-    assert_eq!(
-        pending["data"]["CallbackInvocation"][0]["parent_linked"],
-        true
-    );
     let committed_pending_user =
         visible(&reader.execute(pending_query).await?, "CallbackInvocation");
-    gents_store::test_support::relationships::resource_in_txn(
-        &agent,
-        "CallbackInvocation",
-        pending_doc,
-        "parent",
-        "agents",
-        parent,
-        true,
-    )
-    .await?;
     super::documents::create_pending_invocation(&node, &agent, &invocation).await?;
+    assert_eq!(agent.execute(pending_query).await?, pending);
     let duplicate_pending_user =
         visible(&reader.execute(pending_query).await?, "CallbackInvocation");
     let result = CallbackResultDoc {
@@ -2303,26 +2149,13 @@ async fn callback_children_publish_atomically_and_duplicate_does_not_regrant() -
         ..sample_result("atomic-result", "atomic-invocation", owner)
     };
     super::documents::create_callback_result(&node, &agent, &result).await?;
-    let query = "{CallbackResult(filter:{invocation_id:{_eq:\"atomic-invocation\"}}){_docID parent_linked}}";
+    let query = "{CallbackResult(filter:{invocation_id:{_eq:\"atomic-invocation\"}}){_docID}}";
     let rows = agent.execute(query).await?;
-    let doc = rows["data"]["CallbackResult"][0]["_docID"]
-        .as_str()
-        .unwrap();
-    assert_eq!(rows["data"]["CallbackResult"][0]["parent_linked"], true);
     let committed_agent = visible(&rows, "CallbackResult");
     let committed_user = visible(&reader.execute(query).await?, "CallbackResult");
     assert_eq!(committed_pending_user, committed_user);
-    gents_store::test_support::relationships::resource_in_txn(
-        &agent,
-        "CallbackResult",
-        doc,
-        "parent",
-        "agents",
-        parent,
-        true,
-    )
-    .await?;
     super::documents::create_callback_result(&node, &agent, &result).await?;
+    assert_eq!(agent.execute(query).await?, rows);
     let duplicate_user = visible(&reader.execute(query).await?, "CallbackResult");
     assert_eq!(duplicate_pending_user, duplicate_user);
     let duplicate_agent = visible(&agent.execute(query).await?, "CallbackResult");
@@ -2334,19 +2167,7 @@ async fn callback_children_publish_atomically_and_duplicate_does_not_regrant() -
         .transact_write("test.callback.atomic_abort", |txn| {
             let aborted = &aborted;
             Box::pin(async move {
-                let parent =
-                    super::documents::callback_agent_parent_in_txn(txn, owner, &aborted.agent_did)
-                        .await?;
-                let response = txn
-                    .execute(&create_callback_result_mutation(aborted, &parent, true))
-                    .await?;
-                super::documents::stage_callback_child_parent(
-                    txn,
-                    "CallbackResult",
-                    &response,
-                    &parent,
-                )
-                .await?;
+                super::documents::create_callback_result_in_txn(txn, aborted).await?;
                 anyhow::bail!("abort after child and parent are staged")
             })
         })
@@ -2910,17 +2731,7 @@ async fn callback_parent_requires_the_selected_authenticated_agent() {
         let written = selected_access
             .transact_write("test.callback_parent_actor", |txn| {
                 let result = &result;
-                Box::pin(async move {
-                    let parent = super::documents::callback_agent_parent_in_txn(
-                        txn,
-                        &result.owner_node_did,
-                        &result.agent_did,
-                    )
-                    .await?;
-                    txn.execute(&create_callback_result_mutation(result, &parent, false))
-                        .await?;
-                    Ok::<_, anyhow::Error>(())
-                })
+                Box::pin(super::documents::create_callback_result_in_txn(txn, result))
             })
             .await;
         case.check(written.is_ok());
@@ -2933,155 +2744,6 @@ async fn callback_parent_requires_the_selected_authenticated_agent() {
         results["data"]["CallbackResult"].as_array().unwrap().len(),
         1
     );
-    node.shutdown().await.expect("node shutdown");
-}
-
-#[nuclei::test]
-async fn callback_parent_recovery_matches_modeled_interrupted_grant_and_revocation() {
-    use gents_store::identity::{KeyIdentity, NodeIdentity};
-    let home = tempfile::tempdir().unwrap();
-    let user = KeyIdentity::load_or_create(home.path().join("user.key"), None).unwrap();
-    let db = test_node("callback-parent").await;
-    let node = db.node.clone();
-    let owner = db.node_identity.did();
-    super::seed_test_agent(&node, owner).await;
-    super::grant_test_node_administrator(&node, user.did()).await;
-    let agent = fixture_agent_did(FIXTURE_AGENT_NONCE);
-    let access = fixture_agent_access(&node, FIXTURE_AGENT_NONCE);
-    let user_access = gents_store::config_client::ConfigAccess::local_as(
-        node.clone(),
-        identity::Did::new(user.did()).unwrap(),
-    );
-    let parents = access.execute("{ Agent { _docID } }").await.unwrap();
-    let parent = parents["data"]["Agent"][0]["_docID"].as_str().unwrap();
-    let foreign = KeyIdentity::load_or_create(home.path().join("foreign.key"), None).unwrap();
-    let anonymous = gents_store::config_client::ConfigAccess::local(node.clone());
-    for case in gents_lean_vocab::families::identity_publication_parent::cases() {
-        let name = case.input.name.as_str();
-        let did_of = |creator: Option<&str>| match creator {
-            Some("agent") => agent.clone(),
-            Some("other") => foreign.did().to_owned(),
-            other => panic!("unknown modeled creator {other:?}"),
-        };
-        let creator = did_of(case.input.steps[0].claimed_creator.as_deref());
-        let invocation = format!("modeled-parent-{name}");
-        let result = CallbackResultDoc {
-            agent_did: creator.clone(),
-            ..sample_result(&format!("result-{invocation}"), &invocation, owner)
-        };
-        let written = access
-            .write(
-                "test.modeled_callback_parent",
-                &create_callback_result_mutation(&result, parent, false),
-            )
-            .await
-            .unwrap();
-        let doc = gents_store::graphql::created_doc_id(&written, "CallbackResult").unwrap();
-        let query = format!(
-            r#"{{ CallbackResult(filter: {{_docID: {{_eq: "{}"}}}}) {{_docID parent_linked}} }}"#,
-            gents_store::graphql::escape_graphql_string(&doc)
-        );
-        let observe = || {
-            let query = &query;
-            let access = &access;
-            let user_access = &user_access;
-            async move {
-                let rows = access.execute(query).await.unwrap()["data"]["CallbackResult"]
-                    .as_array()
-                    .unwrap()
-                    .clone();
-                gents_lean_vocab::families::identity_publication_parent::ParentPublication {
-                    committed: rows.len() == 1,
-                    parent_granted: !user_access.execute(query).await.unwrap()["data"]
-                        ["CallbackResult"]
-                        .as_array()
-                        .unwrap()
-                        .is_empty(),
-                    parent_linked: rows.first().is_some_and(|row| row["parent_linked"] == true),
-                }
-            }
-        };
-        let initial = observe().await;
-        let mut after = Vec::new();
-        for step in &case.input.steps {
-            assert_eq!(step.native_owner.as_deref(), Some("agent"));
-            let claimed = did_of(step.claimed_creator.as_deref());
-            let recovery_access = match step.authenticated_creator.as_deref() {
-                Some("agent") => &access,
-                None => &anonymous,
-                other => panic!("unknown modeled authenticated creator {other:?}"),
-            };
-            let granted = observe().await.parent_granted;
-            if step.grant_ok && !step.mark_ok {
-                // The grant has committed when the process stops before its marker write.
-                gents_store::test_support::relationships::resource_in_txn(
-                    &access,
-                    "CallbackResult",
-                    &doc,
-                    "parent",
-                    "agents",
-                    parent,
-                    false,
-                )
-                .await
-                .unwrap();
-            } else if step.mark_ok && (step.grant_ok || granted) {
-                let linked = observe().await.parent_linked;
-                assert!(
-                    linked
-                        || super::documents::ensure_callback_parent(
-                            &node,
-                            &user_access,
-                            "CallbackResult",
-                            &invocation,
-                            owner,
-                            &claimed,
-                        )
-                        .await
-                        .is_err()
-                );
-                let _ = super::documents::ensure_callback_parent(
-                    &node,
-                    recovery_access,
-                    "CallbackResult",
-                    &invocation,
-                    owner,
-                    &claimed,
-                )
-                .await;
-            }
-            if step.revoke_parent {
-                gents_store::test_support::relationships::resource_in_txn(
-                    &access,
-                    "CallbackResult",
-                    &doc,
-                    "parent",
-                    "agents",
-                    parent,
-                    true,
-                )
-                .await
-                .unwrap();
-                super::documents::ensure_callback_parent(
-                    &node,
-                    recovery_access,
-                    "CallbackResult",
-                    &invocation,
-                    owner,
-                    &claimed,
-                )
-                .await
-                .unwrap();
-            }
-            after.push(observe().await);
-        }
-        case.check(
-            gents_lean_vocab::families::identity_publication_parent::ParentOutput {
-                initial,
-                after,
-            },
-        );
-    }
     node.shutdown().await.expect("node shutdown");
 }
 
@@ -3210,7 +2872,7 @@ async fn callback_recovery_skips_disabled_agents_and_caches_non_retryable_failur
 }
 
 #[nuclei::test]
-async fn repair_unlinked_children_paginates_keyset_load_cursor_readonly_and_scoped_recovery() {
+async fn load_cursor_is_readonly_and_scoped_recovery_inspects_only_changed_invocations() {
     let db = test_node("callback-cursor-repair-scoped").await;
     let node = db.node.clone();
     let owner = db.node_identity.did();
@@ -3259,104 +2921,6 @@ async fn repair_unlinked_children_paginates_keyset_load_cursor_readonly_and_scop
         .expect("readonly cursor read");
     assert_eq!(cached_cursor, initial_cursor);
 
-    let parents = access.execute("{ Agent { _docID } }").await.unwrap();
-    let agent_doc_id = parents["data"]["Agent"][0]["_docID"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-
-    let mut inv_inputs = Vec::new();
-    let mut res_inputs = Vec::new();
-    for i in 0..72 {
-        let linked = i >= 70;
-        let ts = format!("2026-10-01T00:01:{:02}Z", i % 60);
-        inv_inputs.push(json!({
-            "invocation_id": format!("inv-repair-{i:03}"),
-            "owner_node_did": owner,
-            "agent_did": agent_did,
-            "agent_doc_id": agent_doc_id,
-            "callback_id": "cb-1",
-            "input": {},
-            "origin": {
-                "kind": "event",
-                "binding_id": "bind-1",
-                "source_collection": "WorkUnit",
-                "source_doc_id": format!("src-{i:03}"),
-                "source_version": "created",
-            },
-            "idempotency_key": format!("bind-1:src-{i:03}:created"),
-            "lifecycle_state": LIFECYCLE_SUCCEEDED,
-            "attempts": 0,
-            "parent_linked": linked,
-            "created_at": ts,
-        }));
-        res_inputs.push(json!({
-            "result_id": format!("res-repair-{i:03}"),
-            "invocation_id": format!("inv-repair-{i:03}"),
-            "owner_node_did": owner,
-            "agent_did": agent_did,
-            "agent_doc_id": agent_doc_id,
-            "parent_linked": linked,
-            "created_at": ts,
-        }));
-    }
-    let inv_batch =
-        gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(inv_inputs))
-            .unwrap();
-    let res_batch =
-        gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(res_inputs))
-            .unwrap();
-    access
-        .write(
-            "test.seed_unlinked_invocations",
-            &format!("mutation {{ create_CallbackInvocation(input: {inv_batch}) {{ _docID }} }}"),
-        )
-        .await
-        .unwrap();
-    access
-        .write(
-            "test.seed_unlinked_results",
-            &format!("mutation {{ create_CallbackResult(input: {res_batch}) {{ _docID }} }}"),
-        )
-        .await
-        .unwrap();
-
-    super::documents::repair_unlinked_children(
-        &node,
-        &access,
-        owner,
-        &agent_did,
-        "CallbackInvocation",
-    )
-    .await
-    .expect("repair_unlinked_children invocations across multiple keyset pages");
-    super::documents::repair_unlinked_children(&node, &access, owner, &agent_did, "CallbackResult")
-        .await
-        .expect("repair_unlinked_children results across multiple keyset pages");
-
-    let unlinked_invs = access
-        .execute("{ CallbackInvocation(filter: { parent_linked: { _eq: false } }) { _docID } }")
-        .await
-        .unwrap();
-    assert!(
-        unlinked_invs["data"]["CallbackInvocation"]
-            .as_array()
-            .unwrap()
-            .is_empty(),
-        "all unlinked invocations across keyset pages must be repaired: {unlinked_invs}"
-    );
-    let unlinked_res = access
-        .execute("{ CallbackResult(filter: { parent_linked: { _eq: false } }) { _docID } }")
-        .await
-        .unwrap();
-    assert!(
-        unlinked_res["data"]["CallbackResult"]
-            .as_array()
-            .unwrap()
-            .is_empty(),
-        "all unlinked results across keyset pages must be repaired: {unlinked_res}"
-    );
-
     let mut target_inv = sample_invocation("inv-scoped-target", owner, "src-target");
     target_inv = super::create_pending_invocation(&node, &access, &target_inv)
         .await
@@ -3402,7 +2966,6 @@ async fn repair_unlinked_children_paginates_keyset_load_cursor_readonly_and_scop
         &plugins,
         &mut engine,
         &changed_ids,
-        &[],
     )
     .await
     .expect("scoped recovery succeeds");
@@ -4368,5 +3931,524 @@ async fn hidden_earlier_arrival_does_not_cause_transaction_storm_on_rescan() {
         "durable cursor must advance past all 11 arrivals once slot 1 is granted and claimed"
     );
 
+    node.shutdown().await.expect("node shutdown");
+}
+
+/// The fixture Agent's own access and document, beside a User who administers
+/// its Node and whose rows the Agent may read.
+struct SharedAgent {
+    db: gents_store::test_support::TestStore,
+    access: gents_store::config_client::ConfigAccess,
+    agent: String,
+    parent: String,
+    user_access: gents_store::config_client::ConfigAccess,
+}
+
+impl SharedAgent {
+    async fn start(name: &str) -> Self {
+        use gents_store::identity::{KeyIdentity, NodeIdentity};
+        let keys = tempfile::tempdir().unwrap();
+        let user = KeyIdentity::load_or_create(keys.path().join("user.key"), None).unwrap();
+        let db = test_node(name).await;
+        let owner = db.node_identity.did();
+        super::seed_test_agent(&db.node, owner).await;
+        super::grant_test_node_administrator(&db.node, user.did()).await;
+        let node_access = gents_store::config_client::ConfigAccess::local_as(
+            db.node.clone(),
+            identity::Did::new(owner).unwrap(),
+        );
+        gents_store::identity::GrantSet::OperatorUser
+            .grant(&node_access, &user.did().parse().unwrap())
+            .await
+            .unwrap();
+        let access = fixture_agent_access(&db.node, FIXTURE_AGENT_NONCE);
+        let agent = fixture_agent_did(FIXTURE_AGENT_NONCE);
+        let parent = access.execute("{ Agent { _docID } }").await.unwrap()["data"]["Agent"][0]
+            ["_docID"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        node_access
+            .add_actor_relationship("Agent", &parent, "reader", &agent.parse().unwrap())
+            .await
+            .unwrap();
+        let user_access = db.client_access(&user);
+        Self {
+            db,
+            access,
+            agent,
+            parent,
+            user_access,
+        }
+    }
+
+    /// Files `inputs` under the Agent as the User.
+    async fn file_as_user(&self, inputs: &[serde_json::Value]) -> Vec<String> {
+        self.user_access
+            .transact_write("test.file_foreign_invocation", |txn| {
+                Box::pin(async move {
+                    let mut filed = Vec::with_capacity(inputs.len());
+                    for input in inputs {
+                        let created = txn
+                            .execute_client_signed_create(
+                                "mutation($input: CallbackInvocationMutationInputArg!) { create_CallbackInvocation(input: $input) { _docID } }",
+                                &json!({"input": input}),
+                                gents_protocol::schemas::CALLBACK_INVOCATION,
+                            )
+                            .await?;
+                        filed.push(gents_store::graphql::created_doc_id(
+                            &created,
+                            "CallbackInvocation",
+                        )?);
+                    }
+                    Ok::<_, anyhow::Error>(filed)
+                })
+            })
+            .await
+            .unwrap()
+    }
+}
+
+/// Rows another author filed under the Agent, more than a page of them, do not
+/// keep the Agent's own row from being found, and the read stops at the page
+/// that holds as many own rows as asked for.
+#[nuclei::test]
+async fn a_bounded_read_passes_other_authors_rows_and_stops_at_its_limit() {
+    use gents_store::config_client::{count_statements, OwnedRowsQuery};
+
+    let shared = SharedAgent::start("callback-owned-pages").await;
+    let owner = shared.db.node_identity.did();
+    for id in ["own-1", "own-2", "own-3"] {
+        super::create_pending_invocation(
+            &shared.db.node,
+            &shared.access,
+            &sample_invocation(id, owner, id),
+        )
+        .await
+        .unwrap();
+    }
+    let read = async |limit: usize| {
+        let (rows, counts) =
+            count_statements(shared.access.transact_readonly("test.owned_rows", |txn| {
+                Box::pin(async move {
+                    let query = OwnedRowsQuery {
+                        collection: "CallbackInvocation",
+                        filter: "attempts: { _eq: 0 }",
+                        order: "invocation_id: DESC",
+                        fields: "invocation_id",
+                    };
+                    Ok::<_, anyhow::Error>(txn.first_owned_rows(query, limit).await?)
+                })
+            }))
+            .await;
+        let rows = rows.unwrap();
+        let ids = |rows: &[serde_json::Value]| {
+            rows.iter()
+                .map(|row| row["invocation_id"].as_str().unwrap().to_owned())
+                .collect::<Vec<_>>()
+        };
+        let pages = counts
+            .statements()
+            .filter(|(_, statement)| statement.contains("CallbackInvocation("))
+            .count();
+        (ids(&rows.own), rows.passed.len(), pages)
+    };
+    assert_eq!(
+        read(2).await,
+        (vec!["own-3".to_owned(), "own-2".to_owned()], 0, 1)
+    );
+
+    let others: Vec<_> = (0..70)
+        .map(|index| {
+            let id = format!("z-other-{index:02}");
+            json!({
+                "invocation_id": id, "owner_node_did": owner, "agent_did": shared.agent,
+                "_agentID": shared.parent, "idempotency_key": id, "attempts": 0,
+                "lifecycle_state": LIFECYCLE_RUNNING, "created_at": "2999-01-01T00:00:00Z",
+            })
+        })
+        .collect();
+    shared.file_as_user(&others).await;
+    assert_eq!(
+        read(2).await,
+        (vec!["own-3".to_owned(), "own-2".to_owned()], 70, 3)
+    );
+    let all: Vec<_> = ["own-3", "own-2", "own-1"].map(str::to_owned).into();
+    assert_eq!(read(100).await, (all, 70, 1));
+    shared.db.node.shutdown().await.expect("node shutdown");
+}
+
+/// The recovery sweep acts as the Agent on every invocation it lists, so an
+/// invocation another actor filed in the Agent's name is not listed or
+/// decoded, and does not hold back the Agent's own.
+#[nuclei::test]
+async fn recovery_performs_only_invocations_the_agent_filed() {
+    let shared = SharedAgent::start("callback-foreign-invocation").await;
+    let node = shared.db.node.clone();
+    let owner = shared.db.node_identity.did();
+    let (access, agent, parent) = (&shared.access, &shared.agent, &shared.parent);
+    let decodable = |id: &str, state: &str| {
+        json!({
+            "invocation_id": id, "owner_node_did": owner, "agent_did": agent,
+            "_agentID": parent, "callback_id": "cb-1",
+            "origin": sample_invocation(id, owner, id).origin, "input": {},
+            "idempotency_key": format!("foreign:{id}"), "lifecycle_state": state,
+            "created_at": "2999-01-01T00:00:00Z",
+        })
+    };
+    let undecodable = json!({
+        "invocation_id": "foreign-undecodable", "owner_node_did": owner, "agent_did": agent,
+        "_agentID": parent, "idempotency_key": "foreign:undecodable",
+        "lifecycle_state": LIFECYCLE_RUNNING, "created_at": "2999-01-01T00:00:00Z",
+    });
+    let foreign_docs = shared
+        .file_as_user(&[
+            decodable("foreign-claimed", super::LIFECYCLE_CLAIMED),
+            decodable("foreign-running", LIFECYCLE_RUNNING),
+            decodable("foreign-succeeded", LIFECYCLE_SUCCEEDED),
+            decodable("foreign-failed", LIFECYCLE_FAILED),
+            undecodable,
+        ])
+        .await;
+    let own = sample_invocation("own", owner, "src-doc-1");
+    super::create_pending_invocation(&node, access, &own)
+        .await
+        .unwrap();
+    let seen = access
+        .execute("{ CallbackInvocation { _docID } }")
+        .await
+        .unwrap();
+    assert_eq!(
+        seen["data"]["CallbackInvocation"].as_array().unwrap().len(),
+        6
+    );
+
+    let mut engine = super::CallbackEngine::new(
+        node.clone(),
+        owner.to_owned(),
+        None,
+        nuclei::sync::CancellationToken::new(),
+    );
+    engine.snapshots = Some(super::test_snapshot());
+    let listed = super::documents::list_recoverable_invocations(&node, owner, &engine)
+        .await
+        .unwrap();
+    let listed: Vec<_> = listed
+        .iter()
+        .map(|row| row.invocation_id.as_str())
+        .collect();
+    assert_eq!(listed, ["own"]);
+    assert!(super::documents::list_recent_failed(&node, owner, &engine)
+        .await
+        .unwrap()
+        .is_empty());
+    assert!(
+        super::documents::load_invocations_by_doc_ids(&node, owner, agent, &foreign_docs)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    for id in ["foreign-claimed", "foreign-undecodable"] {
+        assert!(super::documents::load_invocation(&node, id, owner, agent)
+            .await
+            .unwrap()
+            .is_none());
+    }
+    node.shutdown().await.expect("node shutdown");
+}
+
+/// A key that files rows of its own on `db`'s Node, with a client for it.
+async fn row_author(
+    db: &gents_store::test_support::TestStore,
+    keys: &TempDir,
+    name: &str,
+) -> (identity::Did, gents_store::config_client::ConfigAccess) {
+    use gents_store::identity::{KeyIdentity, NodeIdentity};
+    let key = KeyIdentity::load_or_create(keys.path().join(name), None).unwrap();
+    let did = identity::Did::new(key.did()).unwrap();
+    gents_store::identity::GrantSet::OperatorUser
+        .grant(
+            &gents_store::config_client::ConfigAccess::local_as(
+                db.node.clone(),
+                identity::Did::new(db.node_identity.did()).unwrap(),
+            ),
+            &did,
+        )
+        .await
+        .unwrap();
+    (did, db.client_access(&key))
+}
+
+async fn file_agent_child(
+    access: &gents_store::config_client::ConfigAccess,
+    collection: &str,
+    input: serde_json::Value,
+) -> anyhow::Result<String> {
+    use gents_protocol::schemas;
+    let schema = match collection {
+        "Agent" => schemas::AGENT,
+        "CallbackInvocation" => schemas::CALLBACK_INVOCATION,
+        "CallbackResult" => schemas::CALLBACK_RESULT,
+        "EventGroupState" => schemas::EVENT_GROUP_STATE,
+        other => panic!("{other} is no Agent child"),
+    };
+    access
+        .transact_write("test.agent_child", |txn| {
+            let variables = json!({ "input": input });
+            Box::pin(async move {
+                let created = txn
+                    .execute_client_signed_create(
+                        &format!("mutation($input: {collection}MutationInputArg!) {{ create_{collection}(input: $input) {{ _docID }} }}"),
+                        &variables,
+                        schema,
+                    )
+                    .await?;
+                Ok::<_, anyhow::Error>(gents_store::graphql::created_doc_id(&created, collection)?)
+            })
+        })
+        .await
+}
+
+#[nuclei::test]
+async fn agent_children_are_filed_by_the_agent_and_its_administrators() {
+    let keys = tempfile::tempdir().unwrap();
+    let db = test_node("callback-child-gate").await;
+    let node = db.node.clone();
+    let owner = db.node_identity.did();
+    super::seed_test_agent(&node, owner).await;
+    let worker = fixture_agent_access(&node, FIXTURE_AGENT_NONCE);
+    let parent = worker.execute("{ Agent { _docID } }").await.unwrap()["data"]["Agent"][0]
+        ["_docID"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let runtime = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(owner).unwrap(),
+    );
+    let mut authors = vec![("worker", worker)];
+    for name in ["user", "writer", "reader", "other"] {
+        let (did, access) = row_author(&db, &keys, name).await;
+        match name {
+            "user" => super::grant_test_node_administrator(&node, did.as_str()).await,
+            "other" => {}
+            relation => {
+                let relation = if relation == "writer" {
+                    "session_writer"
+                } else {
+                    relation
+                };
+                runtime
+                    .add_actor_relationship("Agent", &parent, relation, &did)
+                    .await
+                    .unwrap();
+            }
+        }
+        authors.push((name, access));
+    }
+    for case in gents_lean_vocab::families::agent_child_access_creation::cases() {
+        let (actor, collection) = (case.input.actor.as_str(), case.input.collection.as_str());
+        let access = authors
+            .iter()
+            .find_map(|(name, access)| (*name == actor).then_some(access))
+            .expect("modeled author");
+        let input = match collection {
+            "CallbackInvocation" => json!({
+                "_agentID": parent, "owner_node_did": owner, "invocation_id": actor,
+                "idempotency_key": actor,
+            }),
+            "CallbackResult" => json!({
+                "_agentID": parent, "owner_node_did": owner, "result_id": actor,
+                "invocation_id": actor,
+            }),
+            "EventGroupState" => json!({
+                "_agentID": parent, "node_did": owner, "group_key": actor,
+            }),
+            other => panic!("unknown modeled collection {other}"),
+        };
+        case.check(file_agent_child(access, collection, input).await.is_ok());
+    }
+    node.shutdown().await.expect("node shutdown");
+}
+
+/// An Agent's arrivals and groups are those it recorded. Rows with the same
+/// keys that another author filed under an Agent of its own are not among them.
+#[nuclei::test]
+async fn another_authors_rows_neither_answer_for_nor_take_an_agents_keys() {
+    use crate::triggers::engine::event_delivery::{
+        load_or_create_group, quiesce_group, quiesced_groups, Delivery,
+    };
+
+    let keys = tempfile::tempdir().unwrap();
+    let db = test_node("callback-foreign-keys").await;
+    let node = db.node.clone();
+    let owner = db.node_identity.did();
+    super::seed_test_agent(&node, owner).await;
+    let access = fixture_agent_access(&node, FIXTURE_AGENT_NONCE);
+    let agent = identity::Did::new(fixture_agent_did(FIXTURE_AGENT_NONCE)).unwrap();
+    let (author, author_access) = row_author(&db, &keys, "author").await;
+    let foreign = file_agent_child(
+        &author_access,
+        "Agent",
+        json!({
+            "node_did": owner, "agent_did": author.as_str(), "creation_nonce": "foreign",
+            "inference_profile_id": "fixture-profile", "enabled": true,
+        }),
+    )
+    .await
+    .unwrap();
+    author_access
+        .add_actor_relationship("Agent", &foreign, "reader", &agent)
+        .await
+        .unwrap();
+
+    let binding = CallbackBindingDoc {
+        node_did: owner.to_owned(),
+        ..binding()
+    };
+    let source: gents_documents::EventSource = serde_json::from_value(json!({
+        "node_did": owner, "event_source_id": "events", "source_collection": "WorkUnit",
+        "correlation_field": "batch", "group": {"timeout_secs": 1},
+    }))
+    .unwrap();
+    let delivery = Delivery::Callback {
+        binding: &binding,
+        source: &source,
+    };
+    let group_key = delivery.group_key("batch");
+    let key = gents_protocol::trigger_delivery::idempotency_key("bind-1", "WorkUnit", "unit");
+    for (collection, input) in [
+        (
+            "CallbackInvocation",
+            json!({
+                "_agentID": foreign, "owner_node_did": owner, "agent_did": agent.as_str(),
+                "invocation_id": "own", "idempotency_key": key,
+                "origin": "no origin", "claimed_at": "2026-01-01T00:00:00Z",
+                "claimed_callback": "claimed", "lifecycle_state": LIFECYCLE_SUCCEEDED,
+            }),
+        ),
+        (
+            "CallbackResult",
+            json!({
+                "_agentID": foreign, "owner_node_did": owner, "agent_did": agent.as_str(),
+                "result_id": "own-result", "invocation_id": "own",
+            }),
+        ),
+        (
+            "EventGroupState",
+            json!({
+                "_agentID": foreign, "node_did": owner, "group_key": group_key,
+                "quiesced_at": "2026-01-01T00:00:00Z",
+            }),
+        ),
+    ] {
+        file_agent_child(&author_access, collection, input)
+            .await
+            .unwrap();
+        let seen = access
+            .execute(&format!("{{ {collection} {{ _docID }} }}"))
+            .await
+            .unwrap();
+        assert_eq!(seen["data"][collection].as_array().unwrap().len(), 1);
+    }
+
+    let consumer = gents_protocol::event_delivery::EventConsumer::CallbackBinding {
+        binding_id: "bind-1".into(),
+    };
+    let arrival = || {
+        access.transact_readonly("test.arrival", |txn| {
+            let consumer = &consumer;
+            Box::pin(async move {
+                gents_documents::event_source_cursor::arrival_admitted(
+                    txn, owner, consumer, "WorkUnit", "unit",
+                )
+                .await
+            })
+        })
+    };
+    assert!(!arrival().await.unwrap());
+    let mut own = CallbackInvocationDoc {
+        idempotency_key: key,
+        ..sample_invocation("own", owner, "unit")
+    };
+    super::create_pending_invocation(&node, &access, &own)
+        .await
+        .unwrap();
+    own.lifecycle_state = LIFECYCLE_RUNNING.into();
+    own.claimed_at = Some("2026-01-01T00:00:00Z".into());
+    own.claimed_callback = Some("claimed".into());
+    assert!(
+        super::update_invocation(&access, &own, Some(LIFECYCLE_PENDING))
+            .await
+            .unwrap()
+    );
+    assert!(arrival().await.unwrap());
+    super::documents::create_callback_result(
+        &node,
+        &access,
+        &sample_result("own-result", "own", owner),
+    )
+    .await
+    .unwrap();
+
+    let keys = [group_key.as_str()];
+    let groups = || quiesced_groups(&access, delivery, &keys);
+    assert!(groups().await.unwrap().is_empty());
+    let group = load_or_create_group(&access, delivery, "batch")
+        .await
+        .unwrap();
+    assert_eq!(group.state.quiesced_at, None);
+    quiesce_group(&access, &group, "done").await.unwrap();
+    assert!(groups().await.unwrap().contains(&group_key));
+    node.shutdown().await.expect("node shutdown");
+}
+
+/// Only a Node record this Node or its administrator wrote makes its DID an
+/// installer.
+#[nuclei::test]
+async fn a_self_published_node_is_no_trusted_callback_signer() {
+    use gents_store::identity::{KeyIdentity, NodeIdentity};
+
+    let keys = tempfile::tempdir().unwrap();
+    let unrelated = KeyIdentity::load_or_create(keys.path().join("unrelated.key"), None).unwrap();
+    let db = test_node("callback-self-published-node").await;
+    let node = db.node.clone();
+    let owner = db.node_identity.did();
+    super::seed_test_agent(&node, owner).await;
+    let node_access = gents_store::config_client::ConfigAccess::local_as(
+        node.clone(),
+        identity::Did::new(owner).unwrap(),
+    );
+    gents_store::identity::GrantSet::AgentBaseline
+        .grant(&node_access, &unrelated.did().parse().unwrap())
+        .await
+        .unwrap();
+    let unrelated_access = db.client_access(&unrelated);
+    unrelated_access
+        .transact_write("test.self_published_node", |txn| {
+            let did = unrelated.did();
+            Box::pin(async move {
+                let created = txn
+                    .execute_client_signed_create(
+                        "mutation($input: NodeMutationInputArg!) { create_Node(input: $input) { _docID } }",
+                        &json!({"input": {"node_did": did, "enabled": true}}),
+                        gents_protocol::schemas::NODE,
+                    )
+                    .await?;
+                let doc = gents_store::graphql::created_doc_id(&created, "Node")?;
+                txn.add_actor_relationship("Node", &doc, "runtime_reader", &owner.parse()?)
+                    .await?;
+                Ok::<_, anyhow::Error>(())
+            })
+        })
+        .await
+        .unwrap();
+    let seen = node_access.execute("{ Node { _docID } }").await.unwrap();
+    assert_eq!(seen["data"]["Node"].as_array().unwrap().len(), 2);
+
+    let trusted = super::documents::load_trusted_callback_signers(&node, owner)
+        .await
+        .unwrap();
+    assert_eq!(trusted, BTreeSet::from([owner.to_owned()]));
     node.shutdown().await.expect("node shutdown");
 }
