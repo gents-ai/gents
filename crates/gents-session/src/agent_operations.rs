@@ -1,9 +1,7 @@
-#[cfg(any(test, feature = "test-fixtures"))]
-use std::sync::Arc;
-
 use anyhow::Result;
 use gents_documents::patch::FieldDelta;
 use gents_documents::Agent;
+use gents_protocol::agent_identity::AgentAdmissionFacts;
 use gents_protocol::operations::agent::{AgentOperationError, AgentReceipt};
 use gents_protocol::operations::StringUpdate;
 use gents_store::config_client::{ConfigAccess, ConfigApplyTxn};
@@ -20,10 +18,8 @@ pub mod guards;
 pub mod tools_operation;
 
 pub use agent_admission::{
-    admission_facts, catalog_from_documents, holds_agent_catalog, AdmissionFacts, AgentCaller,
+    admission_facts, catalog_from_documents, holds_agent_catalog, AgentCaller,
 };
-#[cfg(any(test, feature = "test-fixtures"))]
-pub use agent_management::agent_mutate;
 pub use agent_management::{
     agent_apply_access, agent_apply_in_txn, apply_agent, configure_agent, create_agent,
     preview_agent, AgentApplyError, AgentApplyRequest, AgentApplySeams,
@@ -130,7 +126,7 @@ pub struct ConfigureAgentParams {
 /// The grants and default observed for one access, for a caller that
 /// admits agent writes inside a transaction it already holds on that access.
 pub struct ObservedAdmission {
-    facts: AdmissionFacts,
+    facts: AgentAdmissionFacts,
     actor_did: String,
     /// The node home the runtime runs under, when its caller knows one.
     node_home: Option<std::path::PathBuf>,
@@ -189,28 +185,4 @@ pub async fn apply_agent_in_txn(
         },
     )
     .await?)
-}
-
-#[cfg(any(test, feature = "test-fixtures"))]
-pub async fn agent_apply(
-    node: &Arc<defra_node::Node>,
-    owner: &str,
-    args: &ConfigureAgentParams,
-    ceiling: &crate::surface_root::SelfConfigProcessCeiling,
-    preview: bool,
-) -> Result<String> {
-    let receipt = agent_apply_access(
-        &ConfigAccess::local(node.clone()),
-        owner,
-        args,
-        ceiling,
-        AgentApplySeams {
-            preview,
-            caller: AgentCaller::default(),
-            home: None,
-            attempt: None,
-        },
-    )
-    .await?;
-    receipt_text(&receipt)
 }

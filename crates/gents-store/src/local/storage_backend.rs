@@ -60,7 +60,8 @@ pub fn regolith_options(memory: StoreMemory) -> storage::RegolithStoreOptions {
         .engine
         .write_buffer_size(memory.write_buffer_bytes)
         .max_write_buffer_number(memory.write_buffers)
-        .block_cache_size(memory.block_cache_bytes);
+        .block_cache_size(memory.block_cache_bytes)
+        .max_background_compactions(COMPACTION_WORKERS);
     options
 }
 
@@ -76,23 +77,28 @@ pub struct StoreMemory {
 impl StoreMemory {
     /// Live server stores hold single blocks of tens of megabytes, which a
     /// 64 MiB cache cannot keep resident: a busy node spent most of its worker
-    /// time re-reading, decrypting and decompressing evicted blocks.
+    /// time re-reading, decrypting and decompressing evicted blocks. Large
+    /// memtables keep a busy node's L0 table count below the engine's write
+    /// stop.
     pub const SERVER: Self = Self {
         block_cache_bytes: 512 * MIB,
-        write_buffer_bytes: 32 * MIB,
+        write_buffer_bytes: 128 * MIB,
         write_buffers: 2,
     };
 
     /// A store opened beside a person's other applications: the desktop
     /// client's own store and the runtime the desktop app installs. Writing
-    /// then reading back 40 000 3 KiB documents peaked at 128 MB against the
-    /// server preset's 211 MB, at the same write rate.
+    /// then reading back 40 000 3 KiB documents peaked at 128 MB.
     pub const DESKTOP: Self = Self {
         block_cache_bytes: 64 * MIB,
         write_buffer_bytes: 16 * MIB,
         write_buffers: 2,
     };
 }
+
+/// With one worker, a long pass on a lower level leaves L0 unmerged until the
+/// engine stops every commit.
+const COMPACTION_WORKERS: usize = 3;
 
 const MIB: usize = 1024 * 1024;
 
@@ -417,7 +423,7 @@ mod tests {
         assert_eq!(local.close_timeout, server.close_timeout);
         assert_eq!(
             local.engine.get_max_background_compactions(),
-            server.engine.get_max_background_compactions()
+            COMPACTION_WORKERS
         );
     }
     #[test]

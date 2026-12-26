@@ -193,6 +193,15 @@ def actorGrantsOf (s : State) (actor node : String) (agents : List String) : Act
   { catalog := allowed 8 s actor "nodes" node "manage_agents"
   , configures := agents.filter fun a => allowed 8 s actor "agents" a "update" }
 
+/-- What agent admission observes for its caller. Decision (#3683): a caller
+that names no actor is not observed, so it is refused before any request is
+decided. DefraDB evaluates no document ACP for an operation without an
+identity, so an absent actor is never read as one that holds the grants.
+Rust owner: `agent_operations::admission_facts`. -/
+def observedGrants (s : State) (caller : Option Identity.DID) (node : String) (agents : List String) :
+    Option ActorGrants :=
+  caller.map fun did => actorGrantsOf s did node agents
+
 /-! ## The names the policy tool accepts -/
 
 /-- A relation or a permission of one resource of `Identity.Household.policy`. -/

@@ -126,7 +126,7 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
     (
         "crates/gents-session/src/request/lifecycle/queue/atomic_inputs.rs::background_completion_transaction_attempt",
         1,
-        "CommonWrite(AgentSession): every wake publication and redrive of a session writes the session document (touch_wake_session_in_txn)",
+        "CommonWrite(AgentSession): every notification bound to a wake, every redrive and every claim of a session writes the session document (touch_wake_session_in_txn)",
     ),
     (
         "crates/gents-session/src/request/lifecycle/queue/draining.rs::drain_pending_session_requests_where_in_txn",

@@ -44,8 +44,7 @@ async fn runtime_observation_reads_do_not_wait_for_the_mutation_gate() {
 
     let missing_doc = document::DocID::new_v0_from_seed("missing-observation").to_string();
     let actor = ::identity::Did::new(owner.clone()).unwrap();
-    let query =
-        DefraQueryTool::new(Arc::clone(&node), CollectionScope::all()).with_actor(actor.clone());
+    let query = DefraQueryTool::new(Arc::clone(&node), CollectionScope::all(), actor.clone());
     let query_args = QueryParams {
         argv: vec!["fields".into()],
         collection: Some("AgentRequest".into()),

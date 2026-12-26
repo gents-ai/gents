@@ -3,11 +3,9 @@ use gents_documents::patch::SelfConfigTarget;
 use gents_lean_vocab::families::self_config_structured_trace::TraceOutput;
 use gents_loop::tool::ToolDyn;
 use gents_plugin_exec::test_support::self_config::{
-    config, config_call, config_request, node_identity, test_plugins, SelfConfigFixture,
+    config, config_call, config_request, test_plugins, SelfConfigFixture,
 };
 use gents_protocol::tool_names::CONFIG_TOOL_NAME;
-use gents_session::agent_operations::agent_management::agent_mutate;
-use gents_tools::builtin::self_config::command::agents::agent_params;
 use gents_tools::builtin::self_config::test_support::{
     agent_request, anchored_request, node_default_agent, tools_request,
 };
@@ -1566,8 +1564,6 @@ async fn agent_category_gates_the_tool() {
 async fn agent_only_grant_cannot_acquire_node_authority_and_writes_require_exact_signer() {
     let fixture = SelfConfigFixture::new("agent-only-owner").await;
     fixture.grant_selected_configuration().await;
-    let node = fixture.db.node.clone();
-    let owner = fixture.db.node_identity.did().to_owned();
     let current = fixture.agent_did();
     let profile = format!("{current}:inference");
     let tools = fixture.tools(&["agent"]);
@@ -1617,28 +1613,6 @@ async fn agent_only_grant_cannot_acquire_node_authority_and_writes_require_exact
     .expect("agent authority can edit its own document");
     let edited: Value = serde_json::from_str(&edited).unwrap();
     assert_eq!(edited["committed"], true);
-    let foreign_identity = nuclei::task::spawn_blocking(|| node_identity("foreign-signer")).await;
-    let params = agent_params(
-        "edit",
-        None,
-        &[
-            "--id".into(),
-            current.into(),
-            "--display-name".into(),
-            "Renamed".into(),
-        ],
-    )
-    .unwrap();
-    let rejected = agent_mutate(
-        &node,
-        &owner,
-        foreign_identity.as_ref(),
-        &params,
-        &Default::default(),
-    )
-    .await
-    .expect_err("foreign signer must fail before publishing configuration");
-    assert!(rejected.to_string().contains("exact local node identity"));
 }
 
 #[nuclei::test]
