@@ -37,6 +37,18 @@ failure-output = "immediate-final"
 success-output = "never"
 
 [[profile.ci.overrides]]
+# The former holder challenges its successor over a live transport. Keep
+# other fixtures off the shard while both nodes serve that exchange.
+filter = 'binary_id(=gents-shared-home) & test(=device_desk::account_recovery::tests::a_backup_accepts_only_the_accounts_approval_of_its_current_recovery_proposal)'
+threads-required = "num-test-threads"
+
+[[profile.ci.overrides]]
+# Commonware binds after Vera releases the reserved port. A concurrent
+# loopback fixture can take it between release and bind.
+filter = 'binary_id(=gents-store) & test(=local::document_acp::embedded_vera::tests::switching::the_active_device_admits_the_backups_its_home_lists)'
+threads-required = "num-test-threads"
+
+[[profile.ci.overrides]]
 filter = 'binary_id(=gents::e2e_triggers) & test(/^workspace_change_unit_cycle::/)'
 threads-required = "num-test-threads"
 
