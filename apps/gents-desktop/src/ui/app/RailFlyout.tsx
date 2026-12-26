@@ -21,6 +21,7 @@ import { ListedSessionStatus } from "@/screens/SessionStatus";
 import { RenameField } from "@/screens/SessionHeader";
 import { useApp } from "./AppContext";
 import { NavSessionMenu, NavSessionActions } from "./NavSessionMenu";
+import { SessionHoverCard, SessionHoverCards } from "@/screens/HoverCards";
 import { Hint } from "@/screens/Hint";
 import { parentOf, useFleet } from "@/hooks/useFleet";
 import { SyncHealth } from "./SyncHealth";
@@ -369,13 +370,16 @@ export function NavPanel({
               className="mx-3 my-1 h-px bg-border"
             />
           ))}
-          {drawNavRows(sections, drawSection, (id) => (
-            <div
-              key={id}
-              data-testid="nav-divider"
-              className="mx-5 my-1 h-px bg-border"
-            />
-          ))}
+          {/* Pinned and Recent are one list to the pointer moving down them */}
+          <SessionHoverCards>
+            {drawNavRows(sections, drawSection, (id) => (
+              <div
+                key={id}
+                data-testid="nav-divider"
+                className="mx-5 my-1 h-px bg-border"
+              />
+            ))}
+          </SessionHoverCards>
         </div>
       </NavScroll>
       <div className="flex shrink-0 flex-col gap-1">
@@ -572,6 +576,10 @@ const ROW_ROOM =
 const ROW_ACTIONS =
   "opacity-0 group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100 data-popup-open:opacity-100 group-data-popup-open/row:opacity-100 [@media(hover:none)]:opacity-100";
 
+/* a row ends 5px short of the sidebar's edge, 6px with the floating panel's
+   border; its card opens 8px clear of that edge, not over it */
+const CARD_CLEAR = 14;
+
 function SessionLink({
   session: c,
   current,
@@ -583,6 +591,9 @@ function SessionLink({
   const starter = useFleet((s) => (c.startedBy ? parentOf(s, c) : null));
   const [renaming, setRenaming] = useState(false);
   const startRename = useCallback(() => setRenaming(true), []);
+  /* the row's two menus; its card gives way to either */
+  const [menu, setMenu] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const title = c.title ?? "Untitled session";
   /* a sub-session, shown in a list ordered by time: marked, not nested */
   const startedBy = c.startedBy
@@ -619,11 +630,14 @@ function SessionLink({
       <ListedSessionStatus session={c} />
       <span className="flex min-w-0 flex-1 items-center gap-1.5">
         {startedBy && (
-          <CornerDownRight
-            className="size-3 shrink-0 text-muted-foreground/70"
-            role="img"
-            aria-label={startedBy}
-          />
+          /* the hint is the mark's, so the row is free for its card */
+          <Hint label={startedBy}>
+            <CornerDownRight
+              className="size-3 shrink-0 text-muted-foreground/70"
+              role="img"
+              aria-label={startedBy}
+            />
+          </Hint>
         )}
         <span className="min-w-0 truncate">{title}</span>
       </span>
@@ -638,12 +652,24 @@ function SessionLink({
     <NavSessionMenu
       session={c}
       onRename={startRename}
+      onOpenChange={setMenu}
       trigger={<li className="group/row relative" />}
     >
-      {startedBy && !renaming ? <Hint label={startedBy}>{link}</Hint> : link}
+      {renaming ? (
+        link
+      ) : (
+        <SessionHoverCard
+          session={c}
+          suspended={menu || actionsOpen}
+          sideOffset={CARD_CLEAR}
+        >
+          {link}
+        </SessionHoverCard>
+      )}
       <NavSessionActions
         session={c}
         onRename={startRename}
+        onOpenChange={setActionsOpen}
         className={cn("absolute end-0 top-1/2 -translate-y-1/2", ROW_ACTIONS)}
       />
     </NavSessionMenu>

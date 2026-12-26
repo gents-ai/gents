@@ -23,6 +23,8 @@ type MenuProps = {
   session: SessionSummary;
   /** starts its rename in the row */
   onRename: (() => void) | null;
+  /** told when the menu opens and closes */
+  onOpenChange?: (open: boolean) => void;
 };
 
 /** a nav row's menu, from a right-click, a long press or the menu key: what
@@ -33,10 +35,16 @@ export function NavSessionMenu({
   children,
   session,
   onRename: start,
+  onOpenChange: told,
 }: MenuProps & { trigger: ReactElement; children: ReactNode }) {
   const { onRename, finalFocus, onOpenChange } = useRenameFromMenu(start);
   return (
-    <ContextMenu onOpenChange={onOpenChange}>
+    <ContextMenu
+      onOpenChange={(open) => {
+        onOpenChange(open);
+        told?.(open);
+      }}
+    >
       <ContextMenuTrigger render={trigger}>{children}</ContextMenuTrigger>
       <ContextMenuContent className="min-w-56" finalFocus={finalFocus}>
         <SessionItems session={session} onRename={onRename} {...CONTEXT_MENU} />
@@ -50,10 +58,16 @@ export function NavSessionActions({
   className,
   session,
   onRename: start,
+  onOpenChange: told,
 }: MenuProps & { className?: string }) {
   const { onRename, finalFocus, onOpenChange } = useRenameFromMenu(start);
   return (
-    <DropdownMenu onOpenChange={onOpenChange}>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        onOpenChange(open);
+        told?.(open);
+      }}
+    >
       <DropdownMenuTrigger
         render={
           <Button
