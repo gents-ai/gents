@@ -35,10 +35,14 @@ export function AgentPicker({
   deployment,
   agentDid,
   onChange,
+  onAddNode,
 }: {
   deployment: NodeView | null;
   agentDid: string | null;
   onChange: (agentDid: string) => void;
+  /** where one node is all there is and no node menu shows beside the
+      picker: closes the list with "Add node…", which leads here */
+  onAddNode?: () => void;
 }) {
   const hidden = useHidden();
   if (!deployment) return null;
@@ -55,6 +59,7 @@ export function AgentPicker({
       agents={agents}
       chosen={chosen}
       onChange={onChange}
+      onAddNode={onAddNode}
     />
   );
 }
@@ -64,11 +69,13 @@ function MountedAgentPicker({
   agents,
   chosen,
   onChange,
+  onAddNode,
 }: {
   deployment: NodeView;
   agents: NodeView["agents"];
   chosen: NodeView["agents"][number];
   onChange: (agentDid: string) => void;
+  onAddNode?: () => void;
 }) {
   const readOnly = useNodeConfigReadOnly(deployment);
   const sessions = useFleet((s) => s.sessionsOf[nodeKeyOf(deployment)] ?? NO_SESSIONS);
@@ -317,6 +324,24 @@ function MountedAgentPicker({
               )}
             </ul>
           </ScrollArea>
+          {onAddNode && (
+            /* under the agents and apart from them: it picks no agent */
+            <div className="border-t border-border/60 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  popover.onOpenChange(false);
+                  onAddNode();
+                }}
+                className="flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-2 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground"
+              >
+                <span className="grid size-5 shrink-0 place-items-center">
+                  <Plus aria-hidden className="size-3.5" />
+                </span>
+                Add node…
+              </button>
+            </div>
+          )}
         </PopoverContent>
       </Popover>
       {!readOnly && (
