@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { DynamicWorkflowSummary } from "@source-inc/gents-desktop-client";
 import type { JobView } from "@source-inc/gents-desktop-client/generated/JobView";
@@ -71,7 +72,10 @@ describe("WorkflowsPanel", () => {
     const installed = screen.getAllByTestId("installed-workflow-row");
     expect(installed).toHaveLength(1);
     expect(installed[0]!.textContent).toContain("gents/review_changes");
-    expect(installed[0]!.textContent).toContain("gents/code_review");
+    expect(installed[0]!.textContent).not.toContain("gents/code_review");
+    expect(
+      screen.getByRole("button", { name: /gents\/code_review · 1 from this pack/ }),
+    ).toHaveAttribute("aria-expanded", "true");
     expect(
       within(installed[0]!)
         .getAllByRole("button")
@@ -309,5 +313,81 @@ describe("WorkflowsPanel", () => {
       publish(app, [node({ nodeDid: NODE, sessions: sessionsOf("two") })]);
     });
     await waitFor(() => expect(listJobs).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("installed workflows from packs", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const installed = (plugin: string, pack: string | null) => ({
+    plugin,
+    version: "1.0.0",
+    description: "",
+    pack,
+  });
+  const show = () =>
+    renderIn(
+      testApp({
+        api: {
+          listDynamicWorkflows: vi.fn().mockResolvedValue({
+            workflows: [],
+            installed: [
+              installed("gents/review_summary", "gents/code_review"),
+              installed("acme/deploy", "acme/ops"),
+              installed("local/notes", null),
+              installed("gents/review_changes", "gents/code_review"),
+            ],
+          }),
+          listJobs: noRuns(),
+        },
+      }),
+      <WorkflowsPanel deployment={node()} />,
+    );
+  const shownPlugins = () =>
+    screen
+      .getAllByTestId("installed-workflow-row")
+      .map((row) => row.textContent?.split("1.0.0")[0]);
+
+  it("lists the node's own first and folds each pack's under its header", async () => {
+    const user = userEvent.setup();
+    /* a fold chosen in another list is not this list's */
+    const store = new Map([
+      ["gents.config.packGroups.ux-plugins", JSON.stringify({ "acme/ops": true })],
+    ]);
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+    });
+    const view = show();
+    await screen.findByTestId("installed-workflow-row");
+    expect(shownPlugins()).toEqual(["local/notes"]);
+    expect(
+      screen
+        .getAllByRole("button", { name: /from this pack/ })
+        .map((header) => header.textContent),
+    ).toEqual(["acme/ops· 1 from this pack", "gents/code_review· 2 from this pack"]);
+    for (const link of screen.getAllByRole("link", { name: /Packs/ }))
+      expect(link).toHaveAttribute(
+        "href",
+        href({ name: "agent", nodeDid: NODE, section: "packs" }),
+      );
+
+    const header = screen.getByRole("button", { name: /gents\/code_review/ });
+    expect(header).toHaveAttribute("aria-expanded", "false");
+    await user.click(header);
+    expect(shownPlugins()).toEqual([
+      "local/notes",
+      "gents/review_summary",
+      "gents/review_changes",
+    ]);
+    expect(screen.getAllByText(/gents\/code_review/)).toHaveLength(1);
+    expect(JSON.parse(store.get("gents.config.packGroups.workflows")!)).toEqual({
+      "gents/code_review": true,
+    });
+
+    view.unmount();
+    show();
+    await screen.findAllByTestId("installed-workflow-row");
+    expect(shownPlugins()).toHaveLength(3);
   });
 });
