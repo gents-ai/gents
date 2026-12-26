@@ -1042,7 +1042,7 @@ impl Home {
     }
 }
 
-/// Lean `no_restoration_without_a_live_receipt`: once a member approved over
+/// Lean `no_restoration_after_revocation`: once a member approved over
 /// an owed removal is revoked, whoever revokes it, no settlement pass gives
 /// the relation back.
 #[nuclei::test]
@@ -1089,10 +1089,7 @@ async fn a_restoration_in_flight_leaves_a_later_revocations_removal_owed() -> an
         .await?;
     settlement::restore_as(&owner, &home.runtime()?, &home.node_doc, &read).await?;
     let receipts = home.receipts(&member).await?;
-    assert!(
-        administration_owed(member.as_str(), &receipts),
-        "{receipts:?}"
-    );
+    assert!(withdrawal_owed(member.as_str(), &receipts), "{receipts:?}");
     assert!(
         receipts.iter().all(|receipt| !receipt.restore),
         "{receipts:?}"
