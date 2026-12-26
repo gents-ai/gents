@@ -20,7 +20,7 @@ async fn native_file_inventory_uses_document_ownership() -> anyhow::Result<()> {
         &StoreKey::from_host(&[11; 32])?,
         DocumentAcp::Vera,
         &actor,
-        &VeraConnection::Solo,
+        &VeraConnection::default(),
     )
     .await?
     .0

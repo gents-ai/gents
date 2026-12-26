@@ -104,7 +104,7 @@ impl GraphqlEndpoint {
     #[inline(never)]
     pub(super) fn runtime_authentication(
         &self,
-    ) -> Pin<Box<dyn Future<Output = Result<ClientAuthentication>> + Send + Sync + '_>> {
+    ) -> Pin<Box<dyn Future<Output = Result<ClientAuthentication>> + Send + '_>> {
         Box::pin(async move {
             match &*self.client_authentication {
                 EndpointAuthentication::Fixed(authentication) => Ok(authentication.clone()),

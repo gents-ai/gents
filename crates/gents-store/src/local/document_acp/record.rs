@@ -82,3 +82,27 @@ pub struct PendingHandover {
     pub term: u64,
     pub certificate: serde_json::Value,
 }
+
+/// An interrupted pairing's attempt to grant transport membership. This
+/// survives both address withdrawal and Vera removal until its ownership
+/// can be resolved or the account explicitly removes the device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PendingPairingGrant {
+    pub operation: [u8; 32],
+    pub key: String,
+    pub candidate: identity::Did,
+    pub group: String,
+    pub standing: PairingGrant,
+}
+
+/// `DeviceList.PairingGrant`; a pairing that never reached its grant is
+/// `Absent` and records nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PairingGrant {
+    Absent,
+    Attempted,
+    Held,
+    Granted,
+}

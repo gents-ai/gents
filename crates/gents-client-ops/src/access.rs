@@ -10,7 +10,7 @@ use gents_service::home_state::{
     read_init_config, read_runtime_state, resolve_graphql_endpoint, resolve_home_dir,
 };
 use gents_service::keychain_wait;
-use gents_store::config_client::ConfigAccess;
+use gents_store::config_client::{ConfigAccess, GraphqlEndpoint};
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 use serde_json::Value;
 
@@ -87,9 +87,9 @@ pub async fn resolve_config_access_for(
     explicit_graphql: Option<&str>,
     command: Option<&str>,
 ) -> Result<(ConfigAccess, PathBuf)> {
-    let (access, home, _) =
-        resolve_config_access_inner(home, explicit_graphql, false, None, command).await?;
-    Ok((access, home))
+    let resolved =
+        resolve_config_access_inner(home, explicit_graphql, false, None, command, None).await?;
+    Ok((resolved.access, resolved.home))
 }
 
 /// [`resolve_config_access`] for a caller holding the home's exclusive plugin
@@ -99,20 +99,81 @@ pub async fn resolve_config_access_under_plugin_store(
     home: &Path,
     guard: &gents_pack::plugin::store::StoreGuard,
 ) -> Result<(ConfigAccess, PathBuf)> {
-    let (access, home, _) =
-        resolve_config_access_inner(Some(home), None, false, Some(guard), None).await?;
-    Ok((access, home))
+    let resolved =
+        resolve_config_access_inner(Some(home), None, false, Some(guard), None, None).await?;
+    Ok((resolved.access, resolved.home))
 }
 
 pub async fn resolve_pack_config_access(
     home: Option<&Path>,
     explicit_graphql: Option<&str>,
-) -> Result<(
-    ConfigAccess,
-    PathBuf,
-    Option<gents_store::config_client::GraphqlEndpoint>,
-)> {
-    resolve_config_access_inner(home, explicit_graphql, true, None, None).await
+) -> Result<(ConfigAccess, PathBuf, Option<GraphqlEndpoint>)> {
+    let resolved =
+        resolve_config_access_inner(home, explicit_graphql, true, None, None, None).await?;
+    Ok((resolved.access, resolved.home, resolved.endpoint))
+}
+
+struct ResolvedConfigAccess {
+    access: ConfigAccess,
+    home: PathBuf,
+    endpoint: Option<GraphqlEndpoint>,
+    #[cfg(feature = "vera")]
+    operator: Option<LocalOperator>,
+}
+
+#[cfg(feature = "vera")]
+struct LocalOperator {
+    store_key: gents_store::local::store_key::StoreKey,
+    identity: std::sync::Arc<dyn NodeIdentity>,
+}
+
+#[cfg(feature = "vera")]
+pub struct LocalOperatorAccess {
+    pub access: ConfigAccess,
+    pub home: PathBuf,
+    pub endpoint: GraphqlEndpoint,
+    pub store_key: gents_store::local::store_key::StoreKey,
+    pub identity: std::sync::Arc<dyn NodeIdentity>,
+}
+
+#[cfg_attr(not(feature = "vera"), allow(dead_code))]
+enum OfflineChannel<'a> {
+    Device(&'a str),
+    Pairing(std::net::SocketAddr),
+}
+
+#[cfg(feature = "vera")]
+pub async fn resolve_local_operator_access(
+    home: Option<&Path>,
+    remote_device: Option<&str>,
+) -> Result<Option<LocalOperatorAccess>> {
+    resolve_local_operator(home, remote_device.map(OfflineChannel::Device)).await
+}
+
+#[cfg(feature = "vera")]
+pub async fn resolve_local_pairing_access(
+    home: &Path,
+    bind: std::net::SocketAddr,
+) -> Result<Option<LocalOperatorAccess>> {
+    resolve_local_operator(Some(home), Some(OfflineChannel::Pairing(bind))).await
+}
+
+#[cfg(feature = "vera")]
+async fn resolve_local_operator(
+    home: Option<&Path>,
+    channel: Option<OfflineChannel<'_>>,
+) -> Result<Option<LocalOperatorAccess>> {
+    let resolved = resolve_config_access_inner(home, None, true, None, None, channel).await?;
+    Ok(resolved
+        .operator
+        .zip(resolved.endpoint)
+        .map(|(operator, endpoint)| LocalOperatorAccess {
+            access: resolved.access,
+            home: resolved.home,
+            endpoint,
+            store_key: operator.store_key,
+            identity: operator.identity,
+        }))
 }
 
 /// What an offline CLI command does after `recorded_access` found no live
@@ -553,11 +614,10 @@ async fn resolve_config_access_inner(
     local_http: bool,
     plugin_guard: Option<&gents_pack::plugin::store::StoreGuard>,
     command: Option<&str>,
-) -> Result<(
-    ConfigAccess,
-    PathBuf,
-    Option<gents_store::config_client::GraphqlEndpoint>,
-)> {
+    channel: Option<OfflineChannel<'_>>,
+) -> Result<ResolvedConfigAccess> {
+    #[cfg(not(feature = "vera"))]
+    let _ = channel;
     let home_dir = resolve_home_dir(home);
     if let Some(guard) = plugin_guard {
         guard.for_home(&home_dir)?;
@@ -568,14 +628,13 @@ async fn resolve_config_access_inner(
         .filter(|value| !value.is_empty())
     {
         let endpoint = resolve_graphql_endpoint(Some(graphql), home).await?;
-        return Ok((
+        return Ok(remote_config_access(
             ConfigAccess::Graphql(endpoint.with_client_signed_agent_creates()),
             home_dir,
-            None,
         ));
     }
     if let Some(access) = recorded_access(&home_dir, false).await? {
-        return Ok((access, home_dir, None));
+        return Ok(remote_config_access(access, home_dir));
     }
 
     let config = read_init_config(&home_dir)?.context("home is not initialized")?;
@@ -593,7 +652,9 @@ async fn resolve_config_access_inner(
         match acquire_cli_store_or_route(&home_dir, &data_dir, command, plugin_guard.is_some())
             .await?
         {
-            CliStoreOrRuntime::Runtime(access) => return Ok((access, home_dir, None)),
+            CliStoreOrRuntime::Runtime(access) => {
+                return Ok(remote_config_access(access, home_dir))
+            }
             CliStoreOrRuntime::Claim(claim) => claim,
         };
     let store_key =
@@ -604,6 +665,40 @@ async fn resolve_config_access_inner(
     .await?
     .with_shared_home(gents_shared_home::lifecycle());
     let runtime_identity = load_initialized_home_identity(&home_dir, &config)?;
+    #[cfg(feature = "vera")]
+    let p2p = match channel {
+        Some(OfflineChannel::Device(device)) => {
+            let home = home_dir.clone();
+            let data = data_dir.clone();
+            let own = runtime_identity.did().to_owned();
+            let device = device.to_owned();
+            nuclei::task::spawn_blocking(move || {
+                gents_host::serve::offline_device_channel_config(&home, &data, &own, &device)
+            })
+            .await?
+        }
+        Some(OfflineChannel::Pairing(bind)) => {
+            let home = home_dir.clone();
+            let data = data_dir.clone();
+            let own = runtime_identity.did().to_owned();
+            let account = client_identity.did().to_owned();
+            Some(nuclei::task::spawn_blocking(move || -> Result<_> {
+                use gents_store::local::document_acp::{recorded_deployment, SharedDevice, VeraConnection};
+                let record = recorded_deployment(&data)?.context("pair from a shared Vera home")?;
+                anyhow::ensure!(matches!(record.connection, VeraConnection::Shared { account: ref owner, device: SharedDevice::Active } if owner.as_str() == account), "the pairing client must hold the active home's account key");
+                let settings = gents_service::network_settings::NetworkSettings::read(&home)?;
+                let config = gents_host::serve::offline_pairing_channel_config(&home, &data, bind)?;
+                gents_shared_home::state_reach(&data, &own, gents_shared_home::StatedReach {
+                    interface: (!bind.ip().is_loopback()).then_some(bind.ip()),
+                    address: settings.reach_me_at,
+                })?;
+                Ok(config)
+            }).await?)
+        }
+        None => None,
+    };
+    #[cfg(not(feature = "vera"))]
+    let p2p = None;
     let protected = protected
         .preflight(&store_key, &runtime_identity, config.document_acp)
         .await?;
@@ -644,7 +739,7 @@ async fn resolve_config_access_inner(
                 &store_key,
                 runtime_identity.clone(),
                 http,
-                None,
+                p2p,
                 gents_tools::surface::ToolCeiling::meta_only(),
                 guard,
             )
@@ -656,7 +751,7 @@ async fn resolve_config_access_inner(
                 &store_key,
                 runtime_identity.clone(),
                 http,
-                None,
+                p2p,
                 gents_tools::surface::ToolCeiling::meta_only(),
                 &home_dir,
             )
@@ -684,7 +779,26 @@ async fn resolve_config_access_inner(
         })?;
     gents_store::local::store_key::upgrade::finish(&data_dir)?;
     owner_staged.serve(&node, runtime_identity.clone());
-    Ok((access, home_dir, local_endpoint))
+    Ok(ResolvedConfigAccess {
+        access,
+        home: home_dir,
+        endpoint: local_endpoint,
+        #[cfg(feature = "vera")]
+        operator: Some(LocalOperator {
+            store_key,
+            identity: runtime_identity,
+        }),
+    })
+}
+
+fn remote_config_access(access: ConfigAccess, home: PathBuf) -> ResolvedConfigAccess {
+    ResolvedConfigAccess {
+        access,
+        home,
+        endpoint: None,
+        #[cfg(feature = "vera")]
+        operator: None,
+    }
 }
 
 /// `home` must come from [`overwritable_home`]; the held store lock is kept so
