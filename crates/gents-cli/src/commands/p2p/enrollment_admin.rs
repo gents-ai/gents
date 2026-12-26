@@ -1,5 +1,7 @@
 use anyhow::{Context, Result};
+use clap::ValueEnum;
 use gents_protocol::enrollment::EnrollmentOperatorAction;
+use gents_protocol::operations::p2p::EnrollmentLevel;
 use gents_service::enrollment_admin::{
     approve_verified_client, decide_verified_client, grant_verified_client,
     load_pending_enrollments,
@@ -7,7 +9,8 @@ use gents_service::enrollment_admin::{
 use gents_service::home_state::{resolve_graphql_endpoint, resolve_home_dir};
 
 use crate::cli::args::{
-    DeviceGroupMemberArgs, P2pAccessArgs, P2pEnrollmentDecisionArgs, P2pEnrollmentGrantArgs,
+    DeviceGroupMemberArgs, P2pAccessArgs, P2pEnrollmentApproveArgs, P2pEnrollmentDecisionArgs,
+    P2pEnrollmentGrantArgs, P2pEnrollmentLevelArgs,
 };
 use crate::print_json;
 
@@ -19,15 +22,36 @@ pub(super) async fn decide_enrollment(
     anyhow::ensure!(!request_id.is_empty(), "request_id must not be empty");
     let home = resolve_home_dir(args.home.as_deref());
     let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
-    let body = if action == EnrollmentOperatorAction::Approve {
-        approve_verified_client(&home, graphql, request_id, args.lease_seconds, None)
-            .await?
-            .with_context(|| {
-                format!("enrollment request {request_id} is not pending; nothing was granted or approved")
-            })?
-    } else {
-        decide_verified_client(&home, graphql, request_id, action).await?
-    };
+    let body = decide_verified_client(&home, graphql, request_id, action).await?;
+    print_json(&body)
+}
+
+fn enrollment_level(args: P2pEnrollmentLevelArgs) -> Result<EnrollmentLevel> {
+    let level = args.level.to_possible_value();
+    Ok(EnrollmentLevel::named(
+        level.as_ref().map(clap::builder::PossibleValue::get_name),
+        args.agents,
+    )?)
+}
+
+pub(super) async fn approve_enrollment(args: P2pEnrollmentApproveArgs) -> Result<()> {
+    let level = enrollment_level(args.level)?;
+    let args = args.decision;
+    let request_id = args.request_id.trim();
+    let home = resolve_home_dir(args.home.as_deref());
+    let graphql = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
+    let body = approve_verified_client(
+        &home,
+        graphql,
+        request_id,
+        args.lease_seconds,
+        &level,
+        None,
+    )
+    .await?
+    .with_context(|| {
+        format!("enrollment request {request_id} is not pending; nothing was granted or approved")
+    })?;
     print_json(&body)
 }
 
@@ -46,7 +70,8 @@ pub(super) async fn pending_enrollments(args: P2pAccessArgs) -> Result<()> {
 pub(super) async fn grant_pending_client(args: P2pEnrollmentGrantArgs) -> Result<()> {
     let endpoint = resolve_graphql_endpoint(args.graphql.as_deref(), args.home.as_deref()).await?;
     let home = resolve_home_dir(args.home.as_deref());
-    let result = grant_verified_client(&home, endpoint, &args.request_id, None)
+    let level = enrollment_level(args.level)?;
+    let result = grant_verified_client(&home, endpoint, &args.request_id, &level, None)
         .await?
         .context("expected one verified pending enrollment")?;
     print_json(&result)

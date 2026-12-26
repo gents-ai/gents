@@ -12,7 +12,7 @@ use crate::config_client::{
 use crate::graphql::GraphqlResponseError;
 use crate::identity::{
     AgentAdmissionObservationError, AgentProvisionError, EnrollmentApprovalError,
-    EnrollmentGrantError, GrantSetError, RemoteAgentProvisionError,
+    EnrollmentGrantError, EnrollmentLevelError, GrantSetError, RemoteAgentProvisionError,
 };
 use crate::schema::catalog::RuntimeSchemaError;
 use crate::schema::LegacyBackendPreflightError;
@@ -114,27 +114,30 @@ fn wrapped(wrapper: &str, failure: AccessFailure, erasure: Erasure) -> AccessCla
         "enrollment_grant_error_issue" => classify_owner(
             erasure,
             EnrollmentGrantError::Issue {
-                tuple: "node admin",
+                tuple: "node admin".into(),
                 source: access,
             },
         ),
         "enrollment_grant_error_issue_not_abandoned" => classify_owner(
             erasure,
             EnrollmentGrantError::IssueNotAbandoned {
-                tuple: "node admin",
-                removing: "node admin",
+                tuple: "node admin".into(),
+                removing: "node admin".into(),
                 source: access,
             },
         ),
         "enrollment_grant_error_revoke" => classify_owner(
             erasure,
             EnrollmentGrantError::Revoke {
-                tuple: "node admin",
+                tuple: "node admin".into(),
                 source: access,
             },
         ),
         "enrollment_grant_error_retire" => {
             classify_owner(erasure, EnrollmentGrantError::Retire(access))
+        }
+        "enrollment_level_error_read" => {
+            classify_erased(erasure, EnrollmentLevelError::Read(access))
         }
         "grant_set_error_grant" => classify_erased(
             erasure,

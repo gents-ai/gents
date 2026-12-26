@@ -55,13 +55,7 @@ pub(crate) async fn dispatch(command: P2pCommand, edge: &edge::Edge) -> Result<(
                 enrollment_admin::pending_enrollments(args).await
             }
             P2pEnrollmentCommand::Grant(args) => enrollment_admin::grant_pending_client(args).await,
-            P2pEnrollmentCommand::Approve(args) => {
-                enrollment_admin::decide_enrollment(
-                    args,
-                    gents_protocol::enrollment::EnrollmentOperatorAction::Approve,
-                )
-                .await
-            }
+            P2pEnrollmentCommand::Approve(args) => enrollment_admin::approve_enrollment(args).await,
             P2pEnrollmentCommand::Deny(args) => {
                 enrollment_admin::decide_enrollment(
                     args,

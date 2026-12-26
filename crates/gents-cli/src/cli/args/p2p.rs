@@ -105,10 +105,10 @@ pub(crate) enum P2pEnrollmentCommand {
     RemoveDevice(DeviceGroupMemberArgs),
     #[command(about = "List fresh pending authenticated enrollment requests")]
     Pending(P2pAccessArgs),
-    #[command(about = "Grant a pending client Node administration explicitly")]
+    #[command(about = "Grant a pending client its access without approving it")]
     Grant(P2pEnrollmentGrantArgs),
     #[command(about = "Approve a pending request with a bounded lease")]
-    Approve(P2pEnrollmentDecisionArgs),
+    Approve(P2pEnrollmentApproveArgs),
     #[command(about = "Deny a pending request")]
     Deny(P2pEnrollmentDecisionArgs),
     #[command(about = "Revoke the current authorization for a request")]
@@ -195,10 +195,40 @@ pub(crate) struct DeviceGroupMemberArgs {
     pub(crate) home: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone, Copy, clap::ValueEnum)]
+pub(crate) enum P2pEnrollmentLevelArg {
+    /// Use this Node's Agents in sessions of its own, and nothing else.
+    Participant,
+    /// Administer this Node.
+    Operator,
+}
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct P2pEnrollmentLevelArgs {
+    /// What to admit the member as.
+    #[arg(long, value_enum)]
+    pub(crate) level: P2pEnrollmentLevelArg,
+    /// Agent a participant may use, by DID or name (repeatable). Without it, a
+    /// participant may use every enabled Agent that does not administer this
+    /// Node or reach one that does.
+    #[arg(long = "agent", value_name = "AGENT")]
+    pub(crate) agents: Vec<String>,
+}
+
+#[derive(Debug, clap::Args)]
+pub(crate) struct P2pEnrollmentApproveArgs {
+    #[command(flatten)]
+    pub(crate) decision: P2pEnrollmentDecisionArgs,
+    #[command(flatten)]
+    pub(crate) level: P2pEnrollmentLevelArgs,
+}
+
 #[derive(Debug, clap::Args)]
 pub(crate) struct P2pEnrollmentGrantArgs {
     /// Immutable enrollment request ID shown by the operator pending queue.
     pub(crate) request_id: String,
+    #[command(flatten)]
+    pub(crate) level: P2pEnrollmentLevelArgs,
     #[arg(long)]
     pub(crate) home: Option<PathBuf>,
     #[arg(long)]

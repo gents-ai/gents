@@ -567,7 +567,10 @@ async fn a_failed_approval_leaves_no_access_and_a_retry_approves() -> anyhow::Re
                 .count(),
         )
     };
-    for fail_at in 0..crate::identity::EnrollmentGrantTuple::derived().len() {
+    let want = crate::identity::EnrollmentGrantTuple::of_level(
+        &gents_protocol::operations::p2p::EnrollmentLevel::Operator,
+    );
+    for fail_at in 0..want.len() {
         let now = Utc::now();
         let mut request = ClientAccessRequest {
             request_id: uuid::Uuid::new_v4().to_string(),
@@ -591,6 +594,7 @@ async fn a_failed_approval_leaves_no_access_and_a_retry_approves() -> anyhow::Re
         let tuples = FailingTupleChanges {
             inner: crate::identity::enrollment_grant::NativeTuples {
                 owner: &approver,
+                runtime: &runtime,
                 nac_owner: &runtime,
                 node_doc_id: &fixture.node_doc,
                 member: &member,
@@ -605,6 +609,7 @@ async fn a_failed_approval_leaves_no_access_and_a_retry_approves() -> anyhow::Re
             &fixture.node_doc,
             &request.request_id,
             &member,
+            &want,
         )
         .await;
         assert!(

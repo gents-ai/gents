@@ -1,10 +1,19 @@
+use std::borrow::Cow;
+
+use gents_protocol::operations::p2p::EnrollmentLevel;
 use serde_json::{json, Value};
 
 use crate::config_client::{ConfigAccess, ConfigApplyTxn, ConfigClientError, NodePermission};
 use crate::identity::{GrantSet, Recipient};
 
+#[path = "enrollment_grant/level.rs"]
+mod level;
 #[path = "enrollment_grant/settlement.rs"]
 mod settlement;
+
+pub use level::{
+    level_step, resolve_level, shareable_agents, AgentReach, EnrollmentLevelError, LevelStep,
+};
 
 pub use settlement::{
     after_removal, lapse_clock, membership_lapsed, owed_removals, permission_grant_admitted,
@@ -16,21 +25,34 @@ pub(crate) use settlement::{close_owed_removal, owed_removal_receipts};
 
 const RECEIPT_COLLECTION: &str = gents_protocol::schemas::NETWORK_ENROLLMENT_GRANT_NAME;
 pub(crate) const NODE_ADMINISTRATOR_RELATION: &str = "administrator";
+const AGENT_INVOKER_RELATION: &str = "session_writer";
+const NODE_ADMINISTRATOR: &str = "node-administrator";
+const AGENT_INVOKER_PREFIX: &str = "agent-invoker:";
 
 /// One native tuple an explicit enrollment grant derives for its member
 /// (Lean `Identity.EnrollmentGrant.Tuple`): the Node document's
-/// `administrator` relation, or one direct `operator-user` node permission.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// `administrator` relation, `session_writer` on one Agent document, or one
+/// direct node permission.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EnrollmentGrantTuple {
     NodeAdministrator,
+    AgentInvoker(String),
     Permission(NodePermission),
 }
 
+/// The document relation a tuple is.
+pub(crate) struct TupleRelation<'a> {
+    pub(crate) collection: &'static str,
+    pub(crate) doc_id: &'a str,
+    pub(crate) relation: &'static str,
+}
+
 impl EnrollmentGrantTuple {
-    pub fn name(self) -> &'static str {
+    pub fn name(&self) -> Cow<'static, str> {
         match self {
-            Self::NodeAdministrator => "node-administrator",
-            Self::Permission(permission) => permission.as_str(),
+            Self::NodeAdministrator => NODE_ADMINISTRATOR.into(),
+            Self::AgentInvoker(agent) => format!("{AGENT_INVOKER_PREFIX}{agent}").into(),
+            Self::Permission(permission) => permission.as_str().into(),
         }
     }
 
@@ -39,17 +61,29 @@ impl EnrollmentGrantTuple {
     /// A name that is no native node permission is refused, so a permission
     /// dropped from the native set fails the receipt's load.
     pub fn parse(name: &str) -> Option<Self> {
-        if name == Self::NodeAdministrator.name() {
+        if name == NODE_ADMINISTRATOR {
             return Some(Self::NodeAdministrator);
+        }
+        if let Some(agent) = name.strip_prefix(AGENT_INVOKER_PREFIX) {
+            return (!agent.is_empty()).then(|| Self::AgentInvoker(agent.to_owned()));
         }
         NodePermission::parse(name).map(Self::Permission)
     }
 
-    /// Exactly the authority one grant derives (Lean `derived`).
-    pub fn derived() -> Vec<Self> {
-        std::iter::once(Self::NodeAdministrator)
+    /// Exactly the authority an approval at `level` derives (Lean
+    /// `Level.tuples`), a participant's Agents being Agent documents.
+    pub fn of_level(level: &EnrollmentLevel) -> Vec<Self> {
+        let (relations, recipient) = match level {
+            EnrollmentLevel::Operator => (vec![Self::NodeAdministrator], Recipient::EnrolledUser),
+            EnrollmentLevel::Participant { agents } => (
+                agents.iter().cloned().map(Self::AgentInvoker).collect(),
+                Recipient::ParticipantUser,
+            ),
+        };
+        relations
+            .into_iter()
             .chain(
-                GrantSet::for_recipient(Recipient::EnrolledUser)
+                GrantSet::for_recipient(recipient)
                     .direct
                     .iter()
                     .flat_map(|set| set.permissions())
@@ -57,6 +91,34 @@ impl EnrollmentGrantTuple {
                     .map(Self::Permission),
             )
             .collect()
+    }
+
+    /// Lean `derivable`.
+    fn derivable(&self) -> bool {
+        matches!(self, Self::AgentInvoker(_))
+            || Self::of_level(&EnrollmentLevel::Operator).contains(self)
+    }
+
+    /// Lean `Tuple.relation`: a relation only a manager of the User-owned
+    /// document may change, or none for a node permission.
+    pub(crate) fn relation<'a>(&'a self, node_doc_id: &'a str) -> Option<TupleRelation<'a>> {
+        match self {
+            Self::NodeAdministrator => Some(TupleRelation {
+                collection: "Node",
+                doc_id: node_doc_id,
+                relation: NODE_ADMINISTRATOR_RELATION,
+            }),
+            Self::AgentInvoker(agent) => Some(TupleRelation {
+                collection: "Agent",
+                doc_id: agent,
+                relation: AGENT_INVOKER_RELATION,
+            }),
+            Self::Permission(_) => None,
+        }
+    }
+
+    pub(crate) fn is_relation(&self) -> bool {
+        !matches!(self, Self::Permission(_))
     }
 }
 
@@ -67,48 +129,62 @@ pub struct EnrollmentGrantReceipt {
     pub doc_id: String,
     pub request_id: String,
     pub member_did: String,
+    /// The full level the approver selected, including independently held tuples.
+    pub requested: Vec<EnrollmentGrantTuple>,
     pub tuples: Vec<EnrollmentGrantTuple>,
     pub withdrawn: bool,
-    /// The withdrawal of the member's Node `administrator` relation is owed
-    /// (Lean `Receipt.owed`).
+    /// The withdrawal of the document relations it recorded is owed (Lean
+    /// `Receipt.owed`).
     pub owed: bool,
-    /// The relation's restoration is owed after a takeover (Lean
+    /// Those relations' restoration is owed after a takeover (Lean
     /// `Receipt.restore`).
     pub restore: bool,
 }
 
 impl EnrollmentGrantReceipt {
     /// Lean `accounts`.
-    pub fn accounts(&self, member: &str, tuple: EnrollmentGrantTuple) -> bool {
-        !self.withdrawn && self.member_did == member && self.tuples.contains(&tuple)
+    pub fn accounts(&self, member: &str, tuple: &EnrollmentGrantTuple) -> bool {
+        !self.withdrawn && self.member_did == member && self.tuples.contains(tuple)
     }
 }
 
 /// Lean `owedFor`.
-pub fn administration_owed(member: &str, receipts: &[EnrollmentGrantReceipt]) -> bool {
+pub fn withdrawal_owed(member: &str, receipts: &[EnrollmentGrantReceipt]) -> bool {
     receipts
         .iter()
         .any(|receipt| receipt.owed && receipt.member_did == member)
 }
 
-/// The derived tuples a new grant for `member` records (Lean `record`): every
-/// one except those held independently, that is, natively present, accounted
-/// for by no live receipt and not an owed withdrawal.
+/// Lean `owes`.
+pub fn owes_tuple(
+    member: &str,
+    tuple: &EnrollmentGrantTuple,
+    receipts: &[EnrollmentGrantReceipt],
+) -> bool {
+    tuple.is_relation()
+        && receipts.iter().any(|receipt| {
+            receipt.owed && receipt.member_did == member && receipt.tuples.contains(tuple)
+        })
+}
+
+/// The tuples of `want` a new grant for `member` records (Lean `record`):
+/// every one except those held independently, that is, natively present,
+/// accounted for by no live receipt and not an owed withdrawal.
 pub fn plan_grant(
     member: &str,
+    want: &[EnrollmentGrantTuple],
     held: &[EnrollmentGrantTuple],
     receipts: &[EnrollmentGrantReceipt],
 ) -> Vec<EnrollmentGrantTuple> {
-    let owed = administration_owed(member, receipts);
-    EnrollmentGrantTuple::derived()
-        .into_iter()
+    want.iter()
         .filter(|tuple| {
             !held.contains(tuple)
                 || receipts
                     .iter()
-                    .any(|receipt| receipt.accounts(member, *tuple))
-                || (owed && *tuple == EnrollmentGrantTuple::NodeAdministrator)
+                    .any(|receipt| receipt.accounts(member, tuple))
+                || owes_tuple(member, tuple, receipts)
         })
+        .cloned()
         .collect()
 }
 
@@ -121,13 +197,13 @@ pub fn plan_withdrawal(
     revoked
         .tuples
         .iter()
-        .copied()
         .filter(|tuple| {
             !receipts.iter().any(|receipt| {
                 receipt.request_id != revoked.request_id
-                    && receipt.accounts(&revoked.member_did, *tuple)
+                    && receipt.accounts(&revoked.member_did, tuple)
             })
         })
+        .cloned()
         .collect()
 }
 
@@ -141,7 +217,7 @@ pub fn plan_membership_withdrawal(
     for tuple in receipts
         .iter()
         .filter(|receipt| !receipt.withdrawn && receipt.member_did == member)
-        .flat_map(|receipt| receipt.tuples.iter().copied())
+        .flat_map(|receipt| receipt.tuples.iter().cloned())
     {
         if !tuples.contains(&tuple) {
             tuples.push(tuple);
@@ -154,47 +230,51 @@ pub fn plan_membership_withdrawal(
 /// `reissued`): those it recorded that this build still derives. Lean also
 /// skips tuples the member holds; issuing a held native tuple changes nothing.
 pub fn plan_reissue(receipt: &EnrollmentGrantReceipt) -> Vec<EnrollmentGrantTuple> {
-    let derived = EnrollmentGrantTuple::derived();
     receipt
         .tuples
         .iter()
-        .copied()
-        .filter(|tuple| derived.contains(tuple))
+        .filter(|tuple| tuple.derivable())
+        .cloned()
         .collect()
 }
 
-/// The receipts a withdrawal the runtime runs leaves owing the Node
-/// `administrator` relation's withdrawal (Lean `oweRevoke`,
-/// `oweRevokeMember`): those of `retired` that accounted for it, when the
-/// withdrawal removes it.
+/// The receipts a withdrawal the runtime runs leaves owing the withdrawal of
+/// their document relations (Lean `oweRevoke`, `oweRevokeMember`): those of
+/// `retired` that accounted for one the withdrawal removes.
 pub fn plan_owing(
     member: &str,
     retired: &[&EnrollmentGrantReceipt],
     removed: &[EnrollmentGrantTuple],
 ) -> Vec<String> {
-    if !removed.contains(&EnrollmentGrantTuple::NodeAdministrator) {
-        return Vec::new();
-    }
     retired
         .iter()
-        .filter(|receipt| receipt.accounts(member, EnrollmentGrantTuple::NodeAdministrator))
+        .filter(|receipt| {
+            removed
+                .iter()
+                .any(|tuple| tuple.is_relation() && receipt.accounts(member, tuple))
+        })
         .map(|receipt| receipt.doc_id.clone())
         .collect()
 }
 
-/// The receipts whose owed restoration a withdrawal that removes the Node
-/// `administrator` relation closes (Lean `clearRestoreWhen`).
+/// Close a receipt's restoration once the withdrawal removes every relation
+/// it could restore (Lean `clearRestoreWhen`).
 fn plan_closed_restorations(
     member: &str,
     receipts: &[EnrollmentGrantReceipt],
     removed: &[EnrollmentGrantTuple],
 ) -> Vec<String> {
-    if !removed.contains(&EnrollmentGrantTuple::NodeAdministrator) {
-        return Vec::new();
-    }
     receipts
         .iter()
-        .filter(|receipt| receipt.restore && receipt.member_did == member)
+        .filter(|receipt| {
+            receipt.restore
+                && receipt.member_did == member
+                && receipt.tuples.iter().any(EnrollmentGrantTuple::is_relation)
+                && receipt
+                    .tuples
+                    .iter()
+                    .all(|tuple| !tuple.is_relation() || removed.contains(tuple))
+        })
         .map(|receipt| receipt.doc_id.clone())
         .collect()
 }
@@ -208,8 +288,8 @@ fn decode_receipt(row: &Value) -> Result<EnrollmentGrantReceipt, EnrollmentGrant
             .map(str::to_owned)
             .ok_or_else(|| malformed(format!("no {name}")))
     };
-    let tuples = match &row["tuples"] {
-        Value::Null => Vec::new(),
+    let tuples = |key: &str| match &row[key] {
+        Value::Null => Ok(Vec::new()),
         Value::Array(names) => names
             .iter()
             .map(|name| {
@@ -217,14 +297,15 @@ fn decode_receipt(row: &Value) -> Result<EnrollmentGrantReceipt, EnrollmentGrant
                     .and_then(EnrollmentGrantTuple::parse)
                     .ok_or_else(|| malformed(format!("unknown tuple {name}")))
             })
-            .collect::<Result<_, _>>()?,
-        other => return Err(malformed(format!("tuples are {other}"))),
+            .collect(),
+        other => Err(malformed(format!("{key} is {other}"))),
     };
     Ok(EnrollmentGrantReceipt {
         doc_id: field("_docID")?,
         request_id: field("request_id")?,
         member_did: field("member_did")?,
-        tuples,
+        requested: tuples("requested")?,
+        tuples: tuples("tuples")?,
         withdrawn: !row["withdrawn_at"].is_null(),
         owed: !row["withdrawal_owed_at"].is_null(),
         restore: !row["restoration_owed_at"].is_null(),
@@ -346,6 +427,7 @@ fn receipt_query(member: &str) -> gents_protocol::document_query::Rendered {
         Selection::doc_id()
             .field(fields::REQUEST_ID)
             .field(fields::MEMBER_DID)
+            .field(fields::REQUESTED)
             .field(fields::TUPLES)
             .field(fields::WITHDRAWN_AT)
             .field(fields::WITHDRAWAL_OWED_AT)
@@ -378,6 +460,21 @@ pub enum EnrollmentGrantError {
     RuntimeIdentity(#[source] identity::Error),
     #[error("reading enrollment grant receipts failed")]
     Read(#[source] ConfigClientError),
+    #[error(
+        "enrollment {request_id} was already granted other authority; approve it at the level \
+         and with the Agents it was granted, or deny it"
+    )]
+    LevelDiffers { request_id: String },
+    #[error(
+        "an earlier enrollment of this member still owes the withdrawal of access outside this \
+         level, and the approver may not settle it; connect as the Node owner, then approve again"
+    )]
+    LevelUnsettled,
+    #[error(
+        "this member's current enrollment grants more than this level; revoke that enrollment, \
+         then approve this one"
+    )]
+    LevelExceeded,
     #[error("observing what the enrollment member already holds failed; nothing was granted")]
     Observe(#[source] ConfigClientError),
     #[error("recording the enrollment grant receipt failed; nothing was granted")]
@@ -389,7 +486,7 @@ pub enum EnrollmentGrantError {
          receipt kept, so approving the request again reissues it"
     )]
     Issue {
-        tuple: &'static str,
+        tuple: Box<str>,
         #[source]
         source: ConfigClientError,
     },
@@ -399,14 +496,14 @@ pub enum EnrollmentGrantError {
          it withdraws them"
     )]
     IssueNotAbandoned {
-        tuple: &'static str,
-        removing: &'static str,
+        tuple: Box<str>,
+        removing: Box<str>,
         #[source]
         source: ConfigClientError,
     },
     #[error("revoking the derived {tuple} failed; the revocation was not published")]
     Revoke {
-        tuple: &'static str,
+        tuple: Box<str>,
         #[source]
         source: ConfigClientError,
     },
@@ -437,9 +534,9 @@ impl From<ConfigClientError> for EnrollmentGrantError {
     }
 }
 
-/// Grant `member` the authority one verified client enrollment derives (Lean
-/// `Identity.EnrollmentGrant.grant`). `owner` is the Node document's owner,
-/// which alone can observe and add the Node `administrator` relation;
+/// Grant `member` the authority `want` one verified client enrollment derives
+/// (Lean `Identity.EnrollmentGrant.grant`, `levelStep`). `owner` manages the
+/// Node and Agent documents, so it can observe and add their relations;
 /// `runtime` is the runtime principal that writes the receipt; `nac_owner`
 /// issues the node permissions as the NAC owner, the only actor native admits
 /// for the admin-class ones (`Identity.NodeProvisioning.nacOwner`): the
@@ -455,71 +552,104 @@ pub async fn grant_enrollment_authority(
     node_doc_id: &str,
     request_id: &str,
     member: &identity::Did,
+    want: &[EnrollmentGrantTuple],
 ) -> Result<EnrollmentGrantOutcome, EnrollmentGrantError> {
     let tuples = NativeTuples {
         owner,
+        runtime,
         nac_owner,
         node_doc_id,
         member,
     };
-    grant_with(&tuples, owner, runtime, node_doc_id, request_id, member).await
+    grant_with(
+        &tuples,
+        owner,
+        runtime,
+        node_doc_id,
+        request_id,
+        member,
+        want,
+    )
+    .await
 }
 
-/// One member's native tuples on one Node: the Node `administrator`
-/// relation, written by the Node's owner, and node permissions, written by
-/// the NAC owner.
+/// One member's native tuples on one Node: the document relations, written by
+/// a manager of the documents, and node permissions, written by the NAC
+/// owner.
 pub(crate) trait TupleChanges {
-    async fn issue(&self, tuple: EnrollmentGrantTuple) -> Result<(), ConfigClientError>;
-    async fn remove(&self, tuple: EnrollmentGrantTuple) -> Result<(), ConfigClientError>;
+    async fn issue(&self, tuple: &EnrollmentGrantTuple) -> Result<(), ConfigClientError>;
+    async fn remove(&self, tuple: &EnrollmentGrantTuple) -> Result<(), ConfigClientError>;
 }
 
 pub(crate) struct NativeTuples<'a> {
     pub(crate) owner: &'a ConfigAccess,
+    pub(crate) runtime: &'a ConfigAccess,
     pub(crate) nac_owner: &'a ConfigAccess,
     pub(crate) node_doc_id: &'a str,
     pub(crate) member: &'a identity::Did,
 }
 
 impl TupleChanges for NativeTuples<'_> {
-    async fn issue(&self, tuple: EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
-        match tuple {
-            EnrollmentGrantTuple::NodeAdministrator => {
-                self.owner
-                    .add_enrollment_relationship(
-                        "Node",
-                        self.node_doc_id,
-                        NODE_ADMINISTRATOR_RELATION,
-                        self.member,
-                    )
-                    .await
-            }
-            EnrollmentGrantTuple::Permission(permission) => {
-                self.nac_owner
-                    .grant_node_permission(self.member, permission)
-                    .await
-            }
+    async fn issue(&self, tuple: &EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
+        if let Some(relation) = tuple.relation(self.node_doc_id) {
+            self.owner
+                .add_enrollment_relationship(
+                    relation.collection,
+                    relation.doc_id,
+                    relation.relation,
+                    self.member,
+                )
+                .await?;
         }
+        if let EnrollmentGrantTuple::Permission(permission) = tuple {
+            self.nac_owner
+                .grant_node_permission(self.member, *permission)
+                .await?;
+        }
+        Ok(())
     }
 
-    async fn remove(&self, tuple: EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
-        match tuple {
-            EnrollmentGrantTuple::NodeAdministrator => {
-                self.owner
-                    .delete_actor_relationship(
-                        "Node",
-                        self.node_doc_id,
-                        NODE_ADMINISTRATOR_RELATION,
-                        self.member,
-                    )
-                    .await
-            }
-            EnrollmentGrantTuple::Permission(permission) => {
-                self.nac_owner
-                    .revoke_node_permission(self.member, permission)
-                    .await
+    async fn remove(&self, tuple: &EnrollmentGrantTuple) -> Result<(), ConfigClientError> {
+        if let Some(relation) = tuple.relation(self.node_doc_id) {
+            let removed = self
+                .owner
+                .delete_actor_relationship(
+                    relation.collection,
+                    relation.doc_id,
+                    relation.relation,
+                    self.member,
+                )
+                .await;
+            if let Err(error) = removed {
+                if !document_deleted(self.runtime, tuple).await? {
+                    return Err(error);
+                }
             }
         }
+        if let EnrollmentGrantTuple::Permission(permission) = tuple {
+            self.nac_owner
+                .revoke_node_permission(self.member, *permission)
+                .await?;
+        }
+        Ok(())
     }
+}
+
+/// Whether the Agent `tuple` names was deleted, as the runtime, which reads
+/// every Agent of its Node, sees it: nothing is left to withdraw from it.
+async fn document_deleted(
+    runtime: &ConfigAccess,
+    tuple: &EnrollmentGrantTuple,
+) -> Result<bool, ConfigClientError> {
+    use gents_protocol::document_query::{fields::agent as fields, Query, Selection};
+    let EnrollmentGrantTuple::AgentInvoker(agent) = tuple else {
+        return Ok(false);
+    };
+    let query = Query::select(Selection::<fields::Doc>::doc_id())
+        .doc_id(agent.as_str())
+        .render();
+    let response = runtime.read_for_decision(&query).await?;
+    Ok(gents_protocol::graphql::graphql_rows_from_response(&response, "Agent").is_empty())
 }
 
 /// [`grant_enrollment_authority`] issuing through `tuples`.
@@ -530,11 +660,17 @@ pub(crate) async fn grant_with<T>(
     node_doc_id: &str,
     request_id: &str,
     member: &identity::Did,
+    want: &[EnrollmentGrantTuple],
 ) -> Result<EnrollmentGrantOutcome, EnrollmentGrantError>
 where
     T: TupleChanges,
 {
-    let receipts = load_enrollment_grant_receipts(runtime, member.as_str()).await?;
+    let mut receipts = load_enrollment_grant_receipts(runtime, member.as_str()).await?;
+    if level_step(&receipts, request_id, member.as_str(), want) == LevelStep::SettleFirst {
+        settlement::settle_member(owner, runtime, node_doc_id, member.as_str()).await?;
+        receipts = load_enrollment_grant_receipts(runtime, member.as_str()).await?;
+    }
+    level_step(&receipts, request_id, member.as_str(), want).admitted(request_id)?;
     if let Some(existing) = receipts
         .iter()
         .find(|receipt| receipt.request_id == request_id)
@@ -551,12 +687,22 @@ where
         });
     }
     let mut held = Vec::new();
-    let administration = owner
-        .observe_actor_relationship("Node", node_doc_id, NODE_ADMINISTRATOR_RELATION, member)
-        .await
-        .map_err(EnrollmentGrantError::Observe)?;
-    if administration {
-        held.push(EnrollmentGrantTuple::NodeAdministrator);
+    for tuple in want {
+        let Some(relation) = tuple.relation(node_doc_id) else {
+            continue;
+        };
+        if owner
+            .observe_actor_relationship(
+                relation.collection,
+                relation.doc_id,
+                relation.relation,
+                member,
+            )
+            .await
+            .map_err(EnrollmentGrantError::Observe)?
+        {
+            held.push(tuple.clone());
+        }
     }
     for provenance in runtime
         .explain_node_subject(member)
@@ -567,7 +713,7 @@ where
             held.push(EnrollmentGrantTuple::Permission(provenance.permission));
         }
     }
-    let accounted = plan_grant(member.as_str(), &held, &receipts);
+    let accounted = plan_grant(member.as_str(), want, &held, &receipts);
     held.retain(|tuple| !accounted.contains(tuple));
     let query = receipt_query(member.as_str());
     let runtime_did = principal(runtime)?;
@@ -578,11 +724,13 @@ where
                 let receipts =
                     keep_runtime_owned_in_txn(txn, runtime_did, &txn.run(query).await?)
                         .await?;
-                let recorded = plan_grant(member.as_str(), held, &receipts);
-                let names: Vec<&str> = recorded.iter().map(|tuple| tuple.name()).collect();
+                level_step(&receipts, request_id, member.as_str(), want).admitted(request_id)?;
+                let recorded = plan_grant(member.as_str(), want, held, &receipts);
+                let names: Vec<_> = recorded.iter().map(|tuple| tuple.name()).collect();
                 let input = json!({
                     "request_id": request_id,
                     "member_did": member.as_str(),
+                    "requested": want.iter().map(EnrollmentGrantTuple::name).collect::<Vec<_>>(),
                     "tuples": if names.is_empty() { Value::Null } else { json!(names) },
                     "granted_at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
                     "node_doc_id": node_doc_id,
@@ -614,6 +762,7 @@ where
         doc_id,
         request_id: request_id.to_owned(),
         member_did: member.as_str().to_owned(),
+        requested: want.to_vec(),
         tuples: recorded.clone(),
         withdrawn: false,
         owed: false,
@@ -643,24 +792,24 @@ where
     T: TupleChanges,
 {
     for tuple in &plan_reissue(receipt) {
-        if let Err(source) = tuples.issue(*tuple).await {
+        if let Err(source) = tuples.issue(tuple).await {
             for removed in plan_withdrawal(receipt, receipts) {
-                if let Err(removal) = tuples.remove(removed).await {
+                if let Err(removal) = tuples.remove(&removed).await {
                     tracing::warn!(
-                        tuple = tuple.name(),
-                        removing = removed.name(),
+                        tuple = %tuple.name(),
+                        removing = %removed.name(),
                         error = %removal,
                         "an abandoned enrollment grant kept authority it had issued"
                     );
                     return Err(EnrollmentGrantError::IssueNotAbandoned {
-                        tuple: tuple.name(),
-                        removing: removed.name(),
+                        tuple: tuple.name().into(),
+                        removing: removed.name().into(),
                         source,
                     });
                 }
             }
             return Err(EnrollmentGrantError::Issue {
-                tuple: tuple.name(),
+                tuple: tuple.name().into(),
                 source,
             });
         }
@@ -670,9 +819,9 @@ where
 
 /// The withdrawal one revocation owes (Lean `revoke`): the live receipt it
 /// retires and the tuples only that receipt accounted for. When the runtime
-/// runs it, the retired receipts in `owing_doc_ids` owe the Node
-/// `administrator` relation's withdrawal instead (Lean `oweRevoke`). Those in
-/// `restoring_doc_ids` stop owing the restoration of a relation this withdraws.
+/// runs it, the retired receipts in `owing_doc_ids` owe the document
+/// relations' withdrawal instead (Lean `oweRevoke`). Those in
+/// `restoring_doc_ids` stop owing restoration of the withdrawn relations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnrollmentGrantWithdrawal {
     pub receipt_doc_ids: Vec<String>,
@@ -743,7 +892,7 @@ impl EnrollmentGrantWithdrawal {
                     .revoke_node_permission(&self.member, *permission)
                     .await
                     .map_err(|source| EnrollmentGrantError::Revoke {
-                        tuple: tuple.name(),
+                        tuple: tuple.name().into(),
                         source,
                     })?;
             }
@@ -752,9 +901,9 @@ impl EnrollmentGrantWithdrawal {
     }
 
     /// Retire the receipts in the runtime's transaction that publishes the
-    /// denial or revocation, those that accounted for the Node
-    /// `administrator` relation owing its withdrawal (Lean `oweRevoke`): the
-    /// Node may not remove a relation on the User-owned Node document
+    /// denial or revocation, those that accounted for a document relation
+    /// owing its withdrawal (Lean `oweRevoke`): the Node may not remove a
+    /// relation on a User-owned document
     /// (`node_alone_neither_grants_nor_withdraws_administration`), so the
     /// owner's client issues it (`ClientAccessOwner::settle_withdrawals`).
     pub async fn retire_owing_in_txn(
@@ -773,16 +922,17 @@ impl EnrollmentGrantWithdrawal {
     ) -> Result<(), EnrollmentGrantError> {
         let tuples = NativeTuples {
             owner: approver,
+            runtime,
             nac_owner,
             node_doc_id,
             member: &self.member,
         };
         for tuple in &self.tuples {
             tuples
-                .remove(*tuple)
+                .remove(tuple)
                 .await
                 .map_err(|source| EnrollmentGrantError::Revoke {
-                    tuple: tuple.name(),
+                    tuple: tuple.name().into(),
                     source,
                 })?;
         }

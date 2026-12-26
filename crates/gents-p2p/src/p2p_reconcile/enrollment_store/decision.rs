@@ -530,8 +530,9 @@ impl GraphqlEnrollmentStore {
     /// `oweRevokeMember` for a revoked membership, whose every generation's
     /// receipt is withdrawn: plan the withdrawal and revoke its node
     /// permissions now, as the NAC owner, before the revision commits; the
-    /// receipts retire in the revision's transaction, owing the Node
-    /// `administrator` relation's withdrawal to the owner's client.
+    /// receipts retire in the revision's transaction, owing removal of the
+    /// recorded Node administrator or Agent session_writer relations to a
+    /// client that manages the corresponding document.
     async fn prepare_grant_withdrawal(
         &self,
         request_id: &str,

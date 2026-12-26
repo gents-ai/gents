@@ -5,7 +5,7 @@ namespace Identity.GrantSetsConformance
 open Lean Identity.GrantSets
 
 def recipients : List Recipient :=
-  [.initUser, .enrolledUser, .authoringOperator, .defaultAgent, .agent]
+  [.initUser, .enrolledUser, .participantUser, .authoringOperator, .defaultAgent, .agent]
 
 def relationName : Relation → String
   | .admin => "admin"
@@ -25,6 +25,9 @@ def delegationCases : List (String × Recipient × Change) :=
    ("default-agent-refused-unheld", .defaultAgent, grant "delete-document"),
    ("default-agent-grants-nac-status", .defaultAgent, grant "get-nac-status"),
    ("enrolled-refused-nac-status", .enrolledUser, grant "get-nac-status"),
+   ("participant-refused-held", .participantUser, grant "read-document"),
+   ("participant-refused-revoke", .participantUser, revoke "read-document"),
+   ("participant-refused-admin", .participantUser, ⟨.admin, false, true, false⟩),
    ("agent-refused-held", .agent, grant "read-document"),
    ("agent-refused-revoke", .agent, revoke "read-document")]
 

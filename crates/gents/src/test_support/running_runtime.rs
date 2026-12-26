@@ -110,7 +110,46 @@ impl AgentRuntimeHome {
         probe_status: &str,
         provider: serde_json::Value,
     ) -> Self {
-        let home = SignedHome::enroll(crate::support::trial_store(name).await, name).await;
+        Self::start_over(
+            crate::support::trial_store(name).await,
+            name,
+            backend_id,
+            endpoint,
+            max_concurrent,
+            probe_status,
+            provider,
+        )
+        .await
+    }
+
+    /// The home on a P2P-enabled store, its chat backend at `endpoint`.
+    pub async fn start_with_p2p(name: &str, endpoint: &str) -> Self {
+        let store = crate::support::test_p2p_db_without_node(name, Default::default()).await;
+        Self::start_over(
+            store,
+            name,
+            None,
+            endpoint,
+            1,
+            gents_inference::backends::registry::HEALTHY_PROBE_STATUS,
+            serde_json::json!({
+                "provider_kind": "OpenAiCompatible",
+                "auth": {"kind": "unauthenticated"},
+            }),
+        )
+        .await
+    }
+
+    async fn start_over(
+        store: gents_store::test_support::TestStore,
+        name: &str,
+        backend_id: Option<&str>,
+        endpoint: &str,
+        max_concurrent: i64,
+        probe_status: &str,
+        provider: serde_json::Value,
+    ) -> Self {
+        let home = SignedHome::enroll(store, name).await;
         let binding = gents_inference::test_support::default_agent(&home).await;
         let agent = gents_store::identity::resolve_agent_identity(
             home.store.node_identity.as_ref(),

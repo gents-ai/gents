@@ -80,6 +80,7 @@ def nacOperation (delete : Bool) : String :=
 inductive GrantSet where
   | agentBaseline
   | operatorUser
+  | participantUser
   | householdOwner
   | policyDelegate
   deriving BEq, DecidableEq, Repr
@@ -87,6 +88,7 @@ inductive GrantSet where
 def GrantSet.name : GrantSet → String
   | .agentBaseline => "agent-baseline"
   | .operatorUser => "operator-user"
+  | .participantUser => "participant-user"
   | .householdOwner => "household-owner"
   | .policyDelegate => "policy-delegate"
 
@@ -111,6 +113,12 @@ removes the permission (`tool_removal_removes_permission`).
 projection stages source edges: the document operations, DAC relationship
 management, and the NAC relation operations a delegate needs under the
 native held-bounded rule. Schema authority is not in it.
+
+`participantUser` is what a User admitted only to use Agents needs (gents#3628):
+to create, read and update the sessions and requests it owns and to link them
+to their Agent. It holds no NAC relation operation, so it changes nobody's node
+permissions (`participant_delegates_nothing`), and no `delete-document`.
+Document ACP decides every document it touches.
 
 `householdOwner` is the native `admin` relation, which also confers DAC
 bypass. It carries no permission list because admin implies every one.
@@ -147,6 +155,9 @@ def GrantSet.permissions : GrantSet → List String
   | .operatorUser =>
       ["get-collection", "read-document", "update-document", "delete-document",
        "add-dac-relation", "delete-dac-relation", "add-nac-relation", "delete-nac-relation"]
+  | .participantUser =>
+      ["get-collection", "read-document", "update-document", "add-dac-relation",
+       "delete-dac-relation"]
   | .householdOwner => []
   | .policyDelegate =>
       ["get-collection", "add-nac-relation", "delete-nac-relation", "add-dac-relation",
@@ -156,12 +167,14 @@ def GrantSet.nativeAdmin : GrantSet → Bool
   | .householdOwner => true
   | _ => false
 
-def all : List GrantSet := [.agentBaseline, .operatorUser, .householdOwner, .policyDelegate]
+def all : List GrantSet := [.agentBaseline, .operatorUser, .participantUser, .householdOwner, .policyDelegate]
 
 /-- Who receives a set. The init User is the User that creates the node: the
 human owner `gents init` creates, whose one client key desktop, CLI and shims
 share, or an evaluation trial's evaluator, which creates and owns its
-throwaway trial node. An enrolled User is admitted by verified enrollment. The
+throwaway trial node. An enrolled User is admitted by verified enrollment as
+an operator, a participant User by one that names Agents it may use
+(`EnrollmentGrant.Level`). The
 default Agent is the Agent init publishes, or the subject Agent a trial selects
 as its node's default. The authoring operator is the operator's client an
 eval authoring scratch home admits so it can install and read back a drafted
@@ -171,6 +184,7 @@ is admitted by the authoring owner rather than by enrollment. -/
 inductive Recipient where
   | initUser
   | enrolledUser
+  | participantUser
   | authoringOperator
   | defaultAgent
   | agent
@@ -179,6 +193,7 @@ inductive Recipient where
 def Recipient.name : Recipient → String
   | .initUser => "init-user"
   | .enrolledUser => "enrolled-user"
+  | .participantUser => "participant-user"
   | .authoringOperator => "authoring-operator"
   | .defaultAgent => "default-agent"
   | .agent => "agent"
@@ -192,6 +207,7 @@ permissions. They persist until an explicit revocation. -/
 def directSets : Recipient → List GrantSet
   | .initUser => [.householdOwner]
   | .enrolledUser => [.operatorUser]
+  | .participantUser => [.participantUser]
   | .authoringOperator => [.operatorUser]
   | .defaultAgent => [.policyDelegate]
   | .agent => []
@@ -308,13 +324,15 @@ theorem node_runtime_cannot_grant_admin :
 theorem recipients_receive_expected_sets :
     receives .initUser = [.householdOwner] ∧
     receives .enrolledUser = [.operatorUser] ∧
+    receives .participantUser = [.participantUser] ∧
     receives .authoringOperator = [.operatorUser] ∧
     receives .defaultAgent = [.policyDelegate, .agentBaseline] ∧
     receives .agent = [.agentBaseline] := by decide
 
 theorem only_init_user_is_admin :
-    [Recipient.initUser, .enrolledUser, .authoringOperator, .defaultAgent, .agent].map
-      (fun r => (holderOf (receives r)).admin) = [true, false, false, false, false] := by decide
+    [Recipient.initUser, .enrolledUser, .participantUser, .authoringOperator, .defaultAgent,
+      .agent].map (fun r => (holderOf (receives r)).admin) =
+        [true, false, false, false, false, false] := by decide
 
 /-- The authoring operator holds exactly what an enrolled User holds, so the
 scratch home grants it no authority an enrolled operator would lack. -/
@@ -357,6 +375,14 @@ theorem baseline_agent_cannot_delegate (p : String) (delete : Bool) :
     exact missing_operation_admits_nothing _ _ (by decide)
       (by simp [nacOperation, holderOf, receives, directSets, projectedSets, Holder.holds,
         GrantSet.permissions, NodeProvisioning.requiredPermissions, GrantSet.nativeAdmin])
+
+/-- A participant changes nobody's node permissions, its own included. -/
+theorem participant_delegates_nothing (p : String) (delete : Bool) :
+    admits (holderOf (receives .participantUser)) ⟨.permission p, delete, true, false⟩ = false := by
+  cases delete <;>
+    exact missing_operation_admits_nothing _ _ (by decide)
+      (by simp [nacOperation, holderOf, receives, directSets, projectedSets, Holder.holds,
+        GrantSet.permissions, GrantSet.nativeAdmin])
 
 theorem default_agent_delegates_only_held :
     admits (holderOf (receives .defaultAgent)) ⟨.permission "read-document", false, true, false⟩ = true ∧

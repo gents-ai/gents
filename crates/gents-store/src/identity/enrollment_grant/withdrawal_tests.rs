@@ -722,8 +722,16 @@ impl Home {
     async fn approve(&self, request: &str, member: &identity::Did) -> anyhow::Result<()> {
         let owner = self.owner().await?;
         let runtime = self.runtime()?;
-        grant_enrollment_authority(&owner, &runtime, &runtime, &self.node_doc, request, member)
-            .await?;
+        grant_enrollment_authority(
+            &owner,
+            &runtime,
+            &runtime,
+            &self.node_doc,
+            request,
+            member,
+            &EnrollmentGrantTuple::of_level(&EnrollmentLevel::Operator),
+        )
+        .await?;
         Ok(())
     }
 
@@ -783,10 +791,7 @@ async fn verify_denial_owed_until_owner_settles(
         1,
         "{provider:?}: {receipts:?}"
     );
-    assert!(
-        administration_owed(member.as_str(), &receipts),
-        "{provider:?}"
-    );
+    assert!(withdrawal_owed(member.as_str(), &receipts), "{provider:?}");
     assert_eq!(home.direct_permissions(&member).await?, 0, "{provider:?}");
     assert!(home.administers(&member).await?, "{provider:?}");
 
@@ -812,7 +817,7 @@ async fn verify_denial_owed_until_owner_settles(
     );
     assert!(home.administers(&member).await?, "{provider:?}");
     assert!(
-        administration_owed(member.as_str(), &home.receipts(&member).await?),
+        withdrawal_owed(member.as_str(), &home.receipts(&member).await?),
         "{provider:?}"
     );
 
@@ -823,7 +828,7 @@ async fn verify_denial_owed_until_owner_settles(
     );
     assert!(!home.administers(&member).await?, "{provider:?}");
     assert!(
-        !administration_owed(member.as_str(), &home.receipts(&member).await?),
+        !withdrawal_owed(member.as_str(), &home.receipts(&member).await?),
         "{provider:?}"
     );
     assert_eq!(
@@ -895,6 +900,7 @@ async fn a_denial_on_a_local_home_is_owed_until_the_owner_settles() -> anyhow::R
     let node_doc = home.node_doc.clone();
     let input = json!({
         "request_id": "shared",
+        "requested": ["node-administrator"],
         "member_did": dep_member.as_str(),
         "granted_at": "2026-11-20T00:00:00Z",
         "node_doc_id": node_doc,
@@ -1036,7 +1042,7 @@ impl Home {
     }
 }
 
-/// Lean `no_restoration_without_a_live_receipt`: once a member approved over
+/// Lean `no_restoration_after_revocation`: once a member approved over
 /// an owed removal is revoked, whoever revokes it, no settlement pass gives
 /// the relation back.
 #[nuclei::test]
@@ -1078,15 +1084,12 @@ async fn a_restoration_in_flight_leaves_a_later_revocations_removal_owed() -> an
     owner
         .delete_actor_relationship("Node", &home.node_doc, NODE_ADMINISTRATOR_RELATION, &member)
         .await?;
-    let read = settlement::owing(&home.runtime()?, member.as_str()).await?;
+    let read = settlement::Owing::load(&home.runtime()?, member.as_str()).await?;
     home.revoke(Revocation::Runtime, member.as_str(), &member)
         .await?;
-    settlement::restore_as(&owner, &home.node_doc, &read).await?;
+    settlement::restore_as(&owner, &home.runtime()?, &home.node_doc, &read).await?;
     let receipts = home.receipts(&member).await?;
-    assert!(
-        administration_owed(member.as_str(), &receipts),
-        "{receipts:?}"
-    );
+    assert!(withdrawal_owed(member.as_str(), &receipts), "{receipts:?}");
     assert!(
         receipts.iter().all(|receipt| !receipt.restore),
         "{receipts:?}"
@@ -1164,6 +1167,7 @@ async fn a_receipt_the_runtime_did_not_write_is_not_read() -> anyhow::Result<()>
         let input = json!({
             "request_id": "planted",
             "member_did": member.as_str(),
+            "requested": ["read-document"],
             "tuples": ["read-document"],
             "granted_at": "2026-11-20T00:00:00Z",
             "withdrawal_owed_at": "2026-11-21T00:00:00Z",

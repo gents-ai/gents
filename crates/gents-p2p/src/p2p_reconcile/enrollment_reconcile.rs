@@ -1813,6 +1813,7 @@ mod tests {
         let grant = serde_json::json!({
             "request_id": projection.active[0].request.request_id,
             "member_did": member.did(),
+            "requested": ["node-administrator"],
             "tuples": ["node-administrator"],
             "granted_at": chrono::Utc::now().to_rfc3339(),
         });

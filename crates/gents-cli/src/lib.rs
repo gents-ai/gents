@@ -145,7 +145,7 @@ Examples:
   gents runtime p2p diagnose
 
   # Authenticated enrollment operator decisions and observation:
-  gents runtime p2p enrollment approve <request-id>
+  gents runtime p2p enrollment approve <request-id> --level participant
   gents runtime p2p enrollment deny <request-id>
   gents runtime p2p pairings list
 
