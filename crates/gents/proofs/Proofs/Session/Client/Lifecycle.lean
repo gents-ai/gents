@@ -43,6 +43,9 @@ theorem lifecycle_transition_monotonic
   case dedup_lose.false h_state _ =>
     rcases h_state with h_pending | h_workspace <;>
       simp_all [deriveAttempt, ClientTurnState.rank]
+  case interrupt_before_claim.false h_state _ _ =>
+    rcases h_state with h_pending | h_workspace <;>
+      simp_all [deriveAttempt, ClientTurnState.rank]
 
 theorem supersession_override_monotonic (state : RequestState) :
     (deriveAttempt ⟨⟨state, true⟩⟩).rank ≥

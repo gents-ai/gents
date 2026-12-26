@@ -179,7 +179,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         (
             "close",
-            "Stops a session's running turn and drops its queued messages. With `archive` it also leaves the session list. The history stays. `still_preparing` lists requests whose workspace is not ready, which cannot be stopped yet: call again.",
+            "Stops a session's running turn and drops its queued messages. With `archive` it also leaves the session list. The history stays.",
             false,
             json!({"session_id": session_id, "archive": {"type": "boolean"}}),
             &["session_id"][..],
@@ -537,11 +537,8 @@ impl Adapter {
         let running = current_turn(&rows);
         let close = closing(running.is_some_and(|row| !row.is_terminal()), input.archive);
         let mut stopped = Vec::new();
-        let mut preparing = Vec::new();
         if close.interrupt {
-            let order = stop_order(&rows);
-            preparing.extend(order.preparing.iter().map(|row| row.request_id.clone()));
-            for row in order.stop {
+            for row in stop_order(&rows) {
                 request::interrupt(
                     &self.access,
                     RequestInterruptInput {
@@ -567,7 +564,6 @@ impl Adapter {
         Ok(json!({
             "session_id": session_id,
             "stopped_requests": stopped,
-            "still_preparing": preparing,
             "archived": close.archive,
         }))
     }

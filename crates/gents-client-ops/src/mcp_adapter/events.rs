@@ -83,24 +83,12 @@ pub(super) fn current_turn<'a>(
     running.or(waiting).or(ended)
 }
 
-pub(super) struct StopOrder<'a> {
-    pub stop: Vec<&'a AgentRequestRow>,
-    pub preparing: Vec<&'a AgentRequestRow>,
-}
-
-/// Queued requests first, then the running one. The request lifecycle has no
-/// interrupt before a request's workspace is bound, so one still preparing
-/// cannot be stopped and would start later.
-pub(super) fn stop_order(rows: &[AgentRequestRow]) -> StopOrder<'_> {
-    let (preparing, mut stop): (Vec<_>, Vec<_>) = rows
-        .iter()
-        .filter(|row| !row.is_terminal())
-        .partition(|row| {
-            row.lifecycle_state == Some(RequestLifecycleState::WorkspaceBindingPending)
-        });
+/// The requests to stop: the queued ones first, then the running one.
+pub(super) fn stop_order(rows: &[AgentRequestRow]) -> Vec<&AgentRequestRow> {
     let running = current_turn(rows).map(|row| row.request_id.as_str());
+    let mut stop: Vec<_> = rows.iter().filter(|row| !row.is_terminal()).collect();
     stop.sort_by_key(|row| Some(row.request_id.as_str()) == running);
-    StopOrder { stop, preparing }
+    stop
 }
 
 fn turn_of(state: RequestLifecycleState) -> Turn {
@@ -339,19 +327,18 @@ mod tests {
     }
 
     #[test]
-    fn a_close_stops_the_running_turn_last_and_names_what_it_cannot_stop() {
-        let rows = [
-            row("s", "preparing", "4", "workspaceBindingPending"),
-            row("s", "queued", "3", "pending"),
-            row("s", "running", "2", "processing"),
+    fn a_close_stops_the_running_turn_last() {
+        let rows: [AgentRequestRow; 4] = [
+            row("s", "running", "4", "processing"),
+            row("s", "preparing", "3", "workspaceBindingPending"),
+            row("s", "queued", "2", "pending"),
             row("s", "done", "1", "completed"),
         ];
-        let ids = |rows: Vec<&AgentRequestRow>| -> Vec<String> {
-            rows.iter().map(|row| row.request_id.clone()).collect()
-        };
-        let order = stop_order(&rows);
-        assert_eq!(ids(order.stop), ["queued", "running"]);
-        assert_eq!(ids(order.preparing), ["preparing"]);
+        let order: Vec<_> = stop_order(&rows)
+            .iter()
+            .map(|row| row.request_id.as_str())
+            .collect();
+        assert_eq!(order, ["preparing", "queued", "running"]);
     }
 
     #[test]

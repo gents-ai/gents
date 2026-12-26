@@ -78,7 +78,8 @@ theorem phase_change_decreases_measure
     simp [terminationMeasure, h_pre]
   | interrupt_before_claim h_pre _ _ h_post =>
     rw [h_post]
-    simp [terminationMeasure, h_pre]
+    rcases h_pre with h_pre | h_pre <;>
+      simp [terminationMeasure, h_pre]
   | interrupt_claimed h_pre _ _ h_post =>
     rw [h_post]
     simp [terminationMeasure, h_pre]

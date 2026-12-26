@@ -162,7 +162,9 @@ theorem allToolsCoherent_preserved
     | expire h_state _ _ _ _ =>
       exact False.elim ((h_no_early_tools tool h_in_pre).1 h_state)
     | interrupt_before_claim h_state _ _ _ =>
-      exact False.elim ((h_no_early_tools tool h_in_pre).1 h_state)
+      rcases h_state with h_state | h_state
+      · exact False.elim ((h_no_early_tools tool h_in_pre).1 h_state)
+      · exact False.elim ((h_no_early_tools tool h_in_pre).2.2 h_state)
     | interrupt_claimed h_state _ _ _ =>
       exact False.elim ((h_no_early_tools tool h_in_pre).2.1 h_state)
     | interrupt_processing _ _ _ h_post =>
@@ -379,7 +381,9 @@ theorem noToolsBeforeProcessing_preserved
     | expire h_state _ _ _ _ =>
       exact False.elim ((h_no_early_tools tool h_in_pre).1 h_state)
     | interrupt_before_claim h_state _ _ _ =>
-      exact False.elim ((h_no_early_tools tool h_in_pre).1 h_state)
+      rcases h_state with h_state | h_state
+      · exact False.elim ((h_no_early_tools tool h_in_pre).1 h_state)
+      · exact False.elim ((h_no_early_tools tool h_in_pre).2.2 h_state)
     | interrupt_claimed h_state _ _ _ =>
       exact False.elim ((h_no_early_tools tool h_in_pre).2.1 h_state)
     | interrupt_processing _ _ _ h_post =>

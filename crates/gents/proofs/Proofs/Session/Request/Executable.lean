@@ -122,7 +122,7 @@ def step? (pre : RequestContext) : Action → Option RequestContext
             none
       | none => none
   | .interruptBeforeClaim =>
-      if pre.state = .pending ∧ pre.admission = .released ∧ pre.interruptRequestedAt.isSome then
+      if (pre.state = .pending ∨ pre.state = .workspaceBindingPending) ∧ pre.admission = .released ∧ pre.interruptRequestedAt.isSome then
         some { pre with state := .interrupted, admission := .released }
       else
         none

@@ -1,11 +1,12 @@
 import Proofs.Session.Workspace.Properties
-import Proofs.Session.Request.State
+import Proofs.Session.Request.Executable
 
 /-! Trigger fires whose context names an isolated workspace. A fire resolves
 the workspace under the owner it names, or under the executing node when it
 names none; it never infers a foreign owner. A resolved fire publishes its
 request staged in `workspaceBindingPending`, stamped with the workspace's
-owner, and only an admitted binding activates it to `pending`. -/
+owner, and only an admitted binding activates it to `pending`. The binding and
+the activation commit together (`tla/WorkspaceStaging.tla`). -/
 
 namespace WorkspaceFire
 
@@ -152,5 +153,27 @@ theorem unique_read_write_denial_does_not_leave_claimable_request :
       claimable state = 1 ∧
       state.rows.map FireRow.state = [.pending, .workspaceBindingPending] := by
   native_decide
+
+/-- Whether a request may still be given its workspace: one that ended while it
+was staged keeps no binding. -/
+def bindable (state : RequestState) : Bool :=
+  !decide (isTerminal state)
+
+theorem interrupted_request_is_not_bindable {pre post : RequestContext}
+    (h : RequestContext.step? pre .interruptBeforeClaim = some post) :
+    bindable post.state = false := by
+  simp only [RequestContext.step?] at h
+  split at h
+  · cases h
+    show bindable .interrupted = false
+    decide
+  · cases h
+
+theorem ended_request_is_never_activated {pre : RequestContext}
+    (h : bindable pre.state = false) :
+    RequestContext.step? pre .bindWorkspace = none := by
+  have : pre.state ≠ .workspaceBindingPending := by
+    intro hs; rw [hs] at h; revert h; decide
+  simp [RequestContext.step?, this]
 
 end WorkspaceFire
