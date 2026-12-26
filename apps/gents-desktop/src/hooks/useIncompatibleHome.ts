@@ -10,7 +10,7 @@ import type { ManagedServerRepairResult } from "@source-inc/gents-desktop-client
 
 import { ManagedServerStartupError } from "../lib/managedServerStartup";
 import { inNativeShell } from "../lib/nativeShell";
-import { isMacTauriShell } from "../lib/shellPlatform";
+import { isMacTauriShell, supportsLocalManagedServer } from "../lib/shellPlatform";
 import type { ClientState, ClientStore } from "./clientStore";
 import { errorText } from "../lib/errorText";
 
@@ -29,6 +29,8 @@ export type IncompatibleHome = {
   fullReset: boolean;
   canReset: boolean;
   canFullReset: boolean;
+  /** An explicit reset retires only this app's own state: no node runs beside it. */
+  resetsClientOnly: boolean;
   previewReset: () => Promise<void>;
   startOver: () => Promise<void>;
   cancel: () => void;
@@ -92,12 +94,25 @@ export function createIncompatibleHomeOps({
     return pending;
   }
 
+  /* where no node runs beside this app, an explicit reset retires only the
+     app's own state, in place, and the app starts over without quitting */
+  const resetClient =
+    api.resetClient && inNativeShell() && !supportsLocalManagedServer()
+      ? api.resetClient
+      : null;
+  const explicitReset = api.resetManagedServer
+    ? (confirmation?: string, disposition?: "archive" | "delete") =>
+        resetClient
+          ? resetClient(confirmation, disposition)
+          : api.resetManagedServer!(confirmation, disposition, true)
+    : null;
+
   async function previewReset() {
-    if (!api.resetManagedServer || home().busy) return;
+    if (!explicitReset || home().busy) return;
     setBusy(true);
     setError(null);
     try {
-      const report = await api.resetManagedServer(undefined, undefined, true);
+      const report = await explicitReset();
       setHome({ report, fullReset: true });
     } catch (error) {
       setError(errorText(error));
@@ -128,6 +143,7 @@ export function createIncompatibleHomeOps({
   async function retire(disposition: "archive" | "delete") {
     const report = home().report;
     if (!report || report.completed || home().busy || !api.resetManagedServer) return;
+    const reset = home().fullReset ? explicitReset : null;
     const confirmation =
       disposition === "archive" ? report.confirmation : report.deleteConfirmation;
     if (!confirmation) return;
@@ -135,8 +151,8 @@ export function createIncompatibleHomeOps({
     setError(null);
     let handedOff = false;
     try {
-      const result = home().fullReset
-        ? await api.resetManagedServer(confirmation, disposition, true)
+      const result = reset
+        ? await reset(confirmation, disposition)
         : await api.resetManagedServer(confirmation, disposition);
       if (home().fullReset && !result.completed) {
         handedOff = true;
@@ -151,11 +167,7 @@ export function createIncompatibleHomeOps({
       setError(errorText(error));
       if (error instanceof BridgeInvokeError && error.code === "invalidArgument") {
         try {
-          setReport(
-            home().fullReset
-              ? await api.resetManagedServer(undefined, undefined, true)
-              : await api.resetManagedServer(),
-          );
+          setReport(reset ? await reset() : await api.resetManagedServer());
         } catch {}
       }
     } finally {
@@ -174,6 +186,11 @@ export function createIncompatibleHomeOps({
   }
 
   async function continueFresh() {
+    if (home().report?.reason === "clientReset") {
+      /* the app's storage is gone, so it starts again from a fresh page */
+      window.location.reload();
+      return;
+    }
     setReport(null);
     setError(null);
     setHome({ generation: home().generation + 1 });
@@ -184,7 +201,9 @@ export function createIncompatibleHomeOps({
     adopt,
     canReset: Boolean(api.resetManagedServer),
     canFullReset:
-      Boolean(api.resetManagedServer) && (!inNativeShell() || isMacTauriShell()),
+      Boolean(explicitReset) &&
+      (!inNativeShell() || isMacTauriShell() || Boolean(resetClient)),
+    resetsClientOnly: Boolean(resetClient),
     previewReset,
     startOver,
     cancel,
