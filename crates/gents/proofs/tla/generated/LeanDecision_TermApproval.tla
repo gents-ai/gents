@@ -4,13 +4,21 @@ EXTENDS TLC
 
 \* Lean `TermApproval.afterRefusal`.
 afterRefusal_table ==
-  ((<<"approved_other", FALSE>> :> "resume"
-    @@ <<"approved_other", TRUE>> :> "next_term_by_account")
-   @@ (<<"other", FALSE>> :> "resume"
-       @@ <<"other", TRUE>> :> "resume"))
+  ((((<<"hybrid", "approved_other", FALSE>> :> "resume"
+      @@ <<"hybrid", "approved_other", TRUE>> :> "resume")
+     @@ <<"hybrid", "other", FALSE>> :> "resume")
+    @@ ((<<"hybrid", "other", TRUE>> :> "resume"
+         @@ <<"classical", "approved_other", FALSE>> :> "resume")
+        @@ <<"classical", "approved_other", TRUE>> :> "next_term_by_account"))
+   @@ (((<<"classical", "other", FALSE>> :> "resume"
+         @@ <<"classical", "other", TRUE>> :> "resume")
+        @@ <<"refuse", "approved_other", FALSE>> :> "resume")
+       @@ ((<<"refuse", "approved_other", TRUE>> :> "resume"
+            @@ <<"refuse", "other", FALSE>> :> "resume")
+           @@ <<"refuse", "other", TRUE>> :> "resume")))
 
-afterRefusal(refusal, account_held) ==
-  afterRefusal_table[<<refusal, account_held>>]
+afterRefusal(approval_scheme, refusal, account_held) ==
+  afterRefusal_table[<<approval_scheme, refusal, account_held>>]
 
 \* Lean `TermApproval.approvers`.
 approvers_table ==

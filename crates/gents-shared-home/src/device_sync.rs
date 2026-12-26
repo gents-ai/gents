@@ -8,8 +8,8 @@
 
 use std::future::Future;
 use std::path::Path;
-use std::time::Duration;
 
+use gents_store::local::document_acp::administration::retry_delay;
 use gents_store::local::document_acp::{
     embedded_vera, DocumentAcpError, HomeDevice, DEPLOYMENT_RECORD,
 };
@@ -69,50 +69,34 @@ pub(crate) fn after_set(outcome: SetOutcome) -> Next {
     }
 }
 
-const RETRY_BASE: Duration = Duration::from_millis(250);
-const RETRY_CEILING: Duration = Duration::from_secs(30);
-
-/// `DeviceList.retryDelayMs`.
-pub(crate) fn retry_delay(attempt: u32) -> Duration {
-    RETRY_BASE
-        .checked_mul(2_u32.saturating_pow(attempt))
-        .map_or(RETRY_CEILING, |delay| delay.min(RETRY_CEILING))
-}
-
-async fn read_devices(data: &Path) -> Result<Vec<HomeDevice>> {
+pub(super) async fn with_devices<T>(
+    data: &Path,
+    operation: impl FnOnce(DeviceList<'_>) -> Result<T> + Send + 'static,
+) -> Result<T>
+where
+    T: Send + 'static,
+{
     let data = data.to_path_buf();
     let path = data.join(DEPLOYMENT_RECORD);
-    nuclei::task::spawn_blocking(move || DeviceList::of(&data).read())
+    nuclei::task::spawn_blocking(move || operation(DeviceList::of(&data)))
         .join()
         .await
         .map_err(|source| DocumentAcpError::Inspect {
             path,
             source: std::io::Error::other(source.to_string()),
         })?
+}
+
+pub(super) async fn read_devices(data: &Path) -> Result<Vec<HomeDevice>> {
+    with_devices(data, |book| book.read()).await
 }
 
 async fn replace_device(data: &Path, device: HomeDevice) -> Result<Option<HomeDevice>> {
-    let data = data.to_path_buf();
-    let path = data.join(DEPLOYMENT_RECORD);
-    nuclei::task::spawn_blocking(move || DeviceList::of(&data).replace(device))
-        .join()
-        .await
-        .map_err(|source| DocumentAcpError::Inspect {
-            path,
-            source: std::io::Error::other(source.to_string()),
-        })?
+    with_devices(data, move |book| book.replace(device)).await
 }
 
 async fn restore_device(data: &Path, key: String, previous: Option<HomeDevice>) -> Result<()> {
-    let data = data.to_path_buf();
-    let path = data.join(DEPLOYMENT_RECORD);
-    nuclei::task::spawn_blocking(move || DeviceList::of(&data).restore(&key, previous))
-        .join()
-        .await
-        .map_err(|source| DocumentAcpError::Inspect {
-            path,
-            source: std::io::Error::other(source.to_string()),
-        })?
+    with_devices(data, move |book| book.restore(&key, previous)).await
 }
 
 /// Hand `set` the devices the shared home at `data` stores, other than the

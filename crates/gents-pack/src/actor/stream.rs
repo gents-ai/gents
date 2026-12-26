@@ -23,19 +23,19 @@ use rapidhash::{HashMapExt, HashSetExt, RapidHashMap, RapidHashSet};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, warn};
 
-pub const PACK_STREAM_PROTOCOL: StreamProtocol = StreamProtocol {
-    tag: b"/gents/pack-stream/1",
-    priority: Priority::Control,
-    max_message: 64 * 1024,
-    deadline: Duration::from_secs(30),
-};
+pub const PACK_STREAM_PROTOCOL: StreamProtocol = StreamProtocol::new(
+    b"/gents/pack-stream/1",
+    Priority::Control,
+    64 * 1024,
+    Duration::from_secs(30),
+);
 
-pub const PACK_STREAM_BULK_PROTOCOL: StreamProtocol = StreamProtocol {
-    tag: b"/gents/pack-stream-bulk/1",
-    priority: Priority::Bulk,
-    max_message: 256 * 1024,
-    deadline: Duration::from_secs(120),
-};
+pub const PACK_STREAM_BULK_PROTOCOL: StreamProtocol = StreamProtocol::new(
+    b"/gents/pack-stream-bulk/1",
+    Priority::Bulk,
+    256 * 1024,
+    Duration::from_secs(120),
+);
 
 const MAX_HEADER_BYTES: usize = 4 * 1024;
 const MAX_BULK_FRAME_BYTES: usize = 2 * 1024 * 1024;

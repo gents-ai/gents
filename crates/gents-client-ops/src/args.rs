@@ -463,6 +463,9 @@ pub struct InitArgs {
     pub store_key_custody: Option<StoreKeyCustodyArg>,
     #[arg(long, value_enum, hide = true, conflicts_with = "identity_only")]
     pub document_acp: Option<DocumentAcpArg>,
+    /// Enable the sealed bulletin when creating an embedded Vera home.
+    #[arg(long, conflicts_with_all = ["identity_only", "vera_anchor", "vera_rpc_urls"])]
+    pub vera_sealed_bulletin: bool,
     /// Share this home with the account's other devices; this device starts
     /// as the active one.
     #[arg(long, hide = true, conflicts_with_all = ["identity_only", "vera_rpc_urls", "vera_anchor"])]
