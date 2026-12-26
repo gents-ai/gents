@@ -40,6 +40,27 @@ pub struct InstalledPackView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typegen", ts(optional))]
     pub homepage: Option<String>,
+    /// The newest version the node's pack store holds. Absent, like the two
+    /// fields after it, when the store is out of reach (a remote node).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typegen", ts(optional))]
+    pub available_version: Option<String>,
+    /// The stored archives other than the installed one, newest first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typegen", ts(optional))]
+    pub other_stored_versions: Option<Vec<StoredPackVersionView>>,
+    /// Whether the store no longer holds the installed archive.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typegen", ts(optional))]
+    pub archive_missing: Option<bool>,
+}
+
+/// One archive of a pack held by the node's pack store.
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typegen", derive(ts_rs::TS))]
+pub struct StoredPackVersionView {
+    pub version: String,
+    pub digest: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -511,6 +532,40 @@ mod tests {
         assert!(sent.get("owner").is_none());
         assert!(sent.get("repository").is_none());
         assert!(sent.get("homepage").is_none());
+    }
+
+    /* what the pack store holds comes through for a local node, and a
+    remote node's report, which has no store to read, stands without it */
+    #[test]
+    fn an_installed_pack_carries_what_the_store_holds_of_it() {
+        let report: InstalledPacksView = serde_json::from_value(serde_json::json!({ "packs": [
+            { "pack": "demo/research", "installed": "1.4.0", "latest": null,
+              "outdated": null, "error": null, "archive_missing": false,
+              "available_version": "1.5.0",
+              "other_stored_versions": [{ "version": "1.5.0", "digest": "sha256:b" }] },
+            { "pack": "demo/gone", "installed": "0.2.0", "latest": null,
+              "outdated": null, "error": null, "archive_missing": true,
+              "available_version": null, "other_stored_versions": [] },
+            { "pack": "demo/remote", "installed": "0.2.0", "latest": null,
+              "outdated": null, "error": null },
+        ] }))
+        .unwrap();
+        assert_eq!(report.packs[0].available_version.as_deref(), Some("1.5.0"));
+        assert_eq!(
+            report.packs[0].other_stored_versions,
+            Some(vec![StoredPackVersionView {
+                version: "1.5.0".to_owned(),
+                digest: "sha256:b".to_owned(),
+            }])
+        );
+        assert_eq!(report.packs[0].archive_missing, Some(false));
+        assert_eq!(report.packs[1].archive_missing, Some(true));
+        assert_eq!(report.packs[1].available_version, None);
+        assert_eq!(report.packs[1].other_stored_versions, Some(Vec::new()));
+        let sent = serde_json::to_value(&report.packs[2]).unwrap();
+        assert!(sent.get("available_version").is_none());
+        assert!(sent.get("other_stored_versions").is_none());
+        assert!(sent.get("archive_missing").is_none());
     }
 }
 
