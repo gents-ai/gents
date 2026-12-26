@@ -163,6 +163,9 @@ async fn db_enforces_fine_grained_subcommand_grants_and_self_corrects() {
     let query_tool = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
         node.clone(),
         crate::builtin::defra_query::CollectionScope::all(),
+        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+            .parse()
+            .unwrap(),
     ));
     let bare_err: Value = serde_json::from_str(
         &query_tool
@@ -239,6 +242,9 @@ async fn db_help_accepts_empty_and_null_options_but_rejects_non_empty() {
         .with_query(crate::builtin::defra_query::DefraQueryTool::new(
             node.clone(),
             crate::builtin::defra_query::CollectionScope::all(),
+            "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+                .parse()
+                .unwrap(),
         ))
         .with_p2p(crate::builtin::p2p::P2pTool::new(
             node.clone(),
@@ -323,6 +329,9 @@ async fn db_help_routes_schema_root_topics_and_collection_get_hints_target() {
     let query_only = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
         node.clone(),
         crate::builtin::defra_query::CollectionScope::all(),
+        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+            .parse()
+            .unwrap(),
     ));
     let env = ToolCallEnvelope::default();
 
@@ -439,6 +448,9 @@ async fn db_tenant_bounded_refusals_never_suggest_schema_or_p2p_self_grants() {
     let with_query = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
         node.clone(),
         crate::builtin::defra_query::CollectionScope::all(),
+        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+            .parse()
+            .unwrap(),
     ))
     .with_tools_category(true)
     .with_tenant_bounded(true);
@@ -469,6 +481,9 @@ async fn db_help_routes_query_verb_topics_when_granted_and_refuses_when_ungrante
     let granted = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
         node.clone(),
         crate::builtin::defra_query::CollectionScope::all(),
+        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+            .parse()
+            .unwrap(),
     ))
     .with_schema(crate::builtin::schema_help::SchemaTool::new(node.clone()))
     .with_tools_category(true);
@@ -639,6 +654,9 @@ async fn db_plural_suggest_domain_singularizes_and_ungranted_subcommands_guide_t
                 "Agent".into(),
                 "Shipment".into(),
             ]),
+            "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+                .parse()
+                .unwrap(),
         )
         .with_tenant_bounded(true),
     )
@@ -671,6 +689,9 @@ async fn db_plural_suggest_domain_singularizes_and_ungranted_subcommands_guide_t
         crate::builtin::defra_query::DefraQueryTool::new(
             node.clone(),
             crate::builtin::defra_query::CollectionScope::restricted(vec!["Shipment".into()]),
+            "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+                .parse()
+                .unwrap(),
         )
         .with_tools_category(true),
     )
@@ -772,6 +793,9 @@ async fn db_plural_suggest_domain_singularizes_and_ungranted_subcommands_guide_t
     let all_query = DbTool::for_query(crate::builtin::defra_query::DefraQueryTool::new(
         node.clone(),
         crate::builtin::defra_query::CollectionScope::all(),
+        "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+            .parse()
+            .unwrap(),
     ));
     let introspected: Value = serde_json::from_str(
         &all_query
@@ -840,6 +864,9 @@ async fn db_help_shortcuts_route_lens_singular_schema_mutate_and_p2p_scope() {
         .with_query(crate::builtin::defra_query::DefraQueryTool::new(
             node.clone(),
             crate::builtin::defra_query::CollectionScope::all(),
+            "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+                .parse()
+                .unwrap(),
         ))
         .with_p2p(crate::builtin::p2p::P2pTool::new(
             node.clone(),
@@ -925,6 +952,9 @@ async fn bundled_help_strings_db_and_config_help_paths_resolve_cleanly() {
         .with_query(crate::builtin::defra_query::DefraQueryTool::new(
             agent_home.node.clone(),
             crate::builtin::defra_query::CollectionScope::all(),
+            "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+                .parse()
+                .unwrap(),
         ))
         .with_p2p(crate::builtin::p2p::P2pTool::new(
             agent_home.node.clone(),

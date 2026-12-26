@@ -314,6 +314,8 @@ pub enum AgentOperationError {
     SystemPromptContextShared,
     #[error("agent admission was observed for a different actor than the transaction's")]
     AdmissionActorMismatch,
+    #[error("agent operations need access that names its actor")]
+    AdmissionActorRequired,
     #[error("candidate identity missing")]
     CandidateIdentityMissing,
     #[error("candidate agent does not resolve; inspect its context, profile and backend")]
@@ -373,6 +375,7 @@ impl AgentOperationError {
             | Self::SystemPromptContextShared
             | Self::CandidateIdentityMissing
             | Self::AdmissionActorMismatch
+            | Self::AdmissionActorRequired
             | Self::CandidateDoesNotResolve
             | Self::Passthrough(_) => operation.declaration().help,
             Self::MissingDocument {

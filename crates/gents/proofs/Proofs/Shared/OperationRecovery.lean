@@ -211,6 +211,7 @@ inductive AgentError where
   | agentHasNoContext
   | systemPromptContextShared
   | admissionActorMismatch
+  | admissionActorRequired
   | candidateIdentityMissing
   | candidateDoesNotResolve
   | workspaceRootGrantRefused
