@@ -10,7 +10,7 @@
 type NetworkEnrollmentGrant @policy(id: "$household", resource: "operations") {
     request_id: String @index(unique: true) @immutable
     member_did: String @index @immutable
-    requested: [String] @immutable
+    requested: [String]
     tuples: [String]
     granted_at: DateTime @immutable
     withdrawn_at: DateTime
