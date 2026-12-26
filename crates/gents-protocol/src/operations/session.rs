@@ -1,7 +1,7 @@
 use std::cmp::Reverse;
 use std::error::Error;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::NextCall;
 use crate::served_target::ServedTurn;
@@ -62,6 +62,8 @@ pub struct SessionListInput {
     pub requester_did: Option<String>,
     pub session_id: Option<String>,
     pub include_archived: bool,
+    pub since: Option<String>,
+    pub limit: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -80,7 +82,34 @@ pub struct OutstandingBackgroundWork {
     pub completed_at: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SteerStatus {
+    Pending,
+    Folded,
+    Replaced,
+    Removed,
+    Expired,
+    Ran,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SteerReceipt {
+    pub request_id: String,
+    pub status: SteerStatus,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub settled_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by_request: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub read_by_turn: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SessionEntry {
     #[serde(flatten)]
     pub session: AgentSession,
@@ -104,6 +133,9 @@ pub struct SessionEntry {
     pub outstanding_background_work: Vec<OutstandingBackgroundWork>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub turn_targets: Vec<ServedTurn>,
+    /// What became of each message sent to steer this session, oldest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub steers: Vec<SteerReceipt>,
 }
 
 /// The turn a session's latest request is reported with. `budget` is the

@@ -4705,9 +4705,8 @@ theorem no_interactive_actor_bypasses_dac
   cases r <;> simp [TenantRecipient.isInteractive] at hInter
   all_goals
     refine ⟨by decide, by decide, by decide, by decide, ?_⟩
-    intro p hp
-    simp only [withheldFromNode, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    simp only [withheldFromNode, List.forall_mem_cons, List.forall_mem_nil]
+    decide
 
 /-- **Tier-1 `AdminUser` & `AdminEngineer` Repair Capability Preserved
 (`admin_tier_retains_node_and_schema_repair_authority`):**
@@ -4970,9 +4969,8 @@ theorem reactivate_tenant_nac_never_introduces_bypass_dac
       have hRNoWithheld : ∀ p ∈ withheldFromNode, (recipientHolder r).held.contains p = false := by
         cases r <;> simp [TenantRecipient.isTenantScoped] at hTenant
         all_goals
-          intro p hp
-          simp only [withheldFromNode, List.mem_cons, List.not_mem_nil, or_false] at hp
-          rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+          simp only [withheldFromNode, List.forall_mem_cons, List.forall_mem_nil]
+          decide
       refine ⟨hNoAdmin, ?_⟩
       intro p hp
       have hOld := hNoWithheld p hp
@@ -5083,6 +5081,7 @@ def applyNacChanges (actor : Holder) : List Change → Holder → Holder
 private theorem non_admin_admits_never_grants_admin_or_withheld
     (actor target : Holder) (c : Change)
     (hActorNoAdmin : actor.admin = false)
+    (hActorNoWithheld : ∀ p ∈ withheldFromNode, actor.holds p = false)
     (hTargetNoAdmin : target.admin = false)
     (hTargetNoWithheld : ∀ p ∈ withheldFromNode, target.holds p = false) :
     let next := if admits actor c then Identity.GrantSets.grant target c else target
@@ -5095,18 +5094,16 @@ private theorem non_admin_admits_never_grants_admin_or_withheld
     | permission q =>
       simp only [admits, hActorNoAdmin, hRel, Bool.false_or, Bool.and_eq_true,
         Bool.not_eq_true'] at hAdmit
-      have hQNotAdminClass : q ∉ adminClass := by
-        have hNotC := hAdmit.1.1.1.1
-        simpa [List.contains_iff_mem] using hNotC
-      have hWithheldSub : ∀ p ∈ withheldFromNode, p ∈ adminClass := by
-        intro p hp
-        simp only [withheldFromNode, List.mem_cons, List.not_mem_nil, or_false] at hp
-        rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+      have hHeld : actor.holds q = true := hAdmit.1.1.2
       refine ⟨?_, ?_⟩
       · simp only [Identity.GrantSets.grant, hRel]
         cases c.delete <;> simp [hTargetNoAdmin]
       · intro p hp
-        have hNe : p ≠ q := fun hEq => hQNotAdminClass (hEq ▸ hWithheldSub p hp)
+        have hNe : p ≠ q := by
+          intro hEq
+          subst q
+          rw [hActorNoWithheld p hp] at hHeld
+          contradiction
         have hPrev := hTargetNoWithheld p hp
         simp only [Holder.holds, hTargetNoAdmin, Bool.false_or] at hPrev
         simp only [Identity.GrantSets.grant, hRel]
@@ -5153,7 +5150,7 @@ theorem no_tenant_reachable_actor_holds_bypass_dac
   | cons c rest ih =>
     intro target hTAdmin hTWithheld
     have hStep := non_admin_admits_never_grants_admin_or_withheld
-      (recipientHolder r) target c hNoAdmin hTAdmin hTWithheld
+      (recipientHolder r) target c hNoAdmin hNoWithheld hTAdmin hTWithheld
     exact ih _ hStep.1 hStep.2
 
 /-! ## Legally Reachable Two-Tenant Witness (Both Tenants Registered!) -/

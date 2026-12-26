@@ -12,12 +12,8 @@ import type {
 
 vi.mock("@/lib/router", () => ({ href: () => "#", navigate: vi.fn() }));
 
-import {
-  isWorkerStep,
-  WorkerStep,
-  failureLine,
-  workerNow,
-} from "../src/ui/screens/WorkerStep";
+import { isWorkerStep } from "../src/ui/screens/worker-gathering";
+import { WorkerStep, failureLine, workerNow } from "../src/ui/screens/WorkerStep";
 import {
   NO_WORKERS,
   type Reached,
@@ -31,7 +27,7 @@ const render = (ui: ReactElement) => renderIn(testApp(), ui);
 
 const call = (
   statusKind = "running",
-  action: "start" | "message" = "start",
+  action: "start" | "message" | "interrupt" = "start",
 ): RenderedToolCallView =>
   ({
     itemKey: "tool-1",
@@ -215,6 +211,32 @@ describe("an agent row", () => {
     expect(actions.interrupt).toHaveBeenCalledWith(request);
   });
 
+  it.each([
+    ["running", "Stopping"],
+    ["error", "Couldn’t stop"],
+    ["unknown", "Stop status unknown for"],
+  ])("reports an interrupt with status %s without claiming success", (status, verb) => {
+    renderStep(call(status, "interrupt"), null);
+    expect(screen.getByText(verb)).toBeInTheDocument();
+  });
+
+  it("does not claim a cancelled interrupt stopped its target", () => {
+    renderStep(
+      {
+        ...call("success", "interrupt"),
+        cancelCause: {
+          cause: "userCancelled",
+          source: "requestInterrupt",
+          confidence: "direct",
+          at: null,
+          evidence: [],
+        },
+      },
+      null,
+    );
+    expect(screen.getByText("Couldn’t stop")).toBeInTheDocument();
+  });
+
   it("renders an agent interrupt call as Interrupted, with no Stop", () => {
     const interrupt = {
       ...call("success"),
@@ -230,6 +252,9 @@ describe("an agent row", () => {
     } as unknown as RenderedToolCallView;
     renderStep(interrupt, null);
     expect(screen.getByText("Interrupted")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Interrupted a session" })).toBeVisible();
+    expect(screen.queryByText("child-session")).toBeNull();
+    expect(screen.getByRole("link", { name: "Open a session" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Stop / })).toBeNull();
   });
 

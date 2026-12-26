@@ -1,9 +1,9 @@
+mod window;
+
 use super::*;
-use gents_inference::views::activity::InferenceCalls;
-use gents_inference::views::profiles::ProfileList;
 use gents_protocol::document_query::Direction;
 use gents_protocol::output::rows::{OutputSegmentRow, TranscriptMessageRow};
-use gents_protocol::output::MessagePublication;
+use gents_protocol::output::{MessagePublication, OutputSource};
 use gents_session::views::requests::RequestRows;
 use gents_session::views::transcript::{
     CompactionRows, MessageRows, MessageSequences, Scope, SegmentRows, SequenceRange, ToolCallRows,
@@ -333,6 +333,40 @@ async fn load_fork_copies(
     Ok(copied)
 }
 
+struct SourceRead {
+    source: OutputSource,
+    closure_ids: Vec<String>,
+}
+
+#[derive(Default)]
+struct RequestSources {
+    sources: BTreeMap<String, SourceRead>,
+    closure_count: usize,
+}
+
+impl RequestSources {
+    fn include(&mut self, source: OutputSource) {
+        self.sources
+            .entry(source.canonical_key())
+            .or_insert_with(|| SourceRead {
+                source,
+                closure_ids: Vec::new(),
+            });
+    }
+
+    fn include_closure(&mut self, source: OutputSource, doc_id: String) {
+        self.sources
+            .entry(source.canonical_key())
+            .or_insert_with(|| SourceRead {
+                source,
+                closure_ids: Vec::new(),
+            })
+            .closure_ids
+            .push(doc_id);
+        self.closure_count += 1;
+    }
+}
+
 async fn load_page_canonical_dependencies(
     access: &ConfigAccess,
     page_headers: &[TranscriptMessageRow],
@@ -531,67 +565,88 @@ async fn load_page_canonical_dependencies(
                 node_did.to_owned(),
                 tool.requester_did.clone(),
             ))
-            .or_insert_with(BTreeSet::new)
-            .insert(serde_json::to_string(
-                &gents_protocol::output::OutputSource::ToolCall {
-                    tool_call_doc_id: tool_doc_id.to_owned(),
-                },
-            )?);
+            .or_insert_with(RequestSources::default)
+            .include(OutputSource::ToolCall {
+                tool_call_doc_id: tool_doc_id.to_owned(),
+            });
     }
-    for closure in &closures {
-        sources_by_request
+    for closure in closures {
+        let group = sources_by_request
             .entry((
                 closure.segment.request_doc_id.clone(),
                 closure.segment.node_did.clone(),
                 closure.segment.requester_did.clone(),
             ))
-            .or_insert_with(BTreeSet::new)
-            .insert(serde_json::to_string(&closure.segment.source)?);
-    }
-    for closure in closures {
+            .or_default();
+        group.include_closure(closure.segment.source.clone(), closure.doc_id.clone());
         insert_exact_segment(&mut records, closure)?;
     }
-    let sources_by_request = sources_by_request.into_iter().collect::<Vec<_>>();
-    for batch in sources_by_request.chunks(8) {
-        let views = batch
-            .iter()
-            .map(|(request_scope, sources)| -> Result<_> {
-                let mut view = SegmentRows::new(Scope::Origin {
-                    node_did: request_scope.1.clone(),
-                    requester_did: request_scope.2.clone(),
-                });
-                view.request_doc_ids = Some(vec![request_scope.0.clone()]);
-                view.sources = sources
-                    .iter()
-                    .map(|source| serde_json::from_str(source))
-                    .collect::<std::result::Result<Vec<_>, _>>()?;
-                view.limit = Some((MAX_CANONICAL_DEPENDENCY_ROWS + 1) as u64);
-                Ok(view)
-            })
-            .collect::<Result<Vec<_>>>()?;
-        let result = access.read_views(&views).await?;
-        query_count += 1;
-        for ((request_scope, expected_sources), rows) in batch.iter().zip(result) {
-            let rows = rows
-                .into_iter()
-                .map(|row| row.into_canonical())
-                .collect::<Vec<_>>();
-            queried_rows = queried_rows.saturating_add(rows.len());
-            if rows.len() > MAX_CANONICAL_DEPENDENCY_ROWS {
-                bail!(
-                    "canonical output request {} exceeds bounded dependency read of {MAX_CANONICAL_DEPENDENCY_ROWS} rows",
-                    request_scope.0
-                );
+    // Query one source per aliased view rather than OR-ing multiple sources in
+    // one filter: DefraDB skips `_or` during index selection and falls back to
+    // a node/request scan instead of `AgentOutputSegment_request_doc_id_source`.
+    // Wave-batching takes at most one source per request per wave and shrinks
+    // each subsequent wave's limit by the rows already read for that request,
+    // keeping each request's materialized rows bounded by
+    // `MAX_CANONICAL_DEPENDENCY_ROWS + 1` and each batch capped at 8 views.
+    let mut rows_per_request = BTreeMap::<&(String, String, Option<String>), usize>::new();
+    let mut pending_waves = Vec::new();
+    for (request_scope, group) in &sources_by_request {
+        if group.closure_count > MAX_CANONICAL_DEPENDENCY_ROWS {
+            bail!(
+                "canonical output request {} exceeds bounded dependency read of {MAX_CANONICAL_DEPENDENCY_ROWS} rows",
+                request_scope.0
+            );
+        }
+        rows_per_request.insert(request_scope, group.closure_count);
+        for (wave_index, source_read) in group.sources.values().enumerate() {
+            if pending_waves.len() == wave_index {
+                pending_waves.push(Vec::new());
             }
-            for row in rows {
-                anyhow::ensure!(
-                    row.segment.request_doc_id == request_scope.0
-                        && row.segment.node_did == request_scope.1
-                        && row.segment.requester_did == request_scope.2,
-                    "canonical output source crossed its authorized request scope"
-                );
-                if expected_sources.contains(&serde_json::to_string(&row.segment.source)?) {
-                    insert_exact_segment(&mut records, row)?;
+            pending_waves[wave_index].push((request_scope, source_read));
+        }
+    }
+    for wave in pending_waves {
+        for batch in wave.chunks(8) {
+            let views = batch
+                .iter()
+                .map(|(request_scope, source_read)| {
+                    let seen = rows_per_request[request_scope];
+                    let mut view = SegmentRows::new(Scope::Origin {
+                        node_did: request_scope.1.clone(),
+                        requester_did: request_scope.2.clone(),
+                    });
+                    view.request_doc_ids = Some(vec![request_scope.0.clone()]);
+                    view.sources = vec![source_read.source.clone()];
+                    // Only the immutable closures already read for this source
+                    // are redundant. Other closes and ordinal twins must reach
+                    // reconstruction.
+                    view.exclude_document_ids = source_read.closure_ids.clone();
+                    view.limit = Some((MAX_CANONICAL_DEPENDENCY_ROWS + 1 - seen) as u64);
+                    view
+                })
+                .collect::<Vec<_>>();
+            let result = access.read_views(&views).await?;
+            query_count += 1;
+            for ((request_scope, source_read), rows) in batch.iter().zip(result) {
+                queried_rows = queried_rows.saturating_add(rows.len());
+                let seen_for_request = rows_per_request.entry(*request_scope).or_insert(0);
+                *seen_for_request = seen_for_request.saturating_add(rows.len());
+                if *seen_for_request > MAX_CANONICAL_DEPENDENCY_ROWS {
+                    bail!(
+                        "canonical output request {} exceeds bounded dependency read of {MAX_CANONICAL_DEPENDENCY_ROWS} rows",
+                        request_scope.0
+                    );
+                }
+                for row in rows {
+                    anyhow::ensure!(
+                        row.segment.request_doc_id == request_scope.0
+                            && row.segment.node_did == request_scope.1
+                            && row.segment.requester_did == request_scope.2,
+                        "canonical output source crossed its authorized request scope"
+                    );
+                    if row.segment.source == source_read.source {
+                        insert_exact_segment(&mut records, row.into_canonical())?;
+                    }
                 }
             }
         }
@@ -758,7 +813,11 @@ async fn load_session_transcript_window_with_access(
         .unwrap_or(DEFAULT_SESSION_TRANSCRIPT_PAGE_SIZE)
         .clamp(1, MAX_SESSION_TRANSCRIPT_PAGE_SIZE);
     let message_query_limit = limit.saturating_add(1);
-    let tool_call_query_limit = SESSION_TRANSCRIPT_TOOL_CALL_ROW_BUDGET.saturating_add(1);
+    let max_tool_limit = SESSION_TRANSCRIPT_TOOL_CALL_ROW_BUDGET + 1;
+    let mut tool_call_query_limit = (limit * SESSION_TRANSCRIPT_TOOL_CALL_ROW_BUDGET
+        / DEFAULT_SESSION_TRANSCRIPT_PAGE_SIZE
+        + 1)
+    .min(max_tool_limit);
     /* a forward read walks up the order from its cursor; the others walk
     down from the newest message or from theirs */
     let forward = matches!(window, TranscriptWindow::After(_));
@@ -787,28 +846,53 @@ async fn load_session_transcript_window_with_access(
     let mut tool_view = ToolCallRows::new(scope.clone());
     tool_view.sequence = sequence;
     tool_view.direction = direction;
-    tool_view.limit = Some(tool_call_query_limit as u64);
     let node_did = node_did.context("session read requires a node DID")?;
-    let calls_view = InferenceCalls::new(node_did).session(session_id);
-    let profiles_view = ProfileList::new(node_did);
     let started = std::time::Instant::now();
-    let (queried_messages, queried_tool_calls, calls, profiles) = access
-        .read_views(&(message_view, tool_view, calls_view, profiles_view))
-        .await?;
-    let profiles = profiles
-        .into_iter()
-        .map(|row| row.profile)
-        .collect::<Vec<_>>();
-    let turn_targets = gents_inference::served_target::project_served_turns(&calls, &profiles);
-    let queried_messages = queried_messages
-        .into_iter()
-        .map(|row| row.into_canonical())
-        .collect::<Vec<_>>();
-    let messages_exhausted = queried_messages.len() < message_query_limit;
-    let mut messages = queried_messages.clone();
-    let deferred_message_sequence = (!messages_exhausted)
-        .then(|| queried_messages.last().map(|row| row.message.sequence))
-        .flatten();
+    let mut reads = window::WindowReads::new(node_did, session_id);
+    if window == TranscriptWindow::Tip && tool_call_query_limit < max_tool_limit {
+        reads.probe_tip(access, &message_view, limit).await?;
+        // A compact tip already bounds tools by sequence, or has no deferred
+        // header. A second, smaller cap only repeats the same paired snapshot
+        // for dense turns, including the session's entire inference history.
+        tool_call_query_limit = max_tool_limit;
+    }
+    let (
+        mut messages,
+        queried_tool_calls,
+        deferred_message_sequence,
+        tools_exhausted,
+        turn_targets,
+    ) = loop {
+        tool_view.limit = Some(tool_call_query_limit as u64);
+        let (headers, tools, calls, profiles) =
+            reads.pair(access, &message_view, &tool_view, limit).await?;
+        window::require_sequences(tools.iter().any(|row| row.message_sequence.is_none()))?;
+        let boundary = headers.get(limit).map(|row| row.message.sequence);
+        let crossed = boundary.is_some_and(|boundary| {
+            tools
+                .last()
+                .and_then(|row| row.message_sequence)
+                .is_some_and(|sequence| !beyond(sequence, i64::from(boundary)))
+        });
+        let exhausted = tools.len() < tool_call_query_limit || crossed;
+        // If a dense group fills the smaller read, widen both views together.
+        // Never cut a sequence or combine answers from two different snapshots.
+        if !exhausted && tool_call_query_limit < max_tool_limit {
+            tool_call_query_limit = max_tool_limit;
+            continue;
+        }
+        let messages = headers
+            .into_iter()
+            .map(|row| row.into_canonical())
+            .collect::<Vec<_>>();
+        let profiles = profiles
+            .into_iter()
+            .map(|row| row.profile)
+            .collect::<Vec<_>>();
+        let targets = gents_inference::served_target::project_served_turns(&calls, &profiles);
+        break (messages, tools, boundary, exhausted, targets);
+    };
+    let messages_exhausted = deferred_message_sequence.is_none();
     if let Some(sequence) = deferred_message_sequence {
         messages.retain(|row| row.message.sequence != sequence);
         if messages.is_empty() {
@@ -817,35 +901,15 @@ async fn load_session_transcript_window_with_access(
             );
         }
     }
-
-    if queried_tool_calls
-        .iter()
-        .any(|row| row.message_sequence.is_none())
-    {
-        bail!(
-            "session transcript contains legacy tool calls without a message sequence; bounded pagination cannot represent that schema state losslessly"
-        );
+    let mut tool_calls = queried_tool_calls;
+    if let Some(boundary) = deferred_message_sequence {
+        tool_calls.retain(|row| {
+            row.message_sequence
+                .is_some_and(|sequence| beyond(sequence, i64::from(boundary)))
+        });
     }
-    let crossed_message_boundary = deferred_message_sequence.is_some_and(|boundary| {
-        queried_tool_calls
-            .last()
-            .and_then(|row| row.message_sequence)
-            .is_some_and(|sequence| !beyond(sequence, i64::from(boundary)))
-    });
-    let tools_exhausted =
-        queried_tool_calls.len() < tool_call_query_limit || crossed_message_boundary;
-    let mut tool_calls = queried_tool_calls
-        .iter()
-        .filter(|row| {
-            deferred_message_sequence.is_none_or(|boundary| {
-                row.message_sequence
-                    .is_some_and(|sequence| beyond(sequence, i64::from(boundary)))
-            })
-        })
-        .cloned()
-        .collect::<Vec<_>>();
     if !tools_exhausted {
-        let deferred_sequence = queried_tool_calls
+        let deferred_sequence = tool_calls
             .last()
             .and_then(|row| row.message_sequence)
             .expect("null tool sequences rejected above");
@@ -969,16 +1033,13 @@ async fn load_session_transcript_window_with_access(
     )
     .await?;
     let source_exhausted = messages_exhausted && tools_exhausted;
-    let queried_rows = queried_messages
-        .len()
-        .saturating_add(queried_tool_calls.len())
-        .saturating_add(calls.len())
-        .saturating_add(profiles.len())
+    let queried_rows = reads
+        .rows
         .saturating_add(dependency_rows)
         .saturating_add(requests.len())
         .saturating_add(question_sources.len())
         .saturating_add(result_messages.len());
-    let query_count = 1
+    let query_count = reads.queries
         + dependency_query_count
         + request_query_count
         + result_query_count

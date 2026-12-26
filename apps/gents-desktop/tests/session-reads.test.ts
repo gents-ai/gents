@@ -1,7 +1,11 @@
+import traceLate from "../../../crates/gents/proofs/tla/generated/traces/MCConversationVisibilityLate.json";
+import traceToolBlink from "../../../crates/gents/proofs/tla/generated/traces/MCConversationVisibilityBlink.json";
+import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type {
   DesktopApiAdapter,
+  DesktopClientSnapshot,
   DesktopSessionSnapshot,
   SessionLiveDeltaView,
   SessionRowsView,
@@ -12,6 +16,7 @@ import { setTimingForTests } from "../src/hooks/timing";
 import { createSessionReads } from "../src/hooks/sessionReads";
 import { createSelectionStore } from "../src/hooks/selectionStore";
 import { createSessionStore, readSession } from "../src/hooks/sessionStore";
+import { useHeldRows } from "../src/ui/lib/useHeldRows";
 import { deferred } from "./deferred";
 
 type Deferred<T> = ReturnType<typeof deferred<T>>;
@@ -312,6 +317,19 @@ describe("createSessionReads", () => {
     reads.invalidateSessionReads();
     finish(stale);
     expect(await pending).toBeNull();
+
+    const publish = (runtimeConnection: string) =>
+      reads.forgetWithdrawnReads({
+        clientDid: "client",
+        deployments: [{ nodeDid: tip.nodeDid, runtimeConnection, sessions: [] }],
+      } as unknown as DesktopClientSnapshot["client"]);
+    publish("connected");
+    pending = reads.readSessionUpdate();
+    publish("refused");
+    publish("connected");
+    finish(stale);
+    expect(await pending).toBeNull();
+    expect(readSession(reads.sessionStore)).toBeNull();
   });
 
   it("keeps the held session and its load when a re-read finds nothing new", async () => {
@@ -435,50 +453,104 @@ describe("createSessionReads", () => {
     }
   });
 
-  it("requires history reconciliation even when every live read succeeds", async () => {
-    const clock = vi.spyOn(performance, "now").mockReturnValue(0);
-    try {
-      const tip = session([], {
-        totalItems: 0,
-        pageItems: 0,
-        hasOlder: false,
-        hasNewer: false,
-        oldestItemKey: null,
-        newestItemKey: null,
-      });
-      tip.projectionRevision = { storeVersion: 1, provenanceVersion: 1 };
-      tip.timelineItems = [
-        { kind: "liveAssistant", itemKey: "live", content: "hello", reasoning: null },
-      ];
-      const fetchSessionLiveDelta = vi.fn(async () => ({
-        outcome: "unchanged",
-        liveCursor: "cursor",
-        requestId: "request-1",
-        revision: { storeVersion: 2, provenanceVersion: 1 },
-        turnState: "running",
-        status: null,
-        content: { mode: "unchanged", value: "", byteLen: 5, hash: "4f9f2cab" },
-        reasoning: { mode: "unchanged", value: "", byteLen: 0, hash: "811c9dc5" },
-      }));
-      const reads = readsFor({
-        fetchSessionSnapshot: async () => tip,
-        fetchSessionLiveDelta,
-      } as unknown as DesktopApiAdapter);
-      await reads.refreshSession("session-1");
-      clock.mockReturnValue(250);
-      expect(
-        await reads.readSessionUpdate(),
-        "a live read covers the live text, not the update; the full read is owed",
-      ).toBe(1_250);
-      clock.mockReturnValue(1_500);
-      expect(await reads.readSessionUpdate()).toBe(0);
-      expect(fetchSessionLiveDelta).toHaveBeenCalledTimes(1);
-      await reads.refreshSession("session-1");
-      expect(await reads.readSessionUpdate()).toBe(1_500);
-    } finally {
-      clock.mockRestore();
-    }
-  });
+  it.each([traceLate, traceToolBlink])(
+    "reconciles a tool change without waiting for a text token in $config",
+    async (trace) => {
+      const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+      try {
+        const tip = session([], {
+          totalItems: 0,
+          pageItems: 0,
+          hasOlder: false,
+          hasNewer: false,
+          oldestItemKey: null,
+          newestItemKey: null,
+        });
+        tip.projectionRevision = { storeVersion: 1, provenanceVersion: 1 };
+        tip.timelineItems = [
+          { kind: "liveAssistant", itemKey: "live", content: "hello", reasoning: null },
+        ];
+        const fetchSessionLiveDelta = vi.fn(async () => ({
+          outcome: "unchanged",
+          liveCursor: "cursor",
+          requestId: "request-1",
+          revision: { storeVersion: 2, provenanceVersion: 1 },
+          turnState: "running",
+          status: null,
+          content: { mode: "unchanged", value: "", byteLen: 5, hash: "4f9f2cab" },
+          reasoning: { mode: "unchanged", value: "", byteLen: 0, hash: "811c9dc5" },
+        }));
+        const reads = readsFor({
+          fetchSessionSnapshot: async () => ({ ...tip }),
+          fetchSessionLiveDelta,
+        } as unknown as DesktopApiAdapter);
+        await reads.refreshSession("session-1");
+        for (const step of trace.steps) {
+          if (step.action === "ToolUpdate") {
+            clock.mockReturnValue(100);
+            expect(await reads.readSessionUpdate()).toBe(150);
+            expect(fetchSessionLiveDelta).toHaveBeenCalledTimes(1);
+          } else if (step.action === "Tip") {
+            clock.mockReturnValue(250);
+            tip.latestRequestDocId = "active";
+            tip.projectionRevision = { storeVersion: 3, provenanceVersion: 2 };
+            tip.timelineItems = [
+              {
+                kind: "toolGroup",
+                itemKey: "tools",
+                messageSequence: 1,
+                tools: [
+                  {
+                    itemKey: "tool",
+                    toolCallDocId: "doc",
+                    requestId: "request-1",
+                    toolName: "read",
+                    statusKind: "running",
+                    presentation: {
+                      kind: "generic",
+                      summary: "Read",
+                      input: null,
+                      output: null,
+                    },
+                    reconstruction: { state: "ready" },
+                  },
+                ],
+              },
+            ];
+            await reads.refreshSession("session-1");
+            expect(readSession(reads.sessionStore)?.timelineItems[0]?.kind).toBe(
+              "toolGroup",
+            );
+          } else if (step.action === "DelayedTip") {
+            const visible = readSession(reads.sessionStore);
+            tip.projectionRevision = { storeVersion: 2, provenanceVersion: 1 };
+            tip.timelineItems = [];
+            await reads.refreshSession("session-1");
+            expect(readSession(reads.sessionStore)).toBe(visible);
+            expect(visible?.timelineItems[0]?.kind).toBe("toolGroup");
+            tip.latestRequestDocId = "twin";
+            tip.turnState = "completed";
+            await reads.refreshSession("session-1");
+            expect(readSession(reads.sessionStore)).toBe(visible);
+            tip.latestRequestDocId = "active";
+            await reads.refreshSession("session-1");
+            expect(readSession(reads.sessionStore)?.turnState).toBe("completed");
+            expect(
+              readSession(reads.sessionStore)?.projectionRevision?.storeVersion,
+            ).toBe(3);
+            expect(readSession(reads.sessionStore)?.timelineItems[0]?.kind).toBe(
+              "toolGroup",
+            );
+            tip.projectionRevision = { storeVersion: 4, provenanceVersion: 3 };
+            await reads.refreshSession("session-1");
+            expect(readSession(reads.sessionStore)?.turnState).toBe("completed");
+          } else throw new Error(step.action);
+        }
+      } finally {
+        clock.mockRestore();
+      }
+    },
+  );
 
   it("keeps applying live reads when periodic reconciliation is disabled", async () => {
     const clock = vi.spyOn(performance, "now").mockReturnValue(0);
@@ -507,7 +579,7 @@ describe("createSessionReads", () => {
         reasoning: { mode: "unchanged", value: "", byteLen: 0, hash: "811c9dc5" },
       }));
       const reads = readsFor({
-        fetchSessionSnapshot: async () => tip,
+        fetchSessionSnapshot: async () => ({ ...tip }),
         fetchSessionLiveDelta,
       } as unknown as DesktopApiAdapter);
       await reads.refreshSession("session-1");
@@ -654,6 +726,104 @@ describe("the drawn rows of a cold read", () => {
       });
     return { reads, store, snapshots, rows, fetchSessionRows, status };
   }
+
+  it("opens a smaller mobile tip without shrinking older history pages", async () => {
+    vi.stubGlobal("__TAURI_INTERNALS__", {});
+    vi.stubGlobal("navigator", { userAgent: "iPhone" });
+    try {
+      const keys = (start: number, count: number) =>
+        Array.from({ length: count }, (_, i) => `k${start + i}`);
+      const tip = (start: number) =>
+        session(keys(start, 16), {
+          totalItems: start + 15,
+          pageItems: 16,
+          hasOlder: true,
+          hasNewer: false,
+          oldestItemKey: `k${start}`,
+          newestItemKey: `k${start + 15}`,
+        });
+      const older = (start: number): SessionRowsView => ({
+        ...rowsRead("session-1"),
+        rows: session(keys(start, 40), page).timelineItems,
+        coveredFrom: start,
+        coveredThrough: start + 39,
+        hasOlder: start > 1,
+        hasNewer: true,
+      });
+      const fetchSessionSnapshot = vi
+        .fn()
+        .mockResolvedValueOnce(tip(81))
+        .mockResolvedValueOnce(tip(82))
+        .mockResolvedValueOnce(tip(111));
+      const fetchSessionRows = vi
+        .fn()
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(older(41))
+        .mockResolvedValueOnce(older(1))
+        .mockResolvedValueOnce(older(81));
+      const reads = readsFor({
+        fetchSessionSnapshot,
+        fetchSessionRows,
+      } as unknown as DesktopApiAdapter);
+      reads.followSessionReads(() => {});
+      await reads.refreshSession("session-1");
+      expect(fetchSessionRows).toHaveBeenCalledWith(
+        expect.objectContaining({ window: { kind: "tip" }, limit: 8 }),
+      );
+      expect(fetchSessionSnapshot).toHaveBeenCalledWith(
+        "session-1",
+        "did:key:test",
+        "request-1",
+        { limit: 16 },
+      );
+      const { result, rerender, unmount } = renderHook(() => {
+        const held = readSession(reads.sessionStore)!;
+        return useHeldRows(
+          held.nodeDid ?? null,
+          held.sessionId,
+          held.timelineItems,
+          held.timelinePage!.hasOlder,
+          reads.loadSessionRows,
+        );
+      });
+      await act(async () => result.current.loadOlder());
+      expect(fetchSessionRows).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          window: { kind: "before", sequence: 81 },
+          limit: 40,
+        }),
+      );
+      await reads.refreshSession("session-1");
+      rerender();
+      const drawn = () => result.current.items.map((row) => row.itemKey);
+      expect(drawn()).toEqual(keys(41, 57));
+      expect(result.current.olderBefore).toBe(41);
+      await act(async () => result.current.loadOlder());
+      expect(fetchSessionRows).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          window: { kind: "before", sequence: 41 },
+          limit: 40,
+        }),
+      );
+      expect(drawn()).toEqual(keys(1, 97));
+      expect(result.current.olderBefore).toBeNull();
+
+      // A burst during suspension can advance beyond the entire tip.
+      await reads.refreshSession("session-1");
+      rerender();
+      expect(result.current.joined).toBe(false);
+      expect(result.current.newerAfter).toBe(80);
+      await act(async () => result.current.loadNewer());
+      expect(fetchSessionRows).toHaveBeenLastCalledWith(
+        expect.objectContaining({ window: { kind: "after", sequence: 80 } }),
+      );
+      expect(result.current.joined).toBe(true);
+      expect(drawn()).toEqual(keys(1, 126));
+      unmount();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   it("draws the newest rows before the read and offers nothing beside them", async () => {
     const { reads, snapshots, rows, fetchSessionRows, status } = coldOpen();

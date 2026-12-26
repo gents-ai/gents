@@ -1,6 +1,7 @@
 import { QuestionPanel } from "./QuestionPanel";
 import { MorphProvider, useMorphCard } from "@/lib/morph";
 import { COMPOSER_FIELD } from "./composerField";
+import { acceptsEscape } from "../activity-status";
 import { AskedChip } from "./AskedChip";
 import { useUnansweredQuestions } from "../../hooks/useSessionQuestions";
 import {
@@ -13,6 +14,7 @@ import { ComposerActionsMenu } from "./ComposerActionsMenu";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -20,13 +22,21 @@ import {
   type RefCallback,
 } from "react";
 import { useStore } from "zustand";
-import { ArrowDown, Check, Pencil, X } from "lucide-react";
+import {
+  ArrowDown,
+  Check,
+  CornerUpRight,
+  ListEnd,
+  Pencil,
+  Square,
+  X,
+} from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { ComposerReasonBox, composerReason } from "./ComposerReason";
 import { RichComposer } from "@gents/ui/conversation";
 import { cn } from "@gents/ui/lib/utils";
 import { useApp, useView } from "@/app/AppContext";
-import { useInterruptVisible, useSelectedNode } from "@/hooks/useClient";
+import { useTurnInFlight, useSelectedNode } from "@/hooks/useClient";
 import { focusDraft, useDraftField, writeAttachments } from "../../../hooks/draftStore";
 import { agentOf } from "@/lib/agents";
 import { placeholderFor } from "@/lib/send-status";
@@ -48,7 +58,13 @@ import { ComposerEditContext, lastEditable, useComposerEditing } from "./compose
 import { sentMessages, useComposerHistory } from "./composerHistory";
 import { selectedIn } from "@/hooks/useSelectedSession";
 import { GoalChip, goalCommand, goalIsEditable, useGoalMode } from "./goalMode";
-import { useComposerSend } from "./useComposerSend";
+import { useComposerPress } from "./useComposerPress";
+import { GOAL_COMMAND, useComposerSend } from "./useComposerSend";
+import {
+  composerAction,
+  type interruptControl,
+  type TurnIdentity,
+} from "../../../hooks/turnControl";
 import { useFollowUp } from "@/preferences";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { WorkflowStrip } from "../WorkflowsSurface";
@@ -60,19 +76,31 @@ import { chipSkills, withSkillLines } from "@/lib/skillLines";
 /* the one card the composer box and the question panel share (morph.css) */
 const CARD = "[view-transition-class:morph-card]";
 
+const actionLabels = {
+  send: "Send",
+  steer: "Steer",
+  queue: "Queue",
+  stop: "Stop",
+  stopping: "Stopping…",
+};
+
 export function OpenSessionComposer({
   roomRef,
   atBottom,
   toBottom,
+  control,
+  owner,
   stop,
-  stopping,
+  running,
   agentDid,
 }: {
   roomRef: RefCallback<HTMLDivElement>;
   atBottom: boolean;
   toBottom: () => void;
+  control: ReturnType<typeof interruptControl>;
+  owner: TurnIdentity | null;
   stop: () => void;
-  stopping: boolean;
+  running: boolean;
   agentDid: string | null;
 }) {
   const shown = goalShown(useSelectedSessionGoal());
@@ -82,7 +110,7 @@ export function OpenSessionComposer({
   const sendStatus = useView((view) => view.shellProjection.nonEmptyContentSendStatus);
   const loadingStatus = useView((view) => view.loadingStatus);
   const sending = stores.chat.use.sending();
-  const inFlight = useInterruptVisible();
+  const inFlight = useTurnInFlight();
   const deployment = useSelectedNode();
   const {
     draft,
@@ -150,7 +178,11 @@ export function OpenSessionComposer({
           selectedSessionId: sessionId,
           selectedNodeDid: nodeDid,
         })?.timelineItems ?? [],
-        turn && turn.sessionId === sessionId ? turn : null,
+        turn &&
+          (!turn.nodeDid || turn.nodeDid === nodeDid) &&
+          turn.sessionId === sessionId
+          ? turn
+          : null,
       );
     },
     kinds: chipKinds,
@@ -165,7 +197,7 @@ export function OpenSessionComposer({
      modified Enter sends that one message the other way */
   const followUp = useFollowUp();
   const turnRunning = sendStatus.kind === "queue";
-  const otherWay = followUp === "steer" ? "queue" : "steer";
+  const stopping = control === "stopping";
   const blocked = sendStatus.kind === "disabled" && !inFlight;
   const covered = blocked && loadingStatus !== null;
   /* what nothing typed could get past stands in the input's place */
@@ -218,24 +250,30 @@ export function OpenSessionComposer({
   /* a phone opens a session to read it: the keyboard stays down until the
      person taps the field, as other chat apps behave; a narrow window with a
      pointer still focuses the composer */
-  useEffect(() => {
+  const cancelDrop = useRef<(() => void) | null>(null);
+  const keepFocus = () => cancelDrop.current?.();
+  useLayoutEffect(() => {
     if (!window.matchMedia("(max-width: 767px) and (pointer: coarse)").matches) return;
+    const field = textarea.current;
     const drop = () => {
-      const field = textarea.current;
-      if (field && field.contains(document.activeElement)) {
+      if (field?.contains(document.activeElement)) {
         (document.activeElement as HTMLElement | null)?.blur();
       }
     };
     const frame = window.requestAnimationFrame(drop);
     const later = window.setTimeout(drop, 250);
-    return () => {
+    const cancel = () => {
       window.cancelAnimationFrame(frame);
       window.clearTimeout(later);
+      cancelDrop.current = null;
     };
+    cancelDrop.current = cancel;
+    return cancel;
   }, [draftKey]);
   const focusRequested = useStore(drafts, (state) => state.focus === draftKey);
   useEffect(() => {
     if (!focusRequested || blocked) return;
+    cancelDrop.current?.();
     focusDraft(drafts, null);
     textarea.current?.focus();
   }, [focusRequested, blocked, drafts]);
@@ -272,7 +310,28 @@ export function OpenSessionComposer({
     sendStatus,
     attachments.hasAttachments,
   );
-  const queueing = status.kind === "queue";
+
+  const rawGoal = !editing && !goalMode.mode && GOAL_COMMAND.test(draft);
+  const settingGoal = !!goalMode.mode || rawGoal;
+  const ordinary = !editing && !settingGoal && !shownAsking;
+  const actionFor = (preferSteer: boolean) =>
+    composerAction(
+      ordinary ? control : "hidden",
+      running,
+      turnRunning && !sending && (draft.trim() !== "" || attachments.hasAttachments),
+      preferSteer,
+    );
+  const action = actionFor(followUp === "steer");
+  const press = useComposerPress(owner, action, actionLabels[action]);
+  const turnKey = JSON.stringify(owner);
+  const delivery = action === "queue" || action === "steer" ? action : undefined;
+  const other = actionFor(followUp !== "steer");
+  const alternate =
+    other !== action && (other === "queue" || other === "steer") ? other : null;
+  const sendAlternate = () => {
+    if (alternate && !activeAttachments.pending)
+      void send(draft, undefined, alternate, slash.prepare(draft));
+  };
   const addActions = composerActions({
     attach: {
       run: activeAttachments.pick,
@@ -280,6 +339,22 @@ export function OpenSessionComposer({
     },
     folder: canPickDirectory() ? () => setFolderOpen(true) : null,
   });
+
+  if (alternate)
+    addActions.push({
+      id: "alternate",
+      label: alternate === "queue" ? "Queue for later" : "Steer this turn",
+      icon: alternate === "queue" ? ListEnd : CornerUpRight,
+      disabled: activeAttachments.pending,
+      run: sendAlternate,
+    });
+  if (delivery && control === "available")
+    addActions.push({
+      id: "stop",
+      label: "Stop current turn",
+      icon: Square,
+      run: stop,
+    });
 
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (editing) {
@@ -309,18 +384,56 @@ export function OpenSessionComposer({
     }
     if (history.onKeyDown(event, empty)) return;
     if (
+      event.key === "Escape" &&
+      control !== "hidden" &&
+      acceptsEscape(
+        event.defaultPrevented,
+        event.nativeEvent.isComposing,
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey,
+        event.repeat,
+      )
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!stopping) stop();
+      return;
+    }
+    if (
       !event.defaultPrevented &&
-      turnRunning &&
+      alternate &&
       event.key === "Enter" &&
       (event.metaKey || event.ctrlKey) &&
       !event.shiftKey &&
-      !event.nativeEvent.isComposing &&
-      draft.trim() !== ""
+      !event.nativeEvent.isComposing
     ) {
       event.preventDefault();
-      void send(draft, undefined, otherWay, slash.prepare(draft));
+      sendAlternate();
     }
   };
+
+  const stopButton = control !== "hidden" && (
+    <Button
+      key={turnKey}
+      type="button"
+      variant="outline"
+      size="sm"
+      aria-label={stopping ? "Stopping…" : "Stop"}
+      aria-keyshortcuts="Escape"
+      title="Stop current turn (Esc)"
+      disabled={stopping}
+      onClick={stop}
+    >
+      <Square className="size-3 fill-current" />
+      <span className="inline-grid">
+        <span className="invisible col-start-1 row-start-1" aria-hidden="true">
+          Stopping…
+        </span>
+        <span className="col-start-1 row-start-1" aria-live="polite">
+          {stopping ? "Stopping…" : "Stop"}
+        </span>
+      </span>
+    </Button>
+  );
 
   return (
     <div ref={roomRef} className="sticky bottom-0 z-20 mt-auto bg-background pt-6 pb-6">
@@ -363,7 +476,7 @@ export function OpenSessionComposer({
       )}
       {!covered && <LoadingStatus />}
       <ComposerEditContext.Provider value={editContext}>
-        <SelectedPendingTray />
+        <SelectedPendingTray stopping={stopping} />
       </ComposerEditContext.Provider>
       <GoalDeliveryFeedback />
       <ChatDeliveryFeedback />
@@ -401,12 +514,18 @@ export function OpenSessionComposer({
           className={cn("[grid-area:1/1]", inputHidden && "invisible")}
         >
           <RichComposer
+            {...press}
             key={editing ? `edit ${editing.docId}` : draftKey}
             editorState={editing ? null : field}
             onEditorStateChange={editing ? undefined : setField}
             /* a size container, so a long name can't widen the row past the page */
             className="@container/composer text-foreground"
-            fieldProps={COMPOSER_FIELD}
+            fieldProps={{
+              ...COMPOSER_FIELD,
+              onPointerDownCapture: keepFocus,
+              onInputCapture: keepFocus,
+              onCompositionStartCapture: keepFocus,
+            }}
             value={editing ? editing.text : draft}
             onChange={editing ? edit.setText : setDraft}
             onSend={
@@ -428,12 +547,12 @@ export function OpenSessionComposer({
                   }
                 : goalMode.mode
                   ? (text) => void goalMode.submit(text)
-                  : (text) => send(text, undefined, followUp, slash.prepare(text))
+                  : (text) => send(text, undefined, delivery, slash.prepare(text))
             }
             models={[]}
             leading={
               <>
-                <ComposerActionsMenu actions={addActions} />
+                <ComposerActionsMenu key={turnKey} actions={addActions} />
                 {!inputHidden && (
                   <ModelChip deployment={deployment} agentDid={agentDid} />
                 )}
@@ -451,7 +570,11 @@ export function OpenSessionComposer({
                   editAttachments.hasAttachments
                 : attachments.hasAttachments
             }
-            submitDisabled={activeAttachments.pending || !!editAttachmentLimit}
+            submitDisabled={
+              activeAttachments.pending ||
+              !!editAttachmentLimit ||
+              (rawGoal && inFlight)
+            }
             onPaste={activeAttachments.onPaste}
             disabled={!editing && blocked}
             above={
@@ -551,13 +674,28 @@ export function OpenSessionComposer({
                   : "Save"
                 : goalMode.mode === "edit"
                   ? "Save Goal"
-                  : goalMode.mode
+                  : settingGoal
                     ? "Set Goal"
-                    : "Send"
+                    : actionLabels[action]
             }
-            submitIcon={editing && !editing.reached ? <Check /> : undefined}
-            sending={editing ? edit.saving : sending || (inFlight && !queueing)}
-            onStop={!editing && inFlight && !stopping ? stop : undefined}
+            submitIcon={
+              editing && !editing.reached ? (
+                <Check />
+              ) : delivery === "steer" ? (
+                <CornerUpRight />
+              ) : delivery === "queue" ? (
+                <ListEnd />
+              ) : undefined
+            }
+            sending={
+              editing
+                ? edit.saving
+                : action === "stop" ||
+                  action === "stopping" ||
+                  sending ||
+                  (inFlight && !turnRunning)
+            }
+            onStop={action === "stop" ? stop : undefined}
             placeholder={
               editing
                 ? "Edit the message"
@@ -594,9 +732,15 @@ export function OpenSessionComposer({
           </>
         }
         status={
-          reason ? null : (
+          (shownAsking || settingGoal) && stopButton ? (
+            stopButton
+          ) : reason ? null : (
             <SessionSubmissionStatus
-              activityStatus={activityStatus}
+              activityStatus={
+                turnRunning && inFlight && (atBottom || stopping)
+                  ? null
+                  : activityStatus
+              }
               refresh={loadingStatus?.quiet ? loadingStatus : null}
               hint={
                 status.kind === "disabled" &&

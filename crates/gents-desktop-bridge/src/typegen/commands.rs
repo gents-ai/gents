@@ -1,7 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use heck::ToLowerCamelCase;
 use syn::{FnArg, GenericArgument, Item, Pat, PathArguments, ReturnType, Type, UseTree};
 
 fn imports(tree: &UseTree, prefix: &str, names: &mut BTreeMap<String, String>) {
@@ -234,7 +233,7 @@ pub(super) fn export(dir: &Path) -> Result<(), String> {
                 };
                 let key = pattern.ident.to_string();
                 let key = if camel_case {
-                    key.to_lower_camel_case()
+                    to_lower_camel_case(&key)
                 } else {
                     key
                 };
@@ -295,5 +294,40 @@ mod tests {
         assert!(types
             .imports
             .contains("import type { Channel } from \"@tauri-apps/api/core\";"));
+    }
+}
+
+fn to_lower_camel_case(ident: &str) -> String {
+    let mut out = String::with_capacity(ident.len());
+    let mut upper_next = false;
+    for part in ident.split('_').filter(|part| !part.is_empty()) {
+        for (idx, ch) in part.chars().enumerate() {
+            if out.is_empty() && idx == 0 {
+                out.extend(ch.to_lowercase());
+            } else if idx == 0 && upper_next {
+                out.extend(ch.to_uppercase());
+            } else {
+                out.push(ch);
+            }
+        }
+        upper_next = true;
+    }
+    out
+}
+
+#[cfg(test)]
+mod camel_case_tests {
+    use super::to_lower_camel_case;
+
+    #[test]
+    fn converts_rust_identifiers_to_lower_camel_case() {
+        assert_eq!(to_lower_camel_case("session_id"), "sessionId");
+        assert_eq!(to_lower_camel_case("max_output_chars"), "maxOutputChars");
+        assert_eq!(
+            to_lower_camel_case("_leading_underscore"),
+            "leadingUnderscore"
+        );
+        assert_eq!(to_lower_camel_case("alreadyCamel"), "alreadyCamel");
+        assert_eq!(to_lower_camel_case("single"), "single");
     }
 }

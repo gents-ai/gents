@@ -14,6 +14,7 @@ import { href } from "@/lib/router";
 import { useSelectedNode } from "@/hooks/useClient";
 import { ToolBody } from "./tool-views";
 import { duration } from "./tool-summary";
+import { interruptOutcome } from "./worker-gathering";
 import { useMinute, when } from "./time";
 import { requestPhase, type Reached, type Workers } from "./workers";
 import { RequestStop } from "./WorkerActions";
@@ -117,7 +118,7 @@ function Row({
   mark?: ReactNode;
   verb: string;
   name: string;
-  state: string;
+  state?: string;
   detail?: ReactNode;
   sessionId: string | null;
   menu?: ReactNode;
@@ -181,15 +182,6 @@ function Row({
       </div>
       <CollapsibleContent className="pt-2 pl-[28px]">{children}</CollapsibleContent>
     </Collapsible>
-  );
-}
-
-export function isWorkerStep(tool: RenderedToolCallView) {
-  const p = tool.presentation;
-  return (
-    (p.kind === "agent" &&
-      (p.action === "start" || p.action === "message" || p.action === "interrupt")) ||
-    (p.kind === "process" && tool.awaitMode === "background")
   );
 }
 
@@ -272,21 +264,15 @@ export function WorkerStep({
     />
   ) : undefined;
   if (p.action === "interrupt") {
-    const tone: Tone =
-      tool.statusKind === "running"
-        ? "running"
-        : tool.statusKind === "error"
-          ? "failed"
-          : "stopped";
+    const { tone, verb } = interruptOutcome(tool);
     return (
       <Row
         tone={tone}
-        verb="Interrupted"
+        verb={verb}
         mark={mark}
-        name={summary?.title ?? p.name ?? p.sessionId ?? "a session"}
-        state={tool.statusKind === "success" ? "interrupted" : tool.statusKind}
-        detail={failureLine(p.output)}
-        sessionId={p.sessionId}
+        name={name}
+        detail={tone === "failed" ? failureLine(p.output) : null}
+        sessionId={sessionId}
       >
         <ToolBody tool={tool} />
       </Row>

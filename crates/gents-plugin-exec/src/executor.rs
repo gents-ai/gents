@@ -16,7 +16,7 @@ use super::rounds::{self, HostCalls};
 use gents_documents::plugin_allowed as allowed;
 use gents_loop::tool::ToolCallEnvelope;
 use gents_pack::plugin::http_calls;
-use gents_pack::plugin::model_binding::ModelResolver;
+use gents_pack::plugin::model_binding::{ModelResolver, ModelRouteError};
 use gents_pack::plugin::store::{self, InstalledPlugin};
 use gents_pack::plugin::{BoundDir, Manifold, PluginBudget, PluginOutcome, PluginRunner};
 use gents_session::plugin_approval as approval;
@@ -312,6 +312,7 @@ pub struct PluginExecutor {
     home: Option<PathBuf>,
     store: Option<store::StoreReadPin>,
     models: Option<Arc<dyn ModelResolver>>,
+    model_usage: Arc<gents_inference::usage_observation::UsageCache>,
     edge: Option<edge::Edge>,
     actor_calls: Option<Arc<gents_pack::actor::PackActorCallRouter>>,
     admitted: std::sync::Mutex<AdmittedCache>,
@@ -368,6 +369,7 @@ impl PluginExecutor {
             store: home.as_deref().map(store::StoreReadPin::capture),
             home,
             models: None,
+            model_usage: Arc::default(),
             edge: gents_protocol::graphql::process_edge().ok(),
             actor_calls: None,
             admitted: std::sync::Mutex::new(AdmittedCache::default()),
@@ -460,6 +462,14 @@ impl PluginExecutor {
         self.store.as_ref()
     }
 
+    pub fn with_model_usage(
+        mut self,
+        usage: Arc<gents_inference::usage_observation::UsageCache>,
+    ) -> Self {
+        self.model_usage = usage;
+        self
+    }
+
     pub fn with_models(mut self, models: Arc<dyn ModelResolver>) -> Self {
         self.models = Some(models);
         self
@@ -485,7 +495,19 @@ impl PluginExecutor {
         })?;
         let resolved = resolver.resolve(binding, actor).await;
         match resolved {
-            Ok(endpoint) => Ok((Some(model_calls::Session::new(endpoint)?), None)),
+            Ok(endpoint) => Ok((
+                Some(model_calls::Session::with_usage(
+                    endpoint,
+                    self.model_usage.clone(),
+                )?),
+                None,
+            )),
+            Err(error) if ModelRouteError::is_runtime_only(error.as_ref()) => {
+                anyhow::bail!(
+                    "plugin {coordinate} is bound to profile {:?}, whose native model is runtime-only. `gents config pack plugin run` cannot use it over GraphQL; invoke the plugin as an agent tool on the serving runtime instead",
+                    binding.profile_id
+                );
+            }
             Err(_) => {
                 // Not logged: the error may name an endpoint or a key variable.
                 tracing::warn!(

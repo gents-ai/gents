@@ -181,6 +181,7 @@ lean_map!(LeanAgentError => AgentOperationError {
     AgentHasNoContext => AgentOperationError::AgentHasNoContext,
     SystemPromptContextShared => AgentOperationError::SystemPromptContextShared,
     AdmissionActorMismatch => AgentOperationError::AdmissionActorMismatch,
+    AdmissionActorRequired => AgentOperationError::AdmissionActorRequired,
     CandidateIdentityMissing => AgentOperationError::CandidateIdentityMissing,
     CandidateDoesNotResolve => AgentOperationError::CandidateDoesNotResolve,
     WorkspaceRootGrantRefused => AgentOperationError::WorkspaceRootGrantRefused {
@@ -900,6 +901,9 @@ lean_doc_delegate_error!(LeanToolsError => ToolsOperationError {
     },
     GrantNotHeld => ToolsOperationError::GrantNotHeld {
         grants: vec!["shell".into()],
+    },
+    ExceedsTenantCeiling => ToolsOperationError::ExceedsTenantCeiling {
+        violations: vec!["host.bash is forbidden by tenant tool ceiling".into()],
     },
     LosesOwnControl => ToolsOperationError::LosesOwnControl { source: boxed_error() },
     DropsSettings => ToolsOperationError::DropsSettings {

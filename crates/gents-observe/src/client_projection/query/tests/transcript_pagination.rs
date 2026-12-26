@@ -68,9 +68,9 @@ async fn transcript_pages_bound_canonical_headers_and_keep_stable_cursors() {
     )
     .await
     .expect("tip page");
-    assert_eq!(tip.query_count, 1);
+    assert_eq!(tip.query_count, 2);
     assert_eq!(tip.message_query_limit, 11);
-    assert_eq!(tip.queried_rows, 11);
+    assert_eq!(tip.queried_rows, 12);
     let sequences = tip
         .store
         .transcript_messages
@@ -165,9 +165,7 @@ async fn transcript_windows_read_either_way_from_a_message_number() {
         }
     );
     assert!(!exhausted);
-    /* a window by message number needs no cursor lookup: one read for the
-    rows and one for the request they belong to */
-    assert_eq!(queries, 2);
+    assert_eq!(queries, 3, "boundary, paired page and request");
 
     let (older, covered, _, _) = read(TranscriptWindow::Before(91)).await;
     assert_eq!(older, (81..=90).collect::<Vec<_>>());
@@ -324,6 +322,43 @@ async fn transcript_pages_preserve_acp_scope_and_sequence_cursors() {
     .expect("older sequence page");
     assert_eq!(older.store.transcript_messages.len(), 1);
     assert_eq!(older.store.transcript_messages[0].message.sequence, 1);
+
+    // More ordered calls than fit the compact read. A descending fallback
+    // can otherwise stop before the null row seen in the same snapshot.
+    let ordered = (0..32)
+        .map(|i| {
+            format!(
+                r#"t{i}: create_AgentToolCall(input:{{
+        node_did:"did:test:node", session_id:"equal", message_sequence:1,
+        tool_call_key:"ordered-{i}", tool_name:"tool", tool_call_id:"ordered-{i}"}}) {{ _docID }}"#
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let response = node.execute(&format!("mutation {{ {ordered} }}")).await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let legacy = node
+        .execute(
+            r#"mutation {
+        create_AgentToolCall(input:{node_did:"did:test:node", session_id:"equal",
+            tool_call_key:"unsequenced", tool_name:"legacy", tool_call_id:"old"}) { _docID }
+    }"#,
+        )
+        .await;
+    assert!(!legacy.has_errors(), "{:?}", legacy.errors);
+    let page = load_session_transcript_page_on(
+        &fixture_view_access(&node),
+        "equal",
+        Some("did:test:node"),
+        None,
+        None,
+        Some(2),
+    )
+    .await;
+    let error = page.expect_err("a narrowed tip cannot hide a legacy tool row");
+    assert!(error
+        .to_string()
+        .contains("legacy tool calls without a message sequence"));
 }
 
 #[nuclei::test]
@@ -368,17 +403,18 @@ async fn transcript_pages_bound_tool_groups_without_reintroducing_response_rows(
     ensure_runtime_schemas(node.as_ref())
         .await
         .expect("schemas");
+    let tool = |id: i64, sequence: i64| {
+        format!(
+            r#"t{id}: create_AgentToolCall(input: {{
+                tool_call_key: "tool-heavy:{id}", node_did: "did:test:node", session_id: "tool-heavy",
+                message_sequence: {sequence}, tool_name: "bounded_tool",
+                tool_call_id: "call-{id}", status: "completed",
+                lifecycle_state: "completed"
+            }}) {{ _docID }}"#
+        )
+    };
     let tools = (1..=321)
-        .map(|sequence| {
-            format!(
-                r#"t{sequence}: create_AgentToolCall(input: {{
-                    tool_call_key: "tool-heavy:{sequence}", node_did: "did:test:node", session_id: "tool-heavy",
-                    message_sequence: {sequence}, tool_name: "bounded_tool",
-                    tool_call_id: "call-{sequence}", status: "completed",
-                    lifecycle_state: "completed"
-                }}) {{ _docID }}"#
-            )
-        })
+        .map(|sequence| tool(sequence, sequence))
         .collect::<Vec<_>>()
         .join("\n");
     let response = node.execute(&format!("mutation {{ {tools} }}")).await;
@@ -397,6 +433,159 @@ async fn transcript_pages_bound_tool_groups_without_reintroducing_response_rows(
     assert_eq!(page.store.tool_calls.len(), 320);
     assert_eq!(page.queried_rows, 321);
     assert!(!page.source_exhausted);
+
+    let access = fixture_view_access(&node);
+    let read = |window| {
+        load_session_transcript_window_on(
+            &access,
+            "tool-heavy",
+            Some("did:test:node"),
+            None,
+            window,
+            Some(8),
+        )
+    };
+    let dense = read(TranscriptWindow::Tip).await.unwrap();
+    assert_eq!(dense.store.tool_calls.len(), page.store.tool_calls.len());
+    assert_eq!(dense.covered, page.covered);
+    assert!(!dense.source_exhausted);
+
+    let headers = (1..=321)
+        .map(|i| {
+            canonical_header(
+                &format!("m{i}"),
+                &format!("tool-heavy:{i}"),
+                "tool-heavy",
+                "did:test:node",
+                None,
+                i,
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let response = node.execute(&format!("mutation {{ {headers} }}")).await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    for (window, first, last) in [
+        (TranscriptWindow::Tip, 314, 321),
+        (TranscriptWindow::Before(200), 192, 199),
+        (TranscriptWindow::After(200), 201, 208),
+    ] {
+        let small = read(window).await.unwrap();
+        if matches!(window, TranscriptWindow::Tip) {
+            assert_eq!(
+                small.queried_rows, 18,
+                "one boundary, nine headers and eight tools"
+            );
+        } else {
+            assert!(small.queried_rows < 100);
+        }
+        assert_eq!(small.store.transcript_messages.len(), 8);
+        let mut sequences = small
+            .store
+            .tool_calls
+            .iter()
+            .map(|row| row.message_sequence.unwrap())
+            .collect::<Vec<_>>();
+        sequences.sort_unstable();
+        assert_eq!(sequences, (first..=last).collect::<Vec<_>>());
+        assert!(!small.source_exhausted);
+    }
+
+    let tip = load_session_transcript_page_on(
+        &access,
+        "tool-heavy",
+        Some("did:test:node"),
+        None,
+        None,
+        Some(16),
+    )
+    .await
+    .unwrap();
+    assert_eq!(tip.store.tool_calls.len(), 16);
+    assert_eq!(
+        tip.queried_rows, 34,
+        "one boundary, seventeen headers and sixteen tools"
+    );
+    assert_eq!(tip.query_count, 2);
+
+    let tip_group = (402..=481)
+        .map(|id| tool(id, 321))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let response = node.execute(&format!("mutation {{ {tip_group} }}")).await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    let full = read(TranscriptWindow::Tip).await.unwrap();
+    assert_eq!(
+        full.query_count, 3,
+        "probe, one range-bounded pair and request attribution"
+    );
+    assert_eq!(
+        full.queried_rows, 98,
+        "one probe, nine headers and 88 tools"
+    );
+    assert_eq!(full.store.tool_calls.len(), 88);
+    assert_eq!(full.covered.from, Some(314));
+    assert_eq!(
+        full.store
+            .tool_calls
+            .iter()
+            .filter(|row| row.message_sequence == Some(321))
+            .count(),
+        81
+    );
+
+    let same_sequence = (322..=401)
+        .map(|id| tool(id, 200))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let response = node
+        .execute(&format!("mutation {{ {same_sequence} }}"))
+        .await;
+    assert!(!response.has_errors(), "{:?}", response.errors);
+    for (window, first, last) in [
+        (TranscriptWindow::Before(208), 200, 207),
+        (TranscriptWindow::After(192), 193, 200),
+    ] {
+        let group = read(window).await.unwrap();
+        assert_eq!(group.covered.from, Some(first));
+        assert_eq!(group.covered.through, Some(last));
+        let mut headers = group
+            .store
+            .transcript_messages
+            .iter()
+            .map(|row| i64::from(row.message.sequence))
+            .collect::<Vec<_>>();
+        headers.sort_unstable();
+        assert_eq!(headers, (first..=last).collect::<Vec<_>>());
+        let mut keys = group
+            .store
+            .tool_calls
+            .iter()
+            .map(|row| row.tool_call_key.clone())
+            .collect::<Vec<_>>();
+        keys.sort_unstable();
+        let expected = (first..=last)
+            .chain(322..=401)
+            .map(|id| format!("tool-heavy:{id}"))
+            .collect::<Vec<_>>();
+        assert_eq!(keys, expected);
+        let (next, low, high) = match window {
+            TranscriptWindow::Before(_) => (
+                TranscriptWindow::Before(group.covered.from.unwrap()),
+                192,
+                199,
+            ),
+            _ => (
+                TranscriptWindow::After(group.covered.through.unwrap()),
+                201,
+                208,
+            ),
+        };
+        let adjacent = read(next).await.unwrap();
+        assert_eq!(adjacent.covered.from, Some(low));
+        assert_eq!(adjacent.covered.through, Some(high));
+        assert_eq!(adjacent.store.tool_calls.len(), 8);
+    }
 }
 
 #[nuclei::test]
@@ -512,8 +701,8 @@ async fn transcript_payload_page_batches_exact_dependencies_without_reading_othe
     assert_eq!(page.store.transcript_messages.len(), 40);
     assert_eq!(page.canonical_dependencies.output_segments.len(), 40);
     assert_eq!(
-        page.queried_rows, 120,
-        "read only page headers, closures, and referenced sources"
+        page.queried_rows, 80,
+        "each page header and immutable single-segment closure travels once"
     );
     assert_eq!(
         page.query_count, 8,
@@ -542,6 +731,178 @@ async fn transcript_payload_page_batches_exact_dependencies_without_reading_othe
     .expect("other scope");
     assert!(other.store.transcript_messages.is_empty());
     assert!(other.canonical_dependencies.output_segments.is_empty());
+
+    // Look for other documents even when the named closure already has all
+    // the bytes. A second physical close must still invalidate the answer.
+    ConfigAccess::write_local(
+        &node,
+        "test.closure_twin",
+        r#"mutation {
+        create_AgentOutputSegment(input: {
+            node_did:"node", requester_did:"reader", session_id:"paged-payload",
+            request_doc_id:"request-40", source:{kind:"authored", key:"answer"},
+            writer:{kind:"request_execution", execution_generation:"generation"},
+            payload:"", close:{kind:"closed", outcome:"complete", segments:1, stream_bytes:[1]},
+            created_at:"2026-10-03T00:00:01Z"
+        }) { _docID }
+    }"#,
+    )
+    .await
+    .unwrap();
+    let conflict = load_session_transcript_page_on(
+        &fixture_view_access(&node),
+        "paged-payload",
+        Some("node"),
+        Some("reader"),
+        None,
+        Some(1),
+    )
+    .await
+    .unwrap();
+    assert_eq!(conflict.canonical_dependencies.output_segments.len(), 2);
+    assert!(matches!(
+        project_canonical_message(
+            &conflict.store.transcript_messages[0],
+            &conflict.canonical_dependencies.output_segments,
+            &[],
+            &[],
+        ),
+        CanonicalMessageProjection::Invalid(
+            gents_protocol::output::ReconstructionError::ConflictingClosures { .. }
+        )
+    ));
+}
+
+#[nuclei::test]
+async fn multi_source_canonical_dependency_overflow_bails_before_later_waves() {
+    use gents_store::config_client::{count_statements, ConfigAccess};
+
+    let node = std::sync::Arc::new(
+        gents_store::test_support::node_builder()
+            .build()
+            .await
+            .expect("node"),
+    );
+    ensure_runtime_schemas(&node).await.expect("schemas");
+    let mut closes = Vec::new();
+    for source_key in ["part-a", "part-b", "part-c"] {
+        let response = ConfigAccess::write_local(
+            &node,
+            "test.multi_source_overflow_close",
+            &format!(
+                r#"mutation {{
+                    segment: create_AgentOutputSegment(input: {{
+                        node_did: "node", requester_did: "reader", session_id: "overflow-multi",
+                        request_doc_id: "req-1", source: {{kind: "authored", key: "{source_key}"}},
+                        writer: {{kind: "request_execution", execution_generation: "generation"}},
+                        ordinal: 0, runs: [{{stream: 0, bytes: 1, declaration: {{block_index: 0, part_index: 0, payload: {{kind: "text"}}}}}}],
+                        payload: "x", close: {{kind: "closed", outcome: "complete", segments: 1, stream_bytes: [1]}},
+                        created_at: "2026-10-03T00:00:00Z"
+                    }}) {{ _docID }}
+                }}"#
+            ),
+        )
+        .await
+        .expect("close segment");
+        closes.push(
+            response["data"]["segment"][0]["_docID"]
+                .as_str()
+                .expect("close id")
+                .to_owned(),
+        );
+    }
+    // Split 2,046 extra segments across part-a (1,023) and part-b (1,023) so
+    // neither source exceeds 2,048 alone, while 3 closures + 1,023 + 1,023 =
+    // 2,049 > 2,048 overflows in wave 1 before part-c (wave 2) is queried.
+    for source_key in ["part-a", "part-b"] {
+        for chunk_start in (1..=1_023usize).step_by(256) {
+            let chunk_end = (chunk_start + 255).min(1_023);
+            let rows: Vec<serde_json::Value> = (chunk_start..=chunk_end)
+                .map(|ordinal| {
+                    serde_json::json!({
+                        "node_did": "node",
+                        "requester_did": "reader",
+                        "session_id": "overflow-multi",
+                        "request_doc_id": "req-1",
+                        "source": {"kind": "authored", "key": source_key},
+                        "writer": {"kind": "request_execution", "execution_generation": "generation"},
+                        "ordinal": ordinal,
+                        "payload": "x",
+                        "created_at": "2026-10-03T00:00:00Z",
+                    })
+                })
+                .collect();
+            let input =
+                gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(rows))
+                    .unwrap();
+            ConfigAccess::write_local(
+                &node,
+                "test.multi_source_overflow_seed",
+                &format!("mutation {{ create_AgentOutputSegment(input: {input}) {{ _docID }} }}"),
+            )
+            .await
+            .expect("seed extra segments");
+        }
+    }
+    let blocks = closes
+        .iter()
+        .map(|close| {
+            serde_json::json!({
+                "type": "text",
+                "text": {
+                    "output": {"close_doc_id": close, "stream": 0},
+                    "presentation": {"kind": "full"}
+                }
+            })
+        })
+        .collect::<Vec<_>>();
+    let blocks_literal =
+        gents_protocol::graphql::graphql_input_literal(&serde_json::Value::Array(blocks)).unwrap();
+    ConfigAccess::write_local(
+        &node,
+        "test.multi_source_overflow_header",
+        &format!(
+            r#"mutation {{
+                create_AgentMessage(input: {{
+                    message_key: "answer-1", session_id: "overflow-multi", node_did: "node", requester_did: "reader",
+                    request_doc_id: "req-1", publication: {{kind: "request_execution", execution_generation: "generation"}},
+                    outcome: "complete", sequence: 1, role: "assistant",
+                    blocks: {blocks_literal},
+                    created_at: "2026-10-03T00:00:00Z"
+                }}) {{ _docID }}
+            }}"#
+        ),
+    )
+    .await
+    .expect("header");
+
+    let (result, counts) = count_statements(load_session_transcript_page_on(
+        &fixture_view_access(&node),
+        "overflow-multi",
+        Some("node"),
+        Some("reader"),
+        None,
+        Some(10),
+    ))
+    .await;
+    let error = result.expect_err("split multi-source rows exceeding 2,048 must bail");
+    assert!(
+        error
+            .to_string()
+            .contains("exceeds bounded dependency read of 2048 rows"),
+        "unexpected error: {error:#}"
+    );
+    let source_wave_queries = counts
+        .statements()
+        .filter(|(_, statement)| {
+            statement.contains("AgentOutputSegment") && statement.contains("source:")
+        })
+        .count();
+    assert_eq!(
+        source_wave_queries, 2,
+        "overflow in wave 1 must bail after 2 source waves without querying wave 2 (part-c); statements={:?}",
+        counts.statements().collect::<Vec<_>>()
+    );
 }
 
 #[nuclei::test]
@@ -695,7 +1056,7 @@ async fn running_tool_pages_read_only_their_open_output_source() {
     .unwrap();
     assert_eq!(page.store.tool_calls.len(), 1);
     assert_eq!(page.canonical_dependencies.output_segments.len(), 1);
-    assert_eq!(page.query_count, 2);
+    assert_eq!(page.query_count, 3);
     let source = OutputSource::ToolCall {
         tool_call_doc_id: tool.into(),
     };
@@ -764,7 +1125,7 @@ async fn running_tool_pages_read_only_their_open_output_source() {
         Some("parent-call")
     );
     assert_eq!(retained.canonical_dependencies.output_segments.len(), 2);
-    assert_eq!(retained.query_count, 2);
+    assert_eq!(retained.query_count, 3);
     let rows = &retained.canonical_dependencies.output_segments;
     let closing = rows.iter().find(|row| row.segment.close.is_some()).unwrap();
     let observed = rows

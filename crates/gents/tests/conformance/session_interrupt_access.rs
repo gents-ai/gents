@@ -38,6 +38,7 @@ struct World {
     agent: Actor,
     node_admin: Actor,
     other: Actor,
+    worker: Actor,
 }
 
 impl World {
@@ -47,6 +48,7 @@ impl World {
             "agent" => &self.agent,
             "node-admin" => &self.node_admin,
             "other" => &self.other,
+            "worker" => &self.worker,
             other => panic!("unmodeled actor {other}"),
         }
     }
@@ -120,7 +122,7 @@ async fn agent_actor(
 }
 
 /// Every session-creating path gives the session a marker its readers read
-/// and its updaters bump (Lean `Identity.SessionInterrupt`): the marker's
+/// and its interrupters bump (Lean `Identity.SessionInterrupt`): the marker's
 /// `parent` relationship is staged in the session's own transaction, whoever
 /// signs it. A session never arrives over P2P: both collections are
 /// runtime-local, so no replicator is admitted for them.
@@ -133,6 +135,13 @@ async fn every_session_creating_path_gives_its_marker_to_the_sessions_readers() 
             .await;
     let (other_agent, _) =
         crate::support::install_managed_agent(&db, &fixture.access, &fixture.user, "Other").await;
+    let (worker_agent, _) = crate::support::install_managed_agent(
+        &db,
+        &fixture.access,
+        &fixture.user,
+        "Archive worker",
+    )
+    .await;
     let user = Actor {
         access: fixture.access.clone(),
         did: fixture.user.did().to_owned(),
@@ -162,6 +171,7 @@ async fn every_session_creating_path_gives_its_marker_to_the_sessions_readers() 
         agent: agent_actor(&db, actors.agent()).await,
         node_admin: agent_actor(&db, &admin_agent).await,
         other: agent_actor(&db, &other_agent).await,
+        worker: agent_actor(&db, &worker_agent).await,
         user,
         actors,
     };
@@ -246,10 +256,51 @@ async fn every_session_creating_path_gives_its_marker_to_the_sessions_readers() 
         "self-signed".into(),
     ));
 
+    use gents_protocol::document_query::{fields::agent, Filter, Query, Selection};
+    let lookup = Query::select(Selection::<agent::Doc>::doc_id())
+        .filter(Filter::eq(agent::AGENT_DID, agent_did.as_str()))
+        .render();
+    let agents = world
+        .user
+        .access
+        .execute_with_variables(&lookup.document, &lookup.variables)
+        .await
+        .unwrap();
+    let agent_doc = agents["data"]["Agent"][0]["_docID"].as_str().unwrap();
+    world
+        .user
+        .access
+        .add_actor_relationship(
+            "Agent",
+            agent_doc,
+            "archive_worker",
+            &world.worker.did.parse().unwrap(),
+        )
+        .await
+        .unwrap();
+
     let cases = gents_lean_vocab::families::session_interrupt_access_marker::cases();
     for (path, creator, session) in &created {
         let creator_actor = world.actor(creator.modeled());
         let (session_doc, marker_doc) = world.marker_of(creator_actor, session).await;
+        creator_actor
+            .access
+            .transact_write("test.session_interrupt_access.archive", |txn| {
+                let doc = &session_doc;
+                Box::pin(async move {
+                    txn.add_entity_set_relationship(
+                        "AgentSession",
+                        doc,
+                        "archive",
+                        "agents",
+                        agent_doc,
+                        "archive_worker",
+                    )
+                    .await
+                })
+            })
+            .await
+            .unwrap();
         let relationships = creator_actor
             .access
             .list_document_relationships(

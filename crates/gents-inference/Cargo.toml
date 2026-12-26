@@ -24,7 +24,7 @@ provider-clients = [
 typescript = ["dep:ts-rs", "gents-loop/typescript", "gents-protocol/typescript", "gents-store/typescript", "gents-documents/typescript"]
 live-e2e = ["gents-store/live-e2e", "gents-documents/live-e2e"]
 test-home-guard = ["gents-store/test-home-guard", "gents-documents/test-home-guard"]
-test-fixtures = ["embedded-node", "provider-clients", "dep:axum", "dep:hyper-util", "gents-loop/test-fixtures", "test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures"]
+test-fixtures = ["embedded-node", "provider-clients", "dep:axum", "dep:futures-io", "dep:hyper-util", "gents-loop/test-fixtures", "test-home-guard", "gents-store/test-fixtures", "gents-documents/test-fixtures"]
 
 [dependencies]
 gents-store = { path = "../gents-store", default-features = false }
@@ -36,7 +36,7 @@ ts-rs = { version = "10.1", optional = true, default-features = false, features 
 anyhow.workspace = true
 axum = { workspace = true, optional = true }
 edge.workspace = true
-futures-io.workspace = true
+futures-io = { workspace = true, optional = true }
 http.workspace = true
 hyper-util = { workspace = true, optional = true }
 net.workspace = true

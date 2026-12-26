@@ -210,7 +210,10 @@ import Proofs.Clients.InstallRepair
 import Proofs.Clients.RepairBackups
 import Proofs.Clients.DesktopConnect
 import Proofs.Clients.IdentityMetadata
+import Proofs.Clients.McpAdapter
 import Proofs.Clients.PrintSignal
+import Proofs.Clients.P2pTransportConfig
+import Proofs.P2P.BroadcastGating
 import Proofs.Tools.ExternalImport
 import Proofs.Tools.SourceInstall
 import Proofs.Store.Identity.Tenant

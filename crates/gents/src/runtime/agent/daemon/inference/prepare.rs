@@ -52,6 +52,7 @@ pub(super) struct PreparedInference {
 
 #[derive(Clone)]
 struct TurnCompaction {
+    observation: std::sync::Weak<gents_inference::inference_observation::InferenceObservationGuard>,
     compactor: Arc<dyn ReductionEngine>,
     options: ReductionOptions,
     node: Arc<defra_node::Node>,
@@ -101,6 +102,7 @@ fn compact_turn(
     >,
 > {
     let TurnCompaction {
+        observation,
         compactor,
         mut options,
         node,
@@ -180,14 +182,17 @@ fn compact_turn(
         options.provider_call.admission = Some(call_admission.clone());
         options.provider_call.capture = compaction_request.provider_call.capture.clone();
         options.provider_call.files = compaction_request.provider_call.files.clone();
-        let result = compactor
-            .reduce(
-                native_messages,
-                turn_context_window,
-                &options,
-                compaction_request.admission,
-            )
-            .await;
+        let result = {
+            let _compacting = observation.upgrade().map(|owner| owner.begin_compaction());
+            compactor
+                .reduce(
+                    native_messages,
+                    turn_context_window,
+                    &options,
+                    compaction_request.admission,
+                )
+                .await
+        };
         let producer_join = call_admission.current_join();
         let result = result?;
         let producer_call = producer_join
@@ -399,6 +404,11 @@ impl AgentDaemon {
             preparation.prior_file_activity.clone(),
         ));
         loop_config.turn_compactor = Some(turn_compactor_callback(TurnCompaction {
+            observation: preparation
+                .inference_observation
+                .as_ref()
+                .map(Arc::downgrade)
+                .unwrap_or_default(),
             compactor: turn_compactor,
             options: turn_compaction_options,
             node: turn_node,
@@ -512,6 +522,54 @@ impl AgentDaemon {
         Ok((hook, output_obligation_gate))
     }
 
+    /// The stored memory and earlier sessions the Agent's Tools document adds
+    /// to this request's context.
+    async fn recalled_context(
+        &self,
+        request: &AgentRequest,
+        access: &gents_store::config_client::ConfigAccess,
+        prompt: &str,
+    ) -> Option<String> {
+        let memory = match self.tool_config.memory_injection() {
+            Some(limits) => {
+                gents_tools::memory::inject(
+                    &self.node,
+                    &request.node_did,
+                    &request.agent_did,
+                    access,
+                    prompt,
+                    &gents_tools::memory::RecallSetting {
+                        model_name: &self.agent_config.model_name,
+                    },
+                    &limits,
+                )
+                .await
+            }
+            None => None,
+        };
+        let sessions = match self.tool_config.session_injection() {
+            Some(limits) => {
+                gents_tools::session_recall::inject(
+                    access,
+                    &gents_tools::session_recall::RecallRequest {
+                        node_did: &request.node_did,
+                        agent_did: &request.agent_did,
+                        requester_did: request.requester_did.as_deref(),
+                        session_id: &request.session_id,
+                    },
+                    prompt,
+                    &limits,
+                )
+                .await
+            }
+            None => None,
+        };
+        match (memory, sessions) {
+            (Some(memory), Some(sessions)) => Some(format!("{memory}\n{sessions}")),
+            (memory, sessions) => memory.or(sessions),
+        }
+    }
+
     async fn request_frontier(
         &self,
         preparation: InferencePreparation<'_>,
@@ -533,38 +591,19 @@ impl AgentDaemon {
         let reduction_access =
             managed_agent_access(&self.node, &self.agent_config, &request.agent_did)?;
         let has_stored_context = history.iter().any(|row| row.current_request_context);
-        let memory_injection = self
-            .tool_config
-            .memory_injection()
-            .filter(|_| !(resume_from_history && has_stored_context));
-        let request_context_message = if let Some(recall_limits) = memory_injection {
-            match authored_prompt.rag_text() {
-                Some(prompt) => {
-                    let recall_setting = gents_tools::memory::RecallSetting {
-                        model_name: &self.agent_config.model_name,
-                    };
-                    match gents_tools::memory::inject(
-                        &self.node,
-                        &request.node_did,
-                        &request.agent_did,
-                        &reduction_access,
-                        &prompt,
-                        &recall_setting,
-                        &recall_limits,
-                    )
+        let recalled = match authored_prompt.rag_text() {
+            Some(prompt) if !(resume_from_history && has_stored_context) => {
+                self.recalled_context(request, &reduction_access, &prompt)
                     .await
-                    {
-                        Some(section) => Some(gents_tools::memory::merge_context(
-                            (*request_context_message).clone(),
-                            section,
-                        )),
-                        None => (*request_context_message).clone(),
-                    }
-                }
-                None => (*request_context_message).clone(),
             }
-        } else {
-            (*request_context_message).clone()
+            _ => None,
+        };
+        let request_context_message = match recalled {
+            Some(section) => Some(gents_tools::memory::merge_context(
+                (*request_context_message).clone(),
+                section,
+            )),
+            None => (*request_context_message).clone(),
         };
         loop_config.context_message = request_context_message.clone();
         let authored_input = |folded: Vec<crate::runtime::agent::loop_stream::FoldedPrompt>| {

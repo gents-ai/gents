@@ -211,6 +211,7 @@ inductive AgentError where
   | agentHasNoContext
   | systemPromptContextShared
   | admissionActorMismatch
+  | admissionActorRequired
   | candidateIdentityMissing
   | candidateDoesNotResolve
   | workspaceRootGrantRefused
@@ -814,6 +815,7 @@ inductive ToolsError where
   | sharedUnacknowledged
   | sharedWithoutCatalog
   | grantNotHeld
+  | exceedsTenantCeiling
   | losesOwnControl
   | dropsSettings
   | pluginNotInstalled
@@ -837,7 +839,7 @@ def toolsRecovery (error : ToolsError) : NextCall :=
   match error with
   | .sharedUnacknowledged | .dropsSettings => NextCall.verbHelp "tools" "update"
   | .sharedWithoutCatalog => NextCall.inspect "agent"
-  | .grantNotHeld | .losesOwnControl => NextCall.inspect "tools"
+  | .grantNotHeld | .exceedsTenantCeiling | .losesOwnControl => NextCall.inspect "tools"
   | .pluginNotInstalled => NextCall.list "pack"
   | .documentIdRequired => documentRecovery .idRequired .tools
   | .documentExists => documentRecovery .«exists» .tools

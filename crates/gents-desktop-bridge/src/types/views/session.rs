@@ -853,6 +853,9 @@ pub struct DesktopSessionSnapshot {
     #[cfg_attr(feature = "typegen", ts(optional = nullable))]
     pub inference_refused_model: Option<String>,
     pub latest_request_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    #[cfg_attr(feature = "typegen", ts(optional = nullable))]
+    pub latest_request_doc_id: Option<String>,
     pub retry_eligibility: RetryEligibilityView,
     pub latest_request_outcome: Option<RequestOutcomeView>,
     pub pending_turn: Option<PendingTurnView>,

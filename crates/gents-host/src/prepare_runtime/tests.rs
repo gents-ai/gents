@@ -490,6 +490,7 @@ fn record_home(node: &ControlNode, home: &Path) -> StoredInitConfig {
             p2p_peer_id: None,
             p2p_listen_addresses: Vec::new(),
             p2p_admission: None,
+            p2p_hub_count: 0,
         },
     )
     .unwrap();
@@ -543,6 +544,145 @@ async fn a_runtime_recorded_on_iroh_is_refused_before_it_is_observed() {
     );
     assert!(node.seen.lock().unwrap().is_empty());
     assert_eq!(std::fs::read(&state_path).unwrap(), state_before);
+}
+
+#[test]
+fn prepare_runtime_transport_precedence_respects_cli_env_network_then_recorded() {
+    let network_none = gents_service::network_settings::NetworkSettings {
+        p2p_transport: Some(gents_service::args::P2pTransportArg::None),
+        ..Default::default()
+    };
+    let network_empty = gents_service::network_settings::NetworkSettings::default();
+    let parse_prepare = |argv: &[&str]| {
+        let mut full = vec!["gents", "prepare-runtime"];
+        full.extend_from_slice(argv);
+        let cli = crate::test_support::cli::Cli::try_parse_from(full).unwrap();
+        let Some(crate::test_support::cli::Command::PrepareRuntime(args)) = cli.command else {
+            panic!("prepare-runtime command");
+        };
+        args.serve
+    };
+
+    {
+        let _unset = gents_store::test_support::EnvVarGuard::unset("GENTS_P2P_TRANSPORT");
+        assert_eq!(
+            parse_prepare(&["--p2p-transport", "pinc"]).resolve_p2p_transport(
+                &network_none,
+                Some(gents_service::args::P2pTransportArg::None)
+            ),
+            gents_service::args::P2pTransportArg::Pinc
+        );
+        assert_eq!(
+            parse_prepare(&["--p2p-transport", "none"]).resolve_p2p_transport(
+                &network_empty,
+                Some(gents_service::args::P2pTransportArg::Pinc)
+            ),
+            gents_service::args::P2pTransportArg::None
+        );
+        assert_eq!(
+            parse_prepare(&[]).resolve_p2p_transport(
+                &network_none,
+                Some(gents_service::args::P2pTransportArg::Pinc)
+            ),
+            gents_service::args::P2pTransportArg::None
+        );
+        assert_eq!(
+            parse_prepare(&[]).resolve_p2p_transport(
+                &network_empty,
+                Some(gents_service::args::P2pTransportArg::None)
+            ),
+            gents_service::args::P2pTransportArg::None
+        );
+        assert_eq!(
+            parse_prepare(&[]).resolve_p2p_transport(&network_empty, None),
+            gents_service::args::P2pTransportArg::Pinc
+        );
+    }
+
+    {
+        let _env = gents_store::test_support::EnvVarGuard::set("GENTS_P2P_TRANSPORT", "pinc");
+        assert_eq!(
+            parse_prepare(&[]).resolve_p2p_transport(
+                &network_none,
+                Some(gents_service::args::P2pTransportArg::None)
+            ),
+            gents_service::args::P2pTransportArg::Pinc
+        );
+        assert_eq!(
+            parse_prepare(&["--p2p-transport", "none"]).resolve_p2p_transport(
+                &network_empty,
+                Some(gents_service::args::P2pTransportArg::Pinc)
+            ),
+            gents_service::args::P2pTransportArg::None
+        );
+    }
+}
+
+#[nuclei::test]
+async fn prepare_runtime_replaces_matching_build_when_transport_changes() {
+    let build = gents_store::service::executable_build_id().await.unwrap();
+    for (recorded_transport, persisted_transport, extra_arg) in [
+        (
+            "pinc",
+            Some(gents_service::args::P2pTransportArg::None),
+            None,
+        ),
+        ("pinc", None, Some("none")),
+        (
+            "none",
+            Some(gents_service::args::P2pTransportArg::Pinc),
+            None,
+        ),
+        ("none", None, Some("pinc")),
+    ] {
+        let node = control_node_with_build(false, build.clone()).await;
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().canonicalize().unwrap();
+        record_home(&node, &home);
+        let state_path = home.join("runtime.json");
+        let mut state: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&state_path).unwrap()).unwrap();
+        state["p2p_transport"] = recorded_transport.into();
+        std::fs::write(&state_path, serde_json::to_vec(&state).unwrap()).unwrap();
+        if let Some(transport) = persisted_transport {
+            gents_service::network_settings::NetworkSettings {
+                p2p_transport: Some(transport),
+                ..Default::default()
+            }
+            .persist(&home)
+            .unwrap();
+        }
+        let mut argv = vec!["gents", "prepare-runtime", "--home", home.to_str().unwrap()];
+        if let Some(flag_val) = extra_arg {
+            argv.push("--p2p-transport");
+            argv.push(flag_val);
+        }
+        let cli = {
+            let _unset = gents_store::test_support::EnvVarGuard::unset("GENTS_P2P_TRANSPORT");
+            crate::test_support::cli::Cli::try_parse_from(argv).unwrap()
+        };
+        let Some(crate::test_support::cli::Command::PrepareRuntime(args)) = cli.command else {
+            panic!("prepare-runtime command");
+        };
+        let error = prepare_inner(
+            args,
+            gents_store::test_support::test_edge(),
+            std::sync::Arc::new(crate::test_support::TestServeClient),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(
+            refusal_reason(&error),
+            RuntimePreparationRefusal::Busy,
+            "transport change ({recorded_transport} -> persisted={persisted_transport:?} arg={extra_arg:?}) must request retirement rather than returning Reused: {error:#}"
+        );
+        let seen = node.seen.lock().unwrap();
+        assert!(
+            seen.iter()
+                .any(|cmd| matches!(cmd.operation, RuntimeOperation::Retire { .. })),
+            "expected Retire command on transport change: {seen:?}"
+        );
+    }
 }
 
 #[nuclei::test]

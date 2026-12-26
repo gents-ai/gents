@@ -29,6 +29,7 @@ inductive Activity where
   | working
   | retrying
   | creditsRequired
+  | compacting
   deriving DecidableEq, Repr
 
 inductive Observation where
@@ -41,6 +42,7 @@ inductive Observation where
 structure Entry where
   request : Nat
   tools : List String
+  compactions : Nat := 0
   turn : Nat := 0
   attempt : Nat := 0
   observation : Observation := .unobserved
@@ -56,6 +58,8 @@ abbrev State := Option Entry
 inductive Action where
   | openRequest (request : Nat)
   | closeRequest (request : Nat)
+  | beginCompaction (request : Nat)
+  | endCompaction (request : Nat)
   | openTool (request : Nat) (tool : String)
   | closeTool (request : Nat) (tool : String)
   | attempt (request turn attempt : Nat)
@@ -106,6 +110,10 @@ def step (state : State) : Action → State
     match state with
     | none => none
     | some entry => if entry.request = request then none else some entry
+  | .beginCompaction request =>
+    onRequest state request fun entry => { entry with compactions := entry.compactions + 1 }
+  | .endCompaction request =>
+    onRequest state request fun entry => { entry with compactions := entry.compactions - 1 }
   | .openTool request tool =>
     match state with
     | none => none
@@ -139,8 +147,12 @@ def Observation.activity (observation : Observation) : Activity :=
     | .attempting active _ _ => if active then .working else .waiting
     | .retrying _ => .retrying
 
+/-- Compaction spans the reduction future, including local reductions without a
+provider call. Dropping the last scope exposes the underlying activity again.
+Each end is paired with one start on the same physical request. -/
 def Entry.report (entry : Entry) : Report :=
-  if entry.tools.isEmpty then ⟨entry.observation.activity, entry.observation.refusal⟩
+  if entry.compactions > 0 then ⟨.compacting, none⟩
+  else if entry.tools.isEmpty then ⟨entry.observation.activity, entry.observation.refusal⟩
   else ⟨.working, none⟩
 
 def project (state : State) : Option Report := state.map Entry.report
@@ -186,6 +198,8 @@ theorem refused_model_is_reported_with_its_activity (entry : Entry) :
     entry.report.refusedModel.isSome ↔ entry.report.activity = .creditsRequired := by
   unfold Entry.report
   split
+  · simp
+  split
   · cases h : entry.observation with
     | unobserved => simp [Observation.activity, Observation.refusal]
     | attempting active accepted carried =>
@@ -193,6 +207,9 @@ theorem refused_model_is_reported_with_its_activity (entry : Entry) :
         simp [Observation.activity, Observation.refusal]
     | retrying refused => cases refused <;> simp [Observation.activity, Observation.refusal]
   · simp
+
+theorem late_compaction_end_is_inert (entry : Entry) (old : Nat) (h : entry.request ≠ old) :
+    step (some entry) (.endCompaction old) = some entry := by simp [step, onRequest, h]
 
 def activities (actions : List Action) : List (Option Activity) :=
   (replay none actions).map (Option.map Report.activity)

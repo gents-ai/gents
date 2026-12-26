@@ -8,6 +8,16 @@ use super::assignments::AssignmentReadError;
 use super::{ConfigAccess, ConfigClientError};
 use crate::acp_telemetry::AcpOpTimer;
 
+#[derive(Debug, thiserror::Error)]
+pub enum AccountSigningError {
+    #[error("the account signer is unavailable")]
+    MissingSigner,
+    #[error("the signer does not own this home")]
+    WrongSigner,
+    #[error(fmt = gents_protocol::error_chain::held)]
+    Client(#[from] ConfigClientError),
+}
+
 #[cfg(feature = "embedded-node")]
 #[derive(Debug, thiserror::Error)]
 pub enum DeviceGroupReadError {
@@ -17,6 +27,13 @@ pub enum DeviceGroupReadError {
     MissingIdentity,
     #[error("the account has assigned this device to multiple groups")]
     Ambiguous,
+}
+
+#[derive(Clone, Copy)]
+enum MembershipChange {
+    Admit,
+    Remove,
+    RecoverPairing,
 }
 
 fn publisher_input(device: &Did) -> serde_json::Value {
@@ -101,9 +118,23 @@ impl ConfigAccess {
     /// Whether this access signs as `account` with the account's own key,
     /// which registering and admitting another device needs.
     pub fn signs_as_account(&self, account: &Did) -> bool {
-        matches!(self, Self::Graphql(endpoint) if endpoint
-            .held_client_signing_capability()
-            .is_ok_and(|key| key.did() == account.as_str()))
+        self.require_account_signer(account).is_ok()
+    }
+
+    pub(crate) fn require_account_signer(&self, account: &Did) -> Result<(), AccountSigningError> {
+        let Self::Graphql(endpoint) = self else {
+            return Err(AccountSigningError::MissingSigner);
+        };
+        match endpoint.held_client_signing_capability() {
+            Ok(key) if key.did() == account.as_str() => Ok(()),
+            Ok(_) | Err(ConfigClientError::ClientSignerMismatch) => {
+                Err(AccountSigningError::WrongSigner)
+            }
+            Err(ConfigClientError::ClientAgentSignerRequired) => {
+                Err(AccountSigningError::MissingSigner)
+            }
+            Err(error) => Err(error.into()),
+        }
     }
 
     /// The account key's signature of `message`, made by the account's own
@@ -135,6 +166,50 @@ impl ConfigAccess {
         registration_evidence(signer, device, node).await
     }
 
+    /// Whether `device` holds every relation
+    /// [`set_shared_device_membership`](Self::set_shared_device_membership)
+    /// writes, or none of them; `None` when it holds only some.
+    pub async fn holds_shared_device_membership(
+        &self,
+        group: &str,
+        device: &Did,
+    ) -> Result<Option<bool>, ConfigClientError> {
+        use gents_protocol::schemas::NODE_NAME;
+
+        let response = self
+            .execute_with_variables(
+                "query($did: String!) { Node(filter: {node_did: {_eq: $did}}, limit: 2) { _docID } }",
+                &serde_json::json!({"did": device.as_str()}),
+            )
+            .await?;
+        let rows = response["data"][NODE_NAME]
+            .as_array()
+            .ok_or(ConfigClientError::SharedDeviceAdmission)?;
+        let mut held = vec![
+            self.observe_actor_relationship(ACCOUNT_DEVICE_GROUP_NAME, group, "member", device)
+                .await?,
+        ];
+        match rows.as_slice() {
+            [] => held.push(false),
+            [row] => {
+                let node = row["_docID"]
+                    .as_str()
+                    .ok_or(ConfigClientError::SharedDeviceAdmission)?;
+                for relation in ["transport_publisher", "runtime_reader"] {
+                    held.push(
+                        self.observe_actor_relationship(NODE_NAME, node, relation, device)
+                            .await?,
+                    );
+                }
+            }
+            _ => return Err(ConfigClientError::SharedDeviceAdmission),
+        }
+        Ok(held
+            .iter()
+            .all(|other| *other == held[0])
+            .then_some(held[0]))
+    }
+
     /// Update the publisher grant on this device's Node together with its group
     /// membership. Only the account holding both objects may enroll the device.
     pub async fn set_shared_device_membership(
@@ -143,8 +218,35 @@ impl ConfigAccess {
         device: &Did,
         admit: bool,
     ) -> Result<String, ConfigClientError> {
+        let change = if admit {
+            MembershipChange::Admit
+        } else {
+            MembershipChange::Remove
+        };
+        self.change_shared_device_membership(group, device, change)
+            .await?
+            .ok_or(ConfigClientError::SharedDeviceAdmission)
+    }
+
+    /// An interrupted admission may have journaled its intent before creating a Node.
+    pub async fn revoke_pairing_membership(
+        &self,
+        group: &str,
+        device: &Did,
+    ) -> Result<Option<String>, ConfigClientError> {
+        self.change_shared_device_membership(group, device, MembershipChange::RecoverPairing)
+            .await
+    }
+
+    async fn change_shared_device_membership(
+        &self,
+        group: &str,
+        device: &Did,
+        change: MembershipChange,
+    ) -> Result<Option<String>, ConfigClientError> {
         use gents_protocol::schemas::{HomePolicyIds, NODE, NODE_NAME};
 
+        let admit = matches!(change, MembershipChange::Admit);
         let timer = AcpOpTimer::start(if admit {
             "admit_device"
         } else {
@@ -194,6 +296,10 @@ impl ConfigAccess {
                         ).await?;
                         crate::graphql::created_doc_id(&created, NODE_NAME)?
                     }
+                    [] if matches!(change, MembershipChange::RecoverPairing) => {
+                        txn.delete_actor_relationship(ACCOUNT_DEVICE_GROUP_NAME, group, "member", device).await?;
+                        return Ok(None);
+                    }
                     _ => return Err(ConfigClientError::SharedDeviceAdmission),
                 };
                 if admit {
@@ -205,7 +311,7 @@ impl ConfigAccess {
                     txn.delete_actor_relationship(NODE_NAME, &node, "transport_publisher", device).await?;
                     txn.delete_actor_relationship(NODE_NAME, &node, "runtime_reader", device).await?;
                 }
-                Ok(node)
+                Ok(Some(node))
             })
         }).await;
         timer.finish_for_access(self, ACCOUNT_DEVICE_GROUP_NAME, "member", result.is_ok());
@@ -294,6 +400,17 @@ pub fn signed_registration(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn anonymous_access_has_no_account_signer() {
+        let access = ConfigAccess::Graphql(super::super::GraphqlEndpoint::anonymous(
+            "http://127.0.0.1:1/api/v0/graphql",
+        ));
+        assert!(matches!(
+            access.require_account_signer(&Did::wildcard()),
+            Err(AccountSigningError::MissingSigner)
+        ));
+    }
 
     #[nuclei::test]
     async fn set_shared_device_membership_rejects_wildcard_without_network_call() {

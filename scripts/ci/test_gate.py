@@ -391,7 +391,7 @@ class Selection(unittest.TestCase):
                         mock.patch.object(gate, "keep_core_packs_fresh"), \
                         mock.patch.object(gate, "system_preflight", preflight), \
                         mock.patch.object(gate, "rust_target_installed", return_value=True), \
-                        mock.patch.object(gate, "sh", lambda cmd, env=None, **_: calls.append((cmd, env)) or True):
+                        mock.patch.object(gate, "sh", lambda cmd, env=None, calls=calls, **_: calls.append((cmd, env)) or True):
                     gate.run(selection, f"lint-variants:{variant}")
                 self.assertEqual(len(calls), 1, calls)
                 self.assertEqual(calls[0][0][:len(prefix)], prefix)
@@ -876,7 +876,7 @@ class Shards(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory, \
                     mock.patch.dict(os.environ, {"GATE_ARCHIVE_DIR": directory}), \
                     mock.patch.object(gate, "nextest", lambda arguments, **options: events.append(arguments[0]) or True), \
-                    mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: contract)), \
+                    mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls, contract=contract: contract)), \
                     mock.patch.object(gate, "listed_tests", lambda archive, source: (
                         {package: (0 if package in gate.NO_TESTS else 1, 0) for package in self.PORTABLE}, [])):
                 os.environ.pop("GITHUB_ACTIONS", None)
@@ -890,7 +890,7 @@ class Shards(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory, \
                     mock.patch.dict(os.environ, {"GATE_ARCHIVE_DIR": directory}), \
                     mock.patch.object(gate, "nextest", lambda arguments, **options: events.append(arguments[0]) or True), \
-                    mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: contract)):
+                    mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls, contract=contract: contract)):
                 os.environ.pop("GITHUB_ACTIONS", None)
                 gate.run(selection, "build:portable:vera")
             if built:
@@ -1000,22 +1000,23 @@ def with_event(event, run):
 class VeraTests(unittest.TestCase):
     def test_each_named_crate_has_the_feature_and_the_tests_its_filter_names(self):
         metadata = gate.workspace_metadata()
-        for package, (flags, test_filter) in gate.VERA_TESTS.items():
+        for package, targets in gate.VERA_TESTS.items():
             info = next(entry for entry in metadata["packages"] if entry["name"] == package)
             self.assertIn("vera", info["features"], package)
-            if flags == ("--lib",):
-                lib = next(target for target in info["targets"] if "lib" in target["kind"])
-                for item in gate.vera_filters(test_filter):
-                    module = Path(lib["src_path"]).parent.joinpath(*item.strip(":").split("::"))
-                    self.assertTrue(module.with_suffix(".rs").is_file() or module.is_dir(), item)
-                continue
-            self.assertEqual(flags[0], "--test", package)
-            test = next(target for target in info["targets"]
-                        if "test" in target["kind"] and target["name"] == flags[1])
-            sources = "\n".join(path.read_text() for path in Path(test["src_path"]).parent.glob("*.rs"))
-            for item in gate.vera_filters(test_filter):
-                for module in item.strip(":").split("::"):
-                    self.assertRegex(sources, rf"\bmod {module};", item)
+            for flags, filters in targets.items():
+                if flags == ("--lib",):
+                    lib = next(target for target in info["targets"] if "lib" in target["kind"])
+                    for item in filters:
+                        module = Path(lib["src_path"]).parent.joinpath(*item.strip(":").split("::"))
+                        self.assertTrue(module.with_suffix(".rs").is_file() or module.is_dir(), item)
+                    continue
+                self.assertEqual(flags[0], "--test", package)
+                test = next(target for target in info["targets"]
+                            if "test" in target["kind"] and target["name"] == flags[1])
+                sources = "\n".join(path.read_text() for path in Path(test["src_path"]).parent.glob("*.rs"))
+                for item in filters:
+                    for module in item.strip(":").split("::"):
+                        self.assertRegex(sources, rf"\bmod {module};", item)
 
     def test_the_groups_holding_the_crates_run_their_vera_tests(self):
         selection = with_event("push", lambda: select(everything=True))
@@ -1084,7 +1085,7 @@ class VeraTests(unittest.TestCase):
         # Single-package selections pass only that package's target flag and feature.
         for package, expected_tail in (
             ("gents-store", ["run", "-p", "gents-store", "--lib", "--features", "gents-store/vera"]),
-            ("gents-cli", ["run", "-p", "gents-cli", "--test", "integration", "--features", "gents-cli/vera"]),
+            ("gents-cli", ["run", "-p", "gents-cli", "--lib", "--test", "integration", "--features", "gents-cli/vera"]),
         ):
             calls.clear()
             with tempfile.TemporaryDirectory() as directory, \
@@ -1096,6 +1097,23 @@ class VeraTests(unittest.TestCase):
             self.assertEqual(len(calls), 1)
             self.assertEqual(calls[0][0][:len(expected_tail)], expected_tail)
             self.assertIsNone(calls[0][1].get("extra_env"))
+
+    def test_a_vera_cli_integration_result_does_not_count_as_a_library_result(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def run(arguments, **_):
+                report = root / "target/nextest/ci/junit.xml"
+                report.parent.mkdir(parents=True, exist_ok=True)
+                report.write_text('<testsuites><testsuite name="gents-cli::integration">'
+                                  '<testcase classname="gents-cli::integration" name="a"/>'
+                                  '</testsuite></testsuites>')
+                return True
+
+            with mock.patch.object(gate, "ROOT", root), mock.patch.object(gate, "nextest", run), \
+                    mock.patch.object(gate, "results", []), contextlib.redirect_stdout(io.StringIO()):
+                gate.run_vera_tests(["gents-cli"])
+                self.assertEqual(gate.results[-1][1], "gents-cli selected zero tests")
 
     def test_the_build_job_runs_them_in_their_own_nextest_build(self):
         selection = with_event("push", lambda: sharded(3, everything=True))
@@ -1135,10 +1153,10 @@ class VeraTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as directory, \
                     mock.patch.dict(os.environ, {"GATE_ARCHIVE_DIR": directory}), \
                     mock.patch.object(gate, "ROOT", Path(directory)), \
-                    mock.patch.object(gate, "nextest", lambda arguments, **_: calls.append(arguments[0]) or True), \
+                    mock.patch.object(gate, "nextest", lambda arguments, calls=calls, **_: calls.append(arguments[0]) or True), \
                     mock.patch.object(gate, "listed_tests", lambda *_: (tests, [])), \
                     mock.patch.object(gate, "doctests", lambda _: []), \
-                    mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls: contract)), \
+                    mock.patch.object(gate.LeanContract, "start", classmethod(lambda cls, contract=contract: contract)), \
                     mock.patch.object(gate, "results", []), contextlib.redirect_stdout(io.StringIO()):
                 os.environ.pop("GITHUB_ACTIONS", None)
                 gate.run_build(selection, "portable")
@@ -1153,8 +1171,17 @@ class VeraTests(unittest.TestCase):
                 (label, arguments, options.get("harness")))):
             gate.run_test(selection, "store")
         self.assertEqual(calls[-1], ("gents-shared-home (vera)", ["-p", "gents-shared-home", "--lib", "--features", "vera"],
-                                     list(gate.vera_filters(gate.VERA_TESTS["gents-shared-home"][1]))))
+                                     list(gate.VERA_TESTS["gents-shared-home"][("--lib",)])))
         self.assertEqual([label for label, _, _ in calls if label.endswith("(vera)")], ["gents-store (vera)", "gents-shared-home (vera)"])
+        calls.clear()
+        with mock.patch.object(gate, "cargo_test", lambda label, arguments, **options: calls.append(
+                (label, arguments, options.get("harness")))):
+            gate.run_test(selection, "cli")
+        self.assertEqual(calls[-2:], [
+            ("gents-cli (vera)", ["-p", "gents-cli", "--lib", "--features", "vera"], ["--nocapture"]),
+            ("gents-cli (vera)", ["-p", "gents-cli", "--test", "integration", "--features", "vera"],
+             ["cli_runtime::cli_home_document_access::", "--nocapture"]),
+        ])
 
 
 ROLES = gate.inventory()["roles"]

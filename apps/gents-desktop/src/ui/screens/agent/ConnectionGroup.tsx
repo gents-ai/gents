@@ -1,11 +1,15 @@
+import { runtimeConnectionBlocksAdmission } from "@source-inc/gents-desktop-client";
 import type { NodeView } from "../../../hooks/fleetStore";
 import { useHomeDid } from "@/hooks/useClient";
 import { isLocalNode } from "@/lib/firstRun";
+import { phoneCanUse } from "@/lib/nodeReach";
 import { showsOperatorAccess } from "@/lib/nodeConnection";
 import { href } from "@/lib/router";
 import { SHARING_SECTION } from "@/lib/sharingSection";
 import { StateDot, useNodeConnection } from "../NodeFacts";
+import { CopyButton } from "../sharing/parts";
 import { PairLocalNodeButton } from "./LocalServer";
+import { NodeQrCode } from "./NodeQrCode";
 import { Fact, Group, Row } from "./rows";
 
 export const CONNECTION_GROUP = "connection";
@@ -15,6 +19,9 @@ export function ConnectionGroup({ deployment }: { deployment: NodeView }) {
   const connection = useNodeConnection(deployment);
   const local = isLocalNode(deployment, homeDid);
   const operatorAccess = showsOperatorAccess(deployment);
+  const address = deployment.graphql || null;
+  const reachable = !runtimeConnectionBlocksAdmission(deployment.runtimeConnection);
+  const phoneUsable = address !== null && phoneCanUse(address);
   return (
     <Group id={CONNECTION_GROUP} title="Connection">
       <Row label="Status" description={connection.detail}>
@@ -30,8 +37,34 @@ export function ConnectionGroup({ deployment }: { deployment: NodeView }) {
         </span>
       </Row>
       <Row label="Address" description="Where this app reaches the node.">
-        <Fact mono>{deployment.graphql || null}</Fact>
+        <span className="flex items-center gap-1">
+          <Fact mono>{address}</Fact>
+          {address && <CopyButton text={address} label="Copy node address" />}
+        </span>
       </Row>
+      <Row
+        label="Node DID"
+        description="The node's cryptographic identity. Permissions and audit are keyed by it."
+      >
+        <span className="flex items-center gap-1">
+          <Fact mono>{deployment.nodeDid}</Fact>
+          <CopyButton text={deployment.nodeDid} label="Copy node DID" />
+        </span>
+      </Row>
+      {!local && address && (
+        <Row
+          label="Connect a phone"
+          description={
+            !phoneUsable
+              ? "This address only works on this computer, so a phone can't use it. Connect the phone with an address the node is reachable at on your network."
+              : reachable
+                ? "In Gents on the phone, choose Remote connect and scan this code. The node's owner then approves the phone."
+                : "The code appears once this app reaches the node."
+          }
+        >
+          {reachable && phoneUsable && <NodeQrCode address={address} />}
+        </Row>
+      )}
       <Row label="Node">
         <Fact>{local ? "Local node" : "Remote node"}</Fact>
       </Row>

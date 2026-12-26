@@ -29,12 +29,17 @@ pub async fn load_latest_session_context_calls(
                 .map(str::to_owned)
         })
         .flatten();
-    let candidates = gents_store::views::read_view(
+    let (null_candidates, empty_candidates) = gents_store::views::read_views(
         access,
-        &ContextCalls::retained(node_did.trim(), lower_bound.clone()).limit(1),
+        &(
+            ContextCalls::retained_null(node_did.trim(), lower_bound.clone()).limit(1),
+            ContextCalls::retained_empty(node_did.trim(), lower_bound.clone()).limit(1),
+        ),
     )
     .await?;
-    if candidates.is_empty() {
+    let has_null = !null_candidates.is_empty();
+    let has_empty = !empty_candidates.is_empty();
+    if !has_null && !has_empty {
         return values(selected);
     }
     let mut after = None;
@@ -47,17 +52,32 @@ pub async fn load_latest_session_context_calls(
             RequestBindings::Page(after.as_deref()),
         )
         .await?;
-        let rows = if bindings.is_empty() {
+        let mut rows: Vec<ContextCallRow> = if bindings.is_empty() {
             Vec::new()
         } else {
-            gents_store::views::read_view(
-                access,
-                &ContextCalls::retained(node_did.trim(), lower_bound.clone())
-                    .for_requests(bindings.keys().cloned().collect())
-                    .limit(CONTEXT_CALL_LIMIT as u64),
-            )
-            .await?
+            let request_ids: Vec<String> = bindings.keys().cloned().collect();
+            let mut views = Vec::new();
+            if has_null {
+                views.push(
+                    ContextCalls::retained_null(node_did.trim(), lower_bound.clone())
+                        .for_requests(request_ids.clone())
+                        .limit(CONTEXT_CALL_LIMIT as u64),
+                );
+            }
+            if has_empty {
+                views.push(
+                    ContextCalls::retained_empty(node_did.trim(), lower_bound.clone())
+                        .for_requests(request_ids)
+                        .limit(CONTEXT_CALL_LIMIT as u64),
+                );
+            }
+            gents_store::views::read_views(access, &views)
+                .await?
+                .into_iter()
+                .flatten()
+                .collect()
         };
+        gents_inference::views::context::retain_latest(&mut rows, CONTEXT_CALL_LIMIT);
         for row in rows {
             let physical = row
                 .request_doc_id

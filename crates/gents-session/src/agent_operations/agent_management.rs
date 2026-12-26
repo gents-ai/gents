@@ -788,14 +788,15 @@ pub async fn agent_apply_in_txn(
                     .get("context_id")
                     .and_then(Value::as_str)
                     .ok_or(AgentOperationError::AgentHasNoContext)?;
-                let sharers = refs
-                    .documents()
-                    .filter(|((c, _), value)| {
-                        *c == gents_store::collection::Collection::Agent
-                            && value.get("context_id").and_then(Value::as_str) == Some(context_id)
-                    })
-                    .count();
-                admit(sharers == 1, AgentOperationError::SystemPromptContextShared)?;
+                let other_sharer = refs.documents().any(|((c, agent_id), value)| {
+                    *c == gents_store::collection::Collection::Agent
+                        && agent_id != &id
+                        && value.get("context_id").and_then(Value::as_str) == Some(context_id)
+                });
+                admit(
+                    !other_sharer,
+                    AgentOperationError::SystemPromptContextShared,
+                )?;
                 let mut context: AgentContext =
                     serde_json::from_value(gents_documents::strip_tenant_metadata(&load(
                         gents_store::collection::Collection::AgentContext,

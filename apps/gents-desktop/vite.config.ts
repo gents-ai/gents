@@ -31,6 +31,9 @@ export default defineConfig(async ({ mode }) => ({
       "@gents/ux-sdk": fileURLToPath(new URL("./src/ui/sdk/index.ts", import.meta.url)),
     },
   },
+  build: {
+    rollupOptions: { input: ["index.html", "ux-preview.html"] },
+  },
   optimizeDeps: {
     include: ["@gents/shell"],
   },

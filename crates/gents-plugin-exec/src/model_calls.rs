@@ -1,12 +1,17 @@
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::time::Instant;
+
+mod native;
 
 use anyhow::{Context, Result};
 use futures::StreamExt;
 use serde_json::{json, Map, Value};
 
 use gents_documents::InferenceBackend;
-use gents_pack::plugin::model_binding::{ModelEndpoint, ModelProfileVisibility};
+use gents_inference::resolved::{advertised_model_for_profile, ResolvedInference};
+use gents_inference::usage_observation::UsageCache;
+use gents_pack::plugin::model_binding::{ModelEndpoint, ModelProfileVisibility, ModelTarget};
 use gents_store::collection::Collection;
 
 pub const MAX_REQUESTS_PER_ROUND: usize = 64;
@@ -16,8 +21,12 @@ pub const MAX_ANSWER_BYTES_PER_CALL: usize = 32 * 1024 * 1024;
 /// Output cap of a plugin model call when neither the guest nor the bound profile's `InferenceProfile.max_output_tokens` sets one.
 pub const DEFAULT_MAX_TOKENS: u64 = 8192;
 pub const DEAD_ENDPOINT_ROUNDS: u32 = 2;
-async fn check_profile_visibility(visibility: &ModelProfileVisibility) -> Result<Option<String>> {
-    let backend = visibility
+
+async fn check_profile_visibility(
+    visibility: &ModelProfileVisibility,
+    target: &ModelTarget,
+) -> Result<ResolvedInference> {
+    visibility
         .access
         .transact_readonly("plugin.model_recheck", |txn| {
             Box::pin(async move {
@@ -44,10 +53,38 @@ async fn check_profile_visibility(visibility: &ModelProfileVisibility) -> Result
                         && backend.1 == visibility.backend_value,
                     "selected model configuration changed"
                 );
-                Ok::<_, anyhow::Error>(serde_json::from_value::<InferenceBackend>(backend.1)?)
+                let backend: InferenceBackend = serde_json::from_value(backend.1)?;
+                let profile = gents_documents::decode_desired_state_document(&profile.1)?;
+                let advertised_model = match target {
+                    ModelTarget::Native => {
+                        let observation =
+                            gents_inference::backends::registry::lookup_backend_observation_in_txn(
+                                txn,
+                                &visibility.owner,
+                                &visibility.backend_id,
+                            )
+                            .await?;
+                        advertised_model_for_profile(&backend, &profile, observation.as_ref())?
+                    }
+                    ModelTarget::ChatCompletions { .. } => None,
+                };
+                Ok::<_, anyhow::Error>(ResolvedInference {
+                    backend,
+                    profile,
+                    advertised_model,
+                    sampling: None,
+                    execution: None,
+                    retry_policy: None,
+                })
             })
         })
-        .await?;
+        .await
+}
+
+async fn runtime_key(
+    visibility: &ModelProfileVisibility,
+    backend: &InferenceBackend,
+) -> Result<Option<String>> {
     if !matches!(
         &backend.auth,
         gents_documents::BackendAuth::Credential { .. }
@@ -193,7 +230,8 @@ impl Refusal {
 
 pub struct Session {
     endpoint: ModelEndpoint,
-    client: net::http::Client,
+    chat_client: Option<net::http::Client>,
+    usage: Arc<UsageCache>,
     failed_rounds: u32,
     requests_sent: usize,
     answer_bytes: usize,
@@ -203,17 +241,27 @@ pub struct Session {
 
 impl Session {
     pub fn new(endpoint: ModelEndpoint) -> Result<Self> {
-        let client = gents_protocol::graphql::http_client_builder()
-            .and_then(|builder| {
-                builder
-                    .connect_timeout(endpoint.connect_timeout)
-                    .no_redirect()
-                    .build()
-            })
-            .context("building the model client")?;
+        Self::with_usage(endpoint, Arc::default())
+    }
+
+    pub(crate) fn with_usage(endpoint: ModelEndpoint, usage: Arc<UsageCache>) -> Result<Self> {
+        let chat_client = match endpoint.target {
+            ModelTarget::Native => None,
+            ModelTarget::ChatCompletions { .. } => Some(
+                gents_protocol::graphql::http_client_builder()
+                    .and_then(|builder| {
+                        builder
+                            .connect_timeout(endpoint.connect_timeout)
+                            .no_redirect()
+                            .build()
+                    })
+                    .context("building the model client")?,
+            ),
+        };
         Ok(Self {
             endpoint,
-            client,
+            chat_client,
+            usage,
             failed_rounds: 0,
             requests_sent: 0,
             answer_bytes: 0,
@@ -288,6 +336,69 @@ impl Session {
 
     async fn ask(&self, request: &Request, deadline: Instant) -> Result<String, String> {
         let endpoint = &self.endpoint;
+        let wall = nuclei::time::Instant::from_std(deadline);
+        let _permit = match nuclei::time::timeout_at(wall, endpoint.admission.admit()).await {
+            Ok(Ok(permit)) => permit,
+            Ok(Err(gents_inference::admission::BackendCallRefused::QueueFull)) => {
+                return Err("the model endpoint is busy; this request was not sent".to_owned())
+            }
+            Ok(Err(gents_inference::admission::BackendCallRefused::Closed)) => {
+                return Err("the model endpoint is not available".to_owned())
+            }
+            Err(_) => return Err("the model request timed out".to_owned()),
+        };
+        let selected = if let Some(visibility) = &endpoint.profile_visibility {
+            let check = check_profile_visibility(visibility, &endpoint.target);
+            match nuclei::time::timeout_at(wall, check).await {
+                Ok(Ok(inference)) => Some((visibility, inference)),
+                Ok(Err(_)) => return Err("the selected model profile is unavailable".to_owned()),
+                Err(_) => return Err("the model request timed out".to_owned()),
+            }
+        } else {
+            None
+        };
+        let exchange = async {
+            match &endpoint.target {
+                ModelTarget::Native => {
+                    let (visibility, inference) =
+                        selected.ok_or("the selected model profile is unavailable")?;
+                    native::ask(
+                        endpoint,
+                        visibility,
+                        &inference,
+                        request,
+                        self.usage.clone(),
+                    )
+                    .await
+                }
+                ModelTarget::ChatCompletions { url, api_key } => {
+                    let key = match selected {
+                        Some((visibility, inference)) => {
+                            runtime_key(visibility, &inference.backend)
+                                .await
+                                .map_err(|_| "the selected model profile is unavailable")?
+                        }
+                        None => None,
+                    };
+                    self.chat(request, url, key.as_deref().or(api_key.as_deref()))
+                        .await
+                }
+            }
+        };
+        let limit = (nuclei::time::Instant::now() + endpoint.request_timeout).min(wall);
+        match nuclei::time::timeout_at(limit, exchange).await {
+            Ok(result) => result,
+            Err(_) => Err("the model request timed out".to_owned()),
+        }
+    }
+
+    async fn chat(
+        &self,
+        request: &Request,
+        url: &str,
+        key: Option<&str>,
+    ) -> Result<String, String> {
+        let endpoint = &self.endpoint;
         let mut content = vec![json!({"type": "text", "text": request.prompt})];
         content.extend(request.images.iter().map(|image| {
             json!({"type": "image_url", "image_url": {"url": format!("data:{};base64,{}", image.mime, image.data_base64)}})
@@ -300,78 +411,51 @@ impl Session {
         body["max_tokens"] = json!(token_limit(request.max_tokens, endpoint.max_output_tokens));
         let body = serde_json::to_vec(&body)
             .map_err(|_| "the model request could not be encoded".to_owned())?;
-        let wall = nuclei::time::Instant::from_std(deadline);
-        let _permit = match nuclei::time::timeout_at(wall, endpoint.admission.admit()).await {
-            Ok(Ok(permit)) => permit,
-            Ok(Err(gents_inference::admission::BackendCallRefused::QueueFull)) => {
-                return Err("the model endpoint is busy; this request was not sent".to_owned())
-            }
-            Ok(Err(gents_inference::admission::BackendCallRefused::Closed)) => {
-                return Err("the model endpoint is not available".to_owned())
-            }
-            Err(_) => return Err("the model request timed out".to_owned()),
-        };
-        let mut runtime_key = None;
-        if let Some(visibility) = &endpoint.profile_visibility {
-            match nuclei::time::timeout_at(wall, check_profile_visibility(visibility)).await {
-                Ok(Ok(key)) => {
-                    runtime_key = key;
-                }
-                Ok(Err(_)) => return Err("the selected model profile is unavailable".to_owned()),
-                Err(_) => return Err("the model request timed out".to_owned()),
-            }
-        }
         let mut call = self
-            .client
-            .post(&endpoint.url)
+            .chat_client
+            .as_ref()
+            .ok_or("the model endpoint is not available")?
+            .post(url)
             .header(net::http::header::CONTENT_TYPE, "application/json")
             .body(body);
-        let private_key = runtime_key.as_deref().or(endpoint.api_key.as_deref());
-        if let Some(key) = private_key {
+        if let Some(key) = key {
             call = call.bearer_auth(key);
         }
-        let exchange = async {
-            let response = call.send().await.map_err(|error| {
-                if error.is_connect() {
-                    "the model endpoint could not be reached".to_owned()
-                } else {
-                    "the model request failed".to_owned()
-                }
-            })?;
-            let status = response.status();
-            if !status.is_success() {
-                return Err(format!(
-                    "the model endpoint answered HTTP {}",
-                    status.as_u16()
-                ));
+        let response = call.send().await.map_err(|error| {
+            if error.is_connect() {
+                "the model endpoint could not be reached".to_owned()
+            } else {
+                "the model request failed".to_owned()
             }
-            let mut response = response;
-            let mut bytes = Vec::new();
-            while let Some(chunk) = response
-                .chunk()
-                .await
-                .map_err(|_| "the model answer was cut off".to_owned())?
-            {
-                bytes.extend_from_slice(&chunk);
-                if bytes.len() > MAX_RESULT_BYTES * 2 {
-                    return Err("the model answer was too large".to_owned());
-                }
-            }
-            let answer: Value = serde_json::from_slice(&bytes)
-                .map_err(|_| "the model answer was not JSON".to_owned())?;
-            let text = answer_text(&answer).ok_or("the model answer had no text")?;
-            if text.len() > MAX_RESULT_BYTES {
-                return Err(format!(
-                    "the model answer is larger than {MAX_RESULT_BYTES} bytes"
-                ));
-            }
-            Ok(text)
-        };
-        let limit = (nuclei::time::Instant::now() + endpoint.request_timeout).min(wall);
-        match nuclei::time::timeout_at(limit, exchange).await {
-            Ok(result) => result,
-            Err(_) => Err("the model request timed out".to_owned()),
+        })?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(format!(
+                "the model endpoint answered HTTP {}",
+                status.as_u16()
+            ));
         }
+        let mut response = response;
+        let mut bytes = Vec::new();
+        while let Some(chunk) = response
+            .chunk()
+            .await
+            .map_err(|_| "the model answer was cut off".to_owned())?
+        {
+            bytes.extend_from_slice(&chunk);
+            if bytes.len() > MAX_RESULT_BYTES * 2 {
+                return Err("the model answer was too large".to_owned());
+            }
+        }
+        let answer: Value = serde_json::from_slice(&bytes)
+            .map_err(|_| "the model answer was not JSON".to_owned())?;
+        let text = answer_text(&answer).ok_or("the model answer had no text")?;
+        if text.len() > MAX_RESULT_BYTES {
+            return Err(format!(
+                "the model answer is larger than {MAX_RESULT_BYTES} bytes"
+            ));
+        }
+        Ok(text)
     }
 }
 

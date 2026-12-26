@@ -86,6 +86,7 @@ async fn an_unknown_outcome_is_rechecked_under_its_own_identity() -> anyhow::Res
         &reference.node_did,
         reference.requester_did.as_deref(),
         request_id,
+        None,
     )
     .await?;
     assert_eq!(request_rows.len(), 1);

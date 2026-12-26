@@ -41,6 +41,12 @@ describe("gathering a worker", () => {
     expect(workers[0]!.tools).toEqual([first, second, third]);
   });
 
+  it("keeps inspection out of a worker conversation", () => {
+    const read = worker("read", "Reviewer", "s1");
+    expect(gathered([worker("start", "Reviewer", "s1"), read])).toEqual([]);
+    expect(gathered([read, worker("read", "Reviewer", "s1")])).toEqual([]);
+  });
+
   it("keeps two workers apart", () => {
     const workers = gathered([
       worker("start", "Implementer", "s1"),
@@ -64,6 +70,19 @@ describe("gathering a worker", () => {
   it("gathers nothing from calls that reach no worker twice", () => {
     expect(gathered([])).toEqual([]);
     expect(gathered([read("a.rs"), worker("start", "Solo", "s9")])).toEqual([]);
+  });
+
+  it.each([
+    ["running", "stopping"],
+    ["error", "couldn’t stop"],
+    ["success", "interrupted"],
+  ])("reports an interrupt with status %s in the grouped story", (statusKind, verb) => {
+    expect(
+      workerStory([
+        worker("start", "Reviewer"),
+        { ...worker("interrupt", "Reviewer"), statusKind },
+      ]),
+    ).toBe(`started · ${verb}`);
   });
 
   it("tells the worker's story in the order it happened", () => {

@@ -15,7 +15,7 @@ use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;
 use std::path::Path;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Runtime};
+use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 /// Reads the facts `home_reset::local_setup_unfinished` judges: the configured
 /// home's recorded identity and this desktop's saved peers.
@@ -42,10 +42,22 @@ pub(super) async fn unfinished_local_setup(
     )
 }
 
+/// A full reset where no node runs beside this app retires only the app's
+/// own state, in process.
+pub(super) fn resets_client_only(state: &DesktopAppState) -> bool {
+    state.policy.managed_server != ManagedServerPolicy::Allowed
+}
+
 pub(super) async fn plan_state_reset(
     state: &DesktopAppState,
     full_reset: bool,
 ) -> Result<HomeResetPlan, BridgeError> {
+    if full_reset && resets_client_only(state) {
+        return plan_client_reset(
+            &state.policy.desktop_paths,
+            &resolve_user_home(dirs::home_dir())?,
+        );
+    }
     let runtime_home = state
         .policy
         .node_home
@@ -142,7 +154,8 @@ where
         HomeResetDisposition::Delete => None,
     };
 
-    if full_reset {
+    let hands_off = full_reset && !resets_client_only(state);
+    if hands_off {
         run_native(native_service(app, state)?, |service| {
             service_action(
                 &service,
@@ -180,7 +193,7 @@ where
     let settled = plan_state_reset(state, full_reset).await?;
     settled.check_confirmation(confirmation, disposition)?;
 
-    if full_reset {
+    if hands_off {
         let executable = resolve_service_executable(
             app,
             state.policy.desktop_paths.root(),
@@ -207,6 +220,10 @@ where
     let mut result = settled.retire(disposition, backup.as_deref())?;
     if let Some((home, _)) = retiring.as_ref() {
         result.retired_pairings = retire_desktop_pairing(state, home).await;
+    }
+    if full_reset {
+        result.browser_paths = webview_storage(app);
+        result.cleared_browser_paths = clear_browsing_data(app);
     }
     drop(_client);
     drop(_store_lock);
@@ -236,6 +253,39 @@ where
     );
     emit_status(app, state).await;
     Ok(result)
+}
+
+/// The browser storage an in-process client reset clears: one entry per
+/// webview window, as the preview lists it.
+pub(super) fn webview_storage<R>(app: &AppHandle<R>) -> Vec<String>
+where
+    R: Runtime,
+{
+    let mut labels: Vec<_> = app
+        .webview_windows()
+        .into_keys()
+        .map(|label| format!("webview:{label}"))
+        .collect();
+    labels.sort();
+    labels
+}
+
+/// Clears every webview's storage, reporting each window whose clearing
+/// completed. The page keeps running on what it already holds until it reloads.
+fn clear_browsing_data<R>(app: &AppHandle<R>) -> Vec<String>
+where
+    R: Runtime,
+{
+    app.webview_windows()
+        .into_iter()
+        .filter_map(|(label, window)| match window.clear_all_browsing_data() {
+            Ok(()) => Some(format!("webview:{label}")),
+            Err(error) => {
+                tracing::warn!(error = %error, window = %label, "browser storage could not be cleared");
+                None
+            }
+        })
+        .collect()
 }
 
 /// The desktop's own node store is retired in this same operation and the

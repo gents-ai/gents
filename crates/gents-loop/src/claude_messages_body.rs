@@ -21,6 +21,10 @@ pub use plan::{
 };
 pub use replay::*;
 
+/// Host-supplied ceiling for ClaudeBody.maxTokensOverride. Ordinary agent
+/// sampling limits are not overrides of the Claude catalog default.
+pub const MAX_TOKENS_OVERRIDE_PARAM: &str = "_gents_max_tokens_override";
+
 #[doc(hidden)]
 pub const ADVERTISED_REASONING_EFFORTS_PARAM: &str = "_gents_advertised_reasoning_efforts";
 
