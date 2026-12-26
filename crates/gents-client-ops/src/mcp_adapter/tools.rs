@@ -5,20 +5,17 @@ use std::time::Duration;
 
 use anyhow::{Context, Result};
 use gents_documents::views::agents::AgentList;
-use gents_protocol::mailbox_question::{MailboxQuestion, MailboxQuestionAnswer};
 use gents_protocol::mcp::{Tool, ToolAnnotations};
-use gents_protocol::operations::mailbox::{
-    MailboxListInput, MailboxListScope, MailboxReply, MailboxReplyRoute, MailboxReplySource,
-};
+use gents_protocol::operations::question::{QuestionListInput, QuestionListScope, QuestionView};
 use gents_protocol::operations::request::{
     DeliveryChoice, MessageSendInput, MessageSendRoute, RequestInterruptInput,
     RequestOperationError, RequestReceipt, RequestRef, RequestWaitInput,
 };
 use gents_protocol::operations::session::{SessionArchiveInput, SessionListInput, SessionRef};
+use gents_protocol::question::QuestionResponse;
 use gents_protocol::row::AgentRequestRow;
 use gents_protocol::session::{AgentSession, SessionScope};
-use gents_session::operations::{mailbox, request, session};
-use gents_session::session::mailbox::MailboxItem;
+use gents_session::operations::{question, request, session};
 use gents_session::session::{observe_request_output, CanonicalRequestOutput};
 use gents_session::views::requests::{RequestOrder, RequestRows};
 use gents_session::views::transcript::Scope;
@@ -35,6 +32,8 @@ const LONGEST_WAIT_SECS: u64 = 220;
 const DEFAULT_WAIT_SECS: u64 = 200;
 const WAIT_POLL_SECS: u64 = 2;
 const LONGEST_TEXT: usize = 20_000;
+/// The newest open questions a call lists.
+const MOST_QUESTIONS: u64 = 100;
 
 pub struct Adapter {
     access: ConfigAccess,
@@ -293,26 +292,17 @@ fn receipt(receipt: &RequestReceipt) -> Value {
     })
 }
 
-fn question(item: &MailboxItem) -> Result<Value> {
-    let asked = item
-        .payload
-        .as_deref()
-        .and_then(|payload| MailboxQuestion::from_payload(payload).ok());
-    let observed = mailbox::answer_observing(
-        MailboxReplySource::from(item),
-        MailboxQuestionAnswer::default(),
-    )?;
-    Ok(json!({
-        "question_id": item.doc_id,
-        "question_hash": observed.question_hash,
-        "session_id": item.session_id,
-        "agent_did": item.target_agent_did,
-        "kind": item.kind,
-        "title": item.title,
-        "summary": item.summary,
-        "question": asked,
-        "created_at": item.created_at,
-    }))
+/// A question as the tools show it. `question_id` is what `answer` takes.
+fn asked(question: &QuestionView) -> Value {
+    json!({
+        "question_id": question.doc_id,
+        "question_hash": question.question_hash,
+        "session_id": question.session_id,
+        "agent_did": question.reply_agent_did,
+        "title": question.title,
+        "question": question.question,
+        "created_at": question.created_at,
+    })
 }
 
 impl Adapter {
@@ -375,20 +365,21 @@ impl Adapter {
             .await?)
     }
 
+    /// The open questions put to this client, newest first.
     async fn questions(&self, session_id: Option<&str>) -> Result<Vec<Value>> {
-        mailbox::list(
+        Ok(question::list(
             &self.access,
-            &MailboxListInput {
-                scope: MailboxListScope::Waiting,
-                node_did: Some(self.node_did.clone()),
-                requester_did: None,
+            &QuestionListInput {
+                node_did: self.node_did.clone(),
+                scope: QuestionListScope::Open,
+                limit: MOST_QUESTIONS,
             },
         )
         .await?
         .iter()
-        .filter(|item| session_id.is_none() || item.session_id.as_deref() == session_id)
-        .map(question)
-        .collect()
+        .filter(|question| session_id.is_none() || question.session_id.as_deref() == session_id)
+        .map(asked)
+        .collect())
     }
 
     async fn status(&self, input: StatusInput) -> Result<Value> {
@@ -646,10 +637,12 @@ impl Adapter {
         )?)
     }
 
+    /// Sends the answer as the reply the CLI sends. Submit and the claim
+    /// decide whether it answers.
     async fn answer(&self, input: AnswerInput) -> Result<Value> {
-        let item = mailbox::get(&self.access, input.question_id.trim()).await?;
+        let question = question::get(&self.access, input.question_id.trim()).await?;
         anyhow::ensure!(
-            item.node_did == self.node_did,
+            question.node_did == self.node_did,
             "the question belongs to another node"
         );
         // The ID names an answer to this question, so one already used for
@@ -658,15 +651,15 @@ impl Adapter {
             .request_id
             .filter(|id| !id.trim().is_empty())
             .map(|id| {
-                let name = format!("mcp answer\0{}\0{}", item.doc_id, id.trim());
+                let name = format!("mcp answer\0{}\0{}", question.doc_id, id.trim());
                 uuid::Uuid::new_v5(&uuid::Uuid::NAMESPACE_OID, name.as_bytes()).to_string()
             });
         let held = request::recover_send(
             &self.access,
             &self.access.client_signer()?,
             &MessageSendRoute {
-                node_did: item.target_node_did.clone(),
-                session_id: item.session_id.clone(),
+                node_did: question.node_did.clone(),
+                session_id: question.session_id.clone(),
                 request_id: request_id.clone(),
             },
         )
@@ -674,26 +667,19 @@ impl Adapter {
         if let Some(held) = held {
             return Ok(receipt(&held));
         }
-        let asked = item
-            .payload
-            .as_deref()
-            .is_some_and(|payload| MailboxQuestion::from_payload(payload).is_ok());
-        let reply = if asked {
-            MailboxReply::Answer(MailboxQuestionAnswer {
+        anyhow::ensure!(
+            input.question_hash.as_deref() == Some(question.question_hash.as_str()),
+            "`question_hash` must be the question's as `status` or `read` shows it now"
+        );
+        let prepared = question::prepare_reply(
+            &question,
+            QuestionResponse {
                 option_ids: input.option_ids,
                 free_text: input.text,
-                skip: input.skip.then_some(true),
-                question_hash: input.question_hash,
-            })
-        } else {
-            MailboxReply::Text(input.text.context("this item takes `text`")?)
-        };
-        let prepared = mailbox::prepare_reply(
-            MailboxReplySource::from(&item),
-            reply,
-            &MailboxReplyRoute::default(),
+                skip: input.skip,
+            },
         )?;
-        let sent = crate::mailbox::send_reply(&self.access, prepared, request_id).await?;
+        let sent = crate::question::send_reply(&self.access, prepared, request_id).await?;
         Ok(receipt(&sent))
     }
 }

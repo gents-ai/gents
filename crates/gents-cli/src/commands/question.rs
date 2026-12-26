@@ -6,9 +6,8 @@ use gents_protocol::operations::question::{
     PreparedQuestionReply, QuestionListInput, QuestionListScope, QuestionOperationError,
     QuestionView,
 };
-use gents_protocol::operations::request::{MessageSendInput, RequestReceipt, RequestRef};
+use gents_protocol::operations::request::{RequestReceipt, RequestRef};
 use gents_protocol::question::QuestionResponse;
-use gents_protocol::request_input::RequestInput;
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_session::operations::question as operations;
 use gents_store::config_client::{ConfigAccess, GraphqlSubscription};
@@ -16,7 +15,7 @@ use gents_store::config_client::{ConfigAccess, GraphqlSubscription};
 use crate::cli::args::{QuestionAnswerArgs, QuestionCommand, QuestionItemArgs, QuestionListArgs};
 use crate::cli::output_format::OutputFormat;
 use crate::operation_failure::OperationFailure;
-use crate::request_helpers::{client_signer, request_ref};
+use crate::request_helpers::request_ref;
 use crate::{print_json, resolve_config_access};
 
 pub(crate) async fn dispatch(command: QuestionCommand) -> Result<()> {
@@ -226,32 +225,16 @@ async fn changed(changes: &mut Option<GraphqlSubscription>) {
     std::future::pending().await
 }
 
-/// Sends the reply as a request the question caused, in the session that
-/// asked it. Submit and the claim decide whether it answers.
+/// [`gents_client_ops::question::send_reply`], with the CLI's next command on a refusal.
 pub(crate) async fn send_reply(
     access: &ConfigAccess,
     prepared: PreparedQuestionReply,
 ) -> Result<RequestReceipt> {
-    let signer = client_signer(access)?;
-    let receipt = gents::operations::request::send(
-        access,
-        &signer,
-        MessageSendInput {
-            node_did: prepared.node_did,
-            session_id: Some(prepared.session_id),
-            agent_did: Some(prepared.agent_did),
-            content: prepared.content,
-            input: RequestInput {
-                question_reply: Some(prepared.question_reply),
-                ..Default::default()
-            },
-            mailbox_item_id: Some(prepared.question_doc_id),
-            ..Default::default()
-        },
+    Ok(
+        gents_client_ops::question::send_reply(access, prepared, None)
+            .await
+            .map_err(OperationFailure::from)?,
     )
-    .await
-    .map_err(OperationFailure::from)?;
-    Ok(receipt)
 }
 
 /// A refused question operation, shown with the command that corrects it.

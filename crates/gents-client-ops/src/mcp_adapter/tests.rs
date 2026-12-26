@@ -4,10 +4,6 @@
 use std::sync::Arc;
 
 use gents::client_test_support::ServedRuntimeHome;
-use gents_documents::mailbox_write_decl::{
-    canonical_mailbox_write_decl, MailboxAction, MailboxKind, MailboxNotificationPolicy,
-};
-use gents_documents::{DatastoreToolSurfaceDocument, SurfaceToolDecl};
 use gents_inference::test_support::scripted_backend::{
     ScriptedBackend, StreamPlan, StreamResponse,
 };
@@ -53,7 +49,6 @@ fn plan(marker: &str, responses: Vec<StreamResponse>) -> StreamPlan {
 
 fn backend() -> ScriptedBackend {
     let question = json!({
-        "version": 2,
         "prompt": "Which mooring?",
         "options": [
             {"id": "north", "label": ANSWERED},
@@ -74,12 +69,8 @@ fn backend() -> ScriptedBackend {
                 vec![
                     StreamResponse::tool_call(
                         "ask-1",
-                        "mailbox",
-                        json!({
-                            "argv": ["ask"],
-                            "options": {"title": "Pick a mooring", "question": question},
-                        })
-                        .to_string(),
+                        "ask",
+                        json!({"title": "Pick a mooring", "question": question}).to_string(),
                     ),
                     StreamResponse::text("Waiting for your choice."),
                 ],
@@ -97,43 +88,15 @@ impl Remote {
             .publish_delegating_agents(backend.endpoint(), MODEL)
             .await;
         let node_did = runtime.node_did();
-        let mut declaration = canonical_mailbox_write_decl();
-        declaration.notification = Some(MailboxNotificationPolicy {
-            kind: MailboxKind::Ask,
-            action: MailboxAction::StartRequest,
-            ..Default::default()
-        });
         runtime
             .apply_as_user(
-                "test.mcp_adapter.questions",
-                vec![
-                    (
-                        Collection::DatastoreToolSurface,
-                        serde_json::to_value(DatastoreToolSurfaceDocument {
-                            surface_id: "questions".into(),
-                            node_did: node_did.into(),
-                            display_name: None,
-                            enabled: true,
-                            entries: Some(vec![SurfaceToolDecl::Create(declaration)]),
-                            created_at: None,
-                            tags: vec![],
-                        })
-                        .unwrap(),
-                    ),
-                    (
-                        Collection::DefaultAgentSelection,
-                        json!({
-                            "node_did": node_did, "default_agent_did": lead.agent_did,
-                        }),
-                    ),
-                    (
-                        Collection::Tools,
-                        json!({
-                            "node_did": node_did, "tools_id": "lead-tools",
-                            "datastore": {"datastore_tool_surface_ids": ["questions"]},
-                        }),
-                    ),
-                ],
+                "test.mcp_adapter.default_agent",
+                vec![(
+                    Collection::DefaultAgentSelection,
+                    json!({
+                        "node_did": node_did, "default_agent_did": lead.agent_did,
+                    }),
+                )],
             )
             .await;
         let running = runtime.boot().await;
@@ -399,14 +362,21 @@ async fn a_question_is_answered_once_as_it_was_read() {
         .await;
     let question = &asked["questions"][0];
     assert_eq!(question["question"]["prompt"], "Which mooring?", "{asked}");
+    assert_eq!(question["title"], "Pick a mooring", "{asked}");
+    assert_eq!(question["session_id"], opened["session_id"], "{asked}");
+    let listed = remote.call("status", json!({})).await;
+    assert_eq!(listed["questions"], json!([question]), "{listed}");
 
     let mut answer = json!({
         "question_id": question["question_id"],
         "option_ids": ["north"],
         "request_id": "asking",
     });
-    let unread = remote.raw("answer", answer.clone()).await;
-    assert_eq!(unread["isError"], true, "{unread}");
+    for unread in [json!(null), json!("another-hash")] {
+        answer["question_hash"] = unread;
+        let refused = remote.raw("answer", answer.clone()).await;
+        assert_eq!(refused["isError"], true, "{refused}");
+    }
     answer["question_hash"] = question["question_hash"].clone();
     let sent = remote.call("answer", answer.clone()).await;
     assert_eq!(sent["session_id"], opened["session_id"]);
