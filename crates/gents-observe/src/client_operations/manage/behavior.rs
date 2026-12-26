@@ -24,7 +24,6 @@ pub async fn upsert_agent_with_publication_on(
     document: &AgentDocument,
     context_patch: Option<&gents_protocol::operations::agent::AgentContextPatch>,
     observer: std::sync::Arc<dyn gents_store::config_client::AgentPublicationObserver>,
-    policy: &dyn gents_store::local::ToolSourcePolicy,
 ) -> Result<()> {
     use gents_protocol::agent_identity::AgentIdentityBinding;
     use gents_session::operations::agent::{observe, put_in_txn};
@@ -87,7 +86,7 @@ pub async fn upsert_agent_with_publication_on(
                     owner,
                     std::slice::from_ref(&candidate),
                     &error,
-                    policy,
+                    None,
                 )
                 .await
                 {

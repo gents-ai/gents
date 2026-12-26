@@ -142,7 +142,6 @@ impl Fixture {
             &self.document(Some("journaled"))?,
             None,
             self.publication(journal),
-            &gents_tools::surface::ToolCeiling::meta_only(),
         )
         .await
     }

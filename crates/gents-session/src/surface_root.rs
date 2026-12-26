@@ -43,9 +43,7 @@ pub use tenant_ceiling::{
     ENGINEER_MAILBOX_SURFACE_ID, NODE_ONLY_SELF_CONFIG_CATEGORIES,
 };
 pub use timeouts::{BackgroundTimeoutPolicy, BackgroundTimeouts, BoundedTimeout, ToolTimeouts};
-pub use tool_operations::{
-    configured_tool_selection, ToolNodeOperationPolicy, ToolNodeOperationSource,
-};
+pub use tool_operations::{configured_tool_selection, ToolNodeOperationPolicy};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize)]
 pub struct SelfConfigProcessCeiling {

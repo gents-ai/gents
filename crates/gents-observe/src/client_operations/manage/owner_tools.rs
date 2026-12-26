@@ -67,7 +67,7 @@ pub async fn select_agent_tools_on(
                 clearing: false,
                 context_id: None,
             }];
-            match refusal_for_error(access, node, &candidates, &error, ceiling).await {
+            match refusal_for_error(access, node, &candidates, &error, Some(ceiling)).await {
                 Some(refusal) => Err(failure(refusal, error)),
                 None => Err(error),
             }
@@ -287,7 +287,7 @@ pub(super) async fn refusal_for_error(
     node_did: &str,
     candidates: &[Candidate],
     error: &anyhow::Error,
-    ceiling: &dyn ToolSourcePolicy,
+    ceiling: Option<&dyn ToolSourcePolicy>,
 ) -> Option<OwnerToolsRefusal> {
     if candidates.is_empty() || !projection_denied(error) {
         return None;
@@ -368,7 +368,7 @@ async fn load_facts(
     access: &ConfigAccess,
     node_did: &str,
     candidates: &[Candidate],
-    ceiling: &dyn ToolSourcePolicy,
+    ceiling: Option<&dyn ToolSourcePolicy>,
 ) -> Result<(String, Vec<CandidateFacts>)> {
     access
         .transact_readonly("client.owner_tools.read", |txn| {
@@ -453,7 +453,7 @@ async fn sources(
     node: &str,
     id: Option<&str>,
     replacement: Option<&Value>,
-    policy: &dyn ToolSourcePolicy,
+    policy: Option<&dyn ToolSourcePolicy>,
 ) -> Result<Vec<ProjectedOperationSource>> {
     let Some(id) = id else { return Ok(Vec::new()) };
     let stored;
@@ -466,8 +466,7 @@ async fn sources(
             &stored
         }
     };
-    let ids = policy
-        .selected_surfaces(node, tools)
+    let ids = gents_session::surface_root::tool_operations::selected_surfaces(node, tools)
         .context("cannot resolve Tools surfaces")?;
     let refs = ids.iter().map(String::as_str).collect::<Vec<_>>();
     let surfaces = if refs.is_empty() {
@@ -478,7 +477,10 @@ async fn sources(
             .into_values()
             .collect()
     };
-    policy.node_operation_sources(tools, &surfaces)
+    if let Some(policy) = policy {
+        return policy.node_operation_sources(tools, &surfaces);
+    }
+    gents_session::surface_root::tool_operations::configured_sources(tools, &surfaces)
 }
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+use gents_store::local::ProjectedOperationSource;
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::builtin::defra_query::CollectionScope;
@@ -6,7 +7,7 @@ use gents_documents::{
     AgentTargetDocument, AgentToolConfig, QueryToolDecl, UpdateToolDecl, WriteToolDecl,
     WriteToolField,
 };
-use gents_session::surface_root::{ToolNodeOperationPolicy, ToolNodeOperationSource};
+use gents_session::surface_root::ToolNodeOperationPolicy;
 
 use super::selection::ResolvedToolSelection;
 use gents_documents::{BashMode, FileToolMode};
@@ -250,7 +251,7 @@ impl ToolPolicySurface {
     pub fn covered_node_operation_sources(
         &self,
         pack_install: bool,
-    ) -> Vec<ToolNodeOperationSource> {
+    ) -> Vec<ProjectedOperationSource> {
         let self_config = self.include_self_config();
         ToolNodeOperationPolicy {
             schema_management: self.schema_management,
@@ -395,19 +396,12 @@ impl ToolPolicySurface {
             )
         };
 
-        let self_config_categories = if !selection.enable_self_config {
-            EndpointScope::none()
+        let operations = ToolNodeOperationPolicy::from_selection(selection);
+        let self_config_categories = if selection.enable_self_config {
+            EndpointScope::<String, ()>::only_units(operations.self_config_categories)
         } else {
-            match &selection.self_config_categories {
-                None => EndpointScope::<String, ()>::only_units(
-                    gents_documents::patch::DEFAULT_SELF_CONFIG_CATEGORIES
-                        .iter()
-                        .map(|category| category.to_string()),
-                ),
-                Some(categories) => self_config_category_scope(categories),
-            }
+            EndpointScope::none()
         };
-
         Self {
             file: selection.file_tools,
             bash: ToolPolicyBash {
@@ -443,14 +437,14 @@ impl ToolPolicySurface {
                     .unwrap_or(false),
             },
             meta: selection.enable_meta_tools,
-            goal_tools: selection.enable_goal_tools,
+            goal_tools: operations.goal_tools,
             goal_create: selection.enable_goal_creation,
             defra_query: selection.enable_defra_query,
             self_config: selection.enable_self_config,
-            schema_management: selection.enable_schema_tool,
+            schema_management: operations.schema_management,
             p2p_read: selection.enable_p2p_tool,
             p2p_mutate: selection.enable_p2p_mutations,
-            session_history: selection.enable_session_history_tool,
+            session_history: operations.session_history,
             memory: selection.enable_memory_tool,
             external_import: selection.enable_external_import_tool,
             context_budget: selection.enable_context_budget,
