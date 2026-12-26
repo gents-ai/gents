@@ -39,14 +39,14 @@ crypto-common-c65f7effa3be6d31 = { package = "crypto-common", version = "0.1", d
 ctutils = { version = "0.4", default-features = false, features = ["subtle"] }
 curve25519-dalek = { version = "5", default-features = false, features = ["alloc", "digest", "precomputed-tables", "zeroize"] }
 data-encoding = { version = "2" }
-defra-pinc = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "16d811298cbc85b3f0e3d6f6f1b8c524403f712e", default-features = false, features = ["hub"] }
+defra-pinc = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "5aa145b8c6937ff57365fb5c6ebd4a7b9d1e3dad", default-features = false, features = ["hub"] }
 deranged = { version = "0.5", features = ["powerfmt", "serde"] }
 derive_more = { version = "2", features = ["add", "add_assign", "as_ref", "deref", "deref_mut", "display", "from", "from_str", "index", "index_mut", "into", "into_iterator", "is_variant", "not"] }
 digest-93f6ce9d446188ac = { package = "digest", version = "0.10", features = ["oid", "std"] }
 digest-a6292c17cd707f01 = { package = "digest", version = "0.11", features = ["alloc", "mac", "oid", "zeroize"] }
 ed25519 = { version = "3", default-features = false, features = ["alloc", "serde"] }
 ed25519-dalek = { version = "3", features = ["alloc", "serde"] }
-edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "16d811298cbc85b3f0e3d6f6f1b8c524403f712e", default-features = false, features = ["testing"] }
+edge = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "5aa145b8c6937ff57365fb5c6ebd4a7b9d1e3dad", default-features = false, features = ["testing"] }
 fastrand = { version = "2" }
 fnv = { version = "1" }
 foldhash = { version = "0.2" }
@@ -67,7 +67,7 @@ hyper = { version = "1", features = ["http1", "http2", "server"] }
 icu_properties = { version = "2" }
 idna = { version = "1" }
 indexmap = { version = "2", features = ["serde"] }
-inputs = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "16d811298cbc85b3f0e3d6f6f1b8c524403f712e", default-features = false, features = ["embedding-http"] }
+inputs = { git = "https://github.com/sourcenetwork/defradb.rs.git", rev = "5aa145b8c6937ff57365fb5c6ebd4a7b9d1e3dad", default-features = false, features = ["embedding-http"] }
 itertools = { version = "0.14" }
 lazy_static = { version = "1", default-features = false, features = ["spin_no_std"] }
 libc = { version = "0.2", features = ["extra_traits"] }
