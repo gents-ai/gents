@@ -189,7 +189,9 @@ inductive DeclaredFence where
   (the schema directives and every production write of
   `relationships_pending` as true) and
   `agent_reachable_surfaces_never_detach_or_delete_a_session` (every
-  production delete of an `AgentSession`). -/
+  production delete of an `AgentSession`). A delegated User's removal of a
+  reader or replier (Tools.SessionCustody.sessionGrantRemoval) leaves this
+  binding intact. -/
   | immutableBinding
   deriving DecidableEq, Repr
 

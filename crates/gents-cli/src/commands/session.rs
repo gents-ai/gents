@@ -44,6 +44,7 @@ async fn session_access(command: SessionAccessCommand) -> Result<()> {
             )
             .await
             .map_err(OperationFailure::from)?;
+            close_offline_access(access).await;
             print_json(&receipt)
         }
         SessionAccessCommand::Revoke(args) => {
@@ -58,11 +59,16 @@ async fn session_access(command: SessionAccessCommand) -> Result<()> {
             )
             .await
             .map_err(OperationFailure::from)?;
+            close_offline_access(access).await;
             print_json(&receipt)
         }
         SessionAccessCommand::List(args) => {
-            let (access, _) =
-                resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+            let (access, _) = resolve_config_access_for(
+                args.home.as_deref(),
+                args.graphql.as_deref(),
+                Some("gents sessions access"),
+            )
+            .await?;
             let session = match args.session.as_deref() {
                 Some(session_id) => Some(SessionRef {
                     node_did: resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?,
@@ -80,6 +86,7 @@ async fn session_access(command: SessionAccessCommand) -> Result<()> {
             )
             .await
             .map_err(OperationFailure::from)?;
+            close_offline_access(access).await;
             print_json(&json!({"count": grants.len(), "items": grants}))
         }
     }
@@ -88,7 +95,12 @@ async fn session_access(command: SessionAccessCommand) -> Result<()> {
 async fn session_access_target(
     args: &SessionAccessArgs,
 ) -> Result<(gents_store::config_client::ConfigAccess, SessionRef)> {
-    let (access, _) = resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+    let (access, _) = resolve_config_access_for(
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        Some("gents sessions access"),
+    )
+    .await?;
     let node_did = resolve_node_did(args.home.as_deref(), args.node_did.as_deref())?;
     Ok((
         access,

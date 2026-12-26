@@ -44,6 +44,8 @@ private def variants : List (String × AnswerScope × ReplyEnvelope × ReplyEvid
   , ("reply-denied", .requester_only, baselineEnvelope, { baselineReply with replyAuthorized := false })
   , ("session-replier", .session_repliers, baselineEnvelope,
       { baselineReply with signerDid := "replier" })
+  , ("session-replier-revoked", .session_repliers, baselineEnvelope,
+      { baselineReply with signerDid := "replier" })
   , ("session-replier-denied", .session_repliers, baselineEnvelope,
       { baselineReply with signerDid := "replier", replyAuthorized := false })
   , ("automated", .requester_only, baselineEnvelope, { baselineReply with interactive := false })
@@ -81,7 +83,8 @@ structure ClaimInput where
   agentDid : String
   sessionId : String
   authenticated : Bool
-  replyAuthorized : Bool
+  mailboxUpdate : Bool
+  activeGrant : Bool
   interactive : Bool
   deriving Lean.ToJson
 
@@ -102,7 +105,7 @@ private def claimInput (item : Item) (name : String) (envelope : ReplyEnvelope)
     sourceDocId := reply.sourceDocId, requesterDid := reply.requesterDid, nodeDid := reply.nodeDid
     signerDid := reply.signerDid, answerScope := item.answerScope,
     agentDid := reply.agentDid, sessionId := reply.sessionId, authenticated := reply.authenticated
-    replyAuthorized := reply.replyAuthorized, interactive := reply.interactive }
+    mailboxUpdate := reply.replyAuthorized, activeGrant := name != "session-replier-revoked", interactive := reply.interactive }
 
 private def claimOf (i : ClaimInput) : ClaimOutput :=
   let post := claimReply? (baselineItem i.status i.resolvedDocId i.answerScope)
@@ -113,7 +116,8 @@ private def claimOf (i : ClaimInput) : ClaimOutput :=
       requesterDid := i.requesterDid, signerDid := i.signerDid,
       nodeDid := i.nodeDid, agentDid := i.agentDid
       sessionId := i.sessionId, authenticated := i.authenticated
-      replyAuthorized := i.replyAuthorized, interactive := i.interactive }
+      replyAuthorized := replyAuthority i.answerScope i.signerDid i.requesterDid
+        i.mailboxUpdate i.activeGrant, interactive := i.interactive }
   { accepted := post.isSome
     postStatus := post.map Item.status
     postResolvedDocId := post.map Item.resolvedDocId

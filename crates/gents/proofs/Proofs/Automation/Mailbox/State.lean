@@ -63,6 +63,16 @@ inductive AnswerScope where
   | session_repliers
   deriving DecidableEq, Repr
 
+/-- A first reply needs mailbox update permission. A non-requester answering
+as a session replier also needs an active grant for the bound session. -/
+def replyAuthority (scope : AnswerScope) (signer requester : String)
+    (mailboxUpdate activeGrant : Bool) : Bool :=
+  mailboxUpdate && (scope != .session_repliers || signer == requester || activeGrant)
+
+theorem revoked_replier_cannot_answer (signer requester : String) (h : signer ≠ requester) :
+    replyAuthority .session_repliers signer requester true false = false := by
+  simp [replyAuthority, h]
+
 def answerAllowed (scope : AnswerScope) (signer requester : String)
     (replyAuthorized : Bool) : Bool :=
   replyAuthorized && signer ≠ "" &&

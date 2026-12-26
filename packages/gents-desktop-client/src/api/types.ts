@@ -228,6 +228,12 @@ export type DesktopApiAdapter = {
     disposition?: HomeResetDisposition,
     fullReset?: boolean,
   ) => Promise<ManagedServerResetResult>;
+  /** Present where no node runs beside this app: previews, or with a
+      confirmation retires, the app's identity, node connections and history. */
+  resetClient?: (
+    confirmation?: string,
+    disposition?: HomeResetDisposition,
+  ) => Promise<ManagedServerResetResult>;
   repairManagedServer?: () => Promise<ManagedServerRepairResult>;
   quitDesktop?: () => Promise<void>;
   validateManagedServerRoot?: (path: string) => Promise<string>;
@@ -275,6 +281,7 @@ export type DesktopApiAdapter = {
   removeRuntime: (nodeDid: string) => Promise<RuntimeRemoveResponse>;
   renameRuntime: (nodeDid: string, label: string) => Promise<DesktopClientSnapshot>;
   requestRuntimeAccess: (serverAddress: string) => Promise<ClientAccessRequestView>;
+  createRuntimeInvite: (nodeDid: string) => Promise<string>;
   listRuntimeAccess: (nodeDid: string) => Promise<ClientAccessRequestView[]>;
   decideRuntimeAccess: (request: RuntimeAccessDecisionRequest) => Promise<ClientAccessRequestView>;
   /** Take the shared home over on this device with the account key, once the device that ran it is lost. */
@@ -646,7 +653,8 @@ export type JoinRequestCommand =
   | "listJoinRequests"
   | "decideJoinRequest"
   | "listJoinMembers"
-  | "readJoinHistory";
+  | "readJoinHistory"
+  | "createRuntimeInvite";
 
 export type HostAccessCommand =
   | "listAllowedFolders"

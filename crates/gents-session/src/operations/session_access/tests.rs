@@ -6,26 +6,7 @@ use gents_store::graphql::escape_graphql_string;
 use gents_store::identity::{KeyIdentity, NodeIdentity};
 use gents_store::test_support::grant_operator_user;
 
-async fn delegated_local_access(
-    home: &gents_documents::test_support::SignedHome,
-    identity: &dyn NodeIdentity,
-) -> ConfigAccess {
-    let endpoint = match home.store.client_access(identity) {
-        ConfigAccess::Graphql(endpoint) => endpoint,
-        _ => unreachable!("TestStore serves a GraphQL client endpoint"),
-    };
-    let authorization = endpoint
-        .client_authorization()
-        .await
-        .unwrap()
-        .expect("a held client identity mints authorization");
-    ConfigAccess::local_as(
-        home.store.node.clone(),
-        identity::Did::new(identity.did()).unwrap(),
-    )
-    .with_client_authorization(authorization)
-    .unwrap()
-}
+use crate::test_support::delegated_local_access;
 
 async fn session_visible(access: &ConfigAccess, session_doc: &str) -> bool {
     let query = format!(
@@ -100,6 +81,19 @@ async fn session_access_grants_lists_revokes_and_revives_native_roles() {
     };
 
     assert!(!session_visible(&grantee_access, &session_doc).await);
+
+    let ConfigAccess::Graphql(endpoint) = home.store.client_access(&home.user) else {
+        unreachable!("TestStore serves a GraphQL client endpoint");
+    };
+    let routed = ConfigAccess::local_as(
+        home.store.node.clone(),
+        identity::Did::new(home.user.did()).unwrap(),
+    )
+    .with_client_signed_writes_through(endpoint)
+    .unwrap();
+    let reader_input = access_input(reference.clone(), grantee.did(), SessionAccessRole::Reader);
+    let fault = grant(&routed, &reader_input).await.unwrap_err();
+    assert!(gents_store::config_client::runtime_route::is_runtime_route_error(&fault));
 
     let reader = grant(
         &owner_local,

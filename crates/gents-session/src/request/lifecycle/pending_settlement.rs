@@ -92,7 +92,11 @@ pub(crate) async fn expire_pending_in_txn(
             .set(fields::LIFECYCLE_STATE, transition.to().as_str())
             .set(fields::FAILURE_REASON, "Stale")
             .set(fields::TERMINALIZED_AT, terminalized_at)
-            .set(fields::TERMINAL_REDRIVE_ATTEMPTS, 0_i32),
+            .set(fields::TERMINAL_REDRIVE_ATTEMPTS, 0_i32)
+            .set(
+                fields::TERMINAL_OUTPUT,
+                serde_json::to_value(gents_protocol::output::TerminalOutput::NoMessage)?,
+            ),
     )
     .filter(Filter::eq(fields::DOC_ID, doc_id))
     .filter(Filter::eq(fields::NODE_DID, node_did))

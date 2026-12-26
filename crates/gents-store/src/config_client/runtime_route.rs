@@ -11,8 +11,8 @@ pub enum RuntimeRouteError {
     UnsafeEndpoint,
     #[error("runtime endpoint has no GraphQL path")]
     MissingGraphqlPath,
-    #[error(transparent)]
-    Authorization(#[from] ConfigClientError),
+    #[error(fmt = gents_protocol::error_chain::held)]
+    Authorization(#[source] ConfigClientError),
     #[error("runtime request failed")]
     Request(#[from] net::Error),
     #[error("runtime rejected the request ({status}): {message}")]
@@ -24,6 +24,13 @@ pub enum RuntimeRouteError {
     ResponseTooLarge,
     #[error("invalid runtime response")]
     InvalidResponse(#[source] serde_json::Error),
+}
+
+pub fn is_runtime_route_error(error: &(dyn std::error::Error + 'static)) -> bool {
+    gents_protocol::error_chain::find_map_source(error, |cause| {
+        cause.downcast_ref::<RuntimeRouteError>()
+    })
+    .is_some()
 }
 
 pub async fn post_runtime_json<B, T>(
@@ -55,7 +62,8 @@ where
         .build()?;
     let mut response = endpoint
         .send_resolving(|endpoint| endpoint.authorize(client.post(url.clone()).json(body)))
-        .await??;
+        .await
+        .map_err(RuntimeRouteError::Authorization)??;
     let status = response.status();
     if response
         .content_length()

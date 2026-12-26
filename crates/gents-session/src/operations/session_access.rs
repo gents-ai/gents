@@ -133,6 +133,14 @@ async fn load_session_in_txn(
     let [row] = rows.as_slice() else {
         anyhow::bail!("session access target was not found or was ambiguous");
     };
+    let owner = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+        txn,
+        &reference.node_did,
+        &reference.session_id,
+    )
+    .await?
+    .context("session access target disappeared")?;
+    crate::session::touch_session_in_txn(txn, &owner, &Utc::now().to_rfc3339()).await?;
     Ok(SessionTarget {
         doc_id: row["_docID"]
             .as_str()
@@ -304,8 +312,8 @@ pub async fn grant(
     access: &ConfigAccess,
     input: &SessionAccessInput,
 ) -> Result<SessionAccessReceipt, SessionOperationError> {
-    match access {
-        ConfigAccess::Graphql(endpoint) => gents_store::config_client::post_runtime_json(
+    match access.runtime_write_endpoint() {
+        Some(endpoint) => gents_store::config_client::post_runtime_json(
             endpoint,
             gents_protocol::operations::session::SESSION_ACCESS_GRANT_PATH,
             input,
@@ -313,8 +321,7 @@ pub async fn grant(
         )
         .await
         .map_err(passthrough),
-        #[cfg(feature = "embedded-node")]
-        ConfigAccess::Local(_) => grant_local(access, input).await,
+        None => grant_local(access, input).await,
     }
 }
 
@@ -363,8 +370,8 @@ pub async fn revoke(
     access: &ConfigAccess,
     input: &SessionAccessInput,
 ) -> Result<SessionAccessRevokeReceipt, SessionOperationError> {
-    match access {
-        ConfigAccess::Graphql(endpoint) => gents_store::config_client::post_runtime_json(
+    match access.runtime_write_endpoint() {
+        Some(endpoint) => gents_store::config_client::post_runtime_json(
             endpoint,
             gents_protocol::operations::session::SESSION_ACCESS_REVOKE_PATH,
             input,
@@ -372,8 +379,7 @@ pub async fn revoke(
         )
         .await
         .map_err(passthrough),
-        #[cfg(feature = "embedded-node")]
-        ConfigAccess::Local(_) => revoke_local(access, input).await,
+        None => revoke_local(access, input).await,
     }
 }
 
@@ -403,13 +409,8 @@ pub async fn revoke_local(
                     .actor_did()
                     .context("session access revocation requires an authenticated actor")?
                     .to_owned();
-                txn.delete_actor_relationship(
-                    "AgentSession",
-                    &session.doc_id,
-                    role.as_str(),
-                    subject,
-                )
-                .await?;
+                txn.delete_session_grant(&session.doc_id, role, subject)
+                    .await?;
                 if role == SessionAccessRole::Replier {
                     set_session_mailbox_responders_in_txn(txn, &session, subject, false).await?;
                 }

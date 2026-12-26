@@ -1,5 +1,6 @@
 import Proofs.Automation.Mailbox.Operations
 import Proofs.Automation.Mailbox.State
+import Proofs.Automation.Mailbox.Notification
 import Proofs.Automation.RuntimeReconcile.State
 import Proofs.Automation.Triggers.ManualRun
 import Proofs.Automation.Triggers.CommandRun
@@ -66,6 +67,7 @@ end MaterializedLineage
 
 attribute [conformance_function]
   ProcessState.next
+  Mailbox.Notification.sameAnswerScope
   Mailbox.Status.terminal
   Mailbox.Operations.serves
   Mailbox.Operations.dismissDecision

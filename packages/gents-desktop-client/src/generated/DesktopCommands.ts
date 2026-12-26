@@ -68,6 +68,7 @@ import type { GoalSubmissionRecovery } from "./GoalSubmissionRecovery.js";
 import type { GrokLoginRequest } from "./GrokLoginRequest.js";
 import type { GrokLoginResult } from "./GrokLoginResult.js";
 import type { HomeRecoveryRequest } from "./HomeRecoveryRequest.js";
+import type { HomeResetDisposition } from "./HomeResetDisposition.js";
 import type { InferenceBackendRecommendationRequest } from "./InferenceBackendRecommendationRequest.js";
 import type { InferenceDiscoveryRequest } from "./InferenceDiscoveryRequest.js";
 import type { InferenceDiscoveryResult } from "./InferenceDiscoveryResult.js";
@@ -205,6 +206,7 @@ export type DesktopCommands = {
   desktop_chat_send: { args: { request: ChatSendRequest }; result: ChatSendResult };
   desktop_claude_login: { args: { request: ClaudeLoginRequest }; result: ClaudeLoginResult };
   desktop_claude_login_cancel: { args: Record<string, never>; result: void };
+  desktop_client_reset: { args: { confirmation?: string | null; disposition?: HomeResetDisposition | null }; result: ManagedServerResetResult };
   desktop_client_shutdown: { args: Record<string, never>; result: DesktopClientSnapshot };
   desktop_client_snapshot: { args: Record<string, never>; result: DesktopClientSnapshot };
   desktop_client_start: { args: Record<string, never>; result: DesktopClientSnapshot };
@@ -313,6 +315,7 @@ export type DesktopCommands = {
   desktop_runtime_access_decide: { args: { request: RuntimeAccessDecisionRequest }; result: ClientAccessRequestView };
   desktop_runtime_access_list: { args: { nodeDid: string }; result: Array<ClientAccessRequestView> };
   desktop_runtime_access_request: { args: { request: RuntimeAccessConnectRequest }; result: ClientAccessRequestView };
+  desktop_runtime_invite_create: { args: { nodeDid: string }; result: string };
   desktop_runtime_remove: { args: { nodeDid: string }; result: RuntimeRemoveResponse };
   desktop_runtime_rename: { args: { nodeDid: string; label: string }; result: DesktopClientSnapshot };
   desktop_schedule_delete: { args: { request: ScheduleDeleteRequest }; result: DesktopClientSnapshot };

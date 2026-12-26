@@ -36,6 +36,7 @@ pub mod client_request_input;
 pub mod client_signed_agent;
 pub mod client_signed_socket;
 mod device_group;
+pub use device_group::AccountSigningError;
 #[cfg(feature = "embedded-node")]
 pub mod placement_fence;
 #[cfg(feature = "vera")]
@@ -1091,6 +1092,16 @@ impl ConfigAccess {
             Self::Local(local) => local
                 .client_endpoint()
                 .map_or(WriteRoute::Local(local), WriteRoute::Http),
+        }
+    }
+
+    /// The endpoint for an operation served by the runtime, including
+    /// client-signed writes from an embedded access with a loopback route.
+    pub fn runtime_write_endpoint(&self) -> Option<&GraphqlEndpoint> {
+        match self.write_route() {
+            WriteRoute::Http(endpoint) => Some(endpoint),
+            #[cfg(feature = "embedded-node")]
+            WriteRoute::Local(_) => None,
         }
     }
 

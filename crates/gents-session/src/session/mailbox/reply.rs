@@ -69,11 +69,9 @@ pub(crate) async fn claim_reply_in_txn(
     } else {
         false
     };
-    let reply_authorized = if !mailbox_authorized {
-        false
-    } else if item.parsed_answer_scope() == MailboxAnswerScope::SessionRepliers
-        && signer_did != item.requester_did
-    {
+    let needs_grant = item.parsed_answer_scope() == MailboxAnswerScope::SessionRepliers
+        && signer_did != item.requester_did;
+    let active_grant = if mailbox_authorized && needs_grant {
         let session_id = item.session_id.as_deref().unwrap_or_default();
         !session_id.is_empty()
             && super::session_replier_is_active_in_txn(
@@ -84,8 +82,9 @@ pub(crate) async fn claim_reply_in_txn(
             )
             .await?
     } else {
-        true
+        false
     };
+    let reply_authorized = reply_authority(item, &signer_did, mailbox_authorized, active_grant);
     let signed_request = AgentRequest::try_from(record)?;
     let now_time = chrono::Utc::now();
     let deadline_valid = match item.deadline_at.as_deref() {
@@ -147,6 +146,18 @@ pub(super) struct ReplyClaimPost {
     pub(super) resolved_doc_id: String,
     pub(super) responded_by: Option<String>,
     pub(super) consumes: bool,
+}
+
+pub(super) fn reply_authority(
+    item: &MailboxItem,
+    signer: &str,
+    mailbox_update: bool,
+    active_grant: bool,
+) -> bool {
+    mailbox_update
+        && (item.parsed_answer_scope() != MailboxAnswerScope::SessionRepliers
+            || signer == item.requester_did
+            || active_grant)
 }
 
 pub(super) fn validate_reply_claim(

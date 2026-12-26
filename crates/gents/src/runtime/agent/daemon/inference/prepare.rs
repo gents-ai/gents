@@ -52,6 +52,7 @@ pub(super) struct PreparedInference {
 
 #[derive(Clone)]
 struct TurnCompaction {
+    observation: std::sync::Weak<gents_inference::inference_observation::InferenceObservationGuard>,
     compactor: Arc<dyn ReductionEngine>,
     options: ReductionOptions,
     node: Arc<defra_node::Node>,
@@ -101,6 +102,7 @@ fn compact_turn(
     >,
 > {
     let TurnCompaction {
+        observation,
         compactor,
         mut options,
         node,
@@ -180,14 +182,17 @@ fn compact_turn(
         options.provider_call.admission = Some(call_admission.clone());
         options.provider_call.capture = compaction_request.provider_call.capture.clone();
         options.provider_call.files = compaction_request.provider_call.files.clone();
-        let result = compactor
-            .reduce(
-                native_messages,
-                turn_context_window,
-                &options,
-                compaction_request.admission,
-            )
-            .await;
+        let result = {
+            let _compacting = observation.upgrade().map(|owner| owner.begin_compaction());
+            compactor
+                .reduce(
+                    native_messages,
+                    turn_context_window,
+                    &options,
+                    compaction_request.admission,
+                )
+                .await
+        };
         let producer_join = call_admission.current_join();
         let result = result?;
         let producer_call = producer_join
@@ -399,6 +404,11 @@ impl AgentDaemon {
             preparation.prior_file_activity.clone(),
         ));
         loop_config.turn_compactor = Some(turn_compactor_callback(TurnCompaction {
+            observation: preparation
+                .inference_observation
+                .as_ref()
+                .map(Arc::downgrade)
+                .unwrap_or_default(),
             compactor: turn_compactor,
             options: turn_compaction_options,
             node: turn_node,

@@ -88,7 +88,7 @@ def replicatedProtocolCollections : List String :=
   ["PeerRegistry", "NodeDirectoryEntry", "Network",
    "NetworkEnrollmentRequest", "NetworkEnrollmentDecision",
    "NetworkAuthorizationRevision", "NetworkEnrollmentRouteReceipt",
-   "EnrollmentRenewalIntent", "EnrollmentRenewalOffer"]
+   "EnrollmentRenewalIntent", "EnrollmentRenewalOffer", "SessionAccessGrant"]
 
 def collectionReplicates (collection : String) : Bool :=
   replicatedProtocolCollections.contains collection

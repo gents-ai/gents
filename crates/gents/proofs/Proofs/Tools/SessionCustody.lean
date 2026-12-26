@@ -45,4 +45,18 @@ theorem other_documents_stay_with_native_authorization :
       relationChangeOffered "AgentRequest" true = true ∧
       relationChangeOffered "Shipment" true = true := by native_decide
 
+/-- A delegated User may withdraw only a per-session reader or replier grant.
+The transaction requires verified client authorization. Native ACP decides
+whether the User manages the named relation. Neither grant changes the
+session's binding or its working Agent. -/
+def sessionGrantRemoval (delegatedUser : Bool) (relation : String) : Bool :=
+  delegatedUser && (relation == "reader" || relation == "replier")
+
+theorem agent_cannot_withdraw_session_grant (relation : String) :
+    sessionGrantRemoval false relation = false := by rfl
+
+theorem session_grant_removal_preserves_binding :
+    sessionGrantRemoval true "parent" = false ∧
+    sessionGrantRemoval true "working_agent" = false := by decide
+
 end Tools.SessionCustody

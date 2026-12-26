@@ -39,6 +39,10 @@ fn wrapped(wrapper: &str, failure: AccessFailure, erasure: Erasure) -> AccessCla
             erasure,
             crate::identity::client_access::ClientAccessError::Access(access),
         ),
+        "account_signing_error_client" => classify_erased(
+            erasure,
+            crate::config_client::AccountSigningError::Client(access),
+        ),
         "account_recovery_error_configuration" => classify_erased(
             erasure,
             crate::config_client::account_recovery::AccountRecoveryError::Configuration(access),
@@ -78,6 +82,10 @@ fn wrapped(wrapper: &str, failure: AccessFailure, erasure: Erasure) -> AccessCla
         "agent_admission_observation_error_access" => {
             classify_erased(erasure, AgentAdmissionObservationError::Access(access))
         }
+        "runtime_route_error_authorization" => classify_erased(
+            erasure,
+            crate::config_client::RuntimeRouteError::Authorization(access),
+        ),
         "remote_agent_provision_error_authorization" => {
             classify_erased(erasure, RemoteAgentProvisionError::Authorization(access))
         }

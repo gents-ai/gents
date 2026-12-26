@@ -88,6 +88,7 @@ async fn drain_pending_session_requests_where_in_txn(
                     "failure_reason": reason,
                     "terminalized_at": terminalized_at,
                     "terminal_redrive_attempts": 0,
+                    "terminal_output": gents_protocol::output::TerminalOutput::NoMessage,
                 }}),
                 gents_protocol::schemas::AGENT_REQUEST,
             )

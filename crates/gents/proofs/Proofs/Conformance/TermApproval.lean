@@ -3,15 +3,26 @@ import Proofs.Conformance.Family
 
 namespace TermApproval
 
-deriving instance Lean.ToJson for Approvers, Refusal, Next
+deriving instance Lean.ToJson for Approvers, Refusal, Next, HolderBinding, ApprovalScheme
 
-attribute [conformance_function] approvers afterRefusal
+attribute [conformance_function] approvers afterRefusal approvalScheme
 
 end TermApproval
 
 namespace Conformance.TermApproval
 
 open Lean
+
+structure ApprovalCountInput where
+  required : Nat
+  received : Nat
+  deriving ToJson
+
+@[conformance_family]
+def enoughApprovals : Conformance.Family ApprovalCountInput Bool where
+  inputs := ([2, 3, 4, 9].flatMap fun required =>
+    (List.range 17).map fun received => { required, received })
+  model := fun i => _root_.TermApproval.enoughApprovals i.required i.received
 
 structure NextAccountTermInput where
   proposed : Nat

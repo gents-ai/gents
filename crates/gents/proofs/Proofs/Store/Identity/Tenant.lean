@@ -350,12 +350,14 @@ def tenantPolicy : List ResourceDefinition :=
   , { name := "sessions"
       relations :=
         [ ⟨"parent", ["tenant_agents"], []⟩
-        , ⟨"creator", ["actor"], ["reader", "working_agent"]⟩
+        , ⟨"creator", ["actor"], ["reader", "replier", "working_agent"]⟩
         , ⟨"creator_revoker", ["tenants->tenant_owner"], ["creator"]⟩
         , ⟨"reader", ["actor"], []⟩
+        , ⟨"replier", ["actor"], []⟩
         , ⟨"working_agent", ["actor"], []⟩ ]
       permissions :=
-        [ permission "read" ["creator", "reader", "working_agent"] []
+        [ permission "read" ["creator", "reader", "replier", "working_agent"] []
+        , permission "reply" ["replier"] []
         , permission "update" ["creator", "working_agent"] []
         , permission "delete" ["creator"] [("parent", "session_delete")] ]
       create := some ("parent", "invoke") }
@@ -1459,7 +1461,7 @@ theorem tenant_engineer_and_agent_never_read_secrets
 theorem session_and_memory_read_have_no_tenant_admin_edges :
     ((tenantPolicy.find? (·.name == "sessions")).bind
       (fun r => r.permissions.find? (·.name == "read")) ==
-      some (permission "read" ["creator", "reader", "working_agent"] [])) = true ∧
+      some (permission "read" ["creator", "reader", "replier", "working_agent"] [])) = true ∧
     ((tenantPolicy.find? (·.name == "sessions")).bind
       (fun r => r.permissions.find? (·.name == "update")) ==
       some (permission "update" ["creator", "working_agent"] [])) = true ∧
@@ -1612,10 +1614,11 @@ theorem tenant_owner_no_private_lineage_read_or_update
         simp only [privateLineageResources, List.mem_cons, List.not_mem_nil, or_false] at hRes
         rcases hRes with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
           rcases hP with rfl | rfl
-        · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "working_agent"] []) := rfl
+        · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "replier", "working_agent"] []) := rfl
           rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
           exact ⟨hCheckRel "creator" (by decide) (by decide) (by decide) (by decide),
             hCheckRel "reader" (by decide) (by decide) (by decide) (by decide),
+            hCheckRel "replier" (by decide) (by decide) (by decide) (by decide),
             hCheckRel "working_agent" (by decide) (by decide) (by decide) (by decide)⟩
         · have hD : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] []) := rfl
           rw [hD]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
@@ -1807,9 +1810,9 @@ theorem agent_owner_has_no_session_or_memory_access
         have hRead := hCheckRel "reader" (by decide) (by decide)
         have hWork := hCheckRel "working_agent" (by decide) (by decide)
         rcases hPrivRes with rfl | rfl | rfl <;> rcases hP with rfl | rfl | rfl
-        · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "working_agent"] []) := rfl
+        · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "read")) = some (permission "read" ["creator", "reader", "replier", "working_agent"] []) := rfl
           rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
-          exact ⟨hCreat, hRead, hWork⟩
+          exact ⟨hCreat, hRead, hCheckRel "replier" (by decide) (by decide), hWork⟩
         · have hDef : (tenantPolicy.find? (·.name == "sessions")).bind (fun r => r.permissions.find? (·.name == "update")) = some (permission "update" ["creator", "working_agent"] []) := rfl
           rw [hDef]; dsimp only [permission]; simp only [hOwnerNe, List.any_cons, List.any_nil, Bool.false_or, Bool.or_false, Bool.or_eq_false_iff]
           exact ⟨hCreat, hWork⟩
@@ -1878,10 +1881,11 @@ theorem agent_owner_has_no_session_or_memory_access
     rcases hPrivRes with rfl | rfl | rfl
     · have hDef : tenantPolicy.find? (·.name == "sessions") =
           some { name := "sessions"
-                 relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"creator", ["actor"], ["reader", "working_agent"]⟩,
+                 relations := [⟨"parent", ["tenant_agents"], []⟩, ⟨"creator", ["actor"], ["reader", "replier", "working_agent"]⟩,
                    ⟨"creator_revoker", ["tenants->tenant_owner"], ["creator"]⟩,
-                   ⟨"reader", ["actor"], []⟩, ⟨"working_agent", ["actor"], []⟩]
-                 permissions := [permission "read" ["creator", "reader", "working_agent"] [],
+                   ⟨"reader", ["actor"], []⟩, ⟨"replier", ["actor"], []⟩, ⟨"working_agent", ["actor"], []⟩]
+                 permissions := [permission "read" ["creator", "reader", "replier", "working_agent"] [],
+                   permission "reply" ["replier"] [],
                    permission "update" ["creator", "working_agent"] [],
                    permission "delete" ["creator"] [("parent", "session_delete")]]
                  create := some ("parent", "invoke") } := rfl
@@ -4705,9 +4709,8 @@ theorem no_interactive_actor_bypasses_dac
   cases r <;> simp [TenantRecipient.isInteractive] at hInter
   all_goals
     refine ⟨by decide, by decide, by decide, by decide, ?_⟩
-    intro p hp
-    simp only [withheldFromNode, List.mem_cons, List.not_mem_nil, or_false] at hp
-    rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+    simp only [withheldFromNode, List.forall_mem_cons, List.forall_mem_nil]
+    decide
 
 /-- **Tier-1 `AdminUser` & `AdminEngineer` Repair Capability Preserved
 (`admin_tier_retains_node_and_schema_repair_authority`):**
@@ -4970,9 +4973,8 @@ theorem reactivate_tenant_nac_never_introduces_bypass_dac
       have hRNoWithheld : ∀ p ∈ withheldFromNode, (recipientHolder r).held.contains p = false := by
         cases r <;> simp [TenantRecipient.isTenantScoped] at hTenant
         all_goals
-          intro p hp
-          simp only [withheldFromNode, List.mem_cons, List.not_mem_nil, or_false] at hp
-          rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+          simp only [withheldFromNode, List.forall_mem_cons, List.forall_mem_nil]
+          decide
       refine ⟨hNoAdmin, ?_⟩
       intro p hp
       have hOld := hNoWithheld p hp
@@ -5083,6 +5085,7 @@ def applyNacChanges (actor : Holder) : List Change → Holder → Holder
 private theorem non_admin_admits_never_grants_admin_or_withheld
     (actor target : Holder) (c : Change)
     (hActorNoAdmin : actor.admin = false)
+    (hActorNoWithheld : ∀ p ∈ withheldFromNode, actor.holds p = false)
     (hTargetNoAdmin : target.admin = false)
     (hTargetNoWithheld : ∀ p ∈ withheldFromNode, target.holds p = false) :
     let next := if admits actor c then Identity.GrantSets.grant target c else target
@@ -5095,18 +5098,16 @@ private theorem non_admin_admits_never_grants_admin_or_withheld
     | permission q =>
       simp only [admits, hActorNoAdmin, hRel, Bool.false_or, Bool.and_eq_true,
         Bool.not_eq_true'] at hAdmit
-      have hQNotAdminClass : q ∉ adminClass := by
-        have hNotC := hAdmit.1.1.1.1
-        simpa [List.contains_iff_mem] using hNotC
-      have hWithheldSub : ∀ p ∈ withheldFromNode, p ∈ adminClass := by
-        intro p hp
-        simp only [withheldFromNode, List.mem_cons, List.not_mem_nil, or_false] at hp
-        rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+      have hHeld : actor.holds q = true := hAdmit.1.1.2
       refine ⟨?_, ?_⟩
       · simp only [Identity.GrantSets.grant, hRel]
         cases c.delete <;> simp [hTargetNoAdmin]
       · intro p hp
-        have hNe : p ≠ q := fun hEq => hQNotAdminClass (hEq ▸ hWithheldSub p hp)
+        have hNe : p ≠ q := by
+          intro hEq
+          subst q
+          rw [hActorNoWithheld p hp] at hHeld
+          contradiction
         have hPrev := hTargetNoWithheld p hp
         simp only [Holder.holds, hTargetNoAdmin, Bool.false_or] at hPrev
         simp only [Identity.GrantSets.grant, hRel]
@@ -5153,7 +5154,7 @@ theorem no_tenant_reachable_actor_holds_bypass_dac
   | cons c rest ih =>
     intro target hTAdmin hTWithheld
     have hStep := non_admin_admits_never_grants_admin_or_withheld
-      (recipientHolder r) target c hNoAdmin hTAdmin hTWithheld
+      (recipientHolder r) target c hNoAdmin hNoWithheld hTAdmin hTWithheld
     exact ih _ hStep.1 hStep.2
 
 /-! ## Legally Reachable Two-Tenant Witness (Both Tenants Registered!) -/

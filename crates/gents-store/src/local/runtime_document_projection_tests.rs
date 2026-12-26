@@ -14,6 +14,7 @@ enum Collection {
     NetworkEnrollmentRouteReceipt,
     EnrollmentRenewalIntent,
     EnrollmentRenewalOffer,
+    SessionAccessGrant,
     Other,
 }
 
@@ -62,6 +63,7 @@ fn collection(collection: Collection) -> &'static str {
         Collection::EnrollmentRenewalOffer => {
             gents_protocol::schemas::ENROLLMENT_RENEWAL_OFFER_NAME
         }
+        Collection::SessionAccessGrant => gents_protocol::schemas::SESSION_ACCESS_GRANT_NAME,
         Collection::Other => gents_protocol::schemas::NODE_NAME,
     }
 }
@@ -87,7 +89,9 @@ fn receiver_genesis_access_matches_the_lean_model() {
         match receiver_genesis_access(ids, name, policy, resource(input.resource)) {
             Ok(None) => Access::None,
             Ok(Some(db::GenesisReadAccess::Public)) => Access::Everyone,
-            Ok(Some(db::GenesisReadAccess::AddressedBy("initial_reader_did"))) => {
+            Ok(Some(db::GenesisReadAccess::AddressedBy(field)))
+                if field == "initial_reader_did" =>
+            {
                 Access::AddressedReceiver
             }
             Ok(Some(db::GenesisReadAccess::AddressedBy(field))) => {

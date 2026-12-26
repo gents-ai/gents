@@ -394,10 +394,8 @@ impl ConfigAccess {
         .await
     }
 
-    /// Begin an embedded transaction for the concrete client this access
-    /// names. A runtime-authenticated client authorization runs as that client
-    /// without a local signing key; otherwise the ordinary local mutation
-    /// signer is required.
+    /// A runtime-authenticated client authorization runs as that client
+    /// without a local signing key. Routed clients use the runtime endpoint.
     #[cfg(feature = "embedded-node")]
     pub async fn transact_embedded_client<'a, T, E, F>(
         &'a self,
@@ -409,28 +407,23 @@ impl ConfigAccess {
         E: TransactionFailure + From<ConfigClientError> + Send + 'a,
         F: for<'txn> Fn(&'txn ConfigApplyTxn<'a>) -> BoxFuture<'txn, Result<T, E>> + Send + 'a,
     {
-        let Self::Local(local) = self else {
+        let WriteRoute::Local(local) = self.write_route() else {
             return Err(ConfigClientError::EmbeddedAccessRequired.into());
         };
         let Some(actor) = local.identity().cloned() else {
             return Err(ConfigClientError::RelationshipActorRequired.into());
         };
-        let starter = match local.client_authorization.clone() {
-            Some(authorization) if authorization.actor() == &actor => {
-                TransactionStarter::VerifiedClientDelegated {
-                    node: local.node(),
-                    actor,
-                    authorization,
-                    presented: local.presented_delegation(),
-                }
-            }
-            Some(_) => return Err(ConfigClientError::TransactionActorMismatch.into()),
-            None => TransactionStarter::LocalOwned {
-                node: local.node(),
-                identity: Some(actor),
-                signer: None,
-                purpose: EmbeddedTransactionPurpose::Mutation,
-            },
+        let Some(authorization) = local.client_authorization.clone() else {
+            return Err(ConfigClientError::TransactionAuthorizationUnsupported.into());
+        };
+        if authorization.actor() != &actor {
+            return Err(ConfigClientError::TransactionActorMismatch.into());
+        }
+        let starter = TransactionStarter::VerifiedClientDelegated {
+            node: local.node(),
+            actor,
+            authorization,
+            presented: local.presented_delegation(),
         };
         transact_committed(
             operation,

@@ -61,14 +61,21 @@ async fn a_hand_over_that_does_not_finish_releases_the_lock_within_the_allowance
     let (signals, mut system) = scripted_sleep(allowance, 0);
     let (leave, mut called) = held_leave();
     let (_stop, shutdown) = watch::channel(false);
-    let _watcher = nuclei::spawn(hand_over_before_sleep(signals, ALLOWANCE, leave, shutdown));
+    let watcher = nuclei::spawn(hand_over_before_sleep(signals, ALLOWANCE, leave, shutdown));
 
     assert_eq!(system.event().await, Some(SleepEvent::Locked));
     system.suspend();
-    let (budget, mut finish) = called.recv().await.expect("the hand-over ran");
+    let (budget, finish) = called.recv().await.expect("the hand-over ran");
     assert_eq!(budget, allowance, "the budget is the lock's allowance");
     assert_eq!(system.event().await, Some(SleepEvent::Released));
-    finish.closed().await;
+    finish
+        .send(())
+        .expect("the handover survives expiration of the sleep lock");
+    system.wake();
+    assert_eq!(system.event().await, Some(SleepEvent::Locked));
+    let mut events = system.end();
+    watcher.await;
+    assert_eq!(events.recv().await, Some(SleepEvent::Released));
 }
 
 #[nuclei::test]
@@ -100,9 +107,9 @@ async fn shutdown_during_a_hand_over_releases_the_lock() {
 
     assert_eq!(system.event().await, Some(SleepEvent::Locked));
     system.suspend();
-    let (_, mut finish) = called.recv().await.expect("the hand-over ran");
+    let (_, finish) = called.recv().await.expect("the hand-over ran");
     stop.send_replace(true);
-    watcher.await;
     assert_eq!(system.event().await, Some(SleepEvent::Released));
-    finish.closed().await;
+    finish.send(()).expect("the handover survives shutdown");
+    watcher.await;
 }

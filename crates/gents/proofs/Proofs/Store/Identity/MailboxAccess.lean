@@ -7,7 +7,12 @@ namespace Identity.MailboxAccess
 Agent, and the authenticated recipient gets an explicit relation for reading
 and resolving the item. An item payload's requester DID alone is not proof of
 the recipient; provenance must come from the existing authenticated request
-or session owner. This candidate does not itself bind a collection. -/
+or session owner.
+
+External premise: for a session-repliers item the runtime stamps the native owner
+of the session as responder_manager. The responder relation follows an active
+SessionAccessGrant for that session and DID. A first reply checks the grant
+again because the relation can outlive revocation. -/
 def candidatePolicy : List Household.ResourceDefinition :=
   [{ name := "mailbox_items",
      relations := [⟨"recipient", ["actor"], []⟩, ⟨"responder", ["actor"], []⟩,

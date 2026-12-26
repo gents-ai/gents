@@ -8,7 +8,16 @@ use gents_observe::observe::runtime_trace::RequestTraceAttrs;
 
 pub(super) mod prepare;
 
-const CANCELLATION_GRACE_PERIOD: std::time::Duration = std::time::Duration::from_millis(100);
+/// Preserve the typed source for the normal ownership and store recovery path.
+#[derive(Debug, thiserror::Error)]
+#[error("could not confirm received output during interrupt")]
+pub(super) struct InterruptWriteFailure(#[source] pub(super) anyhow::Error);
+
+impl InterruptWriteFailure {
+    pub(super) fn occurs_in(error: &anyhow::Error) -> bool {
+        gents_protocol::error_chain::find_source::<Self>(error.as_ref()).is_some()
+    }
+}
 
 /// Waits until an actual `InterruptIntent` is observed on `interrupt_rx`.
 /// Channel closure with `None` (e.g. when the interrupt observer exits on
@@ -298,7 +307,17 @@ impl AgentDaemon {
                     request.session_id.clone(),
                 )),
             ));
+            let key = gents_inference::inference_observation::InferenceKey {
+                node: request.node_did.clone(),
+                session: request.session_id.clone(),
+                request: request.request_id.clone(),
+                generation: lifecycle.execution_generation()?.to_owned(),
+            };
+            let observations = self.inference_observations.clone();
+            let observation =
+                std::sync::LazyLock::new(move || observations.begin(key).map(std::sync::Arc::new));
             let inputs = prepare::RequestInputs {
+                observation: &|| std::sync::LazyLock::force(&observation).clone(),
                 request: &request,
                 request_commit_cid: &request_commit_cid,
                 agent_name: &agent_name,
@@ -385,14 +404,15 @@ impl AgentDaemon {
                     workspace_cwd_set = trace_attrs.workspace_cwd_set,
                 ))
                 .await;
+            drop(observation);
 
             // A failed or timed-out graceful drain has an uncertain durable
             // extent: do not claim the received bytes were saved.
-            if result
-                .as_ref()
-                .err()
-                .is_some_and(super::ShutdownDrainFailure::occurs_in)
-            {
+            if result.as_ref().err().is_some_and(|error| {
+                super::ShutdownDrainFailure::occurs_in(error)
+                    || InterruptWriteFailure::occurs_in(error)
+                    || gents_session::request::lifecycle::ExecutionOwnershipLost::occurs_in(error)
+            }) {
                 return result;
             }
 
@@ -468,17 +488,11 @@ async fn resolve_inference_outcome(
             )));
         }
 
-        let flow_span = tracing::info_span!(
-            "interrupt.flow",
+        tracing::info!(
             request_id = %lifecycle.request().request_id,
             interrupt_at = %interrupt_at,
+            "interrupt.flow"
         );
-        async {
-            nuclei::time::sleep(CANCELLATION_GRACE_PERIOD).await;
-            Ok::<_, anyhow::Error>(())
-        }
-        .instrument(flow_span)
-        .await?;
         return Ok(HandleRequestOutcome::Interrupted(
             RequestInterruptionSource::Inference,
         ));

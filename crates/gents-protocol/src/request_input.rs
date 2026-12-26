@@ -153,6 +153,11 @@ pub struct RequestInput<A = AttachmentReference> {
     /// than a grant: Lean `CompletionBudget.resolve` clamps a higher value.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_turns: Option<u32>,
+    /// Tool calls this run may make without a file write: it is reminded at
+    /// this many and ended at twice as many (Lean
+    /// `Runtime.TurnProgress.Streak.outOfReads`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub write_within: Option<u32>,
 }
 
 impl<A> Default for RequestInput<A> {
@@ -171,6 +176,7 @@ impl<A> Default for RequestInput<A> {
             attachments: Vec::new(),
             unrestricted_run: false,
             max_turns: None,
+            write_within: None,
         }
     }
 }

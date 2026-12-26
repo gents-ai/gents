@@ -76,6 +76,7 @@ async fn signed_oneshot_continuation_resolves_its_own_physical_capture_scope() {
     );
     assert_eq!(batched[0].0, tag);
     assert_eq!(batched[1].0, absent);
+    assert_eq!(batched[2], batched[0]);
 
     let wrong_scope = CanonicalReplayScope {
         expected_scope_kind: CaptureScopeKind::Inference,

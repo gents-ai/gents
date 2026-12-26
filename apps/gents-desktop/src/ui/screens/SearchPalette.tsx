@@ -323,18 +323,31 @@ function PaletteBody({
       ]),
     [groups],
   );
-  const [active, setActive] = useState(0);
+  const [choice, setChoice] = useState<{ key: string; index: number } | null>(null);
+  const found = choice ? flat.findIndex((item) => item.key === choice.key) : -1;
+  const active = found >= 0 ? found : Math.min(choice?.index ?? 0, flat.length - 1);
+  const current = flat[active];
+  const activeKey = current?.key;
+  /* Follow an explicit choice across reorders. If the row goes away (notably
+     Show more), its replacement at the same position becomes the choice. */
+  if (choice && (choice.index !== active || choice.key !== activeKey))
+    setChoice(current ? { key: current.key, index: active } : null);
+  const setActive = (index: number) => {
+    const item = flat[index];
+    if (item && item.key !== choice?.key) setChoice({ key: item.key, index });
+  };
   const listId = useId();
   const list = useRef<HTMLDivElement>(null);
-  useEffect(() => setActive(0), [deferred, filter]);
-  useEffect(() => setExpanded(new Set()), [deferred, filter]);
-  const current = flat[Math.min(active, flat.length - 1)];
   useEffect(() => {
-    if (!current) return;
+    setChoice(null);
+    setExpanded((was) => (was.size ? new Set() : was));
+  }, [deferred, filter]);
+  useEffect(() => {
+    if (!activeKey) return;
     list.current
-      ?.querySelector(`[data-key="${CSS.escape(current.key)}"]`)
+      ?.querySelector(`[data-key="${CSS.escape(activeKey)}"]`)
       ?.scrollIntoView({ block: "nearest" });
-  }, [current]);
+  }, [activeKey, active]);
 
   const run = (e: Item) => {
     if ("more" in e) {
@@ -364,7 +377,7 @@ function PaletteBody({
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
       ev.preventDefault();
       const step = ev.key === "ArrowDown" ? 1 : -1;
-      setActive((i) => (flat.length ? (i + step + flat.length) % flat.length : 0));
+      if (flat.length) setActive((active + step + flat.length) % flat.length);
     } else if (ev.key === "Enter" && current) {
       ev.preventDefault();
       run(current);

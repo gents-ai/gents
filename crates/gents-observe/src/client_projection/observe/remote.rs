@@ -547,6 +547,15 @@ pub fn change_subscription(collection: &str, node_did: Option<&str>) -> String {
     )
 }
 
+/// Desktop needs a transcript refresh only for compaction. The shell follows
+/// every inference call to update its context gauge.
+pub(super) fn compaction_subscription() -> String {
+    let collection = gents_protocol::schemas::INFERENCE_CALL_NAME;
+    format!(
+        r#"subscription {{ {collection}(showDeleted: true, filter: {{ call_kind: {{ _eq: "compaction" }} }}) {{ _docID _deleted }} }}"#
+    )
+}
+
 /// DefraDB emits changes only after subscription response headers; arm every
 /// root before allowing a snapshot. The source takes each stream's renewal
 /// cadence so the set is renewed as a whole, a full period after it is armed.
@@ -559,12 +568,16 @@ async fn arm(
     let access = ConfigAccess::Graphql(endpoint.clone());
     let started = Instant::now();
     let mut period = None;
-    let mut streams = Vec::with_capacity(OBSERVED_COLLECTIONS.len() + 2);
+    let mut streams = Vec::with_capacity(OBSERVED_COLLECTIONS.len() + 3);
     let roots = OBSERVED_COLLECTIONS
         .iter()
         .copied()
         .chain(["AgentToolControl", "AgentToolControlClaim"])
         .map(|collection| (collection, change_subscription(collection, None)))
+        .chain([(
+            gents_protocol::schemas::INFERENCE_CALL_NAME,
+            compaction_subscription(),
+        )])
         .collect::<Vec<_>>();
     /* every root is opened at once: one round trip for the set instead of one
     per root, and a slow handshake does not hold the rest back. All are

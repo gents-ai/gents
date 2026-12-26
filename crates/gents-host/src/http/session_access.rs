@@ -20,7 +20,7 @@ pub async fn grant(
 ) -> Response {
     let access = match operation_access(&state, &identity, &headers, &input.session.node_did) {
         Ok(access) => access,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match gents_session::operations::session_access::grant_local(&access, &input).await {
         Ok(receipt) => success(receipt),
@@ -36,7 +36,7 @@ pub async fn revoke(
 ) -> Response {
     let access = match operation_access(&state, &identity, &headers, &input.session.node_did) {
         Ok(access) => access,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
     match gents_session::operations::session_access::revoke_local(&access, &input).await {
         Ok(receipt) => success(receipt),
@@ -49,50 +49,53 @@ fn operation_access(
     identity: &ExtractIdentity,
     headers: &HeaderMap,
     node_did: &str,
-) -> Result<ConfigAccess, Response> {
+) -> Result<ConfigAccess, Box<Response>> {
     let Some(actor) = identity.did().cloned() else {
-        return Err(failure(
+        return Err(Box::new(failure(
             StatusCode::UNAUTHORIZED,
             "Connect this client before managing session access.",
-        ));
+        )));
     };
     if node_did != state.node_did {
-        return Err(failure(
+        return Err(Box::new(failure(
             StatusCode::BAD_REQUEST,
             "The requested node does not serve this endpoint.",
-        ));
+        )));
     }
     let Some(node) = state.observation_node().cloned() else {
-        return Err(failure(
+        return Err(Box::new(failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "The runtime is still starting.",
-        ));
+        )));
     };
     if node.node_identity_did() != Some(state.node_did.as_str()) {
-        return Err(failure(
+        return Err(Box::new(failure(
             StatusCode::SERVICE_UNAVAILABLE,
             "The runtime identity is unavailable.",
-        ));
+        )));
     }
     let authorization = ClientAuthorization::from_http(identity, headers).map_err(|_| {
-        failure(
+        Box::new(failure(
             StatusCode::UNAUTHORIZED,
             "Connect this client before managing session access.",
-        )
+        ))
     })?;
     let presented = PresentedDelegation::of_request(&node, &identity.context(), actor.as_str());
     ConfigAccess::local_as(node, actor)
         .with_presented_delegation(presented)
         .with_client_authorization(authorization)
         .map_err(|_| {
-            failure(
+            Box::new(failure(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "The runtime cannot accept this client authorization.",
-            )
+            ))
         })
 }
 
-fn success<T: serde::Serialize>(value: T) -> Response {
+fn success<T>(value: T) -> Response
+where
+    T: serde::Serialize,
+{
     let mut response = Json(value).into_response();
     response.headers_mut().insert(
         header::CACHE_CONTROL,

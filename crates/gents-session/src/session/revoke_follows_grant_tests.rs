@@ -120,7 +120,10 @@ async fn an_agent_revokes_the_share_it_granted() {
                     let refused = error.is_permission_denied()
                         || matches!(
                             error,
-                            gents_store::config_client::ConfigClientError::DocumentRelationshipStatus {
+                            gents_store::config_client::ConfigClientError::RelationshipStatus {
+                                status,
+                                ..
+                            } | gents_store::config_client::ConfigClientError::DocumentRelationshipStatus {
                                 status,
                                 ..
                             } if status.is_client_error()

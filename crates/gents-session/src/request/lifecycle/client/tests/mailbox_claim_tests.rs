@@ -12,26 +12,7 @@ use gents_documents::mailbox_write_decl::{
 use gents_loop::tool::{bind_request_tools, ToolDyn};
 use gents_store::config_client::NodePermission;
 
-async fn delegated_local_access(
-    home: &gents_documents::test_support::SignedHome,
-    identity: &KeyIdentity,
-) -> ConfigAccess {
-    let endpoint = match home.store.client_access(identity) {
-        ConfigAccess::Graphql(endpoint) => endpoint,
-        _ => unreachable!("TestStore serves a GraphQL client endpoint"),
-    };
-    let authorization = endpoint
-        .client_authorization()
-        .await
-        .unwrap()
-        .expect("a held client identity mints authorization");
-    ConfigAccess::local_as(
-        home.store.node.clone(),
-        identity::Did::new(identity.did()).unwrap(),
-    )
-    .with_client_authorization(authorization)
-    .unwrap()
-}
+use crate::test_support::delegated_local_access;
 
 async fn submit_mailbox_reply(
     signed_home: &gents_documents::test_support::SignedHome,
@@ -535,6 +516,32 @@ async fn session_repliers_can_answer_and_non_repliers_are_refused() -> anyhow::R
         deadline_at: None,
         answer_scope: MailboxAnswerScope::SessionRepliers,
     };
+    let mut filing = file_item("condition-scope");
+    filing.answer_scope = MailboxAnswerScope::RequesterOnly;
+    let filed = crate::session::mailbox::stamp_condition_with_access(
+        &node,
+        &agent_access,
+        &context,
+        filing.clone(),
+        "condition-scope",
+    )
+    .await?;
+    filing.answer_scope = MailboxAnswerScope::SessionRepliers;
+    assert!(crate::session::mailbox::stamp_condition_with_access(
+        &node,
+        &agent_access,
+        &context,
+        filing,
+        "condition-scope",
+    )
+    .await
+    .is_err());
+    let stored = crate::operations::mailbox::get(&agent_access, &filed.item.doc_id).await?;
+    assert_eq!(
+        stored.parsed_answer_scope(),
+        MailboxAnswerScope::RequesterOnly
+    );
+
     let item_before_grant = stamp_create_with_access(
         &node,
         &agent_access,

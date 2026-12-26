@@ -471,6 +471,7 @@ async fn session_owner_in_txn(
     )
     .await?
     .context("session_repliers answer scope requires an existing session")?;
+    crate::session::touch_session_in_txn(txn, &session, &Utc::now().to_rfc3339()).await?;
     let owners = txn
         .document_owners("AgentSession", std::slice::from_ref(&session.doc_id))
         .await?;

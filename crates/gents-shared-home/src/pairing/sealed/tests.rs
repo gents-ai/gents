@@ -2,8 +2,6 @@
 //! request it answers and the home it names, and reveals nothing without the
 //! request's private key.
 
-use std::net::{Ipv4Addr, SocketAddr};
-
 use base64::Engine as _;
 use gents_protocol::enrollment::{
     derive_decision_id, EnrollmentDecisionKind, EnrollmentDecisionRecord, EnrollmentRequestRecord,
@@ -13,7 +11,7 @@ use vera_embedded::DeviceKey;
 
 use gents_store::config_client::{signed_registration, ClientSigningCapability};
 use gents_store::identity::{KeyIdentity, NodeIdentity};
-use gents_store::local::document_acp::embedded_vera::{self, transport_key};
+use gents_store::local::document_acp::embedded_vera::transport_key;
 use gents_store::schema::catalog::SharedTransportHome;
 
 use super::super::{encoding, DevicePart, DocumentAcpError, HomeDevice, Pairing};
@@ -48,9 +46,6 @@ impl Devices {
     /// What the active device would pair the joining device with.
     fn pairing(&self) -> Pairing {
         let device = DeviceKey::generate().unwrap();
-        let deployment = embedded_vera::deployment(self.active.did(), None, None)
-            .deal(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
-            .unwrap();
         let (registration, device_node) = signed_registration(
             &self.account,
             &identity::Did::new(self.joining.did()).unwrap(),
@@ -83,7 +78,7 @@ impl Devices {
                 },
             ],
             device,
-            deployment,
+            record: br#"{"genesis":"record"}"#.to_vec(),
             active: "127.0.0.1:4100".parse().unwrap(),
             registration,
             transport: SharedTransportHome {
@@ -179,9 +174,7 @@ async fn the_requesting_device_opens_what_the_active_device_sealed() {
     let request = devices.request(&key, "first").await;
     let pairing = devices.pairing();
     let seed = pairing.device.encode().to_vec();
-    let validator_key = pairing.deployment.keys().validator_key().to_vec();
-    let share = pairing.deployment.keys().share().to_vec();
-    let record = pairing.deployment.record().to_vec();
+    let record = pairing.record.clone();
     let listed = pairing.devices.clone();
     let (registration, transport) = (pairing.registration.clone(), pairing.transport.clone());
 
@@ -204,12 +197,7 @@ async fn the_requesting_device_opens_what_the_active_device_sealed() {
 
     let opened = devices.open(key, &request, &decision).await.unwrap();
     assert_eq!(&*opened.device.encode(), seed.as_slice());
-    assert_eq!(
-        &*opened.deployment.keys().validator_key(),
-        validator_key.as_slice()
-    );
-    assert_eq!(&*opened.deployment.keys().share(), share.as_slice());
-    assert_eq!(opened.deployment.record(), record.as_slice());
+    assert_eq!(opened.record, record);
     assert_eq!(opened.devices, listed);
     assert_eq!(opened.account, devices.account_did());
     assert_eq!(opened.registration, registration);
@@ -226,8 +214,6 @@ async fn the_sealed_answer_alone_reveals_nothing() {
     let pairing = devices.pairing();
     let secrets = [
         pairing.device.encode().to_vec(),
-        pairing.deployment.keys().validator_key().to_vec(),
-        pairing.deployment.keys().share().to_vec(),
         devices.account_secret.clone(),
     ];
     let plaintext = encoding::encode(&pairing).unwrap();

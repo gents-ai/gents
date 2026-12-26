@@ -1122,6 +1122,9 @@ async fn verify_request_input(
     }) {
         return deny_if(false, "requested max_turns must be positive");
     }
+    if input.write_within == Some(0) {
+        return deny_if(false, "requested write_within must be positive");
+    }
     let owner = required_row_string(row.node_did.as_deref(), "node_did")?;
     let agent = required_row_string(row.agent_did.as_deref(), "agent_did")?;
     if input.unrestricted_run {

@@ -282,6 +282,7 @@ inductive StoreWrapper where
   | agentProvisionErrorAccess
   | agentAdmissionObservationErrorAccess
   | remoteAgentProvisionErrorAuthorization
+  | runtimeRouteErrorAuthorization
   | runtimeSchemaErrorConfig
   | authoredDocumentCreateErrorPublication
   | authoredDocumentCreateErrorUnconfirmed
@@ -303,6 +304,7 @@ inductive StoreWrapper where
   | receiverErrorResponse
   | clientAccessErrorAccess
   | runtimeAccessErrorConfiguration
+  | accountSigningErrorClient
   | accountRecoveryErrorConfiguration
   | ownGrantErrorUnanswered
   | hostAdmissionErrorConfig
