@@ -373,29 +373,31 @@ async fn document_create_resolves_policy_placeholders_via_remote_graphql_node_di
     let graphql = graphql_url(port);
     wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
 
-    let policy_path = tempdir.path().join("note_policy.json");
+    let pack_root = tempdir.path().join("policy-pack");
+    fs::create_dir_all(pack_root.join("policies"))?;
+    fs::create_dir_all(pack_root.join("schemas"))?;
+    let policy_path = pack_root.join("policies/note_policy.json");
     fs::write(
         &policy_path,
         serde_json::json!({
             "name": "CliDocumentPolicy",
-            "description": "Policy for CLI document create test",
             "resources": [
                 {
                     "name": "note",
-                    "permissions": [
-                        { "name": "read", "expr": "owner" },
-                        { "name": "update", "expr": "owner" },
-                        { "name": "delete", "expr": "owner" }
-                    ],
                     "relations": [
-                        { "name": "owner", "types": ["actor"] }
+                        { "name": "reader", "types": ["actor"] }
+                    ],
+                    "permissions": [
+                        { "name": "read", "relations": ["reader"] },
+                        { "name": "update", "relations": [] },
+                        { "name": "delete", "relations": [] }
                     ]
                 }
             ]
         })
         .to_string(),
     )?;
-    let sdl_path = tempdir.path().join("cli_policy_note.graphql");
+    let sdl_path = pack_root.join("schemas/cli_policy_note.graphql");
     fs::write(
         &sdl_path,
         "type CliPolicyNote @policy(id: \"$CliDocumentPolicy\", resource: \"note\") {\n    note_id: String\n}\n",
@@ -403,20 +405,21 @@ async fn document_create_resolves_policy_placeholders_via_remote_graphql_node_di
     let sdl = sdl_path.to_str().context("utf-8 SDL path")?;
     let policy = policy_path.to_str().context("utf-8 policy path")?;
 
-    run_cli_json(
-        &home_dir,
-        &[
-            "utils",
-            "data",
-            "schema",
-            "apply",
-            "--graphql",
-            &graphql,
-            "--policy",
-            policy,
-            sdl,
-        ],
-    )?;
+    let owner_access = gents_store::config_client::ConfigAccess::Graphql(
+        gents_service::home_state::resolve_graphql_endpoint(Some(&graphql), Some(&home_dir))
+            .await?,
+    );
+    let phase = gents_pack::pack::collection_ownership::apply_pack_schemas_if_present(
+        &owner_access,
+        &pack_root,
+    )
+    .await?
+    .context("pack schema phase must apply")?;
+    assert!(
+        phase.registered_policies.contains_key("CliDocumentPolicy"),
+        "expected CliDocumentPolicy in registered_policies: {:?}",
+        phase.registered_policies
+    );
 
     let note_id = format!("policy-note-{}", Uuid::new_v4().simple());
     // Run from `other_home` (which has its own distinct local node DID) while

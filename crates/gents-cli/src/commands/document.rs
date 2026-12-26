@@ -96,14 +96,23 @@ async fn resolve_policy_owner_did(
             }
             let status = crate::commands::status::fetch_runtime_status(endpoint)
                 .await
-                .context(
-                    "the GraphQL endpoint has no gents runtime status to resolve its node DID for --policy",
-                )?;
+                .with_context(|| {
+                    format!(
+                        "querying runtime status at {} for node DID required by --policy",
+                        endpoint.url()
+                    )
+                })?;
             let node_did = status
                 .get("node_did")
                 .and_then(Value::as_str)
-                .filter(|did| !did.trim().is_empty())
-                .context("runtime status has no node_did")?;
+                .map(str::trim)
+                .filter(|did| !did.is_empty())
+                .with_context(|| {
+                    format!(
+                        "runtime status at {} did not include node_did for --policy",
+                        endpoint.url()
+                    )
+                })?;
             Ok(Some(node_did.to_owned()))
         }
         gents_store::config_client::ConfigAccess::Local(_) => Ok(None),
