@@ -107,9 +107,10 @@ inductive AdministerNext where
 
 /-- Decision: what follows an administrative request's outcome. A request
 that may have applied is sent again until it expires, never replaced by a
-new one, so it applies at most once; one that may have applied and cannot be
-sent again is left as it is, so the home does not withdraw a device the state
-lists.
+new one, so it applies at most once. The pairing stores its signed Add
+before sending, and reconciliation resends that exact request to obtain a
+finalized answer before treating an absent key as safe to withdraw; a receipt
+that remains unconfirmed leaves the address and the request stored.
 External premise: vera.rs applies a signed request once, refuses it after
 it expires, and answers a resend of an applied device change as applied. -/
 def afterAdminister : AdministerOutcome → (expired : Bool) → AdministerNext
@@ -220,5 +221,73 @@ theorem any_new_device_keeps_membership_within_intersecting_quorum (currentCount
     currentCount + 1 ≤ maxSharedDevices := by
   simp [canAdmitDevice, maxSharedDevices] at h ⊢
   omega
+
+/-- Decision: an interrupted pairing of a previously unlisted candidate is
+withdrawn only until its voter enrollment is certified. Certification requires
+its initialized backup to have answered the device channel, so an unseen
+confirmation does not withdraw a completed enrollment. The finalized roster
+supplies voter certification and the removal sequence together. Even if that
+roster lags, enrollment consumes its sequence before a stale removal can apply.
+The decision is applied only to keys owned by the interrupted pairing. -/
+def withdrawInterruptedPairing (voterCertified : Bool) : Bool :=
+  !voterCertified
+
+theorem a_certified_pairing_survives_a_lost_confirmation :
+    withdrawInterruptedPairing true = false := rfl
+
+/-- Once enrollment finalizes, every snapshot either shows the voter or
+names a sequence that the deployment no longer accepts. -/
+theorem a_lagging_roster_cannot_withdraw_an_enrolled_device
+    (observed current : Nat) (voter : Bool)
+    (snapshot : voter = true ∨ observed < current) :
+    ¬ (withdrawInterruptedPairing voter = true ∧ observed = current) := by
+  rintro ⟨withdraw, rfl⟩
+  rcases snapshot with rfl | stale
+  · simp [withdrawInterruptedPairing] at withdraw
+  · exact Nat.lt_irrefl _ stale
+
+/-- What the pairing's journal says of its ACP grant. -/
+inductive PairingGrant where
+  /-- The pairing never reached its grant. -/
+  | absent
+  /-- The grant was journaled, and nothing says whether it was written or
+  whose relations the candidate holds. -/
+  | attempted
+  /-- The candidate held every relation before the pairing granted any. -/
+  | held
+  /-- The candidate held no relation before the pairing, and the pairing's
+  grant was written. -/
+  | granted
+  deriving DecidableEq, Repr
+
+inductive GrantCleanup where
+  | finish
+  | revoke
+  /-- Keep the journal until the account removes the device. -/
+  | retain
+  deriving DecidableEq, Repr
+
+/-- Decision: once its Vera key is gone, an interrupted pairing revokes only
+the grant its journal shows it wrote, leaves relations that predate it, and
+keeps the journal of a grant of unknown ownership. The pairing journals the
+attempt before it grants and the ownership once the grant returned.
+External premises: DefraDB answers whether a relation is held only once the
+relation has no unsettled write. Relations are keyed by document, relation and
+actor, so an account that grants a relation the pairing already granted adds
+nothing the store can tell apart; only an operation recorded with the relation
+could attribute it, which the pinned provider does not offer. -/
+def settleInterruptedGrant : PairingGrant → GrantCleanup
+  | .absent => .finish
+  | .held => .finish
+  | .granted => .revoke
+  | .attempted => .retain
+
+theorem only_a_grant_the_pairing_wrote_is_revoked (grant : PairingGrant) :
+    settleInterruptedGrant grant = .revoke ↔ grant = .granted := by
+  cases grant <;> simp [settleInterruptedGrant]
+
+theorem only_an_ambiguous_grant_blocks_the_next_pairing (grant : PairingGrant) :
+    settleInterruptedGrant grant = .retain ↔ grant = .attempted := by
+  cases grant <;> simp [settleInterruptedGrant]
 
 end DeviceList

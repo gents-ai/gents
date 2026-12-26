@@ -7,8 +7,8 @@ use gents_store::test_support::found_on_node;
 use vera_embedded::TermChange;
 
 use super::{
-    after_refusal, approvers, hand_over, next_account_change, take_over_alone, Approvers, Next,
-    Refusal,
+    after_refusal, approvers, hand_over, next_account_change, take_over_alone, ApprovalScheme,
+    Approvers, Next, Refusal,
 };
 use crate::pairing::tests::{users, Paired, POLICY};
 use crate::{home_devices, remove_device};
@@ -45,9 +45,9 @@ fn who_approves_a_switch_matches_the_lean_model() {
 
 #[test]
 fn what_follows_a_refused_approval_matches_the_lean_model() {
-    gents_lean_vocab::families::term_approval_after_refusal::replay::<Next, Refusal>(|input| {
-        after_refusal(input.refusal, input.account_held)
-    });
+    gents_lean_vocab::families::term_approval_after_refusal::replay::<ApprovalScheme, Next, Refusal>(
+        |input| after_refusal(input.approval_scheme, input.refusal, input.account_held),
+    );
 }
 
 #[test]
@@ -69,23 +69,26 @@ async fn two_listed_devices_approve_a_handover_between_them() -> anyhow::Result<
     let paired = Paired::start().await?;
     let backup_key = paired.key_of(&paired.backup_home)?;
     paired.connected().await?;
-    let certificate = hand_over(
+    let vera_embedded::TermAuthorization::Classical(certificate) = hand_over(
         &paired.active,
         &backup_key,
-        paired
+        &[paired
             .backup
             .embedded_vera()
-            .expect("the backup runs its node"),
+            .expect("the backup runs its node") as &dyn crate::TermApprover],
         None,
     )
-    .await?;
+    .await?
+    else {
+        anyhow::bail!("expected a classical fixture certificate")
+    };
     assert_eq!(certificate.devices.len(), 2, "{certificate:?}");
     assert!(certificate.approvals.is_empty(), "no account approval");
     assert_eq!(certificate.change.term, 1);
 
     paired
         .backup
-        .take_over_embedded_vera(paired.backup_keys()?, certificate.clone())
+        .take_over_embedded_vera(certificate.clone())
         .await?;
     let discarded = paired
         .active
@@ -118,13 +121,7 @@ async fn the_last_device_takes_over_with_the_account_key_and_removes_the_lost_on
     let certificate = take_over_alone(&paired.backup, (&paired.owner, &account)).await?;
     assert!(certificate.devices.is_empty(), "no device approval");
     assert_eq!(certificate.approvals.len(), 1, "{certificate:?}");
-    super::super::switch::take_over(
-        &paired.backup_home.data,
-        &paired.backup,
-        &paired.backup_home.key,
-        certificate,
-    )
-    .await?;
+    super::super::switch::take_over(&paired.backup_home.data, &paired.backup, certificate).await?;
     assert!(is_active(&paired.backup).await);
 
     remove_device(
@@ -176,13 +173,21 @@ async fn the_last_device_takes_over_with_the_account_key_and_removes_the_lost_on
 /// The successor approves its own take-over for term 1 at its newest block,
 /// as an attempt that never certified leaves it, and the active device
 /// finalizes a block above it, so a handover names another change.
-async fn approved_elsewhere(paired: &Paired) -> anyhow::Result<TermChange> {
+async fn approved_elsewhere(paired: &Paired, scheme: ApprovalScheme) -> anyhow::Result<TermChange> {
     let backup = paired
         .backup
         .embedded_vera()
         .expect("the backup runs its node");
     let other = backup.takeover_change().await?;
-    backup.approve_term(&other).await?;
+    match scheme {
+        ApprovalScheme::Hybrid => {
+            crate::TermApprover::approve_hybrid_term(backup, &other).await?;
+        }
+        ApprovalScheme::Classical => {
+            backup.approve_term(&other).await?;
+        }
+        ApprovalScheme::Refuse => anyhow::bail!("fixture must approve a term"),
+    }
     let owner = paired
         .active
         .vera_acp()
@@ -212,24 +217,27 @@ async fn a_successor_that_approved_another_change_is_moved_to_the_next_term_by_t
     let paired = Paired::start().await?;
     let account = paired.account()?;
     let backup_key = paired.key_of(&paired.backup_home)?;
-    let other = approved_elsewhere(&paired).await?;
+    let other = approved_elsewhere(&paired, ApprovalScheme::Classical).await?;
 
     paired.connected().await?;
-    let certificate = hand_over(
+    let vera_embedded::TermAuthorization::Classical(certificate) = hand_over(
         &paired.active,
         &backup_key,
-        paired
+        &[paired
             .backup
             .embedded_vera()
-            .expect("the backup runs its node"),
+            .expect("the backup runs its node") as &dyn crate::TermApprover],
         Some((&paired.owner, &account)),
     )
-    .await?;
+    .await?
+    else {
+        anyhow::bail!("expected a classical fixture certificate")
+    };
     assert_eq!(certificate.change.term, other.term + 1, "{certificate:?}");
     assert_eq!(certificate.approvals.len(), 1, "the account approves it");
     paired
         .backup
-        .take_over_embedded_vera(paired.backup_keys()?, certificate.clone())
+        .take_over_embedded_vera(certificate.clone())
         .await?;
     paired
         .active
@@ -242,20 +250,80 @@ async fn a_successor_that_approved_another_change_is_moved_to_the_next_term_by_t
 }
 
 #[nuclei::test(threads = 4)]
+async fn a_failed_account_fallback_resumes_proposals() -> anyhow::Result<()> {
+    let paired = Paired::start().await?;
+    let wrong_account = identity::Did::new(paired.backup_home.identity.did())?;
+    let backup_key = paired.key_of(&paired.backup_home)?;
+    approved_elsewhere(&paired, ApprovalScheme::Classical).await?;
+    paired.connected().await?;
+    let refused = hand_over(
+        &paired.active,
+        &backup_key,
+        &[paired.backup.embedded_vera().expect("backup Vera") as &dyn crate::TermApprover],
+        Some((&paired.owner, &wrong_account)),
+    )
+    .await;
+    assert!(matches!(refused, Err(DocumentAcpError::NotMoved(_))));
+    assert!(is_active(&paired.active).await);
+    assert_proposals_resumed(&paired).await?;
+    paired.stop().await
+}
+
+async fn assert_proposals_resumed(paired: &Paired) -> anyhow::Result<()> {
+    let acp = paired.active.vera_acp().expect("access control");
+    let owner = acp.self_did().expect("actor").to_owned();
+    acp.add_policy(&owner, POLICY, None)
+        .await
+        .map_err(anyhow::Error::msg)?;
+    Ok(())
+}
+
+#[nuclei::test(threads = 4)]
+async fn a_refused_hybrid_handover_does_not_escalate_to_the_account() -> anyhow::Result<()> {
+    let paired = Paired::start().await?;
+    paired.enroll_transport().await?;
+    let paired = paired.restart(false).await?;
+    let account = paired.account()?;
+    let backup_key = paired.key_of(&paired.backup_home)?;
+    approved_elsewhere(&paired, ApprovalScheme::Hybrid).await?;
+    paired.connected().await?;
+    let refused = hand_over(
+        &paired.active,
+        &backup_key,
+        &[paired.backup.embedded_vera().expect("backup Vera") as &dyn crate::TermApprover],
+        Some((&paired.owner, &account)),
+    )
+    .await;
+    let Err(DocumentAcpError::NotMoved(source)) = refused else {
+        anyhow::bail!("expected a refused hybrid handover: {refused:?}");
+    };
+    assert!(
+        matches!(
+            source.downcast_ref::<crate::ApprovalError>(),
+            Some(crate::ApprovalError::ApprovedOther(_))
+        ),
+        "{source:?}"
+    );
+    assert!(is_active(&paired.active).await);
+    assert_proposals_resumed(&paired).await?;
+    paired.stop().await
+}
+
+#[nuclei::test(threads = 4)]
 async fn without_the_account_a_refused_handover_leaves_the_home_where_it_was() -> anyhow::Result<()>
 {
     let paired = Paired::start().await?;
     let backup_key = paired.key_of(&paired.backup_home)?;
-    approved_elsewhere(&paired).await?;
+    approved_elsewhere(&paired, ApprovalScheme::Classical).await?;
 
     paired.connected().await?;
     let refused = hand_over(
         &paired.active,
         &backup_key,
-        paired
+        &[paired
             .backup
             .embedded_vera()
-            .expect("the backup runs its node"),
+            .expect("the backup runs its node") as &dyn crate::TermApprover],
         None,
     )
     .await;
@@ -264,19 +332,13 @@ async fn without_the_account_a_refused_handover_leaves_the_home_where_it_was() -
         "a refused handover moved the home: {refused:?}"
     );
     assert!(is_active(&paired.active).await);
-    let owner = paired
-        .active
-        .vera_acp()
-        .expect("access control")
-        .self_did()
-        .expect("actor")
-        .to_owned();
-    paired
-        .active
-        .vera_acp()
-        .expect("access control")
-        .add_policy(&owner, POLICY, None)
-        .await
-        .map_err(anyhow::Error::msg)?;
+    assert_proposals_resumed(&paired).await?;
     paired.stop().await
+}
+
+#[test]
+fn the_majority_requirement_matches_the_lean_model() {
+    gents_lean_vocab::families::term_approval_enough_approvals::replay(|input| {
+        super::enough_approvals(input.required as usize, input.received as usize)
+    });
 }

@@ -12,6 +12,14 @@ pub struct P2pSyncStatusSnapshot {
     pub push_updates_coalesced_total: u64,
     pub gossip_direction_filtered_total: u64,
     pub gossip_unfollowed_dropped_total: u64,
+    #[serde(default)]
+    pub gossip_hints_parked_total: u64,
+    #[serde(default)]
+    pub gossip_hints_replayed_total: u64,
+    #[serde(default)]
+    pub gossip_hints_evicted_total: u64,
+    #[serde(default)]
+    pub gossip_hints_oversized_total: u64,
     pub doc_sync_continuations_dropped_total: u64,
     pub doc_sync_requests_evicted_total: u64,
     pub receive_gate_refusals: u64,
@@ -52,12 +60,21 @@ pub struct P2pSyncStatusSnapshot {
     pub single_flight_suppressed: u64,
     pub already_merged_fast_path: u64,
     pub pending_dag_capacity_shed: u64,
+    pub pending_dag_lookup_inconclusive: u64,
     pub gossip_heads_deferred: u64,
     pub gossip_heads_shed: u64,
     pub unsigned_documents_refused: u64,
     pub pending_dag_retry_dispatched: u64,
     pub pending_dag_retry_suppressed: u64,
     pub pending_dag_fetch_deferred_unavailable: u64,
+    #[serde(default)]
+    pub dag_fetch_doc_waits: u64,
+    #[serde(default)]
+    pub dag_fetch_doc_claims_full: u64,
+    #[serde(default)]
+    pub dag_fetch_doc_completed_cleared: u64,
+    #[serde(default)]
+    pub dag_fetch_have_walk_capped: u64,
     pub pending_dag_fetch_deferred_contention: u64,
     pub pending_dag_fetch_deferred_busy: u64,
     pub car_busy_responses: u64,
@@ -207,9 +224,13 @@ pub struct P2pRequestDispatchSnapshot {
     pub recovery_capacity: usize,
     pub active_recovery: usize,
     pub active_recovery_high_water: usize,
+    #[serde(default)]
     pub waiting_recovery: usize,
+    #[serde(default)]
     pub waiting_recovery_high_water: usize,
+    #[serde(default)]
     pub recovery_waited_total: u64,
+    #[serde(default)]
     pub recovery_wait_expired_total: u64,
     pub rejection_capacity: usize,
     pub active_rejections: usize,
@@ -450,6 +471,10 @@ mod tests {
             push_updates_coalesced_total: 43,
             gossip_direction_filtered_total: 47,
             gossip_unfollowed_dropped_total: 48,
+            gossip_hints_parked_total: 52,
+            gossip_hints_replayed_total: 53,
+            gossip_hints_evicted_total: 54,
+            gossip_hints_oversized_total: 55,
             doc_sync_continuations_dropped_total: 49,
             doc_sync_requests_evicted_total: 50,
             receive_gate_refusals: 51,
@@ -586,12 +611,17 @@ mod tests {
             single_flight_suppressed: 37,
             already_merged_fast_path: 53,
             pending_dag_capacity_shed: 59,
+            pending_dag_lookup_inconclusive: 83,
             gossip_heads_deferred: 83,
             gossip_heads_shed: 89,
             unsigned_documents_refused: 91,
             pending_dag_retry_dispatched: 61,
             pending_dag_retry_suppressed: 67,
             pending_dag_fetch_deferred_unavailable: 69,
+            dag_fetch_doc_waits: 101,
+            dag_fetch_doc_claims_full: 103,
+            dag_fetch_doc_completed_cleared: 107,
+            dag_fetch_have_walk_capped: 109,
             pending_dag_fetch_deferred_contention: 68,
             pending_dag_fetch_deferred_busy: 76,
             car_busy_responses: 77,
@@ -705,6 +735,10 @@ mod tests {
                 push_updates_coalesced_total: 43,
                 gossip_direction_filtered_total: 47,
                 gossip_unfollowed_dropped_total: 48,
+                gossip_hints_parked_total: 52,
+                gossip_hints_replayed_total: 53,
+                gossip_hints_evicted_total: 54,
+                gossip_hints_oversized_total: 55,
                 doc_sync_continuations_dropped_total: 49,
                 doc_sync_requests_evicted_total: 50,
                 receive_gate_refusals: 51,
@@ -841,12 +875,17 @@ mod tests {
                 single_flight_suppressed: 37,
                 already_merged_fast_path: 53,
                 pending_dag_capacity_shed: 59,
+                pending_dag_lookup_inconclusive: 83,
                 gossip_heads_deferred: 83,
                 gossip_heads_shed: 89,
                 unsigned_documents_refused: 91,
                 pending_dag_retry_dispatched: 61,
                 pending_dag_retry_suppressed: 67,
                 pending_dag_fetch_deferred_unavailable: 69,
+                dag_fetch_doc_waits: 101,
+                dag_fetch_doc_claims_full: 103,
+                dag_fetch_doc_completed_cleared: 107,
+                dag_fetch_have_walk_capped: 109,
                 pending_dag_fetch_deferred_contention: 68,
                 pending_dag_fetch_deferred_busy: 76,
                 car_busy_responses: 77,
@@ -875,6 +914,25 @@ mod tests {
             },
             "the observability adapter must map every pinned DefraDB sync field without drift"
         );
+    }
+
+    #[test]
+    fn older_sync_status_defaults_missing_document_fetch_counters_to_zero() {
+        let mut wire = pinned_upstream_wire();
+        let status = wire.as_object_mut().unwrap();
+        for field in [
+            "dag_fetch_doc_waits",
+            "dag_fetch_doc_claims_full",
+            "dag_fetch_doc_completed_cleared",
+            "dag_fetch_have_walk_capped",
+        ] {
+            assert!(status.remove(field).is_some());
+        }
+        let adapted = JsonP2pSyncStatusAdapter.adapt(&wire).unwrap();
+        assert_eq!(adapted.dag_fetch_doc_waits, 0);
+        assert_eq!(adapted.dag_fetch_doc_claims_full, 0);
+        assert_eq!(adapted.dag_fetch_doc_completed_cleared, 0);
+        assert_eq!(adapted.dag_fetch_have_walk_capped, 0);
     }
 
     /// The DAG-fetch arbitration estimates DefraDB adds to `SyncStatus` and each
