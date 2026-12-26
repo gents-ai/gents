@@ -83,6 +83,9 @@ pub fn is_node_access_refusal_message(message: &str) -> bool {
 /// document and the reason follow it.
 pub const CREATE_REFUSED: &str = "not authorized to create document";
 
+/// How DefraDB reports a document projection the acting client cannot apply.
+pub const SOURCE_PROJECTION_REFUSED: &str = "source projection requires an authorized actor";
+
 /// Whether one GraphQL error message is the access policy refusing a create
 /// to its creator.
 ///
@@ -91,6 +94,16 @@ pub const CREATE_REFUSED: &str = "not authorized to create document";
 /// starts with [`CREATE_REFUSED`] and which carries no structured code.
 pub fn is_create_refusal_message(message: &str) -> bool {
     message.starts_with(CREATE_REFUSED)
+}
+
+/// Whether one GraphQL error message is DefraDB refusing a source projection
+/// because the acting client cannot grant the projected native permissions.
+///
+/// External premise: the pinned DefraDB maps its native
+/// `ProjectionPermissionDenied` error to this message under the
+/// `PERMISSION_DENIED` code.
+pub fn is_source_projection_refusal_message(message: &str) -> bool {
+    message.contains(SOURCE_PROJECTION_REFUSED)
 }
 
 /// Whether one GraphQL error message is DefraDB's query execution deadline
@@ -201,6 +214,18 @@ impl GraphqlFailure {
             error.pointer("/extensions/code").and_then(Value::as_str)
                 == Some(PERMISSION_DENIED_CODE)
         }) || self.is_node_access_refusal()
+    }
+
+    pub fn is_source_projection_refusal(&self) -> bool {
+        self.errors.as_array().into_iter().flatten().any(|error| {
+            error
+                .pointer("/extensions/code")
+                .is_none_or(|code| code.as_str() == Some(PERMISSION_DENIED_CODE))
+                && error
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .is_some_and(is_source_projection_refusal_message)
+        })
     }
 
     /// Whether the node refused the whole operation to this caller on node
@@ -338,6 +363,35 @@ mod tests {
             serde_json::json!([{"message": DOCUMENT_MISSING_OR_DENIED}]),
         );
         assert!(!missing.is_node_access_refusal());
+    }
+
+    #[test]
+    fn owner_tools_source_projection_refusal_is_a_permission_denial() {
+        let refused = GraphqlFailure::new(
+            "write",
+            serde_json::json!([{
+                "message": format!("{SOURCE_PROJECTION_REFUSED}; use an explicit owner-authorized repair"),
+                "extensions": {"code": PERMISSION_DENIED_CODE}
+            }]),
+        );
+        assert!(refused.is_source_projection_refusal());
+        assert!(refused.is_permission_denied());
+        let unrelated = GraphqlFailure::new(
+            "write",
+            serde_json::json!([{
+                "message": "not authorized to update document",
+                "extensions": {"code": PERMISSION_DENIED_CODE}
+            }]),
+        );
+        assert!(!unrelated.is_source_projection_refusal());
+        let mixed = GraphqlFailure::new(
+            "write",
+            serde_json::json!([
+                {"message": SOURCE_PROJECTION_REFUSED, "extensions": {"code": TXN_CONFLICT_CODE}},
+                {"message": "opaque", "extensions": {"code": PERMISSION_DENIED_CODE}}
+            ]),
+        );
+        assert!(!mixed.is_source_projection_refusal());
     }
 
     #[test]

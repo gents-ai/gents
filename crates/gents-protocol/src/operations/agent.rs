@@ -1,6 +1,6 @@
 use std::error::Error;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::{NextCall, StringUpdate};
 
@@ -192,6 +192,130 @@ pub struct AgentContextPatch {
     pub context_id: String,
     pub changes: serde_json::Map<String, serde_json::Value>,
 }
+
+/// A Tools selection that the current client cannot project because the
+/// required native grants belong to the runtime owner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "typescript", derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct OwnerToolsRefusal {
+    pub node_did: String,
+    pub runtime_owner_did: String,
+    pub agent_did: String,
+    pub tools_id: String,
+    pub permissions: Vec<String>,
+    pub command: String,
+}
+
+pub struct AgentToolsInput<'a> {
+    pub node_did: &'a str,
+    pub agent_did: &'a str,
+    pub tools_id: &'a str,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum AgentToolsError {
+    #[error("Agent {0:?} does not exist")]
+    MissingAgent(String),
+    #[error("agent has no context; create and select a context first")]
+    MissingContext,
+    #[error("Tools {tools:?} does not exist on {node}")]
+    MissingTools { tools: String, node: String },
+    #[error("AgentContext {0:?} is shared; select a dedicated context for this agent first")]
+    SharedContext(String),
+}
+
+impl AgentToolsInput<'_> {
+    pub fn check_context(context: &str, references: usize) -> Result<(), AgentToolsError> {
+        if references != 1 {
+            return Err(AgentToolsError::SharedContext(context.to_owned()));
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("native Tools permission change refused for Agent {}", .refusal.agent_did)]
+pub struct OwnerToolsFailure {
+    pub refusal: OwnerToolsRefusal,
+    #[source]
+    pub source: crate::error_chain::PassedThrough,
+}
+
+impl OwnerToolsRefusal {
+    pub fn in_chain<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a Self> {
+        crate::error_chain::find_map_source(error, |cause| {
+            cause.downcast_ref::<Self>().or_else(|| {
+                cause
+                    .downcast_ref::<OwnerToolsFailure>()
+                    .map(|failure| &failure.refusal)
+            })
+        })
+    }
+
+    pub fn new(
+        node_did: impl Into<String>,
+        runtime_owner_did: impl Into<String>,
+        agent_did: impl Into<String>,
+        tools_id: impl Into<String>,
+        permissions: Vec<String>,
+    ) -> Self {
+        let agent_did = agent_did.into();
+        let tools_id = tools_id.into();
+        let command = shlex::try_join([
+            "gents",
+            "config",
+            "agent",
+            "tools",
+            agent_did.as_str(),
+            tools_id.as_str(),
+        ])
+        .unwrap_or_default();
+        Self {
+            node_did: node_did.into(),
+            runtime_owner_did: runtime_owner_did.into(),
+            agent_did,
+            tools_id,
+            permissions,
+            command,
+        }
+    }
+
+    pub fn explanation(&self, held_by: &str) -> String {
+        let next = if self.command.is_empty()
+            && (self.agent_did.contains('\0') || self.tools_id.contains('\0'))
+        {
+            " Ask the owner to review the selection in the configuration editor."
+        } else if self.command.is_empty() {
+            " Ask the owner to clear the Tools selection on this agent's context."
+        } else if self.command == Self::EDIT_COMMAND {
+            " Have the owner save the intended Tools changes, including node_did and tools_id, in edited-tools.json before running the command."
+        } else {
+            ""
+        };
+        format!(
+            "Changing Tools {} for Agent {} requires native permission changes this client cannot make: {}. Runtime owner: {}. Local identity: {held_by}.{next}",
+            self.tools_id,
+            self.agent_did,
+            self.permissions.join(", "),
+            self.runtime_owner_did
+        )
+    }
+
+    pub const EDIT_COMMAND: &'static str = "gents config tools set --file edited-tools.json";
+}
+
+impl std::fmt::Display for OwnerToolsRefusal {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.explanation("unknown"))?;
+        if !self.command.is_empty() {
+            write!(formatter, " Next: {}", self.command)?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for OwnerToolsRefusal {}
 
 /// Lean `SelfConfig.AgentRefusal`: the admission check that refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

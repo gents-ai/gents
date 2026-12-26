@@ -248,7 +248,6 @@ pub(crate) async fn explain_agent(
     ))
 }
 
-#[cfg(test)]
 pub(crate) fn configured_ceiling(home_dir: &Path) -> Result<ToolCeiling> {
     Ok(HostCeiling::configured(home_dir)?.ceiling)
 }

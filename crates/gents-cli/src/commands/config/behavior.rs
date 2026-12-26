@@ -7,7 +7,7 @@ use gents_inference::views::settings::ExecutionList;
 use gents_protocol::agent_identity::AgentIdentityBinding;
 use gents_protocol::document_query::fields;
 use gents_protocol::operations::agent::{
-    AgentCreateInput, AgentCreateOperation, AgentOperationError,
+    AgentCreateInput, AgentCreateOperation, AgentOperationError, OwnerToolsRefusal,
 };
 use gents_protocol::operations::permission::{
     AgentPermission, AgentPermissionInput, AgentPermissionReceipt, PermissionChange,
@@ -215,7 +215,7 @@ fn target_host_root_receipt(
         return Ok(());
     }
     if let Some(Value::String(command)) = receipt.pointer_mut("/host_root_access/user_command") {
-        *command = with_target(command, home, graphql);
+        *command = with_target(command, home, graphql, None);
         receipt["host_root_access"]["target_guidance"] = Value::Null;
         receipt["host_root_access"]["how_to_proceed"] =
             gents_protocol::node_readiness::reader_grant_how_to_proceed(false).into();
@@ -223,7 +223,7 @@ fn target_host_root_receipt(
     if let Some(Value::Array(omitted)) = receipt.get_mut("not_copied") {
         for entry in omitted {
             if let Some(Value::String(command)) = entry.get_mut("grant_command") {
-                *command = with_target(command, home, graphql);
+                *command = with_target(command, home, graphql, None);
                 entry["target_guidance"] = Value::Null;
             }
         }
@@ -232,13 +232,25 @@ fn target_host_root_receipt(
 }
 
 /// `command` addressed to the runtime this invocation selected.
-fn with_target(command: &str, home: Option<&std::path::Path>, graphql: Option<&str>) -> String {
+fn with_target(
+    command: &str,
+    home: Option<&std::path::Path>,
+    graphql: Option<&str>,
+    node_did: Option<&str>,
+) -> String {
     let mut command = command.to_owned();
-    if let Some(home) = home {
-        command.push_str(&format!(" --home {}", home.display()));
-    }
-    if let Some(graphql) = graphql.map(str::trim).filter(|graphql| !graphql.is_empty()) {
-        command.push_str(&format!(" --graphql {graphql}"));
+    let home = home.map(|path| path.to_string_lossy());
+    for (flag, value) in [
+        ("--home", home.as_deref()),
+        ("--graphql", graphql.map(str::trim)),
+        ("--node-did", node_did.map(str::trim)),
+    ] {
+        if let Some(value) = value.filter(|value| !value.is_empty()) {
+            let Ok(quoted) = shlex::try_quote(value) else {
+                return String::new();
+            };
+            command.push_str(&format!(" {flag} {quoted}"));
+        }
     }
     command
 }
@@ -393,6 +405,74 @@ pub(super) async fn agent_default(args: AgentDefaultArgs) -> Result<()> {
     .await
     .map_err(AgentFailure::edit)?;
     print_json(&serde_json::to_value(receipt)?)
+}
+
+pub(super) async fn agent_tools(args: AgentToolsArgs) -> Result<()> {
+    let (access, home_dir) =
+        crate::resolve_config_access(args.home.as_deref(), args.graphql.as_deref()).await?;
+    let owner = super::binding::resolve_target_node_did(
+        args.node_did.as_deref(),
+        None,
+        Some(&home_dir),
+        args.graphql.as_deref(),
+        Some(&access),
+    )
+    .await?;
+    let input = gents_protocol::operations::agent::AgentToolsInput {
+        node_did: &owner,
+        agent_did: &args.agent_did,
+        tools_id: &args.tools_id,
+    };
+    let ceiling = crate::commands::tools::configured_ceiling(&home_dir)?;
+    let context_id =
+        gents_observe::client_operations::select_agent_tools_on(&access, &input, &ceiling)
+            .await
+            .map_err(|error| {
+                agent_tools_error(error, &args, &home_dir, access.actor_did().as_deref())
+            })?;
+    print_json(&json!({
+        "node_did": owner,
+        "agent_did": args.agent_did,
+        "context_id": context_id,
+        "tools_id": args.tools_id,
+    }))
+}
+
+fn agent_tools_error(
+    error: anyhow::Error,
+    args: &AgentToolsArgs,
+    home: &std::path::Path,
+    actor: Option<&str>,
+) -> anyhow::Error {
+    let Some(refusal) = OwnerToolsRefusal::in_chain(error.as_ref()) else {
+        return error;
+    };
+    let holder = cli_owner_tools_holder(home, &refusal.runtime_owner_did, actor);
+    let explanation = refusal.explanation(&holder);
+    let command = with_target(
+        &refusal.command,
+        args.home.as_deref(),
+        args.graphql.as_deref(),
+        args.node_did.as_deref(),
+    );
+    if refusal.command.is_empty() || command.is_empty() {
+        return error.context(explanation);
+    }
+    error.context(format!("{explanation}\nNext: {command}"))
+}
+
+fn cli_owner_tools_holder(
+    home: &std::path::Path,
+    owner_did: &str,
+    actor_did: Option<&str>,
+) -> String {
+    if actor_did == Some(owner_did) {
+        return "this CLI client".to_owned();
+    }
+    if let Some(path) = gents_service::home_state::cli_identity_dir_for(home, owner_did) {
+        return format!("the CLI identity at {}", path.display());
+    }
+    "an unidentified holder".to_owned()
 }
 
 fn scoped_row<T>(rows: Vec<T>, collection: Collection, owner: &str, id: &str) -> Result<Option<T>> {
@@ -592,6 +672,74 @@ mod tests {
         assert_eq!(
             unpublished["host_root_access"]["user_command"],
             "gents config workspace-root list --home /node/home"
+        );
+    }
+
+    #[test]
+    fn owner_tools_next_command_carries_the_selected_target() {
+        let refusal = gents_protocol::operations::agent::OwnerToolsRefusal::new(
+            "did:key:node",
+            "did:key:owner",
+            "did:key:agent",
+            "owner-tools",
+            vec!["bash".to_owned()],
+        );
+        let next = |home: Option<&std::path::Path>, graphql: Option<&str>, node: Option<&str>| {
+            let args = AgentToolsArgs {
+                home: home.map(ToOwned::to_owned),
+                graphql: graphql.map(str::to_owned),
+                node_did: node.map(str::to_owned),
+                agent_did: refusal.agent_did.clone(),
+                tools_id: refusal.tools_id.clone(),
+            };
+            super::agent_tools_error(
+                anyhow::Error::new(refusal.clone()),
+                &args,
+                std::path::Path::new("/other/home"),
+                Some("did:key:owner"),
+            )
+            .to_string()
+            .split_once("\nNext: ")
+            .unwrap()
+            .1
+            .to_owned()
+        };
+        assert_eq!(
+            next(None, None, None),
+            "gents config agent tools did:key:agent owner-tools"
+        );
+        assert_eq!(
+            next(Some(std::path::Path::new("/other/home")), None, None),
+            "gents config agent tools did:key:agent owner-tools --home /other/home"
+        );
+        assert_eq!(
+            next(None, Some("http://node/graphql"), Some("did:key:node")),
+            "gents config agent tools did:key:agent owner-tools --graphql http://node/graphql --node-did did:key:node"
+        );
+        let path = std::path::Path::new("/other/owner's home");
+        let quoted = gents_protocol::operations::agent::OwnerToolsRefusal::new(
+            "did:key:node",
+            "did:key:owner",
+            "did:key:agent",
+            "owner's tools $x",
+            vec![],
+        );
+        assert_eq!(
+            shlex::split(&quoted.command).unwrap()[5],
+            "owner's tools $x"
+        );
+        let url = "http://node/graphql?a=one&b=two";
+        let command = next(Some(path), Some(url), Some("did:key:node"));
+        assert_eq!(
+            shlex::split(&command).unwrap()[6..],
+            [
+                "--home",
+                "/other/owner's home",
+                "--graphql",
+                url,
+                "--node-did",
+                "did:key:node",
+            ]
         );
     }
 

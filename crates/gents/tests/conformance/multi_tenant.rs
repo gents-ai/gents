@@ -2304,9 +2304,7 @@ async fn deferred_tenant_tool_projection_survives_crash_reopen_and_converges() {
             .expect("check converged DocumentDelete after reopen"),
         "post-open runtime reconciliation must converge deferred DocumentDelete"
     );
-    for &forbidden in
-        gents_store::local::tool_permission_projection::TENANT_FORBIDDEN_SCHEMA_PERMISSIONS
-    {
+    for &forbidden in gents_store::local::tenant_projection::TENANT_FORBIDDEN_SCHEMA_PERMISSIONS {
         assert!(
             !home
                 .store

@@ -40,6 +40,7 @@ pub(crate) async fn dispatch(command: ConfigCommand, edge: edge::Edge) -> Result
             AgentCommand::Clone(args) => behavior::agent_clone(args).await,
             AgentCommand::Disable(args) => behavior::agent_disable(args).await,
             AgentCommand::Default(args) => behavior::agent_default(args).await,
+            AgentCommand::Tools(args) => behavior::agent_tools(args).await,
             AgentCommand::GrantSelfConfig(args) => {
                 behavior::agent_self_config_permission(args, true).await
             }
