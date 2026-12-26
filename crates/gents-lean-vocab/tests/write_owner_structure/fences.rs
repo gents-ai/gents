@@ -109,11 +109,6 @@ pub(crate) const FENCES: &[(&str, usize, &str)] = &[
         "CommonWrite(AgentSession): each grant or revocation touches the target session in load_session_in_txn before reading the grant set",
     ),
     (
-        "crates/gents-session/src/operations/session_access.rs::revoke_local::transact_embedded_client",
-        1,
-        "CommonWrite(AgentSession): each grant or revocation touches the target session in load_session_in_txn before reading the grant set",
-    ),
-    (
         "crates/gents-session/src/operations/session_access.rs::set_session_mailbox_responders_in_txn",
         1,
         "CommonWrite(AgentSession): the caller touches the session in load_session_in_txn and a filing that reads session repliers touches it in session_owner_in_txn",

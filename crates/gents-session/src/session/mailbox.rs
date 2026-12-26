@@ -492,13 +492,19 @@ pub(super) async fn session_replier_is_active_in_txn(
     use gents_protocol::document_query::{
         fields::session_access_grant as fields, Filter, Query, Selection,
     };
+    let Some(session) = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+        txn, node_did, session_id,
+    )
+    .await?
+    else {
+        return Ok(false);
+    };
     let rendered = Query::select(
         Selection::new()
             .field(fields::SUBJECT_DID)
             .field(fields::REVOKED_AT),
     )
-    .filter(Filter::eq(fields::NODE_DID, node_did))
-    .filter(Filter::eq(fields::SESSION_ID, session_id))
+    .filter(Filter::eq(fields::SESSION_DOC_ID, &session.doc_id))
     .filter(Filter::eq(fields::SUBJECT_DID, subject_did))
     .filter(Filter::eq(
         fields::ROLE,
