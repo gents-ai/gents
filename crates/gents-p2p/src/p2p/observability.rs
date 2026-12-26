@@ -1013,7 +1013,7 @@ mod tests {
         let pinned = JsonP2pSyncStatusAdapter
             .adapt(&wire)
             .expect("adapt the pinned DefraDB SyncStatus");
-        wire["dag_fetch_doc_claims_full"] = serde_json::json!(5);
+        wire["future_counter"] = serde_json::json!(5);
         wire["push_backlog"]["unmodeled"] = serde_json::json!(1);
         wire["inbound_budget"][0]["unmodeled"] = serde_json::json!(1);
         wire["inbound_budget"][1]["unmodeled"] = serde_json::json!(1);
@@ -1025,7 +1025,7 @@ mod tests {
             adapted,
             P2pSyncStatusSnapshot {
                 unrecognized_fields: vec![
-                    "dag_fetch_doc_claims_full".into(),
+                    "future_counter".into(),
                     "inbound_budget.unmodeled".into(),
                     "push_backlog.unmodeled".into(),
                 ],

@@ -1269,7 +1269,7 @@ mod tests {
     fn a_newer_sync_status_keeps_its_counters_in_both_views() {
         let mut wire = serde_json::to_value(P2pSyncStatusSnapshot::default()).unwrap();
         wire["pending_dags"] = json!(3);
-        wire["dag_fetch_doc_claims_full"] = json!(5);
+        wire["future_counter"] = json!(5);
         let adapted = || Ok(JsonP2pSyncStatusAdapter.adapt(&wire)?);
 
         let brief = sync_observations(adapted(), false).unwrap();
@@ -1279,7 +1279,7 @@ mod tests {
         assert_eq!(detailed["sync"]["pending_dags"], 3);
         assert_eq!(
             detailed["sync"]["unrecognized_fields"],
-            json!(["dag_fetch_doc_claims_full"])
+            json!(["future_counter"])
         );
     }
 
