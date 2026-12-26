@@ -37,12 +37,6 @@ failure-output = "immediate-final"
 success-output = "never"
 
 [[profile.ci.overrides]]
-# The shared-home fixtures start up to four nuclei workers per test process
-# and run real embedded nodes. Reserve those slots while the processes live.
-filter = 'binary_id(=gents-shared-home)'
-threads-required = 4
-
-[[profile.ci.overrides]]
 filter = 'binary_id(=gents::e2e_triggers) & test(/^workspace_change_unit_cycle::/)'
 threads-required = "num-test-threads"
 

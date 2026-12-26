@@ -85,7 +85,8 @@ mod tests {
 
     use super::*;
     use crate::pairing::tests::{
-        assert_no_legacy_validator_secrets, verify_encrypted_publication, Paired, POLICY,
+        announced_address, assert_no_legacy_validator_secrets, verify_encrypted_publication,
+        Paired, POLICY,
     };
     use anyhow::Context as _;
     use gents_store::local::document_acp::{embedded_vera, sealed_bulletin::BulletinSetup};
@@ -225,6 +226,12 @@ mod tests {
             assert_eq!(installed.change, approved_term);
         }
 
+        // Replicated policy state does not establish the term channel used
+        // for a fenced read. Observe the successor on that channel first.
+        assert_eq!(
+            announced_address(&paired.active).await?,
+            paired.backup_home.listen()?
+        );
         verify_encrypted_publication(&paired).await?;
         paired.stop().await
     }
