@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import {
   act,
   fireEvent,
@@ -562,6 +563,25 @@ describe("configuration panels", () => {
     });
     expect(screen.queryByText("stale-model")).not.toBeInTheDocument();
     expect(screen.getByText("saved-model")).toBeVisible();
+  });
+
+  it("drops a probe's result in the frame the endpoint is edited", async () => {
+    const { app } = harness();
+    const frames: boolean[] = [];
+    const result = () => screen.queryByText("reachable · 1 models");
+    renderIn(
+      app,
+      <Profiler id="backend" onRender={() => frames.push(result() !== null)}>
+        <InferencePanel item="backend-a" deployment={deployment} />
+      </Profiler>,
+    );
+    await userEvent.setup().click(screen.getByRole("button", { name: "Probe" }));
+    await waitFor(() => expect(result()).toBeVisible());
+    frames.length = 0;
+    fireEvent.change(screen.getByLabelText("Endpoint"), {
+      target: { value: "http://127.0.0.1:9000/v1" },
+    });
+    expect([...new Set(frames)]).toEqual([false]);
   });
 
   describe("subscription backends and the account each references", () => {
