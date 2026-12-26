@@ -6,6 +6,8 @@ const WATCHED_CRYPTO_CRATES: &[&str] = &[
     "aes",
     "aes-gcm",
     "aes-kw",
+    "aws-lc-rs",
+    "aws-lc-sys",
     "base64",
     "block-buffer",
     "cipher",
@@ -113,12 +115,12 @@ const RING_LOCK_CALLERS: &[(&str, usize, &str)] = &[
     (
         "rustls",
         1,
-        "defradb.rs net declares rustls/ring and afterburner enables ureq default rustls/_ring",
+        "afterburner-node-compat enables ureq default rustls/_ring",
     ),
     (
         "rustls-webpki",
         1,
-        "rustls/ring enables rustls-webpki/ring via defradb.rs net and afterburner ureq",
+        "rustls/ring enables rustls-webpki/ring via afterburner-node-compat and ureq",
     ),
 ];
 
@@ -396,6 +398,14 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
         version = "0.46.0"
 
         [[package]]
+        name = "aws-lc-sys"
+        version = "0.47.0"
+
+        [[package]]
+        name = "aws-lc-rs"
+        version = "1.19.0"
+
+        [[package]]
         name = "rogue-client"
         version = "0.1.0"
         dependencies = ["ring"]
@@ -421,7 +431,11 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
     );
     assert_eq!(
         duplicate_version_counts(&dual_lock, WATCHED_CRYPTO_CRATES),
-        BTreeMap::from([("k256".to_owned(), 2)])
+        BTreeMap::from([
+            ("aws-lc-rs".to_owned(), 2),
+            ("aws-lc-sys".to_owned(), 2),
+            ("k256".to_owned(), 2)
+        ])
     );
     assert!(duplicate_version_counts(&dual_lock, WATCHED_WASMTIME_CRATES).is_empty());
 
@@ -507,6 +521,7 @@ fn dependency_hygiene_fences_flag_dual_tls_and_duplicate_majors() {
 const DESKTOP_TRANSITIVE_BANNED_CRATES: &[&str] = &[
     "afterburner",
     "axum",
+    "car",
     "clap",
     "cranelift-codegen",
     "defra-http",
@@ -537,6 +552,8 @@ const DESKTOP_TRANSITIVE_BANNED_CRATES: &[&str] = &[
     "ureq",
     "wasmtime",
     "zstd",
+    "zstd-safe",
+    "zstd-sys",
 ];
 
 // Direct workspace-manifest bans additionally exclude `p2p`, `serde_yaml`, and
@@ -811,7 +828,8 @@ fn desktop_thin_client_violations(workspace: &Workspace) -> Vec<String> {
 fn desktop_transitive_tree_violations(tree_output: &str) -> Vec<String> {
     let mut seen = BTreeSet::new();
     let mut violations = Vec::new();
-    for line in tree_output.lines() {
+    for row in tree_output.lines() {
+        let line = row.trim_start_matches(|c: char| c.is_ascii_digit());
         let Some(name) = line.split_whitespace().next() else {
             continue;
         };
@@ -841,7 +859,7 @@ fn desktop_normal_cargo_tree(root: &std::path::Path) -> String {
             "--target",
             "all",
             "--prefix",
-            "none",
+            "depth",
             "--format",
             "{p}",
         ])
@@ -858,6 +876,16 @@ fn desktop_normal_cargo_tree(root: &std::path::Path) -> String {
 }
 
 #[test]
+fn desktop_rejects_archive_codecs_even_in_repeated_subtrees() {
+    let tree = "0gents-desktop-tauri v1\n1db v1\n2car v1\n3zstd v1\n4zstd-safe v1\n5zstd-sys v1";
+    assert_eq!(desktop_transitive_tree_violations(tree).len(), 4);
+    for name in ["car", "zstd", "zstd-safe", "zstd-sys"] {
+        let leak = format!("0gents-desktop-tauri v1\n1service v1\n2{name} v1 (*)");
+        assert_eq!(desktop_transitive_tree_violations(&leak).len(), 1, "{name}");
+    }
+}
+
+#[test]
 fn desktop_thin_client_excludes_runtime_crates() {
     let root = repo_root();
     let workspace = Workspace::load(&root);
@@ -865,7 +893,7 @@ fn desktop_thin_client_excludes_runtime_crates() {
     let tree = desktop_normal_cargo_tree(&root);
     assert!(
         tree.lines()
-            .any(|line| line.starts_with("gents-desktop-tauri ")),
+            .any(|line| line.starts_with("0gents-desktop-tauri ")),
         "expected gents-desktop-tauri in cargo tree output"
     );
     violations.extend(desktop_transitive_tree_violations(&tree));

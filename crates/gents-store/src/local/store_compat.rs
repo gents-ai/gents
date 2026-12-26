@@ -170,20 +170,10 @@ pub async fn check_home_store(home: &Path) -> Result<StoreCompatibility, StoreCo
         move |source| StoreCompatibilityError::Io { path, source }
     };
     {
-        use crate::local::store_migration::{
-            inspect_store_disposition, OpenDisposition, StoreMigrationError, LINEAGE_VERSION,
-        };
-        match inspect_store_disposition(&data, LINEAGE_VERSION, false, false) {
-            Ok(OpenDisposition::Open) => {}
-            Ok(OpenDisposition::RefuseOlder | OpenDisposition::Migrate) => {
-                return Ok(refused(IncompatibleStoreKind::UnknownLineage, data));
-            }
-            Ok(OpenDisposition::RefuseNewer) => {
-                return Ok(refused(IncompatibleStoreKind::ForeignVersion, data));
-            }
-            Ok(OpenDisposition::RefuseCorrupt) => {
-                return Ok(refused(IncompatibleStoreKind::UnsupportedOrCorrupt, data));
-            }
+        use crate::local::store_migration::{inspect_store_refusal, StoreMigrationError};
+        match inspect_store_refusal(&data, false) {
+            Ok(None) => {}
+            Ok(Some(kind)) => return Ok(refused(kind, data)),
             Err(StoreMigrationError::Io(source))
             | Err(StoreMigrationError::ReadManifest { source, .. }) => {
                 return Err(io(&data)(source))
