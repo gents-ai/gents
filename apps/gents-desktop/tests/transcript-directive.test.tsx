@@ -204,14 +204,29 @@ describe("where a directive may render", () => {
       assistantMessage({
         itemKey: "a1",
         sequence: 1,
-        reasoning: `::hello{name="thought"}`,
+        reasoning: `::hello{name="thought"}\n\nThen say so.`,
         content: "Done.",
       }),
     ]);
-    /* reasoning starts folded; unfold it so the text is really drawn */
+    /* a thought of more than a line starts folded; unfold it so the text is
+       really drawn */
     fireEvent.click(screen.getByRole("button", { name: /Thinking/ }));
     expect(screen.getByText(`::hello{name="thought"}`)).toBeInTheDocument();
     expect(screen.queryByTestId("hello-card")).toBeNull();
     expect(screen.getByText("Done.")).toBeInTheDocument();
+  });
+
+  it("stays prose in a short thought, drawn with nothing to open", () => {
+    claimHello();
+    panel([
+      assistantMessage({
+        itemKey: "a1",
+        sequence: 1,
+        reasoning: `::hello{name="thought"}`,
+        content: "Done.",
+      }),
+    ]);
+    expect(screen.getByText(`::hello{name="thought"}`)).toBeInTheDocument();
+    expect(screen.queryByTestId("hello-card")).toBeNull();
   });
 });

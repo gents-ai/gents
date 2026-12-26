@@ -35,7 +35,9 @@ import {
   groupFailures,
   groupLabel,
   groupTools,
+  isShortThought,
   liveGroup,
+  thoughtWords,
   type GroupMember,
   type TranscriptEntry,
 } from "./transcript-groups";
@@ -436,7 +438,30 @@ function Elapsed({ since }: { since: number | null }) {
   );
 }
 
-export function Reasoning({ text, stateKey }: { text: string; stateKey?: string }) {
+export function Reasoning({
+  text,
+  stateKey,
+  complete = true,
+}: {
+  text: string;
+  stateKey?: string;
+  /** false while the thought is still arriving: every thought is short for
+      its first words, so it keeps its toggle until it is whole */
+  complete?: boolean;
+}) {
+  if (complete && isShortThought(text))
+    return (
+      <div
+        data-find-part={stateKey ? `reasoning:${stateKey}` : undefined}
+        className="mb-5 text-xs text-muted-foreground"
+      >
+        <Markdown>{text}</Markdown>
+      </div>
+    );
+  return <LongReasoning text={text} stateKey={stateKey} />;
+}
+
+function LongReasoning({ text, stateKey }: { text: string; stateKey?: string }) {
   const group = useContext(GroupStateContext);
   const [local, setLocal] = useState<ReasoningState>({ open: false, all: false });
   const kept = group && stateKey ? group.reasoning[stateKey] : undefined;
@@ -451,7 +476,7 @@ export function Reasoning({ text, stateKey }: { text: string; stateKey?: string 
   const [clipped, setClipped] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
-  const words = text.trim().split(/\s+/).length;
+  const words = thoughtWords(text);
   useEffect(() => {
     const el = body.current;
     if (!open || !el) return;
