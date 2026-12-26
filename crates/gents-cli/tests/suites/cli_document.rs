@@ -406,8 +406,7 @@ async fn document_create_resolves_policy_placeholders_via_remote_graphql_node_di
     let policy = policy_path.to_str().context("utf-8 policy path")?;
 
     let owner_access = gents_store::config_client::ConfigAccess::Graphql(
-        gents_service::home_state::resolve_graphql_endpoint(Some(&graphql), Some(&home_dir))
-            .await?,
+        crate::support::graphql::served_endpoint(&graphql),
     );
     let phase = gents_pack::pack::collection_ownership::apply_pack_schemas_if_present(
         &owner_access,
