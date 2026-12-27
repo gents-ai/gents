@@ -643,7 +643,12 @@ const ItemRow = memo(function ItemRow({
         kept={kept}
       />
       {changes && (
-        <TurnChanges scope={changes.scope} turn={rowKey} files={changes.files} />
+        <TurnChanges
+          scope={changes.scope}
+          turn={item.itemKey}
+          files={changes.files}
+          sequence={sequenceOf(item)}
+        />
       )}
     </div>
   );
@@ -1035,17 +1040,31 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   }, [entries, finalKeys, startLoaded, nodeDid, sessionKey]);
   /* the Changes panel is drawn apart from the chat and moves between its turns */
   useEffect(() => {
-    if (!nodeDid || !sessionKey || !turnsKnown) return;
+    if (readOnly || !nodeDid || !sessionKey || !turnsKnown) return;
     changesView.setLoadedTurns(
       { nodeDid, sessionId: sessionKey },
-      { turns: changedTurns(entries, finalKeys, changes), earlier: !startLoaded },
+      {
+        turns: changedTurns(entries, finalKeys, changes),
+        earlier: !startLoaded,
+        newer: !rows.joined,
+      },
     );
-  }, [entries, finalKeys, changes, startLoaded, turnsKnown, nodeDid, sessionKey]);
+  }, [
+    readOnly,
+    entries,
+    finalKeys,
+    changes,
+    startLoaded,
+    rows.joined,
+    turnsKnown,
+    nodeDid,
+    sessionKey,
+  ]);
   useEffect(() => {
-    if (!nodeDid || !sessionKey) return;
+    if (readOnly || !nodeDid || !sessionKey || !turnsKnown) return;
     const scope = { nodeDid, sessionId: sessionKey };
     return () => changesView.dropLoadedTurns(scope);
-  }, [nodeDid, sessionKey]);
+  }, [readOnly, turnsKnown, nodeDid, sessionKey]);
   const worked = useMemo(
     () => turnsWorked(entries, finalKeys, startLoaded),
     [entries, finalKeys, startLoaded],

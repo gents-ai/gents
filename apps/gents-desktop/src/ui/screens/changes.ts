@@ -10,6 +10,7 @@ export type ShownChanges = {
   turn: string;
   files: readonly ChangedFile[];
   path: string;
+  sequence?: number | null;
 };
 
 const store = createStore<Record<string, ShownChanges>>(() => ({}));
@@ -19,6 +20,8 @@ export type LoadedTurns = {
   turns: readonly ChangedTurn[];
   /** the chat has earlier messages that are not loaded */
   earlier: boolean;
+  /** the chat has newer messages that are not loaded */
+  newer?: boolean;
 };
 
 /* held only while the chat is drawn, which is what knows its turns */
@@ -26,6 +29,7 @@ const loaded = createStore<Record<string, LoadedTurns>>(() => ({}));
 
 const sameTurns = (a: LoadedTurns, b: LoadedTurns) =>
   a.earlier === b.earlier &&
+  Boolean(a.newer) === Boolean(b.newer) &&
   a.turns.length === b.turns.length &&
   a.turns.every((turn, i) => {
     const other = b.turns[i]!;
@@ -33,6 +37,7 @@ const sameTurns = (a: LoadedTurns, b: LoadedTurns) =>
       turn.turn === other.turn &&
       turn.label === other.label &&
       turn.at === other.at &&
+      turn.step === other.step &&
       turn.sequence === other.sequence &&
       turn.files === other.files
     );
@@ -44,14 +49,19 @@ const scopeKey = ({ nodeDid, sessionId }: SessionScope) =>
 /** A turn, from its first file. */
 export const firstOf = (
   scope: SessionScope,
-  { turn, files }: ChangedTurn,
-): ShownChanges => ({ scope, turn, files, path: files[0]!.path });
+  { turn, files, sequence }: ChangedTurn,
+): ShownChanges => ({ scope, turn, files, path: files[0]!.path, sequence });
+
+/** Puts the shown turn's chosen file, then its other edits, ahead in the queue. */
+export function preferShown(shown: ShownChanges) {
+  preferFile(shown.scope, shown.path);
+  preferEdits(shown.files.flatMap((file) => file.edits));
+}
 
 export const changesView = {
   /** showing what is shown again brings its file back to the top and opens it */
   show(shown: ShownChanges) {
-    preferFile(shown.scope, shown.path);
-    preferEdits(shown.files.flatMap((file) => file.edits));
+    preferShown(shown);
     store.setState({ [scopeKey(shown.scope)]: shown });
   },
   /** shows another of the chat's turns, from its first file */
@@ -144,6 +154,7 @@ export const useChosenPath = (scope: SessionScope, turn: string) =>
   });
 
 export const resetChangesView = () => {
+  preferEdits([]);
   store.setState({}, true);
   loaded.setState({}, true);
   layout.setState({ fileList: true, wrap: true, width: null });

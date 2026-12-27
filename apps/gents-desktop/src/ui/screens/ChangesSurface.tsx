@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 import { FileDiff } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import type { SurfaceContext } from "@/app/surfaces";
@@ -7,7 +7,7 @@ import { useFlag } from "@/preferences";
 import type { SessionScope } from "../../lib/recordedFiles";
 import {
   changesView,
-  firstOf,
+  preferShown,
   useLoadedTurns,
   useShownChanges,
   type ShownChanges,
@@ -51,10 +51,41 @@ function TurnSurface({
   const reviewing = useFlag("review-changes");
   const loaded = useLoadedTurns(scope);
   const latest = loaded?.turns[loaded.turns.length - 1];
-  const [opened, setOpened] = useState(latest);
-  if (!opened && latest) setOpened(latest);
-  const first = useMemo(() => opened && firstOf(scope, opened), [scope, opened]);
-  const shown = chosen ?? first;
+  const [opened, setOpened] = useState<string | undefined>(latest?.turn);
+  if (!opened && latest) setOpened(latest.turn);
+  const live = chosen
+    ? loaded?.turns.find((t) => t.turn === chosen.turn)
+    : ((opened ? loaded?.turns.find((t) => t.turn === opened) : undefined) ?? latest);
+  const liveTurn = live?.turn;
+  const liveFiles = live?.files;
+  const liveSequence = live?.sequence;
+  const shown = useMemo<ShownChanges | undefined>(() => {
+    if (chosen) {
+      if (!liveFiles) return chosen;
+      const path = liveFiles.some((f) => f.path === chosen.path)
+        ? chosen.path
+        : liveFiles[0]!.path;
+      return {
+        scope,
+        turn: chosen.turn,
+        files: liveFiles,
+        path,
+        sequence: liveSequence ?? chosen.sequence,
+      };
+    }
+    if (liveTurn && liveFiles)
+      return {
+        scope,
+        turn: liveTurn,
+        files: liveFiles,
+        path: liveFiles[0]!.path,
+        sequence: liveSequence,
+      };
+    return undefined;
+  }, [scope, chosen, liveTurn, liveFiles, liveSequence]);
+  useLayoutEffect(() => {
+    if (shown) preferShown(shown);
+  }, [shown]);
   if (!shown)
     return (
       <PanelEmpty icon={FileDiff} title="No changes yet">
@@ -66,7 +97,7 @@ function TurnSurface({
   return (
     <div className="@container flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between gap-2 border-b border-border py-1.5 pr-2 pl-3 text-xs text-muted-foreground">
-        <TurnPicker scope={scope} turn={shown.turn} />
+        <TurnPicker scope={scope} turn={shown.turn} sequence={shown.sequence} />
         <WrapButton />
         {reviewing && (
           <Button variant="ghost" size="sm" onClick={() => changesView.review(scope)}>

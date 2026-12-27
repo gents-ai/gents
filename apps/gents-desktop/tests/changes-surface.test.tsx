@@ -1,9 +1,10 @@
 import { act, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ChangedTurn } from "@/lib/turnChanges";
+import type { ChangedFile, ChangedTurn } from "@/lib/turnChanges";
 import type { Route } from "@/lib/router";
-import { changesView, resetChangesView } from "@/screens/changes";
+import { changesView, resetChangesView, type ShownChanges } from "@/screens/changes";
 import { ChangesSurface } from "@/screens/ChangesSurface";
+import { fileId, queued } from "../src/lib/fileReads";
 import { renderRouted, testApp } from "./app-fixture";
 
 const SCOPE = { nodeDid: "did:node", sessionId: "s" };
@@ -13,10 +14,31 @@ vi.mock("@/hooks/useSelectedSession", async (actual) => ({
     select(SCOPE),
 }));
 vi.mock("@/screens/TurnDiffs", () => ({
-  TurnDiffs: ({ shown }: { shown: { turn: string; path: string } }) => (
-    <output>{`${shown.turn} ${shown.path}`}</output>
+  TurnDiffs: ({ shown }: { shown: ShownChanges }) => (
+    <output>
+      {`${shown.turn} ${shown.path} [${shown.files
+        .map(
+          (f) =>
+            `${f.path}:${f.edits.map((e) => e.toolCallDocId).join("+")}:${f.whole ? "whole" : "partial"}`,
+        )
+        .join(",")}]`}
+    </output>
   ),
 }));
+
+const changedFile = (path: string, calls: string[], whole = true): ChangedFile => ({
+  path,
+  added: 1,
+  removed: 0,
+  edits: calls.map((toolCallDocId) => ({
+    path,
+    requestId: "r",
+    toolCallDocId,
+    added: 1,
+    removed: 0,
+  })),
+  whole,
+});
 
 const turn = (n: number): ChangedTurn => ({
   turn: `t${n}`,
@@ -24,7 +46,7 @@ const turn = (n: number): ChangedTurn => ({
   at: null,
   step: null,
   sequence: n,
-  files: [{ path: `${n}.rs`, added: 1, removed: 0, edits: [], whole: true }],
+  files: [changedFile(`${n}.rs`, [`c${n}`])],
 });
 const load = (...turns: ChangedTurn[]) =>
   act(() => changesView.setLoadedTurns(SCOPE, { turns, earlier: false }));
@@ -68,5 +90,105 @@ describe("opening the Changes panel", () => {
     load(turn(1), turn(2), turn(3));
     open();
     expect(screen.getByRole("status")).toHaveTextContent("t1 1.rs");
+  });
+
+  it("refreshes diffs live when earlier history loads for an auto-opened or chosen turn", () => {
+    const partial: ChangedTurn = {
+      turn: "t1",
+      label: "Message not loaded",
+      at: null,
+      step: "s2",
+      sequence: 5,
+      files: [changedFile("b.rs", ["c2"], false)],
+    };
+    const full: ChangedTurn = {
+      turn: "t1",
+      label: "Fix the parser",
+      at: null,
+      step: "s1",
+      sequence: 5,
+      files: [
+        changedFile("a.rs", ["c1"], true),
+        changedFile("b.rs", ["c1b", "c2"], true),
+      ],
+    };
+
+    load(partial);
+    const autoOpened = open();
+    expect(screen.getByText("Message not loaded")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("t1 b.rs [b.rs:c2:partial]");
+
+    load(full);
+    expect(screen.getByText("Fix the parser")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "t1 a.rs [a.rs:c1:whole,b.rs:c1b+c2:whole]",
+    );
+    autoOpened.unmount();
+
+    load(partial);
+    act(() => changesView.showTurn(SCOPE, partial));
+    open();
+    expect(screen.getByRole("status")).toHaveTextContent("t1 b.rs [b.rs:c2:partial]");
+
+    load(full);
+    expect(screen.getByText("Fix the parser")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "t1 b.rs [a.rs:c1:whole,b.rs:c1b+c2:whole]",
+    );
+  });
+
+  it("updates preferred-edit priority when auto-opening and when restoring a turn", async () => {
+    const readOrder = async (items: Array<[string, string]>) => {
+      const order: string[] = [];
+      const fetch = async ({ toolCallDocId }: { toolCallDocId: string }) => {
+        order.push(toolCallDocId);
+        return null;
+      };
+      await Promise.all(
+        items.map(([path, toolCallDocId]) =>
+          queued(
+            fetch as never,
+            fileId(SCOPE, path),
+          )({
+            ...SCOPE,
+            requestId: "r",
+            toolCallDocId,
+          }),
+        ),
+      );
+      return order;
+    };
+
+    const t1: ChangedTurn = {
+      ...turn(1),
+      files: [changedFile("1a.rs", ["c1a"]), changedFile("1b.rs", ["c1b"])],
+    };
+    const t2: ChangedTurn = {
+      ...turn(2),
+      files: [changedFile("2a.rs", ["c2a"]), changedFile("2b.rs", ["c2b"])],
+    };
+
+    load(t1, t2);
+    const first = open();
+    expect(
+      await readOrder([
+        ["1a.rs", "c1a"],
+        ["2b.rs", "c2b"],
+        ["2a.rs", "c2a"],
+      ]),
+    ).toEqual(["c2a", "c2b", "c1a"]);
+    first.unmount();
+
+    act(() => changesView.showTurn(SCOPE, t1));
+    const otherScope = { nodeDid: "did:node", sessionId: "other" };
+    act(() => changesView.showTurn(otherScope, t2));
+    open();
+    expect(
+      await readOrder([
+        ["2a.rs", "c2a"],
+        ["1b.rs", "c1b"],
+        ["1a.rs", "c1a"],
+      ]),
+    ).toEqual(["c1a", "c1b", "c2a"]);
   });
 });
