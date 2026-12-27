@@ -668,6 +668,10 @@ async fn desktop_open_url<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
     url: String,
 ) -> Result<(), String> {
+    let url = url.trim();
+    if !gents_desktop_bridge::host_browser::is_openable(url) {
+        return Err("Only web and mail links can be opened.".to_owned());
+    }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
         use tauri_plugin_opener::OpenerExt;
@@ -679,7 +683,7 @@ async fn desktop_open_url<R: tauri::Runtime>(
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let _ = app;
-        gents_desktop_bridge::host_browser::open_url(&url)
+        gents_desktop_bridge::host_browser::open_url(url)
             .await
             .map_err(|error| error.to_string())
     }
