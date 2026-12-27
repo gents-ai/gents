@@ -1,6 +1,8 @@
 //! Lean `AcpAdapter`.
 
 use gents_protocol::request_lifecycle::RequestLifecycleState;
+use gents_protocol::tool_call::ToolCallState;
+use gents_protocol::transcript::normalize_markdown_text;
 use gents_session::plugin_approval::Answer;
 use serde::{Deserialize, Serialize};
 
@@ -42,28 +44,38 @@ pub(super) enum RequestAction {
     RejectUnknownSession,
     RejectBusy,
     RejectMethodNotFound,
+    RejectInvalidRequest,
 }
 
 pub(super) fn admit_request(
     initialized: bool,
+    has_id: bool,
     method: Method,
     session_known: bool,
     turn_active: bool,
 ) -> RequestAction {
-    match (initialized, method) {
-        (false, Method::Initialize) => RequestAction::DispatchInitialize,
-        (false, Method::SessionCancel) => RequestAction::Ignore,
-        (false, _) => RequestAction::RejectNotInitialized,
-        (true, Method::Initialize) => RequestAction::RejectAlreadyInitialized,
-        (true, Method::SessionNew) => RequestAction::DispatchSessionNew,
-        (true, Method::SessionLoad) => {
+    match (initialized, has_id, method) {
+        (false, false, _) => RequestAction::Ignore,
+        (false, true, Method::Initialize) => RequestAction::DispatchInitialize,
+        (false, true, _) => RequestAction::RejectNotInitialized,
+        (true, false, Method::SessionCancel) => {
+            if session_known && turn_active {
+                RequestAction::DispatchCancel
+            } else {
+                RequestAction::Ignore
+            }
+        }
+        (true, false, _) => RequestAction::Ignore,
+        (true, true, Method::Initialize) => RequestAction::RejectAlreadyInitialized,
+        (true, true, Method::SessionNew) => RequestAction::DispatchSessionNew,
+        (true, true, Method::SessionLoad) => {
             if turn_active {
                 RequestAction::RejectBusy
             } else {
                 RequestAction::DispatchSessionLoad
             }
         }
-        (true, Method::SessionPrompt) => {
+        (true, true, Method::SessionPrompt) => {
             if !session_known {
                 RequestAction::RejectUnknownSession
             } else if turn_active {
@@ -72,14 +84,8 @@ pub(super) fn admit_request(
                 RequestAction::DispatchPrompt
             }
         }
-        (true, Method::SessionCancel) => {
-            if session_known && turn_active {
-                RequestAction::DispatchCancel
-            } else {
-                RequestAction::Ignore
-            }
-        }
-        (true, Method::Other) => RequestAction::RejectMethodNotFound,
+        (true, true, Method::SessionCancel) => RequestAction::RejectInvalidRequest,
+        (true, true, Method::Other) => RequestAction::RejectMethodNotFound,
     }
 }
 
@@ -108,20 +114,44 @@ impl TerminalState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub(super) enum TurnEndReason {
+    None,
+    TurnBudget,
+    Other,
+}
+
+impl TurnEndReason {
+    pub(super) fn parse(raw: Option<&str>) -> Self {
+        match raw.map(str::trim).filter(|value| !value.is_empty()) {
+            None => Self::None,
+            Some("turn_budget") => Self::TurnBudget,
+            Some(_) => Self::Other,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub(super) enum PromptOutcome {
     EndTurn,
+    MaxTurnRequests,
     Cancelled,
     Error,
 }
 
-pub(super) fn turn_outcome(state: TerminalState, cancel_requested: bool) -> PromptOutcome {
+pub(super) fn turn_outcome(
+    state: TerminalState,
+    end_reason: TurnEndReason,
+    cancel_requested: bool,
+) -> PromptOutcome {
     if cancel_requested {
         return PromptOutcome::Cancelled;
     }
-    match state {
-        TerminalState::Interrupted => PromptOutcome::Cancelled,
-        TerminalState::Completed | TerminalState::Superseded => PromptOutcome::EndTurn,
-        TerminalState::Failed | TerminalState::Dead => PromptOutcome::Error,
+    match (state, end_reason) {
+        (TerminalState::Interrupted, _) => PromptOutcome::Cancelled,
+        (_, TurnEndReason::TurnBudget) => PromptOutcome::MaxTurnRequests,
+        (TerminalState::Completed | TerminalState::Superseded, _) => PromptOutcome::EndTurn,
+        (TerminalState::Failed | TerminalState::Dead, _) => PromptOutcome::Error,
     }
 }
 
@@ -131,27 +161,29 @@ pub(super) enum GentsToolStatus {
     Pending,
     Running,
     Completed,
-    Error,
+    Failed,
+    TimedOut,
     Cancelled,
     Unknown,
 }
 
 impl GentsToolStatus {
-    pub(super) fn parse(status: &str) -> Self {
-        match status.trim().to_ascii_lowercase().as_str() {
-            "pending" | "queued" => Self::Pending,
-            "running" | "in_progress" | "active" => Self::Running,
-            "completed" | "ok" | "succeeded" => Self::Completed,
-            "error" | "failed" | "denied" => Self::Error,
-            "cancelled" | "canceled" | "interrupted" => Self::Cancelled,
-            _ => Self::Unknown,
+    pub(super) fn from_persisted(raw: &str) -> Self {
+        match ToolCallState::from_persisted(raw.trim()) {
+            Some(ToolCallState::Pending) => Self::Pending,
+            Some(ToolCallState::Running) => Self::Running,
+            Some(ToolCallState::Completed) => Self::Completed,
+            Some(ToolCallState::Failed) => Self::Failed,
+            Some(ToolCallState::TimedOut) => Self::TimedOut,
+            Some(ToolCallState::Cancelled) => Self::Cancelled,
+            None => Self::Unknown,
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum ToolStatus {
+pub(super) enum ToolStatus {
     Pending,
     InProgress,
     Completed,
@@ -163,7 +195,9 @@ pub(super) fn tool_status(status: GentsToolStatus) -> ToolStatus {
         GentsToolStatus::Pending => ToolStatus::Pending,
         GentsToolStatus::Running | GentsToolStatus::Unknown => ToolStatus::InProgress,
         GentsToolStatus::Completed => ToolStatus::Completed,
-        GentsToolStatus::Error | GentsToolStatus::Cancelled => ToolStatus::Failed,
+        GentsToolStatus::Failed | GentsToolStatus::TimedOut | GentsToolStatus::Cancelled => {
+            ToolStatus::Failed
+        }
     }
 }
 
@@ -194,7 +228,6 @@ pub(super) fn tool_update(
 pub(super) enum DeltaAction {
     None,
     EmitSuffix,
-    ResetAndEmit,
 }
 
 pub(super) fn stream_delta(
@@ -204,30 +237,50 @@ pub(super) fn stream_delta(
 ) -> DeltaAction {
     if observed_len == 0 {
         DeltaAction::None
-    } else if prefix_matches {
-        if emitted_len < observed_len {
-            DeltaAction::EmitSuffix
-        } else {
-            DeltaAction::None
-        }
+    } else if emitted_len == 0 || (prefix_matches && emitted_len < observed_len) {
+        DeltaAction::EmitSuffix
     } else {
-        DeltaAction::ResetAndEmit
+        DeltaAction::None
     }
 }
 
-pub(super) fn advance_stream<'a>(emitted: &mut String, observed: &'a str) -> Option<&'a str> {
-    let prefix_matches = observed.starts_with(emitted.as_str());
-    match stream_delta(prefix_matches, emitted.len() as u64, observed.len() as u64) {
+/// Computes the next append-only delta for an ACP chunk stream. When raw
+/// streaming text transitions to Markdown-normalized terminal presentation,
+/// compares normalized forms so trailing/leading whitespace normalization
+/// never duplicates already-streamed content.
+pub(super) fn advance_stream(emitted: &mut String, observed: &str) -> Option<String> {
+    if observed.starts_with(emitted.as_str()) {
+        return match stream_delta(true, emitted.len() as u64, observed.len() as u64) {
+            DeltaAction::None => None,
+            DeltaAction::EmitSuffix => {
+                let delta = observed[emitted.len()..].to_owned();
+                emitted.push_str(&delta);
+                Some(delta)
+            }
+        };
+    }
+    if emitted.is_empty() {
+        return match stream_delta(true, 0, observed.len() as u64) {
+            DeltaAction::None => None,
+            DeltaAction::EmitSuffix => {
+                emitted.push_str(observed);
+                Some(observed.to_owned())
+            }
+        };
+    }
+    let emitted_norm = normalize_markdown_text(emitted);
+    let observed_norm = normalize_markdown_text(observed);
+    let prefix_matches = !emitted_norm.is_empty() && observed_norm.starts_with(&emitted_norm);
+    match stream_delta(
+        prefix_matches,
+        emitted_norm.len() as u64,
+        observed_norm.len() as u64,
+    ) {
         DeltaAction::None => None,
         DeltaAction::EmitSuffix => {
-            let delta = &observed[emitted.len()..];
-            emitted.push_str(delta);
+            let delta = observed_norm[emitted_norm.len()..].to_owned();
+            *emitted = observed_norm;
             Some(delta)
-        }
-        DeltaAction::ResetAndEmit => {
-            emitted.clear();
-            emitted.push_str(observed);
-            Some(observed)
         }
     }
 }
@@ -243,6 +296,19 @@ pub(super) enum PermissionOutcome {
     SelectedUnknown,
     Cancelled,
     TransportError,
+}
+
+impl PermissionOutcome {
+    pub(super) fn requested_answer(self) -> Option<Answer> {
+        match self {
+            Self::SelectedOnce => Some(Answer::Once),
+            Self::SelectedAlwaysPath => Some(Answer::AlwaysPath),
+            Self::SelectedAlwaysFolder => Some(Answer::AlwaysFolder),
+            Self::SelectedAlwaysInvocation => Some(Answer::AlwaysInvocation),
+            Self::SelectedDeny => Some(Answer::Deny),
+            Self::SelectedUnknown | Self::Cancelled | Self::TransportError => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -294,13 +360,21 @@ mod tests {
     #[test]
     fn request_admission_follows_lean() {
         families::acp_adapter_admit_request::replay(|i| {
-            admit_request(i.initialized, i.method, i.session_known, i.turn_active)
+            admit_request(
+                i.initialized,
+                i.has_id,
+                i.method,
+                i.session_known,
+                i.turn_active,
+            )
         });
     }
 
     #[test]
     fn turn_outcome_follows_lean() {
-        families::acp_adapter_turn_outcome::replay(|i| turn_outcome(i.state, i.cancel_requested));
+        families::acp_adapter_turn_outcome::replay(|i| {
+            turn_outcome(i.state, i.end_reason, i.cancel_requested)
+        });
     }
 
     #[test]
@@ -318,7 +392,18 @@ mod tests {
     #[test]
     fn stream_delta_extraction_follows_lean() {
         families::acp_adapter_stream_deltas::replay(|i| {
-            stream_delta(i.prefix_matches, i.emitted_len, i.observed_len)
+            let emitted_len = usize::try_from(i.emitted_len).unwrap();
+            let observed_len = usize::try_from(i.observed_len).unwrap();
+            let mut emitted = "a".repeat(emitted_len);
+            let observed = if i.prefix_matches {
+                "a".repeat(observed_len)
+            } else {
+                "b".repeat(observed_len)
+            };
+            match advance_stream(&mut emitted, &observed) {
+                None => DeltaAction::None,
+                Some(_) => DeltaAction::EmitSuffix,
+            }
         });
     }
 
@@ -327,5 +412,20 @@ mod tests {
         families::acp_adapter_resolve_permission::replay(|i| {
             resolve_permission(i.outcome, i.option_offered)
         });
+    }
+
+    #[test]
+    fn live_to_published_normalization_never_duplicates() {
+        let mut emitted = String::new();
+        assert_eq!(
+            advance_stream(&mut emitted, "  Hello\r\n\r\n\r\nworld  "),
+            Some("  Hello\r\n\r\n\r\nworld  ".to_owned())
+        );
+        assert_eq!(advance_stream(&mut emitted, "Hello\n\nworld"), None);
+        assert_eq!(
+            advance_stream(&mut emitted, "Hello\n\nworld!"),
+            Some("!".to_owned())
+        );
+        assert_eq!(advance_stream(&mut emitted, "Completely rewritten"), None);
     }
 }

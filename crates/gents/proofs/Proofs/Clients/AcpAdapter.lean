@@ -2,8 +2,8 @@
 Gents runtime over newline-delimited JSON-RPC 2.0 on stdio using the local
 client's enrolled identity. Gents's runtime and ACP policy remain the sole
 authorization owners; this model decides protocol lifecycle admission, terminal
-stop-reason mapping, tool-call update emission, streaming delta extraction, and
-fail-closed permission bridging. -/
+stop-reason mapping, tool-call update emission, append-only streaming delta
+extraction, and fail-closed permission bridging. -/
 
 namespace AcpAdapter
 
@@ -30,46 +30,57 @@ inductive RequestAction where
   | rejectUnknownSession
   | rejectBusy
   | rejectMethodNotFound
+  | rejectInvalidRequest
   deriving DecidableEq, Repr
 
-/-- Method admission over connection readiness, session presence, and whether
-that session currently has an active prompt turn. Notifications (`sessionCancel`)
-never produce a JSON-RPC error response. -/
-def admitRequest (initialized : Bool) (method : Method)
+/-- Method admission over connection readiness, whether the frame carries an
+`id`, session presence, and whether that session currently has an active turn
+or load. Notifications (`hasId = false`) never produce a JSON-RPC response, and
+`session/cancel` with an `id` is refused rather than dispatched. -/
+def admitRequest (initialized hasId : Bool) (method : Method)
     (sessionKnown turnActive : Bool) : RequestAction :=
-  match initialized, method with
-  | false, .initialize => .dispatchInitialize
-  | false, .sessionCancel => .ignore
-  | false, _ => .rejectNotInitialized
-  | true, .initialize => .rejectAlreadyInitialized
-  | true, .sessionNew => .dispatchSessionNew
-  | true, .sessionLoad => if turnActive then .rejectBusy else .dispatchSessionLoad
-  | true, .sessionPrompt =>
+  match initialized, hasId, method with
+  | false, false, _ => .ignore
+  | false, true, .initialize => .dispatchInitialize
+  | false, true, _ => .rejectNotInitialized
+  | true, false, .sessionCancel =>
+      if sessionKnown && turnActive then .dispatchCancel else .ignore
+  | true, false, _ => .ignore
+  | true, true, .initialize => .rejectAlreadyInitialized
+  | true, true, .sessionNew => .dispatchSessionNew
+  | true, true, .sessionLoad => if turnActive then .rejectBusy else .dispatchSessionLoad
+  | true, true, .sessionPrompt =>
       if !sessionKnown then .rejectUnknownSession
       else if turnActive then .rejectBusy
       else .dispatchPrompt
-  | true, .sessionCancel =>
-      if sessionKnown && turnActive then .dispatchCancel else .ignore
-  | true, .other => .rejectMethodNotFound
+  | true, true, .sessionCancel => .rejectInvalidRequest
+  | true, true, .other => .rejectMethodNotFound
 
-theorem no_session_method_runs_before_initialize (method : Method)
+theorem notifications_never_emit_responses (initialized : Bool) (method : Method)
+    (sessionKnown turnActive : Bool) :
+    admitRequest initialized false method sessionKnown turnActive = .dispatchCancel ∨
+      admitRequest initialized false method sessionKnown turnActive = .ignore := by
+  cases initialized <;> cases method <;> cases sessionKnown <;> cases turnActive <;>
+    simp [admitRequest]
+
+theorem no_session_method_runs_before_initialize (hasId : Bool) (method : Method)
     (sessionKnown turnActive : Bool) (h : method ≠ .initialize) :
-    admitRequest false method sessionKnown turnActive = .rejectNotInitialized ∨
-      admitRequest false method sessionKnown turnActive = .ignore := by
-  cases method <;> simp_all [admitRequest]
+    admitRequest false hasId method sessionKnown turnActive = .rejectNotInitialized ∨
+      admitRequest false hasId method sessionKnown turnActive = .ignore := by
+  cases hasId <;> cases method <;> simp_all [admitRequest]
 
-theorem prompt_requires_known_idle_session (initialized sessionKnown turnActive : Bool)
-    (h : admitRequest initialized .sessionPrompt sessionKnown turnActive = .dispatchPrompt) :
-    initialized = true ∧ sessionKnown = true ∧ turnActive = false := by
-  cases initialized <;> cases sessionKnown <;> cases turnActive <;> simp_all [admitRequest]
+theorem prompt_requires_known_idle_session (initialized hasId sessionKnown turnActive : Bool)
+    (h : admitRequest initialized hasId .sessionPrompt sessionKnown turnActive = .dispatchPrompt) :
+    initialized = true ∧ hasId = true ∧ sessionKnown = true ∧ turnActive = false := by
+  cases initialized <;> cases hasId <;> cases sessionKnown <;> cases turnActive <;>
+    simp_all [admitRequest]
 
-theorem cancel_never_rejects (initialized sessionKnown turnActive : Bool) :
-    admitRequest initialized .sessionCancel sessionKnown turnActive = .dispatchCancel ∨
-      admitRequest initialized .sessionCancel sessionKnown turnActive = .ignore := by
-  cases initialized <;> cases sessionKnown <;> cases turnActive <;> simp [admitRequest]
+theorem cancel_with_id_never_dispatches (initialized sessionKnown turnActive : Bool) :
+    admitRequest initialized true .sessionCancel sessionKnown turnActive ≠ .dispatchCancel := by
+  cases initialized <;> simp [admitRequest]
 
 theorem busy_session_refuses_concurrent_prompt (sessionKnown : Bool) :
-    admitRequest true .sessionPrompt sessionKnown true ≠ .dispatchPrompt := by
+    admitRequest true true .sessionPrompt sessionKnown true ≠ .dispatchPrompt := by
   cases sessionKnown <;> simp [admitRequest]
 
 /-- Terminal `RequestLifecycleState` observed for a prompt turn. -/
@@ -81,44 +92,63 @@ inductive TerminalState where
   | superseded
   deriving DecidableEq, Repr
 
+/-- Terminal `end_reason` classification on an `AgentRequest` row. -/
+inductive TurnEndReason where
+  | none
+  | turnBudget
+  | other
+  deriving DecidableEq, Repr
+
 /-- How `session/prompt` settles when the underlying Gents request terminates. -/
 inductive PromptOutcome where
   | endTurn
+  | maxTurnRequests
   | cancelled
   | error
   deriving DecidableEq, Repr
 
-/-- Maps a terminal Gents request state and whether `session/cancel` was
-requested to the ACP `PromptResponse` stop reason or a JSON-RPC error. -/
-def turnOutcome (state : TerminalState) (cancelRequested : Bool) : PromptOutcome :=
+/-- Maps a terminal Gents request state, `end_reason`, and whether
+`session/cancel` was requested to the ACP `PromptResponse` stop reason or a
+JSON-RPC error. -/
+def turnOutcome (state : TerminalState) (endReason : TurnEndReason)
+    (cancelRequested : Bool) : PromptOutcome :=
   if cancelRequested then .cancelled
   else
-    match state with
-    | .interrupted => .cancelled
-    | .completed | .superseded => .endTurn
-    | .failed | .dead => .error
+    match state, endReason with
+    | .interrupted, _ => .cancelled
+    | _, .turnBudget => .maxTurnRequests
+    | .completed, _ | .superseded, _ => .endTurn
+    | .failed, _ | .dead, _ => .error
 
-theorem interrupted_always_reports_cancelled (cancelRequested : Bool) :
-    turnOutcome .interrupted cancelRequested = .cancelled := by
-  cases cancelRequested <;> rfl
+theorem interrupted_always_reports_cancelled (endReason : TurnEndReason) (cancelRequested : Bool) :
+    turnOutcome .interrupted endReason cancelRequested = .cancelled := by
+  cases cancelRequested <;> cases endReason <;> rfl
 
-theorem requested_cancel_always_reports_cancelled (state : TerminalState) :
-    turnOutcome state true = .cancelled := rfl
+theorem requested_cancel_always_reports_cancelled (state : TerminalState)
+    (endReason : TurnEndReason) :
+    turnOutcome state endReason true = .cancelled := rfl
+
+theorem turn_budget_reports_max_turn_requests (state : TerminalState)
+    (h : state ≠ .interrupted) :
+    turnOutcome state .turnBudget false = .maxTurnRequests := by
+  cases state <;> simp_all [turnOutcome]
 
 theorem uninterrupted_completed_reports_end_turn :
-    turnOutcome .completed false = .endTurn := rfl
+    turnOutcome .completed .none false = .endTurn := rfl
 
-theorem uncancelled_failure_reports_error (state : TerminalState)
-    (h : state = .failed ∨ state = .dead) :
-    turnOutcome state false = .error := by
-  cases h <;> simp_all [turnOutcome]
+theorem uncancelled_failure_without_budget_reports_error (state : TerminalState)
+    (endReason : TurnEndReason)
+    (hs : state = .failed ∨ state = .dead) (he : endReason ≠ .turnBudget) :
+    turnOutcome state endReason false = .error := by
+  cases hs <;> cases endReason <;> simp_all [turnOutcome]
 
-/-- Tool-call status observed on an `AgentToolCall` row. -/
+/-- Persisted `ToolCallState` observed on an `AgentToolCall` row. -/
 inductive GentsToolStatus where
   | pending
   | running
   | completed
-  | error
+  | failed
+  | timedOut
   | cancelled
   | unknown
   deriving DecidableEq, Repr
@@ -133,15 +163,14 @@ inductive ToolStatus where
 
 def toolStatus : GentsToolStatus → ToolStatus
   | .pending => .pending
-  | .running => .inProgress
+  | .running | .unknown => .inProgress
   | .completed => .completed
-  | .error | .cancelled => .failed
-  | .unknown => .inProgress
+  | .failed | .timedOut | .cancelled => .failed
 
-theorem error_and_cancelled_map_to_failed (s : GentsToolStatus)
-    (h : s = .error ∨ s = .cancelled) :
+theorem failure_states_map_to_failed (s : GentsToolStatus)
+    (h : s = .failed ∨ s = .timedOut ∨ s = .cancelled) :
     toolStatus s = .failed := by
-  cases h <;> simp_all [toolStatus]
+  rcases h with rfl | rfl | rfl <;> rfl
 
 /-- Notification emitted when observing one tool call during a turn. -/
 inductive ToolEmission where
@@ -163,33 +192,39 @@ theorem unseen_tool_always_emits_create_first (statusChanged outputChanged : Boo
 theorem unchanged_seen_tool_emits_nothing :
     toolUpdate true false false = .none := rfl
 
-/-- How an incremental text stream (`agent_message_chunk` or
-`agent_thought_chunk`) advances from `emittedLen` to `observedLen`. -/
+/-- Append-only delta decision for `agent_message_chunk` and
+`agent_thought_chunk`. Once text has been emitted, a non-extending rewrite
+(such as `Live` to `Published` Markdown normalization) emits nothing rather
+than duplicating already-streamed content. -/
 inductive DeltaAction where
   | none
   | emitSuffix
-  | resetAndEmit
   deriving DecidableEq, Repr
 
 def streamDelta (prefixMatches : Bool) (emittedLen observedLen : Nat) : DeltaAction :=
   if observedLen = 0 then .none
-  else if prefixMatches then
-    if emittedLen < observedLen then .emitSuffix else .none
-  else .resetAndEmit
+  else if emittedLen = 0 then .emitSuffix
+  else if prefixMatches && decide (emittedLen < observedLen) then .emitSuffix
+  else .none
 
 theorem empty_observation_emits_nothing (prefixMatches : Bool) (emittedLen : Nat) :
     streamDelta prefixMatches emittedLen 0 = .none := rfl
 
 theorem equal_matching_prefix_emits_nothing (n : Nat) :
     streamDelta true n n = .none := by
-  unfold streamDelta
-  split <;> simp
+  cases n <;> simp [streamDelta]
+
+theorem non_prefix_after_emit_never_duplicates (emittedLen observedLen : Nat)
+    (h : 0 < emittedLen) :
+    streamDelta false emittedLen observedLen = .none := by
+  have hne : emittedLen ≠ 0 := by omega
+  by_cases ho : observedLen = 0 <;> simp [streamDelta, hne, ho]
 
 theorem strictly_longer_matching_prefix_emits_suffix (emittedLen observedLen : Nat)
     (h : emittedLen < observedLen) :
     streamDelta true emittedLen observedLen = .emitSuffix := by
   have hne : observedLen ≠ 0 := by omega
-  simp [streamDelta, hne, h]
+  by_cases he : emittedLen = 0 <;> simp [streamDelta, hne, he, h]
 
 /-- Client response to an Agent→Client `session/request_permission` request. -/
 inductive PermissionOutcome where
@@ -212,7 +247,7 @@ inductive ApprovalAnswer where
   | deny
   deriving DecidableEq, Repr
 
-/-- Fail-closed permission bridge: only an option offered by Gents's own
+/-- Fail-closed permission bridge: only an option allowed by Gents's own
 approval policy may grant access; cancellation, unknown options, unoffered
 options, and transport failures always deny. -/
 def resolvePermission (outcome : PermissionOutcome) (optionOffered : Bool) : ApprovalAnswer :=
