@@ -364,6 +364,7 @@ mod tests {
             "gents-desktop-bridge:chat-write",
             "gents-desktop-bridge:packs-admin",
             "gents-desktop-bridge:allowed-dirs-admin",
+            "gents-desktop-bridge:workspace-permissions-admin",
             "gents-desktop-bridge:fleet-admin",
         ] {
             assert!(!granted.contains(&withheld), "{withheld}");

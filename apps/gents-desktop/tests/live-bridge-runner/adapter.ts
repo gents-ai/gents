@@ -138,6 +138,9 @@ export function createBridgeHttpAdapter(
     unsubscribePluginApprovals: unsupported("unsubscribePluginApprovals"),
     listPendingPluginApprovals: unsupported("listPendingPluginApprovals"),
     decidePluginApproval: unsupported("decidePluginApproval"),
+    readAccessMode: unsupported("readAccessMode"),
+    saveAccessMode: unsupported("saveAccessMode"),
+    forgetRememberedCommands: unsupported("forgetRememberedCommands"),
     listUxPlugins: () => client.getJson("/desktop/ux/plugins"),
     readUxPluginSource: (id) => client.postJson("/desktop/ux/source", { id }),
     callUxData: (request) =>

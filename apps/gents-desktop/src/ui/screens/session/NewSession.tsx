@@ -38,6 +38,7 @@ import {
 import { useAgentChoice, useComposerSend } from "./useComposerSend";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
+import { SelectedAccessMode } from "./AccessModeChip";
 import { ModelChip } from "./ModelChip";
 import { useDraftField } from "../../../hooks/draftStore";
 
@@ -289,7 +290,12 @@ function NewSessionComposer() {
         </p>
       )}
       <ComposerFooter
-        folder={<SelectedChatFolder open={folderOpen} onOpenChange={setFolderOpen} />}
+        folder={
+          <>
+            <SelectedChatFolder open={folderOpen} onOpenChange={setFolderOpen} />
+            <SelectedAccessMode deployment={deployment} agentDid={choice.agentDid} />
+          </>
+        }
         status={
           reason ? null : <SessionSubmissionStatus activityStatus={activityStatus} />
         }
