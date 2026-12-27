@@ -2,7 +2,9 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from lease_renewal_evidence import EXPIRY, TARGET, summarize
+from lease_renewal_evidence import (
+    DEADLINES, EXECUTOR, EXPIRY, FINISH, GATE, POLL, SHUTDOWN, START, STOPPED, TARGET, summarize,
+)
 
 
 WAKE = "execution lease renewal wake was delayed"
@@ -41,6 +43,44 @@ class LeaseRenewalEvidence(unittest.TestCase):
         self.assertEqual(report["same_second_across_logs"], [{
             "utc_second": "2026-12-02T10:00:02+00:00", "logs": sorted([str(first), str(second)]),
         }])
+
+    def test_tracks_each_poll_and_joins_only_the_matching_trial_shutdown(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "trial"
+            stamp = "2026-12-02T10:00:02Z"
+            log.write_text((
+                event(stamp, START, "process_id=7 request_id=r node_did=n execution_origin=scheduled "
+                      "lease_duration_ms=1000 deadline_at_ms=1200")
+                + event(stamp, POLL, "trigger=Timer due_at_ms=700 poll_delay_ms=5 deadline_at_ms=1200")
+                + event(stamp, GATE, "gate_wait_ms=11")
+                + event(stamp, GATE, "gate_wait_ms=4")
+                + event(stamp, FINISH, "outcome=Committed elapsed_ms=31 deadline_at_ms=1700")
+                + event(stamp, POLL, "trigger=Progress deadline_at_ms=1700")
+                + f"{stamp} DEBUG {EXECUTOR}: {SHUTDOWN} process_id=7 trial_id=t node_did=n\n"
+                + f"{stamp} DEBUG {EXECUTOR}: {STOPPED} process_id=7 trial_id=t node_did=n\n"
+                + f"{stamp} DEBUG {EXECUTOR}: {SHUTDOWN} process_id=8 trial_id=other node_did=n\n"
+            ).replace("WARN", "DEBUG"))
+            report = summarize([log])["logs"][0]
+        renewal, = report["renewals"]
+        self.assertEqual(renewal["execution_origin"], "scheduled")
+        first, second = renewal["polls"]
+        self.assertEqual(first["started"]["poll_delay_ms"], 5)
+        self.assertEqual([gate["gate_wait_ms"] for gate in first["gate_acquisitions"]], [11, 4])
+        self.assertEqual(first["finished"]["outcome"], "Committed")
+        self.assertNotIn("finished", second)
+        self.assertEqual(renewal["shutdown"][SHUTDOWN]["trial_id"], "t")
+        self.assertIn(STOPPED, renewal["shutdown"])
+
+    def test_includes_deadline_revocations_without_a_snapshot_expiry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "trial"
+            log.write_text("".join(
+                event("2026-12-02T10:00:02Z", message, " ".join(f"{name}=5" for name in metrics))
+                for message, metrics in DEADLINES.items() if message != EXPIRY
+            ))
+            report = summarize([log])["logs"][0]
+        self.assertEqual([item["message"] for item in report["expiry_observations"]],
+                         [message for message in DEADLINES if message != EXPIRY])
 
     def test_ignores_other_logs_and_refuses_incomplete_renewal_observations(self):
         with tempfile.TemporaryDirectory() as directory:
