@@ -188,6 +188,22 @@ export function redrawn(
   return out;
 }
 
+/** Where the picked match is among `matches`, or -1. A pick past what its
+    part holds is the part's last match before it. */
+export function pickedAt(
+  matches: readonly FindMatch[],
+  pick: { rowKey: string; part: string; nth: number },
+): number {
+  let last = -1;
+  for (let i = 0; i < matches.length; i++) {
+    const m = matches[i]!;
+    if (m.rowKey !== pick.rowKey || findPart(m) !== pick.part) continue;
+    if (m.nth === pick.nth) return i;
+    if (m.nth < pick.nth) last = i;
+  }
+  return last;
+}
+
 const rowOf = (list: Element, key: string) =>
   [...list.querySelectorAll<HTMLElement>("[data-row-key]")].find(
     (row) => row.dataset.rowKey === key,
@@ -265,13 +281,7 @@ export function FindBar({
       drawn && drawn.query === query ? redrawn(found.matches, drawn) : found.matches,
     [found.matches, drawn, query],
   );
-  const at =
-    pick && pick.query === query
-      ? matches.findIndex(
-          (m) =>
-            m.rowKey === pick.rowKey && findPart(m) === pick.part && m.nth === pick.nth,
-        )
-      : -1;
+  const at = pick && pick.query === query ? pickedAt(matches, pick) : -1;
   const current = at === -1 ? null : matches[at]!;
   const refold = useRefold(scroller, opener, open);
   const { reset: forgetOpened } = refold;
@@ -322,6 +332,13 @@ export function FindBar({
     const from = at === -1 ? (way === 1 ? -1 : 0) : at;
     choose(matches[(from + way + matches.length) % matches.length]!);
   };
+
+  /* a pick held at its part's last drawn match becomes that match, so it
+     stays there when the part folds and the data's count returns */
+  useEffect(() => {
+    if (current && pick?.query === query && current.nth !== pick.nth) choose(current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [current, pick, query]);
 
   /* a new query starts from the first match at or below the top of the
      view; a current match that is gone starts it again once all is found */

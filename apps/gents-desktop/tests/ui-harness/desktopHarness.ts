@@ -401,7 +401,14 @@ export type MobilePerformanceHarnessController = {
   streamBurst(count: number): number;
 
   /** `outputLines` gives the first command that much output */
-  toolBatch(count: number, failed?: number, outputLines?: number): void;
+  /** a group of `count` commands above the last message; the first has
+      `outputLines` lines of output, or `firstOutput` as its output */
+  toolBatch(
+    count: number,
+    failed?: number,
+    outputLines?: number,
+    firstOutput?: string,
+  ): void;
 
   streamText(text: string): void;
   setOlderPageDelay(ms: number): void;
@@ -3762,7 +3769,7 @@ export function createDesktopUiHarness(
             notify("store");
           },
 
-          toolBatch(count, failed = 0, outputLines = 0) {
+          toolBatch(count, failed = 0, outputLines = 0, firstOutput) {
             const session = sessions.get("session-large");
             if (!session) {
               throw new Error("mobile performance fixture lost session-large");
@@ -3789,10 +3796,11 @@ export function createDesktopUiHarness(
                   networkMode: "disabled",
                   stdout:
                     index === 0
-                      ? Array.from(
+                      ? (firstOutput ??
+                        Array.from(
                           { length: outputLines },
                           (_, n) => `output line ${n}`,
-                        ).join("\n")
+                        ).join("\n"))
                       : "",
                   stderr: "",
                   fallbackOutput: null,
