@@ -388,7 +388,13 @@ jobs:
 
           mkdir -p release-eval-context/scripts release-eval-context/third_party
           cp -a release-source/scripts/evals release-eval-context/scripts/evals
-          cp -a release-source/package{,-lock}.json release-source/packages release-source/apps release-eval-context/
+          cp -a release-source/package{,-lock}.json release-source/packages release-eval-context/
+          mkdir -p release-eval-context/apps/{fixture-host,review-demo,gents-desktop}
+          for app in fixture-host review-demo; do
+            cp "release-source/apps/$app/package.json" "release-eval-context/apps/$app/"
+          done
+          tar -C release-source/apps/gents-desktop --exclude=./src-tauri --exclude=./tests -cf - . \
+            | tar -C release-eval-context/apps/gents-desktop -xf -
           cp -a release-source/third_party/gents-design release-eval-context/third_party/
           cp release-source/scripts/clean-desktop-package-dist.mjs release-eval-context/scripts/
           install -m 0644 release-source/LICENSE release-eval-context/LICENSE
@@ -479,9 +485,24 @@ jobs:
               test -d /workspace
               test ! -e /opt/gents/suites
               test ! -e /opt/gents/src/scripts/evals
-              chromium --version
-              test -s /opt/gents/apps/gents-desktop/dist-ux-preview/ux-preview.html
-              test -s /opt/gents/apps/gents-desktop/dist-ux-preview/ux-sandbox/runtime.js
+              test ! -e /opt/gents/apps/gents-desktop/dist-ux-preview
+            '
+
+          docker run --rm --platform linux/amd64 --network none --user 1000:1000 --read-only \
+            --tmpfs /home/user:rw,nosuid,nodev,size=256m,uid=1000,gid=1000,mode=0700 \
+            --tmpfs /tmp:rw,exec,nosuid,nodev,size=1g,mode=1777 \
+            --cap-drop ALL --security-opt no-new-privileges --env HOME=/home/user \
+            "${IMAGE_REF}" bash -euo pipefail -c '
+              test -s /opt/gents/ux-preview/ux-preview.html
+              test -s /opt/gents/ux-preview/ux-sandbox/runtime.js
+              if chromium --headless --disable-gpu --user-data-dir=/tmp/profile --dump-dom \
+                  "data:text/html,<script>document.title=42</script>" >/tmp/dom 2>/tmp/log; then
+                grep -F "<title>42</title>" /tmp/dom
+              else
+                cat /tmp/log >&2
+                grep -Fq "No usable sandbox!" /tmp/log
+                echo "::warning::Chromium sandbox unavailable. Preview remains disabled."
+              fi
             '
 
       - name: Publish eval summary

@@ -63,7 +63,7 @@ COPY --chmod=0755 .prebuilt/gents /out/gents
 
 FROM ${GENTS_EVAL_ARTIFACTS} AS artifacts
 
-FROM node:22-bookworm-slim AS preview-build
+FROM node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e AS preview-build
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY third_party/gents-design/ third_party/gents-design/
@@ -75,16 +75,21 @@ COPY scripts/clean-desktop-package-dist.mjs scripts/
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --no-audit --no-fund && npm run build:ux-preview -w apps/gents-desktop
 
+FROM mcr.microsoft.com/playwright:v1.61.1-noble@sha256:5b8f294aff9041b7191c34a4bab3ac270157a28774d4b0660e9743297b697e48 AS browsers
 FROM ubuntu:24.04 AS preview
-RUN --mount=type=bind,from=preview-build,source=/src/node_modules,target=/build/node_modules \
+RUN --mount=type=bind,from=browsers,source=/ms-playwright,target=/browsers \
+    --mount=type=bind,from=preview-build,source=/src/node_modules,target=/build/node_modules \
     --mount=type=bind,from=preview-build,source=/usr/local/bin/node,target=/build/node \
-    export PLAYWRIGHT_BROWSERS_PATH=/opt/browsers \
-    && cd /build \
-    && ./node node_modules/playwright/cli.js install --with-deps --no-shell chromium \
-    && ln -s "$(./node -p 'require("playwright").chromium.executablePath()')" /usr/local/bin/chromium \
+    cd /build \
+    && ./node node_modules/playwright/cli.js install-deps chromium \
+    && revision="$(./node -p 'require("./node_modules/playwright-core/browsers.json").browsers.find(b => b.name === "chromium").revision')" \
+    && mkdir -p /opt/browsers && cp -a "/browsers/chromium-$revision" /opt/browsers/ \
+    && ln -s "$(PLAYWRIGHT_BROWSERS_PATH=/opt/browsers ./node -p 'require("playwright").chromium.executablePath()')" /usr/local/bin/chromium \
     && chromium --version \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=preview-build /src/apps/gents-desktop/dist-ux-preview /opt/gents/apps/gents-desktop/dist-ux-preview
+# Keep assets outside automatic discovery. Only hosts supporting sandboxed
+# Chromium can opt in with --ux-preview-assets /opt/gents/ux-preview.
+COPY --from=preview-build /src/apps/gents-desktop/dist-ux-preview /opt/gents/ux-preview
 
 FROM preview
 
