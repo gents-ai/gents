@@ -94,6 +94,12 @@ describe("the folder a session's next message runs in", () => {
   it("never takes a folder another computer's node recorded", () => {
     expect(folderIn(ran(false), {}, "worked")).toBeNull();
   });
+
+  it("never names a folder picked here to another computer's node", () => {
+    const remote = ran(false);
+    expect(folderIn(remote, { worked: "/work/picked" }, "worked")).toBeNull();
+    expect(folderIn(remote, { "": "/work/new" }, null)).toBeNull();
+  });
 });
 
 describe("branching with a chat folder", () => {
@@ -120,6 +126,28 @@ describe("branching with a chat folder", () => {
 });
 
 describe("sending with a chat folder", () => {
+  it("sends no folder to another computer's node, and keeps the pick for this one", async () => {
+    const sendChatMessage = vi.fn(acceptedChatReply);
+    const stores = shellStores({
+      deployments: [{ nodeDid: "far", local: false, sessions: [], mailboxItems: [] }],
+      selection: { nodeDid: "far" },
+    });
+    stores.chat.setState({ folders: { "": "/work/notes" } });
+    const actions = createChatActions({
+      api: { sendChatMessage } as unknown as DesktopApiAdapter,
+      stores,
+      project: () => admittingProjection(),
+      refreshSession: vi.fn(),
+      refreshSnapshot: vi.fn(),
+      reportFailure: vi.fn(),
+      sendAttachments: memorySendAttachments(),
+    });
+    await actions.sendMessage("what is in todo.txt");
+    expect(sendChatMessage).toHaveBeenCalledOnce();
+    expect(sendChatMessage.mock.calls[0][0].cwd ?? null).toBeNull();
+    expect(stores.chat.getState().folders).toMatchObject({ "": "/work/notes" });
+  });
+
   it("continues an unpicked session in the folder it last ran in", async () => {
     const sendChatMessage = vi.fn(acceptedChatReply);
     const stores = ran(true);
@@ -141,7 +169,7 @@ describe("sending with a chat folder", () => {
   it("sends the new chat's folder as cwd and hands it to the session the send created", async () => {
     const sendChatMessage = vi.fn(acceptedChatReply);
     const stores = shellStores({
-      deployments: [{ nodeDid: "agent", sessions: [], mailboxItems: [] }],
+      deployments: [{ nodeDid: "agent", local: true, sessions: [], mailboxItems: [] }],
       selection: { nodeDid: "agent" },
     });
     const actions = createChatActions({
