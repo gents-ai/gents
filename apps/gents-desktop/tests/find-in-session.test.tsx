@@ -64,11 +64,13 @@ describe("finding in a session", () => {
     const { matches: found, more } = findMatches(entries, keyOf, "SNAKE");
     expect(more).toBe(false);
     expect(found.map((m) => m.rowKey)).toEqual(["u1", "g1", "g1", "a1", "a1"]);
-    /* the output is drawn once its step opens; the thought, once its reasoning does */
+    /* the output is drawn once its step opens; a thought this short is drawn
+       as it stands, a longer one once its reasoning opens */
     expect(found[1]).toMatchObject({ group: { key: "g1", step: "t1" } });
     expect(found[2]).toMatchObject({ group: { key: "g1" }, reasoning: "a0" });
     /* counted in the part the page draws it in: a step's output and a
-       reasoning each on their own, as only an opened one is drawn */
+       reasoning each on their own, short thought or not, as a folded one is
+       not drawn */
     expect(found.map((m) => m.nth)).toEqual([0, 0, 0, 0, 1]);
     expect(findMatches(entries, keyOf, "  ").matches).toEqual([]);
     /* past the limit: the newest ones, and more */

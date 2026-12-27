@@ -523,7 +523,7 @@ export function Reply({
         meta={settled ? sentAt(item.timestamp, worked, model) : undefined}
       >
         {ready && reasoning ? (
-          <Reasoning text={reasoning} stateKey={item.itemKey} />
+          <Reasoning text={reasoning} stateKey={item.itemKey} complete={!live} />
         ) : null}
         {item.kind === "assistantMessage" && item.reconstruction.state !== "ready" ? (
           <p
