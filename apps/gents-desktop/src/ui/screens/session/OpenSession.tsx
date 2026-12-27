@@ -200,12 +200,13 @@ export function OpenSession() {
       className="grid h-full min-h-0 grid-cols-[minmax(0,1fr)]"
       data-testid="session-screen"
     >
-      <div className="relative flex min-h-0 min-w-0 flex-col">
+      {/* the fade's height, which a group's header sticks under */}
+      <div className="relative flex min-h-0 min-w-0 flex-col [--transcript-fade:2rem]">
         <div
           aria-hidden="true"
           data-testid="transcript-top-fade"
           className={cn(
-            "pointer-events-none absolute inset-x-0 top-0 z-20 h-8 bg-linear-to-b/srgb from-background to-transparent transition-opacity duration-200",
+            "pointer-events-none absolute inset-x-0 top-0 z-20 h-[var(--transcript-fade)] bg-linear-to-b/srgb from-background to-transparent transition-opacity duration-200",
             condensed ? "opacity-100" : "opacity-0",
           )}
         />
