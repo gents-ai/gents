@@ -386,8 +386,11 @@ jobs:
 
           .github/scripts/fetch-release-core-packs.sh "${RELEASE_TAG}" release-eval-context/.prebuilt/core-packs 300
 
-          mkdir -p release-eval-context/scripts
+          mkdir -p release-eval-context/scripts release-eval-context/third_party
           cp -a release-source/scripts/evals release-eval-context/scripts/evals
+          cp -a release-source/package{,-lock}.json release-source/packages release-source/apps release-eval-context/
+          cp -a release-source/third_party/gents-design release-eval-context/third_party/
+          cp release-source/scripts/clean-desktop-package-dist.mjs release-eval-context/scripts/
           install -m 0644 release-source/LICENSE release-eval-context/LICENSE
 
           if [[ -e release-eval-context/crates/gents ]]; then
@@ -476,6 +479,9 @@ jobs:
               test -d /workspace
               test ! -e /opt/gents/suites
               test ! -e /opt/gents/src/scripts/evals
+              chromium --version
+              test -s /opt/gents/apps/gents-desktop/dist-ux-preview/ux-preview.html
+              test -s /opt/gents/apps/gents-desktop/dist-ux-preview/ux-sandbox/runtime.js
             '
 
       - name: Publish eval summary

@@ -63,7 +63,30 @@ COPY --chmod=0755 .prebuilt/gents /out/gents
 
 FROM ${GENTS_EVAL_ARTIFACTS} AS artifacts
 
-FROM ubuntu:24.04
+FROM node:22-bookworm-slim AS preview-build
+WORKDIR /src
+COPY package.json package-lock.json ./
+COPY third_party/gents-design/ third_party/gents-design/
+COPY packages/ packages/
+COPY apps/gents-desktop/ apps/gents-desktop/
+COPY apps/fixture-host/package.json apps/fixture-host/
+COPY apps/review-demo/package.json apps/review-demo/
+COPY scripts/clean-desktop-package-dist.mjs scripts/
+RUN --mount=type=cache,target=/root/.npm \
+    npm ci --no-audit --no-fund && npm run build:ux-preview -w apps/gents-desktop
+
+FROM ubuntu:24.04 AS preview
+RUN --mount=type=bind,from=preview-build,source=/src/node_modules,target=/build/node_modules \
+    --mount=type=bind,from=preview-build,source=/usr/local/bin/node,target=/build/node \
+    export PLAYWRIGHT_BROWSERS_PATH=/opt/browsers \
+    && cd /build \
+    && ./node node_modules/playwright/cli.js install --with-deps --no-shell chromium \
+    && ln -s "$(./node -p 'require("playwright").chromium.executablePath()')" /usr/local/bin/chromium \
+    && chromium --version \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=preview-build /src/apps/gents-desktop/dist-ux-preview /opt/gents/apps/gents-desktop/dist-ux-preview
+
+FROM preview
 
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
