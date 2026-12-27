@@ -6,7 +6,7 @@ namespace DocumentOperations
 
 deriving instance Lean.ToJson for Actor, Step, Digest, DeleteOutcome
 
-attribute [conformance_function] deleteOutcome packDataAllowed
+attribute [conformance_function] deleteOutcome
 
 end DocumentOperations
 

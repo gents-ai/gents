@@ -108,6 +108,12 @@ pub fn is_valid_ux_data_tool_name(name: &str) -> bool {
     name.len() <= 64 && is_snake_case_name(name)
 }
 
+/// Whether a page may run a tool: its declaration names the pair and the page
+/// is enabled (Lean `PluginJob.pageDataCallAllowed`).
+pub fn page_data_call_allowed(declared: bool, enabled: bool) -> bool {
+    declared && enabled
+}
+
 pub fn declares_data_tool(data: &[UxDataSurface], surface: &str, tool: &str) -> bool {
     data.iter()
         .any(|grant| grant.surface == surface && grant.tools.iter().any(|name| name == tool))

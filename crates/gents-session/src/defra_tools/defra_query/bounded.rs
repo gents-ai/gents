@@ -79,13 +79,8 @@ impl BoundedQueryTool {
         self
     }
 
-    pub(crate) fn with_installed_data(
-        mut self,
-        authority: std::sync::Arc<dyn gents_documents::InstalledDataAuthority>,
-    ) -> Self {
-        self.surface_scope = Some(gents_documents::DatastoreSurfaceScope::InstalledPack(
-            authority,
-        ));
+    pub(crate) fn with_data_scope(mut self, scope: gents_documents::DatastoreSurfaceScope) -> Self {
+        self.surface_scope = Some(scope);
         self
     }
 

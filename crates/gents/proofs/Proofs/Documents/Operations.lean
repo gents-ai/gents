@@ -2,17 +2,6 @@ import Proofs.Documents.DocumentOperations
 
 namespace DocumentOperations
 
-/-- A signed caller selects one installed revision. In the same transaction as
-the data operation, ACP must expose that record and both unchanged documents
-of the pack. The enabled page names the enabled surface entry. Native ACP
-independently authorizes the collection operation. -/
-def packDataAllowed (current page surface permitted : Bool) : Bool :=
-  current && page && surface && permitted
-
-theorem packDataRequiresCurrentInstallation (page surface permitted : Bool) :
-    packDataAllowed false page surface permitted = false := by
-  rfl
-
 inductive Step where
   | preview | commit
   deriving DecidableEq, Repr

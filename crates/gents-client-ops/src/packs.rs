@@ -503,7 +503,7 @@ pub use gents_session::defra_tools::pack_data::{PackDataError, PackDataResult};
 /// create must be reconciled before submitting another create.
 pub async fn data_call(
     endpoint: gents_store::config_client::GraphqlEndpoint,
-    mut request: gents_protocol::operations::pack::DataCall,
+    request: gents_protocol::operations::pack::DataCall,
     cancel: &nuclei::sync::CancellationToken,
 ) -> Result<PackDataResult, PackDataError> {
     let node = endpoint
@@ -513,13 +513,10 @@ pub async fn data_call(
     endpoint
         .held_client_signing_capability()
         .map_err(anyhow::Error::from)?;
-    let args = std::mem::take(&mut request.args);
-    let surface = request.surface.clone();
-    let authority = std::sync::Arc::new(gents_pack::pack::PackDataGrant::new(node, request));
+    let (grant, args) = gents_pack::pack::PackDataGrant::split(node, request);
     gents_session::defra_tools::pack_data::call(
         ConfigAccess::Graphql(endpoint),
-        authority,
-        surface,
+        std::sync::Arc::new(grant),
         args,
         cancel,
     )
@@ -633,7 +630,10 @@ mod tests {
                 ..create.clone()
             },
         ] {
-            assert!(call(refused).await.is_err());
+            assert!(matches!(
+                call(refused).await,
+                Err(PackDataError::Refused(_))
+            ));
         }
         let cancelled = nuclei::sync::CancellationToken::new();
         cancelled.cancel();
@@ -729,7 +729,10 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(call(query.clone()).await.is_err());
+        assert!(matches!(
+            call(query.clone()).await,
+            Err(PackDataError::Refused(_))
+        ));
         assert!(call(DataCall {
             digest: disabled.digest.clone(),
             ..query.clone()
@@ -745,8 +748,8 @@ mod tests {
         )
         .await
         .unwrap();
-        assert!(call(query).await.is_err());
-        assert!(call(create).await.is_err());
+        assert!(matches!(call(query).await, Err(PackDataError::Refused(_))));
+        assert!(matches!(call(create).await, Err(PackDataError::Refused(_))));
     }
 
     #[test]

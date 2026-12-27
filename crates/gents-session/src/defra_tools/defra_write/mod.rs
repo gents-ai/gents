@@ -20,37 +20,12 @@ pub fn field_literal(schema: &str, value: &Value) -> Result<String> {
 
 const PLACEHOLDER_TOOL_NAME: &str = "defra_write";
 
-#[derive(Debug)]
-pub struct DefraWriteError {
-    error: anyhow::Error,
-    unconfirmed: bool,
-}
-
-impl DefraWriteError {
-    pub fn unconfirmed(&self) -> bool {
-        self.unconfirmed
-    }
-}
-
-impl std::fmt::Display for DefraWriteError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#}", self.error)
-    }
-}
-
-impl std::error::Error for DefraWriteError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(self.error.root_cause())
-    }
-}
-
-impl From<anyhow::Error> for DefraWriteError {
-    fn from(error: anyhow::Error) -> Self {
-        Self {
-            error,
-            unconfirmed: false,
-        }
-    }
+#[derive(Debug, thiserror::Error)]
+pub enum DefraWriteError {
+    #[error("{0:#}")]
+    Failed(#[from] anyhow::Error),
+    #[error("{0:#}")]
+    Unconfirmed(#[source] anyhow::Error),
 }
 
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -246,18 +221,8 @@ impl BoundedWriteTool {
         self
     }
 
-    pub(crate) fn with_installed_data(
-        mut self,
-        authority: std::sync::Arc<dyn gents_documents::InstalledDataAuthority>,
-    ) -> Self {
-        self.surface_scope = Some(gents_documents::DatastoreSurfaceScope::InstalledPack(
-            authority,
-        ));
-        self
-    }
-
-    pub(crate) fn with_visible_surface_owner(mut self, owner: String) -> Self {
-        self.surface_scope = Some(gents_documents::DatastoreSurfaceScope::VisibleCaller(owner));
+    pub(crate) fn with_data_scope(mut self, scope: gents_documents::DatastoreSurfaceScope) -> Self {
+        self.surface_scope = Some(scope);
         self
     }
 
@@ -649,9 +614,13 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
                     })
                 })
                 .await
-                .map_err(|failure| DefraWriteError {
-                    error: explain_write_error(collection, failure.error),
-                    unconfirmed: failure.unconfirmed,
+                .map_err(|failure| {
+                    let error = explain_write_error(collection, failure.error);
+                    if failure.unconfirmed {
+                        DefraWriteError::Unconfirmed(error)
+                    } else {
+                        DefraWriteError::Failed(error)
+                    }
                 })?
         } else if self.surface_scope.is_some() || key_filter.is_some() {
             self.access

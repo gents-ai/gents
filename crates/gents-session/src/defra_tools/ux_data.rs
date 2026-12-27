@@ -18,12 +18,11 @@ use serde_json::{json, Map, Value};
 
 use crate::defra_tools::defra_query::bounded::BoundedQueryParams;
 use crate::defra_tools::defra_query::BoundedQueryTool;
-use crate::defra_tools::defra_write::{
-    BoundedUpdateParams, BoundedUpdateTool, BoundedWriteParams, BoundedWriteTool,
-};
+use crate::defra_tools::defra_write::{BoundedUpdateParams, BoundedUpdateTool};
 use gents_documents::ux_page::{self, UxListing};
 use gents_documents::{
-    list_datastore_tool_surfaces, DatastoreToolSurfaceDocument, QueryToolDecl, SurfaceToolDecl,
+    list_datastore_tool_surfaces, page_data_call_allowed, DatastoreToolSurfaceDocument,
+    QueryToolDecl, SurfaceToolDecl,
 };
 use gents_loop::tool::Tool;
 use gents_store::config_client::ConfigAccess;
@@ -50,12 +49,6 @@ fn kind_of(entry: &SurfaceToolDecl) -> &'static str {
         SurfaceToolDecl::Update(_) => "update",
         SurfaceToolDecl::Query(_) => "query",
     }
-}
-
-/// Whether a page may run a tool: its declaration names the pair and the page
-/// is enabled (Lean `PluginJob.pageDataCallAllowed`).
-pub(crate) fn page_data_call_allowed(declared: bool, enabled: bool) -> bool {
-    declared && enabled
 }
 
 /// A page document's listing and whether it is enabled, read from `node_did`
@@ -153,51 +146,38 @@ pub async fn call(access: &ConfigAccess, request: UxDataCall) -> Result<Value> {
         gents_documents::resolve_page_data_tool(&node_did, &surface, &tool, document.as_ref())?;
     let args = args_object(args)?;
     let kind = kind_of(entry);
-    let output = match entry {
-        SurfaceToolDecl::Create(decl) => {
-            let mut tool = BoundedWriteTool::new(access.clone(), decl.clone())
-                .declared_by(Some(surface.clone()))
-                .with_visible_surface_owner(node_did.clone());
-            if matches!(access, ConfigAccess::Graphql(_)) {
-                let schema = page_create_schema(access, &decl.collection).await?;
-                tool = tool.with_ux_client_schema(schema);
-            }
-            Tool::call(
-                &tool,
-                BoundedWriteParams(args),
-                &gents_loop::tool::ToolCallEnvelope::default(),
-            )
-            .await?
-        }
+    let output: Value = match entry {
         SurfaceToolDecl::Update(decl) => {
-            let mut tool = BoundedUpdateTool::new(access.clone(), decl.clone())
+            let mut update = BoundedUpdateTool::new(access.clone(), decl.clone())
                 .declared_by(Some(surface.clone()))
                 .with_visible_surface_owner(node_did.clone());
             if matches!(access, ConfigAccess::Graphql(_)) {
                 let schema = page_create_schema(access, &decl.collection).await?;
-                tool = tool.with_ux_client_schema(schema);
+                update = update.with_ux_client_schema(schema);
             }
-            Tool::call(
-                &tool,
+            let raw = Tool::call(
+                &update,
                 BoundedUpdateParams(args),
                 &gents_loop::tool::ToolCallEnvelope::default(),
             )
-            .await?
+            .await?;
+            serde_json::from_str(&raw)
+                .with_context(|| format!("tool {tool:?} answered something other than JSON"))?
         }
-        SurfaceToolDecl::Query(decl) => {
-            let tool = BoundedQueryTool::new(access.clone(), decl.clone())
-                .declared_by(Some(surface.clone()))
-                .with_visible_surface_owner(node_did.clone());
-            Tool::call(
-                &tool,
-                BoundedQueryParams(args),
-                &gents_loop::tool::ToolCallEnvelope::default(),
+        _ => {
+            use super::pack_data::{execute, PackDataResult};
+            let (PackDataResult::Created(value) | PackDataResult::Query(value)) = execute(
+                access.clone(),
+                surface.clone(),
+                gents_documents::DatastoreSurfaceScope::VisibleCaller(node_did),
+                entry.clone(),
+                args,
+                &nuclei::sync::CancellationToken::new(),
             )
-            .await?
+            .await?;
+            value
         }
     };
-    let output: Value = serde_json::from_str(&output)
-        .with_context(|| format!("tool {tool:?} answered something other than JSON"))?;
     tracing::info!(ux = %ux, surface = %surface, tool = %tool, kind, "ux data call");
     Ok(json!({ "kind": kind, "output": output }))
 }
