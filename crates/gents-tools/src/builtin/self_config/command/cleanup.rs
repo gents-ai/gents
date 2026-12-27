@@ -26,6 +26,13 @@ impl CleanupTarget {
             Self::Source => "SourceWorkspace",
         }
     }
+
+    pub(super) fn resource_name(self) -> &'static str {
+        match self {
+            Self::Document(target) => target.resource(),
+            Self::Source => "source",
+        }
+    }
 }
 
 struct PlannedSource {
@@ -710,27 +717,12 @@ fn delete_failure(
     }
 }
 
-pub(super) const CLEANUP_TARGET_NAMES: &[&str] = &[
-    "agent",
-    "context",
-    "tools",
-    "agent-target",
-    "profile",
-    "sampling",
-    "execution",
-    "retry-policy",
-    "compaction",
-    "backend",
-    "mcp-service",
-    "task",
-    "schedule",
-    "trigger",
-    "event-source",
-    "datastore",
-    "skill",
-    "page",
-    "source",
-];
+pub(super) fn cleanup_targets() -> impl Iterator<Item = CleanupTarget> {
+    gents_documents::patch::ALL_SELF_CONFIG_TARGETS
+        .into_iter()
+        .map(CleanupTarget::Document)
+        .chain(std::iter::once(CleanupTarget::Source))
+}
 
 pub(super) fn cleanup_target_granted_with_catalog(
     categories: &BTreeSet<String>,

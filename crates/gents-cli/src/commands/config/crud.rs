@@ -1,4 +1,5 @@
 use anyhow::{Context, Result};
+use gents_documents::operations::delete;
 use gents_documents::patch::SelfConfigTarget;
 use gents_protocol::operations::document::{DocumentDeleteError, DocumentDeleteReceipt};
 use gents_session::operations::document;
@@ -177,7 +178,7 @@ pub(super) async fn delete_document(
 }
 
 fn delete_failure(target: SelfConfigTarget, error: DocumentDeleteError) -> anyhow::Error {
-    let next = match (&error, document::recovery(&error, target)) {
+    let next = match (&error, delete::recovery(&error, target)) {
         (DocumentDeleteError::Passthrough(_), _) => return error.into(),
         (_, Some(recovery)) => crate::next_call::command(recovery.next_call, recovery.document),
         (DocumentDeleteError::StillReferenced { collection, .. }, None) => {

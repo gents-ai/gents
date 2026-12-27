@@ -3,6 +3,7 @@ use std::sync::RwLock as StdRwLock;
 use anyhow::Result;
 
 use super::ClientRuntime;
+use gents_documents::operations::delete;
 use gents_documents::patch::SelfConfigTarget;
 use gents_observe::client_projection::observe::ObservedStore;
 use gents_observe::client_projection::store::{ClientStore, ClientStoreRows};
@@ -177,7 +178,7 @@ impl ClientRuntime {
     ) -> Result<()> {
         let access = self.operator_access(source_node_did)?;
         if let Err(error) = document::delete(&access, source_node_did, target, id).await {
-            let next = document::recovery(&error, target).map(|recovery| recovery.next_call);
+            let next = delete::recovery(&error, target).map(|recovery| recovery.next_call);
             return Err(self.record_mutation_error(action, delete_operation_failure(error, next)));
         }
         let refresh_result = self.refresh_node(source_node_did).await;

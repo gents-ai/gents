@@ -11,8 +11,6 @@ use gents_protocol::operations::document::{
 };
 use gents_store::config_client::ConfigAccess;
 
-pub use gents_documents::operations::delete::{recovery, DeleteRecovery};
-
 /// Deletes one document of `owner` as the person `access` signs for.
 pub async fn delete(
     access: &ConfigAccess,

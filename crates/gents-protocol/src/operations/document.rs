@@ -279,10 +279,10 @@ impl DocumentDeleteError {
         match self {
             Self::NoTargets => "no_targets",
             Self::DuplicateTarget { .. } => "duplicate_target",
-            Self::TargetMissing { .. } => "target_missing",
-            Self::DigestRequired => "digest_required",
-            Self::DigestStale { .. } => "digest_stale",
-            Self::StillReferenced { .. } => "still_referenced",
+            Self::TargetMissing { .. } => DeleteOutcome::TargetMissing.as_str(),
+            Self::DigestRequired => DeleteOutcome::DigestRequired.as_str(),
+            Self::DigestStale { .. } => DeleteOutcome::DigestStale.as_str(),
+            Self::StillReferenced { .. } => DeleteOutcome::StillReferenced.as_str(),
             Self::NotRemoved { .. } => "not_removed",
             Self::Passthrough(_) => "failed",
         }
