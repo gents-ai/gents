@@ -77,6 +77,17 @@ class LatencyPublisherTests(unittest.TestCase):
         self.assertIn("3 samples", report)
         self.assertTrue(self.summary.read_text().endswith(report))
 
+    def test_gate_duration_includes_queue_time_and_ignores_missing_or_invalid_observations(self):
+        start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(days=1)
+        (self.samples / "run-dates.tsv").write_text("".join(
+            f"{run}\t{start.isoformat()}\n" for run in range(1, 6)))
+        for run, seconds in ((1, 2700), (2, 2701), (3, -1), (6, 120)):
+            (self.samples / f"{run}.gate").write_text((start + timedelta(seconds=seconds)).isoformat())
+        (self.samples / "4.gate").write_text("")
+        self.assertIn("Appended 2", self.publish().stdout)
+        self.assertIn("including queue time): 1/2", self.summary.read_text())
+        self.assertIn("Appended 0", self.publish().stdout)
+
     def test_empty_archive_can_publish_a_summary(self):
         self.publish()
         self.assertEqual(self.from_data_branch("show", "ci-latency-data:latency.jsonl"), "")
