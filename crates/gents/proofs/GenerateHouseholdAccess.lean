@@ -60,11 +60,18 @@ private def snapshot : State :=
     relations := base.relations ++ parents ++
       [⟨"nodes", "node", "runtime_reader", .actor "runtime"⟩,
        ⟨"nodes", "node", "attestor", .actor "runtime"⟩,
+       ⟨"shared_inference_backends", "shared_inference_backends", "selection_manager", .entitySet "nodes" "node" "owner"⟩,
+       ⟨"shared_inference_backends", "shared_inference_backends", "selection_manager", .entitySet "nodes" "node" "administrator"⟩,
+       ⟨"shared_inference_backends", "shared_inference_backends", "uses_manager", .entitySet "nodes" "node" "owner"⟩,
+       ⟨"shared_inference_backends", "shared_inference_backends", "uses_manager", .entitySet "nodes" "node" "administrator"⟩,
        ⟨"configuration", "configuration", "selection_manager", .entitySet "nodes" "node" "owner"⟩,
        ⟨"configuration", "configuration", "selection_manager", .entitySet "nodes" "node" "administrator"⟩,
        ⟨"workspace_roots", "workspace_roots", "reader_manager", .entitySet "nodes" "node" "owner"⟩,
        ⟨"workspace_roots", "workspace_roots", "reader_manager", .entitySet "nodes" "node" "administrator"⟩,
-       ⟨"command_task_runs", "command_task_runs", "runtime_writer", .actor "runtime"⟩] }
+       ⟨"secret_configuration", "secret_configuration", "runtime_writer", .actor "runtime"⟩,
+       ⟨"command_task_runs", "command_task_runs", "runtime_writer", .actor "runtime"⟩,
+       ⟨"source_workspaces", "source_workspaces", "reader_manager", .entitySet "nodes" "node" "owner"⟩,
+       ⟨"source_workspaces", "source_workspaces", "reader_manager", .entitySet "nodes" "node" "administrator"⟩] }
 
 private def subject (kind : String) : Subject :=
   match kind.splitOn "->" with
