@@ -12,6 +12,7 @@ import {
   useMailboxCause,
   useSelectedNode,
   useSelectedNodeDid,
+  useFolderOffered,
 } from "@/hooks/useClient";
 import { href, navigate } from "@/lib/router";
 import { NodeSwitcher } from "@/app/NodeSwitcher";
@@ -24,7 +25,6 @@ import { NodeHoverCard } from "../HoverCards";
 import { AgentPicker } from "../BehaviorPicker";
 import { agentName } from "../behavior";
 import { SelectedChatFolder } from "../ChatFolderPicker";
-import { canPickDirectory } from "../../../lib/nativeShell";
 import { AccessSentence } from "../parts";
 import { ReplyingTo } from "../ReplyingTo";
 import { useMentionMenu } from "../useMentionMenu";
@@ -180,9 +180,10 @@ function NewSessionComposer() {
     [slash.chipKinds, mention.chipKinds],
   );
   const [folderOpen, setFolderOpen] = useState(false);
+  const folderOffered = useFolderOffered();
   const addActions = composerActions({
     attach: { run: attachments.pick, disabled: sendStatus.kind === "disabled" },
-    folder: canPickDirectory() ? () => setFolderOpen(true) : null,
+    folder: folderOffered ? () => setFolderOpen(true) : null,
   });
   return (
     <div
