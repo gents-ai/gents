@@ -106,6 +106,10 @@ def registered(directory):
             for found in registered(child)]
 
 
+def _definition(directory):
+    return json.loads((directory / "pack_config.json").read_text())["eval_definitions"][0]
+
+
 def suites(fixtures):
     """Every suite under FIXTURES, ordered by path, with its directory and definition id."""
     fixtures = pathlib.Path(fixtures)
@@ -130,8 +134,8 @@ def suites(fixtures):
                 raise SystemExit(f"{relative}/suite.json: a subject fixture needs a distinct name and a why, "
                                  f"and takes only {sorted(FIXTURE_KEYS)}: {fixture}")
             names.add(name)
-        definition = json.loads((path.parent / "pack_config.json").read_text())["eval_definitions"][0]
-        suite = dict(suite, path=relative, directory=str(path.parent), definition_id=definition["definition_id"])
+        definition_id = _definition(path.parent)["definition_id"]
+        suite = dict(suite, path=relative, directory=str(path.parent), definition_id=definition_id)
         if suite["id"] in ids or suite["definition_id"] in definitions:
             raise SystemExit(f"{relative}/suite.json: suite {suite['id']} or definition {suite['definition_id']} is registered twice")
         ids.add(suite["id"])
@@ -178,21 +182,26 @@ def select(root, fixtures, selection, shard):
     return selected
 
 
+def case_entries(fixtures):
+    for registered in suites(fixtures):
+        directory = pathlib.Path(registered["directory"])
+        definition = _definition(directory)
+        for relative in definition["cases"]:
+            case = json.loads((directory / relative).read_text())
+            yield registered, definition, case, relative
+
+
 def cases(fixtures, split=None):
     """Every case in suite then definition order, or only SPLIT's, with its path under FIXTURES."""
     if split is not None and split not in SPLITS:
         raise SystemExit(f"--split must be one of {', '.join(SPLITS)}, not {split!r}")
     found = []
-    for registered in suites(fixtures):
-        directory = pathlib.Path(registered["directory"])
-        definition = json.loads((directory / "pack_config.json").read_text())["eval_definitions"][0]
-        for relative in definition["cases"]:
-            case = json.loads((directory / relative).read_text())
-            if split in (None, case["split"]):
-                stages = case["stages"]
-                found.append({"suite": registered["id"], "case_id": case["case_id"], "split": case["split"],
-                              "stages": len(stages), "checks": sum(len(stage.get("checks", [])) for stage in stages),
-                              "path": posixpath.normpath(posixpath.join(registered["path"], relative))})
+    for registered, _, case, relative in case_entries(fixtures):
+        if split in (None, case["split"]):
+            stages = case["stages"]
+            found.append({"suite": registered["id"], "case_id": case["case_id"], "split": case["split"],
+                          "stages": len(stages), "checks": sum(len(stage.get("checks", [])) for stage in stages),
+                          "path": posixpath.normpath(posixpath.join(registered["path"], relative))})
     return found
 
 

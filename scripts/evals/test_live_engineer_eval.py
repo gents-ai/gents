@@ -108,7 +108,11 @@ def summarize(states):
             report.write_text(json.dumps({"report": {"run": {"seed_base": int((run_dir / "seed-base").read_text()) + index}, "cells": [{"slots": [{"case_id": case_id, "latest": latest}]}]},
                                           "trials": {"t": {"live": {"observed_at": "2026-12-02T00:00:00Z", "tool_calls": 7, "model_turns": 4, "elapsed_secs": 11, "input_tokens": 900, "output_tokens": 40}}}}))
             (run_dir / "slots" / slot / "state.json").write_text(json.dumps({"state": "done", "run_id": "run-1", "export": str(export)}))
+        if env.get("REPEAT_INDEX"):
+            entry["trial_index"] = 0
         slots.append(entry)
+        if env.get("DUPLICATE_CASE") == case_id:
+            slots.append(entry)
     totals = {"slots": len(slots), "unfinished": sum(s["state"] != "done" for s in slots),
               "input_tokens": sum(s.get("input_tokens", 0) for s in slots), "output_tokens": sum(s.get("output_tokens", 0) for s in slots)}
     mode = env.get("FAKE_MODE") or (run_dir / "mode").read_text()
@@ -144,10 +148,15 @@ if command == "start":
         for index, cls in enumerate(c for c in grades.split(",") if c):
             plan.append([suite_id, case["case_id"], case["split"], index, cls])
     else:
-        for suite in options["--suite"]:
-            if suite == env.get("OMIT_SUITE"):
+        import suites
+        for case in suites.cases(options["--suites-dir"][0]):
+            suite = case["suite"]
+            if suite not in options["--suite"] or suite == env.get("OMIT_SUITE") or case["split"] == "held_out":
                 continue
-            plan.append([suite, "case-a", "train", 0, classes.get(suite, "pass")])
+            if case["case_id"] == env.get("OMIT_CASE"):
+                continue
+            for index in range(int(options["--trials"][0])):
+                plan.append([suite, case["case_id"], case["split"], index, classes.get(suite, "pass")])
     with open(env["RECORD"], "a") as stream:
         stream.write(json.dumps(record) + "\n")
     (run_dir / "plan.json").write_text(json.dumps(plan))
@@ -254,7 +263,12 @@ class LiveEngineerEvalTests(unittest.TestCase):
 
     def test_the_flag_names_the_suites_directory_each_launcher_reads_over_the_environment(self):
         other = self.root.resolve() / "other-suites"
-        self.write_suites(other, {**SUITES, "only-here": [("extra", "extra", "train")]})
+        self.write_suites(other, {
+            **SUITES,
+            "datastore-and-acp": [("data", "data", "train")],
+            "agent-delegation": [("delegate", "delegate", "train")],
+            "only-here": [("extra", "extra", "train")],
+        })
         (other / "matrix.json").write_text(json.dumps({"default": ["agent-config"]}))
         result = self.contained("suites", "--trials", "1", "--suites-dir", str(other))
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -495,6 +509,11 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(self.result()["outcome"], "fail")
         self.assertIn("1 of 3 graded trials passed", self.result()["reason"])
 
+    def test_single_case_rejects_a_repeated_trial_index(self):
+        result = self.run_eval("pass,pass,pass", REPEAT_INDEX="1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("unexpected trial identities", self.result()["reason"])
+
     def test_missing_or_unfinished_trials_fail_even_when_the_present_ones_pass(self):
         result = self.run_eval("pass,pass")
         self.assertEqual(result.returncode, 1, result.stderr)
@@ -554,11 +573,21 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual([argv[i + 1] for i, flag in enumerate(argv) if flag == "--suite"], sorted(CONTAINED))
         self.assertNotIn("--definition", argv)
         rows = {row["suite"]: row for row in verdict["suites"]}
-        self.assertEqual(rows["hygiene-smoke"], {"suite": "hygiene-smoke", "trials": 1, "finished": 1, "passes": 0,
-                                                  "pass_rate": 0.0, "pass_rate_95": [0.0, 0.7935]})
-        self.assertEqual(verdict["cases"]["hygiene-smoke/case-a"]["verdict"], "fail")
+        self.assertEqual(rows["hygiene-smoke"], {"suite": "hygiene-smoke", "trials": 2, "finished": 2, "passes": 0,
+                                                  "pass_rate": 0.0, "pass_rate_95": [0.0, 0.6576]})
+        self.assertEqual(verdict["cases"]["hygiene-smoke/kiln-flag-and-question"]["verdict"], "fail")
         self.assertEqual(verdict["command_execution"], "unrestricted")
         self.assertIn("Live Engineer suites: PASS", (self.out / "summary.md").read_text())
+
+    def test_suites_refuse_duplicate_grades_masking_an_absent_case(self):
+        result = self.contained("suites", "--trials", "2", OMIT_CASE="core-data-tables-totals",
+                                DUPLICATE_CASE="kiln-flag-and-question")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        report = self.result()
+        self.assertEqual(report["missing_trials"], [
+            ["hygiene-smoke", "core-data-tables-totals", "train", i] for i in range(2)])
+        self.assertEqual(report["unexpected_trials"], [
+            ["hygiene-smoke", "kiln-flag-and-question", "train", i] for i in range(2)])
 
     def test_suites_reject_a_finished_trial_without_a_grade(self):
         result = self.contained("suites", "--trials", "1",
@@ -582,10 +611,10 @@ class LiveEngineerEvalTests(unittest.TestCase):
         verdict = self.result()
         self.assertTrue(verdict["stopped_at_deadline"])
         self.assertEqual(self.records()[-1]["argv"][:1], ["stop"])
-        self.assertIn(f"1 of {len(CONTAINED)} trials did not finish with a grade", verdict["reason"])
+        self.assertIn("2 of 3 trials did not finish with a grade", verdict["reason"])
         stopped = next(row for row in verdict["trials_detail"] if row["suite"] == "hygiene-smoke")
         self.assertEqual(stopped["timings"], {"wall_ms": None, "model_ms": None, "tool_ms": None, "database_ms": None})
-        self.assertIn("| hygiene-smoke / case-a | 0 | - | - | - |", (self.out / "summary.md").read_text())
+        self.assertIn("| hygiene-smoke / kiln-flag-and-question | 0 | - | - | - |", (self.out / "summary.md").read_text())
 
     def run_full(self, *arguments, **environment):
         return self.drive("run", "--scope", "ladder", "--out", str(self.out), "--gents", str(self.gents),
