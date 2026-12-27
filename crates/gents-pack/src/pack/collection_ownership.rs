@@ -13,7 +13,7 @@ use super::archive::PackArchive;
 mod schema_phase;
 pub use schema_phase::{
     apply_pack_schemas_if_present, apply_schema_inputs, discover_schema_inputs, PackSchemaPhase,
-    SchemaApplyFileResult, SchemaApplyPatchResult, SchemaInput,
+    RegisteredPolicy, SchemaApplyFileResult, SchemaApplyPatchResult, SchemaInput,
 };
 
 /// Lean `Pack.CollectionOwnership.LiveState`.
@@ -356,18 +356,18 @@ pub async fn plan_pack_graph_schemas(
         .await?;
         let mut recorded_for_pack: BTreeMap<String, RecordedCollection> = BTreeMap::new();
         for (path, raw_sdl) in &pack.sdl_files {
-            let raw_parsed = query::parse_sdl(raw_sdl).with_context(|| {
-                format!(
-                    "pack {} schema {path:?} could not be parsed. Nothing was published",
-                    pack.coordinate
-                )
-            })?;
-            if raw_parsed.is_empty() {
+            let validated = declared_policies
+                .validate_and_render_parsed(&pack.coordinate, raw_sdl)
+                .with_context(|| {
+                    format!(
+                        "pack {} schema {path:?} could not be validated. Nothing was published",
+                        pack.coordinate
+                    )
+                })?;
+            if validated.parsed.is_empty() {
                 return Err(SchemaInstallError::NoCollections.into());
             }
-            let referenced_policies =
-                declared_policies.validate_collections(&pack.coordinate, &raw_parsed)?;
-            for policy_name in &referenced_policies {
+            for policy_name in &validated.referenced_policies {
                 if let Some(policy) = declared_policies.get(policy_name) {
                     planned_policies
                         .entry(policy.expected_id.clone())
@@ -379,22 +379,8 @@ pub async fn plan_pack_graph_schemas(
                         });
                 }
             }
-            let sdl_owned = if declared_policies.is_empty() {
-                raw_sdl.clone()
-            } else {
-                declared_policies.render_sdl(raw_sdl)
-            };
-            let sdl = &sdl_owned;
-            let parsed = if declared_policies.is_empty() {
-                raw_parsed
-            } else {
-                query::parse_sdl(sdl).with_context(|| {
-                    format!(
-                        "pack {} rendered schema {path:?} could not be parsed. Nothing was published",
-                        pack.coordinate
-                    )
-                })?
-            };
+            let sdl = &validated.sdl;
+            let parsed = validated.parsed;
 
             let mut file_seen = BTreeSet::new();
             let mut file_missing = Vec::new();
@@ -698,7 +684,7 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
     owner: Option<&str>,
     plan: PackGraphSchemaPlan,
 ) -> Result<AppliedPackGraphSchemas> {
-    let mut registered_policies = BTreeMap::new();
+    let mut registered_policies = Vec::new();
     for policy in &plan.policies {
         let registered = access
             .ensure_document_policy_for_owner(&policy.yaml, owner)
@@ -720,7 +706,11 @@ pub(crate) async fn apply_planned_pack_graph_schemas(
                 .into(),
             );
         }
-        registered_policies.insert(policy.name.clone(), registered);
+        registered_policies.push(RegisteredPolicy {
+            pack: policy.coordinate.clone(),
+            name: policy.name.clone(),
+            id: registered,
+        });
     }
     let mut published_collections = Vec::new();
     for publication in &plan.publications {

@@ -36,14 +36,21 @@ pub struct SchemaApplyPatchResult {
     version_id: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RegisteredPolicy {
+    pub pack: String,
+    pub name: String,
+    pub id: String,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct PackSchemaPhase {
     pub status: &'static str,
     pub root: String,
     pub schema_files: Vec<SchemaApplyFileResult>,
     pub patch_files: Vec<SchemaApplyPatchResult>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub registered_policies: BTreeMap<String, String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub registered_policies: Vec<RegisteredPolicy>,
 }
 
 impl PackSchemaPhase {
@@ -145,21 +152,10 @@ async fn apply_schema_inputs_with_policies(
     {
         let raw_sdl = fs::read_to_string(&input.path)
             .with_context(|| format!("reading schema SDL {}", input.path.display()))?;
-        let raw_parsed = query::parse_sdl(&raw_sdl)
-            .with_context(|| format!("parsing schema SDL {}", input.path.display()))?;
-        referenced_policies.extend(policies.validate_collections(&pack_label, &raw_parsed)?);
-        let sdl = if policies.is_empty() {
-            raw_sdl
-        } else {
-            policies.render_sdl(&raw_sdl)
-        };
-        let parsed = if policies.is_empty() {
-            raw_parsed
-        } else {
-            query::parse_sdl(&sdl)
-                .with_context(|| format!("parsing rendered schema SDL {}", input.path.display()))?
-        };
-        for collection in &parsed {
+        let validated = policies.validate_and_render_parsed(&pack_label, &raw_sdl)?;
+        referenced_policies.extend(validated.referenced_policies);
+        let sdl = validated.sdl;
+        for collection in &validated.parsed {
             if gents_store::schema::catalog::is_runtime_collection(&collection.name) {
                 return Err(
                     crate::pack::collection_ownership::CollectionOwnershipError::RuntimeCollision {
@@ -213,8 +209,15 @@ async fn apply_schema_inputs_with_policies(
         policies
             .register(access, &pack_label, Some(&referenced_policies))
             .await?
+            .into_iter()
+            .map(|(name, id)| RegisteredPolicy {
+                pack: pack_label.clone(),
+                name,
+                id,
+            })
+            .collect()
     } else {
-        BTreeMap::new()
+        Vec::new()
     };
 
     let mut schema_files = Vec::new();
@@ -667,7 +670,7 @@ mod pack_schema_tests {
             root: "local/demo".to_owned(),
             schema_files: Vec::new(),
             patch_files: Vec::new(),
-            registered_policies: BTreeMap::new(),
+            registered_policies: Vec::new(),
         };
         let empty_json = serde_json::to_value(&empty).unwrap();
         assert!(empty_json.get("registered_policies").is_none());
@@ -677,12 +680,26 @@ mod pack_schema_tests {
             root: "local/demo".to_owned(),
             schema_files: Vec::new(),
             patch_files: Vec::new(),
-            registered_policies: BTreeMap::from([("PackPolicy".to_owned(), "abc123".to_owned())]),
+            registered_policies: vec![
+                RegisteredPolicy {
+                    pack: "local/alpha".to_owned(),
+                    name: "PackPolicy".to_owned(),
+                    id: "abc123".to_owned(),
+                },
+                RegisteredPolicy {
+                    pack: "local/beta".to_owned(),
+                    name: "PackPolicy".to_owned(),
+                    id: "def456".to_owned(),
+                },
+            ],
         };
         let populated_json = serde_json::to_value(&populated).unwrap();
         assert_eq!(
-            populated_json["registered_policies"]["PackPolicy"],
-            "abc123"
+            populated_json["registered_policies"],
+            serde_json::json!([
+                { "pack": "local/alpha", "name": "PackPolicy", "id": "abc123" },
+                { "pack": "local/beta", "name": "PackPolicy", "id": "def456" },
+            ])
         );
     }
 }

@@ -357,8 +357,6 @@ async fn document_create_resolves_policy_placeholders_via_remote_graphql_node_di
         ],
     )?;
     let node_did = node_did_from_init(&init)?;
-    // Initialize a second Gents home under the same operator HOME so it has a
-    // distinct local node DID while sharing the authorized client signing key.
     let other_init = run_init_json(
         &home_dir,
         &[
@@ -372,92 +370,120 @@ async fn document_create_resolves_policy_placeholders_via_remote_graphql_node_di
             "m",
         ],
     )?;
-    assert_ne!(node_did_from_init(&other_init)?, node_did);
+    let other_node_did = node_did_from_init(&other_init)?;
+    assert_ne!(other_node_did, node_did);
 
-    // Register the pack policy and publish the schema through the home's local
-    // Node actor before starting the server (local-ACP homes register
-    // deterministic pack policies locally as the Node actor).
     let pack_root = tempdir.path().join("policy-pack");
     fs::create_dir_all(pack_root.join("policies"))?;
     fs::create_dir_all(pack_root.join("schemas"))?;
+    let policy_json = serde_json::json!({
+        "name": "CliDocumentPolicy",
+        "resources": [
+            {
+                "name": "note",
+                "relations": [
+                    { "name": "reader", "types": ["actor"] }
+                ],
+                "permissions": [
+                    { "name": "read", "relations": ["reader"] },
+                    { "name": "update", "relations": [] },
+                    { "name": "delete", "relations": [] }
+                ]
+            }
+        ]
+    })
+    .to_string();
     let policy_path = pack_root.join("policies/note_policy.json");
-    fs::write(
-        &policy_path,
-        serde_json::json!({
-            "name": "CliDocumentPolicy",
-            "resources": [
-                {
-                    "name": "note",
-                    "relations": [
-                        { "name": "reader", "types": ["actor"] }
-                    ],
-                    "permissions": [
-                        { "name": "read", "relations": ["reader"] },
-                        { "name": "update", "relations": [] },
-                        { "name": "delete", "relations": [] }
-                    ]
-                }
-            ]
-        })
-        .to_string(),
-    )?;
+    fs::write(&policy_path, &policy_json)?;
     let sdl_path = pack_root.join("schemas/cli_policy_note.graphql");
     fs::write(
         &sdl_path,
         "type CliPolicyNote @policy(id: \"$CliDocumentPolicy\", resource: \"note\") {\n    note_id: String\n}\n",
     )?;
-    let sdl = sdl_path.to_str().context("utf-8 SDL path")?;
-    let policy = policy_path.to_str().context("utf-8 policy path")?;
+    fs::write(pack_root.join("README.md"), "# CLI Policy Pack\n")?;
+    fs::write(
+        pack_root.join("pack_config.json"),
+        serde_json::json!({
+            "tools": [{
+                "tools_id": "cli-policy-tools",
+                "node_did": "${GENTS_PACK_NODE_DID}",
+                "display_name": "CLI Policy Tools"
+            }]
+        })
+        .to_string(),
+    )?;
+    fs::write(
+        pack_root.join("manifest.json"),
+        serde_json::json!({
+            "manifest_version": 1,
+            "name": "cli_policy_pack",
+            "namespace": "local",
+            "version": "1.0.0",
+            "description": "CLI document policy integration test pack",
+            "authors": ["Test"],
+            "assets": [
+                "README.md",
+                "pack_config.json",
+                "schemas/cli_policy_note.graphql",
+                "policies/note_policy.json"
+            ],
+            "dependencies": [],
+            "config": "pack_config.json",
+            "schemas": ["schemas/cli_policy_note.graphql"],
+            "policies": ["policies/note_policy.json"]
+        })
+        .to_string(),
+    )?;
+    let (pack_bytes, _) = gents_pack::pack::archive::pack_dir(&pack_root)?;
+    let pack_archive = tempdir.path().join("cli-policy-pack.pack");
+    fs::write(&pack_archive, pack_bytes)?;
+    let pack_archive_str = pack_archive.to_str().context("utf-8 pack archive path")?;
 
-    {
-        let _runtime = identity_from_init(&init)?;
-        let gents_home = home_dir.join(".gents");
-        let data_dir = gents_home.join("data");
-        let node = std::sync::Arc::new(
-            gents_store::local::store_key::open_home_store_key(&gents_home, &data_dir)
-                .await?
-                .encrypt(
-                    gents::defra_node::Node::builder()
-                        .data_path(&data_dir)
-                        .with_storage_backend(gents::defra_node::StorageBackend::Regolith),
-                )
-                .with_node_identity_did(&node_did)
-                .build()
-                .await
-                .with_context(|| format!("opening embedded node at {}", data_dir.display()))?,
-        );
-        let local_access = gents_store::config_client::ConfigAccess::local_as(
-            std::sync::Arc::clone(&node),
-            node_did.parse()?,
-        );
-        let phase = gents_pack::pack::collection_ownership::apply_pack_schemas_if_present(
-            &local_access,
-            &pack_root,
-        )
-        .await?
-        .context("pack schema phase must apply")?;
-        assert!(
-            phase.registered_policies.contains_key("CliDocumentPolicy"),
-            "expected CliDocumentPolicy in registered_policies: {:?}",
-            phase.registered_policies
-        );
-        drop(local_access);
-        node.shutdown()
-            .await
-            .context("shutting down embedded node after policy registration")?;
-        drop(node);
-    }
+    let installed = run_cli_json(&home_dir, &["config", "pack", "install", pack_archive_str])?;
+    let registered_policies = installed["schemas"]["registered_policies"]
+        .as_array()
+        .context("pack install must report schemas.registered_policies")?;
+    assert!(
+        registered_policies.iter().any(|entry| {
+            entry["pack"] == "local/cli_policy_pack"
+                && entry["name"] == "CliDocumentPolicy"
+                && entry["id"].as_str().is_some_and(|id| !id.is_empty())
+        }),
+        "expected CliDocumentPolicy in pack install schemas.registered_policies: {installed}"
+    );
 
     let (_serve, port, _) =
         spawn_server_with_ready_json_recovering(&home_dir, allocate_port()?, &[], &[])?;
     let graphql = graphql_url(port);
     wait_for_runtime_ready(&graphql, &node_did, Duration::from_secs(30)).await?;
 
+    let remote_access = gents_store::config_client::ConfigAccess::Graphql(
+        crate::support::graphql::served_endpoint(&graphql),
+    );
+    let resolved_owner = gents_client_ops::access::resolve_target_node_did(
+        None,
+        Some(gents_client_ops::args::ManifestNodeDidBindingArg::Live),
+        Some(&other_gents_home),
+        Some(&graphql),
+        Some(&remote_access),
+    )
+    .await?;
+    assert_eq!(resolved_owner, node_did);
+    let parsed_policy: gents_store::identity::ApplicationPolicy =
+        serde_json::from_str(&policy_json)?;
+    let vera_id_for_remote = parsed_policy.deterministic_policy_id_for(
+        gents_store::local::document_acp::DocumentAcp::Vera,
+        Some(&resolved_owner),
+    )?;
+    let vera_id_for_other = parsed_policy.deterministic_policy_id_for(
+        gents_store::local::document_acp::DocumentAcp::Vera,
+        Some(&other_node_did),
+    )?;
+    assert_ne!(vera_id_for_remote, vera_id_for_other);
+
+    let sdl = sdl_path.to_str().context("utf-8 SDL path")?;
+    let policy = policy_path.to_str().context("utf-8 policy path")?;
     let note_id = format!("policy-note-{}", Uuid::new_v4().simple());
-    // Pass `--home` pointing at `other_gents_home` (which has a distinct local
-    // node DID) while targeting `home_dir`'s server via `--graphql`, verifying
-    // that `--graphql` resolves the remote runtime's node DID instead of being
-    // hijacked by the local `--home` DID.
     let created = run_cli_json(
         &home_dir,
         &[

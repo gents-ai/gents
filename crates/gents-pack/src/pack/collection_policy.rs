@@ -165,6 +165,14 @@ pub struct DeclaredPackPolicy {
     pub resources: BTreeSet<String>,
 }
 
+/// Parsed and validated schema SDL after resolving declared pack policy placeholders.
+#[derive(Debug)]
+pub struct ValidatedPackSdl {
+    pub sdl: String,
+    pub parsed: Vec<schema::CollectionVersion>,
+    pub referenced_policies: BTreeSet<String>,
+}
+
 /// Validated set of application policies declared by one pack.
 #[derive(Debug, Clone, Default)]
 pub struct DeclaredPackPolicies {
@@ -352,13 +360,40 @@ impl DeclaredPackPolicies {
     }
 
     /// Parses `raw_sdl`, validates every `@policy(...)` directive against this
+    /// set of declared policies, renders `$<policy_name>` placeholders into
+    /// their deterministic policy IDs for the target home, and returns the
+    /// rendered SDL, parsed collections, and referenced policy names.
+    pub fn validate_and_render_parsed(
+        &self,
+        label: &str,
+        raw_sdl: &str,
+    ) -> Result<ValidatedPackSdl> {
+        let raw_parsed =
+            query::parse_sdl(raw_sdl).with_context(|| format!("parsing schema SDL {label:?}"))?;
+        let referenced_policies = self.validate_collections(label, &raw_parsed)?;
+        if self.is_empty() {
+            return Ok(ValidatedPackSdl {
+                sdl: raw_sdl.to_owned(),
+                parsed: raw_parsed,
+                referenced_policies,
+            });
+        }
+        let sdl = self.render_sdl(raw_sdl);
+        let parsed = query::parse_sdl(&sdl)
+            .with_context(|| format!("parsing rendered schema SDL {label:?}"))?;
+        Ok(ValidatedPackSdl {
+            sdl,
+            parsed,
+            referenced_policies,
+        })
+    }
+
+    /// Parses `raw_sdl`, validates every `@policy(...)` directive against this
     /// set of declared policies, and renders `$<policy_name>` placeholders into
     /// their deterministic policy IDs for the target home.
     pub fn validate_and_render_sdl(&self, label: &str, raw_sdl: &str) -> Result<String> {
-        let parsed =
-            query::parse_sdl(raw_sdl).with_context(|| format!("parsing schema SDL {label:?}"))?;
-        self.validate_collections(label, &parsed)?;
-        Ok(self.render_sdl(raw_sdl))
+        self.validate_and_render_parsed(label, raw_sdl)
+            .map(|validated| validated.sdl)
     }
 
     /// Registers every policy in `referenced` (or all declared policies if `None`)
