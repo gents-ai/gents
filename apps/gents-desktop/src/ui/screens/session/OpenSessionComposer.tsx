@@ -69,6 +69,7 @@ import { useFollowUp } from "@/preferences";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { WorkflowStrip } from "../WorkflowsSurface";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
+import { SelectedAccessMode } from "./AccessModeChip";
 import { ModelChip } from "./ModelChip";
 import { ActiveNodeLabel } from "@/app/ActiveNodeLabel";
 import { chipSkills, withSkillLines } from "@/lib/skillLines";
@@ -729,6 +730,7 @@ export function OpenSessionComposer({
           <>
             <ActiveNodeLabel composer />
             <SelectedChatFolder open={folderOpen} onOpenChange={setFolderOpen} />
+            <SelectedAccessMode deployment={deployment} agentDid={agentDid} />
           </>
         }
         status={

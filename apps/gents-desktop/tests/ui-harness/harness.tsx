@@ -6,6 +6,7 @@ import "./launchParams";
 import App from "../../src/App";
 import { setTimingForTests } from "../../src/hooks/timing";
 import { setDirectoryDialogForTests } from "../../src/lib/nativeShell";
+import { accessModeSeed } from "./accessModeHarness";
 import { createDesktopUiHarness } from "./desktopHarness";
 import { createLiveDesktopUiHarness } from "./liveBridgeHarness";
 import { AGENT_PAGE_PATH } from "../agent-browser-pages.mjs";
@@ -28,6 +29,7 @@ const harness =
         scenario: params.get("scenario"),
         compactionUnmarked: params.has("compactionUnmarked"),
         starterPacks: params.has("packs"),
+        accessMode: accessModeSeed(params),
         compactionAt: params.has("compactionAt")
           ? Number(params.get("compactionAt"))
           : undefined,
