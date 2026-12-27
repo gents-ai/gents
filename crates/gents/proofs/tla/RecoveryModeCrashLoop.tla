@@ -32,6 +32,7 @@ VARIABLES
   totalCrashes,       \* bounded crash budget for finite-state TLC exploration
   executionActive,    \* TRUE when fenced execution surfaces are running
   quarantineApplied,  \* TRUE once operator quarantined a culprit in Recovery
+  manualRecovery,     \* TRUE when operator requested manual Recovery Mode for next boot
   trialCrashed        \* TRUE when a NormalTrial boot crashed and awaited supervisor classification
 
 vars == <<
@@ -43,6 +44,7 @@ vars == <<
   totalCrashes,
   executionActive,
   quarantineApplied,
+  manualRecovery,
   trialCrashed
 >>
 
@@ -55,6 +57,7 @@ Init ==
   /\ totalCrashes = 0
   /\ executionActive = FALSE
   /\ quarantineApplied = FALSE
+  /\ manualRecovery = FALSE
   /\ trialCrashed = FALSE
 
 \* Supervisor observes an uncleared sentinel from a prior crash and computes
@@ -65,7 +68,9 @@ SupervisorStart ==
        THEN
          LET nextStreak == uncleanStreak + 1
              nextPosture ==
-               IF posture = "NormalTrial" THEN
+               IF manualRecovery THEN
+                 "Recovery"
+               ELSE IF posture = "NormalTrial" THEN
                  IF EnforceTrialFallback THEN "Recovery" ELSE "NormalTrial"
                ELSE IF posture = "Normal" THEN
                  IF EnforceCrashThreshold /\ nextStreak >= CrashThreshold
@@ -76,15 +81,18 @@ SupervisorStart ==
            /\ posture' = nextPosture
            /\ uncleanStreak' = nextStreak
            /\ fullBootCrashes' = IF posture = "Normal" THEN fullBootCrashes + 1 ELSE fullBootCrashes
-           /\ trialCrashed' = (posture = "NormalTrial" /\ nextPosture # "Recovery")
+           /\ trialCrashed' = (~manualRecovery /\ posture = "NormalTrial" /\ nextPosture # "Recovery")
+           /\ manualRecovery' = FALSE
            /\ sentinelUnclean' = TRUE
            /\ processState' = "Booting"
            /\ UNCHANGED <<totalCrashes, executionActive, quarantineApplied>>
        ELSE
+         /\ posture' = IF manualRecovery THEN "Recovery" ELSE posture
+         /\ manualRecovery' = FALSE
          /\ sentinelUnclean' = TRUE
          /\ processState' = "Booting"
          /\ trialCrashed' = FALSE
-         /\ UNCHANGED <<posture, uncleanStreak, fullBootCrashes, totalCrashes, executionActive, quarantineApplied>>
+         /\ UNCHANGED <<uncleanStreak, fullBootCrashes, totalCrashes, executionActive, quarantineApplied>>
 
 \* Runtime finishes ordered startup_recovery sweeps and enters Running.
 RuntimeFinishBoot ==
@@ -94,7 +102,7 @@ RuntimeFinishBoot ==
        IF posture = "Recovery"
          THEN ~EnforceRecoveryFencing
          ELSE TRUE
-  /\ UNCHANGED <<posture, sentinelUnclean, uncleanStreak, fullBootCrashes, totalCrashes, quarantineApplied, trialCrashed>>
+  /\ UNCHANGED <<posture, sentinelUnclean, uncleanStreak, fullBootCrashes, totalCrashes, quarantineApplied, manualRecovery, trialCrashed>>
 
 \* Hard crash (panic, OOM, SIGKILL) during Booting or Running leaves sentinelUnclean = TRUE.
 RuntimeCrash ==
@@ -103,7 +111,7 @@ RuntimeCrash ==
   /\ processState' = "Stopped"
   /\ executionActive' = FALSE
   /\ totalCrashes' = totalCrashes + 1
-  /\ UNCHANGED <<posture, sentinelUnclean, uncleanStreak, fullBootCrashes, quarantineApplied, trialCrashed>>
+  /\ UNCHANGED <<posture, sentinelUnclean, uncleanStreak, fullBootCrashes, quarantineApplied, manualRecovery, trialCrashed>>
 
 \* Clean shutdown clears the sentinel and resets the unclean streak.
 RuntimeCleanShutdown ==
@@ -114,7 +122,7 @@ RuntimeCleanShutdown ==
   /\ fullBootCrashes' = 0
   /\ executionActive' = FALSE
   /\ trialCrashed' = FALSE
-  /\ UNCHANGED <<posture, totalCrashes, quarantineApplied>>
+  /\ UNCHANGED <<posture, totalCrashes, quarantineApplied, manualRecovery>>
 
 \* NormalTrial graduates to Normal after completing the stability soak.
 TrialSoakPasses ==
@@ -124,7 +132,7 @@ TrialSoakPasses ==
   /\ uncleanStreak' = 0
   /\ fullBootCrashes' = 0
   /\ trialCrashed' = FALSE
-  /\ UNCHANGED <<processState, sentinelUnclean, totalCrashes, executionActive, quarantineApplied>>
+  /\ UNCHANGED <<processState, sentinelUnclean, totalCrashes, executionActive, quarantineApplied, manualRecovery>>
 
 \* Operator applies quarantine while inspecting Recovery Mode.
 OperatorQuarantine ==
@@ -132,7 +140,7 @@ OperatorQuarantine ==
   /\ posture = "Recovery"
   /\ ~quarantineApplied
   /\ quarantineApplied' = TRUE
-  /\ UNCHANGED <<posture, processState, sentinelUnclean, uncleanStreak, fullBootCrashes, totalCrashes, executionActive, trialCrashed>>
+  /\ UNCHANGED <<posture, processState, sentinelUnclean, uncleanStreak, fullBootCrashes, totalCrashes, executionActive, manualRecovery, trialCrashed>>
 
 \* Operator promotes Recovery Mode into probationary NormalTrial.
 OperatorPromote ==
@@ -143,7 +151,14 @@ OperatorPromote ==
   /\ sentinelUnclean' = FALSE
   /\ executionActive' = FALSE
   /\ trialCrashed' = FALSE
-  /\ UNCHANGED <<uncleanStreak, fullBootCrashes, totalCrashes, quarantineApplied>>
+  /\ UNCHANGED <<uncleanStreak, fullBootCrashes, totalCrashes, quarantineApplied, manualRecovery>>
+
+\* Operator requests manual Recovery Mode for the next boot.
+OperatorRequestManualRecovery ==
+  /\ processState = "Stopped"
+  /\ ~manualRecovery
+  /\ manualRecovery' = TRUE
+  /\ UNCHANGED <<posture, processState, sentinelUnclean, uncleanStreak, fullBootCrashes, totalCrashes, executionActive, quarantineApplied, trialCrashed>>
 
 Next ==
   \/ SupervisorStart
@@ -153,6 +168,7 @@ Next ==
   \/ TrialSoakPasses
   \/ OperatorQuarantine
   \/ OperatorPromote
+  \/ OperatorRequestManualRecovery
 
 Spec == Init /\ [][Next]_vars
 
