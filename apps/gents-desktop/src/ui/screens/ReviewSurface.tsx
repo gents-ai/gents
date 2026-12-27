@@ -27,6 +27,7 @@ import type { SessionScope } from "../../lib/recordedFiles";
 import { TurnDiffs, type ReviewActions } from "./TurnDiffs";
 import { PanelEmpty } from "./PanelEmpty";
 import { fileName } from "./TurnChanges";
+import { WrapButton } from "./WrapButton";
 
 const plural = (count: number, one: string) =>
   `${count} ${one}${count === 1 ? "" : "s"}`;
@@ -130,6 +131,7 @@ export function ReviewSurface({ scope }: { scope: SessionScope }) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-sm">{plural(files.length, "file")} to review</span>
           <span className="flex items-center gap-1">
+            <WrapButton />
             <Button
               variant="ghost"
               size="sm"
