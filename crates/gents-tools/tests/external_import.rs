@@ -1705,6 +1705,7 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
     };
     let options = ImportOptions {
         include_env: false,
+        include_tmp: true,
         include_history: true,
         ..Default::default()
     };
@@ -1718,7 +1719,7 @@ async fn external_import_persists_deduplicated_inference_calls_and_backfills_ide
         .await
         .expect("import with usage succeeds");
     assert!(report.errors.is_empty(), "errors: {:?}", report.errors);
-    assert_eq!(report.sessions_imported, 5);
+    assert_eq!(report.sessions_imported, 5, "{:?}", report.skipped_counts);
     assert_eq!(report.inference_calls_written, 5);
 
     // Query as the managed agent to verify ACP parent linkage + exact per-source counters.

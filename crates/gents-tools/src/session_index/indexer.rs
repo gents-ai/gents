@@ -24,7 +24,7 @@ use super::chunk_text::{build_native_chunks, render_native_messages};
 use super::policy::{
     classify_backlog, classify_watermark, decide_commit, decide_index, decide_rebuild, Backlog,
     CommitDecision, CutCheck, IndexDecision, RebuildDecision, RequestActivity, SessionContents,
-    TailOwnership, TriggerKind,
+    TailOwnership, TriggerKind, WatermarkCheck,
 };
 
 const MAX_COMMIT_RETRIES: usize = 3;
@@ -98,6 +98,7 @@ pub struct SessionIndexSummary {
 }
 
 struct PreparedSessionBatch {
+    cut: gents_documents::memory_chunking::ChunkCut,
     snapshot_watermark: u64,
     target_end_seq: i64,
     starting_chunk_index: i64,
@@ -237,41 +238,40 @@ async fn prepare_session_batch(
                 let chunk_state =
                     load_active_chunk_state_in_txn(txn, &node_did, &target.session_id).await?;
                 let cut = load_memory_cuts_in_txn(txn, &node_did).await?.session;
-                let activity =
-                    load_request_activity_in_txn(txn, &node_did, &target.session_id).await?;
-                let rebuild = if chunk_state.is_stale(cut) {
-                    let messages =
-                        load_tail_message_headers_in_txn(txn, &node_did, &target.session_id, 0)
-                            .await?;
-                    let contents = if messages.iter().any(|header| header.is_external_import) {
-                        SessionContents::HoldsImport
-                    } else {
-                        SessionContents::Native
-                    };
-                    decide_rebuild(CutCheck::Stale, activity, trigger, contents)
-                        == RebuildDecision::Rebuild
-                } else {
-                    false
-                };
-                let snapshot_watermark = if rebuild {
+                let check = chunk_state.check_cut(cut);
+                let watermark = chunk_state.max_turn_end.unwrap_or(0).max(0) as u64;
+                let start = if check == CutCheck::Stale {
                     0
                 } else {
-                    chunk_state.max_turn_end.unwrap_or(0).max(0) as u64
+                    watermark
                 };
-                let after_sequence = u32::try_from(snapshot_watermark)
-                    .ok()
-                    .filter(|seq| *seq > 0);
-
-                let tail_headers = load_tail_message_headers_in_txn(
+                let mut tail_headers = load_tail_message_headers_in_txn(
                     txn,
                     &node_did,
                     &target.session_id,
-                    snapshot_watermark as i64,
+                    start as i64,
                 )
                 .await?;
                 if tail_headers.is_empty() {
                     return Ok::<_, anyhow::Error>(PrepareResult::Skipped);
                 }
+                let activity =
+                    load_request_activity_in_txn(txn, &node_did, &target.session_id).await?;
+                let contents = if tail_headers.iter().any(|header| header.is_external_import) {
+                    SessionContents::HoldsImport
+                } else {
+                    SessionContents::Native
+                };
+                let rebuild =
+                    decide_rebuild(check, activity, trigger, contents) == RebuildDecision::Rebuild;
+                let snapshot_watermark = if rebuild { 0 } else { watermark };
+                tail_headers.retain(|header| header.sequence > snapshot_watermark as i64);
+                if tail_headers.is_empty() {
+                    return Ok(PrepareResult::Skipped);
+                }
+                let after_sequence = u32::try_from(snapshot_watermark)
+                    .ok()
+                    .filter(|seq| *seq > 0);
 
                 let ownership = if tail_headers.iter().all(|header| header.is_external_import) {
                     TailOwnership::ExternalImportOnly
@@ -349,6 +349,7 @@ async fn prepare_session_batch(
                 }
 
                 Ok(PrepareResult::Ready(PreparedSessionBatch {
+                    cut,
                     snapshot_watermark,
                     target_end_seq,
                     starting_chunk_index,
@@ -389,6 +390,7 @@ async fn commit_session_batch(
         })?
         .to_owned();
     let snapshot_watermark = batch.snapshot_watermark;
+    let cut = batch.cut;
     let target_end_seq = batch.target_end_seq.max(0) as u64;
     let starting_chunk_index = batch.starting_chunk_index;
 
@@ -438,7 +440,14 @@ async fn commit_session_batch(
                 };
                 let check =
                     classify_watermark(snapshot_watermark, current_watermark, target_end_seq);
-                match decide_commit(check) {
+                let coverage = if check == WatermarkCheck::AlreadyCovered {
+                    load_active_chunk_state_in_txn(txn, &node_did, &target.session_id)
+                        .await?
+                        .check_cut(cut)
+                } else {
+                    CutCheck::Current
+                };
+                match decide_commit(check, coverage) {
                     CommitDecision::DropCovered => {
                         return Ok::<_, anyhow::Error>(CommitAttempt::AlreadyCovered);
                     }

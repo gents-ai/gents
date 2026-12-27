@@ -241,6 +241,31 @@ async fn native_session_index_defer_flush_incremental_search_and_acp() {
         two_chunks[1]["turn_end"],
         "{rows:?}"
     );
+    gents_documents::test_support::set_test_node_field_as(
+        &user_access,
+        &node_did,
+        "memory_chunking",
+        json!({ "session_chars": 400 }),
+    )
+    .await;
+    let replaced = index_session(
+        &agent_access,
+        &node_did,
+        &target,
+        TriggerKind::ExplicitReindex,
+    )
+    .await
+    .expect("the selected Agent can replace the User's chunks");
+    assert!(matches!(replaced, SessionIndexOutcome::Indexed { .. }));
+    let replaced_rows = session_chunks(&user_access, session_id).await;
+    for chunk in active {
+        assert!(
+            replaced_rows.iter().any(|row| {
+                row["_docID"] == chunk["_docID"] && row["superseded_at"].is_string()
+            }),
+            "{replaced_rows:?}"
+        );
+    }
     let again = reindex_sessions(&user_access, &node_did, &options)
         .await
         .expect("reindex of a current cut");

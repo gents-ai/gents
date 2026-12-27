@@ -116,7 +116,7 @@ namespace SessionSearchIndex
 deriving instance Lean.ToJson for Backlog, RequestActivity, TriggerKind, TailOwnership,
   IndexDecision, WatermarkCheck, CommitDecision, CutCheck, SessionContents, RebuildDecision
 
-attribute [conformance_function] decideIndex decideCommit decideRebuild
+attribute [conformance_function] decideIndex decideCommit decideRebuild recutImport
 
 end SessionSearchIndex
 

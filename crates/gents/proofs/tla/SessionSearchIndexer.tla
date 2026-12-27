@@ -224,7 +224,9 @@ StartReindexPass ==
 FinishCommit(w) ==
   /\ workerState[w] = "embedding"
   /\ LET check == WatermarkCheckOf(snapIndex[w], nextIndex, watermark, snapEnd[w])
-         decision == IF CheckWatermark THEN decideCommit(check) ELSE "commit_chunks"
+         cut == IF \E i \in 1..Len(chunks) : chunks[i].cut # snapCut[w]
+                  THEN "stale" ELSE "current"
+         decision == IF CheckWatermark THEN decideCommit(check, cut) ELSE "commit_chunks"
          written == [start |-> snapWatermark[w] + 1, end |-> snapEnd[w], cut |-> snapCut[w]]
      IN /\ workerState' = [workerState EXCEPT ![w] = "idle"]
         /\ IF decision = "commit_chunks"

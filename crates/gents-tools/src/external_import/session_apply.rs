@@ -477,7 +477,15 @@ pub(crate) async fn apply_one_session(
                     true,
                     cut,
                 );
-                let recut = chunk_state.is_stale(cut);
+                let source_end = session
+                    .turns
+                    .iter()
+                    .map(|turn| i64::from(turn.sequence))
+                    .max();
+                let recut = crate::session_index::policy::recut_import(
+                    chunk_state.check_cut(cut),
+                    chunk_state.max_turn_end <= source_end,
+                );
                 if recut {
                     previous_chunk_doc_ids.extend(chunk_state.cut_doc_ids);
                 }

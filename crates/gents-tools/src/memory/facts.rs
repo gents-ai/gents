@@ -14,7 +14,6 @@ use super::experience_store::RecallPage;
 use super::query::{keyed, scoped};
 use super::{agent_doc_id_in_txn, content_hash, embedder, refuse, MemoryStore, MEMORY_COLLECTION};
 use crate::external_import::chunking::split_chars;
-use gents_store::config_client::ConfigAccess;
 
 const FACT_FIELDS: &str = "_docID memory_key text kind source carried_from created_at forgotten_at";
 
@@ -365,17 +364,13 @@ impl MemoryStore<'_> {
 
     async fn ingest_cut(&self) -> anyhow::Result<ChunkCut> {
         let node_did = self.node_did.to_owned();
-        ConfigAccess::transact_local_readonly(
-            self.node,
-            Some(self.actor.clone()),
-            "tool.memory.ingest_cut",
-            |txn| {
+        self.access
+            .transact_readonly("tool.memory.ingest_cut", |txn| {
                 let node_did = &node_did;
                 Box::pin(async move { load_memory_cuts_in_txn(txn, node_did).await })
-            },
-        )
-        .await
-        .map(|cuts| cuts.ingest)
+            })
+            .await
+            .map(|cuts| cuts.ingest)
     }
 
     /// Stores a session's messages as facts. They are the Agent's own memories,
@@ -557,32 +552,31 @@ fn collect_text_bounded(value: &Value, out: &mut String, used_chars: &mut usize)
 /// chunk is cut inside.
 fn chunks(text: &str, cut: ChunkCut) -> Vec<String> {
     let mut chunks = Vec::new();
-    let mut words: Vec<String> = Vec::new();
+    let mut words = std::collections::VecDeque::new();
+    let mut used = 0;
     let mut carried = 0;
     for word in text.split_whitespace() {
         for piece in split_chars(word, cut.chars(), cut.overlap()) {
             let piece_chars = piece.chars().count();
-            if joined_chars(&words) + piece_chars + usize::from(!words.is_empty()) > cut.chars() {
+            if used + piece_chars + usize::from(!words.is_empty()) > cut.chars() {
                 if words.len() > carried {
-                    chunks.push(words.join(" "));
+                    chunks.push(words.make_contiguous().join(" "));
                 }
                 let room = cut.overlap().min(cut.chars() - piece_chars);
-                while !words.is_empty() && joined_chars(&words) + 1 > room {
-                    words.remove(0);
+                while !words.is_empty() && used + 1 > room {
+                    let first: String = words.pop_front().expect("nonempty overlap");
+                    used -= first.chars().count() + usize::from(!words.is_empty());
                 }
                 carried = words.len();
             }
-            words.push(piece);
+            used += piece_chars + usize::from(!words.is_empty());
+            words.push_back(piece);
         }
     }
     if words.len() > carried {
-        chunks.push(words.join(" "));
+        chunks.push(words.make_contiguous().join(" "));
     }
     chunks
-}
-
-fn joined_chars(words: &[String]) -> usize {
-    words.iter().map(|word| word.chars().count()).sum::<usize>() + words.len().saturating_sub(1)
 }
 
 fn format_section(outcome: &SearchOutcome, max_chars: usize) -> Option<String> {

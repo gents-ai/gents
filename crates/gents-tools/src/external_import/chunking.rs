@@ -11,6 +11,7 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
 use super::types::{DiscoveredSession, DiscoveredTurn};
+use crate::session_index::CutCheck;
 
 const CHUNK_SELECT: &str =
     "_docID chunk_key session_id chunk_index turn_start turn_end text created_at";
@@ -39,9 +40,13 @@ pub(crate) struct ActiveChunkState {
 }
 
 impl ActiveChunkState {
-    pub(crate) fn is_stale(&self, cut: ChunkCut) -> bool {
+    pub(crate) fn check_cut(&self, cut: ChunkCut) -> CutCheck {
         let cut = cut.recorded();
-        self.cuts.iter().any(|recorded| *recorded != cut)
+        if self.cuts.iter().any(|recorded| *recorded != cut) {
+            CutCheck::Stale
+        } else {
+            CutCheck::Current
+        }
     }
 }
 
@@ -546,6 +551,11 @@ pub(crate) async fn write_session_chunks_in_txn(
         })
         .collect();
     txn.add_resource_relationships(&links).await?;
+    let agent = identity::Did::new(scope.agent_did)?;
+    for doc_id in &doc_ids {
+        txn.add_actor_relationship("SessionSearchChunk", doc_id, "working_agent", &agent)
+            .await?;
+    }
     Ok(doc_ids.len())
 }
 

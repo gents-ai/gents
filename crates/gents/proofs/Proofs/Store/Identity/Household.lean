@@ -588,6 +588,17 @@ theorem committed_agent_session_has_parent (state : State) (sessionId agent agen
     (commitAgentSession state sessionId agent agentId true).relations =
       ⟨"sessions", sessionId, "parent", .object "agents" agentId⟩ :: state.relations := by rfl
 
+/-- A User can reindex a session. Its selected Agent needs the child grant
+    to supersede the resulting chunks when the Node changes its cut. -/
+def commitSearchChunk (state : State) (chunk sessionId creator agent : String)
+    (commit : Bool) : State :=
+  if commit then
+    { state with
+      objects := ⟨"children", chunk, creator⟩ :: state.objects
+      relations := ⟨"children", chunk, "parent", .object "sessions" sessionId⟩ ::
+        ⟨"children", chunk, "working_agent", .actor agent⟩ :: state.relations }
+  else state
+
 /-- Conditional atomic-publication contract for an agent child. ACP1 does not
 ensure the actor or parent merely because the child contains their identifiers. -/
 def commitAgentChild (state : State) (childId agent agentId : String) (commit : Bool) : State :=
@@ -707,6 +718,11 @@ query DAC bypass. Native conformance observes named document permissions; ordina
 client query isolation also depends on the native node permissions it holds. -/
 def allowed (fuel : Nat) (state : State) (actor resource id permission : String) : Bool :=
   allowedIn policy fuel state actor resource id permission
+
+theorem selected_agent_can_replace_user_chunk :
+    allowed 5 (commitSearchChunk { objects := [], relations := [], enrolled := [] }
+      "chunk" "session" "user" "agent" true) "agent" "children" "chunk" "update" = true := by
+  native_decide
 
 theorem transport_v2_requires_an_explicit_publisher_grant :
     let initial : State := { objects := [⟨"nodes", "node", "account"⟩], relations := [], enrolled := [] }

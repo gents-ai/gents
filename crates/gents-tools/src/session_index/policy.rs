@@ -127,12 +127,16 @@ pub fn decide_index(
 }
 
 /// Owner of `SessionSearchIndex.decideCommit` (`Proofs/Session/SearchIndex.lean`).
-pub fn decide_commit(check: WatermarkCheck) -> CommitDecision {
-    match check {
-        WatermarkCheck::MatchesSnapshot => CommitDecision::CommitChunks,
-        WatermarkCheck::AlreadyCovered => CommitDecision::DropCovered,
-        WatermarkCheck::AdvancedPartially => CommitDecision::RetryFromFreshWatermark,
+pub fn decide_commit(check: WatermarkCheck, cut: CutCheck) -> CommitDecision {
+    match (check, cut) {
+        (WatermarkCheck::MatchesSnapshot, _) => CommitDecision::CommitChunks,
+        (WatermarkCheck::AlreadyCovered, CutCheck::Current) => CommitDecision::DropCovered,
+        _ => CommitDecision::RetryFromFreshWatermark,
     }
+}
+
+pub(crate) fn recut_import(cut: CutCheck, covers_indexed: bool) -> bool {
+    cut == CutCheck::Stale && covers_indexed
 }
 
 /// Owner of `SessionSearchIndex.classifyWatermark` (`Proofs/Session/SearchIndex.lean`).
@@ -196,6 +200,14 @@ mod tests {
     #[test]
     fn decide_commit_matches_lean_model() {
         use gents_lean_vocab::families::session_search_index_decide_commit as fam;
-        fam::replay(|input: &fam::Input<WatermarkCheck>| decide_commit(input.check));
+        fam::replay(|input: &fam::Input<CutCheck, WatermarkCheck>| {
+            decide_commit(input.check, input.cut)
+        });
+    }
+
+    #[test]
+    fn recut_import_matches_lean_model() {
+        use gents_lean_vocab::families::session_search_index_recut_import as fam;
+        fam::replay(|input: &fam::Input<CutCheck>| recut_import(input.cut, input.covers_indexed));
     }
 }

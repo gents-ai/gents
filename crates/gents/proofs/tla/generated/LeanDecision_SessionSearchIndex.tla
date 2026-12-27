@@ -4,12 +4,15 @@ EXTENDS TLC
 
 \* Lean `SessionSearchIndex.decideCommit`.
 decideCommit_table ==
-  ((<<"matches_snapshot">> :> "commit_chunks"
-    @@ <<"already_covered">> :> "drop_covered")
-   @@ <<"advanced_partially">> :> "retry_from_fresh_watermark")
+  (((<<"matches_snapshot", "current">> :> "commit_chunks"
+     @@ <<"matches_snapshot", "stale">> :> "commit_chunks")
+    @@ <<"already_covered", "current">> :> "drop_covered")
+   @@ ((<<"already_covered", "stale">> :> "retry_from_fresh_watermark"
+        @@ <<"advanced_partially", "current">> :> "retry_from_fresh_watermark")
+       @@ <<"advanced_partially", "stale">> :> "retry_from_fresh_watermark"))
 
-decideCommit(check) ==
-  decideCommit_table[<<check>>]
+decideCommit(check, cut) ==
+  decideCommit_table[<<check, cut>>]
 
 \* Lean `SessionSearchIndex.decideIndex`.
 decideIndex_table ==

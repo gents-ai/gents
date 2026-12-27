@@ -100,13 +100,24 @@ inductive CommitDecision where
   | retryFromFreshWatermark
   deriving DecidableEq, Repr
 
-/-- Decide how to finalize a prepared chunk batch inside the write transaction
+/-- Whether a session's active chunks were all cut with the size and overlap the
+    Node configures now. A chunk row records its own cut, so a changed setting
+    is read from the rows and needs no separate reindex marker. -/
+inductive CutCheck where
+  | current
+  | stale
+  deriving DecidableEq, Repr
+
+/-- Decision: coverage by a competing append only completes this pass if
+    its active chunks use the prepared cut. An old-cut append requires a
+    fresh snapshot even when it covers the whole sequence range.
+    Decide how to finalize a prepared chunk batch inside the write transaction
     after re-reading the durable `SessionSearchChunk` watermark. -/
-def decideCommit (check : WatermarkCheck) : CommitDecision :=
-  match check with
-  | .matchesSnapshot => .commitChunks
-  | .alreadyCovered => .dropCovered
-  | .advancedPartially => .retryFromFreshWatermark
+def decideCommit (check : WatermarkCheck) (cut : CutCheck) : CommitDecision :=
+  match check, cut with
+  | .matchesSnapshot, _ => .commitChunks
+  | .alreadyCovered, .current => .dropCovered
+  | _, _ => .retryFromFreshWatermark
 
 /-- Classify commit-time watermark observation from exact durable sequence numbers. -/
 def classifyWatermark (snapshotWatermark currentWatermark targetEndSeq : Nat) :
@@ -117,14 +128,6 @@ def classifyWatermark (snapshotWatermark currentWatermark targetEndSeq : Nat) :
     .alreadyCovered
   else
     .advancedPartially
-
-/-- Whether a session's active chunks were all cut with the size and overlap the
-    Node configures now. A chunk row records its own cut, so a changed setting
-    is read from the rows and needs no separate reindex marker. -/
-inductive CutCheck where
-  | current
-  | stale
-  deriving DecidableEq, Repr
 
 /-- Who wrote the session's messages: only this Node's requests, or at least
     some of them the external importer. -/
@@ -201,20 +204,32 @@ theorem explicit_reindex_flushes_any_backlog (b : Backlog) (hb : b ≠ .empty)
     decideIndex b a .explicitReindex o = .flush := by
   cases b <;> cases a <;> cases o <;> simp [decideIndex] at hb ⊢
 
-theorem commit_only_when_watermark_matches (c : WatermarkCheck) :
-    decideCommit c = .commitChunks ↔ c = .matchesSnapshot := by
-  cases c <;> simp [decideCommit]
+theorem commit_only_when_watermark_matches (c : WatermarkCheck) (cut : CutCheck) :
+    decideCommit c cut = .commitChunks ↔ c = .matchesSnapshot := by
+  cases c <;> cases cut <;> simp [decideCommit]
 
-/-- An append step `(w, t]` guarded by `decideCommit (classifyWatermark w cur t) = .commitChunks`
+/-- An append step `(w, t]` guarded by `decideCommit (classifyWatermark w cur t) cut = .commitChunks`
     strictly requires `cur = w`, so the new range starts immediately after the
     prior durable watermark with zero overlap and zero gap. -/
-theorem fenced_append_contiguous (w cur t : Nat)
-    (h : decideCommit (classifyWatermark w cur t) = .commitChunks) :
+theorem fenced_append_contiguous (w cur t : Nat) (cut : CutCheck)
+    (h : decideCommit (classifyWatermark w cur t) cut = .commitChunks) :
     cur = w := by
   unfold classifyWatermark at h
   split at h
   · rename_i heq
     exact beq_iff_eq.mp heq
-  · split at h <;> simp [decideCommit] at h
+  · split at h <;> cases cut <;> simp [decideCommit] at h
+
+theorem stale_coverage_retries : decideCommit .alreadyCovered .stale = .retryFromFreshWatermark := by
+  rfl
+
+/-- Decision: a forced import can replace the whole active cut only when
+    the external source covers every indexed turn. A continuation beyond
+    that source requires a full session reindex. -/
+def recutImport (cut : CutCheck) (coversIndexed : Bool) : Bool :=
+  cut == .stale && coversIndexed
+
+theorem partial_import_preserves_chunks (cut : CutCheck) :
+    recutImport cut false = false := by cases cut <;> rfl
 
 end SessionSearchIndex
