@@ -154,6 +154,7 @@
     }
   ],
   "modules": {
+    "GenerateHouseholdAccess": "conformance",
     "GenerateHouseholdPolicy": "conformance",
     "GenerateHouseholdPolicyV2": "conformance",
     "GenerateMailboxPolicy": "conformance",
