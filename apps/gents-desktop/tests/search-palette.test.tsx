@@ -302,6 +302,9 @@ describe("the search palette", () => {
       "aria-checked",
       "true",
     );
+    /* an input method's Enter only confirms its text */
+    fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
+    expect(screen.getByRole("combobox", { name: "Search" })).toBe(box);
     fireEvent.keyDown(box, { key: "Enter" });
     expect(view.nav().route).toEqual({
       name: "session",

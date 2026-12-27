@@ -193,3 +193,23 @@ it("answers unchanged before the request is live without a cursor", () => {
   expect(next?.liveCursor ?? null).toBeNull();
   expect(next?.timelineItems).toEqual([]);
 });
+
+it("requires a snapshot for invalid empty patches and accepts a verified clear", () => {
+  const current = session();
+  const clear = { mode: "replace", value: "", byteLen: 0, hash: "811c9dc5" };
+  const delta = {
+    ...unchanged(1),
+    outcome: "delta",
+    content: clear,
+    reasoning: clear,
+  };
+  for (const content of [
+    { ...clear, hash: "00000000" },
+    { ...clear, value: "unexpected" },
+    { ...clear, mode: "unknown" },
+  ]) {
+    expect(applySessionLiveDelta(current, { ...delta, content })).toBeNull();
+    expect(applySessionLiveDelta(current, { ...delta, reasoning: content })).toBeNull();
+  }
+  expect(applySessionLiveDelta(current, delta)?.timelineItems).toEqual([]);
+});

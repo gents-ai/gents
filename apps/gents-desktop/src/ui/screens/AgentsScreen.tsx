@@ -75,6 +75,7 @@ import { usePackGroups } from "./agent/ListDetail";
 import { preferences, useOpenOn } from "@/preferences";
 
 const SETUP_PLACE: Route = { name: "localNodeSetup" };
+const ADD_PLACE: Route = { name: "nodeAdd" };
 const SETTINGS_PLACE: Route = { name: "localNodeSettings" };
 
 /** Whether a node's row asks for its inference to be set up: its
@@ -115,8 +116,15 @@ export function LocalNodeSettings() {
     machine while none is configured, and keeps setup open while setup
     itself configures one; closing it comes back to the page. With a local
     node configured, the place gives way to that node's page, where it is
-    started. */
-export function AgentsScreen({ setUpLocal = false }: { setUpLocal?: boolean } = {}) {
+    started. `addNode` opens it with "Add node" open, as "Add node…" in the
+    menus asks; where a node could be set up on this machine too, the page
+    itself is the choice between the two and nothing opens over it. Either
+    way the place becomes the plain page at once, so coming back to it in
+    the history opens nothing. */
+export function AgentsScreen({
+  setUpLocal = false,
+  addNode = false,
+}: { setUpLocal?: boolean; addNode?: boolean } = {}) {
   const {
     actions: { removeRuntime, renameRuntime },
   } = useApp();
@@ -191,6 +199,14 @@ export function AgentsScreen({ setUpLocal = false }: { setUpLocal?: boolean } = 
           : { name: "nodes" },
       );
   }, [setUpLocal, addingLocal, bootstrap, offerLocalSetup, localNodeDid]);
+  /* whether this machine could get a node is known once the bootstrap is,
+     and at once where it can run none */
+  const localSetupKnown = Boolean(bootstrap) || !supportsLocalManagedServer();
+  useEffect(() => {
+    if (!addNode || !localSetupKnown) return;
+    if (!offerLocalSetup) setAdding(true);
+    replace(ADD_PLACE, { name: "nodes" });
+  }, [addNode, localSetupKnown, offerLocalSetup]);
   if (addingLocal || (setUpLocal && offerLocalSetup)) {
     const close = () => {
       setAddingLocal(false);

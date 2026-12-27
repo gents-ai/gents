@@ -63,6 +63,7 @@ import { NodeAgentStack } from "./NodeBehaviorStack";
 import { SessionStatus } from "./SessionStatus";
 import { agentName } from "./behavior";
 import { Hint } from "./Hint";
+import { isEnter } from "./shortcutKeys";
 import { SEARCH_FIELD } from "@/lib/textAssist";
 import { readInstalledPacks, shortName, useInstalledPacks } from "./packs/model";
 
@@ -378,7 +379,7 @@ function PaletteBody({
       ev.preventDefault();
       const step = ev.key === "ArrowDown" ? 1 : -1;
       if (flat.length) setActive((active + step + flat.length) % flat.length);
-    } else if (ev.key === "Enter" && current) {
+    } else if (isEnter(ev) && current) {
       ev.preventDefault();
       run(current);
     } else if (ev.key === "Tab") {

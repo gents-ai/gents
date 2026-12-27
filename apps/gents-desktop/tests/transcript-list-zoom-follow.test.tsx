@@ -5,6 +5,7 @@
    browser reads back one px short. */
 import { act, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { holdRow } from "../src/ui/lib/scroll";
 import type {
   ReaderPlace,
   useTranscriptList as UseTranscriptList,
@@ -430,5 +431,76 @@ describe("transcript list zoom follow (Chromium, fractional scrollTop)", () => {
       }
     }
     expect(fake.sets).toEqual(CASE7_SETS);
+  });
+});
+
+describe("a row with something stuck to the view in it", () => {
+  beforeEach(async () => {
+    await loadHook(CHROME);
+    vi.spyOn(performance, "now").mockReturnValue(0);
+    vi.useFakeTimers({
+      toFake: [
+        "setTimeout",
+        "clearTimeout",
+        "requestAnimationFrame",
+        "cancelAnimationFrame",
+      ],
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  /* the rows are drawn inside the scroller, so what a row asks reaches it */
+  async function mountIn(fake: Fake, laidOut: boolean) {
+    rowsAtTheirPlaces(fake);
+    function List() {
+      const list = useTranscriptList<Entry>({
+        scroller: fake.el,
+        subject: "session",
+        entries,
+        keyOf: (entry) => entry.key,
+        estimateOf: () => ROW_PX,
+        sentTurn: null,
+        anchorSentTurn: false,
+        tookSentTurn: () => {},
+        turnWorks: () => false,
+        turns: [],
+      });
+      return (
+        <div {...list.listProps}>
+          {list.items.map((item) => (
+            <div
+              key={entries[item.index]!.key}
+              {...list.attributes(item.index, item.start, laidOut)}
+            />
+          ))}
+        </div>
+      );
+    }
+    await act(async () => {
+      render(<List />, { container: fake.el });
+    });
+    return fake.el.querySelector<HTMLElement>("[data-row-key='b']")!;
+  }
+
+  it("rests a held row lower by as much as its stuck header asks", async () => {
+    const fake = fakeScroller({ shortBy: 0, floor: false });
+    const row = await mountIn(fake, false);
+    act(() => holdRow(row));
+    expect(fake.sets).toEqual([600]);
+    act(() => holdRow(row, 120));
+    expect(fake.sets).toEqual([600, 480]);
+  });
+
+  it("places a laid-out row by its top, with no transform", async () => {
+    const moved = await mountIn(fakeScroller({ shortBy: 0, floor: false }), false);
+    expect(moved.style.top).toBe("0px");
+    expect(moved.style.transform).toBe(`translateY(${ROW_PX}px)`);
+    const laidOut = await mountIn(fakeScroller({ shortBy: 0, floor: false }), true);
+    expect(laidOut.style.top).toBe(`${ROW_PX}px`);
+    expect(laidOut.style.transform).toBe("");
   });
 });

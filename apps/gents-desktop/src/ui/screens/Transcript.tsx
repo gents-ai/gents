@@ -523,7 +523,7 @@ export function Reply({
         meta={settled ? sentAt(item.timestamp, worked, model) : undefined}
       >
         {ready && reasoning ? (
-          <Reasoning text={reasoning} stateKey={item.itemKey} />
+          <Reasoning text={reasoning} stateKey={item.itemKey} complete={!live} />
         ) : null}
         {item.kind === "assistantMessage" && item.reconstruction.state !== "ready" ? (
           <p
@@ -1348,7 +1348,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
                     return (
                       <div
                         key={entryKey(entry)}
-                        {...list.attributes(index, start)}
+                        {...list.attributes(index, start, entry.kind === "group")}
                         className="grid min-w-0 grid-cols-[minmax(0,1fr)]"
                       >
                         {entry.kind === "item" ? (

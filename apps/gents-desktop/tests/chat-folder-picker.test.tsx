@@ -6,9 +6,14 @@ vi.mock("sonner", () => ({ toast }));
 vi.mock("../src/lib/nativeShell", () => ({
   canPickDirectory: () => true,
   pickDirectory: vi.fn().mockRejectedValue(new Error("dialog unavailable")),
+  homeFolder: () => Promise.resolve(null),
 }));
 
-import { ChatFolderPicker } from "../src/ui/screens/ChatFolderPicker";
+import {
+  ChatFolderPicker,
+  SelectedChatFolder,
+} from "../src/ui/screens/ChatFolderPicker";
+import { node, renderIn, testApp } from "./app-fixture";
 
 const open = async (name: RegExp) => {
   fireEvent.click(screen.getByRole("button", { name }));
@@ -61,5 +66,18 @@ describe("the chat folder picker", () => {
     await open(/notes/);
     fireEvent.click(screen.getByRole("menuitemradio", { name: "Agent's folder" }));
     expect(onChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it("is offered for this computer's node only", () => {
+    const app = testApp({
+      deployments: [node(), node({ nodeDid: "far", local: false })],
+      selection: { nodeDid: node().nodeDid },
+    });
+    const { unmount } = renderIn(app, <SelectedChatFolder />);
+    expect(screen.getByTestId("chat-folder")).toBeVisible();
+    unmount();
+    app.actions.selectNode("far");
+    renderIn(app, <SelectedChatFolder />);
+    expect(screen.queryByTestId("chat-folder")).toBeNull();
   });
 });
