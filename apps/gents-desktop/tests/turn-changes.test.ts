@@ -7,10 +7,11 @@ import {
 } from "@source-inc/gents-desktop-client";
 import { describe, expect, it } from "vitest";
 import { excerptPatch } from "@/lib/excerptPatch";
-import { fileId, preferFile, queued } from "../src/lib/fileReads";
+import { fileId, preferEdits, preferFile, queued } from "../src/lib/fileReads";
 import { patchText } from "@/lib/filePatch";
 import { isReported, recordedDiff } from "../src/lib/recordedFiles";
 import {
+  changedTurns,
   netCounts,
   relativeTo,
   sameChangedFiles,
@@ -106,6 +107,46 @@ describe("turn changes", () => {
     expect(changes.get("a6")!.map((f) => f.whole)).toEqual([true]);
     expect(netCounts(changes.get("a3")![0]!)).toBeNull();
     expect(netCounts(changes.get("a6")![0]!)).toEqual({ added: 1, removed: 0 });
+  });
+
+  it("lists the turns that changed files by the message that began each", () => {
+    const entries = groupTranscript([
+      group(1, edit("src/a.rs")),
+      said(2),
+      userMessage({
+        itemKey: "u3",
+        content: "Now\n  the parser",
+        timestamp: "2026-12-01",
+      }),
+      group(4, edit("src/b.rs")),
+      said(5),
+      person(6),
+      said(7),
+      person(8),
+      group(9, edit("src/c.rs")),
+    ]);
+    const finals = new Set(["a2", "a5", "a7"]);
+    const files = turnChanges(entries, finals, false);
+    const changes = new Map([...files].map(([key, files]) => [key, { files }]));
+    /* the third changed nothing and the last is still running */
+    expect(changedTurns(entries, finals, changes)).toEqual([
+      {
+        turn: "a2",
+        label: "Message not loaded",
+        at: null,
+        files: files.get("a2"),
+        step: files.get("a2")![0]!.edits[0]!.toolCallDocId.replace("call-", "t"),
+        sequence: 2,
+      },
+      {
+        turn: "a5",
+        label: "Now the parser",
+        at: "2026-12-01",
+        files: files.get("a5"),
+        step: files.get("a5")![0]!.edits[0]!.toolCallDocId.replace("call-", "t"),
+        sequence: 5,
+      },
+    ]);
   });
 
   it("gives a turn without a final reply no changes", () => {
@@ -314,6 +355,13 @@ describe("file reads", () => {
     preferFile(SCOPE, "c.rs");
     await Promise.all(["a.rs", "b.rs", "c.rs"].map(read));
     expect(order).toEqual(["c.rs", "a.rs", "b.rs"]);
+
+    /* the rest of the turn shown goes before a turn paged past */
+    order.length = 0;
+    preferEdits([{ toolCallDocId: "b.rs" }, { toolCallDocId: "c.rs" }]);
+    await Promise.all(["a.rs", "b.rs", "c.rs"].map(read));
+    expect(order).toEqual(["c.rs", "b.rs", "a.rs"]);
+    preferEdits([]);
   });
 });
 

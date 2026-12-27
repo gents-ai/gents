@@ -1,13 +1,21 @@
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { FileDiff } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import type { SurfaceContext } from "@/app/surfaces";
 import { useSelectedSessionValue } from "@/hooks/useSelectedSession";
 import { useFlag } from "@/preferences";
-import { changesView, useShownChanges } from "./changes";
+import type { SessionScope } from "../../lib/recordedFiles";
+import {
+  changesView,
+  firstOf,
+  useLoadedTurns,
+  useShownChanges,
+  type ShownChanges,
+} from "./changes";
 import { PanelEmpty } from "./PanelEmpty";
 import { ReviewSurface } from "./ReviewSurface";
 import { TurnDiffs } from "./TurnDiffs";
+import { TurnPicker } from "./TurnPicker";
 
 export function ChangesSurface({ sessionId }: SurfaceContext) {
   const nodeDid = useSelectedSessionValue((session) =>
@@ -25,23 +33,39 @@ export function ChangesSurface({ sessionId }: SurfaceContext) {
         Open a chat to see the files it changed.
       </PanelEmpty>
     );
-  if (!shown && !reviewing)
-    return (
-      <PanelEmpty icon={FileDiff} title="No file chosen">
-        Choose a file under a reply to see what that turn changed.
-      </PanelEmpty>
-    );
+  const key = JSON.stringify([scope.nodeDid, scope.sessionId]);
+  if (!shown && reviewing) return <ReviewSurface key={key} scope={scope} />;
+  return <TurnSurface key={key} scope={scope} chosen={shown} />;
+}
+
+/** One turn's changes: the one chosen, else the latest there was when the
+    panel opened, which stays while later turns finish. */
+function TurnSurface({
+  scope,
+  chosen,
+}: {
+  scope: SessionScope;
+  chosen?: ShownChanges;
+}) {
+  const reviewing = useFlag("review-changes");
+  const loaded = useLoadedTurns(scope);
+  const latest = loaded?.turns[loaded.turns.length - 1];
+  const [opened, setOpened] = useState(latest);
+  if (!opened && latest) setOpened(latest);
+  const first = useMemo(() => opened && firstOf(scope, opened), [scope, opened]);
+  const shown = chosen ?? first;
   if (!shown)
     return (
-      <ReviewSurface
-        key={JSON.stringify([scope.nodeDid, scope.sessionId])}
-        scope={scope}
-      />
+      <PanelEmpty icon={FileDiff} title="No changes yet">
+        {loaded?.earlier
+          ? "Scroll up in the chat to load earlier turns."
+          : "Files the agent changes will appear here when its turn ends."}
+      </PanelEmpty>
     );
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-1.5 text-xs text-muted-foreground">
-        <span className="min-w-0 truncate">Changes from one turn</span>
+    <div className="@container flex h-full min-h-0 flex-col">
+      <div className="flex items-center justify-between gap-2 border-b border-border py-1.5 pr-2 pl-3 text-xs text-muted-foreground">
+        <TurnPicker scope={scope} turn={shown.turn} />
         {reviewing && (
           <Button variant="ghost" size="sm" onClick={() => changesView.review(scope)}>
             Review all changes
@@ -50,9 +74,9 @@ export function ChangesSurface({ sessionId }: SurfaceContext) {
       </div>
       <div className="min-h-0 flex-1">
         <TurnDiffs
-          key={JSON.stringify([scope.nodeDid, scope.sessionId, shown.turn])}
+          key={shown.turn}
           shown={shown}
-          onChoose={(path) => changesView.choose(scope, path)}
+          onChoose={(path) => changesView.show({ ...shown, path })}
         />
       </div>
     </div>

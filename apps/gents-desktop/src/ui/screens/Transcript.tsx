@@ -97,9 +97,15 @@ import {
 } from "./transcript-groups";
 import { copyText } from "@/lib/clipboard";
 import type { SessionScope } from "../../lib/recordedFiles";
-import { sameChangedFiles, turnChanges, type ChangedFile } from "@/lib/turnChanges";
+import {
+  changedTurns,
+  sameChangedFiles,
+  turnChanges,
+  type ChangedFile,
+} from "@/lib/turnChanges";
 import { duration } from "@/lib/duration";
 import { LONG_TURN_MS, turnsWorked } from "@/lib/turnWorked";
+import { changesView } from "./changes";
 import { TurnChanges } from "./TurnChanges";
 import { toastFailure } from "@/lib/failure";
 import { sessionViews } from "@/app/sessionViews";
@@ -1027,6 +1033,19 @@ export const TranscriptPanel = memo(function TranscriptPanel({
     keptChanges.current = next;
     return next;
   }, [entries, finalKeys, startLoaded, nodeDid, sessionKey]);
+  /* the Changes panel is drawn apart from the chat and moves between its turns */
+  useEffect(() => {
+    if (!nodeDid || !sessionKey || !turnsKnown) return;
+    changesView.setLoadedTurns(
+      { nodeDid, sessionId: sessionKey },
+      { turns: changedTurns(entries, finalKeys, changes), earlier: !startLoaded },
+    );
+  }, [entries, finalKeys, changes, startLoaded, turnsKnown, nodeDid, sessionKey]);
+  useEffect(() => {
+    if (!nodeDid || !sessionKey) return;
+    const scope = { nodeDid, sessionId: sessionKey };
+    return () => changesView.dropLoadedTurns(scope);
+  }, [nodeDid, sessionKey]);
   const worked = useMemo(
     () => turnsWorked(entries, finalKeys, startLoaded),
     [entries, finalKeys, startLoaded],
