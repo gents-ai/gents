@@ -176,6 +176,16 @@ def find_llvm_bin(root):
     return Path(result.stdout.strip()).parent / "bin"
 
 
+def listed_tests(executable, cwd, environment, *flags):
+    listing = subprocess.run(
+        [executable, "--list", "--format=terse", *flags], cwd=cwd,
+        env={**environment, "LLVM_PROFILE_FILE": os.devnull},
+        check=True, capture_output=True, text=True,
+    )
+    return {line.removesuffix(": test") for line in listing.stdout.splitlines()
+            if line.endswith(": test")}
+
+
 def collect(manifest, manifest_dir, root, profiles, llvm_profdata, *, cargo_environment=False, all_cases=False):
     runs = []
     binaries = set()
@@ -193,18 +203,9 @@ def collect(manifest, manifest_dir, root, profiles, llvm_profdata, *, cargo_envi
         if cargo_environment:
             environment["CARGO_MANIFEST_DIR"] = str(cwd)
         if tests or all_cases:
-            def listed(*flags):
-                listing = subprocess.run(
-                    [executable, "--list", "--format=terse", *flags], cwd=cwd,
-                    env={**environment, "LLVM_PROFILE_FILE": os.devnull},
-                    check=True, capture_output=True, text=True,
-                )
-                return {line.removesuffix(": test") for line in listing.stdout.splitlines()
-                        if line.endswith(": test")}
-
-            available = listed()
+            available = listed_tests(executable, cwd, environment)
             if all_cases:
-                tests = sorted(available - listed("--ignored"))
+                tests = sorted(available - listed_tests(executable, cwd, environment, "--ignored"))
             if unknown := set(tests) - available:
                 raise ValueError(f"unknown tests in {binary}: {', '.join(sorted(unknown))}")
         for test in (None, *tests):
