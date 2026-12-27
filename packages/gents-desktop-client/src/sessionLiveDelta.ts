@@ -3,9 +3,9 @@ import type { DesktopSessionSnapshot, SessionLiveDeltaView } from "./types.js";
 
 const utf8 = new TextEncoder();
 
-function liveTextHash(value: string) {
+function liveTextHash(bytes: Uint8Array) {
   let hash = 0x811c9dc5;
-  for (const byte of utf8.encode(value)) {
+  for (const byte of bytes) {
     hash ^= byte;
     hash = Math.imul(hash, 0x01000193) >>> 0;
   }
@@ -36,15 +36,17 @@ export function sessionLiveDeltaRequest(
   // A session the client follows but has no live cursor for yet starts from
   // an empty base: the runtime answers with the live text and the cursor the
   // client adopts, so the first token costs no snapshot.
+  const contentBytes = utf8.encode(content);
+  const reasoningBytes = utf8.encode(reasoning);
   return {
     sessionId: session.sessionId,
     nodeDid: session.nodeDid,
     requestId,
     baseLiveCursor: session.liveCursor ?? "",
-    baseContentByteLen: utf8.encode(content).byteLength,
-    baseContentHash: liveTextHash(content),
-    baseReasoningByteLen: utf8.encode(reasoning).byteLength,
-    baseReasoningHash: liveTextHash(reasoning),
+    baseContentByteLen: contentBytes.byteLength,
+    baseContentHash: liveTextHash(contentBytes),
+    baseReasoningByteLen: reasoningBytes.byteLength,
+    baseReasoningHash: liveTextHash(reasoningBytes),
   };
 }
 
@@ -61,12 +63,13 @@ function applyLiveTextPatch(
         : patch.mode === "replace"
           ? patch.value
           : null;
-  if (next == null) return null;
+  if (next == null) return undefined;
+  const bytes = utf8.encode(next);
   if (
-    utf8.encode(next).byteLength !== patch.byteLen ||
-    liveTextHash(next) !== patch.hash
+    bytes.byteLength !== patch.byteLen ||
+    liveTextHash(bytes) !== patch.hash
   ) {
-    return null;
+    return undefined;
   }
   return next || null;
 }
@@ -133,8 +136,7 @@ export function applySessionLiveDelta(
   if (live.kind !== "liveAssistant") return null;
   const content = applyLiveTextPatch(live.content, delta.content);
   const reasoning = applyLiveTextPatch(live.reasoning, delta.reasoning);
-  if (content === null && delta.content.byteLen > 0) return null;
-  if (reasoning === null && delta.reasoning.byteLen > 0) return null;
+  if (content === undefined || reasoning === undefined) return null;
 
   const timelineItems = current.timelineItems.slice();
   const liveTailCleared = content === null && reasoning === null;
