@@ -31,7 +31,12 @@ async fn seed(fixture: &ScopedWatcherFixture, rows: &[family::StoredRow<String>]
         input["lifecycle_state"] = row.state.as_str().into();
         input["created_at"] = format!("2026-03-12T00:00:{index:02}Z").into();
         if row.fired {
-            input["execution_origin"] = "scheduled".into();
+            input["execution_origin"] = if row.scheduled {
+                "scheduled"
+            } else {
+                "interactive"
+            }
+            .into();
             input["caused_by_trigger_kind"] = "event".into();
             input["caused_by_trigger_id"] = trigger(row.trigger).into();
         }
@@ -116,6 +121,20 @@ async fn a_stop_that_names_nothing_is_refused() {
     .await
     .unwrap_err();
     assert!(matches!(error, RequestOperationError::FieldRequired(_)));
+    for limit in [0, u64::MAX] {
+        let error = stop(
+            &fixture.client_access,
+            BacklogStopInput {
+                node_did: fixture.node_did.clone(),
+                trigger_id: Some(trigger(1)),
+                agent_did: None,
+                limit,
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(error, RequestOperationError::BacklogLimit(_)));
+    }
     fixture.node.shutdown().await.unwrap();
 }
 

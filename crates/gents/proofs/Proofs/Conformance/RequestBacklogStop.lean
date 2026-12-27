@@ -9,6 +9,7 @@ open Lean RequestBacklog
 whether that session exists when the stop runs. -/
 structure StoredRow where
   state : RequestState
+  scheduled : Bool
   fired : Bool
   trigger : Nat
   agent : Nat
@@ -38,7 +39,7 @@ structure Output where
   deriving ToJson
 
 def StoredRow.row (r : StoredRow) : Row :=
-  { state := r.state, fired := r.fired, trigger := r.trigger, agent := r.agent
+  { state := r.state, scheduled := r.scheduled, fired := r.fired, trigger := r.trigger, agent := r.agent
     refuses := r.refuses }
 
 def runs (s : Selection) : List Nat → List Row → List Run
@@ -51,7 +52,7 @@ def runs (s : Selection) : List Nat → List Row → List Run
         states := after.map Row.state } :: runs s rest after
 
 def fire (session : Nat) : StoredRow :=
-  { state := .pending, fired := true, trigger := 1, agent := 1, session, opened := false
+  { state := .pending, scheduled := true, fired := true, trigger := 1, agent := 1, session, opened := false
     refuses := false }
 
 /-- The runs of a stop over one backlog: each entry of `limits` is a run after
@@ -72,12 +73,12 @@ def backlogStop : Family Input Output where
       -- an Agent's whole automated backlog, across its triggers
     , ⟨none, some 1, [10],
         [ fire 1, { fire 2 with trigger := 2 }, { fire 3 with agent := 2 }
-        , { fire 4 with fired := false } ]⟩
+        , { fire 4 with fired := false }, { fire 5 with scheduled := false } ]⟩
     , ⟨some 2, some 1, [1, 1],
         [ fire 1, { fire 2 with trigger := 2 }, { fire 3 with trigger := 2, agent := 2 } ]⟩
     , ⟨some 1, none, [5], []⟩
-      -- refused requests older than the rest, as many as the limit
-    , ⟨some 1, none, [2, 2],
+      -- refused requests use the whole attempt budget
+    , ⟨some 1, none, [2, 4, 5],
         [ { fire 1 with refuses := true }, { fire 2 with refuses := true }
         , fire 3, fire 4, fire 5 ]⟩
       -- only refused requests are left

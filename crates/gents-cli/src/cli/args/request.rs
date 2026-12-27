@@ -135,7 +135,6 @@ pub(crate) struct RequestSubmitArgs {
 }
 
 #[derive(clap::Args)]
-#[command(group(clap::ArgGroup::new("selection").required(true).multiple(true).args(["trigger_id", "agent_did"])))]
 pub(crate) struct RequestStopBacklogArgs {
     #[arg(long)]
     pub(crate) home: Option<PathBuf>,
@@ -149,9 +148,8 @@ pub(crate) struct RequestStopBacklogArgs {
     pub(crate) agent_did: Option<String>,
     #[arg(
         long,
-        default_value_t = 1000,
-        value_parser = clap::value_parser!(u64).range(1..=10_000),
-        help = "Most requests to stop in this run"
+        default_value_t = gents_protocol::operations::request::BacklogStopInput::DEFAULT_LIMIT,
+        help = "Most requests to attempt in this run"
     )]
     pub(crate) limit: u64,
     #[arg(

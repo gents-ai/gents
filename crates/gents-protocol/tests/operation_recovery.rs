@@ -596,6 +596,7 @@ fn agent_permission_recovery_matches_lean() {
 
 lean_map!(LeanRequestError => RequestOperationError {
     FieldRequired => RequestOperationError::FieldRequired("node_did"),
+    BacklogLimit => RequestOperationError::BacklogLimit(gents_protocol::operations::request::BacklogStopInput::MAX_LIMIT),
     ContentRequired => RequestOperationError::ContentRequired,
     IdentityRequired => RequestOperationError::IdentityRequired,
     QueueEntryOwned => RequestOperationError::QueueEntryOwned,

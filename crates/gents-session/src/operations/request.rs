@@ -820,19 +820,13 @@ pub async fn stop_backlog(
     input: BacklogStopInput,
 ) -> Result<BacklogStopReceipt, RequestOperationError> {
     use crate::request::interrupt::backlog::{self, BacklogSelection};
+    let input = input.validate()?;
     let node_did = target::required("node_did", &input.node_did)?;
-    let trigger_id = target::nonblank(input.trigger_id);
-    let agent_did = target::nonblank(input.agent_did);
     let selection = BacklogSelection {
         node_did,
-        trigger_id: trigger_id.as_deref(),
-        agent_did: agent_did.as_deref(),
+        trigger_id: input.trigger_id.as_deref(),
+        agent_did: input.agent_did.as_deref(),
     };
-    if !selection.named() {
-        return Err(RequestOperationError::FieldRequired(
-            "trigger_id or agent_did",
-        ));
-    }
     let run = backlog::stop_backlog(access, selection, input.limit)
         .await
         .map_err(RequestOperationError::passthrough)?;

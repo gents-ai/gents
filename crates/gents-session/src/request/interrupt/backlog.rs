@@ -2,17 +2,15 @@
 //! `RequestBacklog`).
 
 use anyhow::{Context, Result};
+use gents_documents::task_delivery::TriggerKind;
 use gents_protocol::document_query::{
-    fields::agent_request as fields, get, Filter, Query, Selection,
+    fields::agent_request as fields, get, Direction, Filter, Query, Rendered, Selection,
 };
 use gents_protocol::request_lifecycle::RequestLifecycleState;
 use gents_store::config_client::ConfigAccess;
-use gents_store::graphql::escape_graphql_string;
 
 use super::interrupt_before_claim_in_txn;
 use crate::request::lifecycle::ExecutionOrigin;
-
-const PAGE: u64 = 100;
 
 /// Lean `RequestBacklog.StopStep`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -39,42 +37,49 @@ pub struct BacklogSelection<'a> {
 }
 
 impl BacklogSelection<'_> {
-    /// Lean `RequestBacklog.Selection.named`.
-    pub fn named(&self) -> bool {
-        self.trigger_id.is_some() || self.agent_did.is_some()
+    pub fn pending_query(&self, refused: &[RefusedStop], limit: u64) -> Rendered {
+        let mut query = Query::select(Selection::doc_id())
+            .filter(Filter::eq(fields::NODE_DID, self.node_did))
+            .filter(Filter::eq(
+                fields::LIFECYCLE_STATE,
+                RequestLifecycleState::Pending.as_str(),
+            ))
+            .filter(Filter::eq(
+                fields::EXECUTION_ORIGIN,
+                ExecutionOrigin::Scheduled.as_str(),
+            ))
+            .filter(Filter::any_of(
+                fields::CAUSED_BY_TRIGGER_KIND,
+                [TriggerKind::Event.as_str(), TriggerKind::Schedule.as_str()],
+            ))
+            .order_by(fields::CREATED_AT, Direction::Asc)
+            .order_by(fields::DOC_ID, Direction::Asc)
+            .limit(limit);
+        if let Some(trigger) = self.trigger_id {
+            query = query.filter(Filter::eq(fields::CAUSED_BY_TRIGGER_ID, trigger));
+        }
+        if let Some(agent) = self.agent_did {
+            query = query.filter(Filter::eq(fields::AGENT_DID, agent));
+        }
+        if !refused.is_empty() {
+            query = query.filter(Filter::none_of(
+                fields::DOC_ID,
+                refused.iter().map(|item| item.request_doc_id.as_str()),
+            ));
+        }
+        query.render()
     }
 
-    /// Lean `RequestBacklog.Selection.selects`, of the requests still pending.
-    async fn page(&self, access: &ConfigAccess, skip: u64, limit: u64) -> Result<Vec<String>> {
-        let node_did = escape_graphql_string(self.node_did);
-        let pending = RequestLifecycleState::Pending.as_str();
-        let scheduled = ExecutionOrigin::Scheduled.as_str();
-        let mut named = String::new();
-        for (field, value) in [
-            (fields::CAUSED_BY_TRIGGER_ID.name(), self.trigger_id),
-            (fields::AGENT_DID.name(), self.agent_did),
-        ] {
-            if let Some(value) = value {
-                let value = escape_graphql_string(value);
-                named.push_str(&format!(r#", {field}: {{ _eq: "{value}" }}"#));
-            }
-        }
-        let query = format!(
-            r#"{{
-                AgentRequest(
-                    filter: {{
-                        node_did: {{ _eq: "{node_did}" }},
-                        lifecycle_state: {{ _eq: "{pending}" }},
-                        execution_origin: {{ _eq: "{scheduled}" }},
-                        caused_by_trigger_kind: {{ _in: ["event", "schedule"] }}{named}
-                    }},
-                    order: [{{ created_at: ASC }}, {{ _docID: ASC }}],
-                    limit: {limit},
-                    offset: {skip}
-                ) {{ _docID }}
-            }}"#
-        );
-        let response = access.execute(&query).await?;
+    async fn page(
+        &self,
+        access: &ConfigAccess,
+        refused: &[RefusedStop],
+        limit: u64,
+    ) -> Result<Vec<String>> {
+        let query = self.pending_query(refused, limit);
+        let response = access
+            .execute_with_variables(&query.document, &query.variables)
+            .await?;
         response["data"]["AgentRequest"]
             .as_array()
             .context("backlog query omitted rows")?
@@ -88,7 +93,7 @@ impl BacklogSelection<'_> {
     }
 }
 
-/// A selected request the store refused to interrupt; it is still pending.
+/// A selected request whose stop failed.
 #[derive(Debug)]
 pub struct RefusedStop {
     pub request_doc_id: String,
@@ -103,39 +108,24 @@ pub struct BacklogStop {
     pub more: bool,
 }
 
-/// Interrupts up to `limit` selected requests, oldest first, each in its own
-/// transaction (Lean `RequestBacklog.run`). A refused request stays pending
-/// ahead of the rest, so pages start after the ones already refused.
-pub async fn stop_backlog(
+/// One bounded selection, each request in its own transaction.
+pub(crate) async fn stop_backlog(
     access: &ConfigAccess,
     selection: BacklogSelection<'_>,
     limit: u64,
 ) -> Result<BacklogStop> {
     let mut run = BacklogStop::default();
-    if !selection.named() {
-        return Ok(run);
-    }
-    while run.stopped < limit {
-        let passed_over = run.refused.len() as u64;
-        let page = selection
-            .page(access, passed_over, PAGE.min(limit - run.stopped))
-            .await?;
-        if page.is_empty() {
-            break;
-        }
-        for request_doc_id in page {
-            match stop_pending(access, &request_doc_id, selection.node_did).await {
-                Ok(StopStep::Interrupt) => run.stopped += 1,
-                Ok(StopStep::Leave) => {}
-                Err(error) => run.refused.push(RefusedStop {
-                    request_doc_id,
-                    error,
-                }),
-            }
+    for request_doc_id in selection.page(access, &[], limit).await? {
+        match stop_pending(access, &request_doc_id, selection.node_did).await {
+            Ok(StopStep::Interrupt) => run.stopped += 1,
+            Ok(StopStep::Leave) => {}
+            Err(error) => run.refused.push(RefusedStop {
+                request_doc_id,
+                error,
+            }),
         }
     }
-    let passed_over = run.refused.len() as u64;
-    run.more = !selection.page(access, passed_over, 1).await?.is_empty();
+    run.more = !selection.page(access, &run.refused, 1).await?.is_empty();
     Ok(run)
 }
 

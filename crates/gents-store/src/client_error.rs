@@ -388,6 +388,7 @@ pub fn request_operation_failure(
     let code = match &error {
         E::NotFound { .. } => BridgeErrorCode::NotFound,
         E::FieldRequired(_)
+        | E::BacklogLimit(_)
         | E::ContentRequired
         | E::QueueEntryOwned
         | E::SessionAgentMismatch { .. }
