@@ -201,6 +201,9 @@ describe("finding in a session", () => {
     expect(screen.getByText("1 of 5")).toBeInTheDocument();
     expect(goTo).toHaveBeenLastCalledWith({ key: "u1", offset: 96 });
 
+    /* an input method's Enter only confirms its text */
+    fireEvent.keyDown(field, { key: "Enter", keyCode: 229 });
+    expect(screen.getByText("1 of 5")).toBeInTheDocument();
     fireEvent.keyDown(field, { key: "Enter" });
     expect(screen.getByText("2 of 5")).toBeInTheDocument();
     expect(opener.setFolded).toHaveBeenCalledWith("g1", false);

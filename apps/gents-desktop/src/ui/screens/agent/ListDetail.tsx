@@ -24,6 +24,7 @@ import { Checkbox } from "@gents/ui/components/checkbox";
 import { FieldLegend, FieldRows, FieldSet } from "@gents/ui/components/field";
 import { toast } from "sonner";
 import { href, navigate, type Route } from "@/lib/router";
+import { isEnter } from "../shortcutKeys";
 import { Row } from "./rows";
 import type { DeleteBlocker } from "./dependents";
 import { toastFailure } from "@/lib/failure";
@@ -670,7 +671,7 @@ export function ConfirmDelete({
               value={typed}
               onChange={(e) => setTyped(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") void remove();
+                if (isEnter(e)) void remove();
               }}
             />
             {companion && (
