@@ -5,7 +5,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { Check, ChevronsUpDown, Waypoints } from "lucide-react";
+import { Check, ChevronsUpDown, Plus, Waypoints } from "lucide-react";
 import {
   Sheet,
   SheetContent,
@@ -205,16 +205,32 @@ export function NodeSwitcher({
                 </div>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setSheetOpen(false);
-                navigate({ name: "nodes" });
-              }}
-              className="flex min-h-12 w-full items-center gap-3 rounded-xl border-t border-border/60 px-3 text-sm text-muted-foreground active:bg-accent"
-            >
-              <Waypoints className="size-4" /> All nodes
-            </button>
+            {/* under the nodes: adding one, which opens the Nodes page with
+                "Add node" open, then the page itself; each icon sits in a
+                box the width of a node's portrait, so the names line up */}
+            <div className="border-t border-border/60 pt-1">
+              {(
+                [
+                  { name: "nodeAdd", label: "Add node…", Icon: Plus },
+                  { name: "nodes", label: "All nodes", Icon: Waypoints },
+                ] as const
+              ).map(({ name, label, Icon }) => (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => {
+                    setSheetOpen(false);
+                    navigate({ name });
+                  }}
+                  className="flex min-h-12 w-full items-center gap-3 rounded-xl px-3 text-sm text-muted-foreground active:bg-accent"
+                >
+                  <span className="grid size-9 shrink-0 place-items-center">
+                    <Icon aria-hidden className="size-4" />
+                  </span>
+                  {label}
+                </button>
+              ))}
+            </div>
           </SheetContent>
         </Sheet>
       </>
@@ -301,8 +317,25 @@ export function NodeSwitcher({
           ))}
         </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
-        <DropdownMenuItem onClick={() => navigate({ name: "nodes" })}>
-          <Waypoints /> All nodes
+        {/* adding one opens the Nodes page with "Add node" open; each icon
+            sits in a box the width of a node's portrait, so the names line up */}
+        <DropdownMenuItem
+          className="gap-2.5"
+          onClick={() => navigate({ name: "nodeAdd" })}
+        >
+          <span className="grid size-6 shrink-0 place-items-center">
+            <Plus aria-hidden />
+          </span>
+          Add node…
+        </DropdownMenuItem>
+        <DropdownMenuItem
+          className="gap-2.5"
+          onClick={() => navigate({ name: "nodes" })}
+        >
+          <span className="grid size-6 shrink-0 place-items-center">
+            <Waypoints aria-hidden />
+          </span>
+          All nodes
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

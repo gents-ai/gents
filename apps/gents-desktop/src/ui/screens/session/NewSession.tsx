@@ -13,7 +13,7 @@ import {
   useSelectedNode,
   useSelectedNodeDid,
 } from "@/hooks/useClient";
-import { href } from "@/lib/router";
+import { href, navigate } from "@/lib/router";
 import { NodeSwitcher } from "@/app/NodeSwitcher";
 import { useShownNodeCount } from "@/lib/hidden";
 import { placeholderFor } from "@/lib/send-status";
@@ -138,6 +138,7 @@ function NewSessionComposer() {
   const sendStatus = useView((view) => view.shellProjection.nonEmptyContentSendStatus);
   const sending = stores.chat.use.sending();
   const deployment = useSelectedNode();
+  const nodeCount = useShownNodeCount(deployment?.nodeDid ?? null);
   const choice = useAgentChoice();
   const {
     draft,
@@ -161,6 +162,9 @@ function NewSessionComposer() {
       deployment={deployment}
       agentDid={choice.agentDid}
       onChange={choice.setPicked}
+      /* with one node the heading offers no node menu, so adding one is
+         offered here; with more, that menu has it */
+      onAddNode={nodeCount === 1 ? () => navigate({ name: "nodeAdd" }) : undefined}
     />
   );
   const goalMode = useGoalMode({ draft, setDraft, onSet: setGoal });
