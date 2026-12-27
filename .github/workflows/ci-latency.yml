@@ -48,6 +48,7 @@ jobs:
               || echo "::warning::gate time unavailable for run ${run_id}"
           }
           export -f gate_time
+          # shellcheck disable=SC2016
           awk -F '\t' '$3 == "pull_request" && $4 == 1 && $5 == "success" {print $1}' "${RUNNER_TEMP}/runs.tsv" \
             | xargs -r -n 1 -P 4 bash -c 'gate_time "$1"' _
           download_run() {
