@@ -231,3 +231,44 @@ body,
     padding-inline-end: 2.5rem;
   }
 }
+
+/* Menus on mouse and trackpad layouts: 13px text in 28px rows with 14px
+   icons, so a menu opened over the 12px sidebar rows is no louder than the
+   rows, and nearer a native menu. Touch layouts keep the larger text and the
+   44px rows. Outside any layer, so it wins over the design package's item
+   classes; an item that needs its own size has to be more specific than
+   this. The slots are named in full: a suffix match would also take the
+   composer's menu. These values belong in the design package: move them
+   there and delete this. */
+@media (pointer: fine) {
+  :is(
+    [data-slot="dropdown-menu-item"],
+    [data-slot="dropdown-menu-sub-trigger"],
+    [data-slot="dropdown-menu-checkbox-item"],
+    [data-slot="dropdown-menu-radio-item"],
+    [data-slot="context-menu-item"],
+    [data-slot="context-menu-sub-trigger"],
+    [data-slot="select-item"],
+    [data-slot="combobox-item"]
+  ) {
+    font-size: 13px;
+    line-height: 20px;
+    padding-block: 4px;
+  }
+  /* an item's icon, its check or radio mark and the sub-menu arrow; an icon
+     given any other size keeps it */
+  :is(
+      [data-slot="dropdown-menu-item"],
+      [data-slot="dropdown-menu-sub-trigger"],
+      [data-slot="dropdown-menu-checkbox-item"],
+      [data-slot="dropdown-menu-radio-item"],
+      [data-slot="context-menu-item"],
+      [data-slot="context-menu-sub-trigger"],
+      [data-slot="select-item"],
+      [data-slot="combobox-item"]
+    )
+    svg:is(:not([class*="size-"]), .size-4) {
+    width: 14px;
+    height: 14px;
+  }
+}
