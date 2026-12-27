@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { useDraft } from "../src/ui/screens/agent/draft";
@@ -135,6 +136,22 @@ describe("configuration drafts", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByTestId("name")).toHaveTextContent("New remote");
     expect(screen.getByTestId("enabled")).toHaveTextContent("true");
+  });
+
+  it("shows a fresh snapshot in the frame it arrives, never the previous one under it", () => {
+    const frames: string[] = [];
+    function Frames({ saved }: { saved: { name: string } }) {
+      const draft = useDraft(saved, async () => undefined);
+      useLayoutEffect(() => {
+        frames.push(
+          `${saved.name} shows ${draft.draft.name}, ${draft.dirty ? "edited" : "clean"}`,
+        );
+      });
+      return null;
+    }
+    const view = render(<Frames saved={{ name: "First" }} />);
+    view.rerender(<Frames saved={{ name: "Second" }} />);
+    expect(frames).toEqual(["First shows First, clean", "Second shows Second, clean"]);
   });
 });
 
