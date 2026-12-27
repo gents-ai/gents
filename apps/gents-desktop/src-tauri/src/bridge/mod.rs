@@ -661,10 +661,8 @@ where
     show_main_window(app);
 }
 
-/// Brings the main view forward for the view itself, as the shell's own ways
-/// back to it do: the window alone cannot unhide an app the system hid whole
-/// (a quiet login launch, Hide Gents). A phone app's one view has nowhere
-/// to come forward from.
+/// Opens an external URL via the native mobile opener on iOS/Android and via
+/// the desktop bridge browser launcher on desktop targets.
 #[tauri::command]
 async fn desktop_open_url<R: tauri::Runtime>(
     app: tauri::AppHandle<R>,
@@ -687,6 +685,10 @@ async fn desktop_open_url<R: tauri::Runtime>(
     }
 }
 
+/// Brings the main view forward for the view itself, as the shell's own ways
+/// back to it do: the window alone cannot unhide an app the system hid whole
+/// (a quiet login launch, Hide Gents). A phone app's one view has nowhere
+/// to come forward from.
 #[tauri::command]
 fn desktop_show_main<R>(app: tauri::AppHandle<R>)
 where
