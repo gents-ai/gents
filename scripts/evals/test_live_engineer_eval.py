@@ -108,6 +108,8 @@ def summarize(states):
             report.write_text(json.dumps({"report": {"run": {"seed_base": int((run_dir / "seed-base").read_text()) + index}, "cells": [{"slots": [{"case_id": case_id, "latest": latest}]}]},
                                           "trials": {"t": {"live": {"observed_at": "2026-12-02T00:00:00Z", "tool_calls": 7, "model_turns": 4, "elapsed_secs": 11, "input_tokens": 900, "output_tokens": 40}}}}))
             (run_dir / "slots" / slot / "state.json").write_text(json.dumps({"state": "done", "run_id": "run-1", "export": str(export)}))
+        if env.get("REPEAT_INDEX"):
+            entry["trial_index"] = 0
         slots.append(entry)
         if env.get("DUPLICATE_CASE") == case_id:
             slots.append(entry)
@@ -506,6 +508,11 @@ class LiveEngineerEvalTests(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(self.result()["outcome"], "fail")
         self.assertIn("1 of 3 graded trials passed", self.result()["reason"])
+
+    def test_single_case_rejects_a_repeated_trial_index(self):
+        result = self.run_eval("pass,pass,pass", REPEAT_INDEX="1")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("unexpected trial identities", self.result()["reason"])
 
     def test_missing_or_unfinished_trials_fail_even_when_the_present_ones_pass(self):
         result = self.run_eval("pass,pass")

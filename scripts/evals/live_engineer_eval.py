@@ -480,6 +480,14 @@ def contained_cases(rows, args):
             for key, members in cases.items()}
 
 
+def complete_case(members, suite_id, case_id, planned, finished):
+    split = members[0]["split"] if members else None
+    return (len(members) == planned and finished == planned
+            and {row["trial_index"] for row in members} == set(range(planned))
+            and all((row["suite"], row["case_id"], row["split"], row["state"])
+                    == (suite_id, case_id, split, "done") for row in members))
+
+
 def run_case(args, out, home, work, result):
     summary = run_contained(args, out, work, result, [SUITE], case=CASE)
     if summary is None:
@@ -487,11 +495,16 @@ def run_case(args, out, home, work, result):
     rows = summary["rows"]
     stats = case_stats(rows, args.trials, args.min_pass_rate)
     unfinished = args.trials - stats["finished"]
+    complete = complete_case(rows, SUITE, CASE, args.trials, stats["finished"])
+    reason = (f"{stats['passes']} of {stats['finished']} graded trials passed; "
+              f"{args.min_pass_rate:.0%} of {args.trials} required")
+    if unfinished > 0:
+        reason += f"; {unfinished} of {args.trials} planned trials have no grade"
+    elif not complete:
+        reason += "; unexpected trial identities"
     result.update(cases=contained_cases(rows, args), trials_detail=rows, passes=stats["passes"],
-                  outcome="pass" if stats["verdict"] == "pass" and not unfinished else "fail",
-                  reason=f"{stats['passes']} of {stats['finished']} graded trials passed; "
-                         f"{args.min_pass_rate:.0%} of {args.trials} required"
-                         + (f"; {unfinished} of {args.trials} planned trials have no grade" if unfinished else ""))
+                  outcome="pass" if stats["verdict"] == "pass" and complete else "fail",
+                  reason=reason)
 
 
 def run_smoke(args, out, home, work, result):
@@ -518,10 +531,7 @@ def run_smoke(args, out, home, work, result):
         for field in REVISIONS:
             revisions[field].add(case_result[field])
         stats = case_stats(members, args.trials, args.min_pass_rate)
-        complete = (len(members) == args.trials and stats["finished"] == args.trials
-                    and {row["trial_index"] for row in members} == set(range(args.trials))
-                    and all((row["suite"], row["case_id"], row["split"], row["state"])
-                            == (suite_id, case_id, split, "done") for row in members))
+        complete = complete_case(members, suite_id, case_id, args.trials, stats["finished"])
         stats["verdict"] = ("incomplete" if not complete else
                             "pass" if stats["passes"] > args.trials // 2 else "fail")
         cases[f"{suite_id}/{case_id}"] = dict(suite=suite_id, case_id=case_id, split=split, **stats)
