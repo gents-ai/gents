@@ -1,3 +1,4 @@
+import Lean.Data.Json
 namespace PromptAssembly.CurrentInput
 
 variable {α : Type}
@@ -209,5 +210,46 @@ theorem wake_history_preserves_prior_order (current : α → Bool) (rows : List 
     (wakeHistory current rows).filter (fun row => !current row) =
       rows.filter (fun row => !current row) := by
   simp [wakeHistory, List.filter_filter]
+
+structure Notice where
+  acknowledged : Bool
+  delegated : Bool
+  completed : Bool
+  assignment : String
+  superseded : Bool
+  recovering : Bool
+  deriving Lean.ToJson
+
+structure NoticeView where
+  action : String
+  basis : String
+  stale : String
+  showAnswer : Bool
+  deriving Lean.ToJson
+
+/-- A verified retry or supersession can overtake a terminal result. A receipt
+acknowledges only its own event. A completed delegated turn can carry a useful
+answer, but an ordinary tool's raw output is available only by explicit lookup.
+An assignment's status alone cannot establish that a parent must intervene. -/
+def noticeView (n : Notice) : NoticeView :=
+  let stale := if n.superseded || n.recovering then "yes" else "unknown"
+  let showAnswer := n.delegated && n.completed && !n.acknowledged && !n.superseded && !n.recovering
+  if n.acknowledged then ⟨"none_indicated", "acknowledged", stale, showAnswer⟩
+  else if n.superseded then ⟨"none_indicated", "superseded", stale, showAnswer⟩
+  else if n.recovering then ⟨"none_indicated", "retry", stale, showAnswer⟩
+  else if n.delegated && n.assignment == "blocked" then ⟨"required", "goal_blocked", stale, showAnswer⟩
+  else if n.completed && n.delegated && n.assignment == "complete" then
+    ⟨"none_indicated", "goal_complete", stale, showAnswer⟩
+  else ⟨"unknown", "terminal", stale, showAnswer⟩
+
+theorem handled_notice_does_not_repeat_output (n : Notice) (h : n.acknowledged = true) :
+    (noticeView n).showAnswer = false := by simp [noticeView, h]
+
+theorem no_raw_tool_output (n : Notice) (h : n.delegated = false) :
+    (noticeView n).showAnswer = false := by
+  simp [noticeView, h]
+  split <;> simp_all
+  split <;> simp_all
+  split <;> simp_all
 
 end PromptAssembly.CurrentInput

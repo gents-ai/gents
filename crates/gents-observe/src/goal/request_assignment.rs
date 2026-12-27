@@ -263,6 +263,50 @@ pub(crate) fn latest_assignment_goals(
         .collect()
 }
 
+pub struct CompletionContext {
+    pub assignment: RequestAssignmentObservation,
+    pub child: AgentRequestRow,
+    pub recovery: Option<AgentRequestRow>,
+}
+
+pub async fn load_completion_context(
+    access: &gents_store::config_client::ConfigAccess,
+    request: &AgentRequestRow,
+) -> anyhow::Result<CompletionContext> {
+    use anyhow::Context;
+    use gents_protocol::request_lifecycle::RequestLifecycleState;
+    access
+        .transact_readonly("goal.completion_context", |txn| {
+            Box::pin(async move {
+                let snapshot = assignment_snapshot_for_request(txn, request).await?;
+                let (_, assignment) = snapshot.observation(request)?;
+                let child = snapshot.request(
+                    request
+                        .doc_id
+                        .as_deref()
+                        .context("missing child document")?,
+                )?;
+                let mut retries = snapshot.session_rows().iter().filter(|next| {
+                    child.lifecycle_state == Some(RequestLifecycleState::Failed)
+                        && next.retry_parent_request_doc_id == child.doc_id
+                        && next.requester_did == child.requester_did
+                        && next.agent_did == child.agent_did
+                        && next
+                            .lifecycle_state
+                            .is_some_and(RequestLifecycleState::is_active_runtime)
+                        && verify_request_receipt_signature(next).is_ok()
+                });
+                let recovery = retries.next().filter(|_| retries.next().is_none()).cloned();
+                Ok(CompletionContext {
+                    assignment,
+                    child: child.clone(),
+                    recovery,
+                })
+            })
+        })
+        .await
+}
+
 pub async fn load_request_assignment(
     access: &gents_store::config_client::ConfigAccess,
     request: &AgentRequestRow,

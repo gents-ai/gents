@@ -47,6 +47,23 @@ pub fn replay_tool_completion_presentation(
     .find(|(text, _)| text == published)
 }
 
+fn opening(tool_call_id: &str, tool_name: &str, status: &str) -> String {
+    format!(
+        "<tool-completion tool_call_id=\"{}\" tool_name=\"{}\" status=\"{}\">",
+        xml_escape_attr(tool_call_id),
+        xml_escape_attr(tool_name),
+        xml_escape_attr(status),
+    )
+}
+
+impl super::CompletionMetadata {
+    pub fn provider_notice(&self, evidence: &serde_json::Value) -> String {
+        let opening = opening(&self.tool_call_id, &self.tool_name, &self.status);
+        let body = xml_escape_text(&evidence.to_string());
+        format!("{opening}\n{body}\n</tool-completion>")
+    }
+}
+
 struct CompletionFrame {
     prefix: String,
     suffix: String,
@@ -54,12 +71,7 @@ struct CompletionFrame {
 
 impl CompletionFrame {
     fn new(tool_call_id: &str, tool_name: &str, status: &str, reason: Option<&str>) -> Self {
-        let prefix = format!(
-            "<tool-completion tool_call_id=\"{}\" tool_name=\"{}\" status=\"{}\">\n  <result>",
-            xml_escape_attr(tool_call_id),
-            xml_escape_attr(tool_name),
-            xml_escape_attr(status),
-        );
+        let prefix = format!("{}\n  <result>", opening(tool_call_id, tool_name, status));
         let reason = reason
             .map(|reason| format!("\n  <reason>{}</reason>", xml_escape_text(reason)))
             .unwrap_or_default();

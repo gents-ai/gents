@@ -17,6 +17,45 @@ pub fn is_background_completion_notification_message_key(message_key: &str) -> b
     message_key.starts_with(BACKGROUND_COMPLETION_NOTIFICATION_MESSAGE_PREFIX)
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompletionNotice {
+    pub key: String,
+    pub tool_call_doc_id: String,
+    pub metadata: crate::rendering::CompletionMetadata,
+    pub truncated: bool,
+}
+
+impl crate::output::TranscriptMessage {
+    pub fn completion_notice(&self) -> Option<CompletionNotice> {
+        use crate::output::{
+            MessageBlock, MessagePublication, MessageRole, PayloadPresentation, PresentationPart,
+        };
+        let MessagePublication::ToolDelivery { tool_call_doc_id } = &self.publication else {
+            return None;
+        };
+        if self.role != MessageRole::User
+            || self.message_key
+                != background_completion_notification_message_key(tool_call_doc_id, "tool")
+        {
+            return None;
+        }
+        let [MessageBlock::Text { text }] = self.blocks.as_slice() else {
+            return None;
+        };
+        let PayloadPresentation::Composed { parts } = &text.presentation else {
+            return None;
+        };
+        let metadata = crate::rendering::completion_metadata(parts)?;
+        let truncated = matches!(parts.iter().rev().nth(1), Some(PresentationPart::Literal { text }) if matches!(text.as_str(), "." | ".." | "..."));
+        Some(CompletionNotice {
+            key: self.message_key.clone(),
+            tool_call_doc_id: tool_call_doc_id.clone(),
+            metadata,
+            truncated,
+        })
+    }
+}
+
 pub fn notification_message_key_filter() -> Filter<message_fields::Doc> {
     Filter::ge(
         message_fields::MESSAGE_KEY,
