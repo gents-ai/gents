@@ -3,6 +3,7 @@ use gents_desktop_bridge::client_runtime::ClientRuntime;
 use gents_documents::{
     Agent, InferenceBackend, InferenceProfile, Node, Schedule, SkillDocument, Task, Tools, Trigger,
 };
+use gents_store::client_error::{BridgeError, BridgeNextCallKind};
 use gents_store::client_journal::paths::DesktopPaths;
 use serde_json::json;
 use std::sync::Arc;
@@ -94,6 +95,29 @@ async fn canonical_manage_document_saves_refresh_store() -> Result<()> {
     let agent: Agent = serde_json::from_value(agent)?;
     core.save_agent(&agent, None).await?;
     core.set_default_agent(node_did, amy_default).await?;
+
+    let mut invalid = agent.clone();
+    invalid.inference_profile_id = "unpublished".to_owned();
+    let refusal =
+        BridgeError::classify_transport_error(core.save_agent(&invalid, None).await.unwrap_err());
+    assert_eq!(refusal.operation_code.as_deref(), Some("invalid_input"));
+    let next = refusal.next_call.context("missing profile recovery")?;
+    assert_eq!(next.kind, BridgeNextCallKind::List);
+    assert_eq!(next.resource, "profile");
+    assert_eq!(
+        refusal.message,
+        "select a published inference profile. Open the profile list and choose a published inference profile."
+    );
+
+    let refusal = BridgeError::classify_transport_error(
+        core.set_default_agent(node_did, "missing")
+            .await
+            .unwrap_err(),
+    );
+    assert_eq!(refusal.operation_code.as_deref(), Some("target_missing"));
+    let next = refusal.next_call.context("missing agent recovery")?;
+    assert_eq!(next.kind, BridgeNextCallKind::List);
+    assert_eq!(next.resource, "agent");
 
     let task: Task = serde_json::from_value(json!({
         "node_did": node_did,

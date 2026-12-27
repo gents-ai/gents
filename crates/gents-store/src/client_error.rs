@@ -340,7 +340,12 @@ pub fn agent_operation_failure(
         &gents_protocol::error_chain::ErrorChain(&error).to_string(),
         next_call,
     );
-    anyhow::Error::new(error).context(BridgeError::untyped(message))
+    let bridge = BridgeError {
+        operation_code: error.refusal().map(|refusal| refusal.as_str().to_owned()),
+        next_call: Some(Box::new(next_call.into())),
+        ..BridgeError::untyped(message)
+    };
+    anyhow::Error::new(error).context(bridge)
 }
 
 /// An inference backend or profile write or removal the shared handler
@@ -514,6 +519,15 @@ fn refusal_message(message: &str, next_call: gents_protocol::operations::NextCal
     let next = match next_call {
         NextCall::Inspect { .. } => {
             "Ask a Node owner or administrator to grant this account access to the agent."
+        }
+        NextCall::List { resource: "profile" } => {
+            "Open the profile list and choose a published inference profile."
+        }
+        NextCall::List { resource: "context" } => {
+            "Open the context list and choose an existing context."
+        }
+        NextCall::List { resource: "workspace-root" } => {
+            "Review the published workspace roots and their reader grants."
         }
         NextCall::List { .. } => {
             "Open the agent list and choose an enabled agent, or enable this one in the same change."
