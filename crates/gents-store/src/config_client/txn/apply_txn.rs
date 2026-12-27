@@ -379,7 +379,9 @@ impl<'a> ConfigApplyTxn<'a> {
             EmbeddedTransactionPurpose::ExecutionRenewal(native_operations) => native_operations,
             EmbeddedTransactionPurpose::Mutation
             | EmbeddedTransactionPurpose::VerifiedClient
-            | EmbeddedTransactionPurpose::ReadOnly => Arc::new(NativeOperationTracker::default()),
+            | EmbeddedTransactionPurpose::ReadOnly => {
+                Arc::new(NativeOperationTracker::for_node(node))
+            }
         };
         let fence =
             crate::config_client::relationship_fence::RelationshipRevocationFence::for_node(node);
@@ -443,7 +445,7 @@ impl<'a> ConfigApplyTxn<'a> {
             WriteOperation::new("test.execution_renewal")?,
             Arc::new(AtomicBool::new(false)),
             EmbeddedTransactionPurpose::ExecutionRenewal(Arc::new(
-                NativeOperationTracker::for_renewal(),
+                NativeOperationTracker::for_renewal(node),
             )),
         )
         .await
@@ -463,7 +465,7 @@ impl<'a> ConfigApplyTxn<'a> {
             WriteOperation::new("test.execution_renewal")?,
             Arc::new(AtomicBool::new(false)),
             EmbeddedTransactionPurpose::ExecutionRenewal(Arc::new(
-                NativeOperationTracker::for_renewal(),
+                NativeOperationTracker::for_renewal(node),
             )),
         )
         .await

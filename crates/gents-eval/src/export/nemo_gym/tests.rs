@@ -153,6 +153,7 @@ fn base_record(
         usage: TrialUsage {
             input_tokens: Some(1000),
             output_tokens: Some(250),
+            database_ms: None,
         },
         transcript_usage: Some(usage(1000, 250, Some(300), Some(80))),
         redaction: ProjectionRedactionMode::Full,

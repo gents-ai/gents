@@ -357,6 +357,7 @@ impl EmbeddedExecutor {
         };
         let anchor = anchor(&stages);
         let mut evidence = TrialEvidence::new(locator, stages, usage, anchor);
+        evidence.usage.database_ms = cluster.primary().control().database_ms();
         evidence.subject_usage = subject_usage;
         evidence.trial_scope = Some(final_scope.to_record());
         evidence

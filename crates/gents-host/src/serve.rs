@@ -932,6 +932,7 @@ async fn serve_foreground(
         );
         listener.spawn(scrape_state, runtime.shutdown_tx.subscribe())
     });
+    let mut database_timing = None;
     let serving = async {
         wait_for_embedded_http_bind(http_addr, &bind_probe_path, &bind_probe_token).await?;
         // A backup that owes requests from before a switch cannot read what
@@ -1391,6 +1392,11 @@ async fn serve_foreground(
                 Err(error) => return Err(error),
             };
             serve_lifecycle.mark_ready();
+            if args.report_database_time {
+                let timing = gents_store::database_timing::DatabaseTiming::for_node(&node);
+                let before = timing.elapsed();
+                database_timing = Some((timing, before));
+            }
 
             let output = json!({
                 "status": "serving",
@@ -1495,6 +1501,14 @@ async fn serve_foreground(
             .as_ref()
             .and_then(gents_store::config_client::ConfigAccess::begin_store_release),
     );
+    if let Some((timing, before)) = database_timing {
+        let report = gents_store::database_timing::DatabaseTimingReport::DatabaseTiming {
+            database_ms: (timing.elapsed() - before).as_millis() as u64,
+        };
+        if let Err(error) = client.report(&json!(report)) {
+            tracing::warn!(%error, "failed to report database time");
+        }
+    }
     let runtime_result = gents::runtime::shutdown::observe_stage(
         "agent_drain",
         gents::runtime::shutdown::agent_drain_budget(),

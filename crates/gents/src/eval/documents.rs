@@ -121,12 +121,13 @@ pub struct Anchor {
     pub inference_calls: u32,
 }
 
-/// Every inference call in the trial home but its title audit's (Lean
-/// `Runtime.EvalUsage.homeUsage`). A missing total is `None`, never zero.
+/// The trial home’s usage. Token totals cover the calls in Lean `Runtime.EvalUsage.homeUsage`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TrialUsage {
     pub input_tokens: Option<u64>,
     pub output_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub database_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
