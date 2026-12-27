@@ -5,6 +5,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { OWN_VIEWPORT } from "./tests/playwright/ownViewport";
+import {
+  WEBKIT_DESKTOP_SPEC_PATTERN,
+  shardIgnorePatternForEnv,
+} from "./tests/playwright/shards";
 
 const appDir = dirname(fileURLToPath(import.meta.url));
 const viteBin = join(
@@ -55,8 +59,13 @@ function sandboxRuntimeIsCurrent(): boolean {
 }
 
 const port = Number(process.env.DESKTOP_UI_E2E_PORT ?? 1421);
-/* CI splits the journeys across runners: "1/3" runs the first third */
-const shard = /^(\d+)\/(\d+)$/.exec(process.env.DESKTOP_UI_E2E_SHARD ?? "");
+/* CI splits the journeys across runners: "1/6" runs the first weighted spec shard */
+const shardIgnore = shardIgnorePatternForEnv(
+  join(appDir, "tests/playwright"),
+  process.env.DESKTOP_UI_E2E_SHARD,
+);
+const laptopIgnore =
+  /(?:^|[\\/])(?:desktop-first-run|chat-delivery|goal-delivery|mailbox-delivery|active-node|remote-config-readonly)\.spec\.ts$/;
 const baseURL = process.env.DESKTOP_UI_E2E_BASE_URL ?? `http://127.0.0.1:${port}`;
 const serveCommand = `node ${viteBin} --host 127.0.0.1 --port ${port} --strictPort --clearScreen false --mode browser-test`;
 const webServerCommand = sandboxRuntimeIsCurrent()
@@ -72,7 +81,6 @@ export default defineConfig({
   /* the journeys are CPU-bound: on a four-core hosted runner two workers
      took 24-26 min against 52 at one, and four workers were no faster */
   workers: process.env.CI ? 2 : undefined,
-  shard: shard ? { current: Number(shard[1]), total: Number(shard[2]) } : null,
   reporter: process.env.CI
     ? [["list"], ["html", { outputFolder: "playwright-report", open: "never" }]]
     : "list",
@@ -97,33 +105,13 @@ export default defineConfig({
   },
   projects: [
     {
-      name: "chromium-desktop",
-      use: {
-        ...devices["Desktop Chrome"],
-        viewport: { width: 1440, height: 900 },
-      },
-    },
-    {
-      name: "chromium-laptop",
-      /* a test that sets its own window size is the same test here as on
-         chromium-desktop (tests/playwright/ownViewport.ts); pure form/logic
-         journeys already run at both desktop and narrow widths */
-      grepInvert: new RegExp(OWN_VIEWPORT),
-      testIgnore:
-        /(?:^|[\\/])(?:desktop-first-run|chat-delivery|goal-delivery|mailbox-delivery|active-node|remote-config-readonly)\.spec\.ts$/,
-      use: {
-        ...devices["Desktop Chrome"],
-        viewport: { width: 1280, height: 800 },
-      },
-    },
-    {
       /* the desktop app draws in WebKit, which has no scroll anchoring and
-         handles wheels its own way */
+         handles wheels its own way. Keep webkit-desktop first so its single
+         worker runs beside a Chromium worker from t=0 instead of forming a
+         single-worker tail at the end of a shard */
       name: "webkit-desktop",
-      /* matched against the whole path: anchored to the file name, so a
-         checkout folder named transcript-… does not match every spec */
-      testMatch:
-        /(?:^|[\\/])(?:transcript-[^\\/]*|turn-changes|editor-sheet-wheel|sessions-window|plugin-window-packs|ux-sandbox|attachments|composer-chips|composer-history|mobile-interactions|onboarding-layout|mailbox-stack)\.spec\.ts$/,
+      testMatch: WEBKIT_DESKTOP_SPEC_PATTERN,
+      ...(shardIgnore ? { testIgnore: shardIgnore } : {}),
       /* one WebKit page at a time. Playwright's Linux WebKit (WPE) crashes in
          its compositor thread (a segfault in libWPEWebKit, the page closes)
          when two WebKit processes share four cores: turn-changes.spec.ts:180
@@ -138,8 +126,29 @@ export default defineConfig({
       },
     },
     {
+      name: "chromium-desktop",
+      ...(shardIgnore ? { testIgnore: shardIgnore } : {}),
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1440, height: 900 },
+      },
+    },
+    {
+      name: "chromium-laptop",
+      /* a test that sets its own window size is the same test here as on
+         chromium-desktop (tests/playwright/ownViewport.ts); pure form/logic
+         journeys already run at both desktop and narrow widths */
+      grepInvert: new RegExp(OWN_VIEWPORT),
+      testIgnore: shardIgnore ? [laptopIgnore, shardIgnore] : laptopIgnore,
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1280, height: 800 },
+      },
+    },
+    {
       name: "chromium-narrow",
       grepInvert: new RegExp(OWN_VIEWPORT),
+      ...(shardIgnore ? { testIgnore: shardIgnore } : {}),
       use: {
         ...devices["Desktop Chrome"],
         viewport: { width: 390, height: 844 },
