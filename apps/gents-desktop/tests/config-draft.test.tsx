@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useLayoutEffect } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BridgeInvokeError } from "@source-inc/gents-desktop-client";
 
@@ -80,7 +81,13 @@ describe("configuration drafts", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit text" }));
     await user.click(screen.getByRole("button", { name: "Edit choice" }));
-    await user.type(screen.getByLabelText("Name"), "{Enter}");
+    /* an input method's Enter only confirms its text */
+    const name = screen.getByLabelText("Name");
+    act(() => name.focus());
+    fireEvent.keyDown(name, { key: "Enter", keyCode: 229 });
+    expect(name).toHaveFocus();
+    await user.type(name, "{Enter}");
+    expect(name).not.toHaveFocus();
     await user.tab();
 
     expect(persist).not.toHaveBeenCalled();
@@ -166,6 +173,22 @@ describe("configuration drafts", () => {
     await user.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.getByTestId("name")).toHaveTextContent("New remote");
     expect(screen.getByTestId("enabled")).toHaveTextContent("true");
+  });
+
+  it("shows a fresh snapshot in the frame it arrives, never the previous one under it", () => {
+    const frames: string[] = [];
+    function Frames({ saved }: { saved: { name: string } }) {
+      const draft = useDraft(saved, async () => undefined);
+      useLayoutEffect(() => {
+        frames.push(
+          `${saved.name} shows ${draft.draft.name}, ${draft.dirty ? "edited" : "clean"}`,
+        );
+      });
+      return null;
+    }
+    const view = render(<Frames saved={{ name: "First" }} />);
+    view.rerender(<Frames saved={{ name: "Second" }} />);
+    expect(frames).toEqual(["First shows First, clean", "Second shows Second, clean"]);
   });
 });
 

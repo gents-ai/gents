@@ -138,6 +138,30 @@ def selfConfigAgentDecision : Family AgentDecisionInput AgentDecisionOutput wher
         | .error e => some e
         | .ok _ => none }
 
+/-- A caller of the agent admission over the User's Agent `worker`:
+`agentAcpState`'s actor of that name, or access that names no actor. -/
+structure AdmissionObservationInput where
+  caller : Option String
+  deriving ToJson
+
+/-- `observed` is false when the admission refuses the caller outright. -/
+structure AdmissionObservationOutput where
+  observed : Bool
+  catalog : Bool
+  configures : Bool
+  deriving ToJson
+
+@[conformance_family]
+def selfConfigAdmissionObservation :
+    Family AdmissionObservationInput AdmissionObservationOutput where
+  inputs := [some "user", some "operator", some "worker", some "stranger", none].map (⟨·⟩)
+  model := fun i =>
+    match observedGrants agentAcpState i.caller "node" ["worker"] with
+    | none => { observed := false, catalog := false, configures := false }
+    | some grants =>
+      { observed := true, catalog := grants.catalog
+      , configures := grants.configures.contains "worker" }
+
 structure AgentEditKeyInput where
   field : FieldKey
   deriving ToJson

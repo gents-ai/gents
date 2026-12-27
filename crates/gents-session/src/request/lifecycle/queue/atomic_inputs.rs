@@ -750,12 +750,13 @@ async fn background_completion_transaction_attempt(
         None => 0,
     };
 
+    let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
+    touch_wake_session_in_txn(txn, parent, &now).await?;
     let (request, created_request) = match pending {
         Some(request) => (request, false),
         None => {
             let request_id = format!("background-completion-{queue_scope}-{next_generation:020}");
             let retry_key = format!("{retry_key_prefix}{next_generation:020}");
-            let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true);
             let mut wake_input = parent.input.continuation(
                 background_wake_queue(queue, queue.queued_after_request_id.clone()),
                 None,
@@ -780,7 +781,6 @@ async fn background_completion_transaction_attempt(
             let doc_id = super::super::runtime_publication::publish(txn, &create).await?;
             crate::request::interrupt::record_wake_generation_in_txn(txn, &doc_id, marker.as_ref())
                 .await?;
-            touch_wake_session_in_txn(txn, parent, &now).await?;
             if let Some(lower) = &lower {
                 let lower_doc_id = lower
                     .doc_id
@@ -844,10 +844,11 @@ async fn background_completion_transaction_attempt(
     ))
 }
 
-/// A new wake writes its session document, which a failed wake's redrive
-/// also writes, so of a notifier and a redrive publishing a wake for one
-/// queue at once the second to commit aborts and runs again over the first
-/// (`TransactionFence.commonWrite`, `BackgroundWakeIdentity.tla`).
+/// A notification bound to a wake, new or pending, writes its session
+/// document, which a failed wake's redrive and every claim also write, so of a
+/// notifier and either of them the second to commit aborts and runs again over
+/// the first (`TransactionFence.commonWrite`, `BackgroundWakeIdentity.tla`,
+/// `BackgroundWakeClaim.tla`).
 async fn touch_wake_session_in_txn(
     txn: &ConfigApplyTxn<'_>,
     parent: &AgentRequest,

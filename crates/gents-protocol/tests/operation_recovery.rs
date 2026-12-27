@@ -181,6 +181,7 @@ lean_map!(LeanAgentError => AgentOperationError {
     AgentHasNoContext => AgentOperationError::AgentHasNoContext,
     SystemPromptContextShared => AgentOperationError::SystemPromptContextShared,
     AdmissionActorMismatch => AgentOperationError::AdmissionActorMismatch,
+    AdmissionActorRequired => AgentOperationError::AdmissionActorRequired,
     CandidateIdentityMissing => AgentOperationError::CandidateIdentityMissing,
     CandidateDoesNotResolve => AgentOperationError::CandidateDoesNotResolve,
     WorkspaceRootGrantRefused => AgentOperationError::WorkspaceRootGrantRefused {

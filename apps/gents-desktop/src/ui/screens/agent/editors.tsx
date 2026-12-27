@@ -23,6 +23,7 @@ import {
 import type { OwnerToolsRefusal } from "@source-inc/gents-desktop-client";
 import { ToggleGroup, ToggleGroupItem } from "@gents/ui/components/toggle-group";
 import { CopyButton, Markdown } from "../Markdown";
+import { isEnter } from "../shortcutKeys";
 import { canPickDirectory, pickDirectory } from "../../../lib/nativeShell";
 import { Input } from "@gents/ui/components/input";
 import { Button } from "@gents/ui/components/button";
@@ -211,7 +212,7 @@ export function DraftActions({
 }
 
 const blurOnEnter = (e: React.KeyboardEvent<HTMLElement>) => {
-  if (e.key === "Enter" && !e.shiftKey) (e.target as HTMLElement).blur();
+  if (isEnter(e) && !e.shiftKey) (e.target as HTMLElement).blur();
 };
 
 export function TextRow({
@@ -862,7 +863,7 @@ export function RefRow({
               if (event.key === "Escape") {
                 renameCancelled.current = true;
                 event.currentTarget.blur();
-              } else if (event.key === "Enter") {
+              } else if (isEnter(event)) {
                 event.preventDefault();
                 event.currentTarget.blur();
               }
@@ -1222,7 +1223,7 @@ export function TagsRow({
           }
           onBlur={() => text.trim() && add(text)}
           onKeyDown={(event) => {
-            if (event.key === "Enter") {
+            if (isEnter(event)) {
               event.preventDefault();
               add(text);
             } else if (event.key === "Backspace" && !text && value.length) {

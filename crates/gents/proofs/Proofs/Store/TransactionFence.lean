@@ -66,7 +66,8 @@ def conflicts (later earlier : Footprint) : Bool :=
 writer it must not miss. -/
 inductive Fence where
   /-- Both transactions write one document; the filtered update
-  (`update_X(filter:)`) is the compare-and-set form. -/
+  (`update_X(filter:)`) is the compare-and-set form. External premise
+  (defradb.rs): a write that changes no value of the document is no write. -/
   | commonWrite (doc : Doc)
   /-- The decider reads, by document id, a document the writer writes. -/
   | pointRead (doc : Doc)

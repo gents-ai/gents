@@ -22,3 +22,14 @@ const OWN_KEYS =
 export const keyTaken = (e: KeyboardEvent) =>
   e.defaultPrevented ||
   (e.target instanceof Element && e.target.closest(OWN_KEYS) !== null);
+
+/** Whether an Enter is a field's own, not one that only confirms what an
+    input method (Japanese, Chinese) is composing. WebKit can send that one
+    after the composition ended, known only by its key code. */
+export const isEnter = ({
+  key,
+  nativeEvent,
+}: {
+  key: string;
+  nativeEvent: Pick<KeyboardEvent, "isComposing" | "keyCode">;
+}) => key === "Enter" && !nativeEvent.isComposing && nativeEvent.keyCode !== 229;

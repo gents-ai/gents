@@ -39,11 +39,12 @@ import { node, testApp, withApp } from "./app-fixture";
 
 const writes = vi.hoisted(() => [] as { data: string; reset: boolean }[]);
 const reading = vi.hoisted(() => ({ above: 0 }));
+const findInOutput = vi.hoisted(() => vi.fn(() => true));
 vi.mock("../src/ui/screens/terminal", () => ({
   openTerminal: vi.fn(async () => ({
     write: (data: string, reset: boolean) => writes.push({ data, reset }),
     linesAbove: () => reading.above,
-    find: () => true,
+    find: findInOutput,
     clearFind: () => {},
     dispose: () => {},
   })),
@@ -668,6 +669,14 @@ describe("the running in background group", () => {
     expect(screen.getByTestId("background-command")).toHaveTextContent("npm run build");
     expect(screen.getByText("Output (last part)")).toBeVisible();
     await waitFor(() => expect(writes).toEqual([{ data: "one\r\ntwo", reset: true }]));
+
+    const find = await screen.findByLabelText("Find in output");
+    fireEvent.change(find, { target: { value: "two" } });
+    /* an input method's Enter only confirms its text */
+    fireEvent.keyDown(find, { key: "Enter", keyCode: 229 });
+    expect(findInOutput).not.toHaveBeenCalled();
+    fireEvent.keyDown(find, { key: "Enter" });
+    expect(findInOutput).toHaveBeenCalledWith("two", false);
 
     act(() =>
       writeSession(

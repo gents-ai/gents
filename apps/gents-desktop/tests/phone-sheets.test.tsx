@@ -57,6 +57,13 @@ describe("on a narrow window", () => {
     expect(within(sheet).queryAllByRole("menuitemradio")).toHaveLength(0);
     const juno = within(sheet).getByRole("button", { name: /Juno/ });
     expect(juno).toHaveAttribute("aria-pressed", "false");
+    /* adding a node is offered under the nodes here too, ahead of the page */
+    expect(
+      within(sheet)
+        .getAllByRole("button")
+        .map((button) => button.textContent?.trim())
+        .slice(-2),
+    ).toEqual(["Add node…", "All nodes"]);
     await user.click(juno);
     expect(app.stores.selection.getState().nodeDid).toBe("did:key:z6MkJuno");
   });
