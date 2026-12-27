@@ -179,7 +179,7 @@ pub(super) fn tools() -> Vec<Tool> {
         ),
         (
             "close",
-            "Stops a session's running turn and drops its queued messages. With `archive` it also leaves the session list. The history stays. `still_preparing` lists requests whose workspace is not ready, which cannot be stopped yet: call again.",
+            "Stops a session's running turn and drops its queued messages. With `archive` it also leaves the session list once nothing is still preparing. The history stays. `still_preparing` lists requests whose workspace is not ready, which cannot be stopped yet: call again.",
             false,
             json!({"session_id": session_id, "archive": {"type": "boolean"}}),
             &["session_id"][..],
@@ -552,7 +552,8 @@ impl Adapter {
                 stopped.push(row.request_id.clone());
             }
         }
-        if close.archive {
+        let archive = close.archive && preparing.is_empty();
+        if archive {
             session::set_archived(
                 &self.access,
                 &self.access.client_signer()?,
@@ -568,7 +569,7 @@ impl Adapter {
             "session_id": session_id,
             "stopped_requests": stopped,
             "still_preparing": preparing,
-            "archived": close.archive,
+            "archived": archive,
         }))
     }
 

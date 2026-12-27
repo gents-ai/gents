@@ -105,12 +105,18 @@ impl Fixture {
                             .map(str::to_owned)
                     })
                     .expect("workspace physical ID");
-                    let agents = txn
-                        .execute(&format!(
-                            r#"{{ Agent(filter: {{agent_did: {{_eq: "{}"}}}}) {{ _docID }} }}"#,
-                            escape_graphql_string(&workspace.writer_principal)
-                        ))
-                        .await?;
+                    let agent_query = {
+                        use gents_protocol::document_query::{
+                            fields::agent as fields, Filter, Query, Selection,
+                        };
+                        Query::select(Selection::doc_id())
+                            .filter(Filter::eq(
+                                fields::AGENT_DID,
+                                workspace.writer_principal.as_str(),
+                            ))
+                            .render()
+                    };
+                    let agents = txn.run(&agent_query).await?;
                     txn.add_resource_relationship(
                         "IsolatedWorkspace",
                         &doc,
@@ -182,7 +188,10 @@ impl Fixture {
         let doc_id = request.doc_id.clone();
         let binding = WorkspaceBindingDoc {
             workspace_doc_id: Some(workspace_doc),
-            binding_id: "exact-binding".to_string(),
+            binding_id: gents_session::workspace::binding_id_for(
+                "cleanup-workspace",
+                &request.request_id,
+            ),
             workspace_id: "cleanup-workspace".to_owned(),
             request_id: request.request_id.clone(),
             request_doc_id: doc_id,

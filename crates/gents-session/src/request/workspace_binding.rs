@@ -41,9 +41,10 @@ pub async fn release_optional_writer_binding_in_txn(
 }
 
 /// Releases the request's active binding as the transaction's actor, whose
-/// signed update names one document. An actor who may not read the workspace's
-/// bindings releases none; the next admission replaces the binding of a
-/// request that ended.
+/// signed update names one document. An actor who may not read or update the
+/// workspace's binding releases none (DefraDB omits an unreadable collection
+/// and writes no row when document ACP refuses the update); the next exclusive
+/// admission replaces the binding of a request that ended.
 pub async fn release_writer_binding_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     request_doc_id: &str,
@@ -51,36 +52,48 @@ pub async fn release_writer_binding_in_txn(
     workspace_id: &str,
     owner: &str,
 ) -> Result<()> {
+    let binding_id = crate::workspace::binding_id_for(workspace_id, request_id);
     let active = {
         use gents_protocol::document_query::{
             fields::workspace_binding as fields, Filter, Query, Selection,
         };
         Query::select(Selection::doc_id())
-            .filter(Filter::eq(fields::WORKSPACE_ID, workspace_id))
             .filter(Filter::eq(fields::OWNER_NODE_DID, owner))
+            .filter(Filter::eq(fields::BINDING_ID, binding_id.as_str()))
+            .filter(Filter::eq(fields::WORKSPACE_ID, workspace_id))
             .filter(Filter::eq(fields::REQUEST_ID, request_id))
             .filter(Filter::eq(fields::REQUEST_DOC_ID, request_doc_id))
             .filter(Filter::eq(fields::LIFECYCLE_STATE, "active"))
             .render()
     };
     let response = txn.run(&active).await?;
-    let bindings = response["data"]["WorkspaceBinding"]
+    let data = response["data"]
+        .as_object()
+        .context("active workspace binding query omitted data")?;
+    let Some(bindings) = data.get("WorkspaceBinding") else {
+        return Ok(());
+    };
+    let bindings = bindings
         .as_array()
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    for binding in bindings {
-        let doc_id = binding["_docID"]
-            .as_str()
-            .context("active workspace binding is missing _docID")?;
-        txn.execute_client_signed_update(
-            &format!(
-                r#"mutation($input: WorkspaceBindingMutationInputArg!) {{ update_WorkspaceBinding(filter: {{ _docID: {{ _eq: "{}" }}, lifecycle_state: {{ _eq: "active" }} }}, input: $input) {{ _docID }} }}"#,
-                gents_store::graphql::escape_graphql_string(doc_id)
-            ),
-            &serde_json::json!({"input": {"lifecycle_state": "released"}}),
-            gents_protocol::schemas::WORKSPACE_BINDING,
-        )
-        .await?;
-    }
+        .context("active workspace binding query returned no row list")?;
+    anyhow::ensure!(
+        bindings.len() <= 1,
+        "duplicate active workspace bindings for binding_id={binding_id}"
+    );
+    let Some(binding) = bindings.first() else {
+        return Ok(());
+    };
+    let doc_id = binding["_docID"]
+        .as_str()
+        .context("active workspace binding is missing _docID")?;
+    txn.execute_client_signed_update(
+        &format!(
+            r#"mutation($input: WorkspaceBindingMutationInputArg!) {{ update_WorkspaceBinding(filter: {{ _docID: {{ _eq: "{}" }}, lifecycle_state: {{ _eq: "active" }} }}, input: $input) {{ _docID }} }}"#,
+            gents_store::graphql::escape_graphql_string(doc_id)
+        ),
+        &serde_json::json!({"input": {"lifecycle_state": "released"}}),
+        gents_protocol::schemas::WORKSPACE_BINDING,
+    )
+    .await?;
     Ok(())
 }

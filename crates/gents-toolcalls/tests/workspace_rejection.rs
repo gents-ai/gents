@@ -29,7 +29,10 @@ async fn malformed_pending_request_still_rejects_without_cleanup_provenance() {
             .unwrap();
         fixture.request.doc_id =
             gents_store::graphql::created_doc_id(&created, "AgentRequest").unwrap();
-        fixture.binding.binding_id = "malformed-binding".to_string();
+        fixture.binding.binding_id = gents_session::workspace::binding_id_for(
+            &fixture.binding.workspace_id,
+            &fixture.request.request_id,
+        );
         fixture.binding.request_id = fixture.request.request_id.clone();
         fixture.binding.request_doc_id = fixture.request.doc_id.clone();
         fixture.write_binding(&fixture.binding).await;
@@ -81,7 +84,7 @@ async fn pending_rejection_releases_only_its_exact_binding_and_only_once() {
         for binding in observed["WorkspaceBinding"].as_array().unwrap() {
             assert_eq!(
                 binding["lifecycle_state"],
-                if binding["binding_id"] == "exact-binding" {
+                if binding["binding_id"] == fixture.binding.binding_id.as_str() {
                     "released"
                 } else {
                     "active"

@@ -88,16 +88,13 @@ pub(super) struct StopOrder<'a> {
     pub preparing: Vec<&'a AgentRequestRow>,
 }
 
-/// Queued requests first, then the running one. The request lifecycle has no
-/// interrupt before a request's workspace is bound, so one still preparing
-/// cannot be stopped and would start later.
+/// Queued requests first, then the running one. Non-terminal requests the
+/// lifecycle cannot interrupt yet stay in `preparing`.
 pub(super) fn stop_order(rows: &[AgentRequestRow]) -> StopOrder<'_> {
-    let (preparing, mut stop): (Vec<_>, Vec<_>) = rows
+    let (mut stop, preparing): (Vec<_>, Vec<_>) = rows
         .iter()
         .filter(|row| !row.is_terminal())
-        .partition(|row| {
-            row.lifecycle_state == Some(RequestLifecycleState::WorkspaceBindingPending)
-        });
+        .partition(|row| row.is_interruptible());
     let running = current_turn(rows).map(|row| row.request_id.as_str());
     stop.sort_by_key(|row| Some(row.request_id.as_str()) == running);
     StopOrder { stop, preparing }
