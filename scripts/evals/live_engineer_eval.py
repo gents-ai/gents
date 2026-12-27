@@ -539,6 +539,12 @@ def run_smoke(args, out, home, work, result):
 
 def run_suites(args, out, home, work, result):
     selected = container_suites(args)
+    expected = collections.Counter(
+        (case["suite"], case["case_id"], case["split"], index)
+        for case in suites.cases(args.suites_dir)
+        if case["suite"] in selected and case["split"] in ("train", "validation")
+        for index in range(args.trials)
+    )
     summary = run_contained(args, out, work, result, selected)
     if summary is None:
         return
@@ -551,11 +557,19 @@ def run_suites(args, out, home, work, result):
         suite_rows.append({"suite": suite_id, "trials": len(members), "finished": len(graded), "passes": passes,
                            "pass_rate": round(passes / len(graded), 4) if graded else None,
                            "pass_rate_95": wilson(passes, len(graded))})
-    unfinished = len(rows) - sum(row["finished"] for row in suite_rows)
+    observed = collections.Counter(
+        (row["suite"], row["case_id"], row["split"], row["trial_index"]) for row in rows
+    )
+    unfinished = sum(row["trials"] - row["finished"] for row in suite_rows)
     missing = [row["suite"] for row in suite_rows if not row["trials"]]
     failures = []
     if unfinished:
         failures.append(f"{unfinished} of {len(rows)} trials did not finish with a grade")
+    if expected != observed:
+        result["missing_trials"] = list((expected - observed).elements())
+        result["unexpected_trials"] = list((observed - expected).elements())
+        failures.append(f"{len(result['missing_trials'])} missing and "
+                        f"{len(result['unexpected_trials'])} unexpected trials")
     if missing:
         failures.append(f"suites reported no trials: {', '.join(missing)}")
     result.update(suites=suite_rows, cases=contained_cases(rows, args), trials_detail=rows,
