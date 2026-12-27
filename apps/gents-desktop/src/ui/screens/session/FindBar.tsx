@@ -6,7 +6,7 @@ import { cn } from "@gents/ui/lib/utils";
 import { holdRow } from "@/lib/scroll";
 import type { ReaderPlace } from "@/lib/transcriptList";
 import { SEARCH_FIELD } from "@/lib/textAssist";
-import { commandKey, IS_MAC } from "../shortcutKeys";
+import { commandKey, IS_MAC, isEnter } from "../shortcutKeys";
 import { Hint } from "../Hint";
 import type { TranscriptEntry } from "../transcript-groups";
 import {
@@ -513,7 +513,7 @@ export function FindBar({
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
+              if (isEnter(e)) {
                 e.preventDefault();
                 /* typed faster than the find follows: find it first */
                 if (text !== query) setQuery(text);

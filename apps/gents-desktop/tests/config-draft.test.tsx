@@ -79,7 +79,13 @@ describe("configuration drafts", () => {
 
     await user.click(screen.getByRole("button", { name: "Edit text" }));
     await user.click(screen.getByRole("button", { name: "Edit choice" }));
-    await user.type(screen.getByLabelText("Name"), "{Enter}");
+    /* an input method's Enter only confirms its text */
+    const name = screen.getByLabelText("Name");
+    act(() => name.focus());
+    fireEvent.keyDown(name, { key: "Enter", keyCode: 229 });
+    expect(name).toHaveFocus();
+    await user.type(name, "{Enter}");
+    expect(name).not.toHaveFocus();
     await user.tab();
 
     expect(persist).not.toHaveBeenCalled();
