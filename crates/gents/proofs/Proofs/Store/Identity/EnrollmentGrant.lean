@@ -1880,12 +1880,13 @@ theorem membership_revocation_leaves_the_relation_unaccounted (s : State) (issue
     by_cases h : r.member = member <;> simp [Function.comp, accounts, h]
 
 theorem restoration_after_membership_revocation (s : State) (issuer : Standing)
-    (m member : String) (owing : restorationOwed s member = true) :
+    (m member : String) (prior : ∃ t, t.relation = true ∧ accounted s member t = true) (owing : restorationOwed s member = true) :
     restorationOwed (revokeMemberBy issuer s m) member = true ∨
-      ∃ t, t.relation = true ∧ accounted (revokeMemberBy issuer s m) member t = false := by
+      ∃ t, t.relation = true ∧ accounted s member t = true ∧ accounted (revokeMemberBy issuer s m) member t = false := by
   by_cases hm : m = member
   · subst hm
-    exact Or.inr ⟨.nodeAdministrator, rfl, membership_revocation_leaves_the_relation_unaccounted s issuer m _⟩
+    obtain ⟨t, rel, held⟩ := prior
+    exact Or.inr ⟨t, rel, held, membership_revocation_leaves_the_relation_unaccounted s issuer m _⟩
   · left
     unfold revokeMemberBy
     split
@@ -1897,7 +1898,7 @@ theorem restoration_after_membership_revocation (s : State) (issuer : Standing)
 theorem restoration_after_revocation (s : State) (issuer : Standing) (request member : String)
     (owing : restorationOwed s member = true) :
     restorationOwed (revokeBy issuer s request) member = true ∨
-      ∃ t, t.relation = true ∧ accounted (revokeBy issuer s request) member t = false := by
+      ∃ t, t.relation = true ∧ accounted s member t = true ∧ accounted (revokeBy issuer s request) member t = false := by
   cases live : liveReceipt s request with
   | none =>
       left
@@ -1913,7 +1914,10 @@ theorem restoration_after_revocation (s : State) (issuer : Standing) (request me
       · by_cases gone : ∃ t, t.relation = true ∧ removedBy s r ⟨r.member, t⟩ = true
         · right
           obtain ⟨t, rel, due⟩ := gone
-          refine ⟨t, rel, ?_⟩
+          refine ⟨t, rel, ?_, ?_⟩
+          · refine List.any_eq_true.mpr ⟨r, (liveReceipt_spec live).1, ?_⟩
+            simp only [removedBy, Bool.and_eq_true] at due
+            simpa [accounts, (liveReceipt_spec live).2.2, hm] using due.1.2
           have req := (liveReceipt_spec live).2.1
           simp only [removedBy, req, hm, Bool.and_eq_true, Bool.not_eq_true'] at due
           unfold revokeBy
@@ -1959,10 +1963,11 @@ whatever else happens meanwhile. So an approved member whose relation a
 settlement removed is restored or still owed its restoration, never silently
 left without it. -/
 theorem restoration_is_never_dropped (s : State) (member : String) (step : Step)
+    (prior : ∃ t, t.relation = true ∧ accounted s member t = true)
     (owing : restorationOwed s member = true)
     (gone : restorationOwed (step.apply s) member = false) :
     (∃ issuer, step = .restore issuer member ∧ withdrawAdmitted issuer = true) ∨
-      ∃ t, t.relation = true ∧ accounted (step.apply s) member t = false := by
+      ∃ t, t.relation = true ∧ accounted s member t = true ∧ accounted (step.apply s) member t = false := by
   by_cases exception : ∃ issuer, step = .restore issuer member ∧ withdrawAdmitted issuer = true
   · exact Or.inl exception
   right
@@ -1991,9 +1996,9 @@ theorem restoration_is_never_dropped (s : State) (member : String) (step : Step)
     | revoke issuer request =>
         exact (restoration_after_revocation s issuer request member owing).resolve_right still
     | revokeMember issuer m =>
-        exact (restoration_after_membership_revocation s issuer m member owing).resolve_right still
+        exact (restoration_after_membership_revocation s issuer m member prior owing).resolve_right still
     | expire m =>
-        exact (restoration_after_membership_revocation s nodeStanding m member owing).resolve_right
+        exact (restoration_after_membership_revocation s nodeStanding m member prior owing).resolve_right
           still
     | abandon request =>
         simp only [Step.apply, restorationOwed, abandon_keeps_receipts]; exact owing

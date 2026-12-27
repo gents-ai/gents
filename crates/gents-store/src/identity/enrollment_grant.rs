@@ -665,11 +665,7 @@ pub(crate) async fn grant_with<T>(
 where
     T: TupleChanges,
 {
-    let mut receipts = load_enrollment_grant_receipts(runtime, member.as_str()).await?;
-    if level_step(&receipts, request_id, member.as_str(), want) == LevelStep::SettleFirst {
-        settlement::settle_member(owner, runtime, node_doc_id, member.as_str()).await?;
-        receipts = load_enrollment_grant_receipts(runtime, member.as_str()).await?;
-    }
+    let receipts = load_enrollment_grant_receipts(runtime, member.as_str()).await?;
     level_step(&receipts, request_id, member.as_str(), want).admitted(request_id)?;
     if let Some(existing) = receipts
         .iter()
