@@ -170,6 +170,11 @@ fn open_browser_impl(url: &str) -> io::Result<()> {
                         }
                         Ok(None) => {
                             if Instant::now() >= deadline {
+                                let _ = std::thread::Builder::new()
+                                    .name("browser-reaper".into())
+                                    .spawn(move || {
+                                        let _ = child.wait();
+                                    });
                                 return Ok(());
                             }
                             #[expect(
