@@ -119,11 +119,39 @@ jobs:
             exit 1
           fi
 
+      # PR runs can move between portable hosts. Share only the tool, never
+      # a Cargo tree. Keep every tracked input except workflow definitions.
+      - name: Identify the pack CLI build
+        id: tool_key
+        if: github.event_name == 'pull_request' && !inputs.fresh
+        run: |
+          set -euo pipefail
+          digest="$(
+            {
+              git ls-files --stage -z -- . ':!.github/workflows'
+              rustc -vV
+              cargo -V
+              uname -sm
+              getconf GNU_LIBC_VERSION
+              printf '%s\0' "${RUSTFLAGS-}" "${CARGO_ENCODED_RUSTFLAGS-}" "${CC-}" "${CFLAGS-}"
+            } | sha256sum
+          )"
+          echo "key=core-packs-cli-ci-native-v1-${digest%% *}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the matching pack CLI
+        id: tool_cache
+        if: steps.tool_key.outputs.key != ''
+        uses: actions/cache@v5
+        with:
+          path: ${{ env.CORE_PACK_TOOL }}
+          key: ${{ steps.tool_key.outputs.key }}
+
       # Use the portable test gate's profile and empty core packs directory
       # so both jobs can reuse compatible units in the runner's kept tree.
       # Pin git metadata for cacheable runs so new commits that do not change
       # gents-cli Rust inputs reuse the compiled CLI from the compiler cache.
       - name: Build the CLI that builds the packs
+        if: steps.tool_cache.outputs.cache-hit != 'true'
         env:
           PROFILE: ci-native
           GENTS_BUILD_GIT_SHA: ${{ !inputs.fresh && 'core-packs-tool' || '' }}
