@@ -307,6 +307,7 @@ class LiveEngineerEvalTests(unittest.TestCase):
         report = self.result()
         self.assertEqual((report["gents_revision"], report["suites_revision"]), ("abc", "def"))
         self.assertEqual({run["suites_revision"] for run in report["smoke_runs"]}, {"def"})
+        self.assertEqual(report["smoke_evidence"], "graded_pass")
         self.assertEqual(len(report["trials_detail"]), 9)
         expected = {
             "inference-config/val-minimal-limits",
@@ -330,10 +331,22 @@ class LiveEngineerEvalTests(unittest.TestCase):
             "core-data-tables-totals": "pass,pass",
         }))
         self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.result()["smoke_evidence"], "incomplete")
         cases = self.result()["cases"]
         self.assertEqual(cases["inference-config/val-minimal-limits"]["verdict"], "pass")
         self.assertEqual(cases["agent-config/cursor-no-host-tools"]["verdict"], "fail")
         self.assertEqual(cases["hygiene-smoke/core-data-tables-totals"]["verdict"], "incomplete")
+
+    def test_smoke_distinguishes_a_graded_failure_from_unavailable_inference(self):
+        result = self.contained("smoke", CLASSES="pass,pass,pass", GITHUB_RUN_ID="123",
+                                CASE_CLASSES=json.dumps({"cursor-no-host-tools": "fail,pass,fail"}))
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.result()["smoke_evidence"], "graded_failure")
+        self.assertEqual(self.result()["smoke_source"]["run_id"], "123")
+        result = self.drive("probe", "--scope", "smoke", "--out", str(self.out),
+                            "--require-model", GENTS_CI_LIVE_MODEL_BASE_URL="")
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(self.result()["smoke_evidence"], "model_unavailable")
 
     def test_smoke_cases_run_from_different_or_unknown_suites_revisions_fail(self):
         for commit_of_one_case in ("other", "def-dirty", None):
@@ -345,7 +358,59 @@ class LiveEngineerEvalTests(unittest.TestCase):
                 report = self.result()
                 self.assertTrue(all(case["verdict"] == "pass" for case in report["cases"].values()))
                 self.assertEqual((report["gents_revision"], report["suites_revision"]), ("abc", None))
+                self.assertEqual(report["smoke_evidence"], "unknown_revision")
                 self.assertIn("suites revision", report["reason"])
+
+    def test_smoke_early_errors_render_summary_without_key_error(self):
+        home = self.root / "existing-smoke-home"
+        home.mkdir()
+        scenarios = [
+            ("missing_suites_dir", (), {"GENTS_EVAL_SUITES_DIR": None}, "pass --suites-dir DIR or set GENTS_EVAL_SUITES_DIR"),
+            ("existing_home", ("--home", str(home)), {}, "fresh home"),
+        ]
+        for label, cli_args, env_overrides, expected_reason in scenarios:
+            with self.subTest(scenario=label):
+                shutil.rmtree(self.out.parent, ignore_errors=True)
+                result = self.contained("smoke", *cli_args, **env_overrides)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                report = self.result()
+                self.assertEqual((report["outcome"], report["smoke_evidence"]), ("error", "harness_error"))
+                self.assertIn(expected_reason, report["reason"])
+                summary = (self.out / "summary.md").read_text()
+                self.assertIn("Live Engineer smoke: ERROR", summary)
+                self.assertIn("- Evidence: harness_error", summary)
+                self.assertFalse(self.record.exists())
+
+    def test_smoke_all_failed_contained_runs_classify_as_incomplete(self):
+        scenarios = [
+            ("start_failed", (), {"FAIL_START": "1"}),
+            ("non_loopback", (), {"GENTS_CI_LIVE_MODEL_BASE_URL": self.url.replace("127.0.0.1", "localhost")}),
+            ("immediate_deadline", ("--eval-timeout", "0"), {}),
+        ]
+        for label, cli_args, env_overrides in scenarios:
+            with self.subTest(scenario=label):
+                shutil.rmtree(self.out.parent, ignore_errors=True)
+                result = self.contained("smoke", *cli_args, **env_overrides)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                report = self.result()
+                self.assertEqual((report["outcome"], report["smoke_evidence"]), ("fail", "incomplete"))
+                self.assertEqual(report["cases"], {})
+                self.assertIn("- Evidence: incomplete", (self.out / "summary.md").read_text())
+
+    def test_smoke_endpoint_drop_after_start_marks_model_unavailable(self):
+        for cli_args, expected_code, expected_outcome in [
+            ((), 3, "skipped"),
+            (("--require-model",), 1, "error"),
+        ]:
+            with self.subTest(require_model=bool(cli_args)):
+                self.stop.unlink(missing_ok=True)
+                shutil.rmtree(self.out.parent, ignore_errors=True)
+                result = self.contained("smoke", *cli_args, CLASSES="fail,fail,fail", STOP_ENDPOINT=str(self.stop))
+                self.assertEqual(result.returncode, expected_code, result.stderr)
+                report = self.result()
+                self.assertEqual((report["outcome"], report["smoke_evidence"]), (expected_outcome, "model_unavailable"))
+                self.assertIn("after the run started", report["reason"])
+                self.assertIn("- Evidence: model_unavailable", (self.out / "summary.md").read_text())
 
     def test_every_scope_records_the_revision_of_the_suites_checkout(self):
         self.assertEqual(self.run_full("--shards", "1").returncode, 0)
