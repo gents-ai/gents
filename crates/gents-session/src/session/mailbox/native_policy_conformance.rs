@@ -70,7 +70,11 @@ async fn native_mailbox_recipient_and_creator_follow_modeled_policy() -> anyhow:
     let context =
         defra_core::RequestContext::default().with_identity(Some(operator.did().to_owned()));
     let policy = node
-        .add_dac_policy_with_counter_as(&context, gents_protocol::schemas::MAILBOX_POLICY, 0)
+        .add_dac_policy_with_counter_as(
+            &context,
+            gents_protocol::schemas::AGENT_OWNERSHIP_POLICY,
+            0,
+        )
         .await?;
     for actor in [agent.did(), user.did(), other.did(), runtime.did()] {
         for permission in [
@@ -95,7 +99,7 @@ async fn native_mailbox_recipient_and_creator_follow_modeled_policy() -> anyhow:
     assert_eq!(
         policy,
         gents_protocol::schemas::HomePolicyIds::node_store()
-            .id(gents_protocol::schemas::BuiltInPolicy::Mailbox)
+            .id(gents_protocol::schemas::BuiltInPolicy::Household)
     );
     node.add_collection_as(
         &context,
@@ -360,7 +364,7 @@ async fn native_mailbox_recipient_and_creator_follow_modeled_policy() -> anyhow:
         }
         case.check(
             gents_lean_vocab::families::mailbox_access_native::NativeOutput {
-                policy_yaml: gents_protocol::schemas::MAILBOX_POLICY.to_owned(),
+                policy_yaml: gents_protocol::schemas::AGENT_OWNERSHIP_POLICY.to_owned(),
                 aborted_document,
                 checks,
             },
@@ -399,12 +403,16 @@ async fn mailbox_sweep_uses_held_targets() -> anyhow::Result<()> {
     let context =
         defra_core::RequestContext::default().with_identity(Some(runtime.did().to_owned()));
     let policy = node
-        .add_dac_policy_with_counter_as(&context, gents_protocol::schemas::MAILBOX_POLICY, 0)
+        .add_dac_policy_with_counter_as(
+            &context,
+            gents_protocol::schemas::AGENT_OWNERSHIP_POLICY,
+            0,
+        )
         .await?;
     assert_eq!(
         policy,
         gents_protocol::schemas::HomePolicyIds::node_store()
-            .id(gents_protocol::schemas::BuiltInPolicy::Mailbox)
+            .id(gents_protocol::schemas::BuiltInPolicy::Household)
     );
     node.add_collection_as(
         &context,

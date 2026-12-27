@@ -1,4 +1,5 @@
 use super::*;
+use gents_protocol::operations::session::SessionRef;
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
 };

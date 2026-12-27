@@ -119,7 +119,7 @@ def plugin : Plugin Query Claimed Unit String Fact Empty :=
   { manifest := manifest, hook := { reads := reads, decide := decide } }
 
 /-- Core's side: item rows by document ID, and the ACP observation for the
-named subject together with the active SessionAccessGrant for the item’s
+named subject together with the native session reply permission for the item’s
 node, session and subject, rendered as a row. `observe` returning `none` is an unavailable
 answer. Mailbox requests no core operation. -/
 def host {Core : Type} (observe : String → Ref String → String → Option (Bool × Bool)) (allowed : Acp String) :

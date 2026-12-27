@@ -4,10 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{bail, ensure, Context, Result};
-use gents_protocol::schemas::{
-    BuiltInPolicy, HomePolicyIds, IDENTITY_POLICY_BINDINGS, MAILBOX_ITEM_NAME,
-    MAILBOX_POLICY_RESOURCE,
-};
+use gents_protocol::schemas::{BuiltInPolicy, HomePolicyIds, IDENTITY_POLICY_BINDINGS};
 
 fn graphql_files(dir: &Path, files: &mut Vec<PathBuf>) -> Result<()> {
     for entry in fs::read_dir(dir)? {
@@ -76,11 +73,7 @@ fn bind(
 
 fn build_models(proofs: &Path) -> Result<()> {
     let build = Command::new("lake")
-        .args([
-            "build",
-            "Proofs.Store.Identity.Household",
-            "Proofs.Store.Identity.MailboxAccess",
-        ])
+        .args(["build", "Proofs.Store.Identity.Household"])
         .current_dir(proofs)
         .status()
         .context("building native policy models")?;
@@ -134,37 +127,9 @@ fn main() -> Result<()> {
     let previous_v2_yaml = fs::read_to_string(&v2_yaml_path)?;
     let shared = HomePolicyIds::node_store();
     let household = BuiltInPolicy::Household.placeholder();
-    let mailbox = BuiltInPolicy::Mailbox.placeholder();
     let old_ids: Vec<&str> = std::iter::once(shared.id(BuiltInPolicy::Household))
         .chain(previous_id.as_deref())
         .collect();
-    let mailbox_yaml = run_lean(&proofs, "GenerateMailboxPolicy.lean")?;
-    let mailbox_parsed =
-        acp::policy_yaml::parse_policy_yaml(&mailbox_yaml).map_err(anyhow::Error::msg)?;
-    acp::policy_yaml::validate_policy_expressions(&mailbox_parsed).map_err(anyhow::Error::msg)?;
-    let mailbox_id = acp::policy_yaml::generate_policy_id(&mailbox_parsed, 0);
-    ensure!(
-        acp::policy_yaml::build_policy(&mailbox_parsed, 0)?.id == mailbox_id,
-        "native mailbox policy ID mismatch"
-    );
-    ensure!(
-        mailbox_id != id,
-        "mailbox and Household policies must be distinct"
-    );
-    ensure!(
-        mailbox_parsed.resources.len() == 1
-            && mailbox_parsed.resources[0].name == MAILBOX_POLICY_RESOURCE,
-        "mailbox policy resource differs from its binding"
-    );
-    let mailbox_yaml_path = root.join("crates/gents-schemas/schemas/agent/mailbox_policy.yaml");
-    let previous_mailbox_yaml = fs::read_to_string(&mailbox_yaml_path)?;
-    let previous_mailbox =
-        acp::policy_yaml::parse_policy_yaml(&previous_mailbox_yaml).map_err(anyhow::Error::msg)?;
-    let previous_mailbox_id = acp::policy_yaml::generate_policy_id(&previous_mailbox, 0);
-    let mailbox_old_ids = [
-        shared.id(BuiltInPolicy::Mailbox),
-        previous_mailbox_id.as_str(),
-    ];
     let resource_names: BTreeSet<_> = parsed
         .resources
         .iter()
@@ -188,7 +153,6 @@ fn main() -> Result<()> {
     files.sort();
     let mut changes = Vec::new();
     let mut found = BTreeSet::new();
-    let mut found_mailbox = false;
     for path in files {
         let source = fs::read_to_string(&path)?;
         let matches: Vec<_> = bindings
@@ -201,35 +165,9 @@ fn main() -> Result<()> {
             path.display()
         );
         if let Some((name, resource)) = matches.first() {
-            ensure!(
-                !mailbox_old_ids.iter().any(|id| source.contains(id))
-                    && !source.contains(&mailbox_id)
-                    && !source.contains(mailbox),
-                "mailbox binding appears on Household collection {}",
-                path.display()
-            );
             ensure!(found.insert(**name), "duplicate collection {name}");
             let updated = bind(&source, name, resource, household, &old_ids)
                 .with_context(|| path.display().to_string())?;
-            changes.push((path, source, updated));
-        } else if type_position(&source, MAILBOX_ITEM_NAME).is_some() {
-            ensure!(
-                !old_ids.iter().any(|id| source.contains(id))
-                    && !source.contains(&id)
-                    && !source.contains(household),
-                "Household binding appears on mailbox collection {}",
-                path.display()
-            );
-            ensure!(!found_mailbox, "duplicate mailbox collection");
-            found_mailbox = true;
-            let updated = bind(
-                &source,
-                MAILBOX_ITEM_NAME,
-                MAILBOX_POLICY_RESOURCE,
-                mailbox,
-                &mailbox_old_ids,
-            )
-            .with_context(|| path.display().to_string())?;
             changes.push((path, source, updated));
         } else {
             ensure!(
@@ -239,16 +177,8 @@ fn main() -> Result<()> {
                 "unlisted Household binding in {}",
                 path.display()
             );
-            ensure!(
-                !mailbox_old_ids.iter().any(|id| source.contains(id))
-                    && !source.contains(&mailbox_id)
-                    && !source.contains(mailbox),
-                "unlisted mailbox binding in {}",
-                path.display()
-            );
         }
     }
-    ensure!(found_mailbox, "mailbox collection has no schema");
     for name in bindings.keys() {
         ensure!(
             found.contains(name),
@@ -258,10 +188,7 @@ fn main() -> Result<()> {
     let id_path = root.join("crates/gents-schemas/src/policy_ids.rs");
     let id_source = fs::read_to_string(&id_path)?;
     let mut id_updated = id_source.clone();
-    for (policy, new) in [
-        (BuiltInPolicy::Household, &id),
-        (BuiltInPolicy::Mailbox, &mailbox_id),
-    ] {
+    for (policy, new) in [(BuiltInPolicy::Household, &id)] {
         let old = format!("\"{}\"", shared.id(policy));
         ensure!(
             id_updated.matches(&old).count() == 1,
@@ -272,7 +199,6 @@ fn main() -> Result<()> {
     changes.push((id_path, id_source, id_updated));
     changes.push((yaml_path, previous_yaml, yaml));
     changes.push((v2_yaml_path, previous_v2_yaml, v2_yaml));
-    changes.push((mailbox_yaml_path, previous_mailbox_yaml, mailbox_yaml));
 
     let mut drift = Vec::new();
     for (path, old, new) in changes {

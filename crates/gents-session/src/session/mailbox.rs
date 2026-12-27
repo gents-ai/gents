@@ -416,82 +416,12 @@ fn validate_file_args(
 }
 
 #[cfg(feature = "embedded-node")]
-async fn session_repliers_in_txn(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    node_did: &str,
-    session_id: &str,
-) -> Result<Vec<identity::Did>> {
-    use gents_protocol::document_query::{
-        fields::session_access_grant as fields, Filter, Query, Selection,
-    };
-    let rendered = Query::select(
-        Selection::new()
-            .field(fields::SUBJECT_DID)
-            .field(fields::REVOKED_AT),
-    )
-    .filter(Filter::eq(fields::NODE_DID, node_did))
-    .filter(Filter::eq(fields::SESSION_ID, session_id))
-    .filter(Filter::eq(
-        fields::ROLE,
-        gents_protocol::operations::session::SessionAccessRole::Replier.as_str(),
-    ))
-    .render();
-    let response: defra_node::QueryResponse = serde_json::from_value(txn.run(&rendered).await?)?;
-    let rows = rows::<ReplierGrantRow>(
-        &response,
-        gents_protocol::schemas::SESSION_ACCESS_GRANT_NAME,
-    )?;
-    let mut repliers = Vec::new();
-    for row in rows {
-        if row.revoked_at.is_none() {
-            repliers.push(identity::Did::new(&row.subject_did)?);
-        }
-    }
-    repliers.sort_by(|left, right| left.as_str().cmp(right.as_str()));
-    repliers.dedup();
-    Ok(repliers)
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[cfg(feature = "embedded-node")]
-struct ReplierGrantRow {
-    subject_did: String,
-    #[serde(default)]
-    revoked_at: Option<String>,
-}
-
-#[cfg(feature = "embedded-node")]
-async fn session_owner_in_txn(
-    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
-    node_did: &str,
-    session_id: &str,
-) -> Result<identity::Did> {
-    let session = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
-        txn, node_did, session_id,
-    )
-    .await?
-    .context("session_repliers answer scope requires an existing session")?;
-    crate::session::touch_session_in_txn(txn, &session, &Utc::now().to_rfc3339()).await?;
-    let owners = txn
-        .document_owners("AgentSession", std::slice::from_ref(&session.doc_id))
-        .await?;
-    let [owner] = owners.as_slice() else {
-        bail!("session has no unambiguous native owner");
-    };
-    anyhow::ensure!(owner.visible, "session owner is not observable");
-    owner.owner.clone().context("session has no native owner")
-}
-
-#[cfg(feature = "embedded-node")]
 pub(super) async fn session_replier_is_active_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     node_did: &str,
     session_id: &str,
     subject_did: &str,
 ) -> Result<bool> {
-    use gents_protocol::document_query::{
-        fields::session_access_grant as fields, Filter, Query, Selection,
-    };
     let Some(session) = gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
         txn, node_did, session_id,
     )
@@ -499,24 +429,17 @@ pub(super) async fn session_replier_is_active_in_txn(
     else {
         return Ok(false);
     };
-    let rendered = Query::select(
-        Selection::new()
-            .field(fields::SUBJECT_DID)
-            .field(fields::REVOKED_AT),
+    txn.actor_holds_document_permission(
+        &identity::Did::new(subject_did)?,
+        "AgentSession",
+        &[session.doc_id],
+        defra_node::DocumentAccessMode::Named {
+            permission: "reply".into(),
+            node_permission: acp::nac::NodePermission::DocumentRead,
+        },
     )
-    .filter(Filter::eq(fields::SESSION_DOC_ID, &session.doc_id))
-    .filter(Filter::eq(fields::SUBJECT_DID, subject_did))
-    .filter(Filter::eq(
-        fields::ROLE,
-        gents_protocol::operations::session::SessionAccessRole::Replier.as_str(),
-    ))
-    .render();
-    let response = txn.run_local_response(&rendered).await?;
-    let grants = rows::<ReplierGrantRow>(
-        &response,
-        gents_protocol::schemas::SESSION_ACCESS_GRANT_NAME,
-    )?;
-    Ok(grants.into_iter().any(|grant| grant.revoked_at.is_none()))
+    .await
+    .map_err(Into::into)
 }
 
 #[cfg(feature = "embedded-node")]
@@ -787,23 +710,20 @@ async fn stamp_notification_with_source(
                 if answer_scope == MailboxAnswerScope::SessionRepliers {
                     let session_id = session_id
                         .context("session_repliers answer scope requires a session_id")?;
-                    let manager = session_owner_in_txn(txn, node_did, session_id).await?;
-                    txn.add_actor_relationship(
+                    let session =
+                        gents_store::config_client::agent_session::load_agent_session_owner_in_txn(
+                            txn, node_did, session_id,
+                        )
+                        .await?
+                        .context("session_repliers requires an existing session")?;
+                    txn.add_resource_relationship(
                         MAILBOX_COLLECTION,
                         &doc,
-                        "responder_manager",
-                        &manager,
+                        "session",
+                        "sessions",
+                        &session.doc_id,
                     )
                     .await?;
-                    for responder in session_repliers_in_txn(txn, node_did, session_id).await? {
-                        txn.add_actor_relationship(
-                            MAILBOX_COLLECTION,
-                            &doc,
-                            "responder",
-                            &responder,
-                        )
-                        .await?;
-                    }
                 }
                 Ok::<_, anyhow::Error>(value)
             })

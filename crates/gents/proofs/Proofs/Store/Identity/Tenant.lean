@@ -340,6 +340,10 @@ def tenantPolicy : List ResourceDefinition :=
   , transportResource "discovery"
   , transportResource "scoped_discovery"
   , transportResource "enrollment_records"
+  , { transportResource "session_access_grants" with
+      relations := (transportResource "session_access_grants").relations ++ [⟨"session", ["sessions"], []⟩]
+      permissions := [permission "read" ["reader", "writer"] [("parent", "read"), ("session", "manage_access")],
+        permission "update" ["writer"] [("session", "manage_access")], permission "delete" ["writer"] []] }
   , { name := "command_task_runs"
       relations := [⟨"parent", ["nodes"], []⟩, ⟨"runtime_writer", ["actor"], []⟩]
       permissions :=
@@ -358,6 +362,7 @@ def tenantPolicy : List ResourceDefinition :=
       permissions :=
         [ permission "read" ["creator", "reader", "replier", "working_agent"] []
         , permission "reply" ["replier"] []
+        , permission "manage_access" ["creator"] []
         , permission "update" ["creator", "working_agent"] []
         , permission "delete" ["creator"] [("parent", "session_delete")] ]
       create := some ("parent", "invoke") }
@@ -1886,6 +1891,7 @@ theorem agent_owner_has_no_session_or_memory_access
                    ⟨"reader", ["actor"], []⟩, ⟨"replier", ["actor"], []⟩, ⟨"working_agent", ["actor"], []⟩]
                  permissions := [permission "read" ["creator", "reader", "replier", "working_agent"] [],
                    permission "reply" ["replier"] [],
+                   permission "manage_access" ["creator"] [],
                    permission "update" ["creator", "working_agent"] [],
                    permission "delete" ["creator"] [("parent", "session_delete")]]
                  create := some ("parent", "invoke") } := rfl
@@ -5791,6 +5797,8 @@ def singleHouseholdState : State :=
       , ⟨"discovery", "disc", "runtime"⟩
       , ⟨"scoped_discovery", "sdisc", "runtime"⟩
       , ⟨"enrollment_records", "enr", "runtime"⟩
+      , ⟨"session_access_grants", "share", "user"⟩
+      , ⟨"mailbox_items", "item", "worker"⟩
       , ⟨"command_task_runs", "cmd-run", "user"⟩
       , ⟨"default_agent_selections", "sel", "user"⟩
       , ⟨"configuration", "cfg", "user"⟩
@@ -5824,6 +5832,8 @@ def singleHouseholdState : State :=
       , ⟨"discovery", "disc", "parent", .object "nodes" "node"⟩
       , ⟨"scoped_discovery", "sdisc", "parent", .object "nodes" "node"⟩
       , ⟨"enrollment_records", "enr", "parent", .object "nodes" "node"⟩
+      , ⟨"session_access_grants", "share", "session", .object "sessions" "sess"⟩
+      , ⟨"mailbox_items", "item", "recipient", .actor "user"⟩
       , ⟨"command_task_runs", "cmd-run", "parent", .object "nodes" "node"⟩
       , ⟨"default_agent_selections", "sel", "parent", .object "nodes" "node"⟩
       , ⟨"configuration", "cfg", "parent", .object "nodes" "node"⟩
@@ -5868,6 +5878,8 @@ def singleTenantState : State :=
       , ⟨"discovery", "disc", "runtime"⟩
       , ⟨"scoped_discovery", "sdisc", "runtime"⟩
       , ⟨"enrollment_records", "enr", "runtime"⟩
+      , ⟨"session_access_grants", "share", "user"⟩
+      , ⟨"mailbox_items", "item", "worker"⟩
       , ⟨"command_task_runs", "cmd-run", "user"⟩
       , ⟨"tenant_default_agent_selections", "sel", "custodian:default-tenant"⟩
       , ⟨"tenant_configuration", "cfg", "custodian:default-tenant"⟩
@@ -5905,6 +5917,8 @@ def singleTenantState : State :=
       , ⟨"discovery", "disc", "parent", .object "nodes" "node"⟩
       , ⟨"scoped_discovery", "sdisc", "parent", .object "nodes" "node"⟩
       , ⟨"enrollment_records", "enr", "parent", .object "nodes" "node"⟩
+      , ⟨"session_access_grants", "share", "session", .object "sessions" "sess"⟩
+      , ⟨"mailbox_items", "item", "recipient", .actor "user"⟩
       , ⟨"command_task_runs", "cmd-run", "parent", .object "nodes" "node"⟩
       , ⟨"tenant_default_agent_selections", "sel", "parent", .object "tenants" "default-tenant"⟩
       , ⟨"tenant_configuration", "cfg", "parent", .object "tenants" "default-tenant"⟩
@@ -5969,6 +5983,8 @@ def householdRefinementMatrix : List (String × String × List String) :=
   , ("discovery", "disc", ["read", "update", "delete"])
   , ("scoped_discovery", "sdisc", ["read", "update", "delete"])
   , ("enrollment_records", "enr", ["read", "update", "delete"])
+  , ("session_access_grants", "share", ["read", "update", "delete"])
+  , ("mailbox_items", "item", ["read", "update", "delete"])
   , ("command_task_runs", "cmd-run", ["read", "update", "delete"])
   , ("default_agent_selections", "sel", ["read", "update", "delete"])
   , ("configuration", "cfg", ["read", "update", "delete"])

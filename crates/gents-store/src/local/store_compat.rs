@@ -80,7 +80,6 @@ pub fn fingerprint(ids: &gents_protocol::schemas::HomePolicyIds) -> String {
     for policy in [
         BuiltInPolicy::Household,
         BuiltInPolicy::ClientJournal,
-        BuiltInPolicy::Mailbox,
         BuiltInPolicy::ToolFileChange,
     ] {
         digest.update(ids.id(policy).as_bytes());

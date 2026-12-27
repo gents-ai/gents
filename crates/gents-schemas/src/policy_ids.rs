@@ -4,24 +4,17 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BuiltInPolicy {
     Household,
-    Mailbox,
     ClientJournal,
     ToolFileChange,
 }
 
 impl BuiltInPolicy {
     /// In the order a home adds them.
-    pub const ALL: [Self; 4] = [
-        Self::Household,
-        Self::Mailbox,
-        Self::ClientJournal,
-        Self::ToolFileChange,
-    ];
+    pub const ALL: [Self; 3] = [Self::Household, Self::ClientJournal, Self::ToolFileChange];
 
     pub const fn definition(self) -> &'static str {
         match self {
             Self::Household => crate::AGENT_OWNERSHIP_POLICY,
-            Self::Mailbox => crate::MAILBOX_POLICY,
             Self::ClientJournal => crate::CLIENT_JOURNAL_POLICY,
             Self::ToolFileChange => crate::TOOL_FILE_CHANGE_POLICY,
         }
@@ -31,7 +24,6 @@ impl BuiltInPolicy {
     pub const fn placeholder(self) -> &'static str {
         match self {
             Self::Household => "$household",
-            Self::Mailbox => "$mailbox",
             Self::ClientJournal => "$client_journal",
             Self::ToolFileChange => "$tool_file_change",
         }
@@ -55,7 +47,6 @@ pub const PUBLISHER_NODE_ID_FIELD: &str = "_publisher_nodeID";
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct HomePolicyIds {
     household: &'static str,
-    mailbox: &'static str,
     client_journal: &'static str,
     tool_file_change: &'static str,
     transport_v2: bool,
@@ -67,8 +58,7 @@ impl HomePolicyIds {
     /// counter 0, so every such home holds the same IDs.
     pub fn node_store() -> &'static Self {
         const NODE_STORE: HomePolicyIds = HomePolicyIds {
-            household: "a73a4f6a6a88858c469ef4f8c85ab78288bf9751a5544b6c4d697085ca51263c",
-            mailbox: "3280e28893c64e447bd5aaaaa93985ba5694380b7ed482c007dd9e448a4a8f30",
+            household: "224dde1dd56e1173cd8faed9b3507a622f64a3aad8f34d75e2fd4b46705ea519",
             client_journal: "0db680be49781d06d5793ca0eecc8fad2b1a5d05467c535325ddeb148f679b9c",
             tool_file_change: "2e14bb0746cf90a5e955db6b9bb5d9098f6aa0776849c8bcb68db4dd1e67ea82",
             transport_v2: false,
@@ -83,7 +73,6 @@ impl HomePolicyIds {
     pub fn embedded_vera() -> &'static Self {
         const EMBEDDED_VERA: HomePolicyIds = HomePolicyIds {
             household: "602540c730e3f6265c8573071733b619c4faccfd6a66df47cfb74078a2ee95a9",
-            mailbox: "c3295233740bf8da413b07d4e871eac571f0441d02804e00fba45133364fd01e",
             client_journal: "892a0e58078046d272f53661a1d1ec4091d13948122b4dc82a14eeddb3955618",
             tool_file_change: "da40747a0af6694036fad9782e338525e2ad60b41e1eebd234c22916c2beff53",
             transport_v2: false,
@@ -94,7 +83,6 @@ impl HomePolicyIds {
     pub fn embedded_vera_transport_v2() -> &'static Self {
         static V2: HomePolicyIds = HomePolicyIds {
             household: "f7a4194016563faccdc13a7f80834f43d1e52ddcef47d250a1acf0eedd7c55d1",
-            mailbox: "c3295233740bf8da413b07d4e871eac571f0441d02804e00fba45133364fd01e",
             client_journal: "892a0e58078046d272f53661a1d1ec4091d13948122b4dc82a14eeddb3955618",
             tool_file_change: "da40747a0af6694036fad9782e338525e2ad60b41e1eebd234c22916c2beff53",
             transport_v2: true,
@@ -105,7 +93,6 @@ impl HomePolicyIds {
     pub fn id(&self, policy: BuiltInPolicy) -> &str {
         match policy {
             BuiltInPolicy::Household => self.household,
-            BuiltInPolicy::Mailbox => self.mailbox,
             BuiltInPolicy::ClientJournal => self.client_journal,
             BuiltInPolicy::ToolFileChange => self.tool_file_change,
         }
@@ -170,7 +157,7 @@ mod tests {
                 path.display()
             );
         }
-        assert_eq!(gated, 10);
+        assert_eq!(gated, 9);
     }
 
     #[test]

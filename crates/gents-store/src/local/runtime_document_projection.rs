@@ -205,17 +205,17 @@ fn household_genesis_access(collection: &str, resource: &str) -> Option<db::Gene
     if collection == gents_protocol::schemas::PEER_REGISTRY_NAME && resource == "discovery" {
         return Some(db::GenesisReadAccess::Public);
     }
-    (resource == "enrollment_records"
-        && matches!(
-            collection,
-            "NetworkEnrollmentRequest"
-                | "NetworkEnrollmentDecision"
-                | "NetworkAuthorizationRevision"
-                | "NetworkEnrollmentRouteReceipt"
-                | "EnrollmentRenewalIntent"
-                | "EnrollmentRenewalOffer"
-                | "SessionAccessGrant"
-        ))
+    ((collection == "SessionAccessGrant" && resource == "session_access_grants")
+        || (resource == "enrollment_records"
+            && matches!(
+                collection,
+                "NetworkEnrollmentRequest"
+                    | "NetworkEnrollmentDecision"
+                    | "NetworkAuthorizationRevision"
+                    | "NetworkEnrollmentRouteReceipt"
+                    | "EnrollmentRenewalIntent"
+                    | "EnrollmentRenewalOffer"
+            )))
     .then(|| db::GenesisReadAccess::AddressedBy("initial_reader_did".into()))
 }
 

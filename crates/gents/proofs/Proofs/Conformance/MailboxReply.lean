@@ -105,7 +105,7 @@ private def claimInput (item : Item) (name : String) (envelope : ReplyEnvelope)
     sourceDocId := reply.sourceDocId, requesterDid := reply.requesterDid, nodeDid := reply.nodeDid
     signerDid := reply.signerDid, answerScope := item.answerScope,
     agentDid := reply.agentDid, sessionId := reply.sessionId, authenticated := reply.authenticated
-    mailboxUpdate := reply.replyAuthorized, activeGrant := name != "session-replier-revoked", interactive := reply.interactive }
+    mailboxUpdate := reply.replyAuthorized, activeGrant := name == "session-replier", interactive := reply.interactive }
 
 private def claimOf (i : ClaimInput) : ClaimOutput :=
   let post := claimReply? (baselineItem i.status i.resolvedDocId i.answerScope)

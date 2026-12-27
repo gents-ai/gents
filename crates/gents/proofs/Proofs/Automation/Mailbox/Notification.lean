@@ -39,14 +39,16 @@ theorem node_scopes_notification (mode : Mode) (n₁ n₂ requester agentDid key
     (h : n₁ ≠ n₂) : resolveKey mode n₁ requester agentDid key eventId ≠ resolveKey mode n₂ requester agentDid key eventId := by
   simp [resolveKey, h]
 
-/-- Retries of an open notification keep its original responder relationships.
-A different answer scope requires a fresh occurrence after resolution. -/
-def sameAnswerScope (stored proposed : AnswerScope) : Bool :=
-  stored == proposed
+/-- An open notification keeps its answer scope and the session to which it was filed. -/
+def sameAnswerScope (stored proposed : AnswerScope) (sameSession : Bool) : Bool :=
+  stored == proposed && sameSession
 
 theorem changed_scope_refuses_reuse (stored proposed : AnswerScope)
-    (changed : stored ≠ proposed) : sameAnswerScope stored proposed = false := by
+    (changed : stored ≠ proposed) : sameAnswerScope stored proposed true = false := by
   simp [sameAnswerScope, changed]
+
+theorem changed_session_refuses_reuse (scope : AnswerScope) :
+    sameAnswerScope scope scope false = false := by simp [sameAnswerScope]
 
 inductive WriteOutcome where
   | created

@@ -26,6 +26,7 @@ inductive Collection where
 inductive Resource where
   | discovery
   | enrollmentRecords
+  | sessionAccessGrants
   | other
   deriving DecidableEq, Repr
 
@@ -49,7 +50,7 @@ inductive Access where
 
 def Collection.enrollmentRecord : Collection → Bool
   | .networkEnrollmentRequest | .networkEnrollmentDecision | .networkAuthorizationRevision
-  | .networkEnrollmentRouteReceipt | .enrollmentRenewalIntent | .enrollmentRenewalOffer | .sessionAccessGrant => true
+  | .networkEnrollmentRouteReceipt | .enrollmentRenewalIntent | .enrollmentRenewalOffer => true
   | _ => false
 
 /-- The access the Household policy gives a genesis of this collection and
@@ -57,6 +58,7 @@ resource, whatever the binding. -/
 def householdAccess (collection : Collection) (resource : Resource) : Access :=
   match collection, resource with
   | .peerRegistry, .discovery => .everyone
+  | .sessionAccessGrant, .sessionAccessGrants => .addressedReceiver
   | collection, .enrollmentRecords =>
       if collection.enrollmentRecord then .addressedReceiver else .none
   | _, _ => .none

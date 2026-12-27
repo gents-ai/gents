@@ -23,6 +23,7 @@ enum Collection {
 enum Resource {
     Discovery,
     EnrollmentRecords,
+    SessionAccessGrants,
     Other,
 }
 
@@ -72,6 +73,7 @@ fn resource(resource: Resource) -> &'static str {
     match resource {
         Resource::Discovery => "discovery",
         Resource::EnrollmentRecords => "enrollment_records",
+        Resource::SessionAccessGrants => "session_access_grants",
         Resource::Other => "nodes",
     }
 }
@@ -79,7 +81,7 @@ fn resource(resource: Resource) -> &'static str {
 #[test]
 fn receiver_genesis_access_matches_the_lean_model() {
     let ids = HomePolicyIds::node_store();
-    let foreign = ids.id(BuiltInPolicy::Mailbox);
+    let foreign = ids.id(BuiltInPolicy::ClientJournal);
     family::replay::<Access, Binding, Collection, Resource>(|input| {
         let policy = match input.binding {
             Binding::HomeHousehold => ids.id(BuiltInPolicy::Household),

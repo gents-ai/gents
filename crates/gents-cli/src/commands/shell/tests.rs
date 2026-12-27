@@ -252,14 +252,6 @@ impl ChatNode {
         let builder = gents_host::test_support::fixture_node_builder();
         let (node, graphql) =
             gents_host::test_support::served_runtime_node(builder, Arc::new(runtime)).await;
-        let as_runtime = defra_core::RequestContext::default().with_identity(Some(OWNER.into()));
-        let mailbox = gents_protocol::schemas::MAILBOX_POLICY;
-        let policy = node.add_dac_policy_with_counter_as(&as_runtime, mailbox, 0);
-        assert_eq!(
-            policy.await.unwrap(),
-            gents_protocol::schemas::HomePolicyIds::node_store()
-                .id(gents_protocol::schemas::BuiltInPolicy::Mailbox)
-        );
         gents_store::schema::ensure_runtime_schemas(&node)
             .await
             .unwrap();

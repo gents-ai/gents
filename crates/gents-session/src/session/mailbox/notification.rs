@@ -18,8 +18,12 @@ fn question_held_by_another_request(item: &MailboxItem, args: &FileMailboxItemAr
     matches!(args.kind, MailboxKind::Ask | MailboxKind::Gate) && item.request_id != args.request_id
 }
 
-pub(super) fn same_answer_scope(stored: MailboxAnswerScope, proposed: MailboxAnswerScope) -> bool {
-    stored == proposed
+pub(super) fn same_answer_scope(
+    stored: MailboxAnswerScope,
+    proposed: MailboxAnswerScope,
+    same_session: bool,
+) -> bool {
+    stored == proposed && same_session
 }
 
 fn validate_existing_notification(
@@ -42,8 +46,8 @@ fn validate_existing_notification(
         "open notification has a different handling policy; resolve it before changing policy"
     );
     anyhow::ensure!(
-        same_answer_scope(item.parsed_answer_scope(), args.answer_scope),
-        "open notification has a different answer scope; resolve it before changing scope"
+        same_answer_scope(item.parsed_answer_scope(), args.answer_scope, item.session_id == args.session_id),
+        "open notification has a different answer scope or session; resolve it before changing scope or session"
     );
     if question_held_by_another_request(item, args) {
         return Err(MailboxFilingRefusal::QuestionHeldByAnotherRequest.into());

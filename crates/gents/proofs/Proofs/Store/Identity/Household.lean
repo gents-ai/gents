@@ -361,6 +361,14 @@ def policy : List ResourceDefinition :=
         permission "memory_read" ["memory_reader", "reader", "administrator"] [("parent", "delete"), ("tenant_parent", "delete")],
         permission "memory_fact_read" ["memory_fact_reader", "administrator"] [("parent", "delete"), ("tenant_parent", "delete")],
         permission "memory_write" ["executor", "administrator"] [("parent", "delete"), ("tenant_parent", "delete")]] }
+  , { name := "mailbox_items"
+      relations := [⟨"recipient", ["actor"], []⟩, ⟨"session", ["sessions"], []⟩]
+      permissions := [permission "read" ["recipient"] [("session", "reply")],
+        permission "update" ["recipient"] [], permission "delete" [] []] }
+  , { transportResource "session_access_grants" with
+      relations := (transportResource "session_access_grants").relations ++ [⟨"session", ["sessions"], []⟩]
+      permissions := [permission "read" ["reader", "writer"] [("parent", "read"), ("session", "manage_access")],
+        permission "update" ["writer"] [("session", "manage_access")], permission "delete" ["writer"] []] }
   , { name := "sessions"
       relations := [⟨"parent", ["agents"], []⟩, ⟨"reader", ["actor"], []⟩,
         ⟨"replier", ["actor"], []⟩, ⟨"working_agent", ["actor"], []⟩,
@@ -369,6 +377,7 @@ def policy : List ResourceDefinition :=
           ["reader", "replier"]⟩]
       permissions := [permission "read" ["reader", "replier", "working_agent", "archive"] [("parent", "session_read")],
         permission "reply" ["replier"] [],
+        permission "manage_access" ["reader_manager"] [],
         permission "update" ["working_agent", "archive"] [("parent", "session_admin")],
         permission "interrupt" ["working_agent"] [("parent", "session_admin")],
         permission "delete" [] [("parent", "session_admin")]] }

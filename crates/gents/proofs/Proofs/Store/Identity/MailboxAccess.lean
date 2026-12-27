@@ -9,16 +9,10 @@ and resolving the item. An item payload's requester DID alone is not proof of
 the recipient; provenance must come from the existing authenticated request
 or session owner.
 
-External premise: for a session-repliers item the runtime stamps the native owner
-of the session as responder_manager. The responder relation follows an active
-SessionAccessGrant for that session and DID. A first reply checks the grant
-again because the relation can outlive revocation. -/
-def candidatePolicy : List Household.ResourceDefinition :=
-  [{ name := "mailbox_items",
-     relations := [⟨"recipient", ["actor"], []⟩, ⟨"responder", ["actor"], []⟩,
-       ⟨"responder_manager", ["actor"], ["responder"]⟩],
-     permissions := [Household.permission "read" ["recipient", "responder", "responder_manager"] [],
-       Household.permission "update" ["recipient", "responder"] [], Household.permission "delete" [] []] }]
+External premise: the runtime links a session-repliers item to the exact
+session checked at filing. Read flows through that session's reply permission.
+Only the recipient or the creator may mutate the item. -/
+def candidatePolicy := Household.policy
 
 def fixture : Household.State :=
   { objects := [⟨"mailbox_items", "item", "agent"⟩],
@@ -43,23 +37,19 @@ def revoked : Household.State :=
   Household.apply fixture (.revoke ⟨"mailbox_items", "item", "recipient", .actor "user"⟩)
 
 def responderFixture : Household.State :=
-  { objects := [⟨"mailbox_items", "item", "agent"⟩],
+  { objects := [⟨"mailbox_items", "item", "agent"⟩, ⟨"sessions", "session", "owner"⟩],
     relations := [⟨"mailbox_items", "item", "recipient", .actor "user"⟩,
-      ⟨"mailbox_items", "item", "responder", .actor "replier"⟩], enrolled := [] }
+      ⟨"mailbox_items", "item", "session", .object "sessions" "session"⟩,
+      ⟨"sessions", "session", "replier", .actor "replier"⟩], enrolled := [] }
 
-theorem session_replier_can_read_and_update :
+theorem session_replier_can_read_without_updating :
     permitted responderFixture "replier" "read" = true ∧
-      permitted responderFixture "replier" "update" = true ∧
-      permitted responderFixture "other" "update" = false := by native_decide
+      permitted responderFixture "replier" "update" = false := by native_decide
 
-def managerFixture : Household.State :=
-  { objects := [⟨"mailbox_items", "item", "agent"⟩],
-    relations := [⟨"mailbox_items", "item", "recipient", .actor "user"⟩,
-      ⟨"mailbox_items", "item", "responder_manager", .actor "owner"⟩], enrolled := [] }
-
-theorem responder_manager_reads_without_answering :
-    permitted managerFixture "owner" "read" = true ∧
-      permitted managerFixture "owner" "update" = false := by native_decide
+theorem revoking_session_reply_removes_mailbox_access :
+    permitted (Household.apply responderFixture
+      (.revoke ⟨"sessions", "session", "replier", .actor "replier"⟩)) "replier" "read" = false :=
+  by native_decide
 
 theorem revocation_removes_recipient_access :
     permitted revoked "user" "read" = false ∧ permitted revoked "user" "update" = false := by native_decide

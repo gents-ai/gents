@@ -470,6 +470,42 @@ resources:
         expr: memory_fact_reader + administrator + parent->delete + tenant_parent->delete
       - name: memory_write
         expr: executor + administrator + parent->delete + tenant_parent->delete
+  - name: mailbox_items
+    relations:
+      - name: recipient
+        types: [actor]
+      - name: session
+        types: [sessions]
+    permissions:
+      - name: read
+        expr: recipient + session->reply
+      - name: update
+        expr: recipient
+      - name: delete
+  - name: session_access_grants
+    relations:
+      - name: parent
+        types: [nodes]
+      - name: reader
+        types: [actor]
+      - name: reader_manager
+        types: [actor, device_groups->member]
+        manages: [reader]
+      - name: writer
+        types: [actor]
+      - name: local_publication
+        types: [actor]
+      - name: pending_parent
+        types: [actor]
+      - name: session
+        types: [sessions]
+    permissions:
+      - name: read
+        expr: reader + writer + parent->read + session->manage_access
+      - name: update
+        expr: writer + session->manage_access
+      - name: delete
+        expr: writer
   - name: sessions
     relations:
       - name: parent
@@ -490,6 +526,8 @@ resources:
         expr: reader + replier + working_agent + archive + parent->session_read
       - name: reply
         expr: replier
+      - name: manage_access
+        expr: reader_manager
       - name: update
         expr: working_agent + archive + parent->session_admin
       - name: interrupt

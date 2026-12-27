@@ -598,7 +598,7 @@ async fn modeled_handoff_positive_sequence_maps_to_native_owners() {
 #[test]
 fn generated_notification_answer_scopes_match_reuse_policy() {
     gents_lean_vocab::families::mailbox_notification_same_answer_scope::replay::<MailboxAnswerScope>(
-        |case| notification::same_answer_scope(case.stored, case.proposed),
+        |case| notification::same_answer_scope(case.stored, case.proposed, case.same_session),
     );
 }
 

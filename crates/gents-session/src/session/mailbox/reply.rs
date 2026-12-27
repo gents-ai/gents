@@ -71,7 +71,7 @@ pub(crate) async fn claim_reply_in_txn(
     };
     let needs_grant = item.parsed_answer_scope() == MailboxAnswerScope::SessionRepliers
         && signer_did != item.requester_did;
-    let active_grant = if mailbox_authorized && needs_grant {
+    let active_grant = if authenticated && !replay && needs_grant {
         let session_id = item.session_id.as_deref().unwrap_or_default();
         !session_id.is_empty()
             && super::session_replier_is_active_in_txn(
@@ -154,10 +154,11 @@ pub(super) fn reply_authority(
     mailbox_update: bool,
     active_grant: bool,
 ) -> bool {
-    mailbox_update
-        && (item.parsed_answer_scope() != MailboxAnswerScope::SessionRepliers
-            || signer == item.requester_did
-            || active_grant)
+    if signer == item.requester_did {
+        mailbox_update
+    } else {
+        item.parsed_answer_scope() == MailboxAnswerScope::SessionRepliers && active_grant
+    }
 }
 
 pub(super) fn validate_reply_claim(

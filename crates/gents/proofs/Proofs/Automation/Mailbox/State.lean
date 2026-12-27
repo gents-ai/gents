@@ -63,11 +63,11 @@ inductive AnswerScope where
   | session_repliers
   deriving DecidableEq, Repr
 
-/-- A first reply needs mailbox update permission. A non-requester answering
-as a session replier also needs an active grant for the bound session. -/
+/-- A recipient needs update permission. A different signer needs native
+reply permission on the item's bound session. -/
 def replyAuthority (scope : AnswerScope) (signer requester : String)
     (mailboxUpdate activeGrant : Bool) : Bool :=
-  mailboxUpdate && (scope != .session_repliers || signer == requester || activeGrant)
+  if signer == requester then mailboxUpdate else scope == .session_repliers && activeGrant
 
 theorem revoked_replier_cannot_answer (signer requester : String) (h : signer ≠ requester) :
     replyAuthority .session_repliers signer requester true false = false := by

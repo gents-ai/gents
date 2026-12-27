@@ -2,7 +2,7 @@
 # the signed enrollment protocol so the receiving side can list who was granted
 # what. Native AgentSession ACP relationships remain the authorization source;
 # revocation records `revoked_at` while withdrawing the live relationship.
-type SessionAccessGrant @index(fields: ["session_doc_id", "subject_did", "role"], unique: true) @policy(id: "$household", resource: "enrollment_records") @branchable {
+type SessionAccessGrant @index(fields: ["session_doc_id", "subject_did", "role"], unique: true) @policy(id: "$household", resource: "session_access_grants") @branchable {
     session_doc_id: String @immutable
     node_did: String @index @immutable
     session_id: String @index @immutable

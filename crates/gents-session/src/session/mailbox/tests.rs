@@ -1022,8 +1022,12 @@ async fn remote_client_signs_conditional_mailbox_dismissal() -> anyhow::Result<(
     );
     let owner_context =
         defra_core::RequestContext::default().with_identity(Some(actor.did().to_owned()));
-    node.add_dac_policy_with_counter_as(&owner_context, gents_protocol::schemas::MAILBOX_POLICY, 0)
-        .await?;
+    node.add_dac_policy_with_counter_as(
+        &owner_context,
+        gents_protocol::schemas::AGENT_OWNERSHIP_POLICY,
+        0,
+    )
+    .await?;
     node.add_collection(
         &gents_protocol::schemas::HomePolicyIds::node_store()
             .render(gents_protocol::schemas::MAILBOX_ITEM),
@@ -1123,8 +1127,12 @@ async fn remote_dismissal_rebuilds_after_a_concurrent_item_write() -> anyhow::Re
     );
     let owner_context =
         defra_core::RequestContext::default().with_identity(Some(actor.did().to_owned()));
-    node.add_dac_policy_with_counter_as(&owner_context, gents_protocol::schemas::MAILBOX_POLICY, 0)
-        .await?;
+    node.add_dac_policy_with_counter_as(
+        &owner_context,
+        gents_protocol::schemas::AGENT_OWNERSHIP_POLICY,
+        0,
+    )
+    .await?;
     node.add_collection(
         &gents_protocol::schemas::HomePolicyIds::node_store()
             .render(gents_protocol::schemas::MAILBOX_ITEM),
