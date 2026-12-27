@@ -606,7 +606,7 @@ mod tests {
             gents_store::config_client::runtime_endpoints::RuntimeEndpoints::new(
                 user.client_signing_capability().unwrap(),
             )
-            .endpoint(node, &home.store.graphql_endpoint())
+            .endpoint(node, home.store.graphql_endpoint())
             .unwrap()
         };
         let caller = endpoint(&home.user);
