@@ -15,7 +15,7 @@ import { NavPanel, RailFlyout } from "@/app/RailFlyout";
 import { resetListViews } from "@/app/listViews";
 import { resetPreferences } from "@/preferences";
 import { deployment } from "./config-panel-wiring/fixtures";
-import { node, renderIn, renderRouted, testApp } from "./app-fixture";
+import { node, publish, renderIn, renderRouted, testApp } from "./app-fixture";
 
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
@@ -198,6 +198,7 @@ describe("a session's hover card in the side nav", () => {
     await waitFor(() => expect(card()).toBeNull());
     /* the pointer still rests on the row */
     fireEvent.mouseLeave(link);
+    fireEvent.pointerEnter(link, { pointerType: "mouse" });
     fireEvent.mouseEnter(link);
     await pass(1000);
     expect(card()).toBeNull();
@@ -279,5 +280,123 @@ describe("a session's hover card in the side nav", () => {
     fireEvent.pointerMove(card()!, { pointerType: "mouse" });
     await pass(500);
     expect(panel).toHaveAttribute("aria-hidden", "false");
+  });
+
+  it("cancels a pending card when the hover rail closes on Escape during the delay", async () => {
+    const app = testApp({ deployments: [node({ sessions: [first, second] })] });
+    const view = renderRouted(app, { name: "sessions" }, (route) => (
+      <TooltipProvider>
+        <RailFlyout route={route} mode="hover" settings={null}>
+          <nav>rail</nav>
+        </RailFlyout>
+      </TooltipProvider>
+    ));
+    const flyout = view.container.firstElementChild as HTMLElement;
+    const panel = flyout.querySelector("[data-ground=raised]")!;
+    fireEvent.pointerEnter(flyout, { pointerType: "mouse" });
+    await pass(100);
+    expect(panel).toHaveAttribute("aria-hidden", "false");
+
+    const link = rowLink(LONG);
+    await user().hover(link);
+    await pass(200);
+    expect(card()).toBeNull();
+
+    fireEvent.keyDown(link, { key: "Escape" });
+    expect(panel).toHaveAttribute("aria-hidden", "true");
+    await pass(500);
+    expect(card()).toBeNull();
+
+    /* reopening before the old delay would have fired does not resurrect it */
+    fireEvent.pointerEnter(flyout, { pointerType: "mouse" });
+    await pass(100);
+    expect(panel).toHaveAttribute("aria-hidden", "false");
+    const nextLink = rowLink(LONG);
+    await user().hover(nextLink);
+    await pass(200);
+    fireEvent.keyDown(nextLink, { key: "Escape" });
+    expect(panel).toHaveAttribute("aria-hidden", "true");
+    fireEvent.pointerEnter(flyout, { pointerType: "mouse" });
+    await pass(100);
+    expect(panel).toHaveAttribute("aria-hidden", "false");
+    await pass(400);
+    expect(card()).toBeNull();
+  });
+
+  it("resets group-open state when the row with an open card unmounts", async () => {
+    const app = showNav([first, second]);
+    const u = user();
+    await u.hover(rowLink(LONG));
+    await pass(600);
+    await waitFor(() => expect(card()).toBeVisible());
+
+    act(() => publish(app, [node({ sessions: [second] })]));
+    expect(card()).toBeNull();
+
+    await u.hover(rowLink("Second"));
+    await pass(200);
+    expect(card()).toBeNull();
+    await pass(400);
+    await waitFor(() => expect(card()).toBeVisible());
+  });
+
+  it("clears Waiting on your answer once this client has answered the question", async () => {
+    const question = {
+      itemId: "ask-1",
+      targetNodeDid: NODE,
+      sessionId: first.sessionId,
+      kind: "ask",
+      action: "start_request",
+      status: "open",
+      summary: "Choose an approach",
+      createdAt: "2026-10-26T11:30:00Z",
+      payload: JSON.stringify({
+        version: 1,
+        prompt: "Choose an approach",
+        options: [
+          { id: "small", label: "Small change" },
+          { id: "broad", label: "Broader change" },
+        ],
+        allow_free_text: true,
+      }),
+    };
+    const app = testApp({
+      deployments: [node({ sessions: [first], mailboxItems: [question] })],
+    });
+    renderIn(
+      app,
+      <TooltipProvider>
+        <NavPanel route={{ name: "sessions" }} settings={null} syncRow={false} />
+      </TooltipProvider>,
+    );
+    const u = user();
+    const link = rowLink(LONG);
+    await u.hover(link);
+    await pass(600);
+    await waitFor(() => expect(card()).toBeVisible());
+    expect(facts()).toContain("StateWaiting on your answer");
+
+    act(() => {
+      app.stores.chat.setState({
+        chatDrafts: [
+          {
+            clientDid: "test-client",
+            nodeDid: NODE,
+            requestId: "req-1",
+            sessionId: first.sessionId,
+            selectedSessionId: first.sessionId,
+            queued: false,
+            mailbox: {
+              nodeDid: NODE,
+              itemId: question.itemId,
+              summary: question.summary,
+            },
+            requestJson: "{}",
+          },
+        ],
+      });
+    });
+    expect(facts()).toContain("StateFinished");
+    expect(facts()).not.toContain("StateWaiting on your answer");
   });
 });

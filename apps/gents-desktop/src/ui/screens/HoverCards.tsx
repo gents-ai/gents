@@ -46,7 +46,7 @@ import {
   useSelectedNodeDid,
 } from "@/hooks/useClient";
 import { useFleet } from "@/hooks/useFleet";
-import { useSessionQuestions } from "@/hooks/useSessionQuestions";
+import { useUnansweredQuestions } from "@/hooks/useSessionQuestions";
 import { turnLabel } from "@/lib/live";
 import { useMediaQuery } from "@/lib/media";
 import { useIsNew } from "@/lib/seen";
@@ -592,6 +592,9 @@ const useHoverCards = () => !useMediaQuery("(hover: none)");
 type CardGroup = {
   /** the session whose card shows */
   open: string | null;
+  suspended: boolean;
+  /** bumps when the group closes, remounting triggers to drop pending delays */
+  epoch: number;
   show: (key: string, shown: boolean) => void;
 };
 const SessionCardGroup = createContext<CardGroup | null>(null);
@@ -599,14 +602,32 @@ const SessionCardGroup = createContext<CardGroup | null>(null);
 /** The session cards of one list. One shows at a time, and while one shows
     the next row's opens without the wait, so the pointer moving down the
     list reads each. */
-export function SessionHoverCards({ children }: { children: ReactNode }) {
+export function SessionHoverCards({
+  suspended = false,
+  children,
+}: {
+  suspended?: boolean;
+  children: ReactNode;
+}) {
   const [open, setOpen] = useState<string | null>(null);
+  const [epoch, setEpoch] = useState(0);
+  const wasSuspended = useRef(suspended);
+  useEffect(() => {
+    if (!wasSuspended.current && suspended) {
+      setOpen(null);
+      setEpoch((n) => n + 1);
+    }
+    wasSuspended.current = suspended;
+  }, [suspended]);
   const show = useCallback(
     (key: string, shown: boolean) =>
       setOpen((now) => (shown ? key : now === key ? null : now)),
     [],
   );
-  const group = useMemo(() => ({ open, show }), [open, show]);
+  const group = useMemo(
+    () => ({ open, suspended, epoch, show }),
+    [open, suspended, epoch, show],
+  );
   return (
     <SessionCardGroup.Provider value={group}>{children}</SessionCardGroup.Provider>
   );
@@ -635,25 +656,33 @@ export function SessionHoverCard({
   const offered = useHoverCards();
   const [own, setOwn] = useState(false);
   const key = sessionKeyOf(session);
-  const open = (group ? group.open === key : own) && !suspended;
+  const suppressed = suspended || Boolean(group?.suspended);
+  const open = (group ? group.open === key : own) && !suppressed;
   const show = group?.show;
   const setOpen = useCallback(
     (shown: boolean) => (show ? show(key, shown) : setOwn(shown)),
     [show, key],
   );
+  const actionsRef = useRef<{ close: () => void; unmount: () => void }>(null);
   /* as on a node's card: a row followed with a mouse leaves the pointer on
      it, and the card must not open over the session it led to until the
      pointer leaves and returns */
   const followed = useRef(false);
   const pressedBy = useRef<string | null>(null);
   useEffect(() => {
-    if (suspended) setOpen(false);
-  }, [suspended, setOpen]);
+    if (suppressed || !offered) {
+      setOpen(false);
+      actionsRef.current?.close();
+    }
+  }, [suppressed, offered, setOpen]);
+  useEffect(() => () => show?.(key, false), [show, key]);
   if (!offered) return children;
   return (
     <HoverCard
+      key={group?.epoch}
+      actionsRef={actionsRef}
       open={open}
-      onOpenChange={(next) => setOpen(next && !suspended && !followed.current)}
+      onOpenChange={(next) => setOpen(next && !suppressed && !followed.current)}
     >
       <HoverCardTrigger
         delay={group?.open ? NEXT_AFTER : OPEN_AFTER}
@@ -704,7 +733,7 @@ function SessionFacts({ session: c }: { session: SessionSummary }) {
   const nodes = useNodeCount();
   const selected = useSelectedNodeDid();
   const fresh = useIsNew(c);
-  const asked = useSessionQuestions(c).length > 0;
+  const asked = useUnansweredQuestions(c).length > 0;
   const now = useMinute();
   const title = c.title ?? "Untitled session";
   const agent = agentOf(node, c.agentDid);

@@ -24,6 +24,7 @@ import { NavSessionMenu, NavSessionActions } from "./NavSessionMenu";
 import { SessionHoverCard, SessionHoverCards } from "@/screens/HoverCards";
 import { Hint } from "@/screens/Hint";
 import { parentOf, useFleet } from "@/hooks/useFleet";
+import { sessionKeyOf } from "../../hooks/fleetStore";
 import { SyncHealth } from "./SyncHealth";
 import { NodeSwitcher } from "./NodeSwitcher";
 import { RecentFilter } from "./RecentFilter";
@@ -139,6 +140,7 @@ export function NavPanel({
   syncInline = false,
   railAligned = false,
   morphIcons = false,
+  open = true,
 }: {
   route: Route;
   settings: ReactNode;
@@ -151,6 +153,8 @@ export function NavPanel({
   /** beside the rail, over it or pinned in its place: each row's icon
       sits at the rail's height for it */
   railAligned?: boolean;
+  /** false while a floating panel is hidden */
+  open?: boolean;
 }) {
   const shellMorph = useMorph();
   const { part } = morphIcons ? shellMorph : stillMorph;
@@ -234,7 +238,7 @@ export function NavPanel({
           </p>
           <ul className="px-3">
             {pinned.map((c) => (
-              <SessionLink key={c.sessionId} session={c} current={currentSession} />
+              <SessionLink key={sessionKeyOf(c)} session={c} current={currentSession} />
             ))}
           </ul>
         </Fragment>
@@ -250,7 +254,7 @@ export function NavPanel({
         <div>
           <ul className="px-3">
             {recent.map((c) => (
-              <SessionLink key={c.sessionId} session={c} current={currentSession} />
+              <SessionLink key={sessionKeyOf(c)} session={c} current={currentSession} />
             ))}
           </ul>
           {recent.length === 0 && (
@@ -375,7 +379,7 @@ export function NavPanel({
             ))}
           </div>
           {/* Pinned and Recent are one list to the pointer moving down them */}
-          <SessionHoverCards>
+          <SessionHoverCards suspended={!open}>
             {drawNavRows(sections, drawSection, (id) => (
               <div
                 key={id}
@@ -465,7 +469,8 @@ export function RailFlyout({
     [],
   );
   const hover = mode === "hover" && !peek;
-  const closings = useClosings(peek ? peekOpen : hover ? open : true, portal);
+  const panelOpen = peek ? peekOpen : hover ? open : true;
+  const closings = useClosings(panelOpen, portal);
   /* a menu from the panel draws inside it, so the pointer on the menu is
      inside; when the menu goes away from under the pointer (a choice was
      made), no leave event follows, so the next move outside closes it */
@@ -564,6 +569,7 @@ export function RailFlyout({
               syncRow={!hover}
               railAligned
               morphIcons={mode === "expanded" && !peek}
+              open={panelOpen}
             />
           </NavMenu>
         </div>
@@ -594,10 +600,14 @@ function SessionLink({
   const { actions } = useApp();
   const starter = useFleet((s) => (c.startedBy ? parentOf(s, c) : null));
   const [renaming, setRenaming] = useState(false);
-  const startRename = useCallback(() => setRenaming(true), []);
   /* the row's two menus; its card gives way to either */
   const [menu, setMenu] = useState(false);
   const [actionsOpen, setActionsOpen] = useState(false);
+  const startRename = useCallback(() => {
+    setMenu(false);
+    setActionsOpen(false);
+    setRenaming(true);
+  }, []);
   const title = c.title ?? "Untitled session";
   /* a sub-session, shown in a list ordered by time: marked, not nested */
   const startedBy = c.startedBy
@@ -605,22 +615,33 @@ function SessionLink({
     : null;
   const row =
     "flex h-8 items-center gap-2.5 rounded-lg px-2 text-xs text-muted-foreground transition-colors";
-  const link = renaming ? (
-    <div className={cn(row, "pe-8")}>
-      <ListedSessionStatus session={c} />
-      <span className="min-w-0 flex-1">
-        <RenameField
-          title={title}
-          onRename={async (next) => {
-            await actions.renameSession(c.sessionId, next, c.nodeDid);
-            toast("Renamed");
-          }}
-          onDone={() => setRenaming(false)}
-          className="h-6 w-full px-1.5 md:text-xs"
-        />
-      </span>
-    </div>
-  ) : (
+  if (renaming) {
+    return (
+      <li
+        className="group/row relative"
+        onContextMenu={(e) => {
+          e.stopPropagation();
+          e.nativeEvent.stopPropagation();
+        }}
+      >
+        <div className={row}>
+          <ListedSessionStatus session={c} />
+          <span className="min-w-0 flex-1">
+            <RenameField
+              title={title}
+              onRename={async (next) => {
+                await actions.renameSession(c.sessionId, next, c.nodeDid);
+                toast("Renamed");
+              }}
+              onDone={() => setRenaming(false)}
+              className="h-6 w-full px-1.5 md:text-xs"
+            />
+          </span>
+        </div>
+      </li>
+    );
+  }
+  const link = (
     <a
       href={href({ name: "session", sessionId: c.sessionId, nodeDid: c.nodeDid })}
       aria-current={current === c.sessionId ? "page" : undefined}
@@ -659,17 +680,13 @@ function SessionLink({
       onOpenChange={setMenu}
       trigger={<li className="group/row relative" />}
     >
-      {renaming ? (
-        link
-      ) : (
-        <SessionHoverCard
-          session={c}
-          suspended={menu || actionsOpen}
-          sideOffset={CARD_CLEAR}
-        >
-          {link}
-        </SessionHoverCard>
-      )}
+      <SessionHoverCard
+        session={c}
+        suspended={menu || actionsOpen}
+        sideOffset={CARD_CLEAR}
+      >
+        {link}
+      </SessionHoverCard>
       <NavSessionActions
         session={c}
         onRename={startRename}

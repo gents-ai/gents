@@ -1,5 +1,6 @@
-import type { ReactElement, ReactNode } from "react";
+import { cloneElement, type ReactElement, type ReactNode } from "react";
 import { Ellipsis } from "lucide-react";
+import { useMediaQuery } from "@/lib/media";
 import { Button } from "@gents/ui/components/button";
 import {
   ContextMenu,
@@ -27,9 +28,10 @@ type MenuProps = {
   onOpenChange?: (open: boolean) => void;
 };
 
-/** a nav row's menu, from a right-click, a long press or the menu key: what
-    can be done to the session anywhere, without what belongs to the full
-    list (its started sessions, the one that started it) */
+/** a nav row's menu, from a right-click or the menu key: what can be done to
+    the session anywhere, without what belongs to the full list (its started
+    sessions, the one that started it). Omitted on touch-only layouts where the
+    actions button is always shown and Base UI's trigger would block sheet swipe. */
 export function NavSessionMenu({
   trigger,
   children,
@@ -38,6 +40,8 @@ export function NavSessionMenu({
   onOpenChange: told,
 }: MenuProps & { trigger: ReactElement; children: ReactNode }) {
   const { onRename, finalFocus, onOpenChange } = useRenameFromMenu(start);
+  const noHover = useMediaQuery("(hover: none)");
+  if (noHover) return cloneElement(trigger, undefined, children);
   return (
     <ContextMenu
       onOpenChange={(open) => {

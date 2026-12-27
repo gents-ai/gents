@@ -1,4 +1,11 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { TooltipProvider } from "@gents/ui/components/tooltip";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
@@ -6,7 +13,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { NavPanel, RailFlyout } from "@/app/RailFlyout";
 import { resetListViews } from "@/app/listViews";
-import { resetPreferences } from "@/preferences";
+import { preferences, resetPreferences } from "@/preferences";
+import { sessionKeyOf } from "../src/hooks/fleetStore";
 import { deployment } from "./config-panel-wiring/fixtures";
 import { node, publish, renderIn, renderRouted, testApp } from "./app-fixture";
 
@@ -100,6 +108,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   resetPreferences();
 });
 
@@ -256,5 +265,122 @@ describe("a recent session's menu in the side nav", () => {
     await menuClosed();
     const { menu } = await openActions("Second");
     expect(itemsOf(menu)).toContain("Archive");
+  });
+
+  it("drops an open rename draft when switching between nodes that share a sessionId", async () => {
+    const otherNodeDid = "did:key:z6MkOther";
+    const renameSession = vi.fn().mockResolvedValue(undefined);
+    const onFirst = summary({ sessionId: "shared", nodeDid: NODE, title: "Alpha" });
+    const onOther = summary({
+      sessionId: "shared",
+      nodeDid: otherNodeDid,
+      title: "Beta",
+    });
+    const app = testApp({
+      api: {
+        fetchDesktopSnapshot: vi
+          .fn()
+          .mockResolvedValue({ bootstrap: {}, client: null }),
+        renameSession,
+      },
+      deployments: [
+        node({ sessions: [onFirst] }),
+        node({ nodeDid: otherNodeDid, label: "Other", sessions: [onOther] }),
+      ],
+      selection: { nodeDid: NODE },
+    });
+    /* cover both Pinned and Recent by pinning the shared session on both nodes */
+    preferences.setPinned(sessionKeyOf(onFirst), true);
+    preferences.setPinned(sessionKeyOf(onOther), true);
+    renderIn(
+      app,
+      <TooltipProvider>
+        <NavPanel route={{ name: "sessions" }} settings={null} syncRow={false} />
+      </TooltipProvider>,
+    );
+
+    const { u, menu } = await openActions("Alpha");
+    await u.click(within(menu).getByRole("menuitem", { name: "Rename" }));
+    const field = screen.getByRole("textbox", { name: "Rename Alpha" });
+    await u.type(field, " Draft");
+
+    act(() => app.actions.selectNode(otherNodeDid));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(rowLink("Beta")).toHaveAttribute("href", expect.stringContaining("shared"));
+    expect(renameSession).not.toHaveBeenCalled();
+
+    /* repeat in Recent (unpinned on both nodes) */
+    act(() => {
+      preferences.setPinned(sessionKeyOf(onFirst), false);
+      preferences.setPinned(sessionKeyOf(onOther), false);
+      app.actions.selectNode(NODE);
+    });
+    const recentActions = await openActions("Alpha");
+    await recentActions.u.click(
+      within(recentActions.menu).getByRole("menuitem", { name: "Rename" }),
+    );
+    await recentActions.u.type(
+      screen.getByRole("textbox", { name: "Rename Alpha" }),
+      " Draft",
+    );
+
+    act(() => app.actions.selectNode(otherNodeDid));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(rowLink("Beta")).toHaveAttribute("href", expect.stringContaining("shared"));
+    expect(renameSession).not.toHaveBeenCalled();
+  });
+
+  it("hides actions and keeps native context menu while renaming inside the rail", async () => {
+    const renameSession = vi.fn().mockResolvedValue(undefined);
+    const app = testApp({
+      api: { renameSession },
+      deployments: [node({ sessions: [first, second] })],
+    });
+    renderRouted(app, { name: "sessions" }, (route) => (
+      <TooltipProvider>
+        <RailFlyout route={route} mode="expanded" settings={null}>
+          {null}
+        </RailFlyout>
+      </TooltipProvider>
+    ));
+    const { u, menu } = await openActions("First");
+    await u.click(within(menu).getByRole("menuitem", { name: "Rename" }));
+    const field = screen.getByRole("textbox", { name: "Rename First" });
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(screen.queryByRole("button", { name: "First actions" })).toBeNull();
+
+    await u.type(field, " Draft");
+    const event = new MouseEvent("contextmenu", { bubbles: true, cancelable: true });
+    const notPrevented = field.dispatchEvent(event);
+    expect(notPrevented).toBe(true);
+    expect(screen.queryByRole("menu")).toBeNull();
+    expect(field).toHaveFocus();
+    expect(renameSession).not.toHaveBeenCalled();
+  });
+
+  it("omits the context menu trigger where nothing hovers so touchstart bubbles", () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(
+      (query) =>
+        ({
+          matches: query === "(hover: none)",
+          media: query,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+        }) as unknown as MediaQueryList,
+    );
+    const onTouchStart = vi.fn();
+    const app = testApp({ deployments: [node({ sessions: [first] })] });
+    renderIn(
+      app,
+      <div onTouchStart={onTouchStart}>
+        <TooltipProvider>
+          <NavPanel route={{ name: "sessions" }} settings={null} syncRow={false} />
+        </TooltipProvider>
+      </div>,
+    );
+    const link = rowLink("First");
+    expect(link.closest("li")).not.toHaveAttribute("data-slot", "context-menu-trigger");
+    fireEvent.touchStart(link, { touches: [{ clientX: 200, clientY: 300 }] });
+    expect(onTouchStart).toHaveBeenCalledOnce();
   });
 });
