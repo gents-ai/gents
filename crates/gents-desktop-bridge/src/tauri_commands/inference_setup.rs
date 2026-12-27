@@ -1281,7 +1281,7 @@ mod provider_account_tests {
             .await
             .unwrap();
         let accounts =
-            gents_inference::auth::credential::list_stored_accounts(&runtime.user_access(), node)
+            gents_inference::auth::credential::list_stored_accounts(&access().unwrap(), node)
                 .await
                 .unwrap();
         assert!(accounts
