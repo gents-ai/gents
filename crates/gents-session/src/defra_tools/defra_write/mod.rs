@@ -21,23 +21,35 @@ pub fn field_literal(schema: &str, value: &Value) -> Result<String> {
 const PLACEHOLDER_TOOL_NAME: &str = "defra_write";
 
 #[derive(Debug)]
-pub struct DefraWriteError(anyhow::Error);
+pub struct DefraWriteError {
+    error: anyhow::Error,
+    unconfirmed: bool,
+}
+
+impl DefraWriteError {
+    pub fn unconfirmed(&self) -> bool {
+        self.unconfirmed
+    }
+}
 
 impl std::fmt::Display for DefraWriteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#}", self.0)
+        write!(f, "{:#}", self.error)
     }
 }
 
 impl std::error::Error for DefraWriteError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(self.0.root_cause())
+        Some(self.error.root_cause())
     }
 }
 
 impl From<anyhow::Error> for DefraWriteError {
     fn from(error: anyhow::Error) -> Self {
-        Self(error)
+        Self {
+            error,
+            unconfirmed: false,
+        }
     }
 }
 
@@ -231,6 +243,16 @@ impl BoundedWriteTool {
 
     pub fn with_surface_owner(mut self, owner: String) -> Self {
         self.surface_scope = Some(gents_documents::DatastoreSurfaceScope::SelectedAgent(owner));
+        self
+    }
+
+    pub(crate) fn with_installed_data(
+        mut self,
+        authority: std::sync::Arc<dyn gents_documents::InstalledDataAuthority>,
+    ) -> Self {
+        self.surface_scope = Some(gents_documents::DatastoreSurfaceScope::InstalledPack(
+            authority,
+        ));
         self
     }
 
@@ -615,7 +637,7 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
 
         let (doc_id, document, updated) = if self.client_schema.is_some() {
             self.access
-                .transact_signed_conflict_rebuild("tool.defra_write", |txn| {
+                .transact_signed_conflict_rebuild_with_finality("tool.defra_write", |txn| {
                     let create = &create;
                     let input = &input;
                     let selection = &selection;
@@ -627,7 +649,10 @@ impl gents_loop::tool::Tool for BoundedWriteTool {
                     })
                 })
                 .await
-                .map_err(|error| explain_write_error(collection, error))?
+                .map_err(|failure| DefraWriteError {
+                    error: explain_write_error(collection, failure.error),
+                    unconfirmed: failure.unconfirmed,
+                })?
         } else if self.surface_scope.is_some() || key_filter.is_some() {
             self.access
                 .transact_write("tool.defra_write", |txn| {

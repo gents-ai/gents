@@ -102,9 +102,7 @@ async fn find_surface(
 }
 
 fn manifest_allows_tool(listing: &UxListing, surface: &str, tool: &str) -> bool {
-    listing.data.iter().any(|declared| {
-        declared.surface == surface && declared.tools.iter().any(|name| name == tool)
-    })
+    gents_documents::declares_data_tool(&listing.data, surface, tool)
 }
 
 /// The schema a page document's create is signed against: the application
@@ -113,7 +111,7 @@ fn manifest_allows_tool(listing: &UxListing, surface: &str, tool: &str) -> bool 
 /// supplied the page and its grants also supplies the schema; native
 /// validation of the signed graph refuses one that is not the collection's.
 /// A Gents-managed collection is never signed for a page.
-async fn page_create_schema(access: &ConfigAccess, collection: &str) -> Result<String> {
+pub(super) async fn page_create_schema(access: &ConfigAccess, collection: &str) -> Result<String> {
     anyhow::ensure!(
         !gents_store::schema::catalog::is_runtime_collection(collection),
         "a page writes application collections only; {collection} is managed by Gents"

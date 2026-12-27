@@ -7,6 +7,26 @@ use super::NextCall;
 
 pub mod hosted;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DataOperation {
+    Query,
+    Create,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DataCall {
+    pub coordinate: String,
+    pub digest: String,
+    pub page_id: String,
+    pub surface: String,
+    pub tool: String,
+    pub operation: DataOperation,
+    #[serde(default)]
+    pub args: serde_json::Map<String, serde_json::Value>,
+}
+
 /// Lean `Pack.Operations.Actor`: who signs a pack operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
