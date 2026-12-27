@@ -9,6 +9,7 @@ import {
 import type { RecordedDiff, SessionScope } from "../../lib/recordedFiles";
 import type { ChangedFile } from "@/lib/turnChanges";
 import { useTheme } from "@/preferences";
+import { useWrap } from "./changes";
 import { DiffWorkers } from "./diffWorkers";
 import { optionsFor, TOKENS } from "./pierreDiff";
 
@@ -48,6 +49,7 @@ export default function RecordedDiffView({
     [key, file.path, diff],
   );
   const theme = useTheme();
+  const wrap = useWrap();
   if (diff.kind === "unavailable")
     return (
       <p className="px-3 py-3 text-sm text-muted-foreground">
@@ -67,7 +69,7 @@ export default function RecordedDiffView({
         This file was not changed.
       </p>
     );
-  const options = optionsFor(theme, whole ? "whole-file" : "file");
+  const options = optionsFor(theme, whole ? "whole-file" : "file", wrap);
   return (
     <DiffWorkers>
       <div style={TOKENS}>

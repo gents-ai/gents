@@ -76,7 +76,7 @@ export const changesView = {
 };
 
 /* The panel's file list stays as the reader left it, across turns; its
-   width, dragged, on this device. */
+   width, dragged, and whether long lines wrap, on this device. */
 const WIDTH_KEY = "gents.changes.fileListWidth";
 const savedWidth = () => {
   try {
@@ -86,14 +86,34 @@ const savedWidth = () => {
     return null;
   }
 };
+const WRAP_KEY = "gents.changes.wrap";
+const savedWrap = () => {
+  try {
+    return localStorage.getItem(WRAP_KEY) !== "off";
+  } catch {
+    return true;
+  }
+};
 const layout = createStore(() => ({
   fileList: true,
+  wrap: savedWrap(),
   width: savedWidth() as number | null,
 }));
 
 export const toggleFileList = () => layout.setState((s) => ({ fileList: !s.fileList }));
 
 export const useFileListOpen = () => useStore(layout, (s) => s.fileList);
+
+export const useWrap = () => useStore(layout, (s) => s.wrap);
+
+export function toggleWrap() {
+  const wrap = !layout.getState().wrap;
+  layout.setState({ wrap });
+  try {
+    if (wrap) localStorage.removeItem(WRAP_KEY);
+    else localStorage.setItem(WRAP_KEY, "off");
+  } catch {}
+}
 
 export const useFileListWidth = () => useStore(layout, (s) => s.width);
 
@@ -126,5 +146,5 @@ export const useChosenPath = (scope: SessionScope, turn: string) =>
 export const resetChangesView = () => {
   store.setState({}, true);
   loaded.setState({}, true);
-  layout.setState({ fileList: true, width: null });
+  layout.setState({ fileList: true, wrap: true, width: null });
 };

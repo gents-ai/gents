@@ -16,6 +16,7 @@ import { PanelEmpty } from "./PanelEmpty";
 import { ReviewSurface } from "./ReviewSurface";
 import { TurnDiffs } from "./TurnDiffs";
 import { TurnPicker } from "./TurnPicker";
+import { WrapButton } from "./WrapButton";
 
 export function ChangesSurface({ sessionId }: SurfaceContext) {
   const nodeDid = useSelectedSessionValue((session) =>
@@ -66,6 +67,7 @@ function TurnSurface({
     <div className="@container flex h-full min-h-0 flex-col">
       <div className="flex items-center justify-between gap-2 border-b border-border py-1.5 pr-2 pl-3 text-xs text-muted-foreground">
         <TurnPicker scope={scope} turn={shown.turn} />
+        <WrapButton />
         {reviewing && (
           <Button variant="ghost" size="sm" onClick={() => changesView.review(scope)}>
             Review all changes
