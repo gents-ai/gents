@@ -62,6 +62,7 @@ import { ListedSessionStatus } from "./SessionStatus";
 import { StartedCount, startedCount } from "./StartedCount";
 import { SessionFilters, matchesView } from "./SessionFilters";
 import { emptyFilter, hasFilter } from "@/lib/session-filter";
+import { sessionTask } from "@/lib/session-task";
 import { sessionRows, type SessionRow as Row } from "@/lib/session-rows";
 import {
   REVEAL_EVENT,
@@ -684,6 +685,7 @@ const SessionRow = memo(function SessionRow({
   const startRename = useCallback(() => setRenaming(true), []);
   const condensed = depth > 0;
   const count = startedCount({ started, running, failed, stopped });
+  const ran = sessionTask(session, Boolean(parent));
   return (
     <li
       {...attributes}
@@ -719,17 +721,13 @@ const SessionRow = memo(function SessionRow({
         <ListedSessionStatus session={session} />
         <div className="min-w-0">
           <div className="flex min-w-0 items-center gap-1.5 text-sm">
-            {(session.taskOrigin || session.taskId) && (
+            {ran && (
               <Play
                 className="relative z-10 size-3.5 shrink-0 text-muted-foreground"
                 role="img"
-                aria-label={`${parent ? "From task" : "Started by"} ${session.taskOrigin?.taskName ?? session.taskName ?? "a task"}`}
+                aria-label={ran.label}
               >
-                <title>
-                  {parent ? "From task" : "Started by"}{" "}
-                  {session.taskOrigin?.taskName ?? session.taskName ?? "a task"}
-                  {session.triggerKind ? ` · ${session.triggerKind}` : ""}
-                </title>
+                <title>{ran.label}</title>
               </Play>
             )}
             {parent && (

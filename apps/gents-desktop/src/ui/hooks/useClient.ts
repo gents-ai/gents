@@ -22,8 +22,9 @@ import { usePinnedSessions } from "@/preferences";
 import { useListViews } from "../app/listViews";
 import { passes } from "../lib/session-filter";
 
-import { recentFolders, sessionFolder } from "../../hooks/chatFolders";
+import { recentFolders, sessionFolder, takesFolder } from "../../hooks/chatFolders";
 import { useIncompatibleHome } from "../../hooks/useIncompatibleHome";
+import { canPickDirectory } from "../../lib/nativeShell";
 import { useApp, useView } from "../app/AppContext";
 import { configIsRead, isLocalNode } from "../lib/firstRun";
 import { connectionLine } from "../lib/nodeConnection";
@@ -193,6 +194,15 @@ export function useChatFolder() {
   return useFleet((fleet) =>
     sessionFolder(folders, fleet, homeDid, nodeDid, sessionId),
   );
+}
+
+/** Whether the composer offers a folder: only the native app picks one, and
+    only for this computer's own node. */
+export function useFolderOffered() {
+  const nodeDid = useSelectedNodeDid();
+  const homeDid = useHomeDid();
+  const taken = useFleet((fleet) => takesFolder(fleet, homeDid, nodeDid));
+  return taken && canPickDirectory();
 }
 
 export function useRecentFolders() {

@@ -255,6 +255,16 @@ fn a_paste_sends_as_one_message_with_its_lines() {
 const SIX_LINES: &str = "1\n2\n3\n4\n5\n6";
 const BADGE: &str = "[Pasted text #1 +6 lines]";
 
+#[test]
+fn a_paste_containing_a_later_badge_is_sent_verbatim() {
+    let mut app = App::new(Regular, 132, 36);
+    let first = format!("literal [Pasted text #2 +6 lines]\n{SIX_LINES}");
+    app.handle(Event::Paste(first.clone()));
+    type_text(&mut app, " / ");
+    app.handle(Event::Paste(SIX_LINES.to_string()));
+    assert_eq!(app.tabs[0].input.sent(), format!("{first} / {SIX_LINES}"));
+}
+
 /// `a [badge] b` after `keys`, with `|` typed where the cursor is, and what it sends.
 fn around_a_badge(keys: &str) -> (String, String) {
     let mut app = App::new(Regular, 132, 36);

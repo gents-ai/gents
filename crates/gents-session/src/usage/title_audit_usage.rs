@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result};
+use gents_protocol::document_query::{fields::inference_call, Filter, Query, Selection};
 use gents_protocol::request_admission::RequestPurpose;
 use gents_protocol::row::AgentRequestRow;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
@@ -30,6 +31,9 @@ pub enum TitleUsageError {
 }
 
 type UsageResult<T> = std::result::Result<T, TitleUsageError>;
+
+const GOAL_USAGE_REQUEST_BATCH: usize = 128;
+const CALL_USAGE_FIELDS: &str = "_docID node_did call_id request_doc_id request_id backend_id call_state ended_at prompt_tokens completion_tokens cached_input_tokens cache_creation_input_tokens reasoning_output_tokens provider_total_tokens usage_completeness";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuditUsageTokens {
@@ -317,29 +321,31 @@ pub async fn session_goal_usage_from_rows(
             request.request_id.clone(),
         );
     }
-    if request_ids.is_empty() {
-        return Ok(gents_protocol::session_token_usage::SessionTokenUsage {
-            input: 0,
-            output: 0,
-            total: 0,
-        });
+    if requests.is_empty() {
+        return project_goal_catalog(&request_ids, Vec::new());
     }
-    let docs = request_ids
-        .keys()
-        .map(|doc| format!("\"{}\"", escape_graphql_string(doc)))
-        .collect::<Vec<_>>()
-        .join(", ");
     let session = one_session(&requests)?;
-    let filed = gents_protocol::session::filed_under_filter(node_did, session);
-    let response = txn.execute(&format!(
-        r#"{{ InferenceCall(filter: {{ node_did: {{ _eq: "{}" }}, request_doc_id: {{ _in: [{docs}] }}, {filed} }}) {{ _docID node_did call_id request_doc_id request_id backend_id call_state ended_at prompt_tokens completion_tokens cached_input_tokens cache_creation_input_tokens reasoning_output_tokens provider_total_tokens usage_completeness }} }}"#,
-        escape_graphql_string(node_did),
-    )).await?;
-    let raw_calls = response
-        .pointer("/data/InferenceCall")
-        .and_then(serde_json::Value::as_array)
-        .context("goal usage query omitted InferenceCall rows")?;
-    project_goal_catalog(&request_ids, decode_calls_for_node(raw_calls, node_did)?)
+    let request_docs = request_ids.keys().collect::<Vec<_>>();
+    let mut calls = Vec::new();
+    for docs in request_docs.chunks(GOAL_USAGE_REQUEST_BATCH) {
+        let query = Query::select(Selection::owned(CALL_USAGE_FIELDS))
+            .filter(Filter::eq(inference_call::NODE_DID, node_did))
+            .filter(gents_protocol::document_query::filed_under_session(
+                node_did, session,
+            ))
+            .filter(Filter::any_of(
+                inference_call::REQUEST_DOC_ID,
+                docs.iter().copied(),
+            ))
+            .render();
+        let response = txn.run(&query).await?;
+        let raw_calls = response
+            .pointer("/data/InferenceCall")
+            .and_then(serde_json::Value::as_array)
+            .context("goal usage query omitted InferenceCall rows")?;
+        calls.extend(decode_calls_for_node(raw_calls, node_did)?);
+    }
+    project_goal_catalog(&request_ids, calls)
 }
 
 /// The one session a usage read's requests belong to.
@@ -496,7 +502,7 @@ async fn load_parent_catalog(
         .join(", ");
     let response = access.execute_read(
         &format!(
-            r#"{{ InferenceCall(filter: {{ request_doc_id: {{ _in: [{docs}] }}, {filed} }}) {{ _docID node_did call_id request_doc_id request_id backend_id call_state ended_at prompt_tokens completion_tokens cached_input_tokens cache_creation_input_tokens reasoning_output_tokens provider_total_tokens usage_completeness }} }}"#
+            r#"{{ InferenceCall(filter: {{ request_doc_id: {{ _in: [{docs}] }}, {filed} }}) {{ {CALL_USAGE_FIELDS} }} }}"#
         ),
     )
     .await?;
@@ -518,6 +524,88 @@ async fn load_parent_catalog(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[nuclei::test]
+    async fn goal_usage_includes_calls_across_physical_request_batches() {
+        use gents_store::config_client::ConfigAccess;
+        use gents_store::test_support::TestStore;
+
+        let db = TestStore::start(
+            "goal-usage-batches",
+            crate::test_support::no_lifecycle_plugins(),
+        )
+        .await;
+        let node_did = db.did();
+        let requests = (0..=GOAL_USAGE_REQUEST_BATCH)
+            .map(|index| {
+                format!(
+                    r#"{{node_did: "{node_did}", session_id: "session", request_id: "request-{index}", purpose: "normal"}}"#
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let root: identity::Did = node_did.parse().unwrap();
+        let mutation = format!(
+            "mutation {{ create_AgentRequest(input: [{requests}]) {{ _docID request_id }} }}"
+        );
+        let mut requests: Vec<AgentRequestRow> =
+            ConfigAccess::local_as(db.node.clone(), root.clone())
+                .transact_write("test.goal_usage.requests", |txn| {
+                    let mutation = &mutation;
+                    Box::pin(async move {
+                        let mutation =
+                            gents_store::test_support::filed_rows_in_txn(txn, mutation).await;
+                        let response = txn.execute(&mutation).await?;
+                        gents_store::graphql::mutation_documents(&response, "create_AgentRequest")?
+                            .context("fixture requests were not created")?
+                            .iter()
+                            .cloned()
+                            .map(serde_json::from_value)
+                            .collect::<Result<_, _>>()
+                            .context("decoding created fixture requests")
+                    })
+                })
+                .await
+                .unwrap();
+        assert_eq!(requests.len(), GOAL_USAGE_REQUEST_BATCH + 1);
+        requests.sort_by(|a, b| a.doc_id.cmp(&b.doc_id));
+        let add_call = |request: &AgentRequestRow, logical: &str, call_id: &str| {
+            let doc = request.doc_id.as_deref().unwrap();
+            format!(
+                r#"mutation {{ create_InferenceCall(input: {{ call_id: "{call_id}", request_doc_id: "{doc}", request_id: "{logical}", backend_id: "backend", call_state: "completed", node_did: "{node_did}", prompt_tokens: 11, completion_tokens: 7 }}) {{ _docID }} }}"#
+            )
+        };
+        let read = || {
+            ConfigAccess::transact_local_readonly(
+                &db.node,
+                Some(root.clone()),
+                "test.goal_usage.batches",
+                |txn| {
+                    Box::pin(async move {
+                        Ok::<_, anyhow::Error>(
+                            load_session_goal_usage(txn, node_did, "session").await,
+                        )
+                    })
+                },
+            )
+        };
+        let first = &requests[0];
+        let last = &requests[GOAL_USAGE_REQUEST_BATCH];
+        write_call(&db.node, &add_call(last, &last.request_id, "last")).await;
+        let usage = read().await.unwrap().unwrap();
+        assert_eq!((usage.input, usage.output, usage.total), (11, 7, 18));
+
+        write_call(&db.node, &add_call(first, &first.request_id, "first")).await;
+        let usage = read().await.unwrap().unwrap();
+        assert_eq!((usage.input, usage.output, usage.total), (22, 14, 36));
+
+        write_call(&db.node, &add_call(last, &first.request_id, "mismatched")).await;
+        assert!(matches!(
+            read().await.unwrap(),
+            Err(TitleUsageError::CallLogicalScope)
+        ));
+        db.node.shutdown().await.unwrap();
+    }
 
     #[test]
     fn request_index_rows_preserve_exact_node_usage_and_ignore_malformed_twins() {

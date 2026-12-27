@@ -153,6 +153,15 @@ export function groupTranscript(
   return out;
 }
 
+export const thoughtWords = (text: string) => text.split(/\s+/).filter(Boolean).length;
+
+const SHORT_THOUGHT_WORDS = 12;
+
+export const isShortThought = (text: string) => {
+  const words = thoughtWords(text);
+  return words > 0 && words < SHORT_THOUGHT_WORDS && !text.trim().includes("\n");
+};
+
 export const groupFailures = (members: GroupMember[]) =>
   members.filter((m) => m.kind === "tool" && stepStatus(m.tool) === "failed").length;
 

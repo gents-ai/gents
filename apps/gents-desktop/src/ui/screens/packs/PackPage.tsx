@@ -48,6 +48,7 @@ import {
   sizeOf,
   sourceOf,
   statusOf,
+  storedVersionsOf,
   summaryOf,
   text,
   keepPackPlace,
@@ -364,6 +365,7 @@ export function PackPage({
   const registry = read && read !== "unread" ? read : undefined;
   const installed = installedPacks?.find((p) => p.pack === pack);
   const status = installed ? statusOf(installed) : null;
+  const stored = installed ? storedVersionsOf(installed) : [];
   const checking = node && !local && !request && installedPacks === null;
   const readError = node && !local && !request ? unread : null;
   const shown = installed && !previewing;
@@ -455,6 +457,13 @@ export function PackPage({
             </span>
           </p>
           {readError && <ErrorDetail error={readError} />}
+          {shown && installed.archive_missing && (
+            <p role="alert" className="max-w-prose text-xs text-warning">
+              This node&apos;s pack store no longer holds the archive of the installed
+              version, so it can&apos;t be repaired or reinstalled from the store.
+              Install the pack again to restore it.
+            </p>
+          )}
           {publisher ? (
             <p className="text-xs text-muted-foreground">
               Published by {publisher.yours ? "you" : publisher.name}
@@ -708,6 +717,43 @@ export function PackPage({
         </Section>
       )}
 
+      {shown && stored.length > 0 && (
+        <Section title="Stored on this node">
+          <ul className="grid">
+            {stored.map((v) => (
+              <li key={v.digest} className={ROW}>
+                <span className="w-20 shrink-0 tabular-nums">{v.version}</span>
+                <span
+                  title={v.digest}
+                  className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground"
+                >
+                  {v.digest.replace(/^sha256:/, "").slice(0, 12)}
+                </span>
+                {/* the node resolves a named version from its store before
+                    the registry, so this installs the stored archive */}
+                {local && pack && installed.installed !== v.version && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="-my-1 text-muted-foreground hover:text-foreground"
+                    aria-label={`Install stored ${shortName(pack)} ${v.version}`}
+                    disabled={busy !== null}
+                    onClick={() =>
+                      reviewInstall({
+                        package: `${pack}@${v.version}`,
+                        source: "registry",
+                      })
+                    }
+                  >
+                    Install
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
       {versions.length > 0 && (
         <Section title="Versions">
           <ul className="grid">
@@ -719,6 +765,7 @@ export function PackPage({
                     v.publishedAt && day(v.publishedAt),
                     installed?.installed === v.version && "Installed",
                     v.version === latest && "Latest",
+                    stored.some((s) => s.version === v.version) && "Stored",
                   ]
                     .filter(Boolean)
                     .join(" · ")}
