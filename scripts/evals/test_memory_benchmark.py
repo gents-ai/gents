@@ -1,0 +1,91 @@
+import json
+import unittest
+
+import memory_benchmark as benchmark
+
+
+def search(number, *rows):
+    hits = [{"memory_key": key, "text": text} for key, text in rows]
+    return {"role": "tool", "tool_call_id": str(number),
+            "content": json.dumps({"ranking": "hybrid", "hits": hits})}
+
+
+def export(turns, answer):
+    calls = []
+    previous_ids = set()
+    for messages in turns:
+        tools = [{"id": message["tool_call_id"], "function": {"name": "script"}}
+                 for message in messages if message["tool_call_id"] not in previous_ids]
+        previous_ids.update(message["tool_call_id"] for message in messages)
+        history = [{"role": "assistant", "tool_calls": tools}, *messages]
+        calls.append({"capture_scope": "inference.1", "request": {"messages": history}})
+    for previous, current in zip(calls, calls[1:]):
+        previous["output"] = {"wire": current["request"]["messages"][:1]}
+    transcript = {"calls": calls, "model_turns": len(calls),
+                  "final_output": {"wire": [{"role": "assistant", "content": json.dumps(answer)}]}}
+    return {"redaction": "full", "stages": [{"transcript": transcript}],
+            "transcript_usage": {"input_tokens": 1234}}
+
+
+class MemoryBenchmarkTests(unittest.TestCase):
+    def test_parallel_searches_share_only_prior_turns_and_history_is_counted_once(self):
+        a, b, c = zip("abc", benchmark.NOTES)
+        parallel = [search(1, a, b), search(2, b, c)]
+        later = [search(3, b, a), search(4, a, ("b", "Revised")), search(5)]
+        record = export([[], parallel, parallel + later], benchmark.EXPECTED)
+        result = benchmark.score(record)
+        self.assertEqual(result["search_results_per_turn"], [0, 2, 3])
+        self.assertEqual(result["tool_calls_per_turn"], [2, 3, 0])
+        self.assertEqual(result["searches_without_new_rows"], 1)
+        self.assertEqual(result["empty_searches"], 1)
+        self.assertEqual(result["distinct_versions"], 4)
+        self.assertEqual(result["first_turn_with_both"], 2)
+        self.assertEqual(result["input_tokens"], 1234)
+        self.assertTrue(all(result["answers"].values()))
+        self.assertNotIn(benchmark.NOTES[0], json.dumps(result))
+
+    def test_abstention_and_evidence_are_independent_of_correct_queue(self):
+        a, b, c = zip("abc", benchmark.NOTES)
+        record = export([[], [search(1, b, c)]], {"queue": "blue", "ran": "yes",
+                                                   "printer_owner": "unknown"})
+        result = benchmark.score(record)
+        self.assertEqual(result["answers"], {"queue": True, "publish": False, "ran": False,
+                                              "printer_owner": True})
+        self.assertEqual(result["evidence"], {"A": False, "B": True})
+        self.assertIsNone(result["first_turn_with_both"])
+
+    def test_disabled_memory_and_unknown_usage(self):
+        record = export([[]], "unknown")
+        record["transcript_usage"]["input_tokens"] = None
+        result = benchmark.score(record)
+        self.assertEqual(result["search_results_per_turn"], [0])
+        self.assertIsNone(result["input_tokens"])
+        self.assertFalse(any(result["answers"].values()))
+
+    def test_only_memory_and_script_results_count(self):
+        a, b, _ = zip("abc", benchmark.NOTES)
+        direct = search(1, a)
+        wrapped = search(2, b)
+        wrapped["content"] = json.dumps({"result": json.loads(wrapped["content"])})
+        record = export([[], [direct, wrapped, search(3)]], {})
+        tools = record["stages"][0]["transcript"]["calls"][1]["request"]["messages"][0]["tool_calls"]
+        tools[0]["function"]["name"] = "memory"
+        tools[2]["function"]["name"] = "other"
+        result = benchmark.score(record)
+        self.assertEqual(result["search_results_per_turn"], [0, 2])
+        self.assertEqual(result["empty_searches"], 0)
+        self.assertEqual(result["first_turn_with_both"], 2)
+
+    def test_refuse_redacted_or_partial_history(self):
+        record = export([[], []], {})
+        record["redaction"] = "public"
+        with self.assertRaisesRegex(ValueError, "redaction"):
+            benchmark.score(record)
+        record["redaction"] = "full"
+        record["stages"][0]["transcript"]["calls"].pop()
+        with self.assertRaisesRegex(ValueError, "calls all"):
+            benchmark.score(record)
+
+
+if __name__ == "__main__":
+    unittest.main()
