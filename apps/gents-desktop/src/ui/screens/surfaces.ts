@@ -1,12 +1,27 @@
-import { FileDiff, Globe, Route, SquareStack, Terminal } from "lucide-react";
+import {
+  FileDiff,
+  Globe,
+  Route,
+  SquareStack,
+  SquareTerminal,
+  Terminal,
+} from "lucide-react";
 import { registerSurface } from "@/app/surfaces";
+import { dockScopeOf, workspace } from "@/app/workspace";
 import { flag } from "@/preferences";
 import { isMacTauriShell } from "../../lib/shellPlatform";
 import { startedUnderId } from "@/hooks/useFleet";
 import { BackgroundSurface } from "./BackgroundCalls";
 import { BrowserSurface, resetBrowser } from "./browser/BrowserSurface";
 import { ChangesSurface } from "./ChangesSurface";
+import {
+  closeShellsWithoutTab,
+  disallowShells,
+  hasShells,
+  resetShells,
+} from "./shells";
 import { startedCount } from "./StartedCount";
+import { TerminalSurface } from "./TerminalSurface";
 import { WorkersSurface } from "./WorkersSurface";
 import { WORKFLOWS_SURFACE, WorkflowsSurface } from "./WorkflowsSurface";
 
@@ -68,5 +83,23 @@ if (flag("browser") && isMacTauriShell()) {
     icon: Globe,
     placements: ["dock"],
     render: BrowserSurface,
+  });
+}
+
+if (!flag("terminal")) {
+  if (hasShells()) disallowShells();
+} else if (hasShells()) {
+  resetShells();
+  registerSurface({
+    id: "terminal",
+    title: "Terminal",
+    icon: SquareTerminal,
+    placements: ["dock"],
+    routes: ["session"],
+    render: TerminalSurface,
+    onClose: () =>
+      closeShellsWithoutTab((sessionId) =>
+        workspace.dock(dockScopeOf("session", sessionId)).tabs.includes("terminal"),
+      ),
   });
 }

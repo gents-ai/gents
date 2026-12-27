@@ -1,0 +1,7 @@
+{
+  "identifier": "terminal",
+  "description": "The main view's Terminal panel runs a shell on this computer. No other view, plugin page or preview may.",
+  "windows": ["main"],
+  "platforms": ["macOS"],
+  "permissions": ["native-terminal"]
+}

@@ -39,7 +39,8 @@
         "preview",
         "product-telemetry",
         "run-on-startup",
-        "scan-qr"
+        "scan-qr",
+        "terminal"
       ]
     }
   },

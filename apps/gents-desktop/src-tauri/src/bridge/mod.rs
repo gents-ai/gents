@@ -19,6 +19,8 @@ mod reveal;
 mod run_on_startup;
 #[cfg(target_os = "macos")]
 mod swipe;
+#[cfg(target_os = "macos")]
+mod terminal;
 #[cfg(desktop)]
 mod tray;
 #[cfg(desktop)]
@@ -135,6 +137,10 @@ pub fn run() {
                 app.path().app_config_dir()?.join("show-in-menu-bar"),
             ));
             #[cfg(target_os = "macos")]
+            app.manage(terminal::Terminals::new(
+                app.path().app_config_dir()?.join("terminal-allowed"),
+            ));
+            #[cfg(target_os = "macos")]
             notifications::setup(app);
             #[cfg(desktop)]
             let main_opens = {
@@ -206,6 +212,15 @@ pub fn run() {
         browser::browser_go,
         browser::browser_close_tab,
         browser::browser_close,
+        terminal::terminal_allow,
+        terminal::terminal_disallow,
+        terminal::terminal_open,
+        terminal::terminal_now,
+        terminal::terminal_input,
+        terminal::terminal_drawn,
+        terminal::terminal_resize,
+        terminal::terminal_close,
+        terminal::terminal_reset,
         product_telemetry::product_telemetry_app_opened,
         product_telemetry::product_telemetry_status,
         product_telemetry::product_telemetry_set_enabled,
@@ -310,6 +325,10 @@ pub fn run() {
         .build(context)
         .expect("error while building tauri application")
         .run(|app, event| {
+            #[cfg(target_os = "macos")]
+            if matches!(event, tauri::RunEvent::Exit) {
+                terminal::end_all(app);
+            }
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen {
                 has_visible_windows,
