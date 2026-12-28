@@ -37,7 +37,12 @@ import {
   type TurnIdentity,
 } from "./turnControl";
 import { nodeOrFirst, nodeOf } from "./fleetStore";
-import { actionFailure, shownFailure } from "./actionFailure";
+import {
+  actionFailure,
+  plainFailure,
+  shownFailure,
+  type ReportFailure,
+} from "./actionFailure";
 import { selection } from "./selectionStore";
 import { heldFor, readSession, writeSession } from "./sessionStore";
 import type { ShellProjection, ShellStores } from "./shellProjection";
@@ -57,7 +62,7 @@ type ChatActionParams = {
     nextSessionId: string | null,
   ) => Promise<DesktopSessionSnapshot | null>;
   refreshSnapshot: () => Promise<void>;
-  reportFailure: (message: string) => void;
+  reportFailure: ReportFailure;
   sendAttachments: SendAttachmentStore;
 };
 
@@ -66,9 +71,9 @@ function queueEditFailure(
   requestIds: string[],
   error: unknown,
   operation: "edit" | "steer" = "edit",
-): string {
+): Parameters<ReportFailure> {
   const doing = operation === "steer" ? "steer the message" : "change pending messages";
-  if (!after || requestIds.length === 0) return actionFailure(doing, error);
+  if (!after || requestIds.length === 0) return plainFailure(doing, error);
   const waiting = new Set((after.pendingQueue ?? []).map((entry) => entry.requestId));
   const taken = new Set([
     ...after.foldedInputs.map((input) => input.requestId),
@@ -76,11 +81,11 @@ function queueEditFailure(
   ]);
   if (requestIds.every((id) => taken.has(id) && !waiting.has(id)))
     return requestIds.length > 1
-      ? "These messages already reached the agent"
-      : "This message already reached the agent";
+      ? ["These messages already reached the agent"]
+      : ["This message already reached the agent"];
   if (operation === "edit" && requestIds.every((id) => waiting.has(id)))
-    return "The queue changed before it was saved";
-  return actionFailure(doing, error);
+    return ["The queue changed before it was saved"];
+  return plainFailure(doing, error);
 }
 
 /** Only an observed state establishes a Goal or its absence (Lean
@@ -437,7 +442,7 @@ export function createChatActions({
       if (!acceptsView() || !selection.acceptsIntent(store, intentGeneration))
         return null;
       chat.resetWorkflow(stores.chat);
-      reportFailure(actionFailure("set the Goal", err));
+      reportFailure(...plainFailure("set the Goal", err));
       return null;
     } finally {
       chat.endSubmission(stores.chat, ownedWorkflow);
@@ -530,7 +535,7 @@ export function createChatActions({
           .then(() => refreshSession(sessionId))
           .catch(() => {});
     } catch (err) {
-      reportFailure(actionFailure(GOAL_CONTROL_DOING[action.kind], err));
+      reportFailure(...plainFailure(GOAL_CONTROL_DOING[action.kind], err));
       throw shownFailure(err);
     }
   }
@@ -564,7 +569,7 @@ export function createChatActions({
     } catch (err) {
       if (!selection.acceptsIntent(store, intentGeneration)) return;
       chat.resetWorkflow(stores.chat);
-      reportFailure(actionFailure("retry the message", err));
+      reportFailure(...plainFailure("retry the message", err));
     } finally {
       chat.endSubmission(stores.chat, ownedWorkflow);
       submissionInFlight = false;
@@ -597,7 +602,7 @@ export function createChatActions({
       session = await refreshSession(sessionId);
     } catch (error) {
       if (selection.acceptsIntent(store, intent) && current())
-        reportFailure(actionFailure("refresh the queue for Steer", error));
+        reportFailure(...plainFailure("refresh the queue for Steer", error));
       return;
     }
     // Do not borrow a queue observed after navigation or a withdrawal/regrant.
@@ -648,7 +653,9 @@ export function createChatActions({
       if (showing()) await refreshSession(request.sessionId);
     } catch (error) {
       const after = showing() ? await refreshSession(request.sessionId) : null;
-      reportFailure(queueEditFailure(after, at < 0 ? [] : requestIds, error, "steer"));
+      reportFailure(
+        ...queueEditFailure(after, at < 0 ? [] : requestIds, error, "steer"),
+      );
       throw shownFailure(error);
     }
   }
@@ -672,7 +679,7 @@ export function createChatActions({
       if (showing()) await refreshSession(request.sessionId);
     } catch (error) {
       const after = showing() ? await refreshSession(request.sessionId) : null;
-      reportFailure(queueEditFailure(after, requestIdsIn(before), error));
+      reportFailure(...queueEditFailure(after, requestIdsIn(before), error));
       throw shownFailure(error);
     }
   }
@@ -706,7 +713,7 @@ export function createChatActions({
       await untilListed(holder, sessionId, (session) => session.title === title);
       if (store.getState().sessionId === sessionId) await refreshSession(sessionId);
     } catch (err) {
-      reportFailure(actionFailure("rename the session", err));
+      reportFailure(...plainFailure("rename the session", err));
       throw shownFailure(err);
     }
   }
@@ -731,7 +738,10 @@ export function createChatActions({
       return receipt;
     } catch (err) {
       reportFailure(
-        actionFailure(archived ? "archive the session" : "unarchive the session", err),
+        ...plainFailure(
+          archived ? "archive the session" : "unarchive the session",
+          err,
+        ),
       );
       throw shownFailure(err);
     }
@@ -772,7 +782,7 @@ export function createChatActions({
       await refreshSnapshot();
       return result;
     } catch (err) {
-      reportFailure(actionFailure("start a branch", err));
+      reportFailure(...plainFailure("start a branch", err));
       throw shownFailure(err);
     }
   }
@@ -792,7 +802,7 @@ export function createChatActions({
         throw new Error("The runtime did not acknowledge the selected request.");
       return receipt;
     } catch (err) {
-      reportFailure(actionFailure("stop", err));
+      reportFailure(...plainFailure("stop", err));
       throw shownFailure(err);
     }
   }

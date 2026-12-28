@@ -30,7 +30,8 @@ import { href } from "@/lib/router";
 import { useStartMessage } from "../EmptyPage";
 import { ThingsToTry } from "../ThingsToTry";
 import { shortName } from "./model";
-import { ErrorDetail, Section } from "./PackCard";
+import { ErrorDetail } from "@/components/ErrorDetail";
+import { Section } from "./PackCard";
 import {
   isPending,
   useDefaultPacks,

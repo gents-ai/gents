@@ -35,6 +35,7 @@ import {
   extractRunMetaForTrial,
   projectEvalTrialTimeline,
 } from "./evalTranscriptAdapter";
+import { toastFailure } from "@/lib/failure";
 
 export type TrialTabStatus = "running" | "passed" | "failed" | "idle";
 
@@ -255,7 +256,7 @@ export function EvalTrialSurface({
       await actions.evalCancel({ nodeDid, runId });
       toast.info(`Cancellation requested for ${runId}`);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toastFailure("cancel the run", error);
     } finally {
       setCancelling(false);
     }
