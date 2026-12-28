@@ -141,6 +141,7 @@ export function AgentsScreen({
   } | null>(null);
   const [removingBusy, setRemovingBusy] = useState(false);
   const pending = useAccessRequests();
+  const [running, setRunning] = useState<string[]>([]);
   const homeDid = useHomeDid();
   const bootstrap = useBootstrap();
   const hidden = useHidden();
@@ -174,7 +175,8 @@ export function AgentsScreen({
   const waiting = (pending ?? []).flatMap((request) => {
     const node = nodes.find((node) => node.nodeDid === request.nodeDid);
     const row = accessRequestRow(request.state, node?.runtimeConnection);
-    return row.standing === "connected" ? [] : [{ request, row }];
+    const key = `${request.nodeDid}:${request.requestId}:${row.action}`;
+    return row.standing === "connected" ? [] : [{ request, row, node, key }];
   });
   const listed = nodes.filter(
     (node) => !waiting.some(({ request }) => request.nodeDid === node.nodeDid),
@@ -315,13 +317,30 @@ export function AgentsScreen({
             )}
             {(g.key !== "hidden" || hiddenOpen) && (
               <ul className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3">
-                {g.requests.map(({ request, row }) => (
+                {g.requests.map(({ request, row, node, key }) => (
                   <PendingNodeRow
-                    key={`${request.requestId}:${row.action}`}
+                    key={key}
                     request={request}
                     row={row}
                     hidden={g.key === "hidden"}
-                  />
+                    busy={running.includes(key)}
+                    setBusy={(busy) =>
+                      setRunning((keys) =>
+                        busy ? [...keys, key] : keys.filter((k) => k !== key),
+                      )
+                    }
+                  >
+                    {node && (
+                      <NodeActions
+                        node={node}
+                        homeDid={homeDid}
+                        hidden={g.key === "hidden"}
+                        onHide={hide}
+                        onRename={setRenaming}
+                        onRemove={setRemoving}
+                      />
+                    )}
+                  </PendingNodeRow>
                 ))}
                 {g.nodes.map((d) => (
                   <AgentRow
@@ -589,14 +608,7 @@ export function RenameDialog({
   );
 }
 
-const AgentRow = memo(function AgentRow({
-  node: d,
-  homeDid,
-  hidden,
-  onHide,
-  onRename,
-  onRemove,
-}: {
+type NodeActionsProps = {
   node: NodeView;
   homeDid: string | null;
   /** left out of the menus on this device */
@@ -604,7 +616,10 @@ const AgentRow = memo(function AgentRow({
   onHide: (node: NodeView, hide: boolean) => void;
   onRename: (peer: { nodeDid: string; label: string }) => void;
   onRemove: (peer: { nodeDid: string; label: string }) => void;
-}) {
+};
+
+const AgentRow = memo(function AgentRow(props: NodeActionsProps) {
+  const { node: d, hidden, homeDid, onHide } = props;
   const {
     stores,
     actions: { reconnectNode },
@@ -737,76 +752,107 @@ const AgentRow = memo(function AgentRow({
       >
         <SlidersHorizontal />
       </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger
-          render={
-            <Button variant="quiet" size="icon-sm" aria-label={`${name} actions`} />
-          }
-        >
-          <EllipsisVertical />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuGroup>
-            <DropdownMenuItem
-              nativeButton={false}
-              render={
-                <a
-                  href={href({
-                    name: "sessions",
-                    nodeDid: d.nodeDid,
-                  })}
-                />
-              }
-            >
-              Open sessions
-            </DropdownMenuItem>
-            <DropdownMenuItem nativeButton={false} render={<a href={config} />}>
-              Configure
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              onClick={() => onRename({ nodeDid: d.nodeDid, label: d.label })}
-            >
-              Rename
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => void check()}>
-              Check connection
-            </DropdownMenuItem>
-            <DropdownMenuItem onClick={() => onHide(d, !hidden)}>
-              {hidden ? "Show in menus" : "Hide from menus"}
-            </DropdownMenuItem>
-          </DropdownMenuGroup>
-          {!isLocalNode(d, homeDid) && (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuItem
-                  variant="destructive"
-                  onClick={() =>
-                    onRemove({
-                      nodeDid: d.nodeDid,
-                      label: d.label,
-                    })
-                  }
-                >
-                  Remove connection
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-            </>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <NodeActions {...props} config={config} check={check} />
     </li>
   );
 });
+
+function NodeActions({
+  node: d,
+  homeDid,
+  hidden,
+  onHide,
+  onRename,
+  onRemove,
+  config,
+  check,
+}: NodeActionsProps & {
+  config?: string;
+  check?: () => Promise<void>;
+}) {
+  const name = d.node.displayName ?? d.label;
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button variant="quiet" size="icon-sm" aria-label={`${name} actions`} />
+        }
+      >
+        <EllipsisVertical />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuGroup>
+          {config && (
+            <>
+              <DropdownMenuItem
+                nativeButton={false}
+                render={
+                  <a
+                    href={href({
+                      name: "sessions",
+                      nodeDid: d.nodeDid,
+                    })}
+                  />
+                }
+              >
+                Open sessions
+              </DropdownMenuItem>
+              <DropdownMenuItem nativeButton={false} render={<a href={config} />}>
+                Configure
+              </DropdownMenuItem>
+            </>
+          )}
+          <DropdownMenuItem
+            onClick={() => onRename({ nodeDid: d.nodeDid, label: d.label })}
+          >
+            Rename
+          </DropdownMenuItem>
+          {check && (
+            <DropdownMenuItem onClick={() => void check()}>
+              Check connection
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onClick={() => onHide(d, !hidden)}>
+            {hidden ? "Show in menus" : "Hide from menus"}
+          </DropdownMenuItem>
+        </DropdownMenuGroup>
+        {!isLocalNode(d, homeDid) && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuGroup>
+              <DropdownMenuItem
+                variant="destructive"
+                onClick={() =>
+                  onRemove({
+                    nodeDid: d.nodeDid,
+                    label: d.label,
+                  })
+                }
+              >
+                Remove connection
+              </DropdownMenuItem>
+            </DropdownMenuGroup>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 
 function PendingNodeRow({
   request: r,
   row: { standing, connection, action },
   hidden,
+  busy,
+  setBusy,
+  children,
 }: {
   request: ClientAccessRequestView;
   row: ReturnType<typeof accessRequestRow>;
   hidden: boolean;
+  busy: boolean;
+  setBusy: (busy: boolean) => void;
+  children: React.ReactNode;
 }) {
   const {
     api,
@@ -817,7 +863,6 @@ function PendingNodeRow({
     (runtime) => runtime.nodeDid === r.nodeDid,
   );
   const address = saved?.graphql;
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const name = saved?.label || r.nodeDid;
   const failure = accessFailure(standing, name);
@@ -873,35 +918,39 @@ function PendingNodeRow({
             {error}
           </p>
         )}
-        {available && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={busy}
-            onClick={() => void run()}
-          >
-            {check
-              ? busy
-                ? "Checking…"
-                : "Check connection"
-              : busy
-                ? "Requesting…"
-                : "Request access again"}
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2 py-1">
+          {available && (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => void run()}
+            >
+              {check
+                ? busy
+                  ? "Checking…"
+                  : "Check connection"
+                : busy
+                  ? "Requesting…"
+                  : "Request access again"}
+            </Button>
+          )}
+          {hidden && (
+            <Button
+              variant="outline"
+              size="sm"
+              aria-label={`Show ${name}`}
+              onClick={() => preferences.setNodeHidden(r.nodeDid, false)}
+            >
+              Show
+            </Button>
+          )}
+        </div>
         <p className="truncate font-mono text-[11px] text-muted-foreground">
           {r.requestId}
         </p>
       </div>
-      {hidden && (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => preferences.setNodeHidden(r.nodeDid, false)}
-        >
-          Show
-        </Button>
-      )}
+      {children}
     </li>
   );
 }

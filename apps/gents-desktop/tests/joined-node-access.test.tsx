@@ -167,21 +167,74 @@ describe("runtime access recovery", () => {
     expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
   });
 
-  it("lists a hidden pending node only once and lets the user show it", async () => {
+  it("keeps a hidden node's check in flight when shown", async () => {
+    localStorage.removeItem("gents.config.packGroups.nodes");
     preferences.setNodeHidden(other, true);
-    const app = testApp({
-      api: { reconnectNode: vi.fn() },
-      snapshot: pair("connecting", "refused"),
-    });
+    const answer = deferred<string>();
+    const api = {
+      reconnectNode: vi.fn(() => answer.promise),
+      fetchDesktopSnapshot: vi.fn().mockResolvedValue(pair("connecting", "connected")),
+    };
+    const app = testApp({ api, snapshot: pair("connecting", "refused") });
     renderIn(app, <AgentsScreen />);
     expect(screen.getByRole("heading", { name: "Remote nodes 1" })).toBeVisible();
     const hidden = screen.getByRole("button", { name: "Hidden 1" });
-    if (hidden.getAttribute("aria-expanded") === "false") await userEvent.click(hidden);
+    expect(hidden).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(hidden);
     const row = screen.getByText("other-pending").closest("li")!;
-    expect(within(row).getByRole("button", { name: "Check connection" })).toBeEnabled();
-    await userEvent.click(within(row).getByRole("button", { name: "Show" }));
+    await userEvent.click(
+      within(row).getByRole("button", { name: "Check connection" }),
+    );
+    await userEvent.click(within(row).getByRole("button", { name: "Show Other node" }));
     expect(screen.getByRole("heading", { name: "Remote nodes 2" })).toBeVisible();
     expect(screen.getAllByTestId("pending-node")).toHaveLength(2);
+    expect(screen.getByRole("button", { name: "Checking…" })).toBeDisabled();
+    await act(async () => answer.resolve("connected"));
+    expect(api.reconnectNode.mock.calls).toEqual([[other]]);
+    expect(screen.getByRole("link", { name: "Other node sessions" })).toBeVisible();
+  });
+
+  it("keeps connection management for a hidden, refused node", async () => {
+    localStorage.removeItem("gents.config.packGroups.nodes");
+    preferences.setNodeHidden(remote, true);
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    const api = { removeRuntime: vi.fn(), requestRuntimeAccess: vi.fn() };
+    const app = testApp({ api, snapshot: snapshot("pending", "refused") });
+    renderIn(app, <AgentsScreen />);
+    await user.click(screen.getByRole("button", { name: "Hidden 1" }));
+    await user.click(screen.getByRole("button", { name: "Shared node actions" }));
+    expect(await screen.findByRole("menuitem", { name: "Rename" })).toBeVisible();
+    await user.click(screen.getByRole("menuitem", { name: "Remove connection" }));
+    const confirmation = await screen.findByRole("alertdialog");
+    expect(confirmation).toHaveTextContent("Remove Shared node?");
+    await user.click(
+      within(confirmation).getByRole("button", { name: "Keep connection" }),
+    );
+    expect(api.removeRuntime).not.toHaveBeenCalled();
+    expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
+  });
+
+  it("keeps an explicit re-request busy when Hidden closes and reopens", async () => {
+    localStorage.removeItem("gents.config.packGroups.nodes");
+    preferences.setNodeHidden(remote, true);
+    const answer = deferred<ClientAccessRequestView>();
+    const app = testApp({ snapshot: snapshot("revoked", "refused") });
+    const ask = vi
+      .spyOn(app.actions, "requestRuntimeAccess")
+      .mockReturnValue(answer.promise);
+    renderIn(app, <AgentsScreen />);
+    const hidden = screen.getByRole("button", { name: "Hidden 1" });
+    await userEvent.click(hidden);
+    await userEvent.click(screen.getByRole("button", { name: "Request access again" }));
+    await userEvent.click(hidden);
+    await userEvent.click(hidden);
+    const busy = screen.getByRole("button", { name: "Requesting…" });
+    expect(busy).toBeDisabled();
+    await userEvent.click(busy);
+    expect(ask.mock.calls).toEqual([[address]]);
+    await act(async () =>
+      answer.resolve(snapshot("pending").client!.accessRequests[0]!),
+    );
   });
 
   it("never offers a fleet-wide or unsupported connection check", () => {
@@ -263,6 +316,7 @@ describe("runtime access recovery", () => {
     await userEvent.click(check);
     expect(check).toBeEnabled();
     expect(app.stores.client.getState().error).toContain("Snapshot unavailable");
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.getByTestId("pending-node")).toHaveTextContent("Connection: Refused");
     expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
   });
