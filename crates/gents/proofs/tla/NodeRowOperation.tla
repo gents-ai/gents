@@ -2,9 +2,9 @@
 \* lean: ClientRuntimeAccess.rowOperation
 \* crates: none
 \* paths: apps/gents-desktop/src/ui/screens/AgentsScreen.tsx, apps/gents-desktop/src/hooks/nodeOperation.ts
-\* An explicit request resolves the address before saving the connection.
-\* Navigation or moving a row can remount it before the save. A confirmed
-\* removal must not be undone by that outstanding request.
+\* The retained row’s Request access again resolves an address before saving.
+\* A navigation or ready snapshot can replace the row in between. A removal
+\* from the ordinary node row must not be undone by that outstanding request.
 EXTENDS LeanDecision_ClientRuntimeAccess
 CONSTANTS KeepOnRemount, GuardRemoval
 VARIABLES pending, occupied, removed, saved

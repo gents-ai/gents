@@ -20,16 +20,16 @@ export function nodeOperation(op: NodeOperation | undefined, intent: string | nu
   };
 }
 
-/** Claim before the first await, including address discovery. Dialog and
-    menu actions (no request intent) report their own errors. */
+/** Claim the request row before the first await, including address discovery. */
 export async function runNodeOperation(
   store: ClientStore,
   nodeDid: string,
-  intent: string | null,
-  work: () => Promise<unknown>,
+  intent: string,
+  requestAgain: boolean,
+  work: () => Promise<void>,
 ) {
   const current = store.getState().nodeOperations.get(nodeDid);
-  if (nodeOperation(current, intent).disabled) return false;
+  if (nodeOperation(current, intent).disabled) return;
   function publish(op: NodeOperation | null) {
     store.setState(({ nodeOperations }) => {
       const next = new Map(nodeOperations);
@@ -38,17 +38,11 @@ export async function runNodeOperation(
       return { nodeOperations: next };
     });
   }
-  publish({ intent, error: null });
+  publish({ intent, requestAgain, error: null });
   try {
     await work();
+    publish(null);
   } catch (cause) {
-    if (intent === null) {
-      publish(null);
-      throw cause;
-    }
-    publish({ intent, error: errorText(cause) });
-    return false;
+    publish({ intent, requestAgain, error: errorText(cause) });
   }
-  publish(null);
-  return true;
 }

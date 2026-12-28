@@ -167,31 +167,54 @@ describe("runtime access recovery", () => {
     expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
   });
 
-  it("keeps a hidden node's check in flight when shown", async () => {
-    localStorage.removeItem("gents.config.packGroups.nodes");
-    preferences.setNodeHidden(other, true);
-    const answer = deferred<string>();
+  it("keeps an independent failure when the other node's check refreshes the fleet", async () => {
+    const first = deferred<string>();
+    const second = deferred<string>();
     const api = {
-      reconnectNode: vi.fn(() => answer.promise),
-      fetchDesktopSnapshot: vi.fn().mockResolvedValue(pair("connecting", "connected")),
+      reconnectNode: vi.fn((did: string) =>
+        did === remote ? first.promise : second.promise,
+      ),
+      fetchDesktopSnapshot: vi.fn().mockResolvedValue(pair("connected", "refused")),
+      requestRuntimeAccess: vi.fn(),
     };
     const app = testApp({ api, snapshot: pair("connecting", "refused") });
+    renderIn(app, <AgentsScreen />);
+    for (const id of ["request-retained", "other-pending"]) {
+      const row = screen.getByText(id).closest("li")!;
+      await userEvent.click(
+        within(row).getByRole("button", { name: "Check connection" }),
+      );
+    }
+    expect(api.reconnectNode.mock.calls).toEqual([[remote], [other]]);
+    await act(async () => second.reject(new Error("Other check failed")));
+    expect(screen.getByRole("alert")).toHaveTextContent("Other check failed");
+    await act(async () => first.resolve("connected"));
+    expect(screen.getByRole("link", { name: "Shared node sessions" })).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("Other check failed");
+    expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
+  });
+
+  it("keeps a hidden deployment out of Remote until shown", async () => {
+    localStorage.removeItem("gents.config.packGroups.nodes");
+    preferences.setNodeHidden(other, true);
+    const app = testApp({
+      api: { reconnectNode: vi.fn() },
+      snapshot: pair("connecting", "refused"),
+    });
     renderIn(app, <AgentsScreen />);
     expect(screen.getByRole("heading", { name: "Remote nodes 1" })).toBeVisible();
     const hidden = screen.getByRole("button", { name: "Hidden 1" });
     expect(hidden).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(hidden);
-    const row = screen.getByText("other-pending").closest("li")!;
-    await userEvent.click(
-      within(row).getByRole("button", { name: "Check connection" }),
-    );
-    await userEvent.click(within(row).getByRole("button", { name: "Show Other node" }));
+    expect(screen.queryByText("other-pending")).toBeNull();
+    expect(screen.getByRole("button", { name: "Other node actions" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Show" }));
     expect(screen.getByRole("heading", { name: "Remote nodes 2" })).toBeVisible();
-    expect(screen.getAllByTestId("pending-node")).toHaveLength(2);
-    expect(screen.getByRole("button", { name: "Checking…" })).toBeDisabled();
-    await act(async () => answer.resolve("connected"));
-    expect(api.reconnectNode.mock.calls).toEqual([[other]]);
-    expect(screen.getByRole("link", { name: "Other node sessions" })).toBeVisible();
+    const shown = screen.getByText("other-pending").closest("li")!;
+    expect(shown).toHaveTextContent("Connection: Refused");
+    expect(
+      within(shown).getByRole("button", { name: "Check connection" }),
+    ).toBeEnabled();
   });
 
   it("keeps connection management for a hidden, refused node", async () => {
@@ -214,30 +237,22 @@ describe("runtime access recovery", () => {
     expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
   });
 
-  it("keeps an explicit re-request busy when Hidden closes and reopens", async () => {
-    localStorage.removeItem("gents.config.packGroups.nodes");
-    preferences.setNodeHidden(remote, true);
-    const answer = deferred<ClientAccessRequestView>();
-    const app = testApp({ snapshot: snapshot("revoked", "refused") });
-    const ask = vi
-      .spyOn(app.actions, "requestRuntimeAccess")
-      .mockReturnValue(answer.promise);
+  it("does not turn a check gesture into a request when the answer changes", async () => {
+    const api = { reconnectNode: vi.fn(), requestRuntimeAccess: vi.fn() };
+    const app = testApp({ api, snapshot: snapshot("pending") });
+    const user = userEvent.setup();
     renderIn(app, <AgentsScreen />);
-    const hidden = screen.getByRole("button", { name: "Hidden 1" });
-    await userEvent.click(hidden);
-    await userEvent.click(screen.getByRole("button", { name: "Request access again" }));
-    await userEvent.click(hidden);
-    await userEvent.click(hidden);
-    const busy = screen.getByRole("button", { name: "Requesting…" });
-    expect(busy).toBeDisabled();
-    await userEvent.click(busy);
-    expect(ask.mock.calls).toEqual([[address]]);
-    await act(async () =>
-      answer.resolve(snapshot("pending").client!.accessRequests[0]!),
-    );
+    const check = screen.getByRole("button", { name: "Check connection" });
+    await user.pointer({ target: check, keys: "[MouseLeft>]" });
+    act(() => publishSnapshot(app, snapshot("revoked")));
+    const ask = screen.getByRole("button", { name: "Request access again" });
+    expect(ask).not.toBe(check);
+    await user.pointer({ target: ask, keys: "[/MouseLeft]" });
+    expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
+    expect(api.reconnectNode).not.toHaveBeenCalled();
   });
 
-  it("protects a re-request across navigation and keeps conflicts local to its node", async () => {
+  it("guards a re-request through navigation and a transition to the ordinary node row", async () => {
     const answer = deferred<ClientAccessRequestView>();
     const initial = pair("refused", "refused");
     initial.client!.accessRequests.find((r) => r.nodeDid === remote)!.state = "revoked";
@@ -256,45 +271,42 @@ describe("runtime access recovery", () => {
     view.unmount();
     renderIn(app, <AgentsScreen />);
     expect(screen.getByRole("button", { name: "Requesting…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Check connection" })).toBeEnabled();
+    act(() => publishSnapshot(app, pair("connected", "refused")));
     await user.click(screen.getByRole("button", { name: "Shared node actions" }));
     for (const name of ["Rename", "Remove connection"]) {
-      const item = await screen.findByRole("menuitem", { name });
-      expect(item).toHaveAttribute("aria-disabled", "true");
-      await user.click(item);
-      expect(screen.queryByRole("alertdialog")).toBeNull();
-      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(await screen.findByRole("menuitem", { name })).toHaveAttribute(
+        "aria-disabled",
+        "true",
+      );
     }
     await user.keyboard("{Escape}");
-    await user.click(screen.getByRole("button", { name: "Other node actions" }));
+    await act(async () =>
+      answer.resolve(snapshot("pending").client!.accessRequests[0]!),
+    );
+    await user.click(screen.getByRole("button", { name: "Shared node actions" }));
     expect(
       await screen.findByRole("menuitem", { name: "Remove connection" }),
     ).not.toHaveAttribute("aria-disabled", "true");
-    await user.keyboard("{Escape}");
-    await act(async () => answer.reject(new Error("Address unavailable")));
-    expect(screen.getByRole("alert")).toHaveTextContent("Address unavailable");
-    expect(screen.getByRole("button", { name: "Request access again" })).toBeEnabled();
     expect(ask.mock.calls).toEqual([[address]]);
     expect(api.removeRuntime).not.toHaveBeenCalled();
     expect(api.renameRuntime).not.toHaveBeenCalled();
   });
 
-  it("keeps a check failure on the same request through Show, but not a replacement", async () => {
-    localStorage.removeItem("gents.config.packGroups.nodes");
-    preferences.setNodeHidden(remote, true);
+  it("keeps check failures through navigation but clears them on a newer snapshot", async () => {
     const answer = deferred<string>();
     const app = testApp({
       api: { reconnectNode: () => answer.promise },
       snapshot: snapshot("pending"),
     });
-    renderIn(app, <AgentsScreen />);
-    await userEvent.click(screen.getByRole("button", { name: "Hidden 1" }));
+    const view = renderIn(app, <AgentsScreen />);
     await userEvent.click(screen.getByRole("button", { name: "Check connection" }));
-    await userEvent.click(screen.getByRole("button", { name: "Show Shared node" }));
+    view.unmount();
     await act(async () => answer.reject(new Error("Check unavailable")));
+    renderIn(app, <AgentsScreen />);
     expect(screen.getByRole("alert")).toHaveTextContent("Check unavailable");
-    const next = snapshot("pending");
-    next.client!.accessRequests[0]!.requestId = "replacement";
-    act(() => publishSnapshot(app, next));
+    act(() => publishSnapshot(app, snapshot("pending", "connected")));
+    act(() => publishSnapshot(app, snapshot("pending", "disconnected")));
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
