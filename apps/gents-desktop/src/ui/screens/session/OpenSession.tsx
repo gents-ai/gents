@@ -60,7 +60,10 @@ import { type WorkerActions } from "../WorkerActions";
 import { useSessionProvenance, useWorkers } from "../workers";
 import { ProviderRecovery } from "./ProviderRecovery";
 import { OpenSessionComposer } from "./OpenSessionComposer";
+import { SessionTimeline } from "./SessionTimeline";
+import { useSessionOutline } from "./useSessionOutline";
 import { openAt } from "@/app/messagePlaces";
+import { useMediaQuery } from "@/lib/media";
 
 export function OpenSession() {
   const phase = useView((view) => view.shellProjection.workflow.kind);
@@ -135,6 +138,13 @@ export function OpenSession() {
   /* the transcript owns the scroll position; the composer needs its foot */
   const [owner, setOwner] = useState<TranscriptOwner>(NO_OWNER);
   const { atBottom, toBottom, settle } = owner;
+  /* the gutter the ticks stand in is this wide from here up */
+  const roomForTicks = useMediaQuery("(min-width: 640px)");
+  const [sent, addSent] = useSessionOutline(
+    session?.nodeDid,
+    session?.sessionId,
+    roomForTicks,
+  );
   const anchorSentTurn = useSentTurnPlacement() === "anchor";
   const sentTurn = useSentTurnKey(selectedSessionId, session?.latestRequestId ?? null);
   /* once the full header scrolls out, a condensed one sticks to the top */
@@ -220,6 +230,16 @@ export function OpenSession() {
         />
         <div ref={columnRef} className="min-h-0 flex-1">
           <TranscriptScrollViewport>
+            {session && roomForTicks && (
+              <SessionTimeline
+                key={session.sessionId}
+                sessionId={session.sessionId}
+                nodeDid={session.nodeDid}
+                messages={sent}
+                scroller={scroller}
+                reading={owner.reading}
+              />
+            )}
             <div
               data-transcript-content
               className={cn(
@@ -398,6 +418,7 @@ export function OpenSession() {
                 sentTurn={sentTurn}
                 anchorSentTurn={anchorSentTurn}
                 onOwner={setOwner}
+                onSent={addSent}
                 workers={workers}
                 parentWork={parentWork}
                 workerActions={workerActions}
@@ -433,6 +454,7 @@ const NO_OWNER: TranscriptOwner = {
   atBottom: true,
   toBottom: () => {},
   settle: () => {},
+  reading: () => Infinity,
 };
 
 function SelectedTranscript(

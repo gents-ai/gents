@@ -38,6 +38,7 @@ import { formatMessageTime } from "@source-inc/gents-desktop-ui";
 import { failureText, stopSourceText } from "../../lib/reasonText";
 import { Notice } from "../components/Notice";
 import { SentText } from "./SkillChips";
+import { outlineOf, sameOutline, type OutlineMessage } from "@/lib/sessionOutline";
 import { writtenText } from "@/lib/skillLines";
 import { useTranscriptList, type ReaderPlace } from "@/lib/transcriptList";
 import { FindBar } from "./session/FindBar";
@@ -702,11 +703,14 @@ function useSentCopy(
 const LINGER_MS = 3_000;
 
 /* the scroll owner's face toward the composer: whether the foot is in view,
-   the way back to it, and a nudge when the composer's room changes */
+   the way back to it, and a nudge when the composer's room changes; and
+   toward the timeline: the number of the message at the top of the view,
+   Infinity at the foot, null while the view is on its way */
 export type TranscriptOwner = {
   atBottom: boolean;
   toBottom: () => void;
   settle: () => void;
+  reading: () => number | null;
 };
 
 const EMPTY_ITEMS: RenderedTimelineItem[] = [];
@@ -768,6 +772,7 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   sentTurn = null,
   anchorSentTurn = false,
   onOwner,
+  onSent,
   readOnly = false,
 }: {
   inFlight: boolean;
@@ -781,6 +786,8 @@ export const TranscriptPanel = memo(function TranscriptPanel({
   anchorSentTurn?: boolean;
   /* the session screen's composer reads the foot and the way back to it */
   onOwner?: (owner: TranscriptOwner) => void;
+  /* the person's messages among the rows drawn, told when they change */
+  onSent?: (sessionId: string, messages: readonly OutlineMessage[]) => void;
   /** render a read-only transcript (e.g. an eval trial tab) without mutating
       chat draft/draw state or binding the main session's Cmd+F find bar */
   readOnly?: boolean;
@@ -1232,8 +1239,10 @@ export const TranscriptPanel = memo(function TranscriptPanel({
             : entry.members.some((member) => member.key === asked.itemKey),
         )
       : undefined;
+    /* a message older than the rows read is not the first of them */
+    const reached = rows.olderBefore === null || asked.sequence >= rows.olderBefore;
     const byMessage =
-      !asked.itemKey || read
+      (!asked.itemKey && reached) || read
         ? entries.find(
             (entry) => (entrySequence(entry, sequences) ?? -1) >= asked.sequence,
           )
@@ -1316,9 +1325,32 @@ export const TranscriptPanel = memo(function TranscriptPanel({
     sentSeen.current = sentTurn;
     if (!joined && sentTurn) reset();
   }, [joined, sentTurn, reset]);
+  const readingNow = useRef<() => number | null>(() => Infinity);
   useEffect(() => {
-    onOwner?.({ atBottom: atBottom && joined, toBottom: toNewest, settle });
-  }, [onOwner, atBottom, joined, toNewest, settle]);
+    readingNow.current = () => {
+      const at = place();
+      if (at) return entrySequence(entries[indexOf.get(at.key) ?? -1], sequences);
+      return scroller?.dataset.following === "true" ? Infinity : null;
+    };
+  });
+  const reading = useCallback(() => readingNow.current(), []);
+  useEffect(() => {
+    onOwner?.({ atBottom: atBottom && joined, toBottom: toNewest, settle, reading });
+  }, [onOwner, atBottom, joined, toNewest, settle, reading]);
+
+  const told = useRef<{ sessionId: string | null; messages: OutlineMessage[] }>({
+    sessionId: null,
+    messages: [],
+  });
+  useEffect(() => {
+    if (!onSent || !sessionKey) return;
+    const messages = outlineOf(rows.items);
+    const before = told.current;
+    if (before.sessionId === sessionKey && sameOutline(before.messages, messages))
+      return;
+    told.current = { sessionId: sessionKey, messages };
+    onSent(sessionKey, messages);
+  }, [onSent, sessionKey, rows.items]);
 
   const retry = async () => {
     const requestId = session?.latestRequestId;
