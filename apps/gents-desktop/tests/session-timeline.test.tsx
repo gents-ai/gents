@@ -11,6 +11,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const app = vi.hoisted(() => ({ api: {} as Record<string, unknown> }));
 vi.mock("@/app/AppContext", () => ({ useApp: () => app }));
 const openAt = vi.hoisted(() => vi.fn());
+const written = vi.hoisted(() => vi.fn());
+vi.mock("@source-inc/gents-desktop-ui", async (original) => ({
+  ...(await original<object>()),
+  formatMessageTime: (at: string) => (written(at), `at ${at}`),
+}));
 vi.mock("@/app/messagePlaces", () => ({ openAt }));
 
 import type { OutlineMessage } from "../src/ui/lib/sessionOutline";
@@ -21,6 +26,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
   openAt.mockClear();
+  written.mockClear();
   app.api = {};
 });
 
@@ -28,7 +34,7 @@ const messages = (count: number): OutlineMessage[] =>
   Array.from({ length: count }, (_, i) => ({
     sequence: i * 10,
     text: `Message ${i}`,
-    sentAt: null,
+    sentAt: `time ${i}`,
   }));
 
 function draw(count: number, reading: () => number | null = () => Infinity) {
@@ -96,6 +102,15 @@ describe("the session timeline", () => {
     expect(ticks()[0]).toHaveFocus();
     act(() => ticks()[0]!.blur());
     expect(screen.queryByTestId("session-timeline-preview")).toBeNull();
+  });
+
+  it("writes out only the time of the message shown, and describes its tick with it", () => {
+    draw(300);
+    expect(written).not.toHaveBeenCalled();
+    act(() => ticks()[7]!.focus());
+    expect(ticks()[7]).toHaveAccessibleDescription("at time 7");
+    expect(ticks()[8]).not.toHaveAccessibleDescription();
+    expect(new Set(written.mock.calls.flat())).toEqual(new Set(["time 7"]));
   });
 
   it("opens the message a tick stands for", () => {

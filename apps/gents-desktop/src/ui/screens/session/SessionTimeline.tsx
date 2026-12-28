@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useRef,
   useState,
   type FocusEvent,
@@ -23,7 +24,7 @@ const MARK_MS = 120;
 
 /** A tick for each message the person sent, down the left edge of the
     session: point at one to see it, press it to go there. */
-export function SessionTimeline({
+export const SessionTimeline = memo(function SessionTimeline({
   sessionId,
   nodeDid,
   messages,
@@ -42,6 +43,7 @@ export function SessionTimeline({
   /* the message shown, while pointed at or focused */
   const [shown, setShown] = useState<number | null>(null);
   const list = useRef<HTMLOListElement | null>(null);
+  const timeId = useId();
   const drawn = messages.length >= LEAST;
 
   useEffect(() => {
@@ -115,6 +117,9 @@ export function SessionTimeline({
               current={index === current}
               stop={index === (shown ?? current)}
               shown={index === shown}
+              /* only the one shown: a time costs too much to write out for
+                 each of a few hundred ticks */
+              describedBy={index === shown && message.sentAt ? timeId : undefined}
               go={go}
               show={show}
             />
@@ -129,7 +134,7 @@ export function SessionTimeline({
           >
             <p className="line-clamp-3 break-words">{words(shownMessage)}</p>
             {shownMessage.sentAt && (
-              <p className="mt-1 text-xs text-muted-foreground">
+              <p id={timeId} className="mt-1 text-xs text-muted-foreground">
                 {formatMessageTime(shownMessage.sentAt)}
               </p>
             )}
@@ -138,7 +143,7 @@ export function SessionTimeline({
       </nav>
     </div>
   );
-}
+});
 
 const words = (message: OutlineMessage) => message.text || "No text";
 
@@ -149,6 +154,7 @@ const Tick = memo(function Tick({
   current,
   stop,
   shown,
+  describedBy,
   go,
   show,
 }: {
@@ -159,16 +165,17 @@ const Tick = memo(function Tick({
   /* the one Tab reaches; the arrows move between the rest */
   stop: boolean;
   shown: boolean;
+  describedBy?: string;
   go: (sequence: number) => void;
   show: (index: number) => void;
 }) {
-  const time = formatMessageTime(message.sentAt);
   return (
     <li className="flex min-h-0 shrink grow-0 basis-2.5">
       <button
         type="button"
         tabIndex={stop ? 0 : -1}
-        aria-label={time ? `${words(message)}, ${time}` : words(message)}
+        aria-label={words(message)}
+        aria-describedby={describedBy}
         aria-current={current ? "location" : undefined}
         className="flex w-6 cursor-pointer items-center pl-2 outline-none"
         onClick={() => go(message.sequence)}
