@@ -88,11 +88,11 @@ impl Reconciler {
             waiting,
             cancel,
         };
-        reconciler.to_wait().await;
+        reconciler.reach_wait().await;
         reconciler
     }
 
-    async fn to_wait(&mut self) {
+    async fn reach_wait(&mut self) {
         let waiting = self.waiting.clone();
         let run = &mut self.run;
         nuclei::time::timeout(Duration::from_secs(10), async move {
@@ -110,7 +110,7 @@ impl Reconciler {
         self.ticks
             .unbounded_send(())
             .expect("tick receiver dropped");
-        self.to_wait().await;
+        self.reach_wait().await;
     }
 
     async fn deliver(&mut self, batch: events::DocumentChangeBatch) {
@@ -120,13 +120,13 @@ impl Reconciler {
             .expect("change feed already closed")
             .unbounded_send(batch)
             .expect("change receiver dropped");
-        self.to_wait().await;
+        self.reach_wait().await;
     }
 
     async fn close_feed(&mut self) {
         let _ = self.waiting.notified().now_or_never();
         self.changes = None;
-        self.to_wait().await;
+        self.reach_wait().await;
     }
 
     async fn finish(self) {
