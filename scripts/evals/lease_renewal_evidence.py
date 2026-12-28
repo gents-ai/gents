@@ -24,6 +24,7 @@ GATE = "execution lease renewal gate acquired"
 FINISH = "execution lease renewal poll finished"
 SHUTDOWN = "eval trial runtime shutdown started"
 STOPPED = "eval trial runtime shutdown finished"
+CANCEL_TIMEOUT = "eval trial cluster shutdown exceeded cancel budget; dropping cluster to force cleanup"
 DEADLINES = {
     EXPIRY: ("snapshot_read_ms", "expired_by_ms", "lease_duration_ms"),
     "execution lease confirmed deadline already passed before renewal attempt; revoking owner": (
@@ -46,6 +47,7 @@ NUMBERS = {
     FINISH: ("deadline_at_ms", "elapsed_ms"),
     SHUTDOWN: ("process_id",),
     STOPPED: ("process_id",),
+    CANCEL_TIMEOUT: (),
     **DEADLINES,
 }
 
@@ -63,9 +65,11 @@ def read_events(path):
                 if timestamp.utcoffset() is None:
                     raise ValueError("missing timestamp offset")
                 metrics = {name: int(fields[name]) for name in NUMBERS[message]}
-                if message in (SHUTDOWN, STOPPED):
-                    key = (metrics["process_id"], fields["node_did"])
-                    metrics.update(node_did=key[1], trial_id=fields["trial_id"])
+                if message in (SHUTDOWN, STOPPED, CANCEL_TIMEOUT):
+                    key = fields["trial_id"]
+                    metrics["trial_id"] = key
+                    if message != CANCEL_TIMEOUT:
+                        metrics["node_did"] = fields["node_did"]
                 else:
                     key = (fields["request_doc_id"], fields["generation"])
                 if message == START:
@@ -92,15 +96,31 @@ def summarize(paths):
         counts = Counter()
         expiries = []
         renewals = {}
-        shutdowns = {}
+        shutdowns = []
+        pending = {}
+        by_node = defaultdict(list)
+        started = {}
         for timestamp, _, key, message, metrics in sorted(read_events(path)):
             counts[message] += 1
             observation = {"at": timestamp.isoformat(), **metrics}
-            if message in (SHUTDOWN, STOPPED):
-                shutdowns.setdefault(key, {})[message] = observation
+            if message == SHUTDOWN:
+                interval = {SHUTDOWN: observation}
+                shutdowns.append(interval)
+                pending[key] = interval
+                by_node[metrics["process_id"], metrics["node_did"]].append((timestamp, interval))
+                continue
+            if message in (STOPPED, CANCEL_TIMEOUT):
+                interval = pending.get(key)
+                if interval and (message == CANCEL_TIMEOUT or all(
+                    metrics[field] == interval[SHUTDOWN][field] for field in ("process_id", "node_did")
+                )):
+                    pending.pop(key)[message] = observation
+                else:
+                    shutdowns.append({message: observation})
                 continue
             identity = {"request_doc_id": key[0], "generation": key[1]}
             if message == START:
+                started[key] = timestamp
                 renewals[key] = {**identity, **observation, "polls": []}
                 continue
             if message in (POLL, GATE, FINISH):
@@ -124,13 +144,15 @@ def summarize(paths):
             }
             expiries.append(expiry)
             expiries_by_second[timestamp.replace(microsecond=0)].add(str(path))
-        for renewal in renewals.values():
-            trial = (renewal.get("process_id"), renewal.get("node_did"))
-            if trial in shutdowns:
-                renewal["shutdown"] = shutdowns[trial]
+        for key, start in started.items():
+            renewal = renewals[key]
+            node = (renewal["process_id"], renewal["node_did"])
+            intervals = by_node.get(node, [])
+            if len(intervals) == 1 and start <= intervals[0][0]:
+                renewal["shutdown"] = intervals[0][1]
         files.append({
             "log": str(path), "counts": dict(counts), "expiry_observations": expiries,
-            "renewals": list(renewals.values()), "trial_shutdowns": list(shutdowns.values()),
+            "renewals": list(renewals.values()), "trial_shutdowns": shutdowns,
         })
 
     return {
