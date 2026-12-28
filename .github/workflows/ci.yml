@@ -590,6 +590,7 @@ jobs:
     timeout-minutes: 30
     env:
       GATE_PLAN: ${{ needs.plan.outputs.plan }}
+      GATE_LEAN_CONTRACT_DIR: .gate/lean-contract
       CARGO_BUILD_JOBS: ${{ fromJSON(needs.plan.outputs.plan).build_jobs.portable || vars.CARGO_BUILD_JOBS || '12' }}
     steps:
       - *checkout-self-hosted-macos
@@ -604,7 +605,7 @@ jobs:
         if: needs.plan.outputs.lean_sources_hash != ''
         uses: actions/cache/restore@v5.0.5
         with:
-          path: ${{ runner.temp }}/lean-contract
+          path: .gate/lean-contract
           key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}
 
       - uses: ./.github/actions/rust-runner
@@ -620,17 +621,22 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: lean-contract-snapshot
-          path: ${{ runner.temp }}/lean-contract
+          path: .gate/lean-contract
+          include-hidden-files: true
           if-no-files-found: error
           overwrite: true
-          retention-days: 1
+          retention-days: 7
 
       - name: Save cached Lean contract snapshot
-        if: success() && needs.plan.outputs.lean_sources_hash != '' && steps.lean-contract-cache.outputs.cache-hit != 'true'
+        if: >-
+          success() && needs.plan.outputs.lean_sources_hash != '' &&
+          steps.lean-contract-cache.outputs.cache-hit != 'true' &&
+          hashFiles('.gate/lean-contract/contracts.snapshot') != '' &&
+          hashFiles('.gate/lean-contract/sources_hash.txt') != ''
         continue-on-error: true
         uses: actions/cache/save@v5.0.5
         with:
-          path: ${{ runner.temp }}/lean-contract
+          path: .gate/lean-contract
           key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}
 
       # Read-only; fails the job when one of its steps stopped the host's live node.
@@ -725,6 +731,7 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       GATE_PLAN: ${{ needs.plan.outputs.plan }}
+      GATE_LEAN_CONTRACT_DIR: .gate/lean-contract
       CARGO_BUILD_JOBS: ${{ matrix.build_jobs || vars.CARGO_BUILD_JOBS || '12' }}
       RUST_TEST_THREADS: ${{ matrix.test_threads || vars.RUST_TEST_THREADS || vars.CARGO_BUILD_JOBS || '12' }}
       PROFILE: ci-native
@@ -756,18 +763,20 @@ jobs:
           fi
 
       - name: Download the Lean contract snapshot
+        id: download-lean-contract
         if: needs.lean-contract.result == 'success'
+        continue-on-error: true
         uses: actions/download-artifact@v7
         with:
           name: lean-contract-snapshot
-          path: ${{ runner.temp }}/lean-contract
+          path: .gate/lean-contract
 
       - name: Restore cached Lean contract snapshot
         id: lean-contract-cache
-        if: needs.lean-contract.result != 'success' && needs.plan.outputs.lean_sources_hash != ''
+        if: steps.download-lean-contract.outcome != 'success' && needs.plan.outputs.lean_sources_hash != ''
         uses: actions/cache/restore@v5.0.5
         with:
-          path: ${{ runner.temp }}/lean-contract
+          path: .gate/lean-contract
           key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}
 
       - uses: ./.github/actions/rust-runner
@@ -788,13 +797,15 @@ jobs:
       - name: Save cached Lean contract snapshot
         if: >-
           success() && matrix.group == 'native' &&
-          needs.lean-contract.result != 'success' &&
+          steps.download-lean-contract.outcome != 'success' &&
           needs.plan.outputs.lean_sources_hash != '' &&
-          steps.lean-contract-cache.outputs.cache-hit != 'true'
+          steps.lean-contract-cache.outputs.cache-hit != 'true' &&
+          hashFiles('.gate/lean-contract/contracts.snapshot') != '' &&
+          hashFiles('.gate/lean-contract/sources_hash.txt') != ''
         continue-on-error: true
         uses: actions/cache/save@v5.0.5
         with:
-          path: ${{ runner.temp }}/lean-contract
+          path: .gate/lean-contract
           key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}
 
       - name: Show Rust build cache stats
@@ -833,6 +844,7 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.archives) }}
     env:
       GATE_PLAN: ${{ needs.plan.outputs.plan }}
+      GATE_LEAN_CONTRACT_DIR: .gate/lean-contract
       CARGO_BUILD_JOBS: ${{ matrix.build_jobs || vars.CARGO_BUILD_JOBS || '12' }}
       RUST_TEST_THREADS: ${{ matrix.test_threads || vars.RUST_TEST_THREADS || vars.CARGO_BUILD_JOBS || '12' }}
     steps:
@@ -844,18 +856,23 @@ jobs:
         run: .github/scripts/host-runtime-service.sh record
 
       - name: Download the Lean contract snapshot
+        id: download-lean-contract
         if: (matrix.run || matrix.vera) && needs.lean-contract.result == 'success'
+        continue-on-error: true
         uses: actions/download-artifact@v7
         with:
           name: lean-contract-snapshot
-          path: ${{ runner.temp }}/lean-contract
+          path: .gate/lean-contract
 
       - name: Restore cached Lean contract snapshot
         id: lean-contract-cache
-        if: (matrix.run || matrix.vera) && needs.lean-contract.result != 'success' && needs.plan.outputs.lean_sources_hash != ''
+        if: >-
+          (matrix.run || matrix.vera) &&
+          steps.download-lean-contract.outcome != 'success' &&
+          needs.plan.outputs.lean_sources_hash != ''
         uses: actions/cache/restore@v5.0.5
         with:
-          path: ${{ runner.temp }}/lean-contract
+          path: .gate/lean-contract
           key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}
 
       # A single slice and the Vera feature tests run in this job, and the
@@ -880,13 +897,15 @@ jobs:
       - name: Save cached Lean contract snapshot
         if: >-
           success() && (matrix.run || matrix.vera) &&
-          needs.lean-contract.result != 'success' &&
+          steps.download-lean-contract.outcome != 'success' &&
           needs.plan.outputs.lean_sources_hash != '' &&
-          steps.lean-contract-cache.outputs.cache-hit != 'true'
+          steps.lean-contract-cache.outputs.cache-hit != 'true' &&
+          hashFiles('.gate/lean-contract/contracts.snapshot') != '' &&
+          hashFiles('.gate/lean-contract/sources_hash.txt') != ''
         continue-on-error: true
         uses: actions/cache/save@v5.0.5
         with:
-          path: ${{ runner.temp }}/lean-contract
+          path: .gate/lean-contract
           key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}
 
       - name: Upload the ${{ matrix.archive }} test archive
@@ -934,6 +953,7 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.shards) }}
     env:
       GATE_PLAN: ${{ needs.plan.outputs.plan }}
+      GATE_LEAN_CONTRACT_DIR: .gate/lean-contract
       CARGO_BUILD_JOBS: ${{ matrix.build_jobs || vars.CARGO_BUILD_JOBS || '12' }}
       RUST_TEST_THREADS: ${{ matrix.test_threads || vars.RUST_TEST_THREADS || vars.CARGO_BUILD_JOBS || '12' }}
     steps:
@@ -945,17 +965,19 @@ jobs:
         run: .github/scripts/host-runtime-service.sh record
 
       - name: Download the Lean contract snapshot
+        id: download-lean-contract
         if: needs.lean-contract.result == 'success'
+        continue-on-error: true
         uses: actions/download-artifact@v7
         with:
           name: lean-contract-snapshot
-          path: ${{ runner.temp }}/lean-contract
+          path: .gate/lean-contract
 
       - name: Restore cached Lean contract snapshot
-        if: needs.lean-contract.result != 'success' && needs.plan.outputs.lean_sources_hash != ''
+        if: steps.download-lean-contract.outcome != 'success' && needs.plan.outputs.lean_sources_hash != ''
         uses: actions/cache/restore@v5.0.5
         with:
-          path: ${{ runner.temp }}/lean-contract
+          path: .gate/lean-contract
           key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}
 
       - uses: ./.github/actions/rust-runner

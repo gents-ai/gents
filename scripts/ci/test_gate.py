@@ -159,6 +159,15 @@ class LocalPrerequisitePreflight(unittest.TestCase):
                         self.assertIn("ts-unit: npm", error.getvalue())
                         run.assert_not_called()
 
+    def test_lint_subjobs_declare_their_own_prerequisites(self):
+        self.assertEqual(set(gate.local_prerequisites({}, "lint:check")), {gate.HAKARI_PREREQUISITE})
+        self.assertEqual(set(gate.local_prerequisites({}, "lint:clippy")), {gate.CLIPPY_PREREQUISITE})
+        self.assertEqual(set(gate.local_prerequisites(select("clippy.toml"), "lint")), {gate.CLIPPY_PREREQUISITE})
+        self.assertEqual(
+            set(gate.local_prerequisites(select("crates/gents-loop/src/lib.rs"), "lint")),
+            {gate.HAKARI_PREREQUISITE, gate.CLIPPY_PREREQUISITE},
+        )
+
 
 class ScheduledRun(unittest.TestCase):
     def scheduled(self, **environment):
@@ -1101,6 +1110,11 @@ class VeraTests(unittest.TestCase):
         self.assertEqual(gate.vera_partitions(["gents-cli"]), [("vera", ["gents-cli"])])
         self.assertEqual(gate.vera_partitions(["gents-store", "gents-shared-home"]),
                          [("vera", ["gents-store", "gents-shared-home"])])
+        # vera_partitions consumes vera_tests() output cleanly as its single filter owner.
+        vera = gate.vera_tests(["gents-protocol", "gents-store", "gents-cli", "gents-host"])
+        self.assertEqual(vera, "gents-store gents-cli")
+        self.assertEqual(gate.vera_partitions(vera.split()), [("vera-1", ["gents-store"]), ("vera-2", ["gents-cli"])])
+        self.assertEqual(gate.vera_partitions(gate.vera_tests(["gents-protocol"]).split()), [])
 
     def test_a_pull_request_runs_them_too(self):
         pr_vera = [entry["vera"] for entry in with_event("pull_request", lambda: sharded(1, everything=True))["archives"]
@@ -2246,19 +2260,21 @@ class ContractBuilds(unittest.TestCase):
 
             before = len(gate.results)
             try:
+                times = iter([1000.0, 1000.05, 1600.0])
                 with mock.patch.object(gate, "ROOT", root), \
+                        mock.patch.object(gate.time, "time", side_effect=lambda: next(times, 1600.0)), \
                         mock.patch.object(gate.shutil, "which", return_value="/usr/bin/lake"), \
                         mock.patch.object(gate.subprocess, "Popen", side_effect=AssertionError("lake must not run")):
                     contract = gate.LeanContract.start()
                     self.assertIsNotNone(contract)
                     self.assertTrue(contract.cached)
-                    # Simulate a 600s Rust compile between start() and wait(): cached
-                    # timing must record the ~0s check cost, never the compile duration.
-                    contract.started -= 600.0
+                    self.assertFalse(hasattr(contract, "started"))
+                    # Even if 600s of Rust compile elapses between start() and wait(), cached
+                    # timing records only the ~0s check cost.
                     self.assertTrue(contract.wait())
                     contract.stop()
                 self.assertEqual(gate.results[-1][0], "lean contract (cached)")
-                self.assertLess(gate.results[-1][3], 5.0)
+                self.assertLess(gate.results[-1][3], 1.0)
             finally:
                 del gate.results[before:]
 
@@ -2274,32 +2290,75 @@ class ContractBuilds(unittest.TestCase):
             (proofs / "lean-toolchain").write_text("leanprover/lean4:v4.18.0\n")
             (proofs / "lakefile.lean").write_text("package proofs\n")
             (proofs / "Proofs/Sample.lean").write_text("def x : Nat := 1\n")
-            artifact_dir = root / "lean-contract"
-            artifact_dir.mkdir()
+            artifact_dir = root / ".gate" / "lean-contract"
+            artifact_dir.mkdir(parents=True)
             snap = artifact_dir / gate.LEAN_CONTRACT_SNAPSHOT_NAME
             snap.write_bytes(gate.CONTRACT_JSON_BEGIN + b"\n{\"ok\":true}\n" + gate.CONTRACT_JSON_END + b"\n")
             sources_hash = gate.lean_sources_hash(proofs)
             (artifact_dir / gate.LEAN_CONTRACT_HASH_NAME).write_text(sources_hash + "\n")
 
+            # Relative GATE_LEAN_CONTRACT_DIR and GITHUB_ACTIONS default both resolve against ROOT.
+            with mock.patch.object(gate, "ROOT", root), \
+                    mock.patch.dict(os.environ, {"GATE_LEAN_CONTRACT_DIR": ".gate/lean-contract"}, clear=False):
+                self.assertEqual(gate.lean_contract_artifact_dir(), artifact_dir)
+            with mock.patch.object(gate, "ROOT", root), \
+                    mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=False):
+                os.environ.pop("GATE_LEAN_CONTRACT_DIR", None)
+                self.assertEqual(gate.lean_contract_artifact_dir(), artifact_dir)
+
             before = len(gate.results)
             try:
+                times = iter([2000.0, 2000.05, 2600.0])
                 with mock.patch.object(gate, "ROOT", root), \
-                        mock.patch.dict(os.environ, {"GATE_LEAN_CONTRACT_DIR": str(artifact_dir)}, clear=False), \
+                        mock.patch.object(gate.time, "time", side_effect=lambda: next(times, 2600.0)), \
+                        mock.patch.dict(os.environ, {"GATE_LEAN_CONTRACT_DIR": ".gate/lean-contract"}, clear=False), \
                         mock.patch.object(gate.shutil, "which", return_value=None), \
                         mock.patch.object(gate.subprocess, "Popen", side_effect=AssertionError("lake must not run")):
                     os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
                     contract = gate.LeanContract.start()
                     self.assertIsNotNone(contract)
                     self.assertTrue(contract.cached)
+                    self.assertFalse(hasattr(contract, "started"))
                     self.assertEqual(os.environ.get("GENTS_LEAN_CONTRACT_FILE"), str(snap))
-                    contract.started -= 600.0
                     self.assertTrue(contract.wait())
                     contract.stop()
                 self.assertEqual(gate.results[-1][0], "lean contract (cached)")
-                self.assertLess(gate.results[-1][3], 5.0)
+                self.assertLess(gate.results[-1][3], 1.0)
             finally:
                 os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
                 del gate.results[before:]
+
+            # Explicit GENTS_LEAN_CONTRACT_FILE requires a matching sources_hash.txt sidecar;
+            # missing or mismatched sidecars are rejected and unset from os.environ so stale
+            # overrides cannot leak into downstream test processes.
+            external_dir = root / "external"
+            external_dir.mkdir()
+            external_snap = external_dir / "custom.snapshot"
+            external_snap.write_bytes(gate.CONTRACT_JSON_BEGIN + b"\n{\"external\":true}\n" + gate.CONTRACT_JSON_END + b"\n")
+            external_hash = external_dir / gate.LEAN_CONTRACT_HASH_NAME
+            empty_artifact_dir = root / "empty-artifact"
+            empty_artifact_dir.mkdir()
+
+            with mock.patch.object(gate, "ROOT", root), \
+                    mock.patch.dict(os.environ, {
+                        "GATE_LEAN_CONTRACT_DIR": str(empty_artifact_dir),
+                        "GENTS_LEAN_CONTRACT_FILE": str(external_snap),
+                    }, clear=False):
+                # Missing sidecar -> rejected and unset.
+                self.assertIsNone(gate.try_load_prebuilt_contract_snapshot(proofs))
+                self.assertNotIn("GENTS_LEAN_CONTRACT_FILE", os.environ)
+
+                # Mismatched sidecar -> rejected and unset.
+                external_hash.write_text("0" * 64 + "\n")
+                os.environ["GENTS_LEAN_CONTRACT_FILE"] = str(external_snap)
+                self.assertIsNone(gate.try_load_prebuilt_contract_snapshot(proofs))
+                self.assertNotIn("GENTS_LEAN_CONTRACT_FILE", os.environ)
+
+                # Matching sidecar -> accepted and preserved.
+                external_hash.write_text(sources_hash + "\n")
+                os.environ["GENTS_LEAN_CONTRACT_FILE"] = str(external_snap)
+                self.assertEqual(gate.try_load_prebuilt_contract_snapshot(proofs), external_snap)
+                self.assertEqual(os.environ.get("GENTS_LEAN_CONTRACT_FILE"), str(external_snap))
 
             # Mutating Lean sources invalidates the prebuilt snapshot immediately.
             (proofs / "Proofs/Sample.lean").write_text("def x : Nat := 2\n")
@@ -2308,6 +2367,52 @@ class ContractBuilds(unittest.TestCase):
                 os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
                 self.assertIsNone(gate.try_load_prebuilt_contract_snapshot(proofs))
                 self.assertIsNone(os.environ.get("GENTS_LEAN_CONTRACT_FILE"))
+
+    def test_lean_contract_cold_wait_label_and_single_export_owner(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            root = Path(scratch)
+            proofs = root / gate.PROOFS
+            (proofs / "Proofs").mkdir(parents=True)
+            (proofs / "lean-toolchain").write_text("leanprover/lean4:v4.18.0\n")
+            (proofs / "lakefile.lean").write_text("package proofs\n")
+            (proofs / "Proofs/Sample.lean").write_text("def x : Nat := 1\n")
+            artifact_dir = root / ".gate" / "lean-contract"
+
+            class FakeProc:
+                def poll(self):
+                    return 0
+
+                def wait(self):
+                    return 0
+
+            def fake_run(cmd, cwd=None, stdout=None, **kwargs):
+                if stdout is not None:
+                    stdout.write(gate.CONTRACT_JSON_BEGIN + b"\n{}\n" + gate.CONTRACT_JSON_END + b"\n")
+                return subprocess.CompletedProcess(cmd, 0)
+
+            before = len(gate.results)
+            try:
+                with mock.patch.object(gate, "ROOT", root), \
+                        mock.patch.dict(os.environ, {"GATE_LEAN_CONTRACT_DIR": str(artifact_dir)}, clear=False), \
+                        mock.patch.object(gate.shutil, "which", return_value="/usr/bin/lake"), \
+                        mock.patch.object(gate, "lean_exe_env", return_value={}), \
+                        mock.patch.object(gate.subprocess, "Popen", return_value=FakeProc()), \
+                        mock.patch.object(gate.subprocess, "run", side_effect=fake_run), \
+                        mock.patch.object(gate, "export_prebuilt_contract_snapshot",
+                                          wraps=gate.export_prebuilt_contract_snapshot) as export_spy, \
+                        contextlib.redirect_stdout(io.StringIO()):
+                    os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
+                    gate.run_lean_contract({})
+                self.assertEqual(export_spy.call_count, 1)
+                self.assertEqual(gate.results[-1][0], f"lake build {gate.LeanContract.TARGET} (wait)")
+                self.assertTrue((artifact_dir / gate.LEAN_CONTRACT_SNAPSHOT_NAME).is_file())
+                self.assertEqual(
+                    (artifact_dir / gate.LEAN_CONTRACT_HASH_NAME).read_text().strip(),
+                    gate.lean_sources_hash(proofs),
+                )
+            finally:
+                os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
+                del gate.results[before:]
 
     def test_mathlib_cache_hash_and_rust_runner_fast_path(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -2339,8 +2444,28 @@ class ContractBuilds(unittest.TestCase):
         self.assertIn("lean-contract: deferred", jobs["lean-contract"])
         self.assertIn("make gate-run JOB=lean-contract", jobs["lean-contract"])
         self.assertIn("name: lean-contract-snapshot", jobs["lean-contract"])
+        self.assertIn("include-hidden-files: true", jobs["lean-contract"])
+        self.assertIn("retention-days: 7", jobs["lean-contract"])
         self.assertIn("key: lean-contract-v1-${{ needs.plan.outputs.lean_sources_hash }}", jobs["lean-contract"])
         self.assertIn("unit: lean-contract", jobs["lean-contract"])
+
+        # Uniform workspace-relative path across all Lean contract artifact/cache steps and env vars;
+        # no actions/cache step in ci.yml may use runner.temp (which diverges across runner slots/OSes).
+        self.assertNotIn("runner.temp }}/lean-contract", CI)
+        for cache_step in re.findall(r"uses: actions/cache/(?:restore|save)@[^\n]+\n(?:\s+.*\n)*?(?=\n\s+- |\Z)", CI):
+            self.assertNotIn("runner.temp", cache_step)
+
+        for job_name in ("lean-contract", "test", "build", "shard"):
+            with self.subTest(job=job_name):
+                self.assertIn("GATE_LEAN_CONTRACT_DIR: .gate/lean-contract", jobs[job_name])
+                self.assertIn("path: .gate/lean-contract", jobs[job_name])
+
+        # Every Lean cache/save step guards on both snapshot and sources_hash.txt existing.
+        for job_name in ("lean-contract", "test", "build"):
+            with self.subTest(save_guard=job_name):
+                save_step = jobs[job_name].split("- name: Save cached Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
+                self.assertIn("hashFiles('.gate/lean-contract/contracts.snapshot') != ''", save_step)
+                self.assertIn("hashFiles('.gate/lean-contract/sources_hash.txt') != ''", save_step)
 
         for downstream in ("test", "build"):
             with self.subTest(downstream=downstream):
@@ -2358,6 +2483,15 @@ class ContractBuilds(unittest.TestCase):
         self.assertIn("!cancelled()", jobs["shard"].split("runs-on:", 1)[0])
         self.assertIn("needs.build.result == 'success'", jobs["shard"].split("runs-on:", 1)[0])
         self.assertIn("name: lean-contract-snapshot", jobs["shard"])
+
+        # Resilient download: continue-on-error + fallback cache restore when download fails/expires.
+        for downstream in ("test", "build", "shard"):
+            with self.subTest(fallback=downstream):
+                download_step = jobs[downstream].split("- name: Download the Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
+                restore_step = jobs[downstream].split("- name: Restore cached Lean contract snapshot", 1)[1].split("\n      - ", 1)[0]
+                self.assertIn("id: download-lean-contract", download_step)
+                self.assertIn("continue-on-error: true", download_step)
+                self.assertIn("steps.download-lean-contract.outcome != 'success'", restore_step)
 
     def test_run_lean_contract_builds_contract_and_fails_without_lake(self):
         self.assertIn(gate.LEAN_PREREQUISITE, gate.local_prerequisites({}, "lean-contract"))

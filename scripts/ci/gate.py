@@ -913,7 +913,7 @@ VERA_UPPER_PACKAGES = frozenset({"gents-cli"})
 
 def vera_partitions(packages):
     """Split selected Vera packages into 1 or 2 balanced (partition_name, packages) tuples."""
-    selected = [package for package in packages if package in VERA_TESTS]
+    selected = vera_tests(packages).split()
     if not selected:
         return []
     lower = [package for package in selected if package not in VERA_UPPER_PACKAGES]
@@ -1160,7 +1160,7 @@ def plan(files, members, everything=False, only=None, tier="full", mirrors=False
                               "vera": "",
                               "partition": index, "partitions": len(buckets)}
                              for index, bucket in enumerate(buckets, 1)]
-                for vera_partition, vera_pkgs in vera_partitions(archived):
+                for vera_partition, vera_pkgs in vera_partitions(vera.split()):
                     archives.append({
                         "archive": ARCHIVE, "run": True, "packages": "", "vera": " ".join(vera_pkgs),
                         "timeout": 60, "go": False, "partition": vera_partition, **placement("portable"),
@@ -1564,47 +1564,57 @@ CONTRACT_CACHE_TARGET = "Proofs.Conformance.Contracts:olean"
 LEAN_ROOT_CONFIG_FILES = ("lakefile.lean", "lakefile.toml", "lake-manifest.json", "lean-toolchain")
 LEAN_CONTRACT_SNAPSHOT_NAME = "contracts.snapshot"
 LEAN_CONTRACT_HASH_NAME = "sources_hash.txt"
+LEAN_CONTRACT_ARTIFACT_SUBDIR = Path(".gate") / "lean-contract"
 
 
 def lean_contract_artifact_dir():
     """Directory where `lean-contract` stages its snapshot and downstream jobs
-    download or restore it (`RUNNER_TEMP/lean-contract` in CI)."""
+    download or restore it (`.gate/lean-contract` in CI)."""
     if os.environ.get("GATE_LEAN_CONTRACT_DIR"):
-        return Path(os.environ["GATE_LEAN_CONTRACT_DIR"])
-    if os.environ.get("GITHUB_ACTIONS") and os.environ.get("RUNNER_TEMP"):
-        return Path(os.environ["RUNNER_TEMP"]) / "lean-contract"
+        path = Path(os.environ["GATE_LEAN_CONTRACT_DIR"])
+        return path if path.is_absolute() else ROOT / path
+    if os.environ.get("GITHUB_ACTIONS"):
+        return ROOT / LEAN_CONTRACT_ARTIFACT_SUBDIR
     return None
+
+
+def verified_contract_snapshot(snapshot_path, hash_path, expected_hash):
+    """True when `snapshot_path` has valid sentinels and `hash_path` matches `expected_hash`."""
+    if not (snapshot_path.is_file() and hash_path.is_file()):
+        return False
+    try:
+        recorded_hash = hash_path.read_text().strip()
+    except OSError:
+        return False
+    return recorded_hash == expected_hash and snapshot_has_sentinels(snapshot_path)
 
 
 def try_load_prebuilt_contract_snapshot(proofs):
     """Return a verified pre-built contract snapshot path (and bind
     GENTS_LEAN_CONTRACT_FILE) when one matching `lean_sources_hash(proofs)` was
-    supplied via GENTS_LEAN_CONTRACT_FILE or `lean_contract_artifact_dir()`."""
+    supplied via GENTS_LEAN_CONTRACT_FILE or `lean_contract_artifact_dir()`.
+
+    An explicit GENTS_LEAN_CONTRACT_FILE must have a matching `sources_hash.txt`
+    sidecar beside it; any missing, unverified, or stale explicit override is
+    unset from `os.environ` so it cannot leak into downstream test processes."""
     if not proofs.is_dir():
         return None
     expected_hash = lean_sources_hash(proofs)
-    explicit = os.environ.get("GENTS_LEAN_CONTRACT_FILE", "").strip()
-    if explicit:
-        explicit_path = Path(explicit)
-        if snapshot_has_sentinels(explicit_path):
+    explicit = os.environ.get("GENTS_LEAN_CONTRACT_FILE")
+    if explicit is not None:
+        explicit_trimmed = explicit.strip()
+        if explicit_trimmed:
+            explicit_path = Path(explicit_trimmed)
             hash_sidecar = explicit_path.with_name(LEAN_CONTRACT_HASH_NAME)
-            try:
-                if not hash_sidecar.is_file() or hash_sidecar.read_text().strip() == expected_hash:
-                    return explicit_path
-            except OSError:
-                pass
+            if verified_contract_snapshot(explicit_path, hash_sidecar, expected_hash):
+                return explicit_path
+        os.environ.pop("GENTS_LEAN_CONTRACT_FILE", None)
     directory = lean_contract_artifact_dir()
     if directory is None:
         return None
     snapshot_path = directory / LEAN_CONTRACT_SNAPSHOT_NAME
     hash_path = directory / LEAN_CONTRACT_HASH_NAME
-    if not (snapshot_path.is_file() and hash_path.is_file()):
-        return None
-    try:
-        recorded_hash = hash_path.read_text().strip()
-    except OSError:
-        return None
-    if recorded_hash != expected_hash or not snapshot_has_sentinels(snapshot_path):
+    if not verified_contract_snapshot(snapshot_path, hash_path, expected_hash):
         return None
     os.environ["GENTS_LEAN_CONTRACT_FILE"] = str(snapshot_path)
     return snapshot_path
@@ -1616,6 +1626,7 @@ def export_prebuilt_contract_snapshot(proofs, source_path=None):
     directory = lean_contract_artifact_dir()
     if directory is None or not proofs.is_dir():
         return False
+    expected_hash = lean_sources_hash(proofs)
     directory.mkdir(parents=True, exist_ok=True)
     snapshot_path = directory / LEAN_CONTRACT_SNAPSHOT_NAME
     hash_path = directory / LEAN_CONTRACT_HASH_NAME
@@ -1624,19 +1635,28 @@ def export_prebuilt_contract_snapshot(proofs, source_path=None):
     try:
         if source_path is not None:
             if not snapshot_has_sentinels(source_path):
+                print(f"::warning::lean-contract: refusing to export snapshot without sentinels: {source_path}",
+                      flush=True)
                 return False
-            if Path(source_path).resolve() != snapshot_path.resolve():
-                shutil.copyfile(source_path, staged_snapshot)
-                os.replace(staged_snapshot, snapshot_path)
+            if Path(source_path).resolve() == snapshot_path.resolve():
+                if verified_contract_snapshot(snapshot_path, hash_path, expected_hash):
+                    return True
+                print(f"::warning::lean-contract: staged snapshot in {directory} failed hash verification", flush=True)
+                return False
+            shutil.copyfile(source_path, staged_snapshot)
+            os.replace(staged_snapshot, snapshot_path)
         else:
             if not try_copy_fresh_contract_cache(proofs, staged_snapshot):
+                print(f"::warning::lean-contract: failed to export prebuilt snapshot into {directory}: "
+                      "persistent contract cache unavailable or stale", flush=True)
                 return False
             os.replace(staged_snapshot, snapshot_path)
-        staged_hash.write_text(lean_sources_hash(proofs) + "\n")
+        staged_hash.write_text(expected_hash + "\n")
         os.replace(staged_hash, hash_path)
-    except OSError:
+    except OSError as error:
         staged_snapshot.unlink(missing_ok=True)
         staged_hash.unlink(missing_ok=True)
+        print(f"::warning::lean-contract: failed to export prebuilt snapshot into {directory}: {error}", flush=True)
         return False
     return True
 
@@ -1869,12 +1889,7 @@ def run_lean_contract(selection):
         results.append(("lean-contract", problem, "", 0))
         return
     try:
-        built = lean.wait()
-        if built:
-            export_prebuilt_contract_snapshot(
-                ROOT / PROOFS,
-                source_path=getattr(lean, "prebuilt_path", None),
-            )
+        lean.wait()
     finally:
         lean.stop()
 
@@ -2417,11 +2432,10 @@ class LeanContract:
     TARGET = "contracts"
     FALLBACK_TARGET = "Proofs.Conformance.Contracts:olean"
 
-    def __init__(self, process, log, cached=False, started=None, check_seconds=0.0, prebuilt_path=None):
+    def __init__(self, process, log, cached=False, check_seconds=0.0, prebuilt_path=None):
         self.process = process
         self.log = log
         self.cached = cached
-        self.started = time.time() if started is None else started
         self.check_seconds = check_seconds
         self.prebuilt_path = prebuilt_path
 
@@ -2432,24 +2446,28 @@ class LeanContract:
         prebuilt = try_load_prebuilt_contract_snapshot(proofs)
         if prebuilt is not None:
             print(f"\n$ Using prebuilt Lean contract snapshot -> {prebuilt}; skipping lake build", flush=True)
-            return cls(None, None, cached=True, started=started, check_seconds=time.time() - started,
-                       prebuilt_path=prebuilt)
+            return cls(None, None, cached=True, check_seconds=time.time() - started, prebuilt_path=prebuilt)
         if not shutil.which("lake"):
             return None
         if contract_cache_fresh(proofs):
             print("\n$ Lean contract snapshot cache is fresh; skipping lake build", flush=True)
-            return cls(None, None, cached=True, started=started, check_seconds=time.time() - started)
+            return cls(None, None, cached=True, check_seconds=time.time() - started)
         log = tempfile.NamedTemporaryFile(prefix="gate-lean-contract-", suffix=".log", delete=False)
         print(f"\n$ lake build {cls.TARGET} (beside the Rust compile; output in {log.name})", flush=True)
         process = subprocess.Popen(["lake", "build", cls.TARGET], cwd=proofs, env=lean_exe_env(proofs),
                                    stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
-        return cls(process, log, cached=False, started=started)
+        return cls(process, log, cached=False)
 
     def wait(self):
         """True once the contract snapshot is warm; falls back to the olean target if native linking fails."""
+        proofs = ROOT / PROOFS
         if self.cached:
             if self.prebuilt_path is None:
-                export_prebuilt_contract_snapshot(ROOT / PROOFS)
+                export_prebuilt_contract_snapshot(proofs)
+            else:
+                directory = lean_contract_artifact_dir()
+                if directory is not None and self.prebuilt_path.resolve() != (directory / LEAN_CONTRACT_SNAPSHOT_NAME).resolve():
+                    export_prebuilt_contract_snapshot(proofs, source_path=self.prebuilt_path)
             results.append(("lean contract (cached)", "ok", "", self.check_seconds))
             return True
         wait_started = time.time()
@@ -2457,7 +2475,6 @@ class LeanContract:
         self.log.close()
         target = self.TARGET
         exe_built = code == 0
-        proofs = ROOT / PROOFS
         if code != 0:
             print(f"gate: lake build {self.TARGET} exited {code}; falling back to {self.FALLBACK_TARGET}", flush=True)
             with open(self.log.name, "ab") as handle:
@@ -2499,10 +2516,10 @@ class LeanContract:
             verdict = "failed to emit lean contract snapshot"
         else:
             verdict = "ok"
-        results.append((f"lake build {target}", verdict, "", time.time() - wait_started))
+        results.append((f"lake build {target} (wait)", verdict, "", time.time() - wait_started))
         if verdict != "ok":
             sys.stdout.write(Path(self.log.name).read_text(errors="replace")[-20000:])
-            print(f"::error::lake build {target}: {verdict}", flush=True)
+            print(f"::error::lake build {target} (wait): {verdict}", flush=True)
         return verdict == "ok"
 
     def stop(self):
@@ -2746,11 +2763,20 @@ def node_prerequisites():
 LEAN_PREREQUISITE = "Lean (install elan and use the repository toolchain)"
 NEXTEST_PREREQUISITE = "cargo nextest (cargo install cargo-nextest --locked)"
 
+HAKARI_PREREQUISITE = "cargo hakari (cargo install cargo-hakari)"
+CLIPPY_PREREQUISITE = "cargo clippy"
+
 DIRECT_JOBS = {
     "fmt": (run_fmt, {"cargo fmt": (("cargo", "fmt", "--version"),)}),
     "lint": (run_lint, {
-        "cargo hakari (cargo install cargo-hakari)": (("cargo", "hakari", "--version"),),
-        "cargo clippy": (("cargo", "clippy", "--version"),),
+        HAKARI_PREREQUISITE: (("cargo", "hakari", "--version"),),
+        CLIPPY_PREREQUISITE: (("cargo", "clippy", "--version"),),
+    }),
+    "lint:check": (lambda selection: run_lint(selection, "check"), {
+        HAKARI_PREREQUISITE: (("cargo", "hakari", "--version"),),
+    }),
+    "lint:clippy": (lambda selection: run_lint(selection, "clippy"), {
+        CLIPPY_PREREQUISITE: (("cargo", "clippy", "--version"),),
     }),
     "lint-variants": (run_lint_variants, {}),
     "lean-contract": (run_lean_contract, {}),
@@ -2763,6 +2789,10 @@ DIRECT_JOBS = {
 
 def local_prerequisites(selection, job):
     tools = dict(DIRECT_JOBS.get(job, (None, {}))[1])
+    if job == "lint" and selection.get("lint_passes"):
+        tools = {}
+        for entry in selection["lint_passes"]:
+            tools.update(DIRECT_JOBS.get(entry["unit"], (None, {}))[1])
     if job in TS_JOBS or (job == "contract" and selection["contract"].get("ts_lean")):
         tools.update(node_prerequisites())
     if job in ("contract", "lean-contract") or job.startswith(("build:", "test:")):
@@ -2776,7 +2806,7 @@ def local_prerequisites(selection, job):
         if variants & {"live-e2e", "vera-cli", "wasi"}:
             tools["cargo"] = (("cargo", "--version"),)
         if "live-e2e" in variants:
-            tools["cargo clippy"] = DIRECT_JOBS["lint"][1]["cargo clippy"]
+            tools[CLIPPY_PREREQUISITE] = DIRECT_JOBS["lint:clippy"][1][CLIPPY_PREREQUISITE]
         if "wasi" in variants:
             tools["wasm32-wasip1 (rustup target add wasm32-wasip1)"] = (
                 ("rustup", "target", "list", "--installed"), r"(?m)^wasm32-wasip1$")
@@ -2822,13 +2852,10 @@ def run(selection, job):
         (run_shard if prefix == "shard" else run_build)(selection, name, index)
         return
     if job.startswith("lint:"):
-        lint_pass = job.split(":", 1)[1]
-        if lint_pass not in LINT_PASSES:
-            fail(f"unknown lint pass {lint_pass}")
-        if "lint" not in selection["jobs"]:
+        if job in DIRECT_JOBS and "lint" not in selection["jobs"]:
             print(f"gate: {job} is not selected by this plan; nothing to do")
             return
-        run_lint(selection, lint_pass)
+        run_lint(selection, job.split(":", 1)[1])
         return
     if job.startswith("lint-variants:"):
         variant = job.split(":", 1)[1]
@@ -2907,8 +2934,7 @@ def reuse_units(selection):
     if "lint" in jobs:
         lint_all = bool(selection.get("everything") or selection.get("lint_workspace"))
         lint = {"workspace": True} if lint_all else {"built": selection.get("built")}
-        lint_passes = selection.get("lint_passes") or [{"pass": name, "unit": f"lint:{name}"} for name in LINT_PASSES]
-        for entry in lint_passes:
+        for entry in selection.get("lint_passes", []):
             closure = "lint" if entry["pass"] == "clippy" else "gated"
             units.append({"unit": entry["unit"], "job": "lint", "slice": {**placed(entry), **lint},
                           "closure": closure, "runs_on": routed("lint")})
