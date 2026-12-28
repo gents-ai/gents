@@ -274,7 +274,8 @@ export function TriggerEditor({
               ? [
                   {
                     value: pending.task.task_id,
-                    label: `${pending.task.display_name} · new, saved with the trigger`,
+                    label: pending.task.display_name ?? pending.task.task_id,
+                    hint: "new, saved with the trigger",
                   },
                 ]
               : []),
@@ -319,7 +320,9 @@ export function TriggerEditor({
                 ? [
                     {
                       value: pending.schedule.schedule_id,
-                      label: `${pending.schedule.display_name} · new, saved with the trigger`,
+                      label:
+                        pending.schedule.display_name ?? pending.schedule.schedule_id,
+                      hint: "new, saved with the trigger",
                     },
                   ]
                 : []),
@@ -345,7 +348,9 @@ export function TriggerEditor({
                 ? [
                     {
                       value: pending.event.event_source_id,
-                      label: `${pending.event.display_name} · new, saved with the trigger`,
+                      label:
+                        pending.event.display_name ?? pending.event.event_source_id,
+                      hint: "new, saved with the trigger",
                     },
                   ]
                 : []),
