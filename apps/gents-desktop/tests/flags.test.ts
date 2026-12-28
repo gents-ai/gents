@@ -88,7 +88,7 @@ describe("flags read back from storage", () => {
     timeFormat: "system",
     sendKey: "enter",
     spelling: true,
-    keepAwake: false,
+    keepAwake: true,
     nav: "hover",
     navHidden: false,
     navCollapsed: "hover",

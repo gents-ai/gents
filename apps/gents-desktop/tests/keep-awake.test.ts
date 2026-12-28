@@ -22,13 +22,10 @@ function start() {
   return { tell, work };
 }
 
-it("holds this computer awake only while its own agents work, once chosen", () => {
+it("holds this computer awake only while its own agents work", () => {
   const { tell, work } = start();
   expect(tell.mock.calls).toEqual([[false]]);
   work(OWN, "running");
-  expect(tell).toHaveBeenCalledTimes(1);
-
-  preferences.setKeepAwake(true);
   expect(tell).toHaveBeenLastCalledWith(true);
   work(OWN, "running");
   expect(tell).toHaveBeenCalledTimes(2);
@@ -42,7 +39,6 @@ it("holds this computer awake only while its own agents work, once chosen", () =
 it("lets go when turned off, or when the view stops", () => {
   const { tell, work } = start();
   work(OWN, "running");
-  preferences.setKeepAwake(true);
   preferences.setKeepAwake(false);
   expect(tell).toHaveBeenLastCalledWith(false);
   preferences.setKeepAwake(true);

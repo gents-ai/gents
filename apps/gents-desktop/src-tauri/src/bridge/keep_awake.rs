@@ -1,5 +1,5 @@
-//! Keeps this Mac from sleeping on its own while an agent on it works, when
-//! the person chose that in Settings. The main view says when
+//! Keeps this Mac from sleeping on its own while an agent on it works, unless
+//! the person turned that off in Settings. The main view says when
 //! (`hooks/keepAwake.ts`). The screen may still turn off, and closing the lid
 //! or choosing Sleep still sleeps it. The system drops the hold with the
 //! app's process.

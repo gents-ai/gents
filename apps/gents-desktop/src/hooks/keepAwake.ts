@@ -27,8 +27,8 @@ const defaults = (): KeepAwakeDeps => ({
   tell: keepAwake,
 });
 
-/** Keeps this computer awake while an agent on it works, when the person
-    chose that. The shell hears the first state, since a view that reloads
+/** Keeps this computer awake while an agent on it works, unless the person
+    turned that off. The shell hears the first state, since a view that reloads
     may have left it held, and then only changes. */
 export function keepAwakeWhileWorking(
   stores: { fleet: FleetStore; client: ClientStore },

@@ -182,7 +182,7 @@ const initial = (): Preferences => ({
   followUp: "steer",
   sendKey: "enter",
   spelling: true,
-  keepAwake: false,
+  keepAwake: true,
   pinnedSessions: [],
   flags: {},
   navLayout: DEFAULT_NAV_LAYOUT,
