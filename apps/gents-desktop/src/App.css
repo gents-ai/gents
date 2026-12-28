@@ -62,6 +62,12 @@
   }
 }
 
+/* the font draws a loader's dots a tenth of its size below the middle of the
+   line; a line that much shorter lifts them into the middle of the loader's box */
+[data-slot="ascii-loader"] {
+  line-height: 0.8;
+}
+
 /* the code size chosen in Settings, in a chat's code blocks; diffs read it
    through their own font size */
 :root[data-code-size] .prose-app pre {
