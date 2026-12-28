@@ -69,6 +69,7 @@ import { fleetNodes } from "@/lib/scope";
 import { nodeOf, type NodeView } from "../../hooks/fleetStore";
 import { useShallow } from "zustand/react/shallow";
 import { errorText } from "../../lib/errorText";
+import { nodeOperation, runNodeOperation } from "../../hooks/nodeOperation";
 import { accessFailure, accessRequestRow } from "../../lib/accessStanding";
 import { useHidden } from "@/lib/hidden";
 import { usePackGroups } from "./agent/ListDetail";
@@ -126,6 +127,7 @@ export function AgentsScreen({
   addNode = false,
 }: { setUpLocal?: boolean; addNode?: boolean } = {}) {
   const {
+    stores,
     actions: { removeRuntime, renameRuntime },
   } = useApp();
   const nodes = useFleet(useShallow(fleetNodes));
@@ -141,7 +143,6 @@ export function AgentsScreen({
   } | null>(null);
   const [removingBusy, setRemovingBusy] = useState(false);
   const pending = useAccessRequests();
-  const [running, setRunning] = useState<string[]>([]);
   const homeDid = useHomeDid();
   const bootstrap = useBootstrap();
   const hidden = useHidden();
@@ -175,8 +176,7 @@ export function AgentsScreen({
   const waiting = (pending ?? []).flatMap((request) => {
     const node = nodes.find((node) => node.nodeDid === request.nodeDid);
     const row = accessRequestRow(request.state, node?.runtimeConnection);
-    const key = `${request.nodeDid}:${request.requestId}:${row.action}`;
-    return row.standing === "connected" ? [] : [{ request, row, node, key }];
+    return row.standing === "connected" ? [] : [{ request, row, node }];
   });
   const listed = nodes.filter(
     (node) => !waiting.some(({ request }) => request.nodeDid === node.nodeDid),
@@ -317,18 +317,13 @@ export function AgentsScreen({
             )}
             {(g.key !== "hidden" || hiddenOpen) && (
               <ul className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3">
-                {g.requests.map(({ request, row, node, key }) => (
+                {g.requests.map(({ request, row, node }) => (
                   <PendingNodeRow
-                    key={key}
+                    key={request.nodeDid}
                     request={request}
                     row={row}
                     hidden={g.key === "hidden"}
-                    busy={running.includes(key)}
-                    setBusy={(busy) =>
-                      setRunning((keys) =>
-                        busy ? [...keys, key] : keys.filter((k) => k !== key),
-                      )
-                    }
+                    label={node?.node.displayName ?? node?.label}
                   >
                     {node && (
                       <NodeActions
@@ -366,7 +361,13 @@ export function AgentsScreen({
         value={renaming?.label ?? null}
         onSave={async (next) => {
           if (!renaming) return;
-          await renameRuntime(renaming.nodeDid, next);
+          const { nodeDid } = renaming;
+          if (
+            !(await runNodeOperation(stores.client, nodeDid, null, () =>
+              renameRuntime(nodeDid, next),
+            ))
+          )
+            return;
           toast("Renamed");
         }}
         onClose={() => setRenaming(null)}
@@ -420,7 +421,13 @@ export function AgentsScreen({
                 if (!removing) return;
                 setRemovingBusy(true);
                 try {
-                  await removeRuntime(removing.nodeDid);
+                  const { nodeDid } = removing;
+                  if (
+                    !(await runNodeOperation(stores.client, nodeDid, null, () =>
+                      removeRuntime(nodeDid),
+                    ))
+                  )
+                    return;
                   toast("Connection removed");
                   setRemoving(null);
                 } catch (error) {
@@ -770,6 +777,11 @@ function NodeActions({
   config?: string;
   check?: () => Promise<void>;
 }) {
+  const { stores } = useApp();
+  const disabled = useStore(
+    stores.client,
+    (state) => nodeOperation(state.nodeOperations.get(d.nodeDid), null).disabled,
+  );
   const name = d.node.displayName ?? d.label;
   return (
     <DropdownMenu>
@@ -803,12 +815,18 @@ function NodeActions({
             </>
           )}
           <DropdownMenuItem
+            disabled={disabled}
             onClick={() => onRename({ nodeDid: d.nodeDid, label: d.label })}
           >
             Rename
           </DropdownMenuItem>
           {check && (
-            <DropdownMenuItem onClick={() => void check()}>
+            <DropdownMenuItem
+              disabled={disabled}
+              onClick={() =>
+                void runNodeOperation(stores.client, d.nodeDid, null, check)
+              }
+            >
               Check connection
             </DropdownMenuItem>
           )}
@@ -822,6 +840,7 @@ function NodeActions({
             <DropdownMenuGroup>
               <DropdownMenuItem
                 variant="destructive"
+                disabled={disabled}
                 onClick={() =>
                   onRemove({
                     nodeDid: d.nodeDid,
@@ -843,39 +862,42 @@ function PendingNodeRow({
   request: r,
   row: { standing, connection, action },
   hidden,
-  busy,
-  setBusy,
+  label,
   children,
 }: {
   request: ClientAccessRequestView;
   row: ReturnType<typeof accessRequestRow>;
   hidden: boolean;
-  busy: boolean;
-  setBusy: (busy: boolean) => void;
+  label: string | undefined;
   children: React.ReactNode;
 }) {
   const {
     api,
+    stores,
     actions: { reconnectNode, refreshSnapshot, requestRuntimeAccess },
   } = useApp();
   const bootstrap = useBootstrap();
   const saved = bootstrap?.savedRuntimes.find(
     (runtime) => runtime.nodeDid === r.nodeDid,
   );
-  const address = saved?.graphql;
-  const [error, setError] = useState<string | null>(null);
-  const name = saved?.label || r.nodeDid;
+  const address = saved?.graphql?.trim();
+  const name = label || saved?.label || r.nodeDid;
   const failure = accessFailure(standing, name);
   const check = action === "checkConnection";
   const nodeDid = r.nodeDid.trim();
-  const available = check
-    ? Boolean(nodeDid && api.reconnectNode)
-    : action === "requestAgain" && Boolean(address);
-  const run = async () => {
-    if (!available || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
+  const available =
+    Boolean(nodeDid) &&
+    (check
+      ? Boolean(api.reconnectNode)
+      : action === "requestAgain" && Boolean(address));
+  const intent = JSON.stringify([r.clientDid, r.requestId, action]);
+  const operation = useStore(stores.client, (state) =>
+    state.nodeOperations.get(nodeDid),
+  );
+  const { disabled, busy, error } = nodeOperation(operation, intent);
+  const run = () => {
+    if (!available) return;
+    return runNodeOperation(stores.client, nodeDid, intent, async () => {
       if (check) {
         await reconnectNode(nodeDid);
         // An unchanged observer may emit no event. Only a fresh snapshot
@@ -884,11 +906,7 @@ function PendingNodeRow({
       } else if (action === "requestAgain" && address) {
         await requestRuntimeAccess(address);
       }
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
+    });
   };
   return (
     <li
@@ -923,7 +941,7 @@ function PendingNodeRow({
             <Button
               variant="outline"
               size="sm"
-              disabled={busy}
+              disabled={disabled}
               onClick={() => void run()}
             >
               {check

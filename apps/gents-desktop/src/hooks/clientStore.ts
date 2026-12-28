@@ -9,7 +9,13 @@ import type { SavedRuntimeView } from "@source-inc/gents-desktop-client/generate
 import type { DesktopStartupPhase } from "../lib/loadingStatus";
 import { createSelectors, type WithSelectors } from "./createSelectors";
 
+export type NodeOperation = {
+  intent: string | null;
+  error: string | null;
+};
+
 export type ClientState = {
+  nodeOperations: ReadonlyMap<string, NodeOperation>;
   snapshot: DesktopClientSnapshot | null;
   error: string | null;
   startupPhase: DesktopStartupPhase;
@@ -40,6 +46,7 @@ export function createClientStore(
 ) {
   return createSelectors(
     createStore<ClientState>(() => ({
+      nodeOperations: new Map(),
       snapshot: null,
       error: null,
       startupPhase,

@@ -136,6 +136,20 @@ admitRequest_table ==
 admitRequest(caller_matches, node_matches, signature_verified, retained_exists, retained_same, fresh, expired) ==
   admitRequest_table[<<caller_matches, node_matches, signature_verified, retained_exists, retained_same, fresh, expired>>]
 
+\* Lean `ClientRuntimeAccess.rowOperation`.
+rowOperation_table ==
+  (((<<FALSE, FALSE, FALSE>> :> "idle"
+     @@ <<FALSE, FALSE, TRUE>> :> "idle")
+    @@ (<<FALSE, TRUE, FALSE>> :> "idle"
+        @@ <<FALSE, TRUE, TRUE>> :> "failed"))
+   @@ ((<<TRUE, FALSE, FALSE>> :> "blocked"
+        @@ <<TRUE, FALSE, TRUE>> :> "blocked")
+       @@ (<<TRUE, TRUE, FALSE>> :> "busy"
+           @@ <<TRUE, TRUE, TRUE>> :> "busy")))
+
+rowOperation(running, same_intent, failed) ==
+  rowOperation_table[<<running, same_intent, failed>>]
+
 \* Lean `ClientRuntimeAccess.useRecorded`.
 useRecorded_table ==
   (((<<FALSE, FALSE, FALSE>> :> FALSE
