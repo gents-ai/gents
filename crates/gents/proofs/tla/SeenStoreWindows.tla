@@ -1,16 +1,15 @@
 ---- MODULE SeenStoreWindows ----
 \* lean: none
 \* crates: none
-\* models: SeenMerge.openedJoin
-\* paths: apps/gents-desktop/src/ui/lib/sharedStore.ts, apps/gents-desktop/src/ui/app/sessionViews.ts
+\* paths: apps/gents-desktop/src/ui/lib/sharedStore.ts, apps/gents-desktop/src/ui/app/keptFiles.ts, apps/gents-desktop/src/ui/app/sessionViews.ts
 (***************************************************************************)
 (* Desktop windows sharing what this device has seen (`sharedStore`): the *)
-(* append-only seen lists and each session's seen mark                     *)
+(* append-only seen sets (`keptFiles`) and each session's seen mark        *)
 (* (`sessionViews`). Every window keeps its own copy of one localStorage   *)
 (* key and saves the whole copy; it hears another window's save only       *)
 (* afterwards, as a `storage` event. One key here carries both parts: the  *)
-(* opened items, which only grow (`SeenMerge.openedJoin`, without its      *)
-(* cap), and the marks, which are set and forgotten.                       *)
+(* opened items, which only grow (set union on join), and the marks, which *)
+(* are set and forgotten.                                                  *)
 (*                                                                          *)
 (* Actors and their atomic steps (a JavaScript task in one window):        *)
 (*  - Open(w, k): window w opens item k; SetMark(w, s, m) sets or forgets  *)

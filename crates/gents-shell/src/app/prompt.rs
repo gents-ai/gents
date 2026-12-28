@@ -77,14 +77,26 @@ fn has_diff(prompt: &Prompt) -> bool {
 }
 
 impl App {
-    /// Whether the conversation shows a panel, which `Pane::Panel` focuses.
-    pub(crate) fn panel_shown(&self) -> bool {
-        !self.tabs[self.active].prompts.is_empty()
+    /// Prompts for the active conversation: the active tab's own approvals,
+    /// falling back to unclaimed (unscoped or closed-session) home approvals.
+    pub(crate) fn active_prompts(&self) -> &[Prompt] {
+        let own = &self.tabs[self.active].prompts;
+        if own.is_empty() {
+            &self.global_prompts
+        } else {
+            own
+        }
     }
 
-    /// The panel the conversation shows: the tab's first approval prompt.
+    /// Whether the conversation shows a panel, which `Pane::Panel` focuses.
+    pub(crate) fn panel_shown(&self) -> bool {
+        !self.active_prompts().is_empty()
+    }
+
+    /// The panel the conversation shows: the active tab's first approval prompt,
+    /// or the first unclaimed global approval prompt.
     pub(crate) fn shown_panel(&self) -> Option<Panel> {
-        let prompts = &self.tabs[self.active].prompts;
+        let prompts = self.active_prompts();
         Some(waiting(self.panel(prompts.first()?), prompts.len()))
     }
 
@@ -192,11 +204,16 @@ impl App {
             return (None, rows);
         };
         let mut panel = waiting(self.panel(prompt), asked.prompts.len());
-        if !tab.prompts.is_empty() {
+        if !self.active_prompts().is_empty() {
             panel.choices.clear();
+            let who = if tab.prompts.is_empty() {
+                "the pending approval".to_string()
+            } else {
+                format!("{}'s prompt", tab.agent)
+            };
             panel
                 .body
-                .push((format!("answer {}'s prompt first", tab.agent), Tone::Label));
+                .push((format!("answer {who} first"), Tone::Label));
         }
         let top = (panel::height(&panel, rows.width) + 1).min(rows.height);
         let below = Rect {
@@ -205,17 +222,6 @@ impl App {
             ..rows
         };
         (Some(panel), below)
-    }
-
-    /// The tab whose first prompt the box answers: the active tab, else the subagent the sidebar
-    /// shows on screen.
-    pub(super) fn prompted(&self) -> Option<&Tab> {
-        let tab = Some(&self.tabs[self.active]);
-        let shown = self.subagent_shown();
-        [tab, shown]
-            .into_iter()
-            .flatten()
-            .find(|asking| !asking.prompts.is_empty())
     }
 
     /// What the empty box sends, within `room`.
@@ -281,15 +287,14 @@ impl App {
         self.clipboard.take()
     }
 
-    /// The prompt the keys answer: the tab's first prompt while the panel or box has the keys, or
-    /// the subagent's while the view that shows it has them and the tab asks nothing first.
+    /// The prompt the keys answer: the active panel's first prompt while the panel or box has the
+    /// keys, or the subagent's while the view that shows it has them and the panel asks nothing.
     pub(super) fn shown_prompt(&self) -> Option<&Prompt> {
         let keys = match self.subagent_has_keys() {
-            true => self.tabs[self.active].prompts.is_empty(),
+            true => self.active_prompts().is_empty(),
             false => self.box_has_keys() || (self.layers.is_empty() && self.focus == Pane::Panel),
         };
-        let first = self.prompted()?.prompts.first();
-        first.filter(|_| keys)
+        self.answered().filter(|_| keys)
     }
 
     /// Whether a Sidebar layer's keys answer the shown prompt.
@@ -335,7 +340,10 @@ impl App {
 
     /// The prompt an answer goes to.
     pub(crate) fn answered(&self) -> Option<&Prompt> {
-        self.prompted()?.prompts.first()
+        self.active_prompts().first().or_else(|| {
+            self.subagent_shown()
+                .and_then(|shown| shown.prompts.first())
+        })
     }
 
     /// Focus moves to a panel that appears while the agent pane has the keys with nothing typed,
@@ -441,14 +449,13 @@ mod tests {
     use crate::source::{Answer, ApprovalChoice, Intent, Prompt, Update};
     use crate::testing::{connected, find, numbered, press, screen, sent};
 
-    fn prompt(item: &str, answer: Answer, dismissable: bool) -> Prompt {
+    fn prompt(item: &str, answer: Answer) -> Prompt {
         Prompt {
             item: item.to_string(),
             kind: "approval".to_string(),
             title: format!("{item} title"),
             summary: None,
             answer,
-            dismissable,
         }
     }
 
@@ -490,7 +497,6 @@ mod tests {
                     always: always.map(str::to_string),
                     diff,
                 },
-                false,
             )
         }
     }
@@ -640,5 +646,23 @@ mod tests {
         assert_eq!(ends(&app), [waits, runs], "a row told again still waits");
         app.apply(ask(Vec::new()));
         assert_eq!(ends(&app), [runs, runs], "answered, it runs");
+    }
+
+    #[test]
+    fn global_approval_surfaces_and_can_be_answered_without_matching_session() {
+        let (mut app, intended) = showing(Regular, Vec::new());
+        app.apply(Update::GlobalPrompts(vec![approval(
+            "g1",
+            Some(COVERS),
+            false,
+        )]));
+        assert!(app.panel_shown());
+        assert_eq!(app.focus, Pane::Panel);
+        assert_eq!(panel(&app).title, "Edit /srv/notes.txt?");
+        press(&mut app, "1");
+        assert_eq!(sent(&intended), [approve("g1", ApprovalChoice::Allow)]);
+        app.apply(Update::GlobalPrompts(Vec::new()));
+        assert!(!app.panel_shown());
+        assert_eq!(app.focus, Pane::Agent);
     }
 }

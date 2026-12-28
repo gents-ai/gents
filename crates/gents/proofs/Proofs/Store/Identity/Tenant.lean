@@ -640,7 +640,7 @@ parent-arrow rewrite without relation intersection; node-level tenant
 suspension is enforced at the hosting node's admission boundary (`AdmittedStep`,
 `effectiveTenantAllowed`, `effectiveReadOnNode`, `decideTenantToolsSave`,
 `decideTenantToolsBinding`, `effectiveToolSurface`, `jointEnrollTenant`,
-`filingRecipient`, `decideActorProbe`) using the Node-owned
+`decideActorProbe`) using the Node-owned
 `tenant_registrations` document. -/
 def tenantActive (s : State) (hostingNodeId : String) (t : TenantId) : Bool :=
   s.objects.any (fun o => o.resource == "tenant_registrations" && o.id == t) &&
@@ -1129,8 +1129,7 @@ NEVER requires `objectTenantActive` — revoking a compromised member or grant
 only narrows permissions and MUST remain admissible while a tenant is suspended
 so revoked principals never resurrect on reactivation! Forbids revoking any
 structurally immutable relation (`!isImmutableRelation rel`: `"parent"`,
-`"source_receipts#workspace"`, `"mailbox_items#recipient"`,
-`"mailbox_items#designated_recipient"`, and secret `"runtime_writer"`), forbids
+`"source_receipts#workspace"`, and secret `"runtime_writer"`), forbids
 custodian DIDs from invoking interactive revoke, and checks `mayManage`
 (including `creator_revoker` so `tenant_owner` can natively revoke `creator` on
 any private lineage doc!). -/
@@ -1142,7 +1141,7 @@ def admittedRevoke (_hostingNodeId : String) (fuel : Nat) (state : State) (actor
 
 /-- Pure relation-stripping primitive for removing all non-`"parent"` actor
 relations targeting `member` across tenant `t`'s subgraph (including `creator`,
-`reader`, `writer`, `uses`, `executor`, `recipient`, `mailbox_recipient`, AND
+`reader`, `writer`, `uses`, `executor`, AND
 single-tenant `shared_inference_backends#uses`). Used ONLY by authorized
 revocation owners (`revokeMemberInTenant`, `jointRevokeTenant`, and
 `cleanupWithdrawalStep`) — NEVER exposed without actor authorization! -/
@@ -1366,8 +1365,7 @@ theorem tenant_engineer_and_agent_never_read_secrets
 3. `tenant_agents#administrator` manages ONLY `session_writer` and
    `config_writer` (NEVER `executor`, `reader`, `memory_reader`,
    `memory_fact_reader`, or `parent`), and `tenants#administrator` manages ONLY
-   `agent_manager` (NEVER `member`, `administrator`, `tenant_owner`, or
-   `mailbox_recipient`)! -/
+   `agent_manager` (NEVER `member`, `administrator`, or `tenant_owner`)! -/
 theorem session_and_memory_read_have_no_tenant_admin_edges :
     ((tenantPolicy.find? (·.name == "sessions")).bind
       (fun r => r.permissions.find? (·.name == "read")) ==
@@ -1404,24 +1402,23 @@ theorem session_and_memory_read_have_no_tenant_admin_edges :
     | some rdef =>
         !rdef.manages.contains "administrator" &&
         !rdef.manages.contains "member" &&
-        !rdef.manages.contains "tenant_owner" &&
-        !rdef.manages.contains "mailbox_recipient"
+        !rdef.manages.contains "tenant_owner"
     | none => false) = true := by
   decide
 
 /-- **Universal Private Lineage Confidentiality & Integrity
 (`tenant_owner_no_private_lineage_read_or_update`):**
-Across ALL 13 private user/agent lineage resources (`sessions`, `delivered_requests`,
+Across ALL 12 private user/agent lineage resources (`sessions`, `delivered_requests`,
 `request_retry_budgets`, `goal_controls`, `goal_receipts`, `agent_children`,
 `agent_memory`, `agent_memory_facts`, `workspaces`, `workspace_children`,
-`children`, `session_interrupts`, `mailbox_items`), EVEN IF `actor` holds
+`children`, `session_interrupts`), EVEN IF `actor` holds
 `tenants#tenant_owner`, `tenants#delete`, `tenant_agents#session_delete`,
-`tenant_agents#session_read`, `tenant_agents#session_admin`,
-`creator_revoker` (installed by `createdCustody`!), AND `recipient_manager`,
+`tenant_agents#session_read`, `tenant_agents#session_admin`, AND
+`creator_revoker` (installed by `createdCustody`!),
 as long as `actor` is neither native owner nor granted a direct read/write
-relation (`creator`, `reader`, `working_agent`, `writer`, `integrator`,
-`recipient`, `designated_recipient`) on the private lineage subgraph (with
-well-typed parent/session edges pointing within those 13 resources), `actor`
+relation (`creator`, `reader`, `working_agent`, `writer`, `integrator`)
+on the private lineage subgraph (with well-typed parent/session edges
+pointing within those 12 resources), `actor`
 has **`read = false` AND `update = false`** for ALL `fuel`! -/
 def privateLineageResources : List String :=
   ["sessions", "delivered_requests", "request_retry_budgets", "goal_controls",
@@ -3190,7 +3187,7 @@ theorem reachable_secret_custody_and_non_disclosure {hostingNodeId : String} {s�
 /-- **Universal Reachable Tenant Custody (`admitted_step_preserves_tenant_custody`):**
 Every `AdmittedStep` preserves the invariant that EVERY non-secret object in
 `tenantSubgraphResources` (`tenants`, `tenant_configuration`, `tenant_agents`,
-`sessions`, `agent_memory`, `mailbox_items`, etc.) has `isCustodianDid o.owner = true`
+`sessions`, `agent_memory`, etc.) has `isCustodianDid o.owner = true`
 (NEVER a human User, `tenant_owner`, `TenantEngineer`, or ordinary Agent!)
 whenever every tenant-parented resource resolves its owning tenant! -/
 theorem admitted_step_preserves_tenant_custody {hostingNodeId : String} {actor : DID}
@@ -3455,11 +3452,9 @@ theorem parent_link_immutable_across_step {hostingNodeId : String} {actor : DID}
 (`immutable_relation_survives_step` & `immutable_relations_survive_reachable`):**
 Across ANY `AdmittedStep` (and any `ReachableWithoutDeleting` trace):
 1. Every immutable relation (`isImmutableRelation f = true` — `"parent"`,
-   `"source_receipts#workspace"`, `"mailbox_items#recipient"`,
-   `"mailbox_items#designated_recipient"`, and secret `"runtime_writer"`)
+   `"source_receipts#workspace"`, and secret `"runtime_writer"`)
    survives until its owning object is deleted!
-2. NO `AdmittedStep` can EVER attach a second `"source_receipts#workspace"` edge
-   or ANY post-create `"mailbox_items#recipient"` / `"designated_recipient"` edge! -/
+2. NO `AdmittedStep` can EVER attach a second `"source_receipts#workspace"` edge! -/
 theorem immutable_relation_survives_step {hostingNodeId : String} {actor : DID} {s s' : State}
     (hStep : AdmittedStep hostingNodeId actor s s')
     (f : Relation) (hImm : isImmutableRelation f = true) (hMem : f ∈ s.relations)
@@ -4995,8 +4990,7 @@ theorem effective_read_on_suspended_tenant_denied_at_any_fuel (fuel : Nat) :
     hObjFalse, hToolsFalse, hNoBypass]
 
 /-- Runtime admission suspension, revocation-while-suspended, referential
-integrity, cross-tenant mailbox injection rejection, and Node-tier create-gate
-witnesses:
+integrity, and Node-tier create-gate witnesses:
 1. Deleting `tenant_registrations` `"tenant-a"` suspends reads, creates, grants,
    and deletes for Tenant A while sibling Tenant B stays active — AND
    `admittedRevoke` on a non-parent relation STILL succeeds while suspended!

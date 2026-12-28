@@ -461,6 +461,8 @@ pub enum Update {
         session: String,
         prompts: Vec<Prompt>,
     },
+    /// Open approvals not owned by any open session (unscoped or closed-session), oldest first.
+    GlobalPrompts(Vec<Prompt>),
     /// The unified diff the approval `item` would make, or why it could not be read.
     ApprovalDiff {
         item: String,
@@ -966,7 +968,6 @@ pub struct Prompt {
     pub title: String,
     pub summary: Option<String>,
     pub answer: Answer,
-    pub dismissable: bool,
 }
 
 /// How the prompt is answered.

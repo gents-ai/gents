@@ -493,7 +493,6 @@ pub(crate) fn approval(agent: &str) -> Prompt {
             always: Some("always allow `cargo test`".to_string()),
             diff: false,
         },
-        dismissable: false,
     }
 }
 

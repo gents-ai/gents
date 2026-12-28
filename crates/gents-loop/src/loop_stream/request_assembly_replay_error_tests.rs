@@ -1322,7 +1322,6 @@ async fn hidden_tools_stay_out_of_the_provider_request_through_request_binding()
             agent_did: "did:key:agent".into(),
             session_id: "session".into(),
             caused_by_source_doc_id: None,
-            admitted_client: None,
         },
     );
     let request = super::build_request(

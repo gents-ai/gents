@@ -80,19 +80,6 @@ export function sharedStore<T extends object>(spec: {
   };
 }
 
-/** A list several windows only add to, latest first, and what storage holds,
-    as one (Lean `SeenMerge.openedJoin`): storage's list keeps its order, what
-    only this copy holds follows it, and the first `kept` stay. At the cap
-    what only this copy holds is cut first, even where it is newer. */
-export function joinList(
-  own: readonly string[],
-  stored: readonly string[],
-  kept: number,
-): string[] {
-  const held = new Set(stored);
-  return [...stored, ...own.filter((key) => !held.has(key))].slice(0, kept);
-}
-
 /** The earlier of two times, either missing. */
 export const earliest = (a: string | null, b: string | null): string | null =>
   a === null ? b : b === null || Date.parse(a) <= Date.parse(b) ? a : b;

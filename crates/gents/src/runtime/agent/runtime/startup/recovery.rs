@@ -365,7 +365,6 @@ fn build_recovery_report(
         previous_run_unclean,
         recovered_any,
         recovery_failed,
-        notice_emitted: false,
         counts,
         errors,
         summary,
@@ -599,7 +598,6 @@ mod tests {
         assert!(!report.previous_run_unclean);
         assert!(!report.recovered_any);
         assert!(!report.recovery_failed, "errors: {:?}", report.errors);
-        assert!(!report.notice_emitted);
         assert!(!report.should_notify());
 
         let persisted = read_startup_recovery_report(home.path())

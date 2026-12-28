@@ -685,8 +685,8 @@ theorem observed_failure_confirms {s : State} (h : Reachable s) (m : Message)
     simp [onObserve, failed]
 
 /-- The runtime never refuses an identity it holds: a resend of a held
-identity (a retry after a lost reply, a retry after the question it answers
-was claimed) can only be answered by its commit, which confirms it. -/
+identity (a retry after a lost reply) can only be answered by its commit,
+which confirms it. -/
 theorem held_resend_never_refused (s : State) (id : Nat) (held : id ∈ s.turns) :
     step s (.refuse id) = none := by
   simp [step, held]
@@ -716,7 +716,6 @@ structure View where
   shown : ViewToken
   retry : Bool
   discard : Bool
-  blocksComposer : Bool
   deriving DecidableEq, Repr
 
 /-- `refused` marks a failure
@@ -730,10 +729,10 @@ clear unattended, and a full disk is not one, yet Retry is how its recovery
 resends the message. -/
 def view (status : Status) (refused : Bool) : View :=
   match status with
-  | .pending => ⟨.sending, false, false, false⟩
-  | .confirmed => ⟨.delivered, false, false, false⟩
-  | .failed => ⟨.failed, !refused, true, false⟩
-  | .discarded => ⟨.hidden, false, false, false⟩
+  | .pending => ⟨.sending, false, false⟩
+  | .confirmed => ⟨.delivered, false, false⟩
+  | .failed => ⟨.failed, !refused, true⟩
+  | .discarded => ⟨.hidden, false, false⟩
 
 /-- Every view is progressing (sending), settled (delivered or hidden), or
 names its next action: Discard, and Retry unless the runtime refused this
@@ -750,11 +749,6 @@ theorem view_progresses_or_acts (status : Status) (refused : Bool) :
 theorem retry_offered_iff (status : Status) (refused : Bool) :
     (view status refused).retry = true ↔ status = .failed ∧ refused = false := by
   cases status <;> cases refused <;> simp [view]
-
-/-- A chat send never blocks the composer. -/
-theorem composer_never_blocks (status : Status) (refused : Bool) :
-    (view status refused).blocksComposer = false := by
-  cases status <;> simp [view]
 
 /-- The row a kept chat message draws in its session's transcript, or none.
 `observed` is the client reading the session holding the message's identity
@@ -1244,7 +1238,7 @@ def viewCasesJson : Json :=
     Json.mkObj [("status", toJson (statusToken status)),
       ("refused", toJson refused),
       ("view", toJson (viewTokenString shown.shown)), ("retry", toJson shown.retry),
-      ("discard", toJson shown.discard), ("blocksComposer", toJson shown.blocksComposer)])
+      ("discard", toJson shown.discard)])
 
 def rowCasesJson : Json :=
   toJson (allStatuses.flatMap fun status =>

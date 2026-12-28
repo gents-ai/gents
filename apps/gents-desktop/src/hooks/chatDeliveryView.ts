@@ -15,7 +15,6 @@ export type DeliveryAffordances = {
   view: DeliveryView;
   retry: boolean;
   discard: boolean;
-  blocksComposer: boolean;
 };
 
 export function sendStatus(draft: ChatDraft, now: number): SendStatus {
@@ -54,23 +53,21 @@ export function deliveryAffordances(
 ): DeliveryAffordances {
   switch (status) {
     case "pending":
-      return { view: "sending", retry: false, discard: false, blocksComposer: false };
+      return { view: "sending", retry: false, discard: false };
     case "confirmed":
       return {
         view: "delivered",
         retry: false,
         discard: false,
-        blocksComposer: false,
       };
     case "failed":
       return {
         view: "failed",
         retry: !refused,
         discard: true,
-        blocksComposer: false,
       };
     case "discarded":
-      return { view: "hidden", retry: false, discard: false, blocksComposer: false };
+      return { view: "hidden", retry: false, discard: false };
   }
 }
 

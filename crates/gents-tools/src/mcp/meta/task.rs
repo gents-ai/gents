@@ -288,8 +288,7 @@ pub(super) async fn settle_inline_task(
             )
             .into())
         }
-        McpTaskCreationAction::RunInBackground
-        | McpTaskCreationAction::RunInBackgroundWithAttention => {
+        McpTaskCreationAction::RunInBackground => {
             unreachable!("settle_inline_task only handles terminal creation actions")
         }
     }

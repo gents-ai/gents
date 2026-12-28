@@ -970,6 +970,8 @@ struct Source {
     tree_again: bool,
     /// The prompts each open session was last told.
     told: RapidHashMap<String, Vec<Prompt>>,
+    /// The unclaimed prompts (unscoped or closed-session) last told globally.
+    told_global: Vec<Prompt>,
     /// Listed subagents with an open approval, which their parent's row names.
     waiting: RapidHashSet<String>,
     /// The waiting sign-in's token, which `CancelSignIn` takes and cancels. Its answer clears it.
@@ -1049,6 +1051,7 @@ impl Source {
             reading_tree: false,
             tree_again: false,
             told: RapidHashMap::new(),
+            told_global: Vec::new(),
             waiting: RapidHashSet::new(),
             signing_in: None,
             new_ids: RapidHashMap::new(),
@@ -2125,6 +2128,11 @@ impl Source {
                 });
             }
         }
+        let global = work::unclaimed_prompts(&approvals, &self.open);
+        if self.told_global != global {
+            self.told_global = global.clone();
+            self.tell(Update::GlobalPrompts(global));
+        }
         let asking = |child: &&String| !prompts(child).is_empty();
         let waiting = self.parents.keys().filter(asking).cloned().collect();
         if waiting != self.waiting {
@@ -2712,6 +2720,7 @@ impl Source {
         self.edits.extend(read.edits);
         if self.open.insert(session.clone()) {
             self.reread_work();
+            self.tell_prompts();
         }
         let chat = self.chats.entry(session.clone()).or_default();
         chat.opened += 1;
@@ -2926,6 +2935,7 @@ impl Source {
         let submitted = submit(&work, &self.node.name, input).await;
         if self.open.insert(session.clone()) {
             self.reread_work();
+            self.tell_prompts();
         }
         match submitted {
             Ok(submitted) => {

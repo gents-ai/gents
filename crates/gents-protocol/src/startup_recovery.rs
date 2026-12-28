@@ -137,7 +137,7 @@ pub struct StartupRecoveryLayerError {
 }
 
 /// Structured startup recovery report persisted on every startup and surfaced
-/// to operators and the XO when noteworthy.
+/// to operators when noteworthy.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartupRecoveryReport {
     pub node_did: String,
@@ -148,7 +148,6 @@ pub struct StartupRecoveryReport {
     pub previous_run_unclean: bool,
     pub recovered_any: bool,
     pub recovery_failed: bool,
-    pub notice_emitted: bool,
     pub counts: StartupRecoveryLayerCounts,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<StartupRecoveryLayerError>,
@@ -422,7 +421,6 @@ mod tests {
                 previous_run_unclean: case.previous_exit.is_unclean(),
                 recovered_any: case.recovered_any,
                 recovery_failed: case.recovery_failed,
-                notice_emitted: false,
                 counts: StartupRecoveryLayerCounts::default(),
                 errors: Vec::new(),
                 summary: String::new(),
@@ -465,7 +463,6 @@ mod tests {
             previous_run_unclean: true,
             recovered_any: true,
             recovery_failed: false,
-            notice_emitted: true,
             counts,
             errors: Vec::new(),
             summary,

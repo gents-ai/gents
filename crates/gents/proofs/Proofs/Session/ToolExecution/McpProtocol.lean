@@ -123,7 +123,6 @@ remote or operator cancellation settles `.cancelled` via
 `mcpTaskStatusToToolCallState`. -/
 inductive McpTaskCreationAction where
   | runInBackground
-  | runInBackgroundWithAttention
   | settleInlineCompleted
   | settleInlineFailed
   deriving DecidableEq, Repr
@@ -131,7 +130,7 @@ inductive McpTaskCreationAction where
 def decideMcpTaskCreation (status : McpTaskStatus) : McpTaskCreationAction :=
   match status with
   | .working => .runInBackground
-  | .inputRequired => .runInBackgroundWithAttention
+  | .inputRequired => .runInBackground
   | .completed => .settleInlineCompleted
   | .failed => .settleInlineFailed
   | .cancelled => .settleInlineFailed
@@ -139,8 +138,7 @@ def decideMcpTaskCreation (status : McpTaskStatus) : McpTaskCreationAction :=
 theorem terminal_creation_never_runs_in_background
     (status : McpTaskStatus)
     (h_term : status = .completed ∨ status = .failed ∨ status = .cancelled) :
-    decideMcpTaskCreation status ≠ .runInBackground ∧
-    decideMcpTaskCreation status ≠ .runInBackgroundWithAttention := by
+    decideMcpTaskCreation status ≠ .runInBackground := by
   rcases h_term with rfl | rfl | rfl <;> simp [decideMcpTaskCreation]
 
 /-- Outcome observed by one poll iteration of a backgrounded MCP task. -/

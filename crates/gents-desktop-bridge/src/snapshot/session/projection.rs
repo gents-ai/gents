@@ -2232,7 +2232,6 @@ pub(super) fn project_transcript_rows(
 /// state: no pending or queued turns and no live reply, which belong to the
 /// session's own read.
 fn transcript_row_parts(
-    _store: &ClientStore,
     page: &gents_observe::client_projection::query::SessionTranscriptQueryPage,
     session_id: &str,
 ) -> (Vec<MessageView>, Vec<ToolCallView>) {
@@ -2254,11 +2253,10 @@ fn transcript_row_parts(
 
 #[cfg(test)]
 pub(crate) fn render_transcript_rows(
-    store: &ClientStore,
     page: &gents_observe::client_projection::query::SessionTranscriptQueryPage,
     session_id: &str,
 ) -> Vec<RenderedTimelineItem> {
-    let (messages, tools) = transcript_row_parts(store, page, session_id);
+    let (messages, tools) = transcript_row_parts(page, session_id);
     let mut items = super::super::timeline::build_rendered_timeline(&messages, &tools, &[]);
     super::super::timeline::insert_turn_targets(&mut items, &messages, &page.turn_targets);
     items
@@ -2266,12 +2264,11 @@ pub(crate) fn render_transcript_rows(
 
 pub(crate) async fn render_transcript_rows_with_provenance(
     access: &dyn gents_store::config_client::ConfigRead,
-    store: &ClientStore,
     page: &gents_observe::client_projection::query::SessionTranscriptQueryPage,
     node_did: &str,
     session_id: &str,
 ) -> anyhow::Result<Vec<RenderedTimelineItem>> {
-    let (mut messages, tools) = transcript_row_parts(store, page, session_id);
+    let (mut messages, tools) = transcript_row_parts(page, session_id);
     super::goal_provenance::attach_messages(
         access,
         &page.requests,

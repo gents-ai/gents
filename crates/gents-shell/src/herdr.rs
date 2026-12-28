@@ -24,6 +24,7 @@ pub(crate) fn questions(app: &App) -> impl Iterator<Item = &Prompt> + '_ {
         .iter()
         .chain(&app.subagent)
         .flat_map(|tab| &tab.prompts)
+        .chain(&app.global_prompts)
 }
 
 /// herdr-core (hc 0.1.23) drops a whole title sequence past about 2 KB and a whole status past

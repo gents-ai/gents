@@ -136,7 +136,6 @@ async fn assert_native_pages(
         }
         let rows = super::super::render_transcript_rows_with_provenance(
             access,
-            &ClientStore::default(),
             &page,
             &source_session.node_did,
             session_id,

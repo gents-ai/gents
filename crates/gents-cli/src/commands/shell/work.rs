@@ -221,7 +221,6 @@ fn approval(request: &Request) -> Prompt {
             always: super::approvals::always(request).map(|(_, covers)| covers),
             diff: changes && request.tool_call_doc_id.is_some(),
         },
-        dismissable: false,
     }
 }
 
@@ -271,6 +270,25 @@ pub(super) fn prompts(approvals: &[Request], session: &str) -> Vec<Prompt> {
     let approvals = approvals
         .iter()
         .filter(|request| request.session_id.as_deref() == Some(session))
+        .map(|request| (asked_at(request), approval(request)))
+        .collect();
+    oldest_first(approvals)
+}
+
+/// Tool `approvals` not claimed by any session in `open` (unscoped or belonging
+/// to a closed session), oldest first.
+pub(super) fn unclaimed_prompts(
+    approvals: &[Request],
+    open: &rapidhash::RapidHashSet<String>,
+) -> Vec<Prompt> {
+    let approvals = approvals
+        .iter()
+        .filter(|request| {
+            request
+                .session_id
+                .as_deref()
+                .is_none_or(|session| !open.contains(session))
+        })
         .map(|request| (asked_at(request), approval(request)))
         .collect();
     oldest_first(approvals)
@@ -566,5 +584,46 @@ mod tests {
             "",
             "a row from before the field"
         );
+    }
+
+    #[test]
+    fn unclaimed_prompts_surfaces_unscoped_and_closed_session_approvals() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("notes.txt");
+        std::fs::write(&target, "notes").unwrap();
+        let resolved = gents_documents::plugin_allowed::Resolved {
+            target: target.canonicalize().unwrap(),
+            is_dir: false,
+        };
+        let make = |id: &str, session: Option<&str>, created_at_ms: u64| {
+            let mut req = Request::new(
+                "team/notes",
+                &resolved,
+                gents_protocol::operations::pack::BindAccess::ReadWrite,
+                session.map(str::to_owned),
+            );
+            req.id = id.to_owned();
+            req.created_at_ms = created_at_ms;
+            req
+        };
+        let approvals = vec![
+            make("open-req", Some("s-open"), 1_000),
+            make("closed-req", Some("s-closed"), 3_000),
+            make("unscoped-req", None, 2_000),
+        ];
+        let mut open = rapidhash::RapidHashSet::default();
+        open.insert("s-open".to_owned());
+
+        let open_prompts: Vec<_> = prompts(&approvals, "s-open")
+            .into_iter()
+            .map(|p| p.item)
+            .collect();
+        assert_eq!(open_prompts, vec!["open-req"]);
+
+        let unclaimed: Vec<_> = unclaimed_prompts(&approvals, &open)
+            .into_iter()
+            .map(|p| p.item)
+            .collect();
+        assert_eq!(unclaimed, vec!["unscoped-req", "closed-req"]);
     }
 }

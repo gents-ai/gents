@@ -102,15 +102,13 @@ pub const fn mcp_task_status_to_tool_call_state(status: TaskStatus) -> ToolCallS
 #[serde(rename_all = "snake_case")]
 pub enum McpTaskCreationAction {
     RunInBackground,
-    RunInBackgroundWithAttention,
     SettleInlineCompleted,
     SettleInlineFailed,
 }
 
 pub const fn decide_mcp_task_creation(status: TaskStatus) -> McpTaskCreationAction {
     match status {
-        TaskStatus::Working => McpTaskCreationAction::RunInBackground,
-        TaskStatus::InputRequired => McpTaskCreationAction::RunInBackgroundWithAttention,
+        TaskStatus::Working | TaskStatus::InputRequired => McpTaskCreationAction::RunInBackground,
         TaskStatus::Completed => McpTaskCreationAction::SettleInlineCompleted,
         TaskStatus::Failed | TaskStatus::Cancelled => McpTaskCreationAction::SettleInlineFailed,
     }

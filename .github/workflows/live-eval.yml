@@ -40,7 +40,7 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: case (mailbox), smoke (three fixed cases), suites (all shipped-Engineer suites), or ladder
+        description: case (core-data-tables-totals), smoke (three fixed cases), suites (all shipped-Engineer suites), or ladder
         required: true
         type: choice
         default: case

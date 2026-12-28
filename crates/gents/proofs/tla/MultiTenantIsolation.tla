@@ -79,7 +79,6 @@ VARIABLES
   unsuspends,                 \* remaining tenant reactivations
   tenantOwners,               \* [Tenants -> Users \cup {"none"}] active revocable tenant_owner
   revokedOwners,              \* [Tenants -> SUBSET Users] owners explicitly revoked (must NEVER resurrect!)
-  ownerWasRevoked,            \* [Tenants -> BOOLEAN] true once an enrolled owner was revoked
   quarantinedOwner,           \* [Tenants -> Users \cup {"none"}] quarantined owner saved during suspension
   enrolled,                   \* users that completed tenant enrollment
   docReadGrants,              \* [Docs -> SUBSET Tenants] tenants granted read on doc
@@ -87,7 +86,7 @@ VARIABLES
   trRev,                      \* [Triggers -> 0..MaxAuthRev] last authRev observed via invalidation
   invalidationPending,        \* [Triggers -> SUBSET Docs] docs with delayed ACP invalidation pending
   openStaleSnap,              \* [Triggers -> [Docs -> (-1)..MaxAuthRev]] in-flight stale read snapshot rev (-1 = none)
-  staleMasked,                \* [Triggers -> [Docs -> BOOLEAN]] stale snapshot masked new grant (broken #16)
+  staleMasked,                \* [Triggers -> [Docs -> BOOLEAN]] stale snapshot masked new grant (broken #14)
   engTools,                   \* [Engineers -> SUBSET Capabilities] effective runtime tool surface
   seenPerActor,               \* [Triggers -> SUBSET Docs] durable per-trigger seen docs
   globalSeen,                 \* SUBSET Docs (used only when PerActorSeen = FALSE)
@@ -107,7 +106,7 @@ VARIABLES
   restarts                    \* restarts remaining
 
 vars == <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-          revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled,
+          revokedOwners, quarantinedOwner, enrolled,
           docReadGrants, authRev, trRev, invalidationPending, openStaleSnap,
           staleMasked, engTools, seenPerActor, globalSeen, suppressed,
           deniedProbesAtRev, pendingFire, receipts, admissions,
@@ -144,7 +143,6 @@ TypeOK ==
   /\ unsuspends \in 0..MaxUnsuspends
   /\ tenantOwners \in [Tenants -> Users \cup {"none"}]
   /\ revokedOwners \in [Tenants -> SUBSET Users]
-  /\ ownerWasRevoked \in [Tenants -> BOOLEAN]
   /\ quarantinedOwner \in [Tenants -> Users \cup {"none"}]
   /\ enrolled \subseteq Users
   /\ docReadGrants \in [Docs -> SUBSET Tenants]
@@ -178,7 +176,6 @@ Init ==
   /\ unsuspends = MaxUnsuspends
   /\ tenantOwners = [t \in Tenants |-> IF t = "B" THEN "uB" ELSE "none"]
   /\ revokedOwners = [t \in Tenants |-> {}]
-  /\ ownerWasRevoked = [t \in Tenants |-> FALSE]
   /\ quarantinedOwner = [t \in Tenants |-> "none"]
   /\ enrolled = {"uB"}
   /\ docReadGrants = [d \in Docs |-> {DocHomeTenant(d)}]
@@ -217,7 +214,7 @@ SuspendTenant(t) ==
   /\ tenantActive' = [tenantActive EXCEPT ![t] = FALSE]
   /\ quarantinedOwner' = [quarantinedOwner EXCEPT ![t] = tenantOwners[t]]
   /\ tenantOwners' = [tenantOwners EXCEPT ![t] = "none"]
-  /\ UNCHANGED <<nodeAdmins, unsuspends, revokedOwners, ownerWasRevoked,
+  /\ UNCHANGED <<nodeAdmins, unsuspends, revokedOwners,
                  enrolled, docReadGrants, authRev, trRev,
                  invalidationPending, openStaleSnap, staleMasked, engTools,
                  seenPerActor, globalSeen, suppressed, deniedProbesAtRev,
@@ -238,7 +235,7 @@ UnsuspendTenant(t) ==
   /\ wake' = [tr \in Triggers |->
        IF TrigTenant(tr) = t \/ (\E d \in Docs : DocHomeTenant(d) = t /\ TrigTenant(tr) \in docReadGrants[d])
          THEN TRUE ELSE wake[tr]]
-  /\ UNCHANGED <<nodeAdmins, suspends, revokedOwners, ownerWasRevoked,
+  /\ UNCHANGED <<nodeAdmins, suspends, revokedOwners,
                  enrolled, docReadGrants, authRev, trRev,
                  invalidationPending, openStaleSnap, staleMasked, engTools,
                  seenPerActor, globalSeen, suppressed, deniedProbesAtRev,
@@ -254,7 +251,7 @@ Enroll(u) ==
   /\ enrolled' = enrolled \cup {u}
   /\ tenantOwners' = [tenantOwners EXCEPT ![UserTenant(u)] = u]
   /\ nodeAdmins' = IF TenantScopedEnroll THEN nodeAdmins ELSE nodeAdmins \cup {u}
-  /\ UNCHANGED <<tenantActive, suspends, unsuspends, revokedOwners, ownerWasRevoked,
+  /\ UNCHANGED <<tenantActive, suspends, unsuspends, revokedOwners,
                  quarantinedOwner, docReadGrants, authRev, trRev,
                  invalidationPending, openStaleSnap, staleMasked, engTools,
                  seenPerActor, globalSeen, suppressed, deniedProbesAtRev,
@@ -278,7 +275,7 @@ Grant(d, t) ==
   /\ authRev' = authRev + 1
   /\ invalidationPending' = [invalidationPending EXCEPT ![TenantTrig(t)] = @ \cup {d}]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, trRev,
+                 revokedOwners, quarantinedOwner, enrolled, trRev,
                  openStaleSnap, staleMasked, engTools, seenPerActor,
                  globalSeen, suppressed, deniedProbesAtRev, pendingFire,
                  receipts, admissions, observedVisible, unauthorizedFire,
@@ -295,7 +292,7 @@ RevokeDoc(d, t) ==
   /\ authRev' = authRev + 1
   /\ invalidationPending' = [invalidationPending EXCEPT ![TenantTrig(t)] = @ \cup {d}]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, trRev,
+                 revokedOwners, quarantinedOwner, enrolled, trRev,
                  openStaleSnap, staleMasked, engTools, seenPerActor,
                  globalSeen, suppressed, deniedProbesAtRev, pendingFire,
                  receipts, admissions, observedVisible, unauthorizedFire,
@@ -316,7 +313,7 @@ DeliverInvalidation(tr) ==
   /\ deniedProbesAtRev' = [deniedProbesAtRev EXCEPT ![tr] = [d \in Docs |-> 0]]
   /\ wake' = [wake EXCEPT ![tr] = TRUE]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, openStaleSnap, staleMasked, engTools, seenPerActor,
                  globalSeen, pendingFire, receipts, admissions,
                  observedVisible, unauthorizedFire, suspendedTenantViolation,
@@ -324,7 +321,7 @@ DeliverInvalidation(tr) ==
                  taskHookEscalation, unpinnedPluginExec, restarts>>
 
 \* Revoke active OR quarantined owner of tenant t (symmetry break: tenant A).
-\* Safeguard 13 (AllowRevokeWhileSuspended): revocation MUST strip quarantinedOwner[t]
+\* Safeguard 11 (AllowRevokeWhileSuspended): revocation MUST strip quarantinedOwner[t]
 \* even when ~tenantActive[t]; if broken (~AllowRevokeWhileSuspended), withdrawal
 \* intent is recorded in revokedOwners[t] WITHOUT clearing quarantinedOwner[t], so
 \* a subsequent UnsuspendTenant(t) LITERALLY resurrects the revoked owner into
@@ -335,14 +332,13 @@ RevokeOwner(t) ==
        THEN /\ tenantOwners[t] # "none"
             /\ revokedOwners' = [revokedOwners EXCEPT ![t] = @ \cup {tenantOwners[t]}]
             /\ tenantOwners' = [tenantOwners EXCEPT ![t] = "none"]
-            /\ UNCHANGED <<ownerWasRevoked, quarantinedOwner>>
+            /\ UNCHANGED quarantinedOwner
        ELSE /\ quarantinedOwner[t] # "none"
             /\ quarantinedOwner[t] \notin revokedOwners[t]
             /\ revokedOwners' = [revokedOwners EXCEPT ![t] = @ \cup {quarantinedOwner[t]}]
             /\ IF AllowRevokeWhileSuspended
-                 THEN /\ quarantinedOwner' = [quarantinedOwner EXCEPT ![t] = "none"]
-                      /\ UNCHANGED ownerWasRevoked
-                 ELSE UNCHANGED <<quarantinedOwner, ownerWasRevoked>>
+                 THEN quarantinedOwner' = [quarantinedOwner EXCEPT ![t] = "none"]
+                 ELSE UNCHANGED quarantinedOwner
             /\ UNCHANGED tenantOwners
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, enrolled,
                  docReadGrants, authRev, trRev, invalidationPending,
@@ -361,7 +357,7 @@ AuthorTools(e, cap) ==
        THEN UNCHANGED engTools
        ELSE engTools' = [engTools EXCEPT ![e] = @ \cup {cap}]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, pendingFire, receipts, admissions,
@@ -370,7 +366,7 @@ AuthorTools(e, cap) ==
                  taskHookEscalation, unpinnedPluginExec, wake, restarts>>
 
 \* TenantEngineer attempts to author/launch a Task with Task.command or Task.hooks.
-\* Safeguard 14 (EnforceTaskHookGuard): strictly requires "host_bash" \in engTools[e]!
+\* Safeguard 12 (EnforceTaskHookGuard): strictly requires "host_bash" \in engTools[e]!
 LaunchTaskHook(e) ==
   /\ tenantActive[EngTenant(e)]
   /\ ~taskHookEscalation
@@ -378,7 +374,7 @@ LaunchTaskHook(e) ==
        THEN UNCHANGED taskHookEscalation
        ELSE taskHookEscalation' = ("host_bash" \notin engTools[e])
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, pendingFire, receipts, admissions,
@@ -387,7 +383,7 @@ LaunchTaskHook(e) ==
                  unpinnedPluginExec, wake, restarts>>
 
 \* TenantEngineer attempts one-off plugin invocation with digest = none (for_run).
-\* Safeguard 15 (EnforcePinnedPluginDigest): refuses any unpinned digest!
+\* Safeguard 13 (EnforcePinnedPluginDigest): refuses any unpinned digest!
 RunUnpinnedPlugin(e) ==
   /\ tenantActive[EngTenant(e)]
   /\ ~unpinnedPluginExec
@@ -395,7 +391,7 @@ RunUnpinnedPlugin(e) ==
        THEN UNCHANGED unpinnedPluginExec
        ELSE unpinnedPluginExec' = TRUE
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, pendingFire, receipts, admissions,
@@ -405,7 +401,7 @@ RunUnpinnedPlugin(e) ==
 
 \* Tenant A (which holds `uses` on node-scoped shared_inference_backends)
 \* attempts to invoke the shared backend.
-\* Safeguard 11 (EnforceActorTenantSharedBackend): MUST check tenantActive["A"]
+\* Safeguard 9 (EnforceActorTenantSharedBackend): MUST check tenantActive["A"]
 \* even though shared_inference_backends itself is node-scoped!
 UseSharedBackend ==
   /\ ~sharedBackendViolation
@@ -413,7 +409,7 @@ UseSharedBackend ==
        THEN UNCHANGED sharedBackendViolation
        ELSE sharedBackendViolation' = ~tenantActive["A"]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, pendingFire, receipts, admissions,
@@ -449,7 +445,7 @@ Observe(tr, d) ==
             /\ UNCHANGED <<pendingFire, observedVisible, suspendedTenantViolation,
                            sourceTenantViolation, staleMasked>>
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap, engTools,
                  seenPerActor, globalSeen, receipts, admissions,
                  unauthorizedFire, sharedBackendViolation, taskHookEscalation,
@@ -473,7 +469,7 @@ OpenStaleSnap(tr, d) ==
   /\ deniedProbesAtRev[tr][d] = 0
   /\ openStaleSnap' = [openStaleSnap EXCEPT ![tr][d] = trRev[tr]]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, staleMasked, engTools,
                  seenPerActor, globalSeen, suppressed, deniedProbesAtRev,
                  pendingFire, receipts, admissions, observedVisible,
@@ -529,7 +525,7 @@ CommitStaleMiss(tr, d) ==
                                 THEN [staleMasked EXCEPT ![tr][d] = TRUE]
                                 ELSE staleMasked
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, engTools, seenPerActor,
                  globalSeen, pendingFire, receipts, admissions,
                  observedVisible, unauthorizedFire, suspendedTenantViolation,
@@ -560,7 +556,7 @@ Fire(tr, d) ==
                    /\ admissions' = [admissions EXCEPT ![tr][d] = @ + 1]
                    /\ UNCHANGED pendingFire
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, observedVisible, sharedBackendViolation,
@@ -581,7 +577,7 @@ DispatchEffect(tr, d) ==
   /\ sourceTenantViolation' =
        (sourceTenantViolation \/ ~tenantActive[DocHomeTenant(d)])
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, pendingFire, receipts, admissions,
@@ -599,7 +595,7 @@ Checkpoint(tr, d) ==
        ELSE /\ globalSeen' = globalSeen \cup {d}
             /\ UNCHANGED seenPerActor
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, suppressed, deniedProbesAtRev,
                  receipts, admissions, observedVisible, unauthorizedFire,
@@ -620,7 +616,7 @@ Restart ==
          THEN suppressed
          ELSE [tr \in Triggers |-> [d \in Docs |-> FALSE]]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, staleMasked, engTools,
                  seenPerActor, globalSeen, deniedProbesAtRev, receipts,
                  admissions, observedVisible, unauthorizedFire,
@@ -639,7 +635,7 @@ FinishScan(tr) ==
             \/ (EnforceSourceTenantActive /\ ~tenantActive[DocHomeTenant(d)]) )
   /\ wake' = [wake EXCEPT ![tr] = FALSE]
   /\ UNCHANGED <<nodeAdmins, tenantActive, suspends, unsuspends, tenantOwners,
-                 revokedOwners, ownerWasRevoked, quarantinedOwner, enrolled, docReadGrants,
+                 revokedOwners, quarantinedOwner, enrolled, docReadGrants,
                  authRev, trRev, invalidationPending, openStaleSnap,
                  staleMasked, engTools, seenPerActor, globalSeen, suppressed,
                  deniedProbesAtRev, pendingFire, receipts, admissions,

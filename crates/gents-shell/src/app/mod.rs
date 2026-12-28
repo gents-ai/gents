@@ -187,6 +187,8 @@ pub struct App {
     pub notice: Option<String>,
     pub tabs: Vec<Tab>,
     pub active: usize,
+    /// Open approvals not belonging to any open session (unscoped or closed-session).
+    pub global_prompts: Vec<crate::source::Prompt>,
     /// The subagent the Subagent view shows, from the active tab's running rows. Held only
     /// while that view is the sidebar's.
     pub subagent: Option<Tab>,
@@ -367,6 +369,7 @@ impl App {
             notice: None,
             tabs: Vec::new(),
             active: 0,
+            global_prompts: Vec::new(),
             subagent: None,
             before_subagent: (false, View::Diff),
             diff: None,
@@ -642,6 +645,9 @@ impl App {
                     tab.prompts = prompts;
                     tab.mark_waiting();
                 }
+            }
+            Update::GlobalPrompts(prompts) => {
+                self.global_prompts = prompts;
             }
             Update::ApprovalDiff { item, diff } => self.approval_diff(&item, diff),
             Update::Jobs { jobs, as_of } => self.set_jobs(jobs, as_of),

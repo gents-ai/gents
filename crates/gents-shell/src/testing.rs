@@ -104,7 +104,6 @@ pub fn asking(id: &str) -> Prompt {
             always: Some("always allow".to_string()),
             diff: false,
         },
-        dismissable: false,
     }
 }
 
