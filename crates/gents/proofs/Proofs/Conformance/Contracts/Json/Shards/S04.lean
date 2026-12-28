@@ -10,6 +10,7 @@ import Proofs.Conformance.EventSourceCursor
 import Proofs.Conformance.GoalClaimedReadiness
 import Proofs.Conformance.Identity.HouseholdP2p
 import Proofs.Conformance.InterruptGenerationClaim
+import Proofs.Conformance.RequestBacklogStop
 import Proofs.Conformance.LineageReturn
 import Proofs.Conformance.MailboxQuestion
 import Proofs.Conformance.PairingSweepScheduling

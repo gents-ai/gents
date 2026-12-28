@@ -31,6 +31,7 @@ import { useModelRecommendation } from "./useModelRecommendation";
 import { ProfileExecution } from "./ProfileExecution";
 import { ProfileModel } from "./ProfileModel";
 import { settingsForDraft, writeProfileDraft } from "./profileSave";
+import { tagsInUse } from "./tags";
 
 export function newProfileDocument(
   deployment: NodeView,
@@ -310,6 +311,7 @@ export function ProfileEditor({
           label="Tags"
           value={d.draft.tags}
           onChange={(v) => d.set("tags", v)}
+          suggestions={tagsInUse(deployment)}
         />
       </Group>
       <DraftActions

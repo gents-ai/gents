@@ -40,6 +40,7 @@ import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
 import { SelectedAccessMode } from "./AccessModeChip";
 import { ModelChip } from "./ModelChip";
+import { KeyTip } from "./KeyTip";
 import { useDraftField } from "@/hooks/draftStore";
 
 export function NewSession() {
@@ -127,6 +128,7 @@ export function NewSession() {
           )}
         </p>
       )}
+      <KeyTip />
     </div>
   );
 }

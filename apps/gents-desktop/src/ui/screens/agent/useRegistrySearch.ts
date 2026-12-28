@@ -1,8 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
-import { toast } from "sonner";
 import type { FoundPack } from "@source-inc/gents-desktop-client";
 import { useApp } from "@/ui/app/AppContext";
-import { errorText } from "@/lib/errorText";
+import { toastFailure } from "@/ui/lib/failure";
 
 /** One page of the registry's answer, with the search it answers. */
 export type RegistryPage = {
@@ -55,7 +54,7 @@ export function useRegistrySearch(
         hasMore: report.has_more,
       });
     } catch (error) {
-      if (mine === searches.current) toast.error(errorText(error));
+      if (mine === searches.current) toastFailure("search the registry", error);
     } finally {
       if (mine === searches.current) setSearched(false);
     }

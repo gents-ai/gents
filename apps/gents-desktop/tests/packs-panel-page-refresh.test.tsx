@@ -12,7 +12,9 @@ const scan = vi.hoisted(() => vi.fn(async (_pack: string) => {}));
 vi.mock("@/ui/contrib/runtime-door", () => ({
   refreshRuntimePackUxPlugins: scan,
 }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("sonner", () => ({
+  toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
+}));
 
 const DIGEST = `sha256:${"a".repeat(64)}`;
 

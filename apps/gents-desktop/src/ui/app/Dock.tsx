@@ -382,13 +382,10 @@ function AddTab({
           <Plus />
         </DropdownMenuTrigger>
       </Hint>
-      <DropdownMenuContent
-        align="start"
-        className="w-48 text-xs [&_[role=menuitem]]:text-xs"
-      >
+      <DropdownMenuContent align="start" className="w-48 text-xs">
         {available.map((s) => (
           <DropdownMenuItem key={s.id} onClick={() => onOpen(s.id)}>
-            <s.icon className="size-4" />
+            <s.icon />
             <span className="flex-1">{s.title}</span>
           </DropdownMenuItem>
         ))}

@@ -22,16 +22,17 @@ impl ConfigApplyTxn<'_> {
         .await
     }
 
-    /// Read only the runtime Node's hop cap as this transaction's bound
+    /// Read only one field of the runtime Node as this transaction's bound
     /// runtime. Native document ACP still filters the Node row.
-    pub(super) async fn execute_runtime_hop_cap_query(
+    pub(super) async fn execute_runtime_node_query(
         &self,
         node_did: &str,
+        field: &str,
     ) -> Result<defra_node::QueryResponse> {
         self.execute_runtime_metadata_query(
             node_did,
             crate::collection::Collection::Node.graphql_type(),
-            &super::runtime_hop_cap::runtime_hop_cap_query(node_did),
+            &super::runtime_hop_cap::runtime_node_query(node_did, field),
         )
         .await
     }

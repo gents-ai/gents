@@ -99,3 +99,17 @@ describe("new documents from a trigger's fields", () => {
     nothingWritten(api);
   });
 });
+
+describe("a task opened beside its trigger", () => {
+  it("runs only what is saved, as its own page does", async () => {
+    const api = harness();
+    const user = userEvent.setup();
+    await user.click(screen.getAllByRole("button", { name: "Open" })[0]!);
+    const sheet = await screen.findByRole("dialog");
+    const run = within(sheet).getByRole("button", { name: "Run task" });
+    expect(run).toBeEnabled();
+    await user.type(within(sheet).getByLabelText(/^Prompt/), " differently");
+    expect(run).toBeDisabled();
+    nothingWritten(api);
+  });
+});

@@ -275,7 +275,12 @@ describe("removing a pack from the Packs page", () => {
     const api = recorder({ removals: [REQUIRED] });
     show(pack(WEB), api);
     await chooseRemove(WEB);
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(REQUIRED));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.stringContaining(REQUIRED),
+        expect.anything(),
+      ),
+    );
     expect(api.calls).toEqual([`remove ${WEB} (refuse)`]);
   });
 

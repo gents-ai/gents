@@ -1,5 +1,5 @@
 import { act, render, renderHook, waitFor } from "@testing-library/react";
-import { createRef } from "react";
+import { createRef, useLayoutEffect } from "react";
 import { RichComposer, type ComposerHandle } from "@gents/ui/conversation";
 import { describe, expect, it, vi } from "vitest";
 import type { PendingQueueEntryView } from "@source-inc/gents-desktop-client";
@@ -106,6 +106,40 @@ describe("queued composer edits", () => {
       }),
     );
   });
+  it("knows a message was reached in the frame it leaves the queue, and from then on", () => {
+    const entry: PendingQueueEntryView = {
+      requestDocId: "doc",
+      requestId: "request",
+      content: "old",
+      editable: true,
+      steerable: true,
+      editGroup: "group",
+    };
+    const frames: (boolean | undefined)[] = [];
+    const { result, rerender } = renderHook(
+      ({ queue }) => {
+        const edit = useComposerEditing({
+          queue,
+          onEdit: vi.fn(),
+          setDraft: vi.fn(),
+          send: vi.fn(),
+          textarea: { current: null },
+        });
+        useLayoutEffect(() => {
+          frames.push(edit.editing?.reached);
+        });
+        return edit;
+      },
+      { initialProps: { queue: [entry] } },
+    );
+    act(() => result.current.begin(entry));
+    expect(result.current.editing?.reached).toBe(false);
+    frames.length = 0;
+    rerender({ queue: [] });
+    rerender({ queue: [entry] });
+    expect([...new Set(frames)]).toEqual([true]);
+  });
+
   it("sends retained bytes and updated authored fields without changing the composer draft", async () => {
     const attachment = { name: "note.txt", mediaType: "text/plain", data: "aGk=" };
     const entry: PendingQueueEntryView & { selectedSkillIds: string[] } = {

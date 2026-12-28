@@ -1,6 +1,6 @@
 import type { NodeView } from "@/hooks/fleetStore";
 import { NumberRow, RefRow } from "./editors";
-import { profileLabel } from "./automation";
+import { profileChoice } from "./automation";
 import type { DraftState } from "./draft";
 import { packOrigin } from "./ListDetail";
 import { Group } from "./rows";
@@ -32,7 +32,7 @@ export function AgentModel({
         error={errors.inferenceProfileId}
         items={deployment.inferenceProfiles.map((p) => ({
           value: p.profile_id,
-          label: profileLabel(deployment, p.profile_id),
+          ...profileChoice(p),
           pack: packOrigin(p.tags),
         }))}
         createLabel="New profile…"

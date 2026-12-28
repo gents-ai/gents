@@ -10,7 +10,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@gents/ui/components/dialog";
-import { toast } from "sonner";
 import { newestWins } from "@/lib/reads";
 import type {
   PluginApprovalDecision,
@@ -24,6 +23,7 @@ import {
 } from "@/lib/nativeShell";
 import { useApp } from "@/ui/app/AppContext";
 import { errorText } from "@/lib/errorText";
+import { toastFailure } from "@/ui/lib/failure";
 
 const PLUGIN_APPROVALS_CHANGED_EVENT = "desktop://plugin-approvals-changed";
 
@@ -55,7 +55,7 @@ export function PluginAccessPrompt() {
     } catch (error) {
       if (!current()) return;
       const text = errorText(error);
-      if (failed.current !== text) toast.error(text);
+      if (failed.current !== text) toastFailure("read the plugin requests", error);
       failed.current = text;
     } finally {
       reading.current = false;
@@ -79,7 +79,7 @@ export function PluginAccessPrompt() {
       try {
         await actions.unsubscribePluginApprovals(token);
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : String(error));
+        toastFailure("stop listening for plugin requests", error);
       }
     };
     if (token === null) {
@@ -103,13 +103,13 @@ export function PluginAccessPrompt() {
             void refresh();
           } catch (error) {
             if (!stopped) {
-              toast.error(error instanceof Error ? error.message : String(error));
+              toastFailure("listen for plugin requests", error);
             }
           }
         },
         (error) => {
           if (!stopped) {
-            toast.error(error instanceof Error ? error.message : String(error));
+            toastFailure("listen for plugin requests", error);
           }
         },
       );
@@ -144,7 +144,7 @@ export function PluginAccessPrompt() {
       answered = true;
       setQuestion(null);
     } catch (error) {
-      toast.error(errorText(error));
+      toastFailure("answer the plugin", error);
     } finally {
       answering.current = false;
       if (answered || dirty.current) {

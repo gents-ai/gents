@@ -37,6 +37,7 @@ registerCommand({
   title: "Go to automations",
   group: "Pages",
   icon: Play,
+  flag: "automations",
   when: () => flag("automations"),
   run: () => navigate({ name: "automations" }),
 });

@@ -416,6 +416,12 @@ export function OpenSessionComposer({
     }
   };
 
+  /* core ends the turn and keeps a person's waiting messages, which then start
+     the next one */
+  const waiting = queue?.filter((entry) => entry.editable || entry.steerable).length;
+  const stopKeeps = waiting
+    ? `Your waiting ${waiting === 1 ? "message" : "messages"} will still be sent.`
+    : undefined;
   const stopButton = control !== "hidden" && (
     <Button
       key={turnKey}
@@ -424,7 +430,8 @@ export function OpenSessionComposer({
       size="sm"
       aria-label={stopping ? "Stopping…" : "Stop"}
       aria-keyshortcuts="Escape"
-      title="Stop current turn (Esc)"
+      aria-description={stopKeeps}
+      title={`Stop current turn (Esc)${stopKeeps ? `. ${stopKeeps}` : ""}`}
       disabled={stopping}
       onClick={stop}
     >
@@ -441,7 +448,10 @@ export function OpenSessionComposer({
   );
 
   return (
-    <div ref={roomRef} className="sticky bottom-0 z-20 mt-auto bg-background pt-6 pb-6">
+    <div
+      ref={roomRef}
+      className="group/room sticky bottom-0 z-20 mt-auto bg-background pt-6 pb-6"
+    >
       {sessionId && <WorkflowStrip sessionId={sessionId} />}
       {shown.kind === "unavailable" && (
         <GoalUnavailable label={shown.label} text={shown.text} />
@@ -741,22 +751,30 @@ export function OpenSessionComposer({
           (shownAsking || settingGoal) && stopButton ? (
             stopButton
           ) : reason ? null : (
-            <SessionSubmissionStatus
-              activityStatus={
-                turnRunning && inFlight && (atBottom || stopping)
-                  ? null
-                  : activityStatus
-              }
-              refresh={loadingStatus?.quiet ? loadingStatus : null}
-              hint={
-                status.kind === "disabled" &&
-                !inFlight &&
-                !covered &&
-                (draft.trim() !== "" || attachments.hasAttachments)
-                  ? status.hint
-                  : null
-              }
-            />
+            <>
+              {action === "stop" && stopKeeps && (
+                /* only for someone about to press Stop */
+                <span className="hidden text-xs text-muted-foreground group-has-[button[aria-label=Stop]:is(:hover,:focus-visible)]/room:inline">
+                  Stop ends this turn. {stopKeeps}
+                </span>
+              )}
+              <SessionSubmissionStatus
+                activityStatus={
+                  turnRunning && inFlight && (atBottom || stopping)
+                    ? null
+                    : activityStatus
+                }
+                refresh={loadingStatus?.quiet ? loadingStatus : null}
+                hint={
+                  status.kind === "disabled" &&
+                  !inFlight &&
+                  !covered &&
+                  (draft.trim() !== "" || attachments.hasAttachments)
+                    ? status.hint
+                    : null
+                }
+              />
+            </>
           )
         }
       />

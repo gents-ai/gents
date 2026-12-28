@@ -563,6 +563,7 @@ def agentPermissionRecovery (error : AgentPermissionError) : NextCall :=
 
 inductive RequestError where
   | fieldRequired
+  | backlogLimit
   | contentRequired
   | identityRequired
   | queueEntryOwned
@@ -594,6 +595,7 @@ inductive RequestError where
 def requestErrorCode (error : RequestError) : String :=
   match error with
   | .fieldRequired => "field_required"
+  | .backlogLimit => "backlog_limit"
   | .contentRequired => "content_required"
   | .identityRequired => "identity_required"
   | .queueEntryOwned => "queue_entry_owned"
@@ -622,6 +624,7 @@ def requestErrorCode (error : RequestError) : String :=
 
 def requestNextCall (error : RequestError) : NextCall :=
   match error with
+  | .backlogLimit => NextCall.inspect "request"
   | .fieldRequired | .contentRequired | .queueEntryOwned | .retryBudgetExhausted
   | .reissueDeadlineClosed | .unconfirmed | .identityConflict | .receiptMismatch
   | .passthrough => NextCall.verbHelp "request" "submit"
@@ -975,7 +978,7 @@ theorem request_next_call_well_formed (e : RequestError) :
     (requestNextCall e).wellFormed = true := by
   cases e <;> decide
 
-/-- `requestErrorCode` is non-empty and injective across all 25 variants. -/
+/-- `requestErrorCode` is non-empty and injective across all variants. -/
 theorem request_error_codes_nonempty_and_unique (a b : RequestError) :
     (requestErrorCode a ≠ "") ∧ (requestErrorCode a = requestErrorCode b → a = b) := by
   cases a <;> cases b <;> decide

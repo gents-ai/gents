@@ -47,7 +47,7 @@ import {
 } from "@/ui/hooks/useClient";
 import { useFleet } from "@/ui/hooks/useFleet";
 import { useUnansweredQuestions } from "@/ui/hooks/useSessionQuestions";
-import { turnLabel } from "@/ui/lib/live";
+import { stateOf, turnLabel } from "@/ui/lib/live";
 import { useMediaQuery } from "@/ui/lib/media";
 import { useIsNew } from "@/ui/lib/seen";
 import { SessionStatus } from "./SessionStatus";
@@ -266,6 +266,34 @@ function AccountLimits({ nodeDid, backendId }: { nodeDid: string; backendId: str
 const shortDid = (did: string) =>
   did.length > 22 ? `${did.slice(0, 12)}…${did.slice(-4)}` : did;
 
+/* one line, and only while the agent runs something: the latest session it
+   works in, and how many more. In the card's content, so it reads the app
+   only once the card is open */
+function WorkingOn({ nodeDid, agentDid }: { nodeDid: string; agentDid: string }) {
+  const sessions = useFleet((s) => s.sessionsOf[nodeDid]);
+  const running = (sessions ?? [])
+    .filter((c) => c.agentDid === agentDid && stateOf(c.turnState) === "working")
+    .sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""));
+  const latest = running[0];
+  if (!latest) return null;
+  const title = latest.title ?? "Untitled session";
+  const more = running.length - 1;
+  return (
+    <Line
+      label="Working on"
+      title={title}
+      to={{ name: "session", sessionId: latest.sessionId, nodeDid }}
+    >
+      <span className="flex min-w-0 gap-1">
+        <span className="truncate">{title}</span>
+        {more > 0 && (
+          <span className="shrink-0 text-muted-foreground">and {more} more</span>
+        )}
+      </span>
+    </Line>
+  );
+}
+
 function NodeReach({ deployment }: { deployment: NodeView }) {
   const { local, root, ceiling, env } = useNodeReach(deployment);
   const home = useHomeFolder();
@@ -282,6 +310,62 @@ function NodeReach({ deployment }: { deployment: NodeView }) {
         {ceiling ? access(ceiling) : env ? access(env.fileAccess) : "—"}
         {env ? `, ${network(env.networkAccess)}` : ""}
       </Line>
+    </>
+  );
+}
+
+/** What a node is, in brief: its hover card, and its preview in search. */
+export function NodeCard({
+  deployment,
+  onStart,
+}: {
+  deployment: NodeView;
+  onStart: () => void;
+}) {
+  const page = nodeSection(deployment.nodeDid, "agent");
+  return (
+    <>
+      <CardTitle
+        name={deployment.node.displayName ?? deployment.label}
+        to={page}
+        avatar={
+          <NodeAvatar
+            name={deployment.node.displayName ?? deployment.label}
+            {...nodeAvatarOf(deployment)}
+            className="size-8 shrink-0"
+          />
+        }
+      >
+        <OnlineStatus deployment={deployment} />
+      </CardTitle>
+      <Facts>
+        <NodeReach deployment={deployment} />
+        <Line label="Agents" to={nodeSection(deployment.nodeDid, "agents")}>
+          {deployment.agents.length}
+        </Line>
+        <Line label="Tasks" to={nodeSection(deployment.nodeDid, "tasks")}>
+          {deployment.tasks.length}
+        </Line>
+        <Line label="Inference" to={nodeSection(deployment.nodeDid, "inference")}>
+          <InferenceSummary backends={deployment.inferenceBackends} />
+        </Line>
+        <Line label="ID" title={deployment.nodeDid}>
+          <span className="inline-flex max-w-full items-center gap-1 align-middle">
+            <span className="truncate font-mono text-[11px] text-muted-foreground">
+              {shortDid(deployment.nodeDid)}
+            </span>
+            <CopyId did={deployment.nodeDid} />
+          </span>
+        </Line>
+      </Facts>
+      <CardActions
+        nodeDid={deployment.nodeDid}
+        agentDid={null}
+        enabled={deployment.node.enabled !== false}
+        settings={page}
+        onStart={onStart}
+        lead={<StartLocalNode deployment={deployment} />}
+      />
     </>
   );
 }
@@ -304,7 +388,6 @@ export function NodeHoverCard({
      click) park no pointer, so they keep the card's focus and hover opening */
   const followed = useRef(false);
   const pressedBy = useRef<string | null>(null);
-  const page = nodeSection(deployment.nodeDid, "agent");
   return (
     <HoverCard open={open} onOpenChange={(next) => setOpen(next && !followed.current)}>
       <HoverCardTrigger
@@ -337,47 +420,7 @@ export function NodeHoverCard({
         }}
       />
       <HoverCardContent side={side} align="start" className="w-80">
-        <CardTitle
-          name={deployment.node.displayName ?? deployment.label}
-          to={page}
-          avatar={
-            <NodeAvatar
-              name={deployment.node.displayName ?? deployment.label}
-              {...nodeAvatarOf(deployment)}
-              className="size-8 shrink-0"
-            />
-          }
-        >
-          <OnlineStatus deployment={deployment} />
-        </CardTitle>
-        <Facts>
-          <NodeReach deployment={deployment} />
-          <Line label="Agents" to={nodeSection(deployment.nodeDid, "agents")}>
-            {deployment.agents.length}
-          </Line>
-          <Line label="Tasks" to={nodeSection(deployment.nodeDid, "tasks")}>
-            {deployment.tasks.length}
-          </Line>
-          <Line label="Inference" to={nodeSection(deployment.nodeDid, "inference")}>
-            <InferenceSummary backends={deployment.inferenceBackends} />
-          </Line>
-          <Line label="ID" title={deployment.nodeDid}>
-            <span className="inline-flex max-w-full items-center gap-1 align-middle">
-              <span className="truncate font-mono text-[11px] text-muted-foreground">
-                {shortDid(deployment.nodeDid)}
-              </span>
-              <CopyId did={deployment.nodeDid} />
-            </span>
-          </Line>
-        </Facts>
-        <CardActions
-          nodeDid={deployment.nodeDid}
-          agentDid={null}
-          enabled={deployment.node.enabled !== false}
-          settings={page}
-          onStart={() => setOpen(false)}
-          lead={<StartLocalNode deployment={deployment} />}
-        />
+        <NodeCard deployment={deployment} onStart={() => setOpen(false)} />
       </HoverCardContent>
     </HoverCard>
   );
@@ -504,6 +547,7 @@ export function AgentHoverCard({
                   }`}
             </Line>
           )}
+          <WorkingOn nodeDid={deployment.nodeDid} agentDid={b.agentDid} />
           <Line label="Sessions">{env?.sessionCount ?? 0}</Line>
           {tasks > 0 && (
             <Line label="Tasks" to={nodeSection(deployment.nodeDid, "tasks")}>
@@ -728,7 +772,7 @@ const fullDate = (iso: string | null) =>
     : null;
 
 /* in the card's content, so it reads the app only once the card is open */
-function SessionFacts({ session: c }: { session: SessionSummary }) {
+export function SessionFacts({ session: c }: { session: SessionSummary }) {
   const node = useFleet((s) => nodeOf(s, c.nodeDid));
   const nodes = useNodeCount();
   const selected = useSelectedNodeDid();

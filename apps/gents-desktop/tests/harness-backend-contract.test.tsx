@@ -60,7 +60,7 @@ describe("harness backends keep the bridge's contract", () => {
       testApp({ api }),
       <InferencePanel deployment={deployment} item="backend-saved" />,
     );
-    expect(screen.getByRole("textbox", { name: "Tags" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Tags" })).toBeInTheDocument();
   });
 
   it("shows an Anthropic key backend as an API-key backend", async () => {

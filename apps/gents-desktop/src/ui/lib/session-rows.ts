@@ -1,4 +1,5 @@
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
+import { shallow } from "zustand/shallow";
 import { sessionKeyOf } from "@/hooks/fleetStore";
 import { isLive, stateOf, turnLabel } from "./live";
 
@@ -76,6 +77,15 @@ export type SessionRow = StartedCounts & {
   /** the person keeps it at the head of its level */
   pinned: boolean;
 };
+
+/** Whether two rows show the same: made apart, from the same facts. */
+export function sameRow(a: SessionRow, b: SessionRow): boolean {
+  return (
+    shallow({ ...a, path: null, starter: null }, { ...b, path: null, starter: null }) &&
+    shallow(a.path, b.path) &&
+    shallow(a.starter, b.starter)
+  );
+}
 
 /* an open row shows this many of what it started; the rest are a level of
    their own away */

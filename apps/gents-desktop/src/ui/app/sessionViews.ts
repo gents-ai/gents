@@ -42,6 +42,9 @@ const isSeenMark = (value: unknown): value is SeenMark => {
   );
 };
 
+const samePlace = (a: ReadingPlace | undefined, b: ReadingPlace) =>
+  a?.key === b.key && a.offset === b.offset && a.sequence === b.sequence;
+
 function isPlace(value: unknown): value is ReadingPlace {
   if (typeof value !== "object" || value === null) return false;
   const place = value as Record<string, unknown>;
@@ -106,9 +109,12 @@ export const sessionViews = {
     );
   },
   /** a place saved moves its session to the front; none, at the foot,
-      forgets it */
+      forgets it; the place it has already changes nothing */
   setPlace(session: string, place: ReadingPlace | null) {
     shared.change(({ places }) => {
+      const at = places.findIndex((entry) => entry.session === session);
+      const held = places[at]?.place;
+      if (place ? at === 0 && samePlace(held, place) : !held) return null;
       const others = places.filter((entry) => entry.session !== session);
       return {
         places: (place ? [{ session, place }, ...others] : others).slice(

@@ -3,12 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { DesktopBridge } from "@/hooks/desktopApp";
 
-const toast = vi.hoisted(() => vi.fn());
-vi.mock("sonner", async (original) => ({
-  ...(await original<typeof import("sonner")>()),
-  toast,
-}));
-
 const received = vi.hoisted(() => ({ reportFailure: undefined as unknown }));
 vi.mock("@/hooks/desktopApp", async (original) => {
   const actual = await original<typeof import("@/hooks/desktopApp")>();
@@ -22,14 +16,15 @@ vi.mock("@/hooks/desktopApp", async (original) => {
 });
 
 import App from "@/App";
+import { showFailure } from "@/ui/lib/failure";
 
 describe("the app's failure reporter", () => {
-  it("is the app's toast", () => {
+  it("is the app's failure pop-up", () => {
     const bridge = {
       api: { fetchDesktopSnapshot: () => new Promise(() => {}) },
       listenToUpdates: async () => () => {},
     } as unknown as DesktopBridge;
     render(<App bridge={bridge} />);
-    expect(received.reportFailure).toBe(toast);
+    expect(received.reportFailure).toBe(showFailure);
   });
 });

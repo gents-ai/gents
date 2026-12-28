@@ -40,6 +40,10 @@ pub struct Node {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "typescript", ts(optional = nullable))]
     pub max_request_hop: Option<u32>,
+    /// How this node cuts text for the session index and `memory ingest`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "typescript", ts(optional = nullable))]
+    pub memory_chunking: Option<crate::memory_chunking::MemoryChunking>,
     #[serde(
         default,
         deserialize_with = "super::serde_helpers::deserialize_default_on_null",
@@ -157,6 +161,7 @@ pub(crate) async fn load_node_record(
                 .field(fields::CREATED_AT)
                 .field(fields::CREATED_BY)
                 .field(fields::MAX_REQUEST_HOP)
+                .field(fields::MEMORY_CHUNKING)
                 .field(fields::TAGS),
         )
         .filter(Filter::eq(fields::NODE_DID, node_did))

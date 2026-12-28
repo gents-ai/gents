@@ -26,10 +26,14 @@ export function Group({
   action?: ReactNode;
 }) {
   return (
-    <FieldSet id={id} className={cn("mb-8", id && "scroll-mt-16")}>
+    <FieldSet id={id} className={cn("mb-8 gap-3", id && "scroll-mt-16")}>
       {(title || action) && (
         <div className="flex items-baseline justify-between">
-          {title && <FieldLegend variant="eyebrow">{title}</FieldLegend>}
+          {title && (
+            <FieldLegend variant="eyebrow" className="mb-0">
+              {title}
+            </FieldLegend>
+          )}
           {action}
         </div>
       )}

@@ -53,10 +53,7 @@ export function PanelMenu({
       <DropdownMenuContent
         align="end"
         finalFocus={finalFocus}
-        className={cn(
-          children ? "w-56" : "w-48",
-          "text-xs [&_[role=menuitem]]:text-xs",
-        )}
+        className={cn(children ? "w-56" : "w-48", "text-xs")}
       >
         {children}
         {children && surfaces.length > 0 && <DropdownMenuSeparator />}
@@ -70,9 +67,9 @@ export function PanelMenu({
                   open && dock.active === s.id ? closeTab(s.id) : openSurface(s.id)
                 }
               >
-                <s.icon className="size-4" />
+                <s.icon />
                 <span className="flex-1">{s.title}</span>
-                {open && <Check className="size-4 text-muted-foreground" />}
+                {open && <Check className="text-muted-foreground" />}
               </DropdownMenuItem>
             );
           })}

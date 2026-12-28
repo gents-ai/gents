@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
+import { Workflow as WorkflowIcon } from "lucide-react";
 import { useJobs } from "@/hooks/jobs";
 import { Button } from "@gents/ui/components/button";
 import type { DynamicWorkflows } from "@source-inc/gents-desktop-client";
 import type { JobView } from "@source-inc/gents-desktop-client/generated/JobView";
 import { useApp } from "@/ui/app/AppContext";
 import { errorText } from "@/lib/errorText";
-import { EmptyList, PackGrouped } from "./ListDetail";
+import { PackGrouped } from "./ListDetail";
+import { EmptyPage } from "@/ui/screens/EmptyPage";
 import { Group, Row } from "./rows";
 import { PromoteWorkflowDialog } from "@/ui/screens/PromoteWorkflowDialog";
 import { WorkflowRunSheet } from "@/ui/screens/WorkflowRunSheet";
@@ -136,10 +138,17 @@ function LocalWorkflows({
         </Group>
       )}
       {dynamic.length === 0 ? (
-        <EmptyList>
-          No workflow scripts yet. A workflow an agent writes in a session appears here
-          once it completes, to keep as a tool.
-        </EmptyList>
+        <EmptyPage
+          icon={WorkflowIcon}
+          title="No workflow scripts yet"
+          tries={[
+            "Write a workflow that reviews my last commit three ways",
+            "Write a workflow where two agents debate an idea",
+          ]}
+        >
+          A workflow runs several agents by a script. One an agent writes in a session
+          appears here once it completes, to keep as a tool.
+        </EmptyPage>
       ) : (
         <Group title="Dynamic workflows">
           {dynamic.map((w) => (

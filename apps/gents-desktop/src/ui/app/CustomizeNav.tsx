@@ -336,7 +336,7 @@ function NavGroup({
                       }}
                     >
                       <span className="grid size-5 shrink-0 place-items-center">
-                        <Minus className="size-4" />
+                        <Minus />
                       </span>
                       Divider
                     </DropdownMenuItem>

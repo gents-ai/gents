@@ -73,7 +73,8 @@ export function profileBackend(
     provider: sub?.provider,
     account,
     usable: !sub || Boolean(account?.enabled),
-    label: sub && account ? `${account.label} · ${sub.title}` : (b.name ?? b.backendId),
+    label: sub && account ? account.label : (b.name ?? b.backendId),
+    hint: sub && account ? sub.title : undefined,
     subtitle: backendSubtitle(accounts, b),
   };
 }

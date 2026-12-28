@@ -10,7 +10,7 @@ import {
 } from "react";
 import { toast } from "sonner";
 import { useKeptScroll } from "@/ui/hooks/useKeptScroll";
-import { Check } from "lucide-react";
+import { Check, Package } from "lucide-react";
 import { Button } from "@gents/ui/components/button";
 import { Input } from "@gents/ui/components/input";
 import {
@@ -48,6 +48,7 @@ import {
 import { isPackFile } from "./packs/review";
 import { useRegistrySearch } from "./agent/useRegistrySearch";
 import { Hint } from "./Hint";
+import { EmptyPage } from "./EmptyPage";
 import { PackPage } from "./packs/PackPage";
 import {
   MoreRow,
@@ -465,7 +466,20 @@ function PacksHome({
               Couldn't read the installed packs: {unread}
             </p>
           ) : mine.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No packs installed yet.</p>
+            <EmptyPage
+              icon={Package}
+              title="No packs installed yet"
+              action={
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setView("registry")}
+                >
+                  Browse the registry
+                </Button>
+              }
+              tries={local ? ["Find a pack that fits my work"] : []}
+            />
           ) : shown.length === 0 ? (
             <p className="text-sm text-muted-foreground">No installed pack matches.</p>
           ) : (

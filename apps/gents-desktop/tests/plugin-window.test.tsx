@@ -2,6 +2,7 @@
    it at, the page as the window's only content, the node it was opened
    from, closing when the plugin is gone, and every window following a
    toggle or a pack change made in another. */
+import { useLayoutEffect } from "react";
 import {
   act,
   fireEvent,
@@ -37,6 +38,7 @@ import {
   pluginWindowStart,
   useClosesWhenPluginGone,
   useMainNavigation,
+  usePluginWindowOpen,
 } from "@/ui/app/pluginWindow";
 import { useOpenedPlaces } from "@/ui/app/useOpenedPlaces";
 import { paceDefaults } from "@/ui/lib/notify/pace";
@@ -322,6 +324,33 @@ describe("the page while it has a window of its own", () => {
     expect(screen.getByTestId("board-page")).toBeInTheDocument();
     told("board", true);
     expect(screen.getByTestId("plugin-page-elsewhere")).toBeInTheDocument();
+  });
+
+  it("never takes one plugin's window for the next one's", async () => {
+    shell.open.add(BOARD_WINDOW);
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+    const frames: string[] = [];
+    const { result, rerender } = renderHook(
+      ({ pluginId }) => {
+        const open = usePluginWindowOpen(pluginId, true);
+        useLayoutEffect(() => {
+          frames.push(`${pluginId} ${open ? "open" : "closed"}`);
+        });
+        return open;
+      },
+      { initialProps: { pluginId: "board" } },
+    );
+    await waitFor(() => expect(result.current).toBe(true));
+    frames.length = 0;
+    rerender({ pluginId: "notes" });
+    await act(async () => {});
+    expect([...new Set(frames)]).toEqual(["notes closed"]);
+    /* back at the first, whose window has closed since */
+    shell.open.clear();
+    frames.length = 0;
+    rerender({ pluginId: "board" });
+    await act(async () => {});
+    expect([...new Set(frames)]).toEqual(["board closed"]);
   });
 
   it("brings that window forward, or closes it to show the page here", async () => {

@@ -28,6 +28,7 @@ import { Group } from "./rows";
 import { RowMenu } from "./RowMenu";
 import { toastFailure } from "@/ui/lib/failure";
 import { useApp } from "@/ui/app/AppContext";
+import { tagsInUse } from "./tags";
 
 const INTERVAL = "Interval seconds";
 
@@ -183,6 +184,7 @@ export function ScheduleEditor({
           label="Tags"
           value={d.draft.tags}
           onChange={(v) => d.set("tags", v)}
+          suggestions={tagsInUse(deployment)}
         />
       </Group>
       <DraftActions

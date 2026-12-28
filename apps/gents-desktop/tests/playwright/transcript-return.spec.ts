@@ -7,6 +7,7 @@ declare global {
     __frames: Frame[];
     __heldKey: string | null;
     __barsWhileHidden: number;
+    __widths: number[];
   }
 }
 
@@ -19,6 +20,7 @@ async function watchFrames(page: Page) {
     window.__frames = [];
     window.__heldKey = null;
     window.__barsWhileHidden = 0;
+    window.__widths = [];
     const sentinel = document.body.appendChild(document.createElement("div"));
     sentinel.style.cssText =
       "position:fixed;left:0;top:0;height:1px;pointer-events:none";
@@ -26,19 +28,11 @@ async function watchFrames(page: Page) {
       const list = document.querySelector<HTMLElement>("[data-transcript-list]");
       const scroller = list?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]');
       if (!list || !scroller) return;
-      /* while the rows are hidden, so is the scroller's own bar */
+      window.__widths.push(scroller.clientWidth);
+      /* while the rows are hidden, the viewport carries data-landing so its
+         native scrollbar thumb stays hidden without shifting gutter width */
       if (getComputedStyle(list).visibility === "hidden") {
-        const bars = scroller
-          .closest('[data-slot="scroll-area"]')
-          ?.querySelectorAll<HTMLElement>(
-            ':scope > [data-slot="scroll-area-scrollbar"]',
-          );
-        for (const bar of bars ?? [])
-          if (
-            getComputedStyle(bar).visibility !== "hidden" &&
-            bar.getBoundingClientRect().height > 0
-          )
-            window.__barsWhileHidden += 1;
+        if (scroller.dataset.landing !== "") window.__barsWhileHidden += 1;
         return;
       }
       const rows = [...list.querySelectorAll<HTMLElement>("[data-row-key]")];
@@ -147,6 +141,7 @@ test("a session opens and returns to the reader's place without a frame out of p
   await page.evaluate((key) => {
     window.__GENTS_MOBILE_PERFORMANCE__!.setOlderPageDelay(300);
     window.__frames.length = 0;
+    window.__widths.length = 0;
     window.__heldKey = key;
   }, saved!.key);
   await session.click();
@@ -160,4 +155,5 @@ test("a session opens and returns to the reader's place without a frame out of p
     expect(Math.abs(frame.offset! - saved!.offset)).toBeLessThanOrEqual(2);
   expect(returned.map((frame) => frame.gap).filter((gap) => gap > 2)).toEqual([]);
   expect(await page.evaluate(() => window.__barsWhileHidden)).toBe(0);
+  expect(await page.evaluate(() => new Set(window.__widths).size)).toBe(1);
 });

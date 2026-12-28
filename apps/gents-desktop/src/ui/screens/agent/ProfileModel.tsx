@@ -87,6 +87,7 @@ export function ProfileModel({
             return {
               value: b.backendId,
               label: info.label,
+              hint: info.hint,
               subtitle: info.subtitle,
               pack: packOrigin(b.tags),
             };

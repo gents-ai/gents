@@ -303,7 +303,7 @@ export function useSentAttachmentPreviews(
   const signature = items?.map((a) => a.digest).join(",");
   const scope = `${nodeDid}:${sessionId}:${requestId}:${messageKey}:${signature}`;
   useLayoutEffect(() => {
-    setPreviews({});
+    setPreviews((shown) => (Object.keys(shown).length > 0 ? {} : shown));
     setPreviewScope("");
     setError(null);
     if (

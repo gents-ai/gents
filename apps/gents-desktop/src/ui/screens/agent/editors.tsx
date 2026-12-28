@@ -41,6 +41,7 @@ import {
   ComboboxList,
   ComboboxTrigger,
   ComboboxValue,
+  useComboboxAnchor,
 } from "@gents/ui/components/combobox";
 import {
   Select,
@@ -57,11 +58,13 @@ import { errorText } from "@/lib/errorText";
 import { focusFirstProblem } from "./draft";
 import { usePackGroups } from "./ListDetail";
 
-/** `pack` names the pack a document came from; a reference list groups
-    those under it, after the person's own */
+/** `hint` says a little more beside the name in a reference list. `pack`
+    names the pack a document came from; the list groups those under it,
+    after the person's own */
 export type Choice = {
   value: string;
   label: string;
+  hint?: string;
   subtitle?: string | null;
   pack?: string | null;
 };
@@ -756,15 +759,11 @@ export function RefRow({
   const popover = useExclusivePopover();
   const labelOf = (v: string) => {
     const item = shown.find((i) => i.value === v);
-    const full = item?.label ?? v;
-    const at = full.indexOf(" · ");
-    return at === -1
-      ? { name: full, hint: "", subtitle: item?.subtitle ?? "" }
-      : {
-          name: full.slice(0, at),
-          hint: full.slice(at + 3),
-          subtitle: item?.subtitle ?? "",
-        };
+    return {
+      name: item?.label ?? v,
+      hint: item?.hint ?? "",
+      subtitle: item?.subtitle ?? "",
+    };
   };
   const packOf = (v: string) => shown.find((i) => i.value === v)?.pack ?? "";
   const packs = [
@@ -1165,10 +1164,13 @@ export function TagsRow({
   value,
   onChange,
   placeholder = "Add a tag",
+  suggestions,
 }: Common & {
   value: string[];
   onChange: (value: string[]) => void;
   placeholder?: string;
+  /** offered from a list, though anything else can still be typed */
+  suggestions?: string[];
 }) {
   const [text, setText] = useState("");
   const add = (raw: string) => {
@@ -1183,6 +1185,19 @@ export function TagsRow({
     if (next.length) onChange([...value, ...next]);
     setText("");
   };
+  if (suggestions)
+    return (
+      <Row label={label} description={description} htmlFor={id}>
+        <TagsCombobox
+          id={id}
+          name={String(label).toLowerCase()}
+          value={value}
+          onChange={onChange}
+          placeholder={placeholder}
+          suggestions={suggestions}
+        />
+      </Row>
+    );
   return (
     <Row label={label} description={description} htmlFor={id}>
       <div
@@ -1234,6 +1249,125 @@ export function TagsRow({
         />
       </div>
     </Row>
+  );
+}
+
+/** The tags in use to pick from, listed when the field is clicked and narrowed
+    while typing; what is typed can be a new one. */
+function TagsCombobox({
+  id,
+  name,
+  value,
+  onChange,
+  placeholder,
+  suggestions,
+}: {
+  id?: string;
+  name: string;
+  value: string[];
+  onChange: (value: string[]) => void;
+  placeholder: string;
+  suggestions: string[];
+}) {
+  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const anchor = useComboboxAnchor();
+  const typed = text.trim();
+  const listed = suggestions.filter((tag) =>
+    tag.toLowerCase().includes(typed.toLowerCase()),
+  );
+  const isNew = !!typed && !listed.includes(typed) && !value.includes(typed);
+  const add = (raw: string) => {
+    const next = raw
+      .split(/[\n,]/)
+      .map((tag) => tag.trim())
+      .filter(Boolean);
+    const all = Array.from(new Set([...value, ...next]));
+    if (all.length > value.length) onChange(all);
+    setText("");
+  };
+  return (
+    <Combobox
+      multiple
+      items={isNew ? [...listed, typed] : listed}
+      filter={null}
+      value={value}
+      onValueChange={(next: string[]) => {
+        onChange(next);
+        setText("");
+      }}
+      inputValue={text}
+      onInputValueChange={(next, details) => {
+        if (details.reason !== "input-change") return;
+        if (next.includes(",")) add(next);
+        else setText(next);
+      }}
+      open={open}
+      onOpenChange={setOpen}
+    >
+      <ComboboxChips
+        ref={anchor}
+        className="max-h-24 w-96 overflow-y-auto has-data-[slot=combobox-chip]:px-2.5 max-md:w-full"
+        onClick={(event) => {
+          /* the field's own space, not a chip or its x */
+          if (event.target !== event.currentTarget) return;
+          event.currentTarget.querySelector("input")?.focus();
+          setOpen(true);
+        }}
+      >
+        {value.map((tag) => (
+          /* the kit's own x has no name to be read out */
+          <ComboboxChip
+            key={tag}
+            aria-label={tag}
+            showRemove={false}
+            className="max-w-48 pr-0.5"
+          >
+            <span className="min-w-0 truncate" title={tag}>
+              {tag}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label={`Remove ${tag}`}
+              className="-ml-0.5 size-4.5 opacity-50 hover:opacity-100"
+              onClick={() => onChange(value.filter((item) => item !== tag))}
+            >
+              <XIcon />
+            </Button>
+          </ComboboxChip>
+        ))}
+        <ComboboxChipsInput
+          id={id}
+          placeholder={value.length ? "" : placeholder}
+          className="bg-transparent placeholder:text-muted-foreground"
+          onBlur={() => typed && add(text)}
+          onKeyDown={(event) => {
+            /* Enter on a highlighted row takes it; otherwise what is typed */
+            if (!isEnter(event)) return;
+            if (event.currentTarget.getAttribute("aria-activedescendant")) return;
+            event.preventDefault();
+            add(text);
+          }}
+        />
+        <ComboboxTrigger
+          aria-label={`Show ${name}`}
+          className="ml-auto shrink-0 cursor-pointer"
+        />
+      </ComboboxChips>
+      <ComboboxContent anchor={anchor} aria-label={`Suggested ${name}`}>
+        <ComboboxEmpty>Type a new tag</ComboboxEmpty>
+        <ComboboxList>
+          {(tag: string) => (
+            <ComboboxItem key={tag} value={tag}>
+              <span className="min-w-0 truncate">
+                {isNew && tag === typed ? `Create “${tag}”` : tag}
+              </span>
+            </ComboboxItem>
+          )}
+        </ComboboxList>
+      </ComboboxContent>
+    </Combobox>
   );
 }
 

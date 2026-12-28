@@ -27,6 +27,7 @@ import { contextOrigin, forgetContextOrigins } from "./contextOrigin";
 import { RowMenu } from "./RowMenu";
 import { agentOf } from "@/ui/lib/agents";
 import { useApp } from "@/ui/app/AppContext";
+import { tagsInUse } from "./tags";
 
 const USERS_SHOWN = 8;
 
@@ -206,7 +207,8 @@ function Editor({
           none="None"
           items={deployment.tools.map((t) => ({
             value: t.tools_id,
-            label: `${toolsLabel(deployment, t)} · ${toolsInWords(t)}`,
+            label: toolsLabel(deployment, t),
+            hint: toolsInWords(t),
             pack: packOrigin(t.tags),
           }))}
           createLabel="New tools…"
@@ -265,6 +267,7 @@ function Editor({
           label="Tags"
           value={d.draft.tags}
           onChange={(v) => d.set("tags", v)}
+          suggestions={tagsInUse(deployment)}
         />
       </Group>
       <DraftActions

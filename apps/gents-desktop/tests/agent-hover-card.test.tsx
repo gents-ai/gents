@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { toast } from "sonner";
+import type { SessionSummary } from "@source-inc/gents-desktop-client";
 
 import { fleetNodes } from "@/ui/lib/scope";
 import { AgentHoverCard, NodeHoverCard } from "@/ui/screens/HoverCards";
@@ -12,6 +13,33 @@ import { node, renderIn, renderRouted, testApp } from "./app-fixture";
 vi.mock("sonner", () => ({
   toast: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn() }),
 }));
+
+const session: SessionSummary = {
+  sessionId: "s",
+  nodeDid: node({}).nodeDid,
+  requesterDid: null,
+  startedBy: null,
+  latestRequestDocId: null,
+  latestRequestId: null,
+  closedAt: null,
+  archivedAt: null,
+  archiveRevision: "",
+  tags: [],
+  provenance: null,
+  title: null,
+  previewText: null,
+  status: null,
+  agentDid: "default",
+  taskId: null,
+  taskName: null,
+  triggerId: null,
+  triggerKind: null,
+  createdAt: null,
+  updatedAt: null,
+  turnState: null,
+  messageCount: null,
+  toolCallCount: null,
+};
 
 function cardFor(
   nodeDid: string,
@@ -220,6 +248,42 @@ describe("an agent's hover card", () => {
     await userEvent.hover(screen.getByRole("button", { name: "agent" }));
     const card = await screen.findByTestId("agent-hover-card", {}, { timeout: 2000 });
     expect(card).toHaveTextContent("Tasks2");
+  });
+
+  it("names the latest session the agent works in, and leaves the line out while it is idle", async () => {
+    const run = (sessionId: string, turnState: string, updatedAt: string) =>
+      ({
+        ...session,
+        sessionId,
+        title: sessionId,
+        turnState,
+        updatedAt,
+      }) satisfies SessionSummary;
+    const card = async (sessions: SessionSummary[]) => {
+      const app = testApp({ deployments: [node({ sessions })] });
+      const [shown] = fleetNodes(app.stores.fleet.getState());
+      const view = renderIn(
+        app,
+        <AgentHoverCard deployment={shown!} agentDid="default">
+          <button type="button">agent</button>
+        </AgentHoverCard>,
+      );
+      await userEvent.hover(screen.getByRole("button", { name: "agent" }));
+      const found = await screen.findByTestId(
+        "agent-hover-card",
+        {},
+        { timeout: 2000 },
+      );
+      return { found, view };
+    };
+    const older = run("Older", "running", "2026-12-01T10:00:00Z");
+    const newer = run("Newer", "running", "2026-12-01T11:00:00Z");
+    const done = run("Done", "completed", "2026-12-01T12:00:00Z");
+    const busy = await card([older, done, newer]);
+    expect(busy.found).toHaveTextContent("Working onNewerand 1 more");
+    busy.view.unmount();
+    const idle = await card([done]);
+    expect(idle.found).not.toHaveTextContent("Working on");
   });
 });
 

@@ -24,7 +24,7 @@ export function SessionStatus({
     state === "waiting" ? (
       <Clock className="size-3.5 text-muted-foreground" />
     ) : state === "working" ? (
-      <Spinner className="text-foreground" />
+      <Spinner className="text-base text-foreground" />
     ) : state === "failed" ? (
       <CircleX className="size-3.5 text-destructive" />
     ) : state === "stopped" ? (

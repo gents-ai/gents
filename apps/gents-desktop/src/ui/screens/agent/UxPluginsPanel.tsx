@@ -18,6 +18,7 @@ import {
 import { href } from "@/ui/lib/router";
 import { PackGrouped } from "./ListDetail";
 import { Group, Row } from "./rows";
+import { toastFailure } from "@/ui/lib/failure";
 
 /* a pack's plugins sit under its header, which already says where they
    came from */
@@ -57,7 +58,7 @@ export function UxPluginsPanel() {
       await reloadRuntimeUxPlugins();
       toast("UX plugins reloaded");
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toastFailure("reload the plugins", error);
     } finally {
       setBusy(false);
     }
@@ -140,7 +141,7 @@ export function UxPluginSwitch({ record }: { record: UxPluginRecord }) {
       disabled={record.status === "error" && !(uxDecisionKey(record) in decisions)}
       onCheckedChange={(checked) =>
         void setUxPluginEnabled(record.id, checked).catch((error: unknown) =>
-          toast.error(error instanceof Error ? error.message : String(error)),
+          toastFailure(`turn ${record.name} ${checked ? "on" : "off"}`, error),
         )
       }
     />

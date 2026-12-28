@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type {
   ProviderRecoveryAction,
   ProviderRecoveryPlan,
@@ -52,15 +59,25 @@ export function useProviderRecovery({
       if (read === generation.current) setError(setupErrorMessage(failed));
     }
   }, [api, scope, readable]);
-  useEffect(() => {
+  const reading = JSON.stringify([nodeDid, sessionId, requestId, readable, turnState]);
+  const [shownFor, setShownFor] = useState(reading);
+  if (shownFor !== reading) {
+    setShownFor(reading);
     setPlan(null);
     setError("");
     setMessage("");
     setWithCompaction(false);
-    void reload();
-    return () => {
+  }
+  /* superseded within the commit that drops them: an answer landing before
+     the next read starts would be shown under the new request */
+  useLayoutEffect(
+    () => () => {
       generation.current += 1;
-    };
+    },
+    [reading],
+  );
+  useEffect(() => {
+    void reload();
   }, [reload, turnState]);
   useEffect(() => {
     if (!plan?.resetsAt) return;

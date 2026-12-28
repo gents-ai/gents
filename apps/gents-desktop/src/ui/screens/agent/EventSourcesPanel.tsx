@@ -25,6 +25,7 @@ import { DeleteButton } from "./ListDetail";
 import { Group } from "./rows";
 import { RowMenu } from "./RowMenu";
 import { useApp } from "@/ui/app/AppContext";
+import { tagsInUse } from "./tags";
 
 type EventSourceDraft = {
   displayName: string;
@@ -270,6 +271,7 @@ export function EventSourceEditor({
           label="Tags"
           value={d.draft.tags}
           onChange={(v) => d.set("tags", v)}
+          suggestions={tagsInUse(deployment)}
         />
       </Group>
       <DraftActions

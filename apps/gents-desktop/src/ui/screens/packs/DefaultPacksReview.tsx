@@ -26,12 +26,12 @@ import {
   useStarterPacksDismissed,
   useThingsToTrySeen,
 } from "@/ui/preferences";
-import { useApp } from "@/ui/app/AppContext";
-import { href, navigate } from "@/ui/lib/router";
-import { writeDraft } from "@/hooks/draftStore";
+import { href } from "@/ui/lib/router";
+import { useStartMessage } from "@/ui/screens/EmptyPage";
 import { ThingsToTry } from "@/ui/screens/ThingsToTry";
 import { shortName } from "./model";
-import { ErrorDetail, Section } from "./PackCard";
+import { ErrorDetail } from "@/ui/components/ErrorDetail";
+import { Section } from "./PackCard";
 import {
   isPending,
   useDefaultPacks,
@@ -224,7 +224,7 @@ const PageList = ({ children }: { children: ReactNode }) => (
     doesn't open it by itself. Then, where that is turned on, a few things to
     try, once: choosing a message leaves it in a new chat's composer, unsent. */
 export function StarterPacksCard() {
-  const { drafts, view } = useApp();
+  const startMessage = useStartMessage();
   const review = useDefaultPacks();
   const dismissed = useStarterPacksDismissed(review.nodeDid);
   const trying = useFlag("get-started");
@@ -249,9 +249,7 @@ export function StarterPacksCard() {
   const start = (message: string) => {
     if (nodeDid === null) return;
     preferences.closeThingsToTry(nodeDid);
-    navigate({ name: "session", sessionId: null });
-    /* the new chat's draft is known once the shell has turned to it */
-    window.setTimeout(() => writeDraft(drafts, view.getState().draftKey, message), 0);
+    startMessage(message);
   };
   return (
     <Dialog open={offering || suggesting} onOpenChange={(next) => !next && dismiss()}>

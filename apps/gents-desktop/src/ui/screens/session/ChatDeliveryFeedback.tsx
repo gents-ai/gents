@@ -15,12 +15,7 @@ import { restoredAttachment } from "@/hooks/useAttachments";
 import { workspace } from "@/ui/app/workspace";
 import { StorageFullRecovery } from "./StorageFullRecovery";
 import { navigate } from "@/ui/lib/router";
-import {
-  chatDraftRequest,
-  chatDraftsFor,
-  loadChatDrafts,
-  type ChatDraft,
-} from "@/hooks/chatDrafts";
+import { chatDraftRequest, chatDraftsFor, type ChatDraft } from "@/hooks/chatDrafts";
 import {
   deliveryAffordances,
   resendRefused,
@@ -131,11 +126,6 @@ export function ChatDeliveryFeedback({
       (draft.queued || held.split("\n").includes(draft.requestId))
     );
   };
-  useEffect(() => {
-    const reload = () => stores.chat.setState(loadChatDrafts());
-    window.addEventListener("storage", reload);
-    return () => window.removeEventListener("storage", reload);
-  }, [stores.chat]);
   return (
     <>
       {readError && (

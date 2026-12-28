@@ -60,21 +60,23 @@ export function useClosesWhenPluginGone(pluginId: string, close: () => void) {
     was told wins over an answer that arrives after it. `follow` is false
     where no such window can exist (a browser, a phone, the window itself). */
 export function usePluginWindowOpen(pluginId: string, follow: boolean): boolean {
-  const [open, setOpen] = useState(false);
+  const [openFor, setOpenFor] = useState<string | null>(null);
+  /* nothing is held past the plugin it is about: coming back to one waits
+     for its own answer */
+  if (openFor !== null && (!follow || openFor !== pluginId)) setOpenFor(null);
   useEffect(() => {
-    setOpen(false);
     if (!follow) return;
     let live = true;
     let told = false;
     const stop = listenToWindow<PluginWindowChange>(PLUGIN_WINDOW_EVENT, (change) => {
       if (!live || change.pluginId !== pluginId) return;
       told = true;
-      setOpen(change.open);
+      setOpenFor(change.open ? pluginId : null);
     });
     void stop
       .then(() => windowOpen(pluginWindowLabel(pluginId)))
       .then(
-        (now) => live && !told && setOpen(now),
+        (now) => live && !told && setOpenFor(now ? pluginId : null),
         () => {},
       );
     return () => {
@@ -85,7 +87,7 @@ export function usePluginWindowOpen(pluginId: string, follow: boolean): boolean 
       );
     };
   }, [pluginId, follow]);
-  return follow && open;
+  return follow && openFor === pluginId;
 }
 
 /** The main window goes where a plugin's page, in a window of its own, or

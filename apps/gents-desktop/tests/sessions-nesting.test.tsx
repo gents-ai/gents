@@ -1,9 +1,16 @@
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionSummary } from "@source-inc/gents-desktop-client";
 import { SessionsScreen } from "@/ui/screens/SessionsScreen";
-import { emptyFilter } from "@/ui/lib/session-filter";
-import { matchesView } from "@/ui/screens/SessionFilters";
+import { emptyFilter, passes } from "@/ui/lib/session-filter";
+import { SearchPalette } from "@/ui/screens/SearchPalette";
 import { listViews, resetListViews } from "@/ui/app/listViews";
 import { sessionKeyOf } from "@/hooks/fleetStore";
 import type { Route } from "@/ui/lib/router";
@@ -199,31 +206,54 @@ describe("sessions started by another session", () => {
     );
   });
 
-  it("narrows by title without recounting sources, but refreshes counts when sessions change", async () => {
-    let reads = 0;
-    const worker = {
-      ...child,
-      get taskId() {
-        reads++;
-        return null;
-      },
-    };
-    const app = testApp({ deployments: [deploymentWith([parent, worker])] });
-    renderRouted(app, { name: "sessions" }, page);
-    fireEvent.click(screen.getByRole("button", { name: "Search sessions" }));
-    expect(reads).toBeGreaterThan(0);
-    reads = 0;
-    fireEvent.change(screen.getByPlaceholderText("Search sessions"), {
-      target: { value: "lead" },
+  it("searches every session from the whole list, and what a session started from under it", async () => {
+    const other = session({
+      sessionId: "other",
+      title: "Other",
+      turnState: "completed",
     });
-    expect(screen.getByTestId("sessions-narrowed")).toHaveTextContent(
-      "1 of 2 sessions",
-    );
-    expect(screen.getByTestId("session-parent")).toBeInTheDocument();
-    expect(reads).toBe(0);
+    const at = (route: Route) =>
+      renderRouted(
+        testApp({ deployments: [deploymentWith([parent, child, other])] }),
+        route,
+        (shown) => (
+          <>
+            {page(shown)}
+            <SearchPalette />
+          </>
+        ),
+      );
+    const found = async () =>
+      within(await screen.findByRole("listbox", { name: "Results" }))
+        .getAllByRole("option")
+        .map((o) => o.getAttribute("data-key")!.split(":").at(-1));
 
-    const failed = { ...child, turnState: "failed" };
-    act(() => publish(app, [deploymentWith([parent, failed])]));
+    const whole = at({ name: "sessions" });
+    fireEvent.click(screen.getByRole("button", { name: "Search sessions" }));
+    expect((await found()).sort()).toEqual(["child", "other", "parent"]);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Search" }), {
+      key: "Escape",
+    });
+    await waitFor(() => expect(screen.queryByTestId("search-palette")).toBeNull());
+    whole.unmount();
+
+    at({ name: "sessionsUnder", session: sessionKeyOf(parent) });
+    fireEvent.click(screen.getByRole("button", { name: "Search sessions" }));
+    expect(await screen.findByText("Under Lead")).toBeInTheDocument();
+    expect(await found()).toEqual(["child"]);
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Search" }), {
+      key: "Backspace",
+    });
+    expect(screen.queryByText("Under Lead")).toBeNull();
+    expect((await found()).sort()).toEqual(["child", "other", "parent"]);
+  });
+
+  it("counts a filter's choices again when sessions change", async () => {
+    const app = testApp({ deployments: [deploymentWith([parent, child])] });
+    renderRouted(app, { name: "sessions" }, page);
+    act(() =>
+      publish(app, [deploymentWith([parent, { ...child, turnState: "failed" }])]),
+    );
     fireEvent.click(screen.getByRole("button", { name: "State" }));
     expect(
       await screen.findByRole("menuitemcheckbox", { name: /Failed/ }),
@@ -290,7 +320,7 @@ describe("sessions started by another session", () => {
     });
     const sessions = [parent, child, unresolved];
     const matching = (sources: ("session" | "person")[]) =>
-      sessions.filter((c) => matchesView(c, { ...emptyFilter, sources }, null));
+      sessions.filter((c) => passes(c, { ...emptyFilter, sources }));
     expect(matching(["session"])).toEqual([child]);
     expect(matching(["person"])).toEqual([parent, unresolved]);
   });
