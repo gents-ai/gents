@@ -19,7 +19,7 @@ typegen = [
     "gents-observe/typescript",
     "gents-desktop-core/typescript",
 ]
-test-fixtures = ["dep:axum", "gents-store/test-fixtures", "gents-observe/test-fixtures", "gents-desktop-core/test-fixtures"]
+test-fixtures = ["tokio?/test-util", "dep:axum", "gents-store/test-fixtures", "gents-observe/test-fixtures", "gents-desktop-core/test-fixtures"]
 default = ["tauri-host"]
 tauri-host = ["dep:tauri", "dep:tauri-plugin", "dep:tauri-plugin-fs", "dep:tokio"]
 # Compiles real native-E2E command bodies (still double-gated by debug_assertions
@@ -100,7 +100,6 @@ libc = "0.2"
 tauri-plugin = { version = "2", features = ["build"], optional = true }
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["test-util"] }
 gents-desktop-bridge = { path = ".", features = ["test-fixtures", "typegen"] }
 gents-store = { workspace = true, features = ["test-fixtures"] }
 gents-host = { workspace = true, features = ["test-fixtures"] }
