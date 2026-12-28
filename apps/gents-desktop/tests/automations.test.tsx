@@ -350,6 +350,58 @@ describe("the Automations page", () => {
     );
   });
 
+  it("drops a refusal once the schedule it named is corrected", async () => {
+    withFlags({ automations: true });
+    const app = testApp({
+      snapshot: { bootstrap, client: { deployments: [deployment] } },
+    });
+    renderRouted(app, { name: "automations", item: "new" }, (route) =>
+      route.name === "automations" ? <AutomationsScreen item={route.item} /> : null,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /On a schedule/ }));
+    fireEvent.click(screen.getByRole("radio", { name: "Custom…" }));
+    fireEvent.change(screen.getByLabelText("What the agent should do"), {
+      target: { value: "Tidy the inbox" },
+    });
+    const cron = screen.getByLabelText(/cron/i);
+    fireEvent.change(cron, { target: { value: "not a schedule" } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+    fireEvent.change(cron, { target: { value: "0 9 * * *" } });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("makes a task for one only started by hand, whatever task was chosen before", async () => {
+    withFlags({ automations: true });
+    const applyConfigComponents = vi.fn().mockResolvedValue({});
+    const app = testApp({
+      api: { applyConfigComponents },
+      snapshot: { bootstrap, client: { deployments: [deployment] } },
+    });
+    renderRouted(app, { name: "automations", item: "new" }, (route) =>
+      route.name === "automations" ? <AutomationsScreen item={route.item} /> : null,
+    );
+    fireEvent.click(screen.getByRole("radio", { name: /On a schedule/ }));
+    fireEvent.click(screen.getByText("More options"));
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("combobox", { name: "Task" }));
+    await user.click((await screen.findAllByRole("option"))[0]!);
+    expect(screen.queryByLabelText("What the agent should do")).toBeNull();
+    fireEvent.click(screen.getByRole("radio", { name: /Only when I start it/ }));
+    expect(screen.queryByRole("combobox", { name: "Task" })).toBeNull();
+    fireEvent.change(screen.getByLabelText("What the agent should do"), {
+      target: { value: "Tidy the inbox" },
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    });
+    expect(applyConfigComponents.mock.calls[0]![0].document.tasks).toEqual([
+      expect.objectContaining({ prompt_template: "Tidy the inbox" }),
+    ]);
+  });
+
   it("turns an open automation off", async () => {
     const { changeConfig } = page("trigger-a");
     await act(async () => {

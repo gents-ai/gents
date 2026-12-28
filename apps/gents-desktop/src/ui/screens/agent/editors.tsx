@@ -58,11 +58,13 @@ import { errorText } from "../../../lib/errorText";
 import { focusFirstProblem } from "./draft";
 import { usePackGroups } from "./ListDetail";
 
-/** `pack` names the pack a document came from; a reference list groups
-    those under it, after the person's own */
+/** `hint` says a little more beside the name in a reference list. `pack`
+    names the pack a document came from; the list groups those under it,
+    after the person's own */
 export type Choice = {
   value: string;
   label: string;
+  hint?: string;
   subtitle?: string | null;
   pack?: string | null;
 };
@@ -757,15 +759,11 @@ export function RefRow({
   const popover = useExclusivePopover();
   const labelOf = (v: string) => {
     const item = shown.find((i) => i.value === v);
-    const full = item?.label ?? v;
-    const at = full.indexOf(" · ");
-    return at === -1
-      ? { name: full, hint: "", subtitle: item?.subtitle ?? "" }
-      : {
-          name: full.slice(0, at),
-          hint: full.slice(at + 3),
-          subtitle: item?.subtitle ?? "",
-        };
+    return {
+      name: item?.label ?? v,
+      hint: item?.hint ?? "",
+      subtitle: item?.subtitle ?? "",
+    };
   };
   const packOf = (v: string) => shown.find((i) => i.value === v)?.pack ?? "";
   const packs = [
