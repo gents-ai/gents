@@ -908,3 +908,45 @@ async fn a_store_with_another_versions_schema_is_refused_byte_identical() -> any
     );
     Ok(())
 }
+
+#[nuclei::test]
+async fn preflight_finishes_promoted_staged_migration_and_reclaims_retired_source(
+) -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let home = directory.path().to_owned();
+    let store = locked_fresh_store(&home, DocumentAcp::Local, &VeraConnection::default()).await?;
+
+    let retired = store.data.with_file_name("data.migration-source");
+    let journal = store.data.with_file_name("data.migration.json");
+    std::fs::create_dir_all(&retired)?;
+    std::fs::write(retired.join("old-sst"), b"retired-source-bytes")?;
+    std::fs::write(
+        &journal,
+        serde_json::to_vec(&serde_json::json!({
+            "version": 1,
+            "from_lineage": super::store_migration::LINEAGE_VERSION.saturating_sub(1),
+            "to_lineage": super::store_migration::LINEAGE_VERSION,
+            "change_kind": "additive_nullable_field",
+            "phase": "promoted"
+        }))?,
+    )?;
+
+    ProtectedBackendStore::open(&store.data, &store.key, &store.lock)
+        .await?
+        .preflight(
+            &store.key,
+            &store.node,
+            super::document_acp::DocumentAcp::Local,
+        )
+        .await?;
+
+    assert!(
+        !retired.exists(),
+        "verified preflight must reclaim data.migration-source"
+    );
+    assert!(
+        !journal.exists(),
+        "verified preflight must remove data.migration.json"
+    );
+    Ok(())
+}

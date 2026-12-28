@@ -393,6 +393,7 @@ pub const PERMISSION_STAGING_DIR_NAME: &str = ".permission-staging";
 pub const PLUGIN_APPROVALS_DIR_NAME: &str = "plugin-approvals";
 pub const PLUGIN_APPROVALS_LOCK_FILE_NAME: &str = ".plugin-approvals.lock";
 pub const PLUGINS_DIR_NAME: &str = "plugins";
+pub const PLUGIN_BUILDS_DIR_NAME: &str = "plugin-builds";
 pub const PLUGIN_SERVICES_DIR_NAME: &str = "plugin-services";
 pub const REGISTRY_DIR_NAME: &str = "registry";
 /// The removed Codex app-server's state; listed so retiring a home still removes it.
@@ -449,7 +450,7 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     HUB_SECRET_KEY_TMP_FILE_NAME,
     PACKS_DIR_NAME,
     PLUGINS_DIR_NAME,
-    "plugin-builds",
+    PLUGIN_BUILDS_DIR_NAME,
     PLUGIN_SERVICES_DIR_NAME,
     ALLOWED_DIRS_FILE_NAME,
     WORKSPACE_APPROVALS_FILE_NAME,
@@ -461,6 +462,16 @@ pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     PACK_INSTALLS_DIR_NAME,
     UX_PREVIEW_DIR_NAME,
     SCRATCH_DIR_NAME,
+];
+
+/// Ephemeral or regenerable runtime directories that belong to home retirement
+/// (`RUNTIME_HOME_ENTRIES`) but are excluded from cold/repair backups of node
+/// state. Eval workspaces in particular can grow to tens of gigabytes.
+pub const COLD_BACKUP_EXCLUDED_ENTRIES: &[&str] = &[
+    EVAL_DIR_NAME,
+    SCRATCH_DIR_NAME,
+    UX_PREVIEW_DIR_NAME,
+    PLUGIN_BUILDS_DIR_NAME,
 ];
 
 /// Lock files stay in place when state is retired: replacing a held lock file

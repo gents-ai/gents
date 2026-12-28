@@ -8,7 +8,7 @@ namespace Conformance.UpdateHandoff
 open Lean _root_.RuntimeReconcile.UpdateHandoff
 
 inductive ActionKind where
-  | register | acknowledge | retire | release | backup | install | verify | fail
+  | register | acknowledge | retire | release | backup | install | installSameBuild | verify | fail
 
 deriving instance Lean.ToJson for ActionKind
 
@@ -31,13 +31,15 @@ private def handoffAction : ActionKind → Bool → Action
   | .release, flag => .release flag
   | .backup, flag => .backup flag
   | .install, flag => .install flag
+  | .installSameBuild, flag => .installSameBuild flag
   | .verify, flag => .verify flag
   | .fail, _ => .fail
 
 private def actionFlags : List (ActionKind × Bool) :=
   [false, true].flatMap (fun flag =>
     [(ActionKind.register, flag), (ActionKind.retire, flag), (ActionKind.release, flag),
-     (ActionKind.backup, flag), (ActionKind.install, flag), (ActionKind.verify, flag)]) ++
+     (ActionKind.backup, flag), (ActionKind.install, flag), (ActionKind.installSameBuild, flag),
+     (ActionKind.verify, flag)]) ++
   [(ActionKind.acknowledge, false), (ActionKind.fail, false)]
 
 @[conformance_family]
@@ -73,5 +75,26 @@ def preflight : Conformance.Family PreflightCase PreflightVerdict where
       c.verified c.keychainCustody c.keyReadableWithoutInteraction,
     registered := registerAfterPreflight
       c.verified c.keychainCustody c.keyReadableWithoutInteraction }
+
+deriving instance Lean.ToJson for UpdateEntry
+
+structure FinishedRetentionCase where
+  entries : List UpdateEntry
+  current : Option Nat
+  inUse : Option Nat
+  deriving ToJson
+
+@[conformance_family]
+def finishedRetention : Conformance.Family FinishedRetentionCase (List Nat) where
+  inputs :=
+    [ { entries := [], current := none, inUse := none }
+    , { entries := [⟨1, true⟩, ⟨2, true⟩], current := some 1, inUse := none }
+    , { entries := [⟨1, true⟩, ⟨2, true⟩, ⟨3, true⟩, ⟨4, true⟩], current := some 1, inUse := none }
+    , { entries := [⟨1, true⟩, ⟨2, true⟩, ⟨3, true⟩, ⟨4, true⟩], current := some 1, inUse := some 4 }
+    , { entries := [⟨1, false⟩, ⟨2, true⟩, ⟨3, true⟩, ⟨4, true⟩, ⟨5, false⟩],
+        current := some 1, inUse := none }
+    , { entries := [⟨1, true⟩, ⟨2, true⟩, ⟨3, true⟩, ⟨4, true⟩], current := some 4, inUse := some 3 }
+    ]
+  model := fun c => retainedUpdates c.entries c.current c.inUse
 
 end Conformance.UpdateHandoff

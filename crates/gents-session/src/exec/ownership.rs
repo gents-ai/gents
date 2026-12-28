@@ -218,7 +218,7 @@ impl ProcessIdentity {
     }
 
     #[cfg(unix)]
-    fn of_waitable_child(pid: i32) -> Option<Self> {
+    pub(super) fn of_waitable_child(pid: i32) -> Option<Self> {
         let info = platform::process_info(pid)?;
         Some(Self {
             pid,

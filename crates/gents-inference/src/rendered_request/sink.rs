@@ -834,6 +834,63 @@ async fn create_blocks_in_txn(
     Ok(created)
 }
 
+const CACHED_BLOCK_VERIFY_BATCH: usize = 64;
+
+#[derive(Debug, Clone, serde::Deserialize)]
+struct VerifiedBlockRow {
+    #[serde(rename = "_docID")]
+    doc_id: String,
+    content_key: String,
+    session_doc_id: String,
+}
+
+/// Verifies cached block pins directly by primary key (`docIDs`) so repeat
+/// captures in a session avoid filtered secondary-index scans over blocks that
+/// are already pinned. Any missing or mismatched document falls back to the
+/// uncached exact-match lookup.
+async fn verify_cached_block_doc_ids_in_txn(
+    txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    scope: &BlockScope,
+    cached: &std::collections::BTreeMap<String, BlockPin>,
+) -> Result<std::collections::BTreeMap<String, String>> {
+    let mut verified = std::collections::BTreeMap::new();
+    if cached.is_empty() {
+        return Ok(verified);
+    }
+    let expected_by_doc: RapidHashMap<&str, &str> = cached
+        .iter()
+        .map(|(key, pin)| (pin.doc_id.as_str(), key.as_str()))
+        .collect();
+    let doc_ids: Vec<&str> = expected_by_doc.keys().copied().collect();
+    for chunk in doc_ids.chunks(CACHED_BLOCK_VERIFY_BATCH) {
+        let escaped = chunk
+            .iter()
+            .map(|id| format!(r#""{}""#, escape_graphql_string(id)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let response = txn
+            .execute(&format!(
+                r#"{{ {RENDERED_REQUEST_BLOCK_COLLECTION}(docIDs: [{escaped}]) {{ _docID content_key session_doc_id }} }}"#
+            ))
+            .await?;
+        let rows = response
+            .get("data")
+            .and_then(|data| data.get(RENDERED_REQUEST_BLOCK_COLLECTION))
+            .and_then(Value::as_array)
+            .context("cached capture block verification omitted rows")?;
+        for row in rows {
+            let row: VerifiedBlockRow = serde_json::from_value(row.clone())
+                .context("decoding cached capture block verification row")?;
+            if row.session_doc_id == scope.session_doc_id
+                && expected_by_doc.get(row.doc_id.as_str()) == Some(&row.content_key.as_str())
+            {
+                verified.insert(row.content_key, row.doc_id);
+            }
+        }
+    }
+    Ok(verified)
+}
+
 async fn pin_blocks_in_txn(
     txn: &gents_store::config_client::ConfigApplyTxn<'_>,
     scope: &BlockScope,
@@ -843,13 +900,16 @@ async fn pin_blocks_in_txn(
     let cached = cache
         .map(|cache| cache.take(&scope.session_doc_id, blocks))
         .unwrap_or_default();
-    // Existence is read every time so a lost block still refuses the capture;
-    // only the commit lookup is skipped for cached blocks.
-    let keys = blocks
+    // Existence is still verified in this transaction so a lost block is never
+    // silently referenced, but cached blocks verify by direct `docIDs` lookup
+    // instead of repeating filtered secondary-index scans on every turn.
+    let mut doc_ids = verify_cached_block_doc_ids_in_txn(txn, scope, &cached).await?;
+    let uncached_keys = blocks
         .iter()
         .map(|block| block.content_key.as_str())
+        .filter(|key| !doc_ids.contains_key(*key))
         .collect::<Vec<_>>();
-    let mut doc_ids = stored_block_doc_ids_in_txn(txn, scope, &keys).await?;
+    doc_ids.extend(stored_block_doc_ids_in_txn(txn, scope, &uncached_keys).await?);
     let created = blocks
         .iter()
         .copied()

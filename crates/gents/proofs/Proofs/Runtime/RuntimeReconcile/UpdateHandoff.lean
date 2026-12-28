@@ -9,6 +9,7 @@ inductive Action where
   | release (storeExclusive : Bool)
   | backup (complete : Bool)
   | install (unchanged : Bool)
+  | installSameBuild (unchanged : Bool)
   | verify (buildReady : Bool)
   | fail
   deriving DecidableEq, Repr
@@ -18,7 +19,11 @@ Registration verification includes a readiness acknowledgement from the independ
 supervised helper, before the initiating tool acknowledges acceptance.
 Idle is never inferred from durable request rows. The adapter keeps persisted
 drain/health deadlines; one persisted post-resume health grace permits forward
-startup after offline intervals, without unbounded crash-driven extension. -/
+startup after offline intervals, without unbounded crash-driven extension.
+Binary replacement (`install`) requires a cold backup because a different build
+may migrate the store on startup; reconfiguring the identical build
+(`installSameBuild`) writes only service/network settings and may proceed once
+the store is exclusively released. -/
 def step (phase : Phase) : Action → Option Phase
   | .register verified => if phase = .staged ∧ verified then some .registered else none
   | .acknowledge => if phase = .registered then some .accepted else none
@@ -26,6 +31,8 @@ def step (phase : Phase) : Action → Option Phase
   | .release exclusive => if phase = .retired ∧ exclusive then some .released else none
   | .backup complete => if phase = .released ∧ complete then some .backedUp else none
   | .install unchanged => if phase = .backedUp ∧ unchanged then some .installed else none
+  | .installSameBuild unchanged =>
+      if (phase = .released ∨ phase = .backedUp) ∧ unchanged then some .installed else none
   | .verify ready => if phase = .installed ∧ ready then some .healthy else none
   | .fail => if phase ≠ .healthy ∧ phase ≠ .failed then some .failed else none
 
@@ -125,6 +132,61 @@ theorem installation_requires_cold_backup (phase : Phase) (unchanged : Bool) (ne
     phase = .backedUp ∧ unchanged = true := by
   simp only [step] at h
   split at h <;> simp_all
+
+theorem same_build_installation_requires_released_store
+    (phase : Phase) (unchanged : Bool) (next : Phase)
+    (h : step phase (.installSameBuild unchanged) = some next) :
+    (phase = .released ∨ phase = .backedUp) ∧ unchanged = true := by
+  simp only [step] at h
+  split at h <;> simp_all
+
+/-- How many finished (`healthy` or `failed`) service-update directories a home
+retains beyond any active/in-progress operation, the current operation, and the
+operation whose staged executable the installed service currently runs. Each
+binary update directory carries a full cold backup, so unbounded retention
+accumulates tens of gigabytes across upgrades. -/
+def finishedUpdateLimit : Nat := 2
+
+structure UpdateEntry where
+  id : Nat
+  finished : Bool
+  deriving DecidableEq, Repr
+
+/-- Given service-update operation directories ordered newest first, retain
+every unfinished operation, the `current` operation, the `inUse` operation
+whose executable the service definition runs, and at most `limit` newest
+finished operations. -/
+def retainedUpdatesWithin (limit : Nat) (newestFirst : List UpdateEntry)
+    (current inUse : Option Nat) : List Nat :=
+  let finished := newestFirst.filter (·.finished)
+  let keptNewestFinished := (finished.take limit).map (·.id)
+  (newestFirst.filter fun entry =>
+    !entry.finished ||
+      current == some entry.id ||
+      inUse == some entry.id ||
+      keptNewestFinished.contains entry.id).map (·.id)
+
+def retainedUpdates (newestFirst : List UpdateEntry) (current inUse : Option Nat) : List Nat :=
+  retainedUpdatesWithin finishedUpdateLimit newestFirst current inUse
+
+theorem unfinished_update_is_always_retained (limit : Nat) (entries : List UpdateEntry)
+    (current inUse : Option Nat) (entry : UpdateEntry)
+    (hmem : entry ∈ entries) (hunfinished : entry.finished = false) :
+    entry.id ∈ retainedUpdatesWithin limit entries current inUse := by
+  simp only [retainedUpdatesWithin, List.mem_map, List.mem_filter]
+  exact ⟨entry, ⟨hmem, by simp [hunfinished]⟩, rfl⟩
+
+theorem in_use_update_is_always_retained (limit : Nat) (entries : List UpdateEntry)
+    (current : Option Nat) (entry : UpdateEntry) (hmem : entry ∈ entries) :
+    entry.id ∈ retainedUpdatesWithin limit entries current (some entry.id) := by
+  simp only [retainedUpdatesWithin, List.mem_map, List.mem_filter]
+  exact ⟨entry, ⟨hmem, by simp⟩, rfl⟩
+
+theorem current_update_is_always_retained (limit : Nat) (entries : List UpdateEntry)
+    (inUse : Option Nat) (entry : UpdateEntry) (hmem : entry ∈ entries) :
+    entry.id ∈ retainedUpdatesWithin limit entries (some entry.id) inUse := by
+  simp only [retainedUpdatesWithin, List.mem_map, List.mem_filter]
+  exact ⟨entry, ⟨hmem, by simp⟩, rfl⟩
 
 theorem register_requires_lock_and_live_phase (caller : Registrant) (lockTaken : Bool)
     (phase : Phase) (h : helperRegistration caller lockTaken phase = .register) :

@@ -10,17 +10,19 @@ use rapidhash::{HashMapExt, RapidHashMap, RapidHashSet};
 use serde_json::Value;
 
 use crate::service_lifecycle::{
-    prepare_decision, publish_decision, reconcile_decision, state_dir_disposition, CachedEntry,
-    InstalledState, PrepareAction, PublishAction, ReconcileAction, RuntimePhase,
-    StateDirDisposition,
+    prepare_decision, publish_decision, reconcile_decision, retained_diagnostic_run_dirs,
+    stale_run_dir_action, state_dir_disposition, CachedEntry, InstalledState, PrepareAction,
+    PublishAction, ReconcileAction, RuntimePhase, StaleRunDirAction, StateDirDisposition,
 };
 use gents_pack::plugin::store::InstalledPlugin;
 use gents_session::exec::{
+    ownership::{ProcessIdentity, ProcessObservation},
     spawn_managed_process, ManagedExecKind, ManagedProcess, SpawnManagedProcessRequest,
 };
 
 const MAX_MANAGED_SERVICES: usize = 8;
 const OWNER_LOCK_FILE_NAME: &str = ".owner.lock";
+const PROCESS_IDENTITY_FILE_NAME: &str = ".service-process.json";
 const SERVICE_RECYCLE_DRAIN_GRACE: Duration = Duration::from_secs(5);
 
 const BASELINE_SERVICE_ENV: &[&str] = &[
@@ -1020,6 +1022,7 @@ impl Services {
         input: &mut serde_json::Map<String, Value>,
     ) -> Result<StartOutcome> {
         let optional = params.declaration.optional;
+        let home = params.home.to_path_buf();
         let key = params.key.to_owned();
         let guard = StartGuard {
             state: Arc::clone(&self.state),
@@ -1040,6 +1043,7 @@ impl Services {
                     }
                 };
                 drop(guard);
+                self.prune_diagnostic_run_dirs(&home).await;
                 return match reason {
                     Some(InvalidationReason::Recycle) => Ok(StartOutcome::RetryAfterRecycle),
                     Some(InvalidationReason::Shutdown) => {
@@ -1517,28 +1521,18 @@ impl Services {
     }
 
     /// Sweep orphaned `plugin-services/run-*` directories whose advisory owner
-    /// lock is not held by any live process.
+    /// lock is not held by any live process. Any recorded child process group
+    /// whose OS start identity still matches is terminated before the directory
+    /// is removed so a crashed prior runtime never leaves orphaned workers
+    /// holding local ports.
     pub async fn sweep_stale_run_dirs(&self, home: &Path) -> usize {
-        let active_dirs: RapidHashSet<PathBuf> = {
-            let state = self.lock_state();
-            state
-                .entries
-                .values()
-                .filter_map(|service| service.state_dir.clone())
-                .chain(
-                    state
-                        .starting
-                        .values()
-                        .filter_map(|slot| slot.state_dir.clone()),
-                )
-                .collect()
-        };
+        let active_dirs = self.active_state_dirs();
         let root = home.join(gents_store::local::home::PLUGIN_SERVICES_DIR_NAME);
-        nuclei::task::spawn_blocking(move || {
+        let candidates = nuclei::task::spawn_blocking(move || {
             let Ok(entries) = std::fs::read_dir(&root) else {
-                return 0;
+                return Vec::new();
             };
-            let mut removed = 0usize;
+            let mut stale = Vec::new();
             for entry in entries.flatten() {
                 let path = entry.path();
                 let name = entry.file_name();
@@ -1550,7 +1544,125 @@ impl Services {
                     continue;
                 }
                 let lock_path = path.join(OWNER_LOCK_FILE_NAME);
-                let _held_lock = if lock_path.exists() {
+                let (lock_acquired, held_lock) = if lock_path.exists() {
+                    let Ok(lock_file) = std::fs::OpenOptions::new().write(true).open(&lock_path)
+                    else {
+                        continue;
+                    };
+                    if lock_file.try_lock().is_err() {
+                        (false, None)
+                    } else {
+                        #[cfg(unix)]
+                        {
+                            (true, Some(lock_file))
+                        }
+                        #[cfg(not(unix))]
+                        {
+                            drop(lock_file);
+                            (true, None)
+                        }
+                    }
+                } else if is_staging_dir {
+                    // A fresh `.staging-*` directory that has not yet created
+                    // `.owner.lock` may belong to an in-flight startup; skip it.
+                    continue;
+                } else {
+                    (true, None)
+                };
+                let recorded = if lock_acquired {
+                    read_recorded_process_identity(&path)
+                } else {
+                    None
+                };
+                let matches_identity = recorded
+                    .as_ref()
+                    .is_some_and(|identity| identity.observe() == ProcessObservation::Running);
+                let action =
+                    stale_run_dir_action(lock_acquired, recorded.is_some(), matches_identity);
+                if action != StaleRunDirAction::SkipLocked {
+                    stale.push((path, held_lock, recorded, action));
+                }
+            }
+            stale
+        })
+        .join()
+        .await
+        .unwrap_or_default();
+
+        let mut removed = 0usize;
+        for (path, held_lock, recorded, action) in candidates {
+            if action == StaleRunDirAction::TerminateProcessAndRemove {
+                if let Some(identity) = recorded {
+                    let (before, after) = identity.stop().await;
+                    tracing::info!(
+                        path = %path.display(),
+                        pid = identity.pid,
+                        pgid = identity.pgid,
+                        ?before,
+                        ?after,
+                        "terminated orphaned plugin service process group from stale run directory"
+                    );
+                }
+            }
+            let remove_path = path.clone();
+            let result = nuclei::task::spawn_blocking(move || {
+                let _held_lock = held_lock;
+                std::fs::remove_dir_all(&remove_path)
+            })
+            .join()
+            .await;
+            match result {
+                Ok(Ok(())) => removed += 1,
+                Ok(Err(error)) => {
+                    tracing::warn!(path = %path.display(), %error, "failed removing stale plugin service run directory");
+                }
+                Err(error) => {
+                    tracing::warn!(path = %path.display(), %error, "stale plugin service run directory removal task failed");
+                }
+            }
+        }
+        removed
+    }
+
+    fn active_state_dirs(&self) -> RapidHashSet<PathBuf> {
+        let state = self.lock_state();
+        state
+            .entries
+            .values()
+            .filter_map(|service| service.state_dir.clone())
+            .chain(
+                state
+                    .starting
+                    .values()
+                    .filter_map(|slot| slot.state_dir.clone()),
+            )
+            .collect()
+    }
+
+    /// Prune unlocked diagnostic `plugin-services/run-*` directories beyond
+    /// `DIAGNOSTIC_RUN_DIR_LIMIT` so repeated startup or bind failures cannot
+    /// accumulate unbounded run directories on disk while keeping recent
+    /// `service.stderr.log` files inspectable.
+    pub(crate) async fn prune_diagnostic_run_dirs(&self, home: &Path) -> usize {
+        let active_dirs = self.active_state_dirs();
+        let root = home.join(gents_store::local::home::PLUGIN_SERVICES_DIR_NAME);
+        nuclei::task::spawn_blocking(move || {
+            let Ok(entries) = std::fs::read_dir(&root) else {
+                return 0;
+            };
+            let mut unlocked = Vec::new();
+            for entry in entries.flatten() {
+                let path = entry.path();
+                let is_run_dir = entry
+                    .file_name()
+                    .to_str()
+                    .is_some_and(|n| n.starts_with("run-"))
+                    && path.is_dir();
+                if !is_run_dir || active_dirs.contains(&path) {
+                    continue;
+                }
+                let lock_path = path.join(OWNER_LOCK_FILE_NAME);
+                let held_lock = if lock_path.exists() {
                     let Ok(lock_file) = std::fs::OpenOptions::new().write(true).open(&lock_path)
                     else {
                         continue;
@@ -1567,15 +1679,21 @@ impl Services {
                         drop(lock_file);
                         None
                     }
-                } else if is_staging_dir {
-                    // A fresh `.staging-*` directory that has not yet created
-                    // `.owner.lock` may belong to an in-flight startup; skip it.
-                    continue;
                 } else {
                     None
                 };
+                let stamp = entry
+                    .metadata()
+                    .and_then(|meta| meta.modified().or_else(|_| meta.created()))
+                    .unwrap_or(std::time::UNIX_EPOCH);
+                unlocked.push((stamp, path, held_lock));
+            }
+            unlocked.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
+            let keep = retained_diagnostic_run_dirs(&unlocked).len();
+            let mut removed = 0usize;
+            for (_, path, _held_lock) in unlocked.into_iter().skip(keep) {
                 if let Err(error) = std::fs::remove_dir_all(&path) {
-                    tracing::warn!(path = %path.display(), %error, "failed removing stale plugin service run directory");
+                    tracing::warn!(path = %path.display(), %error, "failed pruning old diagnostic plugin service run directory");
                 } else {
                     removed += 1;
                 }
@@ -1585,6 +1703,23 @@ impl Services {
         .join()
         .await
         .unwrap_or(0)
+    }
+}
+
+fn read_recorded_process_identity(state_dir: &Path) -> Option<ProcessIdentity> {
+    let bytes = std::fs::read(state_dir.join(PROCESS_IDENTITY_FILE_NAME)).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+fn write_recorded_process_identity(state_dir: &Path, identity: &ProcessIdentity) {
+    if let Ok(bytes) = serde_json::to_vec(identity) {
+        if let Err(error) = std::fs::write(state_dir.join(PROCESS_IDENTITY_FILE_NAME), bytes) {
+            tracing::warn!(
+                path = %state_dir.display(),
+                %error,
+                "could not record plugin service process identity"
+            );
+        }
     }
 }
 
@@ -1713,6 +1848,14 @@ impl Service {
         })
         .await
         .map_err(|error| LaunchError::Failed(anyhow::Error::msg(error)))?;
+        if let Some(identity) = process.process_identity() {
+            let identity_dir = state.to_path_buf();
+            let _ = nuclei::task::spawn_blocking(move || {
+                write_recorded_process_identity(&identity_dir, &identity);
+            })
+            .join()
+            .await;
+        }
         let stdout = process
             .stdout
             .take()
@@ -3160,5 +3303,72 @@ wait"#
             .await
             .expect_err("newer pending crash must survive stale reconcile");
         assert!(err.to_string().contains("plugin service exited"), "{err:#}");
+    }
+
+    #[nuclei::test]
+    async fn sweep_stale_run_dirs_terminates_orphaned_process_from_crashed_owner() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home
+            .path()
+            .join(gents_store::local::home::PLUGIN_SERVICES_DIR_NAME);
+        let stale = root.join("run-orphaned-worker");
+        std::fs::create_dir_all(&stale).unwrap();
+        std::fs::write(stale.join(OWNER_LOCK_FILE_NAME), b"").unwrap();
+
+        let mut command = nuclei::process::Command::new("/bin/sh");
+        command
+            .args(["-c", "exec sleep 60"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        std::os::unix::process::CommandExt::process_group(command.as_std_mut(), 0);
+        let mut child = gents_store::native_spawn::spawn_nuclei(&mut command).unwrap();
+        let pid = i32::try_from(child.id()).unwrap();
+        let identity = ProcessIdentity::of_live(pid).expect("live orphan process");
+        write_recorded_process_identity(&stale, &identity);
+
+        let services = Services::default();
+        assert_eq!(services.sweep_stale_run_dirs(home.path()).await, 1);
+        assert!(!stale.exists(), "stale run dir must be removed");
+        let _ = nuclei::time::timeout(Duration::from_secs(2), child.wait()).await;
+        assert_eq!(
+            identity
+                .await_signalled_group_exit(Duration::from_secs(2))
+                .await,
+            ProcessObservation::Exited,
+            "orphaned process group must be terminated during startup sweep"
+        );
+    }
+
+    #[nuclei::test]
+    async fn prune_diagnostic_run_dirs_bounds_repeated_startup_failures() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home
+            .path()
+            .join(gents_store::local::home::PLUGIN_SERVICES_DIR_NAME);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut dirs = Vec::new();
+        for idx in 0..7u64 {
+            let dir = root.join(format!("run-fail-{idx}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(dir.join("service.stderr.log"), b"bind failed").unwrap();
+            let time = std::time::UNIX_EPOCH + Duration::from_secs(1_700_000_000 + idx * 10);
+            let times = std::fs::FileTimes::new().set_modified(time);
+            std::fs::File::open(&dir).unwrap().set_times(times).unwrap();
+            dirs.push(dir);
+        }
+
+        let services = Services::default();
+        let removed = services.prune_diagnostic_run_dirs(home.path()).await;
+        assert_eq!(
+            removed,
+            7 - crate::service_lifecycle::DIAGNOSTIC_RUN_DIR_LIMIT
+        );
+        for dir in &dirs[..3] {
+            assert!(!dir.exists(), "older diagnostic run dir must be pruned");
+        }
+        for dir in &dirs[3..] {
+            assert!(dir.is_dir(), "newest diagnostic run dirs must be kept");
+        }
     }
 }

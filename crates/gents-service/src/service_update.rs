@@ -54,6 +54,120 @@ struct Plan {
     user_home: PathBuf,
 }
 
+impl Plan {
+    fn is_same_build(&self) -> bool {
+        !self.intent.executable_update && self.intent.digest == self.prior_build
+    }
+}
+
+/// Lean `RuntimeReconcile.UpdateHandoff.finishedUpdateLimit`.
+pub(super) const FINISHED_UPDATE_LIMIT: usize = 2;
+
+pub(super) struct UpdateRetentionEntry<I> {
+    pub(super) id: I,
+    pub(super) finished: bool,
+}
+
+/// Lean `RuntimeReconcile.UpdateHandoff.retainedUpdates`.
+pub(super) fn retained_updates<'a, I>(
+    newest_first: &'a [UpdateRetentionEntry<I>],
+    current: Option<&I>,
+    in_use: Option<&I>,
+) -> Vec<&'a I>
+where
+    I: PartialEq,
+{
+    let kept_newest_finished: Vec<&I> = newest_first
+        .iter()
+        .filter(|entry| entry.finished)
+        .take(FINISHED_UPDATE_LIMIT)
+        .map(|entry| &entry.id)
+        .collect();
+    newest_first
+        .iter()
+        .filter(|entry| {
+            !entry.finished
+                || current == Some(&entry.id)
+                || in_use == Some(&entry.id)
+                || kept_newest_finished.contains(&&entry.id)
+        })
+        .map(|entry| &entry.id)
+        .collect()
+}
+
+/// Prunes older finished (`Phase::Healthy` / `Phase::Failed`) `service-updates/<uuid>`
+/// directories beyond [`FINISHED_UPDATE_LIMIT`], preserving any unfinished
+/// operation, any operation whose `helper.lock` is held, `current`, and any
+/// directory holding the currently installed service executable (`in_use`).
+pub(super) fn prune_finished_updates(
+    root: &Path,
+    current: Option<&Path>,
+    installed_program: Option<&Path>,
+) -> Result<usize> {
+    let Ok(canonical_root) = std::fs::canonicalize(root) else {
+        return Ok(0);
+    };
+    let current_canonical = current.and_then(|path| std::fs::canonicalize(path).ok());
+    let in_use = installed_program
+        .and_then(|program| std::fs::canonicalize(program).ok())
+        .and_then(|canonical| {
+            canonical
+                .strip_prefix(&canonical_root)
+                .ok()
+                .and_then(|relative| relative.components().next())
+                .map(|component| canonical_root.join(component.as_os_str()))
+        });
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(&canonical_root)? {
+        let entry = entry?;
+        let path = entry.path();
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if !entry.file_type()?.is_dir() || uuid::Uuid::parse_str(name_str).is_err() {
+            continue;
+        }
+        let Ok(canonical_path) = std::fs::canonicalize(&path) else {
+            continue;
+        };
+        let receipt_path = canonical_path.join("receipt.json");
+        let finished = files::read_json::<Receipt>(&receipt_path)
+            .ok()
+            .is_some_and(|receipt| matches!(receipt.phase, Phase::Healthy | Phase::Failed));
+        let stamp = entry
+            .metadata()
+            .and_then(|meta| meta.modified().or_else(|_| meta.created()))
+            .unwrap_or(std::time::UNIX_EPOCH);
+        found.push((stamp, canonical_path, finished));
+    }
+    found.sort_by(|left, right| right.0.cmp(&left.0).then_with(|| right.1.cmp(&left.1)));
+    let entries: Vec<UpdateRetentionEntry<PathBuf>> = found
+        .into_iter()
+        .map(|(_, path, finished)| UpdateRetentionEntry { id: path, finished })
+        .collect();
+    let kept = retained_updates(&entries, current_canonical.as_ref(), in_use.as_ref());
+    let mut removed = 0usize;
+    for entry in &entries {
+        if kept.contains(&&entry.id) {
+            continue;
+        }
+        let Ok(Some(_helper_lock)) = files::try_lock(&entry.id.join("helper.lock")) else {
+            continue;
+        };
+        if let Err(error) = std::fs::remove_dir_all(&entry.id) {
+            tracing::warn!(
+                path = %entry.id.display(),
+                %error,
+                "failed pruning finished service-update backup directory"
+            );
+        } else {
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
 #[derive(Serialize, Deserialize)]
 struct HelperReady {
     operation_id: uuid::Uuid,
@@ -474,7 +588,24 @@ pub async fn run(home: PathBuf, id: uuid::Uuid) -> Result<()> {
                 .await?;
         }
     }
-    cleanup_helper(&plan).await
+    let cleanup_result = cleanup_helper(&plan).await;
+    let prune_home = plan.home.clone();
+    let prune_current = directory.clone();
+    let prune_config = management_config(&plan)?;
+    let _ = nuclei::task::spawn_blocking(move || {
+        let root = prune_home.join(gents_store::local::home::SERVICE_UPDATES_DIR_NAME);
+        let installed = NativeServiceManager::new(prune_config)
+            .ok()
+            .and_then(|manager| manager.installed_definition().ok().map(|def| (manager, def)))
+            .and_then(|(manager, def)| manager.definition_executable(&def).ok());
+        if let Err(error) =
+            prune_finished_updates(&root, Some(&prune_current), installed.as_deref())
+        {
+            tracing::warn!(error = %format!("{error:#}"), "older finished service-update backups were not pruned");
+        }
+    })
+    .await;
+    cleanup_result
 }
 
 async fn cleanup_helper(plan: &Plan) -> Result<()> {

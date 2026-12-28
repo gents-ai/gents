@@ -535,7 +535,18 @@ pub(super) fn validate_native_executable(path: &Path) -> Result<()> {
 }
 
 pub(super) fn backup_inventory(home: &Path) -> Result<Vec<PathBuf>> {
-    let owned = gents_store::local::home::home_entries(home, &[])?.owned;
+    let owned: Vec<PathBuf> = gents_store::local::home::home_entries(home, &[])?
+        .owned
+        .into_iter()
+        .filter(|path| {
+            !path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| {
+                    gents_store::local::home::COLD_BACKUP_EXCLUDED_ENTRIES.contains(&name)
+                })
+        })
+        .collect();
     let data = gents_store::local::home::default_data_dir(home);
     anyhow::ensure!(data.is_dir() && owned.contains(&data), "managed cold backup requires an exclusively owned default data directory; use external maintenance for shared or missing stores");
     Ok(owned)

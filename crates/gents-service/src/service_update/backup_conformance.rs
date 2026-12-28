@@ -1,4 +1,5 @@
 use super::repair_backups::{retained, shared_with, Recorded};
+use super::{retained_updates, UpdateRetentionEntry};
 use gents_lean_vocab::families;
 
 #[test]
@@ -27,4 +28,22 @@ fn repair_backup_program_sharing_matches_lean() {
             .collect();
         case.check(shared_with(&kept, case.input.program.as_ref()).copied());
     }
+}
+
+#[test]
+fn finished_service_update_retention_matches_lean() {
+    families::update_handoff_finished_retention::replay(|case| {
+        let entries: Vec<UpdateRetentionEntry<u64>> = case
+            .entries
+            .iter()
+            .map(|entry| UpdateRetentionEntry {
+                id: entry.id,
+                finished: entry.finished,
+            })
+            .collect();
+        retained_updates(&entries, case.current.as_ref(), case.in_use.as_ref())
+            .into_iter()
+            .copied()
+            .collect()
+    });
 }

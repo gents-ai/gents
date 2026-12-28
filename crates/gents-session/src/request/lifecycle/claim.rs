@@ -577,11 +577,10 @@ where
                         .await?;
                     let captured_keys: Vec<String> = matched_notifications
                         .iter()
+                        .filter(|(key, seq)| !acknowledged.is_consumed(key, *seq))
                         .map(|(key, _)| key.clone())
                         .collect();
-                    let has_unacknowledged = matched_notifications
-                        .iter()
-                        .any(|(key, seq)| !acknowledged.is_consumed(key, *seq));
+                    let has_unacknowledged = !captured_keys.is_empty();
                     let parent_ctx = super::wake_eligibility::load_parent_wake_context_in_txn(
                         txn,
                         &request.node_did,

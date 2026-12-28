@@ -696,22 +696,15 @@ async fn load_pending(
     session_id: Option<&str>,
     only_child: Option<&Target<'_>>,
 ) -> Result<Vec<PendingChild>> {
-    let mut filter = format!(
-        r#"node_did: {{ _eq: "{}" }}, agent_did: {{ _eq: "{}" }}, creator_did: {{ _eq: "{}" }}, parent_linked: {{ _eq: false }}"#,
-        escape_graphql_string(node_did),
-        escape_graphql_string(agent),
-        escape_graphql_string(agent)
-    );
+    // Filter on `parent_linked: false` alone (plus optional `session_id`) so
+    // the query planner uses the selective `parent_linked` index instead of
+    // scanning every row on `node_did` or `creator_did`; exact scope and
+    // ownership are verified on every returned row below.
+    let mut filter = String::from("parent_linked: { _eq: false }");
     if let Some(session_id) = session_id {
         filter.push_str(&format!(
             r#", session_id: {{ _eq: "{}" }}"#,
             escape_graphql_string(session_id)
-        ));
-    }
-    if let Some(child) = only_child {
-        filter.push_str(&format!(
-            r#", _docID: {{ _eq: "{}" }}"#,
-            escape_graphql_string(child.doc_id)
         ));
     }
     let mut pending = Vec::new();
@@ -721,14 +714,38 @@ async fn load_pending(
             continue;
         }
         let fields = if collection == "AgentOutputSegment" {
-            "_docID session_doc_id node_did session_id requester_did agent_did creator_did request_doc_id source"
+            "_docID session_doc_id node_did session_id requester_did agent_did creator_did parent_linked request_doc_id source"
         } else {
-            "_docID session_doc_id node_did session_id requester_did agent_did creator_did"
+            "_docID session_doc_id node_did session_id requester_did agent_did creator_did parent_linked"
         };
-        let rows = keyset_rows(txn, collection, fields, &filter).await?;
+        let rows = if let Some(child) = only_child {
+            let response = txn
+                .execute(&format!(
+                    r#"{{ {collection}(docIDs: ["{}"]) {{ {fields} }} }}"#,
+                    escape_graphql_string(child.doc_id)
+                ))
+                .await?;
+            response
+                .get("data")
+                .and_then(|data| data.get(collection))
+                .and_then(serde_json::Value::as_array)
+                .cloned()
+                .with_context(|| format!("{collection} targeted recovery omitted its rows"))?
+        } else {
+            keyset_rows(txn, collection, fields, &filter).await?
+        };
         for chunk in rows.chunks(64) {
             let children = chunk.iter().filter_map(|row| match serde_json::from_value::<Child>(row.clone()) {
-                Ok(child) => Some(child),
+                Ok(child)
+                    if child.parent_linked == Some(false)
+                        && child.creator_did == agent
+                        && child.agent_did == agent
+                        && child.node_did == node_did
+                        && session_id.is_none_or(|expected| child.session_id == expected) =>
+                {
+                    Some(child)
+                }
+                Ok(_) => None,
                 Err(error) => {
                     tracing::warn!(collection, %error, "invalid session child recovery metadata");
                     None

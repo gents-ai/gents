@@ -24,6 +24,7 @@ pub enum Action {
     Release(bool),
     Backup(bool),
     Install(bool),
+    InstallSameBuild(bool),
     Verify(bool),
     Fail,
 }
@@ -53,6 +54,9 @@ impl Phase {
             (Self::Retired, Action::Release(true)) => Some(Self::Released),
             (Self::Released, Action::Backup(true)) => Some(Self::BackedUp),
             (Self::BackedUp, Action::Install(true)) => Some(Self::Installed),
+            (Self::Released | Self::BackedUp, Action::InstallSameBuild(true)) => {
+                Some(Self::Installed)
+            }
             (Self::Installed, Action::Verify(true)) => Some(Self::Healthy),
             (phase, Action::Fail) if !matches!(phase, Self::Healthy | Self::Failed) => {
                 Some(Self::Failed)
@@ -76,6 +80,7 @@ mod conformance {
                 "release" => Action::Release(i.flag),
                 "backup" => Action::Backup(i.flag),
                 "install" => Action::Install(i.flag),
+                "install_same_build" => Action::InstallSameBuild(i.flag),
                 "verify" => Action::Verify(i.flag),
                 "fail" => Action::Fail,
                 other => panic!("unknown modeled action {other}"),

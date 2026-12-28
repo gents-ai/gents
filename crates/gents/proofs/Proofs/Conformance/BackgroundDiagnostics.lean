@@ -1,11 +1,93 @@
 import Proofs.ToolCalls.Background.Diagnostics
 import Proofs.Conformance.Family
+import Proofs.Conformance.Functions.Session
 
 namespace Conformance.BackgroundDiagnostics
 
 open Lean BackgroundCompletion.Diagnostics
 
-deriving instance Lean.ToJson for FailedEpochState, FailedEpoch
+deriving instance Lean.ToJson for FailedEpochState, FailedEpoch, EpochDisposition, RetainedEpochs
+
+structure DispositionInput where
+  acknowledged : Bool
+  completedInChain : Bool
+  latestState : RequestState
+  retryCountGtZero : Bool
+  budgetExhausted : Bool
+  isLatest : Bool
+  deriving Lean.ToJson
+
+structure DispositionOutput where
+  disposition : EpochDisposition
+  stranded : Bool
+  settled : Bool
+  deriving Lean.ToJson
+
+@[conformance_family]
+def epochDisposition : Family DispositionInput DispositionOutput where
+  inputs :=
+    [ { acknowledged := true, completedInChain := true, latestState := .completed,
+        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
+    , { acknowledged := true, completedInChain := false, latestState := .failed,
+        retryCountGtZero := false, budgetExhausted := true, isLatest := false }
+    , { acknowledged := false, completedInChain := false, latestState := .claimed,
+        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
+    , { acknowledged := false, completedInChain := false, latestState := .processing,
+        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
+    , { acknowledged := false, completedInChain := false, latestState := .waitingForBackend,
+        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
+    , { acknowledged := false, completedInChain := false, latestState := .resumingBackend,
+        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
+    , { acknowledged := false, completedInChain := false, latestState := .pending,
+        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
+    , { acknowledged := false, completedInChain := false, latestState := .pending,
+        retryCountGtZero := true, budgetExhausted := false, isLatest := true }
+    , { acknowledged := false, completedInChain := false, latestState := .workspaceBindingPending,
+        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
+    , { acknowledged := false, completedInChain := false, latestState := .failed,
+        retryCountGtZero := true, budgetExhausted := true, isLatest := true }
+    , { acknowledged := false, completedInChain := false, latestState := .failed,
+        retryCountGtZero := false, budgetExhausted := false, isLatest := false }
+    , { acknowledged := false, completedInChain := false, latestState := .failed,
+        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
+    , { acknowledged := false, completedInChain := false, latestState := .interrupted,
+        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
+    , { acknowledged := false, completedInChain := false, latestState := .superseded,
+        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
+    , { acknowledged := false, completedInChain := false, latestState := .dead,
+        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
+    , { acknowledged := false, completedInChain := false, latestState := .completed,
+        retryCountGtZero := false, budgetExhausted := false, isLatest := true }
+    ]
+  model := fun i =>
+    let d := classifyEpoch i.acknowledged i.completedInChain i.latestState
+      i.retryCountGtZero i.budgetExhausted i.isLatest
+    { disposition := d, stranded := isStranded d, settled := isSettled d }
+
+structure RetentionEntry where
+  id : Nat
+  settled : Bool
+  deriving Lean.ToJson
+
+structure RetentionInput where
+  entries : List RetentionEntry
+  deriving Lean.ToJson
+
+@[conformance_family]
+def epochRetention : Family RetentionInput RetainedEpochs where
+  inputs :=
+    [ { entries := [] }
+    , { entries := (List.range 16).map fun i => { id := i, settled := true } }
+    , { entries := (List.range 20).map fun i => { id := i, settled := true } }
+    , { entries :=
+          ((List.range 18).map fun i => { id := i, settled := true }) ++
+          [ { id := 100, settled := false }, { id := 101, settled := false } ] }
+    , { entries :=
+          [ { id := 1, settled := false } ] ++
+          ((List.range 17).map fun i => { id := i + 10, settled := true }) ++
+          [ { id := 2, settled := false } ] }
+    ]
+  model := fun i => retainEpochs (i.entries.map fun e => (e.id, e.settled))
 
 structure EpochOutput where
   state : FailedEpochState

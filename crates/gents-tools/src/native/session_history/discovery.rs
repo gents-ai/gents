@@ -443,6 +443,7 @@ async fn execute(
             if !indexed.hits.is_empty() {
                 let mut lexical_hits: Vec<(Value, Option<String>)> = Vec::new();
                 let mut dense_only_hits: Vec<(Value, Option<String>)> = Vec::new();
+                let mut indexed_lexical_sessions = rapidhash::RapidHashSet::default();
                 for chunk_hit in indexed.hits {
                     let Some(session_row) =
                         authorized_filtered_session(txn, agent, &filter, &chunk_hit.session_id)
@@ -455,6 +456,9 @@ async fn execute(
                         .and_then(Value::as_str)
                         .map(str::to_owned);
                     let has_bm25 = chunk_hit.bm25_rank.is_some();
+                    if has_bm25 {
+                        indexed_lexical_sessions.insert(chunk_hit.session_id.clone());
+                    }
                     let mut hit = json!({
                         "session_id": chunk_hit.session_id,
                         "title": session_row.pointer("/title/text").and_then(Value::as_str),
@@ -479,10 +483,15 @@ async fn execute(
                         dense_only_hits.push((hit, session_requester));
                     }
                 }
+                const MAX_NATIVE_SUPPLEMENT_SESSIONS: usize = 32;
                 let native_target = needed.saturating_add(1);
                 let mut native_hits: Vec<(Value, Option<String>)> = Vec::new();
+                let mut native_sessions_scanned = 0usize;
                 let mut scan_cursor = None;
                 'native_scan: loop {
+                    if native_sessions_scanned >= MAX_NATIVE_SUPPLEMENT_SESSIONS {
+                        break;
+                    }
                     let page = txn
                         .read_view(&page_view(agent, &filter, scan_cursor.as_ref())?)
                         .await?;
@@ -502,9 +511,18 @@ async fn execute(
                         if row_val.pointer("/provenance/external_import").is_some() {
                             continue;
                         }
+                        if indexed_lexical_sessions.contains(
+                            row_val
+                                .get("session_id")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default(),
+                        ) {
+                            continue;
+                        }
                         if !matches_text(&row_val, filter.text.as_deref()) {
                             continue;
                         }
+                        native_sessions_scanned += 1;
                         let row_requester = row_val
                             .get("requester_did")
                             .and_then(Value::as_str)
@@ -524,6 +542,9 @@ async fn execute(
                             if native_hits.len() == native_target {
                                 break 'native_scan;
                             }
+                        }
+                        if native_sessions_scanned >= MAX_NATIVE_SUPPLEMENT_SESSIONS {
+                            break 'native_scan;
                         }
                     }
                     if exhausted {
@@ -570,9 +591,11 @@ async fn execute(
             }
         }
     }
+    const MAX_LITERAL_SCAN_SESSIONS: usize = 64;
     let mut selected = Vec::new();
     let mut hits: Vec<(Value, Option<String>)> = Vec::new();
     let mut count = 0usize;
+    let mut literal_sessions_scanned = 0usize;
     let mut scan_cursor = cursor;
     let mut last_selected = None;
     let mut last_hit = None;
@@ -584,7 +607,8 @@ async fn execute(
             break;
         }
         let exhausted = page.len() < 100;
-        for row in page {
+        let page_len = page.len();
+        for (idx, row) in page.into_iter().enumerate() {
             let position = Cursor {
                 hit_sequence: None,
                 indexed_offset: None,
@@ -601,6 +625,7 @@ async fn execute(
                 continue;
             }
             if let Some(needle) = needle {
+                literal_sessions_scanned += 1;
                 let row_requester = row
                     .get("requester_did")
                     .and_then(Value::as_str)
@@ -629,6 +654,15 @@ async fn execute(
                         hit_sequence: Some(sequence),
                         ..position.clone()
                     });
+                }
+                let more_sessions = idx + 1 < page_len || !exhausted;
+                if literal_sessions_scanned >= MAX_LITERAL_SCAN_SESSIONS && more_sessions {
+                    let enriched =
+                        super::retrieval::enrich_search_hits(txn, agent, hits, args.oneline)
+                            .await?;
+                    return Ok(
+                        json!({"hits":enriched,"next_cursor":serde_json::to_string(&position)?,"search_kind":"literal_scan"}),
+                    );
                 }
             } else {
                 count += 1;

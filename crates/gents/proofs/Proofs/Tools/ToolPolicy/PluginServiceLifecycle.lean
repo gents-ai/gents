@@ -181,4 +181,51 @@ theorem retiring_runtime_rejects_recycle (ready : Bool) :
 theorem starting_runtime_rejects_recycle :
     controlRecycleDecision true false false = .rejectStarting := rfl
 
+/-- Action taken by startup stale-run-dir sweeping for each `run-*` directory
+on disk. A directory whose advisory `.owner.lock` is held belongs to a live
+runtime and is never touched. An unlocked directory whose recorded OS process
+identity still matches a live process group terminates that orphaned group
+before removing the directory; PID reuse (identity mismatch) never signals an
+unrelated process. -/
+inductive StaleRunDirAction where
+  | skipLocked
+  | terminateProcessAndRemove
+  | removeOnly
+  deriving DecidableEq, Repr
+
+def staleRunDirAction
+    (lockAcquired hasRecordedProcess processMatchesIdentity : Bool) : StaleRunDirAction :=
+  if !lockAcquired then .skipLocked
+  else if hasRecordedProcess && processMatchesIdentity then .terminateProcessAndRemove
+  else .removeOnly
+
+theorem locked_run_dir_is_never_touched (hasRecorded matchesIdentity : Bool) :
+    staleRunDirAction false hasRecorded matchesIdentity = .skipLocked := rfl
+
+theorem matching_orphan_is_terminated_before_removal :
+    staleRunDirAction true true true = .terminateProcessAndRemove := rfl
+
+theorem mismatched_pid_is_never_signalled (hasRecorded : Bool) :
+    staleRunDirAction true hasRecorded false = .removeOnly := by
+  cases hasRecorded <;> rfl
+
+/-- Maximum number of unlocked diagnostic `run-*` directories retained after
+startup failures or unexpected crashes so repeated bind failures cannot leak
+unbounded run directories while keeping recent stderr logs inspectable. -/
+def diagnosticRunDirLimit : Nat := 4
+
+def retainedDiagnosticRunDirsWithin (limit : Nat) (newestFirst : List Nat) : List Nat :=
+  newestFirst.take limit
+
+def retainedDiagnosticRunDirs (newestFirst : List Nat) : List Nat :=
+  retainedDiagnosticRunDirsWithin diagnosticRunDirLimit newestFirst
+
+theorem diagnostic_run_dirs_bounded (limit : Nat) (newestFirst : List Nat) :
+    (retainedDiagnosticRunDirsWithin limit newestFirst).length ≤ limit :=
+  List.length_take_le limit newestFirst
+
+theorem newest_diagnostic_run_dir_retained (newest : Nat) (older : List Nat) :
+    newest ∈ retainedDiagnosticRunDirs (newest :: older) := by
+  simp [retainedDiagnosticRunDirs, retainedDiagnosticRunDirsWithin, diagnosticRunDirLimit]
+
 end ToolPolicy.PluginServiceLifecycle

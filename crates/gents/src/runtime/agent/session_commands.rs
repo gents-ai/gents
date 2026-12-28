@@ -485,7 +485,7 @@ where
             _ = cancel.cancelled() => return Ok(()),
             tick = ticks.next() => {
                 anyhow::ensure!(tick.is_some(), "session command sweep clock closed");
-                goal_sweep_owed = true;
+                goal_sweep_owed |= !subscription_open || full_sweep_owed;
                 ids.append(&mut failed);
                 Some(if subscription_open && !full_sweep_owed { Sweep::Unanswered } else { Sweep::Unverified })
             }

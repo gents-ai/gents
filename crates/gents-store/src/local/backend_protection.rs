@@ -1108,6 +1108,38 @@ impl<'a> ProtectedBackendStore<'a> {
             if !stamped {
                 super::store_compat::record_compatible(&self.data, ids)?;
             }
+            let finish_data = self.data.clone();
+            let finished = nuclei::task::spawn_blocking(
+                move || -> std::result::Result<bool, super::store_migration::StoreMigrationError> {
+                    let Some(journal) = super::store_migration::load_journal(&finish_data)? else {
+                        return Ok(false);
+                    };
+                    if !super::store_migration::may_finish(journal.phase, true) {
+                        return Ok(false);
+                    }
+                    super::store_migration::finish_staged_migration(&finish_data, true)?;
+                    Ok(true)
+                },
+            )
+            .join()
+            .await
+            .map_err(|error| BackendProtectionError::Join(error.to_string()))?;
+            match finished {
+                Ok(true) => {
+                    tracing::info!(
+                        data_dir = %self.data.display(),
+                        "reclaimed retired staged-migration source store after verified preflight"
+                    );
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        data_dir = %self.data.display(),
+                        %error,
+                        "could not reclaim retired staged-migration source store; will retry on next boot"
+                    );
+                }
+            }
             let postponed = match (&transport, account) {
                 (Some(gate), Some(account)) if gate.admitted().is_none() => {
                     tracing::info!(
