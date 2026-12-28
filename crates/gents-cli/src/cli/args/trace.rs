@@ -18,7 +18,10 @@ pub(crate) struct DiagnoseArgs {
 
 #[derive(Subcommand)]
 pub(crate) enum TraceCommand {
-    #[command(name = "export", about = "Export Amy-style tool-call JSONL")]
+    #[command(
+        name = "export",
+        about = "Export Amy-style tool-call JSONL. Exports tool calls only. Messages, steers included, are in `trace timeline`; `gents sessions show` lists what became of each steer."
+    )]
     Export(TraceExportArgs),
     #[command(
         name = "timeline",

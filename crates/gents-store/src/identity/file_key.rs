@@ -56,7 +56,9 @@ pub(crate) fn publish_private_key_file(path: &Path, bytes: &[u8]) -> Result<bool
     if let Some(parent) = parent {
         create_private_parent(parent)?;
     }
-    let mut staged = tempfile::NamedTempFile::new_in(parent.unwrap_or_else(|| Path::new(".")))
+    let mut staged = tempfile::Builder::new()
+        .prefix(".identity-key-staging-")
+        .tempfile_in(parent.unwrap_or_else(|| Path::new(".")))
         .map_err(|source| IdentityError::StageKey {
             path: path.to_path_buf(),
             source,
@@ -129,7 +131,7 @@ pub(crate) fn read_private_key_file(path: &Path) -> Result<Option<Vec<u8>>> {
             return Err(IdentityError::OpenKey {
                 path: path.to_path_buf(),
                 source,
-            })
+            });
         }
     };
     validate_opened_key(&file, path)?;

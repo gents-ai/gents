@@ -2,7 +2,10 @@
 
 use crate::{signed_by, RelayedAddress, Standing};
 use serde::{Deserialize, Serialize};
-use vera_embedded::{DeviceApproval, TermCertificate, TermChange};
+use vera_embedded::{
+    AdministrativeRequest, DeviceApproval, DeviceTransportEnrollmentContext, HybridDeviceApproval,
+    HybridRpcRoute, HybridTermCertificate, TermCertificate, TermChange,
+};
 
 use super::admission::AskKind;
 use super::Verdict;
@@ -20,8 +23,31 @@ pub enum Ask {
     ApproveTerm {
         change: TermChange,
     },
+    ApproveHybridTerm {
+        change: TermChange,
+    },
+    TakeOverHybrid {
+        certificate: Box<HybridTermCertificate>,
+    },
+    HybridRoute {
+        challenge: [u8; 32],
+    },
     TakeOver {
         certificate: Box<TermCertificate>,
+    },
+    /// The device's voter key enrolment, valid until `expires_at`, for the
+    /// account key to approve. The answer changes nothing by itself: the
+    /// enrolment proves the device holds the key and names only itself.
+    VoterEnrollment {
+        expires_at: u64,
+    },
+    TransportEnrollment {
+        context: DeviceTransportEnrollmentContext,
+        retained: Option<[u8; 32]>,
+    },
+    TransportBinding {
+        context: DeviceTransportEnrollmentContext,
+        evidence: Box<serde_json::Value>,
     },
 }
 
@@ -29,23 +55,42 @@ impl Ask {
     pub(super) fn kind(&self) -> AskKind {
         match self {
             Self::Standing => AskKind::Standing,
+            Self::VoterEnrollment { .. } => AskKind::VoterEnrollment,
+            Self::TransportEnrollment { .. } => AskKind::TransportEnrollment,
+            Self::TransportBinding { .. } => AskKind::TransportBinding,
             Self::RefreshAddress { .. } => AskKind::RefreshAddress,
             Self::ApproveTerm { .. } => AskKind::ApproveTerm,
+            Self::ApproveHybridTerm { .. } => AskKind::ApproveHybridTerm,
+            Self::TakeOverHybrid { .. } => AskKind::TakeOverHybrid,
+            Self::HybridRoute { .. } => AskKind::HybridRoute,
             Self::TakeOver { .. } => AskKind::TakeOver,
         }
     }
 
-    /// Whether the change or certificate names the sender `from` or the
-    /// device `to` as its holder, as `admit`'s `named` reads it: a term
-    /// change may name either, a takeover only the device asked.
-    pub(super) fn names(&self, from: &str, to: &str) -> bool {
+    /// A term approval can also name a listed successor the incumbent nominates.
+    /// Takeover and transport requests must name the recipient.
+    pub(super) async fn names(&self, from: &str, to: &str, desk: &dyn super::Desk) -> bool {
         match self {
-            Self::Standing | Self::RefreshAddress { .. } => true,
-            Self::ApproveTerm { change } => {
+            Self::Standing
+            | Self::RefreshAddress { .. }
+            | Self::VoterEnrollment { .. }
+            | Self::HybridRoute { .. } => true,
+            Self::TransportEnrollment { context, .. } | Self::TransportBinding { context, .. } => {
+                hex::encode(context.device) == to
+            }
+            Self::ApproveTerm { change } | Self::ApproveHybridTerm { change } => {
                 let holder = hex::encode(change.holder.as_slice());
-                holder == from || holder == to
+                super::admission::approval_names(
+                    holder == from,
+                    holder == to,
+                    holder != from && holder != to && desk.is_incumbent(from).await,
+                    holder != from && holder != to && desk.listed(&holder).await,
+                )
             }
             Self::TakeOver { certificate } => {
+                hex::encode(certificate.change.holder.as_slice()) == to
+            }
+            Self::TakeOverHybrid { certificate } => {
                 hex::encode(certificate.change.holder.as_slice()) == to
             }
         }
@@ -67,10 +112,24 @@ pub enum Answer {
     Approved {
         approval: DeviceApproval,
     },
+    HybridApproved {
+        approval: Box<HybridDeviceApproval>,
+    },
+    HybridRoute {
+        route: Box<HybridRpcRoute>,
+    },
     ApprovedOther {
         change: TermChange,
     },
     TookOver,
+    VoterEnrollment {
+        request: Box<AdministrativeRequest>,
+    },
+    TransportEnrollment {
+        key_id: [u8; 32],
+        proof: String,
+    },
+    TransportInstalled,
     /// The device did not confirm that it took the home over and may already
     /// have switched; the sender must remain fenced and reconcile rather than
     /// resume.

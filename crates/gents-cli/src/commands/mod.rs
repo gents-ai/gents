@@ -1,6 +1,9 @@
 pub(crate) mod accounts;
+pub(crate) mod acp_adapter;
 pub(crate) use gents_client_ops::afterburner_build;
 pub(crate) mod background;
+#[cfg(feature = "vera")]
+pub(crate) mod bulletin;
 pub(crate) mod chat;
 pub(crate) mod claude_gateway_login;
 pub(crate) mod claude_login;

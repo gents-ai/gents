@@ -87,7 +87,9 @@ fn receiver_genesis_access_matches_the_lean_model() {
         match receiver_genesis_access(ids, name, policy, resource(input.resource)) {
             Ok(None) => Access::None,
             Ok(Some(db::GenesisReadAccess::Public)) => Access::Everyone,
-            Ok(Some(db::GenesisReadAccess::AddressedBy("initial_reader_did"))) => {
+            Ok(Some(db::GenesisReadAccess::AddressedBy(field)))
+                if field == "initial_reader_did" =>
+            {
                 Access::AddressedReceiver
             }
             Ok(Some(db::GenesisReadAccess::AddressedBy(field))) => {

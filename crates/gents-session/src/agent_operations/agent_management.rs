@@ -1,29 +1,23 @@
 use std::collections::BTreeMap;
-#[cfg(any(test, feature = "test-fixtures"))]
-use std::sync::Arc;
 
 use anyhow::Result;
-#[cfg(any(test, feature = "test-fixtures"))]
-use defra_node::Node as EmbeddedNode;
 use serde_json::{json, Value};
 
 use crate::surface_root::presets::preset_fields;
 use gents_documents::patch::SelfConfigTarget;
 use gents_documents::{validate_desired_state_plan, DefaultAgentSelection, DesiredStateApplyPlan};
 use gents_documents::{Agent, AgentContext, BashTools, FileTools, HostTools, Tools};
-use gents_protocol::agent_identity::AgentIdentityBinding;
+use gents_protocol::agent_identity::{AgentAdmissionFacts, AgentIdentityBinding};
 use gents_protocol::operations::agent::{
     AgentCreateInput, AgentMemoryShare, AgentOmittedCapability, AgentOperationError,
     AgentOperationKind, AgentOutcome, AgentReceipt,
 };
 use gents_store::config_client::{ConfigAccess, ConfigClientError, TransactionFailure};
-#[cfg(any(test, feature = "test-fixtures"))]
-use gents_store::identity::NodeIdentity;
 
 use super::agent::{self, admit};
 use super::agent_admission::{
     admission_actor, admission_facts, admission_targets, catalog_from_documents,
-    replacement_scoped, AdmissionFacts, AgentCaller,
+    replacement_scoped, AgentCaller,
 };
 use super::agent_clone::{
     clone_override_values, clone_report, override_reported, prompt_mentions_config,
@@ -99,21 +93,6 @@ impl TransactionFailure for AgentApplyError {
             Self::Other(error) => error.config_client_error(),
         }
     }
-}
-
-#[cfg(any(test, feature = "test-fixtures"))]
-pub async fn agent_mutate(
-    node: &Arc<EmbeddedNode>,
-    owner: &str,
-    identity: &dyn NodeIdentity,
-    args: &ConfigureAgentParams,
-    ceiling: &crate::surface_root::SelfConfigProcessCeiling,
-) -> Result<String> {
-    anyhow::ensure!(
-        identity.did() == owner,
-        "agent writes require the exact local node identity"
-    );
-    super::agent_apply(node, owner, args, ceiling, false).await
 }
 
 pub async fn configure_agent(
@@ -261,7 +240,7 @@ pub struct AgentApplyRequest<'a> {
     pub args: &'a ConfigureAgentParams,
     pub ceiling: &'a crate::surface_root::SelfConfigProcessCeiling,
     pub preview: bool,
-    pub facts: &'a AdmissionFacts,
+    pub facts: &'a AgentAdmissionFacts,
     pub actor_did: &'a str,
     pub caller: AgentCaller<'a>,
     /// The node home the runtime runs under, for a reader-grant step's `--home`.
@@ -289,7 +268,7 @@ pub async fn agent_apply_in_txn(
     let refs = gents_documents::ConfigReferences::load_in_txn(txn, owner).await?;
     let caller_tenant = txn.caller_agent_tenant_id(owner).await?;
     let mut view = catalog_from_documents(&refs)?;
-    let actor = admission_actor(txn, owner, facts, actor_did, &mut view).await?;
+    let actor = admission_actor(facts, actor_did, &mut view);
     let resolved;
     let args = match request.args.put.as_deref() {
         Some(agent) => {

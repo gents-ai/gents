@@ -29,13 +29,19 @@ impl DeviceChannelHandler {
         let sealed = Sealed::parse(bytes).ok()?;
         let (letter, signed) = sealed.open::<Ask>().ok()?;
         let own = self.desk.own_key();
+        let listed = self.desk.listed(&letter.from).await;
         let verdict = admit(
-            self.desk.listed(&letter.from).await,
+            listed,
             signed,
             letter.to == own && letter.home == self.desk.home(),
             admission::fresh(letter.written, now),
             self.nonces.seen(&letter.from, &letter.nonce, now).await,
-            letter.body.names(&letter.from, &own),
+            listed
+                && signed
+                && letter
+                    .body
+                    .names(&letter.from, &own, self.desk.as_ref())
+                    .await,
             letter.body.kind(),
         );
         if matches!(verdict, Verdict::Unlisted | Verdict::Forged) {
@@ -110,6 +116,42 @@ impl DeviceChannelHandler {
                     reason: error.to_string(),
                 },
             },
+            Ask::VoterEnrollment { expires_at } => {
+                match self.desk.voter_enrollment(expires_at).await {
+                    Ok(request) => Answer::VoterEnrollment {
+                        request: Box::new(request),
+                    },
+                    Err(error) => Answer::Declined {
+                        reason: error.to_string(),
+                    },
+                }
+            }
+            Ask::TransportEnrollment { context, retained } => {
+                match self.desk.transport_enrollment(context, retained).await {
+                    Ok(staged) => Answer::TransportEnrollment {
+                        key_id: staged.key_id,
+                        proof: hex::encode(staged.enrollment.encode()),
+                    },
+                    Err(error) => Answer::Declined {
+                        reason: error.to_string(),
+                    },
+                }
+            }
+            Ask::TransportBinding { context, evidence } => {
+                match serde_json::from_value(*evidence) {
+                    Ok(evidence) => {
+                        match self.desk.install_transport_binding(context, evidence).await {
+                            Ok(()) => Answer::TransportInstalled,
+                            Err(error) => Answer::Declined {
+                                reason: error.to_string(),
+                            },
+                        }
+                    }
+                    Err(error) => Answer::Declined {
+                        reason: error.to_string(),
+                    },
+                }
+            }
             Ask::ApproveTerm { change } => match self.desk.approve_term(&from, &change).await {
                 Ok(approval) => Answer::Approved { approval },
                 Err(ApprovalError::ApprovedOther(change)) => {
@@ -119,16 +161,46 @@ impl DeviceChannelHandler {
                     reason: error.to_string(),
                 },
             },
-            Ask::TakeOver { certificate } => match self.desk.take_over(*certificate).await {
-                Ok(()) => Answer::TookOver,
-                Err(TakeOverError::Refused(reason)) => Answer::Declined { reason },
-                Err(error @ TakeOverError::Unconfirmed(_)) => {
-                    tracing::warn!(%error, "a takeover another device asked for did not confirm");
-                    Answer::Unconfirmed {
-                        reason: error.to_string(),
+            Ask::ApproveHybridTerm { change } => {
+                match self.desk.approve_hybrid_term(&from, &change).await {
+                    Ok(approval) => Answer::HybridApproved {
+                        approval: Box::new(approval),
+                    },
+                    Err(ApprovalError::ApprovedOther(change)) => {
+                        Answer::ApprovedOther { change: *change }
                     }
+                    Err(error) => Answer::Declined {
+                        reason: error.to_string(),
+                    },
                 }
+            }
+            Ask::TakeOver { certificate } => {
+                takeover_answer(self.desk.take_over(*certificate).await)
+            }
+            Ask::TakeOverHybrid { certificate } => {
+                takeover_answer(self.desk.take_over_hybrid(*certificate).await)
+            }
+            Ask::HybridRoute { challenge } => match self.desk.hybrid_route(challenge).await {
+                Ok(route) => Answer::HybridRoute {
+                    route: Box::new(route),
+                },
+                Err(error) => Answer::Declined {
+                    reason: error.to_string(),
+                },
             },
+        }
+    }
+}
+
+fn takeover_answer(answer: Result<(), TakeOverError>) -> Answer {
+    match answer {
+        Ok(()) => Answer::TookOver,
+        Err(TakeOverError::Refused(reason)) => Answer::Declined { reason },
+        Err(error @ TakeOverError::Unconfirmed(_)) => {
+            tracing::warn!(%error, "a takeover another device asked for did not confirm");
+            Answer::Unconfirmed {
+                reason: error.to_string(),
+            }
         }
     }
 }

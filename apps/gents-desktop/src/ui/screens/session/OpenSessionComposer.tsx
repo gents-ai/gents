@@ -36,12 +36,11 @@ import { ComposerReasonBox, composerReason } from "./ComposerReason";
 import { RichComposer } from "@gents/ui/conversation";
 import { cn } from "@gents/ui/lib/utils";
 import { useApp, useView } from "@/app/AppContext";
-import { useTurnInFlight, useSelectedNode } from "@/hooks/useClient";
+import { useFolderOffered, useTurnInFlight, useSelectedNode } from "@/hooks/useClient";
 import { focusDraft, useDraftField, writeAttachments } from "../../../hooks/draftStore";
 import { agentOf } from "@/lib/agents";
 import { placeholderFor } from "@/lib/send-status";
 import { SelectedChatFolder } from "../ChatFolderPicker";
-import { canPickDirectory } from "../../../lib/nativeShell";
 import { LoadingStatus } from "../LoadingStatus";
 import { SelectedPendingTray, useSessionQueue } from "../PendingTray";
 import { ReplyingTo } from "../ReplyingTo";
@@ -69,6 +68,7 @@ import { useFollowUp } from "@/preferences";
 import { GoalDeliveryFeedback } from "./GoalDeliveryFeedback";
 import { WorkflowStrip } from "../WorkflowsSurface";
 import { ChatDeliveryFeedback } from "./ChatDeliveryFeedback";
+import { SelectedAccessMode } from "./AccessModeChip";
 import { ModelChip } from "./ModelChip";
 import { ActiveNodeLabel } from "@/app/ActiveNodeLabel";
 import { chipSkills, withSkillLines } from "@/lib/skillLines";
@@ -215,6 +215,7 @@ export function OpenSessionComposer({
   const questionsKey = questions.map((q) => q.itemId).join(" ");
   const [typingFor, setTypingFor] = useState<string | null>(null);
   const [folderOpen, setFolderOpen] = useState(false);
+  const folderOffered = useFolderOffered();
   /* a question that arrives while the person writes waits beside the
      composer, so it neither hides their draft nor reads their next key as a
      pick; the composer still holds the focus while this renders */
@@ -337,7 +338,7 @@ export function OpenSessionComposer({
       run: activeAttachments.pick,
       disabled: blocked || readOnly !== null || (!!editing && edit.saving),
     },
-    folder: canPickDirectory() ? () => setFolderOpen(true) : null,
+    folder: folderOffered ? () => setFolderOpen(true) : null,
   });
 
   if (alternate)
@@ -729,6 +730,7 @@ export function OpenSessionComposer({
           <>
             <ActiveNodeLabel composer />
             <SelectedChatFolder open={folderOpen} onOpenChange={setFolderOpen} />
+            <SelectedAccessMode deployment={deployment} agentDid={agentDid} />
           </>
         }
         status={

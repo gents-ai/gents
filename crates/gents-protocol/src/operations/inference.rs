@@ -132,14 +132,6 @@ pub struct WriteReceipt<D> {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct RemoveReceipt {
-    pub committed: bool,
-    pub collection: &'static str,
-    pub target_id: String,
-    pub removed: bool,
-}
-
 /// Lean `InferenceOperations.BackendDecision`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

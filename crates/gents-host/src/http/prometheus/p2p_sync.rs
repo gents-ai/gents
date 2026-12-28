@@ -456,11 +456,16 @@ type FieldFamily = (
 );
 
 fn render_pending_dag(f: &mut Families, status: Option<&P2pSyncStatusSnapshot>) {
-    let counters: [FieldFamily; 10] = [
+    let counters: [FieldFamily; 11] = [
         (
             "gents_p2p_pending_dag_registered_total",
             "Pending DAG roots registered while missing links are fetched.",
             |s| s.pending_dag_registered,
+        ),
+        (
+            "gents_p2p_pending_dag_lookup_inconclusive_total",
+            "Pending DAG offers deferred because a capacity probe was inconclusive.",
+            |s| s.pending_dag_lookup_inconclusive,
         ),
         (
             "gents_p2p_pending_dag_fetch_exhausted_total",

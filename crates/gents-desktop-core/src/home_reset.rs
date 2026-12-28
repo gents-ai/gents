@@ -8,6 +8,8 @@ const DELETE_CONSEQUENCE: &str =
     "The selected local state is permanently deleted. The desktop User identity, key custody, and saved runtime connections other than this node are retained.";
 const FULL_ARCHIVE_CONSEQUENCE: &str = "The managed home, client state and service definition are backed up. Browser storage and caches are permanently cleared and are not included in the backup.";
 const FULL_DELETE_CONSEQUENCE: &str = "The managed home, client state and service definition are permanently deleted. Browser storage and caches are permanently cleared.";
+const CLIENT_ARCHIVE_CONSEQUENCE: &str = "This app's identity, its connections to nodes and its local history are moved into a timestamped backup. Browser storage is permanently cleared.";
+const CLIENT_DELETE_CONSEQUENCE: &str = "This app's identity, its connections to nodes and its local history are permanently deleted. Browser storage is permanently cleared.";
 
 /// How the desktop client state relates to the managed home, as
 /// `managed-server.json`'s `reviewedFor` records it.
@@ -75,6 +77,9 @@ pub enum HomeResetReason {
     UnfinishedSetup,
     /// An explicit reset of everything Gents keeps on this computer.
     FullReset,
+    /// An explicit reset of this app's own state where no node runs beside
+    /// it: its identity, its connections to nodes and its local history.
+    ClientReset,
 }
 
 /// A home whose setup recorded core packs it never installed, or whose
@@ -227,6 +232,8 @@ pub struct HomeResetPlan {
     ownership_records: Vec<PathBuf>,
     /// The home is in scope because its provisioning never finished.
     unfinished_setup: bool,
+    /// Only this app's own state is in scope: no node runs beside it.
+    client_reset: bool,
 }
 
 /// Keychain custody outlives filesystem retirement. Its record stays until
@@ -523,6 +530,29 @@ pub fn plan_full_reset(
                 "Reset would include a retained home or user file; choose separate managed home and desktop paths."));
         }
     }
+    Ok(plan)
+}
+
+/// Explicit reset of a client that runs beside no node: this app's identity,
+/// its connections to nodes and its local history, retired in process. There
+/// is no service to stop, and the caller clears browser storage.
+pub fn plan_client_reset(
+    desktop_paths: &gents_store::client_journal::paths::DesktopPaths,
+    user_home: &Path,
+) -> Result<HomeResetPlan, BridgeError> {
+    let mut plan = plan_reset(
+        None,
+        None,
+        None,
+        desktop_paths,
+        user_home,
+        ClientBinding::Unbound,
+        ResetScope {
+            full_reset: true,
+            unfinished_setup: false,
+        },
+    )?;
+    plan.client_reset = true;
     Ok(plan)
 }
 
@@ -870,6 +900,7 @@ fn plan_reset(
         browser_entries: Vec::new(),
         ownership_records: home_record.into_iter().chain(ownership_records).collect(),
         unfinished_setup,
+        client_reset: false,
     })
 }
 
@@ -942,6 +973,17 @@ impl HomeResetPlan {
             && self.refused_stores().all(|store| store.kind.is_older())
     }
 
+    fn consequence(&self, disposition: HomeResetDisposition) -> &'static str {
+        match (self.client_reset, self.full_reset, disposition) {
+            (true, _, HomeResetDisposition::Archive) => CLIENT_ARCHIVE_CONSEQUENCE,
+            (true, _, HomeResetDisposition::Delete) => CLIENT_DELETE_CONSEQUENCE,
+            (false, true, HomeResetDisposition::Archive) => FULL_ARCHIVE_CONSEQUENCE,
+            (false, true, HomeResetDisposition::Delete) => FULL_DELETE_CONSEQUENCE,
+            (false, false, HomeResetDisposition::Archive) => ARCHIVE_CONSEQUENCE,
+            (false, false, HomeResetDisposition::Delete) => DELETE_CONSEQUENCE,
+        }
+    }
+
     /// A digest of everything the action would touch or leave, so a
     /// confirmation authorizes exactly the previewed set.
     pub fn digest(&self, disposition: HomeResetDisposition) -> String {
@@ -952,7 +994,9 @@ impl HomeResetPlan {
             hasher.update(b"\n");
         };
         line(
-            if self.full_reset {
+            if self.client_reset {
+                "client-reset"
+            } else if self.full_reset {
                 "full-reset"
             } else {
                 "refused-reset"
@@ -1057,13 +1101,10 @@ impl HomeResetPlan {
             delete_confirmation: self
                 .deletable()
                 .then(|| self.confirmation(HomeResetDisposition::Delete)),
-            consequence: if self.full_reset {
-                FULL_ARCHIVE_CONSEQUENCE
-            } else {
-                ARCHIVE_CONSEQUENCE
-            }
-            .into(),
-            reason: if self.full_reset {
+            consequence: self.consequence(HomeResetDisposition::Archive).into(),
+            reason: if self.client_reset {
+                HomeResetReason::ClientReset
+            } else if self.full_reset {
                 HomeResetReason::FullReset
             } else if self.unfinished_setup && self.refused_stores().next().is_none() {
                 HomeResetReason::UnfinishedSetup
@@ -1303,13 +1344,7 @@ impl HomeResetPlan {
             }
         }
         Ok(ManagedServerResetResult {
-            consequence: match (self.full_reset, disposition) {
-                (true, HomeResetDisposition::Archive) => FULL_ARCHIVE_CONSEQUENCE,
-                (true, HomeResetDisposition::Delete) => FULL_DELETE_CONSEQUENCE,
-                (false, HomeResetDisposition::Archive) => ARCHIVE_CONSEQUENCE,
-                (false, HomeResetDisposition::Delete) => DELETE_CONSEQUENCE,
-            }
-            .into(),
+            consequence: self.consequence(disposition).into(),
             completed: true,
             disposition: Some(disposition),
             backup_path: backup.map(|path| path.to_string_lossy().into_owned()),
@@ -1579,10 +1614,15 @@ mod tests {
                 r#"{"version":1,"record":{"version":1,"custody":"file"},"phase":"copying"}"#,
             );
             let full = case.input.full;
-            let plan = if full {
-                plan_full_reset(Some(&home), &desktop, &user, &service).unwrap()
+            // An explicit reset retires the same client state whether or not
+            // a node runs beside the app.
+            let plans = if full {
+                vec![
+                    plan_full_reset(Some(&home), &desktop, &user, &service).unwrap(),
+                    plan_client_reset(&desktop, &user).unwrap(),
+                ]
             } else {
-                plan_home_reset(
+                vec![plan_home_reset(
                     None,
                     None,
                     None,
@@ -1591,7 +1631,7 @@ mod tests {
                     ClientBinding::Orphaned,
                     false,
                 )
-                .unwrap()
+                .unwrap()]
             };
             let binding = desktop.root().join(MANAGED_SERVER_CONFIG);
             let path = match case.input.asset.as_str() {
@@ -1604,18 +1644,59 @@ mod tests {
                 "connections" => desktop.runtime_directory_path(),
                 _ => panic!("unknown modeled desktop asset"),
             };
-            let retired = plan.client_entries.iter().any(|entry| entry == path);
-            if !full {
-                assert!(
-                    plan.store_keys.is_empty(),
-                    "client custody must remain live: {:?}",
-                    case.input
-                );
-                assert!(!plan
-                    .client_entries
-                    .contains(&desktop.store_key_path().to_path_buf()));
+            for plan in &plans {
+                let retired = plan.client_entries.iter().any(|entry| entry == path);
+                if !full {
+                    assert!(
+                        plan.store_keys.is_empty(),
+                        "client custody must remain live: {:?}",
+                        case.input
+                    );
+                    assert!(!plan
+                        .client_entries
+                        .contains(&desktop.store_key_path().to_path_buf()));
+                }
+                case.check(retired);
             }
-            case.check(retired);
+        }
+    }
+
+    #[test]
+    fn client_reset_deletes_only_the_apps_own_state() {
+        let temp = tempfile::tempdir().unwrap();
+        let user = temp.path().canonicalize().unwrap();
+        let (home, desktop, service) = fixture(&user);
+        write(desktop.identity_key_path(), "user key");
+        write(desktop.runtime_directory_path(), "{}");
+
+        let plan = plan_client_reset(&desktop, &user).unwrap();
+        let preview = plan.preview();
+        assert_eq!(preview.reason, HomeResetReason::ClientReset);
+        assert_eq!(preview.managed_home, None);
+        assert!(preview.browser_paths.is_empty());
+        assert_ne!(
+            plan.confirmation(HomeResetDisposition::Delete),
+            plan_full_reset(Some(&home), &desktop, &user, &service)
+                .unwrap()
+                .confirmation(HomeResetDisposition::Delete),
+        );
+
+        let result = plan.retire(HomeResetDisposition::Delete, None).unwrap();
+        assert!(result.completed);
+        assert_eq!(result.consequence, CLIENT_DELETE_CONSEQUENCE);
+        for gone in [
+            desktop.identity_key_path(),
+            desktop.principal_metadata_path(),
+            desktop.runtime_directory_path(),
+        ] {
+            assert!(!gone.exists(), "{} survived the reset", gone.display());
+        }
+        for kept in [home.join("init.json"), home.join("keys/local.key"), service] {
+            assert!(
+                kept.exists(),
+                "{} was not the app's to retire",
+                kept.display()
+            );
         }
     }
 

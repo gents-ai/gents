@@ -14,13 +14,14 @@ permissions = [
 
 [[set]]
 identifier = "client-lifecycle"
-description = "Client start/shutdown, selected-agent, runtime reconnect, and application quit"
+description = "Client start/shutdown, selected-agent, runtime reconnect, client reset, and application quit"
 permissions = [
   "allow-desktop-client-start",
   "allow-desktop-client-shutdown",
   "allow-desktop-set-selected-node",
   "allow-desktop-node-reconnect",
   "allow-desktop-app-quit",
+  "allow-desktop-client-reset",
 ]
 
 [[set]]
@@ -162,6 +163,16 @@ permissions = ["allow-desktop-allowed-dirs-list", "allow-desktop-plugin-approval
 identifier = "allowed-dirs-admin"
 description = "Allow, change and remove plugin folders, and answer a plugin question"
 permissions = ["allow-desktop-allowed-dirs-add", "allow-desktop-allowed-dirs-remove", "allow-desktop-plugin-approval-decide", "allow-desktop-plugin-approval-subscribe", "allow-desktop-plugin-approval-unsubscribe"]
+
+[[set]]
+identifier = "workspace-permissions-read"
+description = "The access mode of a chat folder and how many commands it remembers"
+permissions = ["allow-desktop-workspace-permissions"]
+
+[[set]]
+identifier = "workspace-permissions-admin"
+description = "Choose the access mode of a chat folder, and forget its remembered commands"
+permissions = ["allow-desktop-workspace-permissions-save", "allow-desktop-workspace-permissions-forget-commands"]
 
 [[set]]
 identifier = "fleet-admin"
@@ -329,4 +340,6 @@ permissions = [
   "eval-control",
   "allowed-dirs-read",
   "allowed-dirs-admin",
+  "workspace-permissions-read",
+  "workspace-permissions-admin",
 ]

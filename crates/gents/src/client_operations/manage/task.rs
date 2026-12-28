@@ -5,10 +5,13 @@ mod tests {
     use super::*;
     use crate::client_test_support::ServedRuntimeHome;
     use anyhow::Result;
+    use gents_documents::patch::SelfConfigTarget;
     use gents_documents::{
         apply_desired_state_plan, read_desired_state_record_in_txn, DesiredStateApplyDocument,
         DesiredStateApplyPlan, EventSource, Schedule, Task, Trigger,
     };
+    use gents_protocol::operations::document::DocumentDeleteError;
+    use gents_session::operations::document::delete;
     use gents_store::collection::Collection;
     use serde_json::{json, Value};
 
@@ -134,16 +137,26 @@ mod tests {
             json!({"node_did":owner,"trigger_id":"trigger","task_id":"task","source":{"kind":"event","event_source_id":"source"}}),
         )?;
         upsert_trigger_on(&access, &trigger).await?;
-        assert!(delete_task_on(&access, owner, "task").await.is_err());
-        assert!(delete_event_source_on(&access, owner, "source")
-            .await
-            .is_err());
+        assert!(matches!(
+            delete(&access, owner, SelfConfigTarget::Task, "task").await,
+            Err(DocumentDeleteError::StillReferenced { .. })
+        ));
+        assert!(matches!(
+            delete(&access, owner, SelfConfigTarget::EventSource, "source").await,
+            Err(DocumentDeleteError::StillReferenced { .. })
+        ));
         trigger.node_did = automation_b.as_str().to_owned();
         assert!(upsert_trigger_on(&access, &trigger).await.is_err());
-        assert_eq!(
-            delete_trigger_on(&access, automation_b.as_str(), "trigger").await?,
-            0
-        );
+        assert!(matches!(
+            delete(
+                &access,
+                automation_b.as_str(),
+                SelfConfigTarget::Trigger,
+                "trigger"
+            )
+            .await,
+            Err(DocumentDeleteError::TargetMissing { .. })
+        ));
         trigger.node_did = owner.into();
         let schedule: Schedule = serde_json::from_value(
             json!({"node_did":owner,"schedule_id":"schedule","cadence":{"kind":"interval","interval_secs":60}}),
@@ -153,10 +166,11 @@ mod tests {
             schedule_id: "schedule".into(),
         };
         upsert_trigger_on(&access, &trigger).await?;
-        assert_eq!(delete_event_source_on(&access, owner, "source").await?, 1);
-        assert!(delete_schedule_on(&access, owner, "schedule")
-            .await
-            .is_err());
+        delete(&access, owner, SelfConfigTarget::EventSource, "source").await?;
+        assert!(matches!(
+            delete(&access, owner, SelfConfigTarget::Schedule, "schedule").await,
+            Err(DocumentDeleteError::StillReferenced { .. })
+        ));
         access
             .transact_write("desktop.automation.verify", |txn| {
                 Box::pin(async move {
@@ -174,9 +188,9 @@ mod tests {
                 })
             })
             .await?;
-        assert_eq!(delete_trigger_on(&access, owner, "trigger").await?, 1);
-        assert_eq!(delete_task_on(&access, owner, "task").await?, 1);
-        assert_eq!(delete_schedule_on(&access, owner, "schedule").await?, 1);
+        delete(&access, owner, SelfConfigTarget::Trigger, "trigger").await?;
+        delete(&access, owner, SelfConfigTarget::Task, "task").await?;
+        delete(&access, owner, SelfConfigTarget::Schedule, "schedule").await?;
         runtime.shutdown().await;
         Ok(())
     }

@@ -16,7 +16,13 @@ pub enum AskKind {
     Standing,
     RefreshAddress,
     ApproveTerm,
+    ApproveHybridTerm,
     TakeOver,
+    TakeOverHybrid,
+    HybridRoute,
+    VoterEnrollment,
+    TransportEnrollment,
+    TransportBinding,
 }
 
 /// `DeviceChannel.Verdict`.
@@ -30,6 +36,16 @@ pub enum Verdict {
     Stale,
     Replayed,
     NotNamed,
+}
+
+/// `DeviceChannel.approvalNames`.
+pub(crate) fn approval_names(
+    sender: bool,
+    recipient: bool,
+    incumbent: bool,
+    listed_successor: bool,
+) -> bool {
+    sender || recipient || (incumbent && listed_successor)
 }
 
 /// `DeviceChannel.admit`.
@@ -54,9 +70,26 @@ pub fn admit(
         Verdict::Replayed
     } else {
         match ask {
-            AskKind::Standing | AskKind::RefreshAddress => Verdict::Accept,
-            AskKind::ApproveTerm | AskKind::TakeOver if named => Verdict::Accept,
-            AskKind::ApproveTerm | AskKind::TakeOver => Verdict::NotNamed,
+            AskKind::Standing
+            | AskKind::RefreshAddress
+            | AskKind::VoterEnrollment
+            | AskKind::HybridRoute => Verdict::Accept,
+            AskKind::ApproveTerm
+            | AskKind::ApproveHybridTerm
+            | AskKind::TakeOver
+            | AskKind::TakeOverHybrid
+            | AskKind::TransportEnrollment
+            | AskKind::TransportBinding
+                if named =>
+            {
+                Verdict::Accept
+            }
+            AskKind::ApproveTerm
+            | AskKind::ApproveHybridTerm
+            | AskKind::TakeOver
+            | AskKind::TakeOverHybrid
+            | AskKind::TransportEnrollment
+            | AskKind::TransportBinding => Verdict::NotNamed,
         }
     }
 }

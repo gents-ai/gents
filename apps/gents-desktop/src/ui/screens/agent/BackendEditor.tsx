@@ -1,6 +1,6 @@
 import type { NodeView } from "../../../hooks/fleetStore";
 import { deleteBlocker } from "./dependents";
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import { toast } from "sonner";
 import { newestWins } from "../../../lib/reads";
 import type {
@@ -231,11 +231,20 @@ export function BackendEditor({
       provider.authMethods.includes(sub.authMethod),
     );
   });
-  useEffect(() => {
-    discoveries.supersede();
+  const connection = `${d.draft.providerKind}\u0000${d.draft.endpoint}`;
+  const [readFor, setReadFor] = useState(connection);
+  if (readFor !== connection) {
+    setReadFor(connection);
     setDiscoveredModels(null);
     setProbe(null);
-  }, [d.draft.providerKind, d.draft.endpoint, discoveries]);
+  }
+  /* superseded within the commit that drops them, which closes the gap as
+     long as that render does not yield (the editor is keyed by backend and
+     nothing reaches it through a transition): a read landing any later
+     would be shown under the new connection */
+  useLayoutEffect(() => {
+    discoveries.supersede();
+  }, [connection, discoveries]);
   const removable = backend.accountRef ? backendAccount(accounts, backend) : undefined;
   const signIn = SUBSCRIPTION[backend.providerKind ?? ""];
   const usable = !signIn || backendAccount(accounts, backend)?.enabled;

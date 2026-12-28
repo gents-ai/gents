@@ -1,7 +1,6 @@
 use anyhow::{Context, Result};
 use gents_store::config_client::ConfigAccess;
 
-use super::config_delete::confirm_deleted;
 use super::ClientRuntime;
 use gents_store::client_journal::records::publication;
 
@@ -338,19 +337,6 @@ impl ClientRuntime {
         let result =
             gents_observe::client_operations::upsert_event_source_on(&access, document).await;
         self.finish_config_write(result, &document.node_did, "save event source")
-            .await
-    }
-
-    pub async fn delete_event_source(&self, event_source_id: &str, node_did: &str) -> Result<()> {
-        let access = self.operator_access(node_did)?;
-        let deleted = gents_observe::client_operations::delete_event_source_on(
-            &access,
-            node_did,
-            event_source_id,
-        )
-        .await;
-        let result = confirm_deleted(deleted, "EventSource", "event_source_id", event_source_id);
-        self.finish_config_write(result, node_did, "delete event source")
             .await
     }
 

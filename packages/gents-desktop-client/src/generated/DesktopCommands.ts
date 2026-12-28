@@ -11,6 +11,8 @@ import type { BackendHealthView } from "./BackendHealthView.js";
 import type { BackendRotationSetRequest } from "./BackendRotationSetRequest.js";
 import type { BackendSaveRequest } from "./BackendSaveRequest.js";
 import type { Channel } from "@tauri-apps/api/core";
+import type { ChatPermissionsForgetCommandsRequest } from "./ChatPermissionsForgetCommandsRequest.js";
+import type { ChatPermissionsSaveRequest } from "./ChatPermissionsSaveRequest.js";
 import type { ChatSendRequest } from "./ChatSendRequest.js";
 import type { ChatSendResult } from "./ChatSendResult.js";
 import type { ClaudeLoginRequest } from "./ClaudeLoginRequest.js";
@@ -70,6 +72,7 @@ import type { GoogleLoginResult } from "./GoogleLoginResult.js";
 import type { GrokLoginRequest } from "./GrokLoginRequest.js";
 import type { GrokLoginResult } from "./GrokLoginResult.js";
 import type { HomeRecoveryRequest } from "./HomeRecoveryRequest.js";
+import type { HomeResetDisposition } from "./HomeResetDisposition.js";
 import type { InferenceBackendRecommendationRequest } from "./InferenceBackendRecommendationRequest.js";
 import type { InferenceDiscoveryRequest } from "./InferenceDiscoveryRequest.js";
 import type { InferenceDiscoveryResult } from "./InferenceDiscoveryResult.js";
@@ -189,6 +192,8 @@ import type { UxDataWatchEvent } from "./UxDataWatchEvent.js";
 import type { WorkflowPromoteRequest } from "./WorkflowPromoteRequest.js";
 import type { WorkflowPromoteView } from "./WorkflowPromoteView.js";
 import type { WorkspaceListingView } from "./WorkspaceListingView.js";
+import type { WorkspacePermissionsRequest } from "./WorkspacePermissionsRequest.js";
+import type { WorkspacePermissionsState } from "./WorkspacePermissionsState.js";
 
 export type DesktopCommands = {
   desktop_agent_delete: { args: { request: AgentDeleteRequest }; result: DesktopClientSnapshot };
@@ -207,6 +212,7 @@ export type DesktopCommands = {
   desktop_chat_send: { args: { request: ChatSendRequest }; result: ChatSendResult };
   desktop_claude_login: { args: { request: ClaudeLoginRequest }; result: ClaudeLoginResult };
   desktop_claude_login_cancel: { args: Record<string, never>; result: void };
+  desktop_client_reset: { args: { confirmation?: string | null; disposition?: HomeResetDisposition | null }; result: ManagedServerResetResult };
   desktop_client_shutdown: { args: Record<string, never>; result: DesktopClientSnapshot };
   desktop_client_snapshot: { args: Record<string, never>; result: DesktopClientSnapshot };
   desktop_client_start: { args: Record<string, never>; result: DesktopClientSnapshot };
@@ -360,4 +366,7 @@ export type DesktopCommands = {
   desktop_workflow_promote: { args: { request: WorkflowPromoteRequest }; result: WorkflowPromoteView };
   desktop_workflows_dynamic: { args: Record<string, never>; result: DynamicWorkflowsView };
   desktop_workspace_list: { args: { subpath?: string | null }; result: WorkspaceListingView };
+  desktop_workspace_permissions: { args: { request: WorkspacePermissionsRequest }; result: WorkspacePermissionsState };
+  desktop_workspace_permissions_forget_commands: { args: { request: ChatPermissionsForgetCommandsRequest }; result: WorkspacePermissionsState };
+  desktop_workspace_permissions_save: { args: { request: ChatPermissionsSaveRequest }; result: WorkspacePermissionsState };
 };

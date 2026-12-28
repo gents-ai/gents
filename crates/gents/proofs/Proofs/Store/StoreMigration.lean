@@ -39,6 +39,7 @@ inductive OpenDisposition where
   | open
   | migrate
   | refuseOlder
+  | refuseOlderContract
   | refuseNewer
   | refuseCorrupt
   deriving BEq, DecidableEq, Repr, Lean.ToJson
@@ -62,14 +63,14 @@ def openDisposition (lineage : BackendPreflight.Lineage) (manifest : ManifestSta
   | _, .corruptOrMismatched => .refuseCorrupt
   | .current, .matching => .open
   | .current, .absent => .refuseOlder
-  | .current, .olderContract => .refuseOlder
-  | .older, .olderContract => if migratableFrom then .migrate else .refuseOlder
+  | .current, .olderContract => .refuseOlderContract
+  | .older, .olderContract => if migratableFrom then .migrate else .refuseOlderContract
   | .older, .absent => .refuseOlder
   | .older, .matching => .refuseCorrupt
   | .unmarked, .absent => if beforeLock then .open else .refuseOlder
   | .unmarked, .matching => if beforeLock then .open else .refuseOlder
   | .unmarked, .olderContract =>
-      if beforeLock && migratableFrom then .migrate else .refuseOlder
+      if beforeLock && migratableFrom then .migrate else .refuseOlderContract
 
 /-- Kinds of schema, access-policy, ownership, or identity changes a release
 may introduce relative to the 1.0 store baseline. -/
@@ -244,7 +245,7 @@ theorem current_with_matching_manifest_opens (mig b : Bool) :
 theorem older_without_migration_is_refused (m : ManifestState) (b : Bool)
     (notNewer : m ≠ .newerContract) (notCorrupt : m ≠ .corruptOrMismatched)
     (notMatching : m ≠ .matching) :
-    openDisposition .older m false b = .refuseOlder := by
+    openDisposition .older m false b = (if m = .olderContract then .refuseOlderContract else .refuseOlder) := by
   cases m <;> cases b <;> simp_all [openDisposition]
 
 theorem corrupt_manifest_never_opens (l : BackendPreflight.Lineage) (mig b : Bool) :

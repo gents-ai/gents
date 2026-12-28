@@ -1,103 +1,108 @@
 ---- MODULE TermApproval ----
-\* lean: TermApproval.approvers, TermApproval.afterRefusal
+\* lean: TermApproval.approvers, TermApproval.afterRefusal, DeviceChannel.approvalNames
 \* crates: gents-shared-home
-EXTENDS LeanDecision_TermApproval, Naturals
+\* models: TermApproval.enoughApprovals
+EXTENDS LeanDecision_TermApproval, LeanDecision_DeviceChannel, Naturals, FiniteSets
 
-\* A host switches a shared home's active device to the successor `in`.
-\* With the outgoing device `out` at hand (a handover) the two devices
-\* approve the change; without it (`out` is lost) the account key does. Each
-\* device approves one change per term and stores it before it signs. The
-\* successor may hold an approval of another change for the term the switch
-\* names, from an attempt that never certified. The outgoing device approves
-\* only the change it announced. The account key approves any change; without
-\* `out` it approves the change the successor names for itself.
-\*
-\* Safeguards, each removed by one constant:
-\*   NextTerm  a refusal for another change of the term moves the switch to
-\*             the next term; without it the same change is asked again;
-\*   Route     the approvers follow `approvers`; without it the devices are
-\*             asked although `out` is not at hand.
+\* The incumbent out nominates in to all listed devices at its cut. Vera
+\* supplies Required, a majority of the four devices. The receiver admits
+\* the incumbent's nomination even if it names a third-party successor.
+\* Each device records one approval per term before sending its answer.
+\* Two backups may have approved another change for a term that never
+\* certified. A sufficient set of approvals certifies; a conflict that
+\* prevents the classical quorum requires a later term signed by the account.
+\* A hybrid quorum shortfall resumes even when the account is held.
 
-CONSTANTS OutAtHand, AccountHeld, NextTerm, Route, MaxAsks
+CONSTANTS OutAtHand, AccountHeld, NextTerm, Route, MaxAsks, Nomination, Required, Scheme, RespectScheme
 
 None == <<0, "none">>
+Devices == {"out", "in", "peer1", "peer2"}
 
-VARIABLES approved, change, pc, asks
-vars == <<approved, change, pc, asks>>
-
-Devices == {"out", "in"}
+VARIABLES approved, change, pc, asks, asked
+vars == <<approved, change, pc, asks, asked>>
 
 Init ==
   /\ approved \in {[d \in Devices |-> None],
-                   [d \in Devices |-> IF d = "in" THEN <<1, "takeover">> ELSE None]}
+                   [d \in Devices |-> IF d \in {"in", "peer1"} THEN <<1, "takeover">> ELSE None]}
   /\ change = <<1, "handover">>
   /\ pc = "start"
   /\ asks = 0
+  /\ asked = {}
 
 Route_ == IF Route THEN approvers(OutAtHand) ELSE "devices"
 
-\* The account key certifies the change the successor names for itself, as
-\* vera.rs `takeover_change` does: the change it approved for a term at or
-\* above the next one, or the next term.
 Start ==
   /\ pc = "start"
   /\ IF Route_ = "devices"
        THEN pc' = "ask_out" /\ UNCHANGED change
        ELSE /\ pc' = "by_account"
             /\ change' = IF approved["in"] = None THEN <<1, "takeover">> ELSE approved["in"]
-  /\ UNCHANGED <<approved, asks>>
+  /\ UNCHANGED <<approved, asks, asked>>
 
-\* A device at hand approves a change when it approved none for the term,
-\* or this one.
 Approves(d) == approved[d] = None \/ approved[d] = change \/ approved[d][1] < change[1]
+Accepted(d) == approvalNames(FALSE, d = "in", Nomination, TRUE)
+Approvals == {d \in asked : approved[d] = change}
+enoughApprovals(required, received) == received >= required
 
 AskOut ==
   /\ pc = "ask_out"
   /\ IF OutAtHand /\ Approves("out")
        THEN /\ approved' = [approved EXCEPT !["out"] = change]
-            /\ pc' = "ask_in"
+            /\ asked' = {"out"}
+            /\ pc' = "ask_peers"
        ELSE /\ pc' = "stuck"
-            /\ UNCHANGED approved
+            /\ UNCHANGED <<approved, asked>>
   /\ UNCHANGED <<change, asks>>
 
-Refused ==
-  LET next == afterRefusal("approved_other", AccountHeld) IN
-  IF ~NextTerm
-    THEN /\ asks < MaxAsks
-         /\ asks' = asks + 1
-         /\ pc' = "ask_in"
-         /\ UNCHANGED change
-    ELSE /\ UNCHANGED asks
-         /\ IF next = "next_term_by_account"
-              THEN /\ change' = <<approved["in"][1] + 1, "handover">>
-                   /\ pc' = "by_account"
-              ELSE /\ pc' = "resumed"
-                   /\ UNCHANGED change
+AskPeer == \E d \in Devices \ asked :
+  /\ pc = "ask_peers"
+  /\ ~enoughApprovals(Required, Cardinality(Approvals))
+  /\ asked' = asked \cup {d}
+  /\ approved' = IF Accepted(d) /\ Approves(d) THEN [approved EXCEPT ![d] = change] ELSE approved
+  /\ UNCHANGED <<pc, change, asks>>
 
-AskIn ==
-  /\ pc = "ask_in"
-  /\ IF Approves("in")
-       THEN /\ approved' = [approved EXCEPT !["in"] = change]
-            /\ pc' = "done"
-            /\ UNCHANGED <<change, asks>>
-       ELSE /\ UNCHANGED approved
-            /\ Refused
+Certify ==
+  /\ pc = "ask_peers"
+  /\ enoughApprovals(Required, Cardinality(Approvals))
+  /\ pc' = "done"
+  /\ UNCHANGED <<change, approved, asked, asks>>
+
+Refused ==
+  /\ pc = "ask_peers"
+  /\ asked = Devices
+  /\ ~enoughApprovals(Required, Cardinality(Approvals))
+  /\ LET conflict == \E d \in Devices : Accepted(d) /\ ~Approves(d)
+         next == afterRefusal(IF RespectScheme THEN Scheme ELSE "classical",
+                              IF conflict THEN "approved_other" ELSE "other", AccountHeld)
+     IN IF ~NextTerm /\ conflict
+          THEN /\ asks < MaxAsks
+               /\ asks' = asks + 1
+               /\ asked' = {"out"}
+               /\ UNCHANGED <<pc, change>>
+          ELSE /\ UNCHANGED <<asks, asked>>
+               /\ IF next = "next_term_by_account"
+                    THEN /\ change' = <<2, "handover">>
+                         /\ pc' = "by_account"
+                    ELSE /\ pc' = "resumed"
+                         /\ UNCHANGED change
+  /\ UNCHANGED approved
 
 ByAccount ==
   /\ pc = "by_account"
-  /\ pc' = IF AccountHeld THEN "done" ELSE "resumed"
-  /\ UNCHANGED <<approved, change, asks>>
+  /\ pc' = IF AccountHeld THEN "done_account" ELSE "resumed"
+  /\ UNCHANGED <<approved, change, asks, asked>>
 
-Next == Start \/ AskOut \/ AskIn \/ ByAccount
+Next == Start \/ AskOut \/ AskPeer \/ Certify \/ Refused \/ ByAccount
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
-\* A certified change's term is above every other change a device approved
-\* for it: the switch never contradicts an approval a device gave.
+\* Device certification has the required quorum, and account certification
+\* follows an operator approval. Each device signs at most one change per term.
 NoContradiction ==
-  pc = "done" => \A d \in Devices :
-    approved[d] = None \/ approved[d] = change \/ approved[d][1] < change[1]
-\* The switch ends: certified, or given up and the outgoing device resumed.
-Concludes == <>(pc \in {"done", "resumed"})
-\* With the account key at hand the switch is certified.
-Certifies == AccountHeld => <>(pc = "done")
+  /\ (pc = "done" => enoughApprovals(Required, Cardinality(Approvals)))
+  /\ (pc = "done_account" => AccountHeld /\ \A d \in Devices :
+      approved[d] = None \/ approved[d] = change \/ approved[d][1] < change[1])
+Concludes == <>(pc \in {"done", "done_account", "resumed"})
+NoHybridOverride == (Scheme = "hybrid" /\ OutAtHand) => pc # "done_account"
+Certifies == (AccountHeld /\ (Scheme = "classical" \/ ~OutAtHand)) =>
+  <>(pc \in {"done", "done_account"})
 ====

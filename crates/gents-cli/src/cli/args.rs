@@ -13,6 +13,8 @@ use crate::{
 
 mod accounts;
 mod backend;
+#[cfg(feature = "vera")]
+mod bulletin;
 mod config;
 mod config_documents;
 mod docs;
@@ -35,6 +37,8 @@ mod work;
 
 pub(crate) use accounts::*;
 pub(crate) use backend::*;
+#[cfg(feature = "vera")]
+pub(crate) use bulletin::*;
 pub(crate) use config::*;
 pub(crate) use config_documents::*;
 pub(crate) use docs::*;
@@ -212,6 +216,8 @@ pub(crate) struct Cli {
 
 #[derive(Subcommand)]
 pub(crate) enum Command {
+    #[command(about = "Run the Agent Client Protocol (ACP) adapter over stdio for IDEs")]
+    Acp(AcpArgs),
     #[command(about = "Show the current local runtime status", after_help = STATUS_AFTER_HELP)]
     Status(StatusArgs),
     #[command(about = "List, show and fork sessions", after_help = SESSION_AFTER_HELP)]
@@ -369,6 +375,9 @@ pub(crate) enum AutomationCommand {
 
 #[derive(Subcommand)]
 pub(crate) enum UtilsCommand {
+    #[cfg(feature = "vera")]
+    #[command(about = "Manage encrypted Vera bulletins while the local home is stopped")]
+    Bulletin(BulletinArgs),
     #[command(about = "Query, write and export application documents and schemas")]
     Data {
         #[command(subcommand)]

@@ -7,7 +7,7 @@ import { Switch } from "@gents/ui/components/switch";
 import { toast } from "sonner";
 import { revealInFolder } from "../../../lib/nativeShell";
 import { revealInFolderLabel } from "../../../lib/shellPlatform";
-import { reloadRuntimeUxPlugins } from "@/contrib/runtime-door";
+import { listedOn, reloadRuntimeUxPlugins } from "@/contrib/runtime-door";
 import {
   setUxPluginEnabled,
   uxDecisionKey,
@@ -15,20 +15,34 @@ import {
   useUxPluginRecords,
   type UxPluginRecord,
 } from "@/contrib/plugins-store";
+import { href } from "@/lib/router";
+import { PackGrouped } from "./ListDetail";
 import { Group, Row } from "./rows";
 
-const DOOR_LABEL: Record<UxPluginRecord["door"], string> = {
+/* a pack's plugins sit under its header, which already says where they
+   came from */
+const DOOR_LABEL: Record<UxPluginRecord["door"], string | null> = {
   bundled: "Built in",
   dev: "Dev folder",
-  pack: "Pack",
+  pack: null,
   document: "Page on this node",
 };
 
-function describe(record: UxPluginRecord): string {
-  const parts = [DOOR_LABEL[record.door]];
-  if (record.pack) parts.push(record.pack);
-  if (record.description) parts.push(record.description);
-  return parts.join(" · ");
+function describe(record: UxPluginRecord): string | undefined {
+  const parts = [DOOR_LABEL[record.door], record.description].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : undefined;
+}
+
+/* Plugins are the device's, listed from whichever node the window had
+   selected, so a pack's link leads to the node its pages were listed on,
+   which may not be the one this page is open on; none where that is not
+   known or not one node. */
+function packsOf(records: UxPluginRecord[]): string | null {
+  const nodes = new Set(records.map(listedOn).filter((node) => node !== null));
+  const [nodeDid] = nodes;
+  return nodes.size === 1 && nodeDid
+    ? href({ name: "agent", nodeDid, section: "packs" })
+    : null;
 }
 
 export function UxPluginsPanel() {
@@ -70,37 +84,46 @@ export function UxPluginsPanel() {
             description="Ask the Engineer for a page and it appears here. To add one by hand, drop a plugin.js into <home>/ux-plugins/<id>/ or install a pack that ships one, then Reload."
           />
         )}
-        {rows.map((record) => (
-          <Row
-            key={record.id}
-            label={
-              <span className="flex items-center gap-2">
-                {record.name}
-                <span className="font-mono text-[10px] text-muted-foreground">
-                  {record.id}
+        <PackGrouped
+          section="ux-plugins"
+          items={rows}
+          packOf={(record) => record.pack}
+          packsHref={packsOf}
+          as="div"
+          startsOpen={(entries) => entries.some((record) => record.status === "error")}
+        >
+          {(record) => (
+            <Row
+              key={record.id}
+              label={
+                <span className="flex items-center gap-2">
+                  {record.name}
+                  <span className="font-mono text-[10px] text-muted-foreground">
+                    {record.id}
+                  </span>
                 </span>
-              </span>
-            }
-            description={describe(record)}
-            error={record.status === "error" ? record.error : undefined}
-          >
-            <div
-              className="flex items-center gap-2"
-              data-testid={`ux-plugin-row-${record.id}`}
+              }
+              description={describe(record)}
+              error={record.status === "error" ? record.error : undefined}
             >
-              {record.file && reveal && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => void revealInFolder(record.file!).catch(() => {})}
-                >
-                  {reveal}
-                </Button>
-              )}
-              <UxPluginSwitch record={record} />
-            </div>
-          </Row>
-        ))}
+              <div
+                className="flex items-center gap-2"
+                data-testid={`ux-plugin-row-${record.id}`}
+              >
+                {record.file && reveal && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void revealInFolder(record.file!).catch(() => {})}
+                  >
+                    {reveal}
+                  </Button>
+                )}
+                <UxPluginSwitch record={record} />
+              </div>
+            </Row>
+          )}
+        </PackGrouped>
       </Group>
     </div>
   );

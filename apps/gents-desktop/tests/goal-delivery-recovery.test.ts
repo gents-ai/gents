@@ -66,6 +66,7 @@ function fixture(
     deployments: [
       {
         nodeDid: "node",
+        local: true,
         runtimeConnection: "connected",
         node: { nodeDid: "node", defaultAgentDid: "agent" },
         agents: [],

@@ -100,7 +100,7 @@ pub trait Tool: Sized + Send + Sync {
         Self::NAME.to_string()
     }
 
-    fn definition(&self, prompt: String) -> impl Future<Output = ToolDefinition> + Send + Sync;
+    fn definition(&self, prompt: String) -> impl Future<Output = ToolDefinition> + Send;
 
     /// The definition offered to the model for the call `context` describes;
     /// a tool whose definition depends on the request overrides this.

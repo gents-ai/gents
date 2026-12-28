@@ -4,6 +4,7 @@ use super::{CredentialSave, IssuedOAuthCredential, PendingOAuthCredentials};
 use gents_inference::auth::credential::{
     list_stored_accounts, OAuthCredential, SignIn, SignInResult, StoredAccount,
 };
+use gents_observe::client_projection::query::{require_visible_node, SnapshotReadError};
 use gents_store::client_error::BridgeError;
 use gents_store::client_error::BridgeErrorCode;
 use serde::Serialize;
@@ -25,10 +26,13 @@ pub(crate) async fn require_reachable_configuration(
     node_did: &str,
     provider: &str,
 ) -> Result<(), BridgeError> {
-    let probe = match access {
-        Ok(access) => list_stored_accounts(&access, node_did).await.map(|_| ()),
-        Err(error) => Err(error),
-    };
+    let probe = async {
+        let access = access?;
+        require_visible_node(&access, node_did).await?;
+        list_stored_accounts(&access, node_did).await?;
+        Ok::<_, SnapshotReadError>(())
+    }
+    .await;
     probe.map_err(|error| {
         tracing::warn!(
             target: LOG_TARGET,
@@ -37,6 +41,15 @@ pub(crate) async fn require_reachable_configuration(
             error = %format!("{error:#}"),
             "node configuration is not reachable; not starting provider sign-in"
         );
+        if error.refused() {
+            return BridgeError::new(
+                BridgeErrorCode::PermissionDenied,
+                format!(
+                    "Access to this node is unavailable, so {} sign-in was not started. Request access again from the node list.",
+                    provider_label(provider)
+                ),
+            );
+        }
         BridgeError::new(
             BridgeErrorCode::EndpointUnreachable,
             format!(

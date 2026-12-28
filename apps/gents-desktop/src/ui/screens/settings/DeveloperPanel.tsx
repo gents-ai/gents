@@ -10,7 +10,7 @@ export function DeveloperPanel() {
       toast(`DB explorer failed to open: ${String(e)}`);
     });
   };
-  const canReset = lifecycle.home.canFullReset;
+  const canReset = lifecycle.home.canFullReset && !lifecycle.home.resetsClientOnly;
   return (
     <div>
       {actions.canOpenDbExplorer && (

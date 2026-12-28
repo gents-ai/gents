@@ -303,6 +303,7 @@ inductive StoreWrapper where
   | receiverErrorResponse
   | clientAccessErrorAccess
   | runtimeAccessErrorConfiguration
+  | accountSigningErrorClient
   | accountRecoveryErrorConfiguration
   | ownGrantErrorUnanswered
   | hostAdmissionErrorConfig

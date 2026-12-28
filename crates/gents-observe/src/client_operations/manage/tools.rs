@@ -37,17 +37,3 @@ pub async fn upsert_tool_service_registry_on(
     .await?;
     Ok(())
 }
-
-pub async fn delete_tools_on(access: &ConfigAccess, node_did: &str, id: &str) -> Result<usize> {
-    let receipt = gents_session::operations::tools::delete(access, node_did, id).await?;
-    Ok(receipt.targets.len())
-}
-
-pub async fn delete_tool_service_registry_on(
-    access: &ConfigAccess,
-    node_did: &str,
-    id: &str,
-) -> Result<usize> {
-    let receipt = gents_session::operations::mcp_service::delete(access, node_did, id).await?;
-    Ok(receipt.targets.len())
-}

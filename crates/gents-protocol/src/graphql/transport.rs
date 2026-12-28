@@ -625,33 +625,60 @@ mod request_encoding_tests {
         assert!(inflate_json("graphql", body).await.is_err());
     }
 
-    /// While a large body is gzipped or a large answer inflated, the runtime
-    /// thread serves its other tasks: on a single-threaded runtime, a task
-    /// polled after the codec starts still runs before the codec finishes.
+    /// The codec owns its input until it finishes. Observe where it releases
+    /// that input even if the worker finishes before the runtime polls again.
+    fn tracked_input(
+        data: Vec<u8>,
+    ) -> (
+        bytes::Bytes,
+        nuclei::sync::oneshot::Receiver<std::thread::ThreadId>,
+    ) {
+        struct Input {
+            data: Vec<u8>,
+            released: Option<nuclei::sync::oneshot::Sender<std::thread::ThreadId>>,
+        }
+        impl AsRef<[u8]> for Input {
+            fn as_ref(&self) -> &[u8] {
+                &self.data
+            }
+        }
+        impl Drop for Input {
+            fn drop(&mut self) {
+                if let Some(sender) = self.released.take() {
+                    let _ = sender.send(std::thread::current().id());
+                }
+            }
+        }
+        let (sender, receiver) = nuclei::sync::oneshot::channel();
+        (
+            bytes::Bytes::from_owner(Input {
+                data,
+                released: Some(sender),
+            }),
+            receiver,
+        )
+    }
+
     #[nuclei::test(threads = 0)]
     async fn the_codec_leaves_the_runtime_thread_free() {
-        use std::sync::atomic::{AtomicBool, Ordering};
+        let runtime = std::thread::current().id();
         let answer =
             serde_json::json!({ "data": { "Agent": [{ "_docID": "b".repeat(1 << 20) }] } });
-        let large = bytes::Bytes::from(serde_json::to_vec(&answer).unwrap());
-        let free = AtomicBool::new(false);
-        let ((compressed, free_while_compressing), ()) = nuclei::join!(
-            biased;
-            async { (gzip(large).await, free.load(Ordering::SeqCst)) },
-            async { free.store(true, Ordering::SeqCst) },
+        let (body, compressed_on) = tracked_input(serde_json::to_vec(&answer).unwrap());
+        let compressed = gzip(body).await.unwrap();
+        assert_ne!(
+            compressed_on.await.unwrap(),
+            runtime,
+            "gzip ran on the runtime"
         );
-        assert!(free_while_compressing, "gzipping held the runtime thread");
 
-        free.store(false, Ordering::SeqCst);
-        let ((inflated, free_while_inflating), ()) = nuclei::join!(
-            biased;
-            async {
-                let inflated = inflate_json("graphql", compressed.unwrap().into()).await;
-                (inflated, free.load(Ordering::SeqCst))
-            },
-            async { free.store(true, Ordering::SeqCst) },
+        let (body, inflated_on) = tracked_input(compressed);
+        let inflated = inflate_json("graphql", body).await.unwrap();
+        assert_ne!(
+            inflated_on.await.unwrap(),
+            runtime,
+            "inflate ran on the runtime"
         );
-        assert!(free_while_inflating, "inflating held the runtime thread");
-        assert_eq!(inflated.unwrap(), answer);
+        assert_eq!(inflated, answer);
     }
 }

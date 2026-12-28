@@ -1,11 +1,15 @@
 mod access;
 #[cfg(feature = "vera")]
 mod account_recovery;
+#[cfg(feature = "vera")]
+mod certify_validator;
 mod connect;
 pub(crate) mod enrollment_admin;
 mod network;
 pub(crate) mod pairings;
 mod replicators;
+#[cfg(feature = "vera")]
+mod shared_pairing;
 mod templates;
 
 use anyhow::Result;
@@ -17,7 +21,9 @@ use crate::cli::args::{
     P2pReplicatorsCommand, P2pTemplatesCommand,
 };
 
-pub(crate) async fn dispatch(command: P2pCommand) -> Result<()> {
+pub(crate) async fn dispatch(command: P2pCommand, edge: &edge::Edge) -> Result<()> {
+    #[cfg(not(feature = "vera"))]
+    let _ = edge;
     match command {
         P2pCommand::Status(args) => access::p2p_status(args).await,
         P2pCommand::Peers(args) => access::p2p_peers(args).await,
@@ -31,8 +37,14 @@ pub(crate) async fn dispatch(command: P2pCommand) -> Result<()> {
             P2pPairingsCommand::Remove(args) => pairings::remove_application_pairing(args).await,
         },
         #[cfg(feature = "vera")]
-        P2pCommand::RecoverDevice(args) => account_recovery::recover_device(args).await,
+        P2pCommand::RecoverDevice(args) => account_recovery::recover_device(args, edge).await,
         P2pCommand::Enrollment { command } => match command {
+            #[cfg(feature = "vera")]
+            P2pEnrollmentCommand::PairShared(args) => shared_pairing::pair(args).await,
+            #[cfg(feature = "vera")]
+            P2pEnrollmentCommand::JoinShared(args) => shared_pairing::join(args, edge).await,
+            #[cfg(feature = "vera")]
+            P2pEnrollmentCommand::CertifyValidator(args) => certify_validator::run(args).await,
             P2pEnrollmentCommand::AdmitDevice(args) => {
                 enrollment_admin::device_membership(args, true).await
             }

@@ -17,6 +17,7 @@ import {
   uxDecisionKey,
   uxPluginActive,
   uxPluginRecords,
+  type UxPluginRecord,
 } from "./plugins-store";
 
 /* the listing and the source as the client's adapter types them; the door
@@ -108,6 +109,13 @@ const scopeOf = (entry: Scanned) => (isDocument(entry) ? entry.key : undefined);
 /* a page document is current only while the node it was listed on has not
    been left since */
 const current = (entry: Scanned) => !isDocument(entry) || entry.epoch === nodeEpoch;
+
+/** The node a plugin's page document was listed on, which is where the pack
+    that installed it is; null for a plugin that is the device's own. */
+export function listedOn(record: Pick<UxPluginRecord, "scope">): string | null {
+  const scope = record.scope ?? "";
+  return scope.slice(0, Math.max(0, scope.indexOf("/"))) || null;
+}
 
 /* the row that says a node's page documents could not be read. No listing
    id is `page/` (a page id is never empty), so it shadows no entry's row. */

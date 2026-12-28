@@ -139,11 +139,19 @@ impl RenewalTask {
         node: Arc<EmbeddedNode>,
         actor: identity::Did,
         signer: Option<gents_store::identity::ManagedAgentSigner>,
-        request_doc_id: String,
+        request: &gents_protocol::row::AgentRequest,
         generation: String,
         duration_ms: u64,
         initial_deadline_ms: i64,
     ) -> Self {
+        let request_doc_id = request.doc_id.clone();
+        tracing::debug!(
+            process_id = std::process::id(), %request_doc_id, %generation,
+            request_id = %request.request_id, node_did = %request.node_did,
+            execution_origin = request.execution_origin.as_deref(),
+            lease_duration_ms = duration_ms, deadline_at_ms = initial_deadline_ms,
+            "execution lease renewal started"
+        );
         let lost = nuclei::sync::CancellationToken::new();
         let observed_lost = lost.clone();
         let gate = Arc::new(nuclei::sync::Mutex::new(()));
@@ -239,6 +247,12 @@ async fn run_renewal_loop(
         min_backoff_ms = 0;
         let started = std::time::Instant::now();
         let now_ms = Utc::now().timestamp_millis();
+        tracing::debug!(
+            %request_doc_id, %generation, ?trigger,
+            due_at_ms = next_due_ms, deadline_at_ms = known_deadline_ms,
+            poll_delay_ms = next_due_ms.map(|due| now_ms.saturating_sub(due)),
+            "execution lease renewal poll started"
+        );
         let remaining_ms = known_deadline_ms.saturating_sub(now_ms);
         if remaining_ms <= 0 {
             tracing::warn!(
@@ -299,6 +313,11 @@ async fn run_renewal_loop(
             Ok(ObservedRenewal::Lost) => (RenewalAttemptResult::Lost, known_deadline_ms),
             Err(_) => (RenewalAttemptResult::TransientError, known_deadline_ms),
         };
+        tracing::debug!(
+            %request_doc_id, %generation, outcome = ?attempt_result,
+            deadline_at_ms = effective_deadline_ms, elapsed_ms = elapsed.as_millis() as u64,
+            "execution lease renewal poll finished"
+        );
         let before_deadline = now_ms < effective_deadline_ms;
         match renewal_attempt_disposition(attempt_result, before_deadline) {
             RenewalLoopAction::RevokeOwner => {
@@ -548,7 +567,15 @@ async fn renew_once_observed(
     loop {
         let attempt = {
             let _guard = match gate {
-                Some(gate) => Some(gate.lock().await),
+                Some(gate) => {
+                    let started = std::time::Instant::now();
+                    let guard = gate.lock().await;
+                    tracing::debug!(
+                        %request_doc_id, %generation, gate_wait_ms = started.elapsed().as_millis() as u64,
+                        "execution lease renewal gate acquired"
+                    );
+                    Some(guard)
+                }
                 None => None,
             };
             gents_store::config_client::ConfigAccess::renew_execution_lease_with_signer(

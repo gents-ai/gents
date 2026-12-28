@@ -49,6 +49,7 @@ async fn a_backup_learns_the_new_holder_and_observes_revocation() -> anyhow::Res
     c.create_paired(pairing).await?;
     let (third, url) = c.serve().await?;
     p.lists(&p.backup, &key).await;
+    p.enrolls_backup(&c, &third).await?;
     let a = desk(&p.active_home, &p.active)?;
     let b = desk(&p.backup_home, &p.backup)?;
     let holder = desk(&c, &third)?;

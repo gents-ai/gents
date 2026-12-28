@@ -7,8 +7,10 @@ import {
   completionOf,
   groupLabel,
   groupTranscript,
+  isShortThought,
   isWakePrompt,
   liveGroup,
+  thoughtWords,
 } from "@/screens/transcript-groups";
 import { assistantMessage, liveAssistant, userMessage } from "./timeline-fixture";
 
@@ -415,5 +417,35 @@ describe("background results", () => {
     });
     expect(completionOf(WAKE.origin)).toBeNull();
     expect(completionOf(null)).toBeNull();
+  });
+});
+
+describe("a short thought", () => {
+  const words = (count: number) =>
+    Array.from({ length: count }, (_, n) => `word${n}`).join(" ");
+
+  it("is under a dozen words", () => {
+    expect(isShortThought(words(1))).toBe(true);
+    expect(isShortThought(words(11))).toBe(true);
+    expect(isShortThought(words(12))).toBe(false);
+    expect(isShortThought(words(400))).toBe(false);
+  });
+
+  it("counts words, however they are spaced", () => {
+    expect(thoughtWords("  check   the\ttests  ")).toBe(3);
+    expect(thoughtWords("one\ntwo\n\nthree")).toBe(3);
+    expect(thoughtWords("   ")).toBe(0);
+    expect(isShortThought(`  ${words(11).replaceAll(" ", "    ")}  `)).toBe(true);
+  });
+
+  it("is one line: a few words over two lines are opened to be read", () => {
+    expect(isShortThought("Check the tests.\nThen the build.")).toBe(false);
+    expect(isShortThought("**Plan**\n\nRead the file")).toBe(false);
+    expect(isShortThought("\nCheck the tests.\n")).toBe(true);
+  });
+
+  it("is not an empty one", () => {
+    expect(isShortThought("")).toBe(false);
+    expect(isShortThought(" \n ")).toBe(false);
   });
 });

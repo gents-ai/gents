@@ -1146,7 +1146,7 @@ async fn non_admin_tools_writer_cannot_project_schema_authority() -> anyhow::Res
         })
         .next()
         .expect("schema source root");
-    let nac = acp::NodeACP::new(store.clone());
+    let nac = acp::TransactionNodeACP::new(store.clone());
     nac.load().await?;
     nac.change_source_permission(
         &identity::Did::new(runtime.did())?,
@@ -1265,7 +1265,7 @@ async fn reviewed_plugin_delete_source_tracks_selection_and_reinstall() -> anyho
     let store = Arc::new(acp::zanzibar::store::TransactionZanzibarStore::new(
         txn.datastore()?.sibling(Namespace::Acpstore),
     ));
-    let nac = acp::NodeACP::new(store.clone());
+    let nac = acp::TransactionNodeACP::new(store.clone());
     nac.load().await?;
     let index = gents_store::local::plugin_delete_source::index(runtime.did());
     let root = gents_store::local::plugin_delete_source::root(runtime.did(), "team/worker", None);
@@ -1345,7 +1345,7 @@ async fn reviewed_plugin_delete_source_tracks_selection_and_reinstall() -> anyho
         })
         .next()
         .expect("selected plugin membership");
-    let nac = acp::NodeACP::new(store.clone());
+    let nac = acp::TransactionNodeACP::new(store.clone());
     nac.load().await?;
     nac.change_source_permission(
         &identity::Did::new(runtime.did())?,

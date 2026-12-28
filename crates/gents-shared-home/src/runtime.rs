@@ -203,7 +203,7 @@ async fn watch_switches(
                 }
             }
             Event::Demoted(Some(certificate)) => {
-                let term = certificate.change.term;
+                let term = certificate.change().term;
                 if followed.is_none_or(|seen| term > seen) {
                     match desk.follow_demotion(certificate).await {
                         Ok(()) => followed = Some(term),

@@ -104,6 +104,43 @@ theorem x25519_alone_cannot_open (requestMatches approvalMatches : Bool) :
     canOpenSealedAnswer true false requestMatches approvalMatches = false := by
   simp [canOpenSealedAnswer]
 
+/-- The successive signed confirmations in a standalone shared-home pairing. -/
+inductive PairingStage where
+  | enrolled
+  | restart
+  | reopened
+  | complete
+  deriving DecidableEq, Repr
+
+inductive PairingSigner where
+  | candidate
+  | active
+  deriving DecidableEq, Repr
+
+/-- Decision: the device that signs each pairing confirmation. The candidate
+confirms its verified enrollment and reopened transport; the active device
+then confirms restart and completion. -/
+def pairingProgressSigner (stage : PairingStage) : PairingSigner :=
+  match stage with
+  | .enrolled | .reopened => .candidate
+  | .restart | .complete => .active
+
+/-- Decision: accept the exact awaited stage, bound to the request, signed by
+its designated participant. Only completion names voter activation. The
+candidate's activation may still be pending until an ordinary home write
+advances the epoch; completion never implies committee membership. -/
+def pairingProgressAdmitted (expected received : PairingStage)
+    (requestMatches signedByExpected activationPresent : Bool) : Bool :=
+  expected == received && requestMatches && signedByExpected &&
+    ((expected == .complete) == activationPresent)
+
+theorem pairing_progress_requires_exact_authenticated_request (expected received : PairingStage)
+    (requestMatches signedByExpected activationPresent : Bool) :
+    pairingProgressAdmitted expected received requestMatches signedByExpected activationPresent = true →
+      expected = received ∧ requestMatches = true ∧ signedByExpected = true := by
+  cases expected <;> cases received <;> cases requestMatches <;> cases signedByExpected <;>
+    cases activationPresent <;> simp [pairingProgressAdmitted]
+
 /-- Whether an enrollment decision's sealed-answer presence agrees with the
 request's sealing keys: a denial never carries a sealed answer, an approval of
 a keyed request must carry one, and an approval of a keyless request carries

@@ -165,14 +165,15 @@ class Cluster:
 
     def write(self, index, signer, operation, *args):
         start = monotonic()
-        receipt = self.client(index, "acp", operation, *args, signer=signer)
+        result = self.client(index, "acp", operation, *args, signer=signer)
+        receipt = result["receipt"] if operation == "create-policy" else result
         elapsed_ms = round((monotonic() - start) * 1000, 3)
         if not receipt["success"]:
             raise RuntimeError(f"{operation} on validator {index} was refused: {receipt}")
         height = int(receipt["blockNumber"], 16)
         report("acp_write", validator=index, operation=operation, block=height,
                transaction=receipt["transactionHash"], receipt_elapsed_ms=elapsed_ms)
-        return height
+        return height, result
 
     def write_without_quorum(self, index, signer, document, reader):
         """Submit a relationship write without quorum and confirm it gets no receipt.
@@ -219,18 +220,20 @@ def qualify(cluster, check_outage_write):
     reader = cluster.client(0, "keys", "generate-actor")["did"]
     policy_file = cluster.root / "policy.yaml"
     policy_file.write_text(POLICY)
-    height = cluster.write(0, signer, "create-policy", "--file", policy_file)
+    height, created = cluster.write(0, signer, "create-policy", "--file", policy_file)
     cluster.observe_all("creation_replicated", [1], height)
-    policy, = cluster.client(1, "acp", "list-policies")
+    policy = created["policyId"]
+    if policy.removeprefix("0x") not in cluster.client(1, "acp", "list-policies"):
+        raise RuntimeError(f"Validator 1 did not observe the newly created policy {policy}")
     document = (policy, "documents", "loopback-document")
-    height = cluster.write(1, signer, "register-object", *document)
+    height, _ = cluster.write(1, signer, "register-object", *document)
     cluster.observe_all("registration_replicated", [2], height)
     if cluster.client(2, "acp", "verify-access", *document, "read", reader)["allowed"] is not False:
         raise RuntimeError("Ungranted reader was allowed")
 
     cluster.stop(0)
     cluster.observe_all("three_validators", [1, 2, 3], height)
-    height = cluster.write(2, signer, "set-relationship", *document, "reader", reader)
+    height, _ = cluster.write(2, signer, "set-relationship", *document, "reader", reader)
     cluster.observe_all("grant_replicated", [3], height)
     if cluster.client(3, "acp", "verify-access", *document, "read", reader)["allowed"] is not True:
         raise RuntimeError("Granted reader was refused")
@@ -250,7 +253,7 @@ def qualify(cluster, check_outage_write):
     cluster.observe_all("quorum_restored", [0, 2, 3], checkpoint)
     if cluster.client(0, "acp", "verify-access", *document, "read", reader)["allowed"] is not True:
         raise RuntimeError("Rejoined validator did not observe the grant it missed")
-    height = cluster.write(0, signer, "delete-relationship", *document, "reader", reader)
+    height, _ = cluster.write(0, signer, "delete-relationship", *document, "reader", reader)
     cluster.start(1)
     cluster.observe_all("four_validators_rejoined", range(NODE_COUNT), height)
     if cluster.client(1, "acp", "verify-access", *document, "read", reader)["allowed"] is not False:

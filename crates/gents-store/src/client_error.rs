@@ -343,7 +343,7 @@ pub fn agent_operation_failure(
     anyhow::Error::new(error).context(BridgeError::untyped(message))
 }
 
-/// An inference backend or profile write or removal the shared handler
+/// An inference backend or profile write the shared handler
 /// refused or failed, as the message the UI shows: what happened, then the
 /// next step in desktop terms for the call the handler names.
 pub fn inference_operation_failure(
@@ -360,9 +360,6 @@ pub fn inference_operation_failure(
         NextCall::Verb {
             verb: "accounts", ..
         } => "Open Accounts to see the signed-in accounts and which is each provider's default.",
-        NextCall::Verb { verb: "remove", .. } | NextCall::VerbHelp { verb: "remove", .. } => {
-            "Update or remove anything still using it, then try removing it again."
-        }
         NextCall::List { .. } => "Open the list and choose an existing one.",
         NextCall::Inspect { .. } => "Open it and review what it holds.",
         NextCall::Verb { .. } | NextCall::VerbHelp { .. } | NextCall::ResourceHelp { .. } => {
@@ -377,6 +374,36 @@ pub fn inference_operation_failure(
             .trim_end_matches('.')
     );
     anyhow::Error::new(error).context(BridgeError::untyped(message))
+}
+
+/// A refused or failed document delete with its code and next call carried to
+/// the UI. `next_call` is `None` when no resource the UI can open corrects it.
+pub fn delete_operation_failure(
+    error: gents_protocol::operations::document::DocumentDeleteError,
+    next_call: Option<gents_protocol::operations::NextCall>,
+) -> anyhow::Error {
+    use gents_protocol::operations::document::DocumentDeleteError as E;
+    let code = match &error {
+        E::TargetMissing { .. } => BridgeErrorCode::NotFound,
+        E::NoTargets
+        | E::DuplicateTarget { .. }
+        | E::DigestRequired
+        | E::DigestStale { .. }
+        | E::StillReferenced { .. } => BridgeErrorCode::InvalidArgument,
+        E::NotRemoved { .. } | E::Passthrough(_) => BridgeErrorCode::Unknown,
+    };
+    let bridge = BridgeError {
+        operation_code: Some(error.code().to_owned()),
+        next_call: next_call.map(|call| Box::new(call.into())),
+        ..BridgeError::new(
+            code,
+            gents_protocol::error_chain::ErrorChain(&error).to_string(),
+        )
+    };
+    match error {
+        E::Passthrough(cause) => anyhow::Error::new(OperationCause(Box::new(cause))),
+        error => anyhow::Error::new(error).context(bridge),
+    }
 }
 
 /// A refused or failed request operation with its code and next call carried
@@ -721,41 +748,8 @@ mod tests {
     }
 
     #[test]
-    fn inference_remove_passthrough_refusal_is_not_duplicated_and_has_no_save_hint() {
-        use gents_protocol::operations::inference::{InferenceDocument, InferenceOperationError};
-        let cause =
-            "InferenceProfile profile-local-2 field backend_id references missing InferenceBackendMetadata \"local-2\"";
-        let error = InferenceOperationError::Passthrough(
-            gents_protocol::error_chain::PassedThrough::new(anyhow::anyhow!(cause)),
-        );
-        let next = error.recovery(InferenceDocument::Backend, "remove");
-        let bridge =
-            BridgeError::classify_transport_error(inference_operation_failure(error, next));
-        assert_eq!(bridge.code, BridgeErrorCode::Unknown);
-        assert_eq!(bridge.message, cause);
-        assert!(!bridge.message.contains("Review the fields and save again"));
-    }
-
-    #[test]
-    fn operation_refusals_do_not_repeat_themselves_and_remove_uses_remove_hint() {
+    fn operation_refusals_do_not_repeat_themselves() {
         use gents_protocol::operations::agent::AgentOperationError;
-        use gents_protocol::operations::inference::{InferenceDocument, InferenceOperationError};
-        let remove = InferenceOperationError::IdRequired(InferenceDocument::Backend);
-        let remove_next = remove.recovery(InferenceDocument::Backend, "remove");
-        let remove_bridge =
-            BridgeError::classify_transport_error(inference_operation_failure(remove, remove_next));
-        assert_eq!(
-            remove_bridge.message,
-            "backend requires a document ID. Update or remove anything still using it, then try removing it again."
-        );
-        assert_eq!(
-            remove_bridge
-                .message
-                .matches("backend requires a document ID")
-                .count(),
-            1
-        );
-
         let agent = AgentOperationError::SystemPromptRequired;
         let agent_next = agent.edit_recovery();
         let agent_bridge =

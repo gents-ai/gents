@@ -34,3 +34,10 @@ def decisionValid (approved requestHasKeys decisionHasAnswer : Bool) : Bool :=
   Enrollment.sealedDecisionValid approved requestHasKeys decisionHasAnswer
 
 end EnrollmentCandidateSealingKeys
+
+namespace Enrollment
+
+deriving instance Lean.ToJson for PairingStage, PairingSigner
+attribute [conformance_function] pairingProgressSigner pairingProgressAdmitted
+
+end Enrollment

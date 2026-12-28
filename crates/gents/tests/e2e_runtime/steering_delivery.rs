@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use gents::test_support::tools::HeldTool;
 use gents::Gents;
+use gents_protocol::operations::session::{SessionRef, SteerStatus};
 use gents_protocol::request_admission::{
     AgentRequestAdmissionRecord, AgentRequestCreate, RequestPurpose, RequestScope,
 };
@@ -18,7 +19,9 @@ use gents_store::test_support::UNREACHED_DEADLINE;
 use nuclei::sync::Notify;
 
 use super::queue_management::{enqueue_owned, row_as};
-use crate::support::agent_requests::{canonical_now, RequestActors};
+use crate::support::agent_requests::{
+    canonical_now, submit_user_request_to, RequestActors, UserMessage,
+};
 use crate::support::agent_transcript;
 use crate::support::builder_runtime::{builder_actors, fixture_agent, runtime_builder};
 use crate::support::fixtures::bind_managed_agent_backend;
@@ -649,5 +652,226 @@ async fn user_steer_passes_a_queued_background_completion() {
         wait_for_signed_request_terminal(&actors.fixture.access, "steering-head").await,
         "completed"
     );
+    runtime.shutdown().await;
+}
+
+#[nuclei::test(threads = 2)]
+async fn a_steer_without_a_limit_outlasts_the_held_call_and_a_lapsed_one_does_not() {
+    let name = "steer-validity-boundary";
+    let db = trial_store(name).await;
+    let backend = ScriptedBackend::start_with_plans(
+        MODEL,
+        vec![StreamPlan::new(
+            name,
+            vec![
+                StreamResponse::streams(
+                    name,
+                    vec![StreamChunk::tool_call("held-call", "held_probe", "{}")],
+                ),
+                StreamResponse::completes(name, ["steered result"]),
+            ],
+        )],
+    )
+    .expect("start steering backend");
+    let actors = builder_actors(&db, BACKEND, backend.endpoint(), MODEL, 1).await;
+    let active = enqueue_owned(
+        &db,
+        &actors.fixture,
+        name,
+        "steering-head",
+        name,
+        QueueDelivery::Steer,
+    )
+    .await;
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let runtime = spawn_runtime(
+        &db,
+        held_runtime(&db, &actors, &entered, &release)
+            .build()
+            .await
+            .expect("build steering runtime"),
+    )
+    .await;
+    assert!(
+        nuclei::time::timeout(STALL_CEILING, entered.notified())
+            .await
+            .is_ok(),
+        "the active turn did not reach the held tool"
+    );
+
+    let unlimited = submit_user_request_to(
+        &actors.fixture.access,
+        &actors.fixture.user,
+        db.node_identity.did(),
+        &actors.fixture.binding.agent_did,
+        UserMessage {
+            session: name,
+            id: "unlimited-steer",
+            text: "unlimited correction",
+            delivery: QueueDelivery::Steer,
+            valid_until: None,
+        },
+    )
+    .await;
+    let lapsed = submit_user_request_to(
+        &actors.fixture.access,
+        &actors.fixture.user,
+        db.node_identity.did(),
+        &actors.fixture.binding.agent_did,
+        UserMessage {
+            session: name,
+            id: "lapsed-steer",
+            text: "lapsed correction",
+            delivery: QueueDelivery::Steer,
+            valid_until: Some("2000-01-01T00:00:00Z"),
+        },
+    )
+    .await;
+    release.notify_one();
+    backend.wait_for_chunks(name, 2).await;
+    let consumed = row_as(&actors.fixture, &unlimited).await;
+    assert_eq!(consumed["lifecycle_state"], "superseded", "{consumed}");
+    assert_eq!(
+        consumed["superseded_by_request_doc_id"], active,
+        "{consumed}"
+    );
+    let lapsed_row = row_as(&actors.fixture, &lapsed).await;
+    assert!(
+        lapsed_row["superseded_by_request_doc_id"].is_null(),
+        "{lapsed_row}"
+    );
+    assert_eq!(
+        wait_for_signed_request_terminal(&actors.fixture.access, "steering-head").await,
+        "completed"
+    );
+    runtime.shutdown().await;
+}
+
+#[nuclei::test(threads = 2)]
+async fn a_sender_reads_what_became_of_its_steer() {
+    let name = "steer-receipts";
+    let db = trial_store(name).await;
+    let backend = ScriptedBackend::start_with_plans(
+        MODEL,
+        vec![StreamPlan::new(
+            name,
+            vec![
+                StreamResponse::streams(
+                    name,
+                    vec![StreamChunk::tool_call("held-call", "held_probe", "{}")],
+                ),
+                StreamResponse::completes(name, ["steered result"]),
+                StreamResponse::completes(name, ["own turn"]),
+            ],
+        )],
+    )
+    .expect("start steering backend");
+    let actors = builder_actors(&db, BACKEND, backend.endpoint(), MODEL, 1).await;
+    let node_did = db.node_identity.did().to_owned();
+    let session_ref = SessionRef {
+        node_did: node_did.clone(),
+        session_id: name.to_owned(),
+        requester_did: None,
+    };
+    enqueue_owned(
+        &db,
+        &actors.fixture,
+        name,
+        "steering-head",
+        name,
+        QueueDelivery::Steer,
+    )
+    .await;
+    let entered = Arc::new(Notify::new());
+    let release = Arc::new(Notify::new());
+    let runtime = spawn_runtime(
+        &db,
+        held_runtime(&db, &actors, &entered, &release)
+            .build()
+            .await
+            .expect("build steering runtime"),
+    )
+    .await;
+    assert!(
+        nuclei::time::timeout(STALL_CEILING, entered.notified())
+            .await
+            .is_ok(),
+        "the active turn did not reach the held tool"
+    );
+
+    submit_user_request_to(
+        &actors.fixture.access,
+        &actors.fixture.user,
+        &node_did,
+        &actors.fixture.binding.agent_did,
+        UserMessage {
+            session: name,
+            id: "unlimited-steer",
+            text: "unlimited correction",
+            delivery: QueueDelivery::Steer,
+            valid_until: None,
+        },
+    )
+    .await;
+    let pending = gents_session::operations::session::get(&actors.fixture.access, &session_ref)
+        .await
+        .expect("sessions show entry");
+    let steer = pending
+        .steers
+        .iter()
+        .find(|steer| steer.request_id == "unlimited-steer")
+        .expect("the sent steer is listed");
+    assert_eq!(steer.status, SteerStatus::Pending, "{pending:?}");
+    release.notify_one();
+    backend.wait_for_chunks(name, 2).await;
+    let folded = gents_session::operations::session::get(&actors.fixture.access, &session_ref)
+        .await
+        .expect("sessions show entry");
+    let steer = folded
+        .steers
+        .iter()
+        .find(|steer| steer.request_id == "unlimited-steer")
+        .expect("the sent steer is listed");
+    assert_eq!(steer.status, SteerStatus::Folded, "{folded:?}");
+    assert_eq!(
+        steer.by_request.as_deref(),
+        Some("steering-head"),
+        "{folded:?}"
+    );
+    assert_eq!(steer.read_by_turn, Some(2), "{folded:?}");
+    assert_eq!(
+        wait_for_signed_request_terminal(&actors.fixture.access, "steering-head").await,
+        "completed"
+    );
+
+    submit_user_request_to(
+        &actors.fixture.access,
+        &actors.fixture.user,
+        &node_did,
+        &actors.fixture.binding.agent_did,
+        UserMessage {
+            session: name,
+            id: "late-steer",
+            text: "late correction",
+            delivery: QueueDelivery::Steer,
+            valid_until: None,
+        },
+    )
+    .await;
+    assert_eq!(
+        wait_for_signed_request_terminal(&actors.fixture.access, "late-steer").await,
+        "completed"
+    );
+    let ran = gents_session::operations::session::get(&actors.fixture.access, &session_ref)
+        .await
+        .expect("sessions show entry");
+    let steer = ran
+        .steers
+        .iter()
+        .find(|steer| steer.request_id == "late-steer")
+        .expect("the late steer is listed");
+    assert_eq!(steer.status, SteerStatus::Ran, "{ran:?}");
+    assert!(steer.by_request.is_none(), "{ran:?}");
     runtime.shutdown().await;
 }

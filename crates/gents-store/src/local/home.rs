@@ -425,10 +425,14 @@ pub const BOOTSTRAP_CONSUMED_FILE_NAME: &str = ".node-bootstrap-consumed";
 /// to continue. Holds the JSON list of those packs.
 pub const SETUP_UNFINISHED_FILE_NAME: &str = "setup-unfinished.json";
 
+/// Binds an interrupted join to its destination until the home is initialized.
+pub const JOINING_MARKER_FILE_NAME: &str = ".joining-shared-home";
+
 pub const RUNTIME_HOME_ENTRIES: &[&str] = &[
     DATA_DIR_NAME,
     INIT_CONFIG_FILE_NAME,
     INIT_PENDING_FILE_NAME,
+    JOINING_MARKER_FILE_NAME,
     HOME_NODE_KEY_FILE_NAME,
     BOOTSTRAP_CONSUMED_FILE_NAME,
     SETUP_UNFINISHED_FILE_NAME,

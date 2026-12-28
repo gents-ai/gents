@@ -143,6 +143,10 @@ import type {
   DefaultPacksApproval,
 } from "../types/packs.js";
 import type {
+  AccessModeForgetCommands,
+  AccessModeSave,
+  AccessModeScope,
+  AccessModeState,
   AllowedFolderAccess,
   AllowedFolders,
   PluginApprovalDecision,
@@ -228,6 +232,12 @@ export type DesktopApiAdapter = {
     confirmation?: string,
     disposition?: HomeResetDisposition,
     fullReset?: boolean,
+  ) => Promise<ManagedServerResetResult>;
+  /** Present where no node runs beside this app: previews, or with a
+      confirmation retires, the app's identity, node connections and history. */
+  resetClient?: (
+    confirmation?: string,
+    disposition?: HomeResetDisposition,
   ) => Promise<ManagedServerResetResult>;
   repairManagedServer?: () => Promise<ManagedServerRepairResult>;
   quitDesktop?: () => Promise<void>;
@@ -598,6 +608,15 @@ export type DesktopApiAdapter = {
     id: string,
     decision: PluginApprovalDecision,
   ) => Promise<void>;
+  /** A chat folder's access mode on a node this desktop hosts: the folder's
+      default, or with `sessionId` the one that chat runs under. */
+  readAccessMode: (request: AccessModeScope) => Promise<AccessModeState>;
+  /** Both write for one started chat, against what was read for it; the
+      folder's default is never written. */
+  saveAccessMode: (request: AccessModeSave) => Promise<AccessModeState>;
+  forgetRememberedCommands: (
+    request: AccessModeForgetCommands,
+  ) => Promise<AccessModeState>;
   /** the local home's plugins, then the page documents of `nodeDid` */
   listUxPlugins: (
     nodeDid?: string | null,
@@ -670,7 +689,10 @@ export type HostAccessCommand =
   | "subscribePluginApprovals"
   | "unsubscribePluginApprovals"
   | "listPendingPluginApprovals"
-  | "decidePluginApproval";
+  | "decidePluginApproval"
+  | "readAccessMode"
+  | "saveAccessMode"
+  | "forgetRememberedCommands";
 
 export type UxPluginCommand =
   | "listUxPlugins"

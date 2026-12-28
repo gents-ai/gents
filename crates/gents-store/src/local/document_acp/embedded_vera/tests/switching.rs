@@ -116,9 +116,13 @@ async fn start_active(
             dialable: None,
         },
         account,
+        false,
         &StoreKey::from_host(&[23; 32])?,
         &node,
-        Role::Active(Keys::Deal(Box::new(own))),
+        Role::Active {
+            keys: Keys::New(Box::new(own)),
+            record: None,
+        },
         &devices,
     )?;
     let builder = defra_node::Node::builder()
@@ -139,8 +143,6 @@ async fn active_home(
     let record = active
         .embedded_vera()
         .expect("the home runs its node")
-        .export()
-        .await?
         .record()
         .to_vec();
     Ok((active, record, listen, own_key))
@@ -153,12 +155,44 @@ fn other_device() -> anyhow::Result<vera_node::Device> {
     })
 }
 
+async fn finalized_height(node: &defra_node::Node) -> u64 {
+    let hosted = node.embedded_vera().expect("the home runs its node");
+    let status = hosted
+        .transport(crate::test_support::STALL_CEILING)
+        .call("vera_nodeStatus", serde_json::json!([]), 1 << 20)
+        .await
+        .expect("the node serves on");
+    status["finalizedHeight"]
+        .as_u64()
+        .expect("finalized height")
+}
+
+async fn assert_idle_height(node: &defra_node::Node, idle: u64) {
+    let hosted = node.embedded_vera().expect("the home runs its node");
+    assert!(idle > 0);
+    hosted
+        .transport(crate::test_support::STALL_CEILING)
+        .call(
+            "vera_witnessHead",
+            serde_json::json!([format!("0x{idle:x}"), format!("0x{}", hex::encode([1; 32]))]),
+            8192,
+        )
+        .await
+        .expect("a read obtains a fresh holder witness at the idle head");
+    assert_eq!(
+        finalized_height(node).await,
+        idle,
+        "idle home finalized an empty block"
+    );
+}
+
 /// A home on one device starts its node without switching, as before homes
 /// could be shared: it takes no device while it runs, and goes on serving.
 #[nuclei::test(threads = 2)]
 async fn a_home_on_one_device_starts_its_node_without_switching() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let (solo, _) = start_active(directory.path(), None, &[]).await?;
+    let idle = finalized_height(&solo).await;
     let refused = solo
         .set_embedded_vera_devices(vec![other_device()?])
         .await
@@ -172,12 +206,7 @@ async fn a_home_on_one_device_starts_its_node_without_switching() -> anyhow::Res
         ),
         "{refused}"
     );
-    let hosted = solo.embedded_vera().expect("the home runs its node");
-    hosted
-        .transport(Duration::from_secs(10))
-        .call("vera_nodeStatus", serde_json::json!([]), 1 << 20)
-        .await
-        .expect("the node serves on");
+    assert_idle_height(&solo, idle).await;
     solo.shutdown().await?;
     Ok(())
 }
@@ -216,6 +245,7 @@ pub(in crate::local::document_acp) fn backup_of(
             address: active,
         }],
     ));
+    settings.demand_driven = true;
     settings.catch_up_timeout = crate::test_support::STALL_CEILING;
     Ok(settings)
 }
@@ -225,6 +255,7 @@ async fn the_active_device_admits_the_backups_its_home_lists() -> anyhow::Result
     let directory = tempfile::tempdir()?;
     let backup = DeviceKey::generate()?;
     let (active, record, listen, active_key) = active_home(directory.path(), &[&backup]).await?;
+    let idle = finalized_height(&active).await;
 
     let listed = EmbeddedNode::start(backup_of(
         &directory.path().join("listed"),
@@ -246,6 +277,7 @@ async fn the_active_device_admits_the_backups_its_home_lists() -> anyhow::Result
     let stranger = EmbeddedNode::start(stranger_config).await;
 
     let listed = listed?;
+    assert_idle_height(&active, idle).await;
     listed.stop().await?;
     assert!(
         matches!(&stranger, Err(EmbedError::Stopped(_))),

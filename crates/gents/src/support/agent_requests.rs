@@ -699,6 +699,7 @@ pub async fn submit_user_request(
             id,
             text,
             delivery,
+            valid_until: None,
         },
     )
     .await
@@ -709,6 +710,7 @@ pub struct UserMessage<'a> {
     pub id: &'a str,
     pub text: &'a str,
     pub delivery: gents_protocol::request_input::QueueDelivery,
+    pub valid_until: Option<&'a str>,
 }
 
 /// [`submit_user_request`] to any Agent of the User's node.
@@ -724,6 +726,7 @@ pub async fn submit_user_request_to(
         id,
         text,
         delivery,
+        valid_until,
     } = message;
     let requester = user.did();
     let mut request = AgentRequestCreate::base(
@@ -735,6 +738,7 @@ pub async fn submit_user_request_to(
         canonical_now(),
         AgentRequestAdmissionRecord::client(requester),
     );
+    request.valid_until = valid_until.map(str::to_owned);
     request.input = gents_session::request::lifecycle::prepare_user_message_input(
         access,
         node_did,

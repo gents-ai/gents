@@ -549,6 +549,7 @@ impl LiveUser {
                 id: request_id,
                 text: content,
                 delivery: gents_protocol::request_input::QueueDelivery::Queue,
+                valid_until: None,
             },
         )
         .await

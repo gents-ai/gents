@@ -2,6 +2,8 @@
 //!
 //! Lean models live in `crates/gents/proofs/Proofs/Clients/`; unit test helpers live in `src/test_support.rs`.
 
+#![recursion_limit = "256"]
+
 #[cfg(test)]
 use gents_service::home_state::default_data_dir;
 #[cfg(test)]
@@ -63,6 +65,7 @@ const ROOT_HELP_TEMPLATE: &str = "\
 
 \x1b[1;4mCommands:\x1b[0m
   accounts    Sign in to providers and gents cloud, and manage accounts
+  acp         Run the Agent Client Protocol (ACP) adapter over stdio for IDEs
   automation  Goals, tasks, plugin jobs and the mailbox
   config      Agents, backends, tools, MCP services and packs
   export      Export scrubbed session datasets for SFT and LoRA training
@@ -496,6 +499,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             )
             .await
         }
+        Command::Acp(args) => commands::acp_adapter::run(args).await,
         Command::Status(args) => commands::status::status(args).await,
         Command::Sessions { command } => commands::session::dispatch(command).await,
         Command::Export { command } => commands::dataset_export::dispatch(command).await,
@@ -541,7 +545,7 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
             RuntimeCommand::Provision(args) => commands::provision::provision(args).await,
             RuntimeCommand::Reset(args) => commands::reset::reset(args).await,
             RuntimeCommand::Diagnose(args) => commands::diagnose::diagnose(args).await,
-            RuntimeCommand::P2p { command } => commands::p2p::dispatch(command).await,
+            RuntimeCommand::P2p { command } => commands::p2p::dispatch(command, &runtime).await,
             RuntimeCommand::Mcp { command } => commands::mcp_adapter::dispatch(command).await,
             RuntimeCommand::Desktop { command } => commands::desktop::run(command).await,
             RuntimeCommand::Version => {
@@ -566,6 +570,8 @@ async fn async_main(cli: Cli, runtime: edge::Edge) -> Result<()> {
                 }
                 DebugCommand::Fleet { command } => commands::fleet::dispatch(command).await,
             },
+            #[cfg(feature = "vera")]
+            UtilsCommand::Bulletin(args) => commands::bulletin::run(args).await,
             UtilsCommand::Eval { command } => commands::eval::dispatch(command, runtime).await,
             UtilsCommand::Optimization { command } => {
                 commands::optimization::dispatch(command, runtime).await

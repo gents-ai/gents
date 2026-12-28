@@ -40,4 +40,22 @@ afterSet_table ==
 afterSet(set_outcome) ==
   afterSet_table[<<set_outcome>>]
 
+\* Lean `DeviceList.settleInterruptedGrant`.
+settleInterruptedGrant_table ==
+  ((<<"absent">> :> "finish"
+    @@ <<"attempted">> :> "retain")
+   @@ (<<"held">> :> "finish"
+       @@ <<"granted">> :> "revoke"))
+
+settleInterruptedGrant(pairing_grant) ==
+  settleInterruptedGrant_table[<<pairing_grant>>]
+
+\* Lean `DeviceList.withdrawInterruptedPairing`.
+withdrawInterruptedPairing_table ==
+  (<<FALSE>> :> TRUE
+   @@ <<TRUE>> :> FALSE)
+
+withdrawInterruptedPairing(voter_certified) ==
+  withdrawInterruptedPairing_table[<<voter_certified>>]
+
 ====

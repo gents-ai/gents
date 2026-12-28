@@ -90,10 +90,8 @@ fn check_retired_versions(all_versions: &[CollectionVersion], ids: &HomePolicyId
     Ok(())
 }
 
-/// DefraDB omits branchability from schema CIDs and rejects changes to it.
-/// A matching lineage therefore cannot establish runtime-local placement. Refuse
-/// an incompatible store before registering or changing any of its collections;
-/// startup must never silently retain its previous replication semantics.
+/// Older schema CIDs did not encode branchability. Check placement before
+/// registering or changing any collections, regardless of schema lineage.
 #[cfg(feature = "embedded-node")]
 pub(super) fn validate_runtime_locality(node: &EmbeddedNode, ids: &HomePolicyIds) -> Result<()> {
     for entry in super::baseline(ids) {

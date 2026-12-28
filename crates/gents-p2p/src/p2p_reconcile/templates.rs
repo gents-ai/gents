@@ -484,7 +484,7 @@ mod tests {
     }
 
     async fn household_relationship(
-        acp: &acp::ZanzibarDocumentACP<acp::MemoryZanzibarStore>,
+        acp: &acp::ZanzibarDocumentACP,
         policy_id: &str,
         trace: &gents_lean_vocab::families::household_policy_trace::PolicyTraceInput,
         relation: &gents_lean_vocab::families::household_policy_trace::TraceRelation,
@@ -530,7 +530,7 @@ mod tests {
     }
 
     async fn household_relationship_as(
-        acp: &acp::ZanzibarDocumentACP<acp::MemoryZanzibarStore>,
+        acp: &acp::ZanzibarDocumentACP,
         policy_id: &str,
         actor: &str,
         relation: &gents_lean_vocab::families::household_policy_trace::TraceRelation,
@@ -628,7 +628,7 @@ mod tests {
             let trace = &case.input;
             let store = Arc::new(MemoryZanzibarStore::new());
             store.store_policy(&policy).await?;
-            let acp = ZanzibarDocumentACP::new(Arc::clone(&store));
+            let acp = ZanzibarDocumentACP::new(store.clone());
             let mut engine = acp::PermissionEngine::new(store);
             engine.add_policy(&policy);
             for object in &trace.objects {

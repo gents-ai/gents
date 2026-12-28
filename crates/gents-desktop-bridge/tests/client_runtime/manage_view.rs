@@ -1,8 +1,10 @@
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use gents_desktop_bridge::client_runtime::ClientRuntime;
 use gents_documents::{
     Agent, InferenceBackend, InferenceProfile, Node, Schedule, SkillDocument, Task, Tools, Trigger,
 };
+use gents_protocol::operations::NextCall;
+use gents_store::client_error::{BridgeError, BridgeErrorCode};
 use gents_store::client_journal::paths::DesktopPaths;
 use serde_json::json;
 use std::sync::Arc;
@@ -388,6 +390,7 @@ async fn enrolled_desktop_saves_agent_with_on_prem_profile() -> Result<()> {
     }))?;
     core.save_agent(&edited_owner_agent, None).await?;
 
+    let mut updates = core.stores().ensure(node_did).subscribe();
     core.patch_config_components(
         node_did,
         &[(
@@ -401,32 +404,63 @@ async fn enrolled_desktop_saves_agent_with_on_prem_profile() -> Result<()> {
     )
     .await?;
 
-    let snapshot = core.stores().snapshot(node_did);
-    for (did, expected_profile) in [
+    let expected = [
         (&binding_save.agent_did, "profile-local-3"),
         (&binding_components.agent_did, "profile-local-3"),
         (&binding_patch.agent_did, "profile-local-keyed"),
         (&owner_agent_binding.agent_did, "profile-desktop"),
-    ] {
-        assert!(
-            snapshot
-                .agents
-                .iter()
-                .any(|row| row.agent_did == *did && row.inference_profile_id == expected_profile),
-            "expected agent {did} with profile {expected_profile} in desktop snapshot"
-        );
-    }
+    ];
+    nuclei::time::timeout(gents_store::test_support::STALL_CEILING, async {
+        loop {
+            let snapshot = core.stores().snapshot(node_did);
+            if expected.iter().all(|(did, profile)| {
+                snapshot
+                    .agents
+                    .iter()
+                    .any(|row| row.agent_did == **did && row.inference_profile_id == *profile)
+            }) {
+                return Ok::<(), anyhow::Error>(());
+            }
+            updates
+                .changed()
+                .await
+                .context("desktop store observer closed")?;
+        }
+    })
+    .await
+    .context("desktop snapshot did not publish the saved agent profiles")??;
 
     // Deleting a backend referenced by a profile refuses once and logs to desktop-errors.log.
     let error = core
         .delete_inference_backend("local-desktop", node_did)
         .await
         .expect_err("deleting a backend used by a profile must fail");
-    let bridge = gents_store::client_error::BridgeError::classify_transport_error(error);
+    let bridge = BridgeError::classify_transport_error(error);
     assert!(
         bridge.message.contains("profile-desktop") && bridge.message.contains("local-desktop"),
         "expected dependent profile and backend in message: {}",
         bridge.message
+    );
+    assert_eq!(bridge.operation_code.as_deref(), Some("still_referenced"));
+    assert_eq!(
+        bridge.next_call.as_deref(),
+        Some(
+            &NextCall::Inspect {
+                resource: "profile"
+            }
+            .into()
+        )
+    );
+    let missing = core
+        .delete_task("absent", node_did)
+        .await
+        .expect_err("deleting an absent task must fail");
+    let missing = BridgeError::classify_transport_error(missing);
+    assert_eq!(missing.code, BridgeErrorCode::NotFound);
+    assert_eq!(missing.operation_code.as_deref(), Some("target_missing"));
+    assert_eq!(
+        missing.next_call.as_deref(),
+        Some(&NextCall::List { resource: "task" }.into())
     );
     assert_eq!(
         bridge.message.matches("profile-desktop").count(),
