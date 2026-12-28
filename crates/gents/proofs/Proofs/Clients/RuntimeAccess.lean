@@ -130,6 +130,13 @@ theorem only_connected_replaces_the_request (saved : Option AccessRequestState)
   rcases saved with _ | _ | _ | _ | _ <;> rcases status with _ | _ | _ | _ | _ | _ <;> decide
 
 open RuntimeConnectionObservation (Status) in
+theorem approval_needs_a_new_request_only_on_refusal (status : Option Status) :
+    (requestAction (some .approved) status = .requestAgain ↔ status = some .refused) ∧
+    (requestAction (some .approved) status = .checkConnection ↔
+      status ≠ some .connected ∧ status ≠ some .refused ∧ status ≠ some .noEndpoint) := by
+  rcases status with _ | _ | _ | _ | _ | _ <;> decide
+
+open RuntimeConnectionObservation (Status) in
 theorem a_check_does_not_replace_decline_or_withdrawal (status : Option Status)
     (notReady : status ≠ some .connected) :
     requestAction (some .rejected) status = .requestAgain ∧

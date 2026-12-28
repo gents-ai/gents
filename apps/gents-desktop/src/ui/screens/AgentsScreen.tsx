@@ -176,12 +176,12 @@ export function AgentsScreen({
     const row = accessRequestRow(request.state, node?.runtimeConnection);
     return row.standing === "connected" ? [] : [{ request, row }];
   });
-  const shown = nodes.filter(
-    (node) =>
-      !hidden.node(node.nodeDid) &&
-      !waiting.some(({ request }) => request.nodeDid === node.nodeDid),
+  const listed = nodes.filter(
+    (node) => !waiting.some(({ request }) => request.nodeDid === node.nodeDid),
   );
-  const hiddenNodes = nodes.filter((node) => hidden.node(node.nodeDid));
+  const shown = listed.filter((node) => !hidden.node(node.nodeDid));
+  const hiddenNodes = listed.filter((node) => hidden.node(node.nodeDid));
+  const hiddenRequests = waiting.filter(({ request }) => hidden.node(request.nodeDid));
   const groupChoices = usePackGroups("nodes");
   const hiddenOpen = groupChoices.isOpen("hidden", false);
   const offerLocalSetup =
@@ -219,7 +219,7 @@ export function AgentsScreen({
       key: "local",
       label: "Local node",
       nodes: shown.filter((d) => isWorkingNode(d, homeDid)),
-      count: false,
+      requests: [],
     },
     {
       key: "remote",
@@ -231,16 +231,16 @@ export function AgentsScreen({
             Number(runtimeConnectionBlocksAdmission(a.runtimeConnection)) -
             Number(runtimeConnectionBlocksAdmission(b.runtimeConnection)),
         ),
-      count: true,
+      requests: waiting.filter(({ request }) => !hidden.node(request.nodeDid)),
     },
     /* out of the menus on this device, and only here when there are any */
-    ...(hiddenNodes.length > 0
+    ...(hiddenNodes.length + hiddenRequests.length > 0
       ? [
           {
             key: "hidden",
             label: "Hidden",
             nodes: hiddenNodes,
-            count: true,
+            requests: hiddenRequests,
           },
         ]
       : []),
@@ -279,20 +279,22 @@ export function AgentsScreen({
                     )}
                   />
                   {g.label}
-                  <span className="text-muted-foreground/70">{g.nodes.length}</span>
+                  <span className="text-muted-foreground/70">
+                    {g.nodes.length + g.requests.length}
+                  </span>
                 </button>
               </h2>
             ) : (
               <h2 className="flex items-baseline gap-2 font-mono text-[11px] tracking-wide text-muted-foreground uppercase">
                 {g.label}
-                {g.count && (
+                {g.key === "remote" && (
                   <span className="text-muted-foreground/70">
-                    {g.nodes.length + waiting.length}
+                    {g.nodes.length + g.requests.length}
                   </span>
                 )}
               </h2>
             )}
-            {g.nodes.length === 0 && !(g.key === "remote" && waiting.length > 0) && (
+            {g.nodes.length + g.requests.length === 0 && (
               <div className="mt-3 rounded-2xl border border-dashed border-border px-5 py-4 text-sm text-muted-foreground">
                 <p>
                   {g.key === "local"
@@ -313,10 +315,14 @@ export function AgentsScreen({
             )}
             {(g.key !== "hidden" || hiddenOpen) && (
               <ul className="mt-3 grid grid-cols-[minmax(0,1fr)] gap-3">
-                {g.key === "remote" &&
-                  waiting.map(({ request, row }) => (
-                    <PendingNodeRow key={request.requestId} request={request} row={row} />
-                  ))}
+                {g.requests.map(({ request, row }) => (
+                  <PendingNodeRow
+                    key={`${request.requestId}:${row.action}`}
+                    request={request}
+                    row={row}
+                    hidden={g.key === "hidden"}
+                  />
+                ))}
                 {g.nodes.map((d) => (
                   <AgentRow
                     key={d.nodeDid}
@@ -796,11 +802,14 @@ const AgentRow = memo(function AgentRow({
 function PendingNodeRow({
   request: r,
   row: { standing, connection, action },
+  hidden,
 }: {
   request: ClientAccessRequestView;
   row: ReturnType<typeof accessRequestRow>;
+  hidden: boolean;
 }) {
   const {
+    api,
     actions: { reconnectNode, refreshSnapshot, requestRuntimeAccess },
   } = useApp();
   const bootstrap = useBootstrap();
@@ -813,12 +822,17 @@ function PendingNodeRow({
   const name = saved?.label || r.nodeDid;
   const failure = accessFailure(standing, name);
   const check = action === "checkConnection";
+  const nodeDid = r.nodeDid.trim();
+  const available = check
+    ? Boolean(nodeDid && api.reconnectNode)
+    : action === "requestAgain" && Boolean(address);
   const run = async () => {
+    if (!available || busy) return;
     setBusy(true);
     setError(null);
     try {
       if (check) {
-        await reconnectNode(r.nodeDid);
+        await reconnectNode(nodeDid);
         // An unchanged observer may emit no event. Only a fresh snapshot
         // can replace the request row, never the check's return value.
         await refreshSnapshot();
@@ -859,9 +873,8 @@ function PendingNodeRow({
             {error}
           </p>
         )}
-        {((check && r.nodeDid.trim()) || (action === "requestAgain" && address)) && (
+        {available && (
           <Button
-            key={action}
             variant="outline"
             size="sm"
             disabled={busy}
@@ -880,6 +893,15 @@ function PendingNodeRow({
           {r.requestId}
         </p>
       </div>
+      {hidden && (
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={() => preferences.setNodeHidden(r.nodeDid, false)}
+        >
+          Show
+        </Button>
+      )}
     </li>
   );
 }

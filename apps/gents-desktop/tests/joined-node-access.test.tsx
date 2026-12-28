@@ -8,6 +8,7 @@ import type {
 import { bootstrap, deployment } from "./config-panel-wiring/fixtures";
 import { publishSnapshot, renderIn, testApp } from "./app-fixture";
 import { deferred } from "./deferred";
+import { preferences } from "../src/ui/preferences";
 import { AgentsScreen } from "../src/ui/screens/AgentsScreen";
 
 const remote = "did:key:remote-runtime";
@@ -60,6 +61,34 @@ function snapshot(
   };
 }
 
+const other = "did:key:other-runtime";
+function pair(connection: string, otherConnection: string) {
+  const next = snapshot("pending", connection);
+  const peer = {
+    nodeDid: other,
+    label: "Other node",
+    graphql: "https://other.example/api/v0/graphql",
+    local: false,
+  };
+  next.bootstrap.savedRuntimes.unshift(peer);
+  next.client!.accessRequests.unshift({
+    ...next.client!.accessRequests[0]!,
+    nodeDid: other,
+    requestId: "other-pending",
+  });
+  next.client!.deployments.unshift({
+    ...next.client!.deployments[0]!,
+    ...peer,
+    node: { ...deployment.node, nodeDid: other, displayName: peer.label },
+    runtimeConnection: otherConnection,
+    chatSafe: otherConnection === "connected",
+  });
+  const { syncHealth } = next.client!;
+  syncHealth.runtimeCount = 2;
+  if (otherConnection === "connected") syncHealth.connectedRuntimeCount++;
+  return next;
+}
+
 describe("runtime access recovery", () => {
   it.each([
     [null, "Connecting"],
@@ -68,7 +97,10 @@ describe("runtime access recovery", () => {
     ["refused", "Refused"],
     ["noEndpoint", "No address"],
   ])("keeps a pending request separate from %s", (status, label) => {
-    const app = testApp({ snapshot: snapshot("pending", status) });
+    const app = testApp({
+      api: { reconnectNode: vi.fn() },
+      snapshot: snapshot("pending", status),
+    });
     renderIn(app, <AgentsScreen />);
     const row = screen.getByTestId("pending-node");
     expect(row).toHaveTextContent("Access request pending");
@@ -80,40 +112,15 @@ describe("runtime access recovery", () => {
   });
 
   it("checks only the pending node and picks up its ready snapshot without another request or event", async () => {
-    const other = "did:key:other-runtime";
-    const pair = (connection: string) => {
-      const next = snapshot("pending", connection);
-      next.bootstrap.savedRuntimes.unshift({
-        nodeDid: other,
-        label: "Other node",
-        graphql: "https://other.example/api/v0/graphql",
-        local: false,
-      });
-      next.client!.accessRequests.unshift({
-        ...next.client!.accessRequests[0]!,
-        nodeDid: other,
-        requestId: "other-pending",
-      });
-      next.client!.deployments.unshift({
-        ...next.client!.deployments[0]!,
-        nodeDid: other,
-        label: "Other node",
-        node: { ...deployment.node, nodeDid: other, displayName: "Other node" },
-        graphql: "https://other.example/api/v0/graphql",
-        runtimeConnection: "connected",
-        chatSafe: true,
-      });
-      return next;
-    };
     const answer = deferred<string>();
     const api = {
       reconnectNode: vi.fn(() => answer.promise),
-      fetchDesktopSnapshot: vi.fn().mockResolvedValue(pair("connected")),
+      fetchDesktopSnapshot: vi.fn().mockResolvedValue(pair("connected", "connected")),
       requestRuntimeAccess: vi.fn(),
     };
     const app = testApp({
       api,
-      snapshot: pair("refused"),
+      snapshot: pair("refused", "connected"),
       selection: { nodeDid: other },
     });
     renderIn(app, <AgentsScreen />);
@@ -134,6 +141,58 @@ describe("runtime access recovery", () => {
     expect(screen.getByRole("link", { name: "Shared node sessions" })).toBeVisible();
     expect(app.stores.selection.getState().nodeDid).toBe(other);
     expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
+  });
+
+  it("keeps two non-ready nodes independent while only one recovers", async () => {
+    const answer = deferred<string>();
+    const api = {
+      reconnectNode: vi.fn(() => answer.promise),
+      fetchDesktopSnapshot: vi.fn().mockResolvedValue(pair("connected", "refused")),
+      requestRuntimeAccess: vi.fn(),
+    };
+    const app = testApp({ api, snapshot: pair("connecting", "refused") });
+    renderIn(app, <AgentsScreen />);
+    expect(screen.getAllByTestId("pending-node")).toHaveLength(2);
+    expect(screen.queryByText("No remote connections.")).toBeNull();
+    const check = (id: string) =>
+      within(screen.getByText(id).closest("li")!).getByRole("button", {
+        name: "Check connection",
+      });
+    await userEvent.click(check("request-retained"));
+    expect(check("other-pending")).toBeEnabled();
+    await act(async () => answer.resolve("connected"));
+    expect(screen.getByTestId("pending-node")).toHaveTextContent("other-pending");
+    expect(screen.getByTestId("pending-node")).toHaveTextContent("Connection: Refused");
+    expect(api.reconnectNode.mock.calls).toEqual([[remote]]);
+    expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
+  });
+
+  it("lists a hidden pending node only once and lets the user show it", async () => {
+    preferences.setNodeHidden(other, true);
+    const app = testApp({
+      api: { reconnectNode: vi.fn() },
+      snapshot: pair("connecting", "refused"),
+    });
+    renderIn(app, <AgentsScreen />);
+    expect(screen.getByRole("heading", { name: "Remote nodes 1" })).toBeVisible();
+    const hidden = screen.getByRole("button", { name: "Hidden 1" });
+    if (hidden.getAttribute("aria-expanded") === "false") await userEvent.click(hidden);
+    const row = screen.getByText("other-pending").closest("li")!;
+    expect(within(row).getByRole("button", { name: "Check connection" })).toBeEnabled();
+    await userEvent.click(within(row).getByRole("button", { name: "Show" }));
+    expect(screen.getByRole("heading", { name: "Remote nodes 2" })).toBeVisible();
+    expect(screen.getAllByTestId("pending-node")).toHaveLength(2);
+  });
+
+  it("never offers a fleet-wide or unsupported connection check", () => {
+    const initial = snapshot("pending");
+    initial.client!.accessRequests[0]!.nodeDid = "  ";
+    const app = testApp({ api: { reconnectNode: vi.fn() }, snapshot: initial });
+    const view = renderIn(app, <AgentsScreen />);
+    expect(screen.queryByRole("button", { name: "Check connection" })).toBeNull();
+    view.unmount();
+    renderIn(testApp({ snapshot: snapshot("pending") }), <AgentsScreen />);
+    expect(screen.queryByRole("button", { name: "Check connection" })).toBeNull();
   });
 
   it("keeps an unanswered check pending with the observed refusal", async () => {
@@ -170,6 +229,41 @@ describe("runtime access recovery", () => {
     expect(screen.getByTestId("pending-node")).toHaveTextContent("Access revoked");
     expect(screen.queryByRole("button", { name: "Check connection" })).toBeNull();
     expect(screen.getByRole("button", { name: "Request access again" })).toBeEnabled();
+    expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
+  });
+
+  it("does not carry a late check error over to a revoked request", async () => {
+    const answer = deferred<string>();
+    const api = {
+      reconnectNode: vi.fn(() => answer.promise),
+      requestRuntimeAccess: vi.fn(),
+    };
+    const app = testApp({ api, snapshot: snapshot("pending") });
+    renderIn(app, <AgentsScreen />);
+    await userEvent.click(screen.getByRole("button", { name: "Check connection" }));
+    act(() => publishSnapshot(app, snapshot("revoked", "refused")));
+    expect(screen.queryByText("Requesting…")).toBeNull();
+    await act(async () => answer.reject(new Error("Late failure")));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByRole("button", { name: "Request access again" })).toBeEnabled();
+    expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
+  });
+
+  it("keeps the last snapshot if the read after a check fails", async () => {
+    const api = {
+      reconnectNode: vi.fn().mockResolvedValue("connected"),
+      fetchDesktopSnapshot: vi
+        .fn()
+        .mockRejectedValue(new Error("Snapshot unavailable")),
+      requestRuntimeAccess: vi.fn(),
+    };
+    const app = testApp({ api, snapshot: snapshot("pending", "refused") });
+    renderIn(app, <AgentsScreen />);
+    const check = screen.getByRole("button", { name: "Check connection" });
+    await userEvent.click(check);
+    expect(check).toBeEnabled();
+    expect(app.stores.client.getState().error).toContain("Snapshot unavailable");
+    expect(screen.getByTestId("pending-node")).toHaveTextContent("Connection: Refused");
     expect(api.requestRuntimeAccess).not.toHaveBeenCalled();
   });
 
