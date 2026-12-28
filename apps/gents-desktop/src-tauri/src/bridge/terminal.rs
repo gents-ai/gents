@@ -98,6 +98,7 @@ impl Flow {
     fn sent(&self, bytes: usize) {
         let mut state = held(&self.state);
         state.undrawn += bytes;
+        self.changed.notify_all();
         while state.undrawn > UNDRAWN_LIMIT && !state.closed {
             state = self
                 .changed
@@ -625,6 +626,19 @@ mod tests {
 
     const WAIT: Duration = Duration::from_secs(10);
 
+    impl Flow {
+        /// Returns once output is held back, with all of it sent by then.
+        fn wait_until_held(&self) {
+            let (_state, timeout) = self
+                .changed
+                .wait_timeout_while(held(&self.state), WAIT, |state| {
+                    state.undrawn <= UNDRAWN_LIMIT
+                })
+                .unwrap();
+            assert!(!timeout.timed_out(), "never held back");
+        }
+    }
+
     struct Run {
         shell: Shell,
         events: mpsc::Receiver<ShellEvent>,
@@ -711,16 +725,10 @@ mod tests {
         let now = run.shell.now();
         assert_eq!(now.cwd, Some(shown(&folder.join("inner"))));
         assert!(now.program.is_some());
-        run.line("sleep 60");
-        let until = Instant::now() + WAIT;
-        while run.shell.now().program.as_deref() != Some("sleep") {
-            assert!(
-                Instant::now() < until,
-                "still {:?}",
-                run.shell.now().program
-            );
-            pause(Duration::from_millis(20));
-        }
+        // It prints once it runs in front, then waits for input.
+        run.line(r#"awk 'BEGIN { print "up" "=" "yes" } { }'"#);
+        assert_eq!(run.after("up="), "yes");
+        assert_eq!(run.shell.now().program.as_deref(), Some("awk"));
         run.shell.close();
         assert_eq!(run.shell.now().cwd, None);
     }
@@ -743,12 +751,15 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let run = Run::start(folder.path());
         run.line("yes");
-        let mut sent = 0;
-        while let Ok(event) = run.events.recv_timeout(Duration::from_millis(500)) {
-            if let ShellEvent::Output(bytes) = event {
-                sent += bytes.len();
-            }
-        }
+        run.shell.flow.wait_until_held();
+        let sent: usize = run
+            .events
+            .try_iter()
+            .map(|event| match event {
+                ShellEvent::Output(bytes) => bytes.len(),
+                ShellEvent::Exit(code) => panic!("ended with {code}"),
+            })
+            .sum();
         assert!(sent > UNDRAWN_LIMIT, "stopped early, at {sent}");
         assert!(sent <= UNDRAWN_LIMIT + 16 * 1024, "ran on to {sent}");
         run.shell.flow.drawn(sent);
