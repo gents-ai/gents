@@ -35,6 +35,7 @@ pub(crate) async fn run_background_completion_observer(
             agents,
             REQUEST_LEASE_REPAIR_INTERVAL,
             cancel,
+            None,
         ),
         observer.run(),
     )
@@ -60,8 +61,12 @@ async fn run_request_lease_repair_lane(
     agents: Arc<dyn AgentIdentityWatch>,
     interval: Duration,
     cancel: CancellationToken,
+    mut initial_pass_done: Option<nuclei::sync::oneshot::Sender<()>>,
 ) -> Result<()> {
     run_request_lease_repair_once(&node, &local_did, agents.as_ref()).await;
+    if let Some(done) = initial_pass_done.take() {
+        let _ = done.send(());
+    }
     let mut tick = nuclei::time::interval(interval);
     tick.reset();
     loop {
@@ -88,26 +93,20 @@ async fn run_request_lease_repair_once(
             return;
         }
     };
-    match gents_toolcalls::call::periodic_recovery::run_request_lease_recovery_sweep_with_identities(
-        node,
-        local_did,
-        &identities,
-    )
-    .await
+    if let Some(run) =
+        gents_toolcalls::call::periodic_recovery::run_request_lease_recovery_sweep_with_identities(
+            node,
+            local_did,
+            &identities,
+        )
+        .await
     {
-        Ok(Some(run)) if !run.is_noop() => {
+        if !run.is_noop() {
             tracing::debug!(
                 sweep_ids = ?run.metadata.sweep_ids,
                 rust_function = run.metadata.rust_function,
                 outcome = ?run.outcome,
                 "request-lease recovery sweep applied"
-            );
-        }
-        Ok(_) => {}
-        Err(error) => {
-            tracing::warn!(
-                error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
-                "request-lease recovery sweep failed; retrying next tick"
             );
         }
     }
@@ -318,7 +317,7 @@ impl BackgroundCompletionObserver {
                 &self.background_executions,
                 &gents_observe::goal::session_message::SessionGoals,
             )
-            .await?
+            .await
         {
             if !run.is_noop() {
                 tracing::debug!(
@@ -523,20 +522,24 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use gents_protocol::document_query::{
+        fields::agent_request as request, Filter, Input, Query, Selection, Update,
+    };
     use gents_session::test_support::{AgentHome, ClaimedRequest, Stage};
-    use gents_store::graphql::escape_graphql_string;
     use gents_store::identity::NodeIdentity;
     use nuclei::sync::{oneshot, CancellationToken};
 
     use super::{run_isolated_recovery_lanes, run_request_lease_repair_lane};
 
     async fn expire_lease(access: &gents_store::config_client::ConfigAccess, request_doc_id: &str) {
-        let escaped = escape_graphql_string(request_doc_id);
-        let mutation = format!(
-            r#"mutation {{ update_AgentRequest(docID: "{escaped}", input: {{ execution_lease_expires_at: "2026-01-01T00:00:00Z" }}) {{ _docID }} }}"#
-        );
+        let rendered = Update::doc(
+            request_doc_id,
+            Input::new().set(request::EXECUTION_LEASE_EXPIRES_AT, "2026-01-01T00:00:00Z"),
+        )
+        .returning(Selection::doc_id())
+        .render();
         access
-            .write("test.expire_request_lease", &mutation)
+            .write_rendered("test.expire_request_lease", &rendered)
             .await
             .expect("expire request execution lease");
     }
@@ -545,12 +548,11 @@ mod tests {
         access: &gents_store::config_client::ConfigAccess,
         request_doc_id: &str,
     ) -> Option<String> {
-        let escaped = escape_graphql_string(request_doc_id);
-        let query = format!(
-            r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{escaped}" }} }}) {{ lifecycle_state }} }}"#
-        );
+        let rendered = Query::select(Selection::new().field(request::LIFECYCLE_STATE))
+            .filter(Filter::eq(request::DOC_ID, request_doc_id))
+            .render();
         access
-            .execute(&query)
+            .read(&rendered)
             .await
             .ok()?
             .pointer("/data/AgentRequest/0/lifecycle_state")?
@@ -561,33 +563,19 @@ mod tests {
     #[nuclei::test]
     async fn expired_requests_and_pending_interrupts_close_while_sibling_sweep_is_blocked() {
         let home = AgentHome::start("expired-lease-isolated-from-slow-sibling").await;
-        let plain = ClaimedRequest::client_signed(&home, &home.binding)
+        let mut plain = ClaimedRequest::client_signed(&home, &home.binding)
             .ids("expired-plain-req", "expired-plain-session")
             .drive(Stage::Executing)
             .await;
-        let interrupted = ClaimedRequest::client_signed(&home, &home.binding)
+        let mut interrupted = ClaimedRequest::client_signed(&home, &home.binding)
             .ids("expired-interrupted-req", "expired-interrupted-session")
             .drive(Stage::Executing)
             .await;
         let plain_doc_id = plain.doc_id.clone();
         let interrupted_doc_id = interrupted.doc_id.clone();
-        // Drop the local lifecycle handles so their renewal tasks stop before we
-        // simulate leases expiring during a store stall.
-        drop(plain);
-        drop(interrupted);
-
-        gents_session::request::interrupt::interrupt_request_by_doc_id_with_access(
-            &home.user_access,
-            &interrupted_doc_id,
-            home.node_did(),
-            Some(home.user.did()),
-        )
-        .await
-        .expect("record pending interrupt on processing request");
-        expire_lease(&home.agent_access, &plain_doc_id).await;
-        expire_lease(&home.agent_access, &interrupted_doc_id).await;
 
         let cancel = CancellationToken::new();
+        let (initial_pass_tx, initial_pass_rx) = oneshot::channel::<()>();
         let (sibling_entered_tx, sibling_entered_rx) = oneshot::channel::<()>();
         let (sibling_release_tx, sibling_release_rx) = oneshot::channel::<()>();
         let sibling_finished = Arc::new(AtomicBool::new(false));
@@ -605,6 +593,7 @@ mod tests {
                 agents,
                 Duration::from_millis(50),
                 cancel.clone(),
+                Some(initial_pass_tx),
             ),
             async move {
                 let _ = sibling_entered_tx.send(());
@@ -619,13 +608,47 @@ mod tests {
             },
         ));
 
+        initial_pass_rx
+            .await
+            .expect("initial lease-repair pass completed while leases were live");
         sibling_entered_rx
             .await
             .expect("sibling sweep lane entered and is now blocked");
+        assert_eq!(
+            read_lifecycle_state(&home.user_access, &plain_doc_id)
+                .await
+                .as_deref(),
+            Some("processing")
+        );
+        assert_eq!(
+            read_lifecycle_state(&home.user_access, &interrupted_doc_id)
+                .await
+                .as_deref(),
+            Some("processing")
+        );
+
+        // Stop the renewal tasks deterministically before expiring the leases so
+        // closure must happen on a subsequent periodic tick while the sibling
+        // sweep stays blocked.
+        plain.lifecycle.stop_renewal_for_test().await;
+        interrupted.lifecycle.stop_renewal_for_test().await;
+        drop(plain);
+        drop(interrupted);
+
+        gents_session::request::interrupt::interrupt_request_by_doc_id_with_access(
+            &home.user_access,
+            &interrupted_doc_id,
+            home.node_did(),
+            Some(home.user.did()),
+        )
+        .await
+        .expect("record pending interrupt on processing request");
+        expire_lease(&home.agent_access, &plain_doc_id).await;
+        expire_lease(&home.agent_access, &interrupted_doc_id).await;
 
         let (plain_state, interrupted_state) = gents_store::test_support::found_on_node(
             &home.node,
-            "expired requests close while sibling sweep remains blocked",
+            "expired requests close on periodic tick while sibling sweep remains blocked",
             || {
                 let access = home.user_access.clone();
                 let plain_doc_id = plain_doc_id.clone();

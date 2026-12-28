@@ -2009,10 +2009,10 @@ fn owned_loop_stream(
                 }
                 if let Some(gate) = config.output_obligation_gate.as_ref() {
                     let unmet = gate.unmet().await.map_err(|error| {
-                        StreamingError::Completion(CompletionError::publication_failed(
-                            "checking output obligations failed",
-                            error,
-                        ))
+                        StreamingError::Completion(CompletionError::ProviderError(format!(
+                            "checking output obligations failed: {}",
+                            ErrorChain(&error)
+                        )))
                     })?;
                     if !unmet.is_empty() {
                         if let Some(mut assistant_message) = accumulator.take_message() {
@@ -2054,10 +2054,17 @@ fn owned_loop_stream(
                             )))
                         })?
                         .map_err(|error| {
-                            StreamingError::Completion(CompletionError::publication_failed(
-                                "finish or intake failed",
-                                error,
-                            ))
+                            if matches!(error, StreamProcessorError::NaturalFinish(_)) {
+                                StreamingError::Completion(CompletionError::ProviderError(format!(
+                                    "finish or intake failed: {}",
+                                    ErrorChain(&error)
+                                )))
+                            } else {
+                                StreamingError::Completion(CompletionError::publication_failed(
+                                    "finish or intake failed",
+                                    error,
+                                ))
+                            }
                         })?
                     {
                         FinishOrIntake::Finished => {

@@ -47,9 +47,11 @@ theorem registered_sweeps_cover_persisted_collections :
   | owedDelivery =>
       exact ⟨owedDeliveryRecoverySweep, by simp [registeredRecoverySweeps], rfl⟩
 
-/-- The sweeps one periodic tick runs, in the order the runtime runs them. This
-is not the registry order above: the tick runs the inference sweep before the
-session-message sweep. -/
+/-- The periodic recovery sweep inventory and canonical sibling ordering. The
+runtime isolates `requestRecoverySweep` onto its own `requestLease` lane so
+slow sibling sweeps cannot starve closing expired leases; all remaining sweeps
+run in this order on the `siblingSweeps` lane (with inference recovery before
+session-message recovery). -/
 def periodicRecoveryTick : List RecoverySweep :=
   [ requestRecoverySweep
   , terminalParentOwnedToolSweep
@@ -82,7 +84,7 @@ theorem plugin_job_sweep_is_registered_after_the_session_message_sweep :
 /-- Scheduling lane for periodic recovery sweeps. Expired-request lease repair
 runs in its own isolated lane so a slow sibling sweep (such as per-row
 background completion side-effect redrive under store load) cannot starve
-closing expired requests or acknowledging pending interrupts (#5186). -/
+closing expired requests or acknowledging pending interrupts. -/
 inductive PeriodicRecoveryLane where
   | requestLease
   | siblingSweeps
@@ -92,6 +94,35 @@ def PeriodicRecoveryLane.toContract : PeriodicRecoveryLane → String
   | .requestLease => "request_lease"
   | .siblingSweeps => "sibling_sweeps"
 
+/-- Finite enumeration of every periodic recovery sweep, used for finite-domain
+lane classification and generated TLA+ decision tables. -/
+inductive PeriodicSweepKind where
+  | requestLease
+  | terminalParentTool
+  | orphanedBackgroundTool
+  | backgroundCompletionSideEffect
+  | inferenceCall
+  | sessionMessage
+  | taskHook
+  | pluginJob
+  | owedDelivery
+  deriving DecidableEq, Repr
+
+def PeriodicSweepKind.sweepId : PeriodicSweepKind → String
+  | .requestLease => requestRecoverySweep.sweepId
+  | .terminalParentTool => terminalParentOwnedToolSweep.sweepId
+  | .orphanedBackgroundTool => orphanedBackgroundToolSweep.sweepId
+  | .backgroundCompletionSideEffect => backgroundCompletionSideEffectSweep.sweepId
+  | .inferenceCall => inferenceCallRecoverySweep.sweepId
+  | .sessionMessage => sessionMessageRecoverySweep.sweepId
+  | .taskHook => taskHookRecoverySweep.sweepId
+  | .pluginJob => pluginJobRecoverySweep.sweepId
+  | .owedDelivery => owedDeliveryRecoverySweep.sweepId
+
+def periodicSweepLane : PeriodicSweepKind → PeriodicRecoveryLane
+  | .requestLease => .requestLease
+  | _ => .siblingSweeps
+
 def periodicRecoveryLane (sweepId : String) : Option PeriodicRecoveryLane :=
   if (periodicRecoveryTickPosition sweepId).isSome then
     if sweepId == requestRecoverySweep.sweepId then
@@ -100,6 +131,10 @@ def periodicRecoveryLane (sweepId : String) : Option PeriodicRecoveryLane :=
       some .siblingSweeps
   else
     none
+
+theorem periodicRecoveryLane_eq_periodicSweepLane (kind : PeriodicSweepKind) :
+    periodicRecoveryLane kind.sweepId = some (periodicSweepLane kind) := by
+  cases kind <;> native_decide
 
 theorem request_recovery_sweep_isolated_in_request_lease_lane :
     periodicRecoveryLane requestRecoverySweep.sweepId = some .requestLease := by

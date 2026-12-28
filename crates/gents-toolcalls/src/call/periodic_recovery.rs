@@ -260,29 +260,21 @@ pub async fn run_request_lease_recovery_sweep_with_identities(
     node: &std::sync::Arc<EmbeddedNode>,
     node_did: &str,
     identities: &[std::sync::Arc<dyn gents_store::identity::NodeIdentity>],
-) -> Result<Option<PeriodicRecoverySweepRun>> {
-    let metadata = PERIODIC_RECOVERY_SWEEP_METADATA[0];
-    let (result, _) = observe_named_recovery_sweep(
-        metadata.rust_function,
-        metadata.sweep_ids,
-        RequestLifecycle::repair_terminal_requests_with_identities(node, node_did, identities),
+) -> Option<PeriodicRecoverySweepRun> {
+    let empty_executions =
+        crate::call::hook::background_executions::BackgroundExecutionRegistry::default();
+    let no_goals = gents_session::session::message::NoSessionMessageGoals;
+    run_periodic_recovery_lane_with_identities(
+        node,
+        node_did,
+        identities,
+        &empty_executions,
+        &no_goals,
+        PeriodicRecoveryLane::RequestLease,
     )
-    .await;
-    match result {
-        Ok(report) => Ok(Some(PeriodicRecoverySweepRun {
-            metadata,
-            outcome: PeriodicRecoverySweepOutcome::RequestTerminalRepair(report),
-        })),
-        Err(error) => {
-            tracing::warn!(
-                sweep_ids = ?metadata.sweep_ids,
-                rust_function = metadata.rust_function,
-                error = %gents_protocol::error_chain::ErrorChain(error.as_ref()),
-                "request-lease recovery sweep failed; retrying next tick"
-            );
-            Ok(None)
-        }
-    }
+    .await
+    .into_iter()
+    .next()
 }
 
 pub async fn run_periodic_sibling_recovery_sweeps_with_identities(
@@ -291,32 +283,14 @@ pub async fn run_periodic_sibling_recovery_sweeps_with_identities(
     identities: &[std::sync::Arc<dyn gents_store::identity::NodeIdentity>],
     background_executions: &crate::call::hook::background_executions::BackgroundExecutionRegistry,
     goals: &dyn gents_session::session::message::SessionMessageGoals,
-) -> Result<Vec<PeriodicRecoverySweepRun>> {
+) -> Vec<PeriodicRecoverySweepRun> {
     run_periodic_recovery_lane_with_identities(
         node,
         node_did,
         identities,
         background_executions,
         goals,
-        Some(PeriodicRecoveryLane::SiblingSweeps),
-    )
-    .await
-}
-
-pub async fn run_periodic_recovery_sweeps_with_identities(
-    node: &std::sync::Arc<EmbeddedNode>,
-    node_did: &str,
-    identities: &[std::sync::Arc<dyn gents_store::identity::NodeIdentity>],
-    background_executions: &crate::call::hook::background_executions::BackgroundExecutionRegistry,
-    goals: &dyn gents_session::session::message::SessionMessageGoals,
-) -> Result<Vec<PeriodicRecoverySweepRun>> {
-    run_periodic_recovery_lane_with_identities(
-        node,
-        node_did,
-        identities,
-        background_executions,
-        goals,
-        None,
+        PeriodicRecoveryLane::SiblingSweeps,
     )
     .await
 }
@@ -327,21 +301,31 @@ async fn run_periodic_recovery_lane_with_identities(
     identities: &[std::sync::Arc<dyn gents_store::identity::NodeIdentity>],
     background_executions: &crate::call::hook::background_executions::BackgroundExecutionRegistry,
     goals: &dyn gents_session::session::message::SessionMessageGoals,
-    lane_filter: Option<PeriodicRecoveryLane>,
-) -> Result<Vec<PeriodicRecoverySweepRun>> {
+    lane: PeriodicRecoveryLane,
+) -> Vec<PeriodicRecoverySweepRun> {
     let pass_started = std::time::Instant::now();
     let mut slowest_sweep: Option<(&'static str, std::time::Duration)> = None;
     let mut runs = Vec::with_capacity(PERIODIC_RECOVERY_SWEEP_EXECUTORS.len());
     let mut running_tools_snapshot: Option<crate::call::lifecycle::RunningToolCallSnapshot> = None;
     for executor in PERIODIC_RECOVERY_SWEEP_EXECUTORS {
         let metadata = PERIODIC_RECOVERY_SWEEP_METADATA[executor.metadata_index];
-        if lane_filter.is_some_and(|lane| metadata.lane != lane) {
+        if metadata.lane != lane {
             continue;
         }
         if executor.metadata_index == 1 && running_tools_snapshot.is_none() {
-            match ToolCallLifecycle::load_running_tool_call_snapshot(node, node_did, identities)
-                .await
-            {
+            let (snapshot_result, snapshot_elapsed) = observe_named_recovery_sweep(
+                "ToolCallLifecycle::load_running_tool_call_snapshot",
+                metadata.sweep_ids,
+                ToolCallLifecycle::load_running_tool_call_snapshot(node, node_did, identities),
+            )
+            .await;
+            if slowest_sweep.is_none_or(|(_, prev)| snapshot_elapsed > prev) {
+                slowest_sweep = Some((
+                    "ToolCallLifecycle::load_running_tool_call_snapshot",
+                    snapshot_elapsed,
+                ));
+            }
+            match snapshot_result {
                 Ok(snapshot) => running_tools_snapshot = Some(snapshot),
                 Err(error) => {
                     tracing::warn!(
@@ -390,14 +374,14 @@ async fn run_periodic_recovery_lane_with_identities(
             (name, u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
         });
         tracing::warn!(
-            lane = lane_filter.map_or("all", PeriodicRecoveryLane::as_str),
+            lane = lane.as_str(),
             pass_elapsed_ms = u64::try_from(pass_elapsed.as_millis()).unwrap_or(u64::MAX),
             holding_sweep,
             holding_elapsed_ms,
             "periodic recovery sweep pass took unusually long"
         );
     }
-    Ok(runs)
+    runs
 }
 
 fn reconcile_terminal_parent_owned_tools<'a>(
@@ -626,6 +610,39 @@ mod tests {
         }
     }
 
+    #[test]
+    fn periodic_sweep_lane_replays_the_lean_owner() {
+        gents_lean_vocab::families::recovery_periodic_sweep_lane::replay::<String, String>(
+            |input| {
+                let sweep_id = match input.periodic_sweep_kind.as_str() {
+                    "request_lease" => "request_lifecycle_recover_all_requests",
+                    "terminal_parent_tool" => {
+                        "tool_call_lifecycle_reconcile_terminal_parent_owned_tools"
+                    }
+                    "orphaned_background_tool" => {
+                        "tool_call_lifecycle_reconcile_orphaned_background_tools"
+                    }
+                    "background_completion_side_effect" => {
+                        "tool_call_lifecycle_reconcile_background_completion_side_effects"
+                    }
+                    "inference_call" => "inference_call_recover_all_stale_calls",
+                    "session_message" => "tool_call_lifecycle_recover_session_message_rows",
+                    "task_hook" => "task_hook_recover_interrupted_cleanup",
+                    "plugin_job" => "tool_call_lifecycle_recover_plugin_job_rows",
+                    "owed_delivery" => "lifecycle_hook_redrive_owed_deliveries",
+                    other => panic!("unexpected periodic sweep kind: {other}"),
+                };
+                periodic_recovery_sweep_metadata()
+                    .iter()
+                    .find(|entry| entry.sweep_ids.contains(&sweep_id))
+                    .unwrap_or_else(|| panic!("missing metadata for sweep {sweep_id}"))
+                    .lane
+                    .as_str()
+                    .to_owned()
+            },
+        );
+    }
+
     #[nuclei::test]
     async fn periodic_recovery_shares_single_running_tool_call_query_across_sweeps() {
         let db = gents_session::test_support::AgentHome::start("periodic-shared-tools").await;
@@ -635,7 +652,7 @@ mod tests {
             crate::call::hook::background_executions::BackgroundExecutionRegistry::default();
         let goals = gents_session::session::message::NoSessionMessageGoals;
         let (runs, counts) = gents_store::config_client::count_statements(
-            run_periodic_recovery_sweeps_with_identities(
+            run_periodic_sibling_recovery_sweeps_with_identities(
                 &db.node,
                 db.node_did(),
                 std::slice::from_ref(&agent),
@@ -644,7 +661,6 @@ mod tests {
             ),
         )
         .await;
-        let runs = runs.unwrap();
         assert!(runs.iter().any(|run| matches!(
             run.outcome,
             PeriodicRecoverySweepOutcome::TerminalParentTools(_)

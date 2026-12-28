@@ -454,7 +454,7 @@ async fn finish_inference_stream(
             reasoning_effort,
             &model_name,
         );
-        match classify_stream_error(&error) {
+        match super::super::owned_work::classify_stream_error(&error) {
             super::super::owned_work::OwnedWorkFailure::BackendUnavailable => {
                 return Ok(HandleRequestOutcome::BackendUnavailable(
                     anyhow::Error::new(error).context("agent stream failed"),
@@ -528,94 +528,9 @@ async fn finish_inference_stream(
     Ok(HandleRequestOutcome::Completed)
 }
 
-/// Lean `RuntimeReconcile.InFlightSelection.classifyStreamError`.
-fn classify_stream_error(error: &LoopStreamError) -> super::super::owned_work::OwnedWorkFailure {
-    use super::super::owned_work::OwnedWorkFailure;
-    match error.loop_verdict() {
-        Some((gents_loop::error::LoopVerdict::BackendUnavailable, _)) => {
-            OwnedWorkFailure::BackendUnavailable
-        }
-        Some((gents_loop::error::LoopVerdict::ConfigurationUnavailable, _)) => {
-            OwnedWorkFailure::ConfigurationUnavailable
-        }
-        _ if gents_store::config_client::is_transient_store_failure_in(error) => {
-            OwnedWorkFailure::TransientStore
-        }
-        _ if error
-            .capture_refusal()
-            .is_some_and(gents_loop::completion_retry::capture_refusal_parks) =>
-        {
-            OwnedWorkFailure::TransientStore
-        }
-        _ => OwnedWorkFailure::Permanent,
-    }
-}
-
 #[cfg(test)]
 mod cancellation_tests {
-    use super::{classify_stream_error, during_write, retain_interrupt_result};
-
-    #[test]
-    fn classify_stream_error_replays_the_lean_owner() {
-        use gents_loop::error::LoopVerdict;
-        use gents_loop::provider::error::{
-            loop_stream_error, loop_verdict_error, CompletionError, StreamingError,
-        };
-        use gents_loop::rendered_request::scope::CaptureFailureKind;
-        use gents_loop::stream_processor::StreamProcessorError;
-        use gents_session::request::seam_error::RuntimeSeamError;
-
-        gents_lean_vocab::families::runtime_reconcile_in_flight_selection_classify_stream_error::replay::<
-            super::super::super::owned_work::OwnedWorkFailure,
-            String,
-        >(|input| {
-            let error = match input.kind.as_str() {
-                "backend_unavailable" => {
-                    loop_verdict_error(LoopVerdict::BackendUnavailable, "backend down".into())
-                }
-                "configuration_unavailable" => loop_verdict_error(
-                    LoopVerdict::ConfigurationUnavailable,
-                    "config unavailable".into(),
-                ),
-                "publication_transient_store" => {
-                    let store_error =
-                        gents_store::config_client::ConfigClientError::PhaseTimeout {
-                            phase: "commit",
-                            timeout: std::time::Duration::from_secs(60),
-                        };
-                    let seam = RuntimeSeamError::from(anyhow::Error::new(store_error));
-                    let proc_error = StreamProcessorError::Writer(Box::new(seam));
-                    loop_stream_error(StreamingError::Completion(
-                        CompletionError::publication_failed(
-                            "steering publication failed",
-                            proc_error,
-                        ),
-                    ))
-                }
-                "publication_permanent" => {
-                    let seam = RuntimeSeamError::from(anyhow::anyhow!("permission denied"));
-                    let proc_error = StreamProcessorError::Writer(Box::new(seam));
-                    loop_stream_error(StreamingError::Completion(
-                        CompletionError::publication_failed(
-                            "steering publication failed",
-                            proc_error,
-                        ),
-                    ))
-                }
-                "capture_transient_store" => {
-                    loop_stream_error(StreamingError::Completion(CompletionError::CaptureRefusal {
-                        kind: CaptureFailureKind::PersistTransientStore,
-                        message: "capture timed out".into(),
-                    }))
-                }
-                "other" => loop_stream_error(StreamingError::Completion(
-                    CompletionError::ProviderError("permanent provider error".into()),
-                )),
-                other => panic!("unexpected stream error kind: {other}"),
-            };
-            classify_stream_error(&error)
-        });
-    }
+    use super::{during_write, retain_interrupt_result};
 
     #[test]
     fn interrupt_retention_matches_lean() {

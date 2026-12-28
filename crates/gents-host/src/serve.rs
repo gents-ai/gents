@@ -953,8 +953,14 @@ async fn serve_foreground(
     });
     let mut database_timing = None;
     let serving = async {
-        let schema_enrollment_started = Instant::now();
+        let http_bind_started = Instant::now();
         wait_for_embedded_http_bind(http_addr, &bind_probe_path, &bind_probe_token).await?;
+        tracing::info!(
+            stage = "http_bind_wait",
+            elapsed_ms = u64::try_from(http_bind_started.elapsed().as_millis()).unwrap_or(u64::MAX),
+            "startup stage completed"
+        );
+        let schema_enrollment_started = Instant::now();
         // A backup that owes requests from before a switch cannot read what
         // they change, so its schema is checked once it is active again,
         // before it runs the agent.

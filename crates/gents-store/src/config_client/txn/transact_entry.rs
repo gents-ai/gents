@@ -288,7 +288,7 @@ impl ConfigAccess {
     ) -> Result<ConfigApplyTxn<'_>> {
         match self.write_route() {
             WriteRoute::Http(endpoint) => {
-                let mut txn = ConfigApplyTxn::begin_http(
+                let txn = ConfigApplyTxn::begin_http(
                     endpoint,
                     operation,
                     cancellation_rollback_scheduled,
@@ -296,9 +296,13 @@ impl ConfigAccess {
                 )
                 .await?;
                 #[cfg(feature = "embedded-node")]
-                if let Self::Local(local) = self {
-                    txn.loopback_node = Some(Arc::clone(local.node()));
-                }
+                let txn = {
+                    let mut txn = txn;
+                    if let Self::Local(local) = self {
+                        txn.loopback_node = Some(Arc::clone(local.node()));
+                    }
+                    txn
+                };
                 Ok(txn)
             }
             #[cfg(feature = "embedded-node")]
@@ -689,8 +693,13 @@ impl ConfigAccess {
                     .await
             }
             Self::Graphql(endpoint) => {
-                let (client, transaction, _, mut rollback) =
-                    begin_http_detached(endpoint, Arc::new(AtomicBool::new(false)), false).await?;
+                let (client, transaction, _, mut rollback) = begin_http_detached(
+                    endpoint,
+                    WriteOperation::new("schema.collection_versions_after")?,
+                    Arc::new(AtomicBool::new(false)),
+                    false,
+                )
+                .await?;
                 let staged = staged_over_http(endpoint, &client, &transaction, change).await;
                 let discarded =
                     crate::config_client::graphql::txn_discard(endpoint, &transaction, &client)

@@ -1,35 +1,21 @@
 /// The error the stream writer, session hook and request lifecycle
-/// hand the loop. The loop erases seam errors to `Box<dyn Error>`, and an
-/// `anyhow::Error` boxed directly can no longer be downcast or `is`-checked,
-/// so the runtime boxes this wrapper and [`RuntimeSeamError::recover`] returns
-/// the original application error with its whole typed chain. Returning the
-/// inner application error's top error from [`std::error::Error::source`] also
-/// keeps top-level typed errors visible to `error_chain::find_map_source` when
-/// the seam error stays wrapped in a loop error.
-#[derive(Debug)]
-pub struct RuntimeSeamError(anyhow::Error);
+/// hand the loop. Wraps [`gents_protocol::error_chain::PassedThrough`] so the
+/// underlying application error's full typed chain stays visible to
+/// `error_chain::find_map_source` both when wrapped inside a loop error and
+/// after [`RuntimeSeamError::recover`] or [`RuntimeSeamError::into_inner`].
+#[derive(Debug, thiserror::Error)]
+#[error(transparent)]
+pub struct RuntimeSeamError(#[from] gents_protocol::error_chain::PassedThrough);
 
 impl From<anyhow::Error> for RuntimeSeamError {
     fn from(error: anyhow::Error) -> Self {
-        Self(error)
-    }
-}
-
-impl std::fmt::Display for RuntimeSeamError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        std::fmt::Display::fmt(&self.0, formatter)
-    }
-}
-
-impl std::error::Error for RuntimeSeamError {
-    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(self.0.as_ref())
+        Self(gents_protocol::error_chain::PassedThrough::new(error))
     }
 }
 
 impl RuntimeSeamError {
     pub fn into_inner(self) -> anyhow::Error {
-        self.0
+        anyhow::Error::new(self.0)
     }
 
     pub fn recover(error: Box<dyn std::error::Error + Send + Sync>) -> anyhow::Error {
@@ -54,5 +40,32 @@ mod tests {
         assert!(gents_store::config_client::is_transient_store_failure_in(
             &seam
         ));
+        let recovered = RuntimeSeamError::recover(Box::new(seam));
+        assert!(gents_store::config_client::is_transient_store_failure_in(
+            recovered.as_ref()
+        ));
+    }
+
+    #[test]
+    fn owner_classifiers_resolve_through_runtime_seam_error() {
+        let ownership = RuntimeSeamError::from(anyhow::Error::new(
+            crate::request::lifecycle::ExecutionOwnershipLost,
+        ));
+        assert!(gents_protocol::error_chain::find_source::<
+            crate::request::lifecycle::ExecutionOwnershipLost,
+        >(&ownership)
+        .is_some());
+        assert!(
+            crate::request::lifecycle::ExecutionOwnershipLost::occurs_in(&ownership.into_inner())
+        );
+
+        let pending = RuntimeSeamError::from(anyhow::Error::new(
+            crate::request::lifecycle::queue::PendingInputChanged,
+        ));
+        assert!(
+            crate::request::lifecycle::queue::PendingInputChanged::occurs_in(
+                &RuntimeSeamError::recover(Box::new(pending))
+            )
+        );
     }
 }

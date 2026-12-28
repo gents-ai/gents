@@ -26,13 +26,12 @@ pub enum CompletionError {
         kind: crate::rendered_request::scope::CaptureFailureKind,
         message: String,
     },
-    /// Persisting steering input, turn finish, or output obligations failed.
-    /// Keeps its typed source so callers can classify transient store failures
-    /// on the error chain instead of failing the request.
-    #[error("ProviderError: {context}: {detail}")]
+    /// Persisting steering input failed. Keeps its typed source so callers can
+    /// classify transient store failures on the error chain instead of failing
+    /// the request.
+    #[error("ProviderError: {context}: {source}")]
     PublicationFailed {
         context: &'static str,
-        detail: String,
         #[source]
         source: gents_protocol::error_chain::PassedThrough,
     },
@@ -43,10 +42,8 @@ impl CompletionError {
     where
         E: std::error::Error + Send + Sync + 'static,
     {
-        let detail = gents_protocol::error_chain::ErrorChain(&error).to_string();
         Self::PublicationFailed {
             context,
-            detail,
             source: gents_protocol::error_chain::PassedThrough::error(error),
         }
     }

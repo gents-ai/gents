@@ -18,7 +18,6 @@ use super::rollback::RollbackDropCleanupPause;
 use super::rollback::{begin_embedded_owned, EmbeddedBegin, EmbeddedOwnerHandles};
 use super::rollback::{begin_http_detached, RollbackOnDrop};
 use super::{ConfigClientError, GraphqlEndpoint, Result};
-#[cfg(feature = "embedded-node")]
 use crate::config_client::write_telemetry::WriteOperation;
 use crate::config_client::AgentPublicationObserver;
 use crate::config_client::ConfigRelationshipGrant;
@@ -576,8 +575,13 @@ impl<'a> ConfigApplyTxn<'a> {
                 operation: Some(operation.as_str()),
             });
         }
-        let (client, id, relationship_fence_epoch, rollback_on_drop) =
-            begin_http_detached(endpoint, cancellation_rollback_scheduled, read_only).await?;
+        let (client, id, relationship_fence_epoch, rollback_on_drop) = begin_http_detached(
+            endpoint,
+            operation,
+            cancellation_rollback_scheduled,
+            read_only,
+        )
+        .await?;
         let txn = Self {
             backend: TxnBackend::Http {
                 endpoint,

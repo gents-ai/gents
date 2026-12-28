@@ -298,9 +298,7 @@ impl OutputObligationCheck for OutputObligationGate {
     > {
         Box::pin(async move {
             OutputObligationGate::unmet(self).await.map_err(|error| {
-                gents_loop::output_obligation::OutputObligationCheckError(
-                    gents_protocol::error_chain::PassedThrough::new(error),
-                )
+                gents_loop::output_obligation::OutputObligationCheckError(error.into())
             })
         })
     }

@@ -878,19 +878,33 @@ async fn a_sender_reads_what_became_of_its_steer() {
 
 #[nuclei::test(threads = 2)]
 async fn steering_publication_commit_timeout_parks_request_on_store_wait() {
+    use gents_protocol::document_query::{
+        fields::agent_request_backend_wait as wait, Filter, Query, Selection,
+    };
+
     let name = "steering-publication-commit-timeout";
+    let steering_content = "steering correction during transient store timeout";
     let db = trial_store(name).await;
     let fixture = crate::support::managed_agent_fixture(&db).await;
     let agent_did = fixture.binding.agent_did.as_str();
     let backend = ScriptedBackend::start_with_plans(
         MODEL,
-        vec![StreamPlan::new(
-            name,
-            vec![
-                StreamResponse::Stream(StreamScript::paused(name, ["first answer"])),
-                StreamResponse::completes(name, ["resumed answer"]),
-            ],
-        )],
+        vec![
+            StreamPlan::new(
+                steering_content,
+                vec![StreamResponse::completes(
+                    steering_content,
+                    ["steered answer"],
+                )],
+            ),
+            StreamPlan::new(
+                name,
+                vec![
+                    StreamResponse::Stream(StreamScript::paused(name, ["first answer"])),
+                    StreamResponse::completes(name, ["resumed answer"]),
+                ],
+            ),
+        ],
     )
     .unwrap();
     bind_managed_agent_backend(&db, &fixture, BACKEND, backend.endpoint(), MODEL).await;
@@ -926,81 +940,127 @@ async fn steering_publication_commit_timeout_parks_request_on_store_wait() {
         "processing"
     );
 
-    let _steer = enqueue_owned(
+    let steer = enqueue_owned(
         &db,
         &fixture,
         name,
         "steering-timeout-followup",
-        "steering correction during transient store timeout",
+        steering_content,
         QueueDelivery::Steer,
     )
     .await;
-    // Arm a commit timeout on authored-message publication: the assistant turn
-    // commits via `streaming.publish_provider_turn`, then the steering boundary
-    // attempts `streaming.publish_authored_message` and hits this timeout.
+    // Arm exactly one `IdempotentTransactionRetry::Standard` budget (4 attempts)
+    // of commit timeouts on authored-message publication: the assistant turn
+    // commits via `streaming.publish_provider_turn`, the steering boundary hits
+    // `streaming.publish_authored_message` and parks on store wait, and once
+    // those 4 attempts exhaust, the scheduled resume publishes the steer once
+    // and completes the request.
     let fault = gents_store::config_client::arm_node_operation_commit_timeout(
         &db.node,
         "streaming.publish_authored_message",
-        16,
+        4,
     );
     backend.release(name);
 
-    let escaped = escape_graphql_string(&active);
-    let parked_state = gents_store::test_support::found_on_node(
+    let agent_access = ConfigAccess::local_as(
+        db.node.clone(),
+        identity::Did::new(agent_did).expect("valid agent DID"),
+    );
+    let wait_rendered = Query::select(
+        Selection::new()
+            .field(wait::WAIT_KIND)
+            .field(wait::ATTEMPTS),
+    )
+    .filter(Filter::eq(wait::REQUEST_DOC_ID, active.as_str()))
+    .render();
+    let (wait_kind, wait_attempts) = gents_store::test_support::found_on_node(
         &db.node,
-        "steering publication commit timeout leaves request parked on store wait",
+        "steering publication commit timeout parks request with durable store wait row",
         || {
-            let fixture_access = fixture.access.clone();
-            let escaped = escaped.clone();
+            let agent_access = agent_access.clone();
+            let wait_rendered = wait_rendered.clone();
             async move {
-                let query = format!(
-                    r#"{{ AgentRequest(filter: {{ _docID: {{ _eq: "{escaped}" }} }}) {{ lifecycle_state }} }}"#
-                );
-                let state = fixture_access
-                    .execute(&query)
-                    .await
-                    .ok()
-                    .and_then(|value| {
-                        value["data"]["AgentRequest"]
-                            .as_array()?
-                            .first()?
-                            .get("lifecycle_state")?
-                            .as_str()
-                            .map(str::to_owned)
-                    });
-                match state.as_deref() {
-                    Some("processing") | None => None,
-                    Some(other) => Some(other.to_owned()),
-                }
+                let value = agent_access.read(&wait_rendered).await.ok()?;
+                let row = value["data"]["AgentRequestBackendWait"]
+                    .as_array()?
+                    .first()?;
+                let kind = row.get("wait_kind")?.as_str()?.to_owned();
+                let attempts = row.get("attempts")?.as_i64()?;
+                (attempts >= 1).then_some((kind, attempts))
             }
         },
     )
     .await;
     assert_eq!(
-        parked_state,
-        gents_protocol::request_lifecycle::RequestLifecycleState::WaitingForBackend.as_str(),
-        "transient store timeout while publishing steering input must park the request instead of failing it"
+        wait_kind, "store",
+        "parked request must record a store wait kind"
     );
-    let agent_access = ConfigAccess::local_as(
-        db.node.clone(),
-        identity::Did::new(agent_did).expect("valid agent DID"),
+    assert!(
+        wait_attempts >= 1,
+        "parked request must record at least one store-wait attempt"
     );
-    let wait_query = format!(
-        r#"{{ AgentRequestBackendWait(filter: {{ request_doc_id: {{ _eq: "{escaped}" }} }}) {{ wait_kind }} }}"#
-    );
-    let wait_rows = agent_access
-        .execute(&wait_query)
-        .await
-        .expect("query AgentRequestBackendWait");
-    let wait_kind = wait_rows["data"]["AgentRequestBackendWait"]
-        .as_array()
-        .and_then(|rows| rows.first())
-        .and_then(|row| row["wait_kind"].as_str());
     assert_eq!(
-        wait_kind,
-        Some("store"),
-        "parked request must record a store wait kind: {wait_rows}"
+        fault.injected_count(),
+        4,
+        "injected commit timeout must have exhausted the standard 4-attempt retry budget"
     );
     drop(fault);
+
+    assert_eq!(
+        wait_for_signed_request_terminal(&fixture.access, "steering-timeout-head").await,
+        "completed",
+        "parked request must resume after transient store timeout clears and complete"
+    );
+    let head_answer = crate::support::live_inference::terminal_assistant_answer(
+        &fixture.access,
+        "steering-timeout-head",
+    )
+    .await;
+    assert!(
+        head_answer.contains("resumed answer"),
+        "resumed request must produce the resumed turn answer, got: {head_answer:?}"
+    );
+    // Per Lean `CurrentInput.answersSelection`, a resumed retry leaves queued
+    // steering messages pending rather than folding them into the retry; the
+    // steering request then runs as its own turn and completes without loss.
+    assert_eq!(
+        wait_for_signed_request_terminal(&fixture.access, "steering-timeout-followup").await,
+        "completed",
+        "queued steering request must remain intact and complete after the parked head finishes"
+    );
+    let steer_row = row_as(&fixture, &steer).await;
+    assert_eq!(steer_row["lifecycle_state"], "completed");
+    let steered_answer = crate::support::live_inference::terminal_assistant_answer(
+        &fixture.access,
+        "steering-timeout-followup",
+    )
+    .await;
+    assert!(
+        steered_answer.contains("steered answer"),
+        "queued steering request must be answered after the parked head finishes, got: {steered_answer:?}"
+    );
+
+    let transcript = gents_session::session::load_history_with_access(
+        &fixture.access,
+        name,
+        db.node_identity.did(),
+        Some(fixture.user.did()),
+    )
+    .await
+    .expect("load session transcript");
+    let steering_deliveries = transcript
+        .iter()
+        .filter(|message| {
+            matches!(
+                message,
+                gents_protocol::message::Message::User { .. }
+                    if format!("{message:?}").contains(steering_content)
+            )
+        })
+        .count();
+    assert_eq!(
+        steering_deliveries, 1,
+        "steering message must appear exactly once in the session transcript: {transcript:?}"
+    );
     runtime.shutdown().await;
 }
