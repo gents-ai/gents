@@ -6,7 +6,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { MailboxItemView, SessionSummary } from "@source-inc/gents-desktop-client";
 import {
   openSearch,
@@ -155,12 +155,19 @@ describe("the search palette", () => {
     expect(box).toHaveFocus();
     fireEvent.change(box, { target: { value: "" } });
 
+    act(() => openSearch({ kind: "node", scope: null }));
     key("ArrowRight");
+    expect(links().length).toBeGreaterThan(1);
     expect(links()[0]).toHaveFocus();
     key("Tab");
-    expect(links()[1] ?? box).toHaveFocus();
+    expect(links()[1]).toHaveFocus();
+    key("ArrowUp");
+    expect(links()[0]).toHaveFocus();
     key("ArrowLeft");
     expect(box).toHaveFocus();
+    act(() =>
+      openSearch({ kind: "session", scope: { label: "Default", holds: () => true } }),
+    );
     key("ArrowRight");
     key("Tab", { shiftKey: true });
     expect(box).toHaveFocus();
@@ -170,15 +177,66 @@ describe("the search palette", () => {
     expect(off).toHaveFocus();
     key("ArrowRight");
     expect(box).toHaveFocus();
-    fireEvent.click(off);
+
+    /* with words typed too, from their start; an input method keeps the
+       arrows it composes with */
+    fireEvent.change(box, { target: { value: "e" } });
+    box.setSelectionRange(1, 1);
+    key("ArrowLeft");
+    expect(box).toHaveFocus();
+    key("ArrowRight", { isComposing: true });
+    expect(box).toHaveFocus();
+    box.setSelectionRange(0, 0);
+    key("ArrowLeft");
+    expect(off).toHaveFocus();
+    key("Backspace");
     expect(box).toHaveFocus();
     expect(screen.queryByRole("button", { name: /^Search every session/ })).toBeNull();
 
     /* Enter on a link is the link's, not the chosen result's */
+    fireEvent.change(box, { target: { value: "" } });
     key("ArrowRight");
     const before = view.nav().route;
+    expect(links()[0]).toHaveFocus();
     key("Enter");
     expect(view.nav().route).toEqual(before);
+  });
+
+  it("gives focus back to the field when a button in the preview is pressed or gone", async () => {
+    const start = vi.fn().mockResolvedValue({ state: "running" });
+    const app = testApp({
+      api: {
+        managedServerStatus: vi.fn().mockResolvedValue({ state: "stopped" }),
+        startManagedServer: start,
+      },
+      snapshot: {
+        bootstrap: { initNodeDid: "did:key:home" },
+        client: { deployments: [node({ nodeDid: "did:key:home" })] },
+      },
+    });
+    act(() =>
+      app.stores.localServer.setState({ status: { state: "stopped" } } as never),
+    );
+    renderIn(app, <SearchPalette />);
+    act(() => openSearch({ kind: "node" }));
+    const box = screen.getByRole("combobox", { name: "Search" });
+    const button = screen.getByRole("button", { name: /Start node/ });
+    act(() => button.focus());
+    fireEvent.click(button);
+    expect(box).toHaveFocus();
+    await waitFor(() => expect(start).toHaveBeenCalled());
+
+    /* focus left on the dialog: the next key goes to the field */
+    const dialog = screen.getByTestId("search-palette");
+    act(() => dialog.focus());
+    fireEvent.keyDown(dialog, { key: "c", metaKey: true });
+    expect(dialog).toHaveFocus();
+    fireEvent.keyDown(dialog, { key: "ArrowDown" });
+    expect(box).toHaveFocus();
+    act(() => box.blur());
+    expect(document.body).toHaveFocus();
+    fireEvent.keyDown(document.body, { key: "r" });
+    expect(box).toHaveFocus();
   });
 
   it("asks the system not to autocorrect the query, so ↓ reaches the results", () => {

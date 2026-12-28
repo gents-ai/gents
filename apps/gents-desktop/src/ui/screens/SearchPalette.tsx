@@ -429,13 +429,33 @@ function PaletteBody({
   const previewed =
     current && !("more" in current) && PREVIEWED.has(filter) ? current : null;
 
+  const caretAt = (at: number) => {
+    const field = searchInput.current;
+    return field?.selectionStart === at && field.selectionEnd === at;
+  };
   const preview = useRef<HTMLDivElement>(null);
+  /* A control focused in the preview can go away as its node changes, which
+     leaves focus on the dialog or, in WebKit, on the page: the next key typed
+     goes to the field. Esc and Tab are the dialog's, and Shift selects text. */
+  useEffect(() => {
+    const onKey = (ev: KeyboardEvent) => {
+      const adrift =
+        ev.target === document.body ||
+        (ev.target instanceof Element && ev.target.matches('[role="dialog"]'));
+      if (!adrift || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+      if (!["Escape", "Tab", "Shift"].includes(ev.key)) searchInput.current?.focus();
+    };
+    /* capture: the dialog stops the arrows it gets itself */
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [searchInput]);
   const previewControls = () => [
     ...(preview.current?.querySelectorAll<HTMLElement>(
       'a[href], button:not(:disabled):not([tabindex="-1"])',
     ) ?? []),
   ];
-  /* → from the end of the field goes into the preview. There the arrows and
+  /* → from the end of the field goes into the preview, and ← from the
+     left end to the scope's button. In the preview the arrows and
      Tab step through its controls, and ← or stepping off either end comes
      back. Focus is moved here rather than left to Tab: the webview's own Tab
      passes over links. */
@@ -455,35 +475,38 @@ function PaletteBody({
   };
 
   const onKeyDown = (ev: React.KeyboardEvent) => {
+    /* an input method's own while it composes; WebKit's last one is known
+       only by its key code */
+    if (ev.nativeEvent.isComposing || ev.nativeEvent.keyCode === 229) return;
     if (preview.current?.contains(ev.target as Node)) return onPreviewKeyDown(ev);
     /* on the scope's button, Enter and Space press it; any other key goes on
        from the field */
     if (scopeOff.current && ev.target === scopeOff.current) {
       if (isEnter(ev) || ev.key === " ") return;
       searchInput.current?.focus();
+      if (ev.key === "Backspace") {
+        ev.preventDefault();
+        setScope(null);
+        return;
+      }
       if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
         ev.preventDefault();
         return;
       }
     }
-    if (
-      ev.key === "ArrowRight" &&
-      !ev.metaKey &&
-      !ev.ctrlKey &&
-      !ev.altKey &&
-      !ev.shiftKey
-    ) {
-      const field = searchInput.current;
-      const first = previewControls()[0];
-      if (!first || (field && field.selectionStart !== query.length)) return;
-      ev.preventDefault();
-      first.focus();
-      return;
-    }
-    if (ev.key === "ArrowLeft" && scoped && !query) {
-      ev.preventDefault();
-      scopeOff.current?.focus();
-      return;
+    const plain = !ev.metaKey && !ev.ctrlKey && !ev.altKey && !ev.shiftKey;
+    if (plain && ev.target === searchInput.current) {
+      const beside =
+        ev.key === "ArrowRight" && caretAt(query.length)
+          ? previewControls()[0]
+          : ev.key === "ArrowLeft" && caretAt(0)
+            ? scopeOff.current
+            : null;
+      if (beside) {
+        ev.preventDefault();
+        beside.focus();
+        return;
+      }
     }
     if (ev.key === "Backspace" && !query && scoped) setScope(null);
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") {
@@ -535,6 +558,7 @@ function PaletteBody({
           aria-controls={listId}
           aria-activedescendant={current ? `${listId}-${current.key}` : undefined}
           aria-label="Search"
+          aria-describedby={previewed ? `${listId}-to-preview` : undefined}
           className="min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
         />
       </div>
@@ -606,6 +630,12 @@ function PaletteBody({
             ref={preview}
             role="group"
             aria-label="Preview"
+            /* a button pressed may go away or stop taking focus, as Start node
+               does, so the field takes it back */
+            onClick={(ev) => {
+              if ((ev.target as Element).closest("button"))
+                searchInput.current?.focus();
+            }}
             data-testid="search-preview"
             className="w-84 shrink-0 overflow-y-auto border-l border-border p-4 max-md:hidden"
           >
@@ -630,7 +660,10 @@ function PaletteBody({
           Kind <Kbd>⇥</Kbd>
         </span>
         {previewed && (
-          <span className="flex items-center gap-1.5 max-md:hidden">
+          <span
+            id={`${listId}-to-preview`}
+            className="flex items-center gap-1.5 max-md:hidden"
+          >
             Preview <Kbd>→</Kbd>
           </span>
         )}
