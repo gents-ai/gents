@@ -319,11 +319,26 @@ pub async fn settle_owed_withdrawals(
     runtime: &ConfigAccess,
     node_doc_id: &str,
 ) -> Result<Vec<OwedStanding>, EnrollmentGrantError> {
-    let mut standings = Vec::new();
-    for member in owed_members(runtime, true).await? {
-        standings.extend(settle_member(caller, runtime, node_doc_id, &member).await?);
+    #[cfg(feature = "embedded-node")]
+    if let Some(node) = runtime.local_node() {
+        let caller = crate::identity::enrollment_gate::on_node(node, caller).await?;
+        let gate = crate::identity::client_access_gate(node);
+        let (caller, runtime, node_doc_id) = (caller, runtime.clone(), node_doc_id.to_owned());
+        return crate::identity::enrollment_gate::to_completion(
+            async move {
+                let _decision = gate.lock_owned().await;
+                let mut standings = Vec::new();
+                for member in owed_members(&runtime, true).await? {
+                    standings
+                        .extend(settle_member(&caller, &runtime, &node_doc_id, &member).await?);
+                }
+                Ok(standings)
+            },
+            EnrollmentGrantError::Interrupted,
+        )
+        .await;
     }
-    Ok(standings)
+    Err(EnrollmentGrantError::SettlementRequiresLocal)
 }
 
 /// [`settle_owed_withdrawals`] of one member.

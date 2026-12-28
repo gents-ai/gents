@@ -470,6 +470,10 @@ pub enum EnrollmentGrantError {
          level, and the approver may not settle it; connect as the Node owner, then approve again"
     )]
     LevelUnsettled,
+    #[error("settlement requires access to the same embedded Node as the runtime")]
+    SettlementRequiresLocal,
+    #[error("the enrollment operation stopped before it finished")]
+    Interrupted,
     #[error(
         "this member's current enrollment grants more than this level; revoke that enrollment, \
          then approve this one"
@@ -554,6 +558,70 @@ pub async fn grant_enrollment_authority(
     member: &identity::Did,
     want: &[EnrollmentGrantTuple],
 ) -> Result<EnrollmentGrantOutcome, EnrollmentGrantError> {
+    #[cfg(feature = "embedded-node")]
+    if let Some(node) = runtime.local_node() {
+        let owner = crate::identity::enrollment_gate::on_node(node, owner).await?;
+        let gate = super::client_access_gate(node);
+        let (owner, runtime, nac_owner) = (owner, runtime.clone(), nac_owner.clone());
+        let (node_doc_id, request_id, member, want) = (
+            node_doc_id.to_owned(),
+            request_id.to_owned(),
+            member.clone(),
+            want.to_vec(),
+        );
+        return super::enrollment_gate::to_completion(
+            async move {
+                let decision = gate.lock_owned().await;
+                grant_serialized(
+                    &decision,
+                    &owner,
+                    &runtime,
+                    &nac_owner,
+                    &node_doc_id,
+                    &request_id,
+                    &member,
+                    &want,
+                )
+                .await
+            },
+            EnrollmentGrantError::Interrupted,
+        )
+        .await;
+    }
+    let tuples = NativeTuples {
+        owner,
+        runtime,
+        nac_owner,
+        node_doc_id,
+        member,
+    };
+    grant_with(
+        &tuples,
+        owner,
+        runtime,
+        node_doc_id,
+        request_id,
+        member,
+        want,
+    )
+    .await
+}
+
+#[cfg(feature = "embedded-node")]
+pub(super) async fn grant_serialized(
+    _decision: &nuclei::sync::OwnedMutexGuard<()>,
+    owner: &ConfigAccess,
+    runtime: &ConfigAccess,
+    nac_owner: &ConfigAccess,
+    node_doc_id: &str,
+    request_id: &str,
+    member: &identity::Did,
+    want: &[EnrollmentGrantTuple],
+) -> Result<EnrollmentGrantOutcome, EnrollmentGrantError> {
+    let receipts = load_enrollment_grant_receipts(runtime, member.as_str()).await?;
+    if level_step(&receipts, request_id, member.as_str(), want) == LevelStep::SettleFirst {
+        settlement::settle_member(owner, runtime, node_doc_id, member.as_str()).await?;
+    }
     let tuples = NativeTuples {
         owner,
         runtime,

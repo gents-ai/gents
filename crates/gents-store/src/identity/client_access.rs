@@ -25,7 +25,7 @@ use crate::{
         client_authentication::ClientAuthorization, ConfigAccess, ConfigClientError, NodePermission,
     },
     identity::{
-        grant_enrollment_authority, load_enrollment_grant_receipts, EnrollmentGrantError,
+        enrollment_grant::grant_serialized, load_enrollment_grant_receipts, EnrollmentGrantError,
         EnrollmentGrantTuple, EnrollmentGrantWithdrawal, IdentityError, NodeIdentity,
     },
 };
@@ -120,27 +120,6 @@ fn retained(response: &serde_json::Value) -> Result<Option<RetainedRequest>, Cli
 pub struct ClientAccessOwner {
     node: Arc<defra_node::Node>,
     identity: Arc<dyn NodeIdentity>,
-}
-
-/// Run `operation` to its end even when its caller stops waiting: a request
-/// dropped halfway would release the client access gate while a relationship
-/// change it started still lands.
-#[cfg(feature = "embedded-node")]
-async fn to_completion<T, F>(operation: F) -> Result<T, ClientAccessError>
-where
-    T: Send + 'static,
-    F: std::future::Future<Output = Result<T, ClientAccessError>> + Send + 'static,
-{
-    use tracing::Instrument as _;
-    let (send, receive) = nuclei::sync::oneshot::channel();
-    nuclei::spawn(
-        async move {
-            let _ = send.send(operation.await);
-        }
-        .in_current_span(),
-    )
-    .detach();
-    receive.await.map_err(|_| ClientAccessError::Interrupted)?
 }
 
 #[cfg(feature = "embedded-node")]
@@ -343,7 +322,11 @@ impl ClientAccessOwner {
         decision: DecideClientAccess,
     ) -> Result<ClientAccessReceipt, ClientAccessError> {
         let owner = self.clone();
-        to_completion(async move { owner.decide_serialized(caller, decision).await }).await
+        super::enrollment_gate::to_completion(
+            async move { owner.decide_serialized(caller, decision).await },
+            ClientAccessError::Interrupted,
+        )
+        .await
     }
 
     async fn decide_serialized(
@@ -390,7 +373,8 @@ impl ClientAccessOwner {
         let member = receipt.client_did.parse()?;
         match decision.decision {
             ClientAccessDecision::Approve => {
-                grant_enrollment_authority(
+                grant_serialized(
+                    &_decision,
                     &approver,
                     &runtime,
                     &runtime,
@@ -454,15 +438,6 @@ impl ClientAccessOwner {
         &self,
         caller: ClientAuthorization,
     ) -> Result<Vec<gents_protocol::owed_settlement::OwedStanding>, ClientAccessError> {
-        let owner = self.clone();
-        to_completion(async move { owner.settle_serialized(caller).await }).await
-    }
-
-    async fn settle_serialized(
-        &self,
-        caller: ClientAuthorization,
-    ) -> Result<Vec<gents_protocol::owed_settlement::OwedStanding>, ClientAccessError> {
-        let _decision = self.decisions().await;
         let runtime = self.runtime()?;
         let node_doc_id = self.node_document(&runtime).await?;
         let issuer = ConfigAccess::local_as(self.node.clone(), caller.actor().clone())
