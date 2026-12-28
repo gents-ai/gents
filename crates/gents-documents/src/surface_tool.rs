@@ -148,8 +148,18 @@ pub(crate) async fn revalidate_visible_datastore_tool_in_txn(
     confirm_visible_datastore_tool_for(surface.as_ref(), surface_id, expected)
 }
 
+#[async_trait::async_trait]
+pub trait InstalledDataAuthority: Send + Sync {
+    fn surface(&self) -> &str;
+    async fn resolve(
+        &self,
+        txn: &gents_store::config_client::ConfigApplyTxn<'_>,
+    ) -> Result<Option<SurfaceToolDecl>>;
+}
+
 #[derive(Clone)]
 pub enum DatastoreSurfaceScope {
+    InstalledPack(std::sync::Arc<dyn InstalledDataAuthority>),
     SelectedAgent(String),
     VisibleCaller(String),
 }
@@ -162,6 +172,14 @@ impl DatastoreSurfaceScope {
         expected: &SurfaceToolDecl,
     ) -> Result<()> {
         match self {
+            Self::InstalledPack(authority) => {
+                anyhow::ensure!(
+                    authority.surface() == surface_id
+                        && authority.resolve(txn).await?.as_ref() == Some(expected),
+                    "pack data declaration changed"
+                );
+                Ok(())
+            }
             Self::SelectedAgent(owner) => {
                 revalidate_datastore_tool_in_txn(txn, owner, surface_id, expected).await
             }

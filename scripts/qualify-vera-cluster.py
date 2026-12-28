@@ -67,16 +67,24 @@ class Cluster:
             str(NODE_COUNT), "--init-only",
         ))
         genesis = self.genesis.read_bytes()
+        ports = set()
         for node in self.nodes:
             if (node / self.genesis.name).read_bytes() != genesis:
                 raise RuntimeError(f"Different genesis at {node}")
             config_path = node / "config.toml"
             config = config_path.read_text().replace('"0.0.0.0:', '"127.0.0.1:')
-            rpc = re.search(r'^http_addr = "(127\.0\.0\.1:\d+)"$', config, re.MULTILINE)
-            if rpc is None or not re.search(r'^listen_addr = "127\.0\.0\.1:\d+"$', config, re.MULTILINE):
-                raise RuntimeError(f"Expected loopback-only P2P and RPC in {config_path}")
+            endpoints = {}
+            for field in ("listen_addr", "http_addr"):
+                matches = re.findall(rf'^{field} = "127\.0\.0\.1:([0-9]+)"$', config, re.MULTILINE)
+                if len(matches) != 1 or not 1 <= int(matches[0]) <= 65535:
+                    raise RuntimeError(f"Expected one loopback {field} in {config_path}")
+                port = int(matches[0])
+                if port in ports:
+                    raise RuntimeError(f"Duplicate loopback port {port} in {config_path}")
+                ports.add(port)
+                endpoints[field] = port
             config_path.write_text(config)
-            self.urls.append(f"http://{rpc[1]}")
+            self.urls.append(f"http://127.0.0.1:{endpoints['http_addr']}")
         self.chain = json.loads(genesis)["chain_id"]
         report("bootstrap", rpc_urls=self.urls, chain_id=self.chain,
                genesis_sha256=hashlib.sha256(genesis).hexdigest())
@@ -127,6 +135,18 @@ class Cluster:
             timeout=seconds + OBSERVATION_SECONDS,
         )
 
+    def endpoint_height(self, index, minimum_height):
+        status = self.client(index, "status")
+        child = self.children[index]
+        if child.poll() is not None:
+            raise RuntimeError(f"Validator {index} exited with status {child.returncode}")
+        height = status["headHeight"]
+        if (status["chainId"] != self.chain or status["validatorIndex"] != index
+                or status["validatorCount"] != NODE_COUNT or type(height) is not int
+                or height < minimum_height):
+            raise RuntimeError(f"Unexpected status at validator {index} ({self.urls[index]}): {status}")
+        return height
+
     def observe(self, index, minimum_height):
         deadline = monotonic() + OBSERVATION_SECONDS
         diagnostic = "no probe started"
@@ -136,7 +156,9 @@ class Cluster:
                 raise RuntimeError(f"Validator {index} exited with status {child.returncode}")
             probe = self.probe(index, minimum_height, max(1, int(deadline - monotonic())))
             if probe.returncode == 0:
-                return json.loads(probe.stdout)
+                certified = json.loads(probe.stdout)
+                self.endpoint_height(index, certified["height"])
+                return certified
             diagnostic = probe.stderr.strip()
         raise RuntimeError(f"Validator {index} failed certified readiness: {diagnostic}")
 
@@ -146,13 +168,10 @@ class Cluster:
         report(phase, certified=dict(zip(indexes, evidence)))
 
     def observe_quorum_loss(self, index, minimum_height):
-        status = self.client(index, "status")
-        if status["chainId"] != self.chain:
-            raise RuntimeError(f"Unexpected chain during quorum loss: {status}")
-
         deadline = monotonic() + OBSERVATION_SECONDS
         checkpoint = minimum_height
         while monotonic() + PROBE_SECONDS <= deadline:
+            before = self.endpoint_height(index, checkpoint)
             probe = self.probe(index, checkpoint, PROBE_SECONDS)
             if probe.returncode == 0:
                 # Protocol messages sent before the second departure can still finalize.
@@ -161,7 +180,10 @@ class Cluster:
             diagnostic = probe.stderr.strip()
             if "no certified advancement within the observation deadline" not in diagnostic:
                 raise RuntimeError(f"Unexpected readiness failure on validator {index}: {diagnostic}")
-            return {"last_checkpoint": checkpoint, "diagnostic": diagnostic}
+            after = self.endpoint_height(index, before)
+            if after == before:
+                return {"last_checkpoint": checkpoint, "stable_head": after,
+                        "rpc_url": self.urls[index], "diagnostic": diagnostic}
         raise RuntimeError(f"Validator {index} kept certifying with two validators stopped")
 
     def write(self, index, signer, operation, *args):
@@ -256,7 +278,7 @@ def qualify(cluster, check_outage_write):
     with ThreadPoolExecutor() as pool:
         refusals = list(pool.map(lambda index: cluster.observe_quorum_loss(index, height), survivors))
     report("quorum_lost", reachable_validators=dict(zip(survivors, refusals)))
-    checkpoint = max(refusal["last_checkpoint"] for refusal in refusals)
+    checkpoint = max(refusal["stable_head"] for refusal in refusals)
     outage_write = None
     if check_outage_write:
         offline_reader = cluster.client(3, "keys", "generate-actor")["did"]

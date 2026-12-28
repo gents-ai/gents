@@ -18,6 +18,8 @@ use serde_json::Value;
 
 const AGENT_REQUEST_COLLECTION: &str = "AgentRequest";
 const AGENT_MESSAGE_COLLECTION: &str = "AgentMessage";
+/// Its `memory_chunking` decides whether chunks already written are stale.
+const NODE_COLLECTION: &str = "Node";
 const PERIODIC_SWEEP_INTERVAL: Duration = Duration::from_secs(30);
 
 pub(crate) async fn run_session_search_indexer(
@@ -36,6 +38,7 @@ struct SessionSearchIndexer {
     agents: Box<dyn AgentIdentityWatch>,
     cancel: CancellationToken,
     subscription: gents_store::subscription_source::ChangeSubscription,
+    node_collection_ids: Vec<String>,
 }
 
 impl SessionSearchIndexer {
@@ -47,14 +50,21 @@ impl SessionSearchIndexer {
     ) -> Result<Self> {
         let subscription = gents_store::subscription_source::subscribe_collections(
             &node,
-            [AGENT_REQUEST_COLLECTION, AGENT_MESSAGE_COLLECTION],
+            [
+                AGENT_REQUEST_COLLECTION,
+                AGENT_MESSAGE_COLLECTION,
+                NODE_COLLECTION,
+            ],
         )?;
+        let node_collection_ids =
+            gents_store::subscription_source::collection_ids(&node, [NODE_COLLECTION])?;
         Ok(Self {
             node,
             local_did,
             agents,
             cancel,
             subscription,
+            node_collection_ids,
         })
     }
 
@@ -88,6 +98,16 @@ impl SessionSearchIndexer {
                         "session search indexer change capacity exceeded; running recovery sweep"
                     );
                 }
+                self.sweep_all_agents().await;
+                sweep_tick.reset();
+                continue;
+            }
+
+            if batch
+                .changes
+                .iter()
+                .any(|change| self.node_collection_ids.contains(&change.collection_id))
+            {
                 self.sweep_all_agents().await;
                 sweep_tick.reset();
                 continue;

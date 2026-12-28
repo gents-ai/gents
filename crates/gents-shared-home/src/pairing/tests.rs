@@ -792,6 +792,15 @@ pub(crate) fn assert_no_legacy_validator_secrets(data: &std::path::Path) {
     }
 }
 
+pub(crate) async fn hybrid_link(node: &Node, holder: &str) -> Option<()> {
+    let status = node.embedded_vera()?.transport_status().await.ok()??;
+    (status.hybrid_signer
+        && status.peers.iter().any(|peer| {
+            peer.peer == holder && peer.connected == Some(vera_embedded::TransportSuite::Hybrid)
+        }))
+    .then_some(())
+}
+
 pub(crate) async fn verify_encrypted_publication(paired: &Paired) -> anyhow::Result<()> {
     use acp::RemotePolicies;
     use gents_store::local::document_acp::sealed_bulletin::{BulletinKeyError, SealedBulletinKeys};
@@ -834,7 +843,8 @@ pub(crate) async fn verify_encrypted_publication(paired: &Paired) -> anyhow::Res
     publisher
         .set_reader_with_fence(namespace, device, Some(&possession))
         .await?;
-    let publisher_device: [u8; 32] = hex::decode(paired.key_of(&paired.backup_home)?)?
+    let holder = paired.key_of(&paired.backup_home)?;
+    let publisher_device: [u8; 32] = hex::decode(&holder)?
         .try_into()
         .expect("32-byte transport public key");
     let publisher_possession = publisher
@@ -857,25 +867,31 @@ pub(crate) async fn verify_encrypted_publication(paired: &Paired) -> anyhow::Res
         .any(|chunk| chunk == plaintext));
     let published = publisher.publish_with_revision(&post).await?;
     assert_eq!(publisher.publish_post(&post).await?, published.id);
-    for (node, keys, recipient, what) in [
+    for (node, keys, recipient, remote, what) in [
         (
             &paired.backup,
             &publisher,
             &publisher_device,
+            None,
             "the successor opens the certified post",
         ),
         (
             &paired.active,
             &reader,
             &device,
+            Some(holder.as_str()),
             "the former holder opens the certified post",
         ),
     ] {
-        // Only replication progress wakes this subscription. Once the fence
-        // is visible, surface any proof or decryption failure immediately.
-        found_on_node(node, what, async || {
+        // Applying a buffered block does not establish the live connection
+        // needed for the holder-head challenge. Never retry the open itself.
+        let observed = found_on_node(node, what, async || {
             let status = node.vera_acp()?.light_client_status().ok()?;
-            (status.height >= published.fence.revision).then_some(())
+            (status.height >= published.fence.revision).then_some(())?;
+            if let Some(peer) = remote {
+                hybrid_link(node, peer).await?;
+            }
+            Some(status.height)
         })
         .await;
         let opened = keys
@@ -887,7 +903,12 @@ pub(crate) async fn verify_encrypted_publication(paired: &Paired) -> anyhow::Res
                 &published.fence,
             )
             .await
-            .unwrap_or_else(|error| panic!("{what}: {error}"))
+            .unwrap_or_else(|error| {
+                panic!(
+                    "{what} at height {observed} (fence {}): {error}",
+                    published.fence.revision
+                )
+            })
             .unwrap_or_else(|| panic!("{what}: missing post at the publication fence"));
         assert_eq!(opened, plaintext, "{what}");
     }

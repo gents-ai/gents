@@ -1,5 +1,6 @@
 pub mod defra_query;
 pub mod defra_write;
+pub mod pack_data;
 pub mod ux_data;
 
 pub(crate) fn into_datastore_tool_error<E, F>(error: E, inner: F) -> gents_loop::tool::ToolError
