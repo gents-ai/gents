@@ -195,30 +195,66 @@ theorem changed_retained_intent_cannot_renew (fresh expired : Bool) :
 
 /-- The native grant owner records provenance before granting OperatorUser
 and Node administration. A decision reports success only after those owners
-complete; no request status itself grants authority. Rejected or revoked
-identities require a new request, never a replay of the old request. -/
+complete; no request status itself grants authority. Approving a pending
+request requires the request's signing window to still be fresh; rejected or
+revoked identities require a new request, never a replay of the old request. -/
 def settleRequest (before : AccessRequestState) (decision : AccessDecision)
-    (nativeAuthority effectsComplete : Bool) : AccessRequestState :=
+    (requestFresh nativeAuthority effectsComplete : Bool) : AccessRequestState :=
   if !nativeAuthority || !effectsComplete then before
   else match before, decision with
-    | .pending, .approve => .approved
+    | .pending, .approve => if requestFresh then .approved else .pending
     | .pending, .reject => .rejected
     | .pending, .revoke => .revoked
     | .approved, .revoke => .revoked
     | state, _ => state
 
+/-- When a node settles one request for a client, every other pending request
+for that same client is settled so stale retries cannot stay pending behind a
+settled decision. Rejecting one request settles only expired siblings, leaving
+a fresh sibling pending. -/
+def settleSibling (siblingState : AccessRequestState) (sameClient differentRequest : Bool)
+    (decision : AccessDecision) (siblingFresh : Bool) : AccessRequestState :=
+  if !sameClient || !differentRequest || siblingState != .pending then siblingState
+  else match decision with
+    | .approve => .rejected
+    | .revoke => .revoked
+    | .reject => if siblingFresh then .pending else .rejected
+
+/-- A pending request whose signing window has elapsed can no longer be
+approved, so operator listings omit it. Settled requests stay visible. -/
+def listedRequest (state : AccessRequestState) (fresh : Bool) : Bool :=
+  state != .pending || fresh
+
 def requestStateToken : AccessRequestState → String
   | .pending => "pending" | .approved => "approved"
   | .rejected => "rejected" | .revoked => "revoked"
 
+theorem expired_pending_request_cannot_be_approved (nativeAuthority effectsComplete : Bool) :
+    settleRequest .pending .approve false nativeAuthority effectsComplete = .pending := by
+  cases nativeAuthority <;> cases effectsComplete <;> rfl
+
+theorem approval_settles_pending_siblings (siblingFresh : Bool) :
+    settleSibling .pending true true .approve siblingFresh = .rejected := rfl
+
+theorem revocation_settles_pending_siblings (siblingFresh : Bool) :
+    settleSibling .pending true true .revoke siblingFresh = .revoked := rfl
+
+theorem decision_leaves_other_clients_untouched (siblingState : AccessRequestState)
+    (differentRequest : Bool) (decision : AccessDecision) (siblingFresh : Bool) :
+    settleSibling siblingState false differentRequest decision siblingFresh = siblingState := by
+  simp [settleSibling]
+
+theorem expired_pending_request_is_not_listed :
+    listedRequest .pending false = false := rfl
+
 theorem replay_cannot_restore_revoked_access (decision : AccessDecision)
-    (authority completed : Bool) :
-    settleRequest .revoked decision authority completed = .revoked := by
+    (fresh authority completed : Bool) :
+    settleRequest .revoked decision fresh authority completed = .revoked := by
   cases decision <;> simp [settleRequest]
 
 theorem failed_effects_never_report_approval (state : AccessRequestState)
-    (decision : AccessDecision) (authority : Bool) :
-    settleRequest state decision authority false = state := by simp [settleRequest]
+    (decision : AccessDecision) (fresh authority : Bool) :
+    settleRequest state decision fresh authority false = state := by simp [settleRequest]
 
 open RuntimeConnectionObservation (Status) in
 /-- A client waiting on a node it has never connected to asks again while it
@@ -229,7 +265,7 @@ theorem denied_request_leaves_waiting (state : Identity.Household.State)
     (refused : admitted state client delegation now nativeRead = false) :
     recheckDue true (some .pending) (some Status.refused) = true ∧
     (observe state client delegation now nativeRead true
-      (some (settleRequest .pending .reject true true))).phase = .rejected := by
+      (some (settleRequest .pending .reject true true true))).phase = .rejected := by
   simp [recheckDue, observe, settleRequest, waiting, refused]
 
 /-- A declined client holds no access: an observation that shows it
@@ -302,7 +338,7 @@ theorem decided_request_is_not_polled (status : Option Status) (hasRequest : Boo
 nothing, and a later owner approval admits it. -/
 theorem rejected_client_can_ask_again :
     let declined := observe initial desktop signed 10 true true
-      (some (settleRequest .pending .reject true true))
+      (some (settleRequest .pending .reject true true true))
     declined.phase = .rejected ∧
       (request declined).phase = .requesting ∧
       admitted initial (request declined) signed 10 true = false ∧

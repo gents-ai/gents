@@ -85,6 +85,7 @@ impl ClientAccessState {
     pub fn settle(
         self,
         decision: ClientAccessDecision,
+        request_fresh: bool,
         native_authority: bool,
         effects_complete: bool,
     ) -> Self {
@@ -92,11 +93,44 @@ impl ClientAccessState {
             return self;
         }
         match (self, decision) {
-            (Self::Pending, ClientAccessDecision::Approve) => Self::Approved,
+            (Self::Pending, ClientAccessDecision::Approve) => {
+                if request_fresh {
+                    Self::Approved
+                } else {
+                    Self::Pending
+                }
+            }
             (Self::Pending, ClientAccessDecision::Reject) => Self::Rejected,
             (Self::Pending | Self::Approved, ClientAccessDecision::Revoke) => Self::Revoked,
             (state, _) => state,
         }
+    }
+
+    pub fn settle_sibling(
+        self,
+        same_client: bool,
+        different_request: bool,
+        decision: ClientAccessDecision,
+        sibling_fresh: bool,
+    ) -> Self {
+        if !same_client || !different_request || self != Self::Pending {
+            return self;
+        }
+        match decision {
+            ClientAccessDecision::Approve => Self::Rejected,
+            ClientAccessDecision::Revoke => Self::Revoked,
+            ClientAccessDecision::Reject => {
+                if sibling_fresh {
+                    Self::Pending
+                } else {
+                    Self::Rejected
+                }
+            }
+        }
+    }
+
+    pub fn listed(self, fresh: bool) -> bool {
+        self != Self::Pending || fresh
     }
 }
 

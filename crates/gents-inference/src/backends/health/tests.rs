@@ -203,6 +203,92 @@ fn backend_fields_refine_the_modeled_probe_revision() {
     );
 }
 
+#[test]
+fn recovery_probe_schedule_follows_the_lean_model() {
+    use gents_lean_vocab::families::backend_probe_schedule_recovery_select as wire;
+
+    wire::replay(|input: &wire::RecoverySelectInput| {
+        ProbeSchedule::should_probe_with_recovery(
+            input.known_present,
+            input.enabled,
+            input.periodic,
+            input.needs_recovery,
+            input.credentials_changed,
+            input.recovery_backoff_due,
+        )
+    });
+}
+
+#[test]
+fn credentials_required_backend_backs_off_until_interval_or_credential_change() {
+    let mut oauth = backend("claude-max", "https://api.anthropic.com".into());
+    oauth.provider_kind = crate::backends::provider::BackendProviderKind::ClaudeCliSubscription;
+    oauth.auth = gents_documents::BackendAuth::NodeOAuth { account_ref: None };
+
+    let mut schedule = ProbeSchedule::default();
+    let now = Utc::now();
+    let base = Duration::from_secs(60);
+    let mut health = RapidHashMap::default();
+    health.insert(
+        oauth.backend_id.clone(),
+        BackendHealthSnapshot {
+            backend_id: oauth.backend_id.clone(),
+            state: BackendHealthState::CredentialsRequired,
+            failure_count: 1,
+            last_probe_at: now - chrono::Duration::seconds(60),
+            last_error: Some("refresh token revoked".into()),
+            configuration_fingerprint: None,
+        },
+    );
+
+    // Seed schedule so backend is known.
+    let _ = schedule.select_for_cycle(
+        std::slice::from_ref(&oauth),
+        false,
+        false,
+        &health,
+        now,
+        base,
+    );
+
+    // 1 minute later on a periodic tick: skipped (< 5 minute backoff).
+    let skipped = schedule.select_for_cycle(
+        std::slice::from_ref(&oauth),
+        true,
+        false,
+        &health,
+        now,
+        base,
+    );
+    assert!(
+        skipped.is_empty(),
+        "credentials_required must skip 1/min periodic tick"
+    );
+
+    // Credential change wakes immediately.
+    let cred_wake = schedule.select_for_cycle(
+        std::slice::from_ref(&oauth),
+        false,
+        true,
+        &health,
+        now,
+        base,
+    );
+    assert!(cred_wake.contains("claude-max"));
+
+    // Once backoff elapses (5 minutes for failure_count=1), periodic tick re-probes.
+    let later = now + chrono::Duration::minutes(5);
+    let backoff_due = schedule.select_for_cycle(
+        std::slice::from_ref(&oauth),
+        true,
+        false,
+        &health,
+        later,
+        base,
+    );
+    assert!(backoff_due.contains("claude-max"));
+}
+
 fn backend(backend_id: &str, endpoint: String) -> InferenceBackend {
     InferenceBackend {
         physical_doc_id: None,

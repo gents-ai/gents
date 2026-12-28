@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::http::router::RuntimeHttpState;
-use crate::http_client::{http_get_json, normalize_optional_string};
+use crate::http_client::normalize_optional_string;
 
 const INITIAL_GATE_SNAPSHOT_WAIT: Duration = Duration::from_millis(500);
 
@@ -50,11 +50,12 @@ pub fn p2p_replicator_rows(
 }
 
 pub async fn load_collection_name_by_id(
-    client: &net::http::Client,
+    graphql: &GraphqlEndpoint,
     api_base: &str,
 ) -> BTreeMap<String, String> {
-    let Ok(collections) = http_get_json::<Vec<Value>>(
-        client.get(format!("{api_base}/collections?get_inactive=true")),
+    let Ok(collections) = get_authorized_json::<Vec<Value>>(
+        graphql,
+        &format!("{api_base}/collections?get_inactive=true"),
     )
     .await
     else {
@@ -169,7 +170,24 @@ pub async fn load_runtime_http_p2p_status(
             .await;
         }
     }
-    let mut p2p = load_live_http_p2p_status(state.home.as_deref().map(Path::new), reader).await;
+    let mut p2p =
+        match fetch_transport_p2p_status(state.home.as_deref().map(Path::new), reader).await {
+            Ok(status) => status,
+            Err(error) => {
+                let runtime_state =
+                    recorded_runtime_state(state.home.as_deref().map(Path::new), reader)
+                        .await
+                        .ok()
+                        .flatten();
+                let mut status = persisted_p2p_status(runtime_state.as_ref());
+                if let Some(map) = status.as_object_mut() {
+                    map.insert("p2p_broadcast_state".to_string(), Value::Null);
+                    map.insert("p2p_broadcast_note".to_string(), Value::Null);
+                    map.insert("p2p_error".to_string(), Value::String(error.to_string()));
+                }
+                status
+            }
+        };
     if let Some(admission) = state.p2p_admission.as_ref() {
         if let Some(map) = p2p.as_object_mut() {
             map.insert("p2p_admission".to_string(), admission.to_json());
@@ -345,6 +363,24 @@ async fn fetch_shareable_address_or_disabled(
 }
 
 pub async fn fetch_live_http_p2p_status(
+    home: Option<&Path>,
+    graphql: &GraphqlEndpoint,
+) -> Result<Value> {
+    if let Ok(status_url) = crate::readiness::runtime_status_url(graphql) {
+        if let Ok(status) = get_authorized_json::<Value>(graphql, &status_url).await {
+            if let Some(p2p) = status.get("p2p").filter(|value| {
+                value.is_object()
+                    && value.get("enabled").is_some()
+                    && value.get("p2p_error").is_none_or(|error| error.is_null())
+            }) {
+                return Ok(p2p.clone());
+            }
+        }
+    }
+    fetch_transport_p2p_status(home, graphql).await
+}
+
+async fn fetch_transport_p2p_status(
     home: Option<&Path>,
     graphql: &GraphqlEndpoint,
 ) -> Result<Value> {

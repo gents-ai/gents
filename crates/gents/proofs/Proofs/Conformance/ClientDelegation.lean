@@ -46,6 +46,7 @@ def clientGraph : Family GraphInput Bool where
 structure AccessDecisionInput where
   before : String
   decision : String
+  requestFresh : Bool
   nativeAuthority : Bool
   effectsComplete : Bool
   deriving ToJson
@@ -54,8 +55,10 @@ structure AccessDecisionInput where
 def accessDecision : Family AccessDecisionInput String where
   inputs := ["pending", "approved", "rejected", "revoked"].flatMap fun before =>
     ["approve", "reject", "revoke"].flatMap fun decision =>
-      [false, true].flatMap fun nativeAuthority =>
-        [false, true].map fun effectsComplete => { before, decision, nativeAuthority, effectsComplete }
+      [false, true].flatMap fun requestFresh =>
+        [false, true].flatMap fun nativeAuthority =>
+          [false, true].map fun effectsComplete =>
+            { before, decision, requestFresh, nativeAuthority, effectsComplete }
   model := fun i =>
     let before := match i.before with
       | "approved" => ClientRuntimeAccess.AccessRequestState.approved
@@ -64,7 +67,50 @@ def accessDecision : Family AccessDecisionInput String where
       | "approve" => ClientRuntimeAccess.AccessDecision.approve
       | "reject" => .reject | _ => .revoke
     ClientRuntimeAccess.requestStateToken <|
-      ClientRuntimeAccess.settleRequest before decision i.nativeAuthority i.effectsComplete
+      ClientRuntimeAccess.settleRequest before decision i.requestFresh i.nativeAuthority
+        i.effectsComplete
+
+structure AccessSiblingInput where
+  siblingState : String
+  sameClient : Bool
+  differentRequest : Bool
+  decision : String
+  siblingFresh : Bool
+  deriving ToJson
+
+@[conformance_family]
+def accessSiblingSettlement : Family AccessSiblingInput String where
+  inputs := ["pending", "approved", "rejected", "revoked"].flatMap fun siblingState =>
+    [false, true].flatMap fun sameClient =>
+      [false, true].flatMap fun differentRequest =>
+        ["approve", "reject", "revoke"].flatMap fun decision =>
+          [false, true].map fun siblingFresh =>
+            { siblingState, sameClient, differentRequest, decision, siblingFresh }
+  model := fun i =>
+    let siblingState := match i.siblingState with
+      | "approved" => ClientRuntimeAccess.AccessRequestState.approved
+      | "rejected" => .rejected | "revoked" => .revoked | _ => .pending
+    let decision := match i.decision with
+      | "approve" => ClientRuntimeAccess.AccessDecision.approve
+      | "reject" => .reject | _ => .revoke
+    ClientRuntimeAccess.requestStateToken <|
+      ClientRuntimeAccess.settleSibling siblingState i.sameClient i.differentRequest decision
+        i.siblingFresh
+
+structure AccessListedInput where
+  state : String
+  fresh : Bool
+  deriving ToJson
+
+@[conformance_family]
+def accessListedRequest : Family AccessListedInput Bool where
+  inputs := ["pending", "approved", "rejected", "revoked"].flatMap fun state =>
+    [false, true].map fun fresh => { state, fresh }
+  model := fun i =>
+    let state := match i.state with
+      | "approved" => ClientRuntimeAccess.AccessRequestState.approved
+      | "rejected" => .rejected | "revoked" => .revoked | _ => .pending
+    ClientRuntimeAccess.listedRequest state i.fresh
 
 
 /-- A saved answer token, as the client journal writes it. -/

@@ -446,6 +446,7 @@ impl P2pTool {
                 .map(|entry| CurrentAuthorization {
                     network_id: entry.revision.network_id.clone(),
                     member_did: entry.request.candidate_did.clone(),
+                    member_peer: entry.request.candidate_peer.clone(),
                     sequence: entry.revision.sequence,
                 })
         });

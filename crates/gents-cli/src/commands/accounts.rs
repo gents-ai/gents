@@ -141,11 +141,45 @@ fn provider_kind_name(backend: &InferenceBackend) -> String {
         .unwrap_or_default()
 }
 
+/// Lean `AccountListing.accountStatus`.
+pub(crate) fn account_status(
+    enabled: bool,
+    token_fresh: bool,
+    probe_credentials_required: bool,
+) -> &'static str {
+    if !enabled {
+        "disabled"
+    } else if probe_credentials_required {
+        "credentials_required"
+    } else if !token_fresh {
+        "expired"
+    } else {
+        "enabled"
+    }
+}
+
 pub(crate) async fn account_rows(
     access: &ConfigAccess,
     node_did: &str,
     provider: Option<&str>,
     now: chrono::DateTime<chrono::Utc>,
+) -> Result<Vec<AccountRow>> {
+    account_rows_with_probes(
+        access,
+        node_did,
+        provider,
+        now,
+        &std::collections::BTreeMap::new(),
+    )
+    .await
+}
+
+async fn account_rows_with_probes(
+    access: &ConfigAccess,
+    node_did: &str,
+    provider: Option<&str>,
+    now: chrono::DateTime<chrono::Utc>,
+    runtime_probes: &std::collections::BTreeMap<String, Value>,
 ) -> Result<Vec<AccountRow>> {
     let snapshot = snapshot(access, node_did).await?;
     let refusals = standing_refusals(access, node_did, &snapshot.profiles, now).await?;
@@ -168,23 +202,34 @@ pub(crate) async fn account_rows(
         let usage = kind
             .filter(|_| account.enabled)
             .map(|kind| usage_view(None, kind, now));
+        let bound_backends = snapshot.account_backends(account);
+        let probe_credentials_required = bound_backends.iter().any(|backend_id| {
+            runtime_probes
+                .get(*backend_id)
+                .and_then(|probe| probe.get("state"))
+                .and_then(Value::as_str)
+                == Some(
+                    gents_inference::backends::health::BackendHealthState::CredentialsRequired
+                        .as_str(),
+                )
+        });
+        let status = account_status(
+            account.enabled,
+            account.access_token_expires_at > now,
+            probe_credentials_required,
+        );
         rows.push(AccountRow {
             provider: account.provider.clone(),
             label: account.label.clone(),
             identity: account.identity.clone(),
             plan: account.plan.clone(),
-            status: if account.enabled {
-                "enabled"
-            } else {
-                "disabled"
-            }
-            .to_owned(),
+            status: status.to_owned(),
             default: account.default,
             credential_id: Some(account.credential_id.clone()),
             account_ref: account.account_ref.clone(),
             backend_id: None,
             profiles: snapshot.account_profiles(account),
-            refusals: refused_on(&snapshot.account_backends(account)),
+            refusals: refused_on(&bound_backends),
             usage,
             read: None,
         });
@@ -281,7 +326,14 @@ pub(crate) async fn list_with_usage(
             None
         }
     };
-    let mut rows = account_rows(access, node_did, provider, now).await?;
+    let runtime_probes = match access {
+        ConfigAccess::Graphql(graphql) => {
+            crate::commands::status::load_runtime_backend_probes(graphql, node_did).await
+        }
+        ConfigAccess::Local(_) => std::collections::BTreeMap::new(),
+    };
+    let mut rows =
+        account_rows_with_probes(access, node_did, provider, now, &runtime_probes).await?;
     if let Some(reads) = reads {
         attach_reads(&mut rows, &reads, node_did);
     }
@@ -664,5 +716,17 @@ mod tests {
             ..snapshot
         };
         assert_eq!(unserved.client_versions_sent(&unserved.accounts[0]), [None]);
+    }
+
+    #[test]
+    fn account_listing_status_follows_the_lean_model() {
+        gents_lean_vocab::families::account_listing_contracts_status::replay(|input| {
+            account_status(
+                input.enabled,
+                input.token_fresh,
+                input.probe_credentials_required,
+            )
+            .to_owned()
+        });
     }
 }

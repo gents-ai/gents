@@ -38,6 +38,42 @@ def shouldProbe (known : List ProbeConfiguration) (current : ProbeConfiguration)
     (periodic : Bool) : Bool :=
   current.enabled && (periodic || !known.contains current)
 
+/-- Whether an enabled backend is due on a scheduled wake when account recovery
+backoff applies. A backend whose last measured state requires account recovery
+(`credentialsRequired` or `subscriptionNotEntitled`) skips ordinary periodic
+ticks until its configuration or credentials change, or a capped recovery
+backoff interval elapses. -/
+def shouldProbeWithRecovery (known : List ProbeConfiguration) (current : ProbeConfiguration)
+    (periodic needsRecovery credentialsChanged recoveryBackoffDue : Bool) : Bool :=
+  current.enabled &&
+    (!known.contains current ||
+      credentialsChanged ||
+      (periodic && (!needsRecovery || recoveryBackoffDue)))
+
+theorem recovery_backend_skips_ordinary_periodic_tick (known : List ProbeConfiguration)
+    (current : ProbeConfiguration) (present : known.contains current = true) :
+    shouldProbeWithRecovery known current true true false false = false := by
+  simp [shouldProbeWithRecovery, present]
+
+theorem credential_change_probes_recovery_backend (known : List ProbeConfiguration)
+    (current : ProbeConfiguration) (periodic recoveryBackoffDue : Bool)
+    (enabled : current.enabled = true) :
+    shouldProbeWithRecovery known current periodic true true recoveryBackoffDue = true := by
+  simp [shouldProbeWithRecovery, enabled]
+
+theorem recovery_backoff_due_probes_on_periodic (known : List ProbeConfiguration)
+    (current : ProbeConfiguration) (credentialsChanged : Bool)
+    (enabled : current.enabled = true) :
+    shouldProbeWithRecovery known current true true credentialsChanged true = true := by
+  simp [shouldProbeWithRecovery, enabled]
+
+theorem should_probe_with_recovery_agrees_when_healthy (known : List ProbeConfiguration)
+    (current : ProbeConfiguration) (periodic : Bool) :
+    shouldProbeWithRecovery known current periodic false false false =
+      shouldProbe known current periodic := by
+  cases current.enabled <;> cases known.contains current <;> cases periodic <;>
+    simp [shouldProbeWithRecovery, shouldProbe]
+
 def scheduledProbes (known current : List ProbeConfiguration) (periodic : Bool) : List Nat :=
   (current.filter (shouldProbe known · periodic)).map (·.backendId)
 

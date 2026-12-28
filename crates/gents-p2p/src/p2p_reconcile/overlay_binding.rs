@@ -14,6 +14,7 @@ use super::templates::{
 pub struct RevisionFact {
     pub sequence: u64,
     pub active: bool,
+    pub member_peer: String,
     pub issued_at: i64,
     pub expires_at: i64,
 }
@@ -22,6 +23,7 @@ pub struct RevisionFact {
 pub struct OverlayBinding {
     pub network_id: String,
     pub member_did: String,
+    pub member_peer: String,
     pub sequence: u64,
 }
 
@@ -29,6 +31,7 @@ pub struct OverlayBinding {
 pub struct CurrentAuthorization {
     pub network_id: String,
     pub member_did: String,
+    pub member_peer: String,
     pub sequence: u64,
 }
 
@@ -40,6 +43,7 @@ pub fn binding_is_current(
     let current_sequence = current.sequence;
     if binding.network_id != current.network_id
         || binding.member_did != current.member_did
+        || binding.member_peer != current.member_peer
         || binding.sequence > current_sequence
     {
         return false;
@@ -52,6 +56,7 @@ pub fn binding_is_current(
                 binding.sequence <= revision.sequence && revision.sequence <= current_sequence;
             !in_window
                 || (revision.active
+                    && revision.member_peer == binding.member_peer
                     && (revision.sequence == binding.sequence
                         || history.iter().all(|previous| {
                             previous.sequence + 1 != revision.sequence
@@ -150,14 +155,16 @@ impl OverlayRecord {
         let binding = match (
             row["enrollment_network_id"].as_str(),
             row["enrollment_member_did"].as_str(),
+            row["peer_id"].as_str(),
             row["enrollment_sequence"].as_u64(),
         ) {
-            (Some(network), Some(member), Some(sequence))
-                if !network.is_empty() && !member.is_empty() =>
+            (Some(network), Some(member), Some(peer), Some(sequence))
+                if !network.is_empty() && !member.is_empty() && !peer.is_empty() =>
             {
                 Some(OverlayBinding {
                     network_id: network.to_owned(),
                     member_did: member.to_owned(),
+                    member_peer: peer.to_owned(),
                     sequence,
                 })
             }
@@ -259,7 +266,7 @@ async fn member_revisions(
     member_did: &str,
 ) -> anyhow::Result<Vec<RevisionFact>> {
     let query = format!(
-        r#"{{ NetworkAuthorizationRevision(filter: {{network_id: {{_eq: "{}"}}, member_did: {{_eq: "{}"}}}}) {{ sequence kind issued_at authorization_expires_at }} }}"#,
+        r#"{{ NetworkAuthorizationRevision(filter: {{network_id: {{_eq: "{}"}}, member_did: {{_eq: "{}"}}}}) {{ sequence kind member_peer issued_at authorization_expires_at }} }}"#,
         escape_graphql_string(network_id),
         escape_graphql_string(member_did)
     );
@@ -286,6 +293,10 @@ async fn member_revisions(
                     Some("revoked") => false,
                     other => anyhow::bail!("unknown revision kind {other:?}"),
                 },
+                member_peer: row["member_peer"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("revision has no member_peer"))?
+                    .to_owned(),
                 issued_at: time("issued_at")?,
                 expires_at: time("authorization_expires_at")?,
             })
@@ -415,6 +426,7 @@ pub async fn operator_pairing_statuses(access: &ConfigAccess) -> anyhow::Result<
                             .map(|revision| CurrentAuthorization {
                                 network_id: binding.network_id.clone(),
                                 member_did: binding.member_did.clone(),
+                                member_peer: revision.member_peer,
                                 sequence: revision.sequence,
                             })
                     }

@@ -35,6 +35,8 @@ pub enum ClientAccessError {
     Refused,
     #[error("the client access request expired before this runtime retained it")]
     ExpiredUnretained,
+    #[error("the client access request expired before it was approved")]
+    Expired,
     #[error("the client access request has an invalid retained record")]
     Record,
     #[error("the client access operation stopped before it finished")]
@@ -86,6 +88,56 @@ impl RetainedRequest {
             state: serde_json::from_value(json!(self.state))?,
         })
     }
+}
+
+fn request_freshness(request: &ClientAccessRequest, now: DateTime<Utc>) -> (bool, bool) {
+    DateTime::parse_from_rfc3339(&request.issued_at)
+        .ok()
+        .zip(DateTime::parse_from_rfc3339(&request.expires_at).ok())
+        .map(|(issued, expires)| {
+            let valid = issued < expires && expires - issued <= chrono::Duration::minutes(5);
+            (
+                valid && issued <= now && now < expires,
+                valid && expires <= now,
+            )
+        })
+        .unwrap_or((false, false))
+}
+
+fn client_pending_requests_query(
+    node_did: &str,
+    client_did: &str,
+) -> gents_protocol::document_query::Rendered {
+    Query::select(
+        Selection::doc_id()
+            .field(fields::INTENT_JSON)
+            .field(fields::STATE)
+            .field(fields::NODE_DOC_ID),
+    )
+    .filter(
+        Filter::eq(fields::NODE_DID, node_did)
+            .and(Filter::eq(fields::CLIENT_DID, client_did))
+            .and(Filter::eq(fields::STATE, "pending")),
+    )
+    .render()
+}
+
+fn retained_many(response: &serde_json::Value) -> Result<Vec<RetainedRequest>, ClientAccessError> {
+    let rows = response["data"]["ClientRuntimeAccessRequest"]
+        .as_array()
+        .ok_or(ClientAccessError::Record)?;
+    rows.iter()
+        .cloned()
+        .map(serde_json::from_value)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(Into::into)
+}
+
+fn state_token(state: ClientAccessState) -> Result<String, ClientAccessError> {
+    serde_json::to_value(state)?
+        .as_str()
+        .map(str::to_owned)
+        .ok_or(ClientAccessError::Record)
 }
 
 fn request_query(request_id: &str) -> gents_protocol::document_query::Rendered {
@@ -271,17 +323,7 @@ impl ClientAccessOwner {
             .as_ref()
             == Some(&request);
         let now = Utc::now();
-        let (fresh, expired) = DateTime::parse_from_rfc3339(&request.issued_at)
-            .ok()
-            .zip(DateTime::parse_from_rfc3339(&request.expires_at).ok())
-            .map(|(issued, expires)| {
-                let valid = issued < expires && expires - issued <= chrono::Duration::minutes(5);
-                (
-                    valid && issued <= now && now < expires,
-                    valid && expires <= now,
-                )
-            })
-            .unwrap_or((false, false));
+        let (fresh, expired) = request_freshness(&request, now);
         let signature = crate::identity::verify_did_signature(
             &request.client_did,
             &request.signing_payload()?,
@@ -311,6 +353,21 @@ impl ClientAccessOwner {
             }
             return existing.receipt();
         }
+        let prior_pending = retained_many(
+            &runtime
+                .read_for_decision(&client_pending_requests_query(
+                    &request.node_did,
+                    &request.client_did,
+                ))
+                .await?,
+        )?;
+        let supersede_queries: Vec<_> = prior_pending
+            .iter()
+            .filter(|row| row.node_doc_id == node_doc_id)
+            .map(|row| {
+                Update::doc(&row.doc_id, Input::new().set(fields::STATE, "rejected")).render()
+            })
+            .collect();
         let input = json!({
             "request_id": request.request_id, "node_did": request.node_did, "client_did": request.client_did,
             "intent_json": serde_json::to_string(&request)?, "state": "pending", "node_doc_id": node_doc_id, "parent_linked": true,
@@ -318,7 +375,11 @@ impl ClientAccessOwner {
         runtime.transact_write("client_access.request", |txn| {
             let input = &input;
             let node_doc_id = &node_doc_id;
+            let supersede_queries = &supersede_queries;
             Box::pin(async move {
+                for supersede in supersede_queries {
+                    txn.run(supersede).await?;
+                }
                 let response = txn.execute_client_signed_create(
                     "mutation($input: ClientRuntimeAccessRequestMutationInputArg!) { create_ClientRuntimeAccessRequest(input: $input) { _docID } }",
                     &json!({"input": input}), gents_protocol::schemas::CLIENT_RUNTIME_ACCESS_REQUEST,
@@ -382,8 +443,39 @@ impl ClientAccessOwner {
         if !allowed {
             return Err(ClientAccessError::Refused);
         }
-        let next = receipt.state.settle(decision.decision, true, true);
+        let now = Utc::now();
+        let (request_fresh, _) = request_freshness(&signed, now);
+        if receipt.state == ClientAccessState::Pending
+            && decision.decision == ClientAccessDecision::Approve
+            && !request_fresh
+        {
+            return Err(ClientAccessError::Expired);
+        }
+        let next = receipt
+            .state
+            .settle(decision.decision, request_fresh, true, true);
+        let sibling_updates = self
+            .sibling_settlement_updates(&runtime, &existing, &receipt, decision.decision, now)
+            .await?;
         if next == receipt.state {
+            if !sibling_updates.is_empty()
+                && ((decision.decision == ClientAccessDecision::Approve
+                    && receipt.state == ClientAccessState::Approved)
+                    || (decision.decision == ClientAccessDecision::Revoke
+                        && receipt.state == ClientAccessState::Revoked))
+            {
+                runtime
+                    .transact_write("client_access.settle_siblings", |txn| {
+                        let sibling_updates = &sibling_updates;
+                        Box::pin(async move {
+                            for update in sibling_updates {
+                                txn.run(update).await?;
+                            }
+                            Ok::<_, ClientAccessError>(())
+                        })
+                    })
+                    .await?;
+            }
             return Ok(receipt);
         }
         let member = receipt.client_did.parse()?;
@@ -411,20 +503,23 @@ impl ClientAccessOwner {
                 }
             }
         }
+        let next_token = state_token(next)?;
         let query = Update::doc(
             &existing.doc_id,
-            Input::new().set(
-                fields::STATE,
-                serde_json::to_value(next)?
-                    .as_str()
-                    .ok_or(ClientAccessError::Record)?,
-            ),
+            Input::new().set(fields::STATE, next_token),
         )
         .render();
         let response = runtime
             .transact_write("client_access.settle", |txn| {
                 let query = &query;
-                Box::pin(async move { txn.run(query).await })
+                let sibling_updates = &sibling_updates;
+                Box::pin(async move {
+                    let response = txn.run(query).await?;
+                    for update in sibling_updates {
+                        txn.run(update).await?;
+                    }
+                    Ok::<_, ClientAccessError>(response)
+                })
             })
             .await?;
         if gents_protocol::graphql::graphql_rows_from_response(
@@ -438,6 +533,52 @@ impl ClientAccessOwner {
         }
         receipt.state = next;
         Ok(receipt)
+    }
+
+    async fn sibling_settlement_updates(
+        &self,
+        runtime: &ConfigAccess,
+        existing: &RetainedRequest,
+        receipt: &ClientAccessReceipt,
+        decision: ClientAccessDecision,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<gents_protocol::document_query::Rendered>, ClientAccessError> {
+        let pending_siblings = retained_many(
+            &runtime
+                .read_for_decision(&client_pending_requests_query(
+                    &receipt.node_did,
+                    &receipt.client_did,
+                ))
+                .await?,
+        )?;
+        let mut updates = Vec::new();
+        for sibling in pending_siblings {
+            if sibling.node_doc_id != existing.node_doc_id {
+                continue;
+            }
+            let Ok(sibling_request) = sibling.request() else {
+                continue;
+            };
+            let Ok(sibling_state) =
+                serde_json::from_value::<ClientAccessState>(json!(sibling.state))
+            else {
+                continue;
+            };
+            let (sibling_fresh, _) = request_freshness(&sibling_request, now);
+            let next_sibling = sibling_state.settle_sibling(
+                sibling_request.client_did == receipt.client_did,
+                sibling_request.request_id != receipt.request_id,
+                decision,
+                sibling_fresh,
+            );
+            if next_sibling != sibling_state {
+                let token = state_token(next_sibling)?;
+                updates.push(
+                    Update::doc(&sibling.doc_id, Input::new().set(fields::STATE, token)).render(),
+                );
+            }
+        }
+        Ok(updates)
     }
 }
 
@@ -497,23 +638,27 @@ pub async fn list_requests(
     let response = access.read(&query).await?;
     let retained: Vec<RetainedRequest> =
         serde_json::from_value(response["data"]["ClientRuntimeAccessRequest"].clone())?;
-    retained
-        .iter()
-        .map(|row| {
-            let request = row.request()?;
-            if request.node_did != node_did
-                || !crate::identity::verify_did_signature(
-                    &request.client_did,
-                    &request.signing_payload()?,
-                    &request.signature,
-                )
-                .unwrap_or(false)
-            {
-                return Err(ClientAccessError::Record);
-            }
-            row.receipt()
-        })
-        .collect()
+    let now = Utc::now();
+    let mut receipts = Vec::with_capacity(retained.len());
+    for row in &retained {
+        let request = row.request()?;
+        if request.node_did != node_did
+            || !crate::identity::verify_did_signature(
+                &request.client_did,
+                &request.signing_payload()?,
+                &request.signature,
+            )
+            .unwrap_or(false)
+        {
+            return Err(ClientAccessError::Record);
+        }
+        let receipt = row.receipt()?;
+        let (fresh, _) = request_freshness(&request, now);
+        if receipt.state.listed(fresh) {
+            receipts.push(receipt);
+        }
+    }
+    Ok(receipts)
 }
 
 #[cfg(all(test, feature = "embedded-node"))]

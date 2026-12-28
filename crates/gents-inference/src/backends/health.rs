@@ -78,6 +78,13 @@ impl BackendHealthState {
         )
     }
 
+    pub fn needs_account_recovery(self) -> bool {
+        matches!(
+            self,
+            Self::CredentialsRequired | Self::SubscriptionNotEntitled
+        )
+    }
+
     pub fn readiness_reason(
         self,
     ) -> Option<gents_protocol::node_readiness::AgentReadinessUnavailableReason> {

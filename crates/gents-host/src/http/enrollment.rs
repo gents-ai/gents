@@ -4,7 +4,8 @@ use anyhow::Result;
 use chrono::Utc;
 use gents::defra_node::Node as EmbeddedNode;
 use gents_protocol::enrollment::{
-    EnrollmentOfferRecord, EnrollmentOperatorDecisionCommand, EnrollmentOperatorQueryCommand,
+    EnrollmentCandidateRequestCommand, EnrollmentOfferRecord, EnrollmentOperatorDecisionCommand,
+    EnrollmentOperatorQueryCommand, EnrollmentRequestRecord,
 };
 use gents_store::identity::NodeIdentity;
 use nuclei::sync::RwLock;
@@ -67,6 +68,47 @@ impl EnrollmentDecisionService {
         .await?;
         let projection = self.store.load_projection().await?;
         gents_p2p::p2p_reconcile::operator_query_view(projection, &command.query, now)
+    }
+
+    pub async fn submit_request(
+        &self,
+        command: &EnrollmentCandidateRequestCommand,
+    ) -> Result<EnrollmentRequestRecord> {
+        gents_store::local::document_acp::ensure_enrollment(
+            &self.node,
+            gents_store::local::document_acp::EnrollmentRequest::Decision,
+        )
+        .await?;
+        let now = Utc::now();
+        command.validate_at(now)?;
+        anyhow::ensure!(
+            command.admin_did == self.identity.did(),
+            "operator request signer does not own this runtime"
+        );
+        anyhow::ensure!(
+            self.identity
+                .verify(
+                    &command.admin_did,
+                    &command.signing_payload(),
+                    &command.admin_sig,
+                )
+                .await?,
+            "operator request signature is invalid"
+        );
+        gents_p2p::p2p_reconcile::consume_operator_nonce(
+            &self.node,
+            &command.admin_did,
+            &command.nonce,
+            now,
+        )
+        .await?;
+        gents_p2p::p2p_reconcile::enrollment_candidate::request_enrollment_named(
+            &self.node,
+            self.identity.as_ref(),
+            command.offer_token.trim(),
+            command.candidate_name.clone(),
+        )
+        .await
     }
 }
 

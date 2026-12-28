@@ -90,4 +90,23 @@ theorem write_without_email_keeps_the_listing (stored : Stored) (token : String)
     summary (write stored token claim) = summary stored := by
   simp [write, summary, none]
 
+/-- What status a listing shows for an OAuth account: disabled stays disabled,
+a live runtime probe reporting credentials required overrides enabled, an
+expired access token on an enabled account reports expired, otherwise enabled. -/
+def accountStatus (enabled tokenFresh probeCredentialsRequired : Bool) : String :=
+  if !enabled then "disabled"
+  else if probeCredentialsRequired then "credentials_required"
+  else if !tokenFresh then "expired"
+  else "enabled"
+
+theorem disabled_account_is_disabled (tokenFresh probeCredentialsRequired : Bool) :
+    accountStatus false tokenFresh probeCredentialsRequired = "disabled" := rfl
+
+theorem expired_enabled_account_is_expired :
+    accountStatus true false false = "expired" := rfl
+
+theorem credentials_required_overrides_fresh_token (tokenFresh : Bool) :
+    accountStatus true tokenFresh true = "credentials_required" := by
+  cases tokenFresh <;> rfl
+
 end AccountListing

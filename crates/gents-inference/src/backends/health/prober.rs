@@ -20,6 +20,7 @@ use super::{AdmittedCallProgress, BackendHealthMap, BackendProberOptions};
 #[derive(Default)]
 pub(super) struct CycleControl<'a> {
     pub(super) schedule: Option<(&'a mut ProbeSchedule, bool)>,
+    pub(super) credentials_changed: bool,
     pub(super) cancel: Option<&'a CancellationToken>,
     pub(super) progress: Option<&'a dyn AdmittedCallProgress>,
 }
@@ -52,6 +53,7 @@ pub(super) async fn run_scheduled_backend_probe_cycle(
 ) -> ProbeCycleOutcome {
     let CycleControl {
         schedule,
+        credentials_changed,
         cancel,
         progress,
     } = control;
@@ -72,8 +74,21 @@ pub(super) async fn run_scheduled_backend_probe_cycle(
             documents.insert(backend.backend_id.clone(), doc);
         }
     }
-    let selected = schedule.map(|(schedule, periodic)| schedule.select(&backends, periodic));
     let now = Utc::now();
+    let selected = match schedule {
+        Some((schedule, periodic)) => {
+            let health_snapshot = health_map.snapshot().await;
+            Some(schedule.select_for_cycle(
+                &backends,
+                periodic,
+                credentials_changed,
+                &health_snapshot,
+                now,
+                options.probe_interval,
+            ))
+        }
+        None => None,
+    };
     let outcome = probe_selected_backends(
         &node,
         client,
@@ -138,7 +153,15 @@ pub fn spawn_backend_prober(
                 tracing::warn!(%error, "backend prober: probing on the interval only");
                 Vec::new()
             });
+    let credential_collection =
+        gents_store::subscription_source::collection_ids(&node, ["OAuthCredential"])
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "backend prober: credential wake subscription unavailable");
+                Vec::new()
+            });
     let mut changes = gents_store::subscription_source::subscribe(&node, backend_collection);
+    let mut credential_changes =
+        gents_store::subscription_source::subscribe(&node, credential_collection);
     nuclei::spawn(async move {
         let client = match gents_protocol::graphql::http_client_builder()
             .and_then(|builder| builder.no_redirect().build())
@@ -155,18 +178,24 @@ pub fn spawn_backend_prober(
         let mut schedule = ProbeSchedule::default();
 
         loop {
-            let periodic = nuclei::select! {
+            let (periodic, credentials_changed) = nuclei::select! {
                 biased;
                 _ = cancel.cancelled() => {
                     tracing::debug!("backend prober cancelled");
                     return;
                 }
-                _ = ticker.tick() => true,
+                _ = ticker.tick() => (true, false),
                 batch = changes.recv() => {
                     if batch.is_none() {
                         return;
                     }
-                    false
+                    (false, false)
+                }
+                batch = credential_changes.recv() => {
+                    if batch.is_none() {
+                        return;
+                    }
+                    (false, true)
                 }
             };
             let outcome = run_scheduled_backend_probe_cycle(
@@ -177,6 +206,7 @@ pub fn spawn_backend_prober(
                 &node_did,
                 CycleControl {
                     schedule: Some((&mut schedule, periodic)),
+                    credentials_changed,
                     cancel: Some(&cancel),
                     progress: Some(progress.as_ref()),
                 },

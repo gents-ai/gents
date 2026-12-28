@@ -183,6 +183,81 @@ impl EnrollmentOperatorQueryCommand {
     }
 }
 
+/// Short-lived signed command instructing a local headless runtime to verify
+/// an enrollment offer and submit a candidate request to the offering peer.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EnrollmentCandidateRequestCommand {
+    pub protocol_version: u8,
+    pub offer_token: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_name: Option<String>,
+    pub admin_did: String,
+    pub issued_at: String,
+    pub nonce: String,
+    pub admin_sig: Vec<u8>,
+}
+
+impl EnrollmentCandidateRequestCommand {
+    pub fn signing_payload(&self) -> Vec<u8> {
+        let version = self.protocol_version.to_string();
+        canonical_domain_payload(
+            super::OPERATOR_REQUEST_COMMAND_SIGNATURE_DOMAIN,
+            [
+                version.as_str(),
+                &self.offer_token,
+                self.candidate_name.as_deref().unwrap_or(""),
+                &self.admin_did,
+                &self.issued_at,
+                &self.nonce,
+            ],
+        )
+    }
+
+    pub fn validate_at(&self, now: DateTime<Utc>) -> Result<()> {
+        if self.protocol_version != ENROLLMENT_PROTOCOL_VERSION {
+            return Err(EnrollmentError::UnsupportedOperatorQueryVersion {
+                version: self.protocol_version,
+            });
+        }
+        for (name, value) in [
+            ("offer_token", self.offer_token.as_str()),
+            ("admin_did", self.admin_did.as_str()),
+            ("issued_at", self.issued_at.as_str()),
+            ("nonce", self.nonce.as_str()),
+        ] {
+            if value.trim().is_empty() || value.chars().any(char::is_control) {
+                return Err(EnrollmentError::OperatorQueryControlCharacters { name });
+            }
+        }
+        if self.offer_token.len() > super::MAX_OFFER_TOKEN_BYTES {
+            return Err(EnrollmentError::OperatorQueryControlCharacters {
+                name: "offer_token",
+            });
+        }
+        if let Some(name) = self.candidate_name.as_deref() {
+            validate_exact_field("candidate_name", name)?;
+            if name.chars().any(char::is_control) {
+                return Err(EnrollmentError::OperatorQueryControlCharacters {
+                    name: "candidate_name",
+                });
+            }
+        }
+        if self.admin_sig.len() != 64 {
+            return Err(EnrollmentError::OperatorQuerySignatureLength);
+        }
+        let issued = parse_canonical_timestamp("operator request issued_at", &self.issued_at)?
+            .with_timezone(&Utc);
+        match signed_command_staleness(issued, now) {
+            Some(SignedCommandStaleness::FromFuture) => {
+                Err(EnrollmentError::OperatorQueryFromFuture)
+            }
+            Some(SignedCommandStaleness::Expired) => Err(EnrollmentError::OperatorQueryExpired),
+            None => Ok(()),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -205,5 +280,31 @@ mod tests {
         assert_ne!(pending, members);
         assert_ne!(pending, history);
         assert_ne!(members, history);
+    }
+
+    #[test]
+    fn candidate_request_command_binds_offer_and_candidate_name() {
+        let now = DateTime::parse_from_rfc3339("2026-11-05T00:00:10Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let mut command = EnrollmentCandidateRequestCommand {
+            protocol_version: ENROLLMENT_PROTOCOL_VERSION,
+            offer_token: "offer-token-1".into(),
+            candidate_name: Some("studio-2".into()),
+            admin_did: "did:key:operator".into(),
+            issued_at: "2026-11-05T00:00:00Z".into(),
+            nonce: "nonce".into(),
+            admin_sig: vec![0; 64],
+        };
+        command
+            .validate_at(now)
+            .expect("valid candidate request command");
+        let first = command.signing_payload();
+        command.offer_token = "offer-token-2".into();
+        let second = command.signing_payload();
+        command.candidate_name = None;
+        let third = command.signing_payload();
+        assert_ne!(first, second);
+        assert_ne!(second, third);
     }
 }

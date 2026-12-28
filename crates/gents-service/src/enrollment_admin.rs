@@ -1,8 +1,8 @@
 use anyhow::{Context, Result};
 use chrono::{SecondsFormat, Utc};
 use gents_protocol::enrollment::{
-    EnrollmentOperatorAction, EnrollmentOperatorDecisionCommand, EnrollmentOperatorQuery,
-    EnrollmentOperatorQueryCommand, ENROLLMENT_PROTOCOL_VERSION,
+    EnrollmentCandidateRequestCommand, EnrollmentOperatorAction, EnrollmentOperatorDecisionCommand,
+    EnrollmentOperatorQuery, EnrollmentOperatorQueryCommand, ENROLLMENT_PROTOCOL_VERSION,
 };
 use uuid::Uuid;
 
@@ -99,6 +99,56 @@ impl EnrollmentDecisionRejected {
     pub fn in_chain<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a Self> {
         gents_protocol::error_chain::find_source::<Self>(error)
     }
+}
+
+pub async fn submit_enrollment_request(
+    home: &std::path::Path,
+    graphql: &str,
+    offer_token: &str,
+    candidate_name: Option<String>,
+) -> Result<serde_json::Value> {
+    let offer_token = offer_token.trim();
+    anyhow::ensure!(!offer_token.is_empty(), "offer_token must not be empty");
+    let identity = resolve_home_identity(Some(home))
+        .context("loading operator identity for enrollment request")?;
+    let mut url = url::Url::parse(graphql).context("parsing runtime GraphQL endpoint")?;
+    url.set_path("/enrollment/request");
+    url.set_query(None);
+    url.set_fragment(None);
+    let mut command = EnrollmentCandidateRequestCommand {
+        protocol_version: ENROLLMENT_PROTOCOL_VERSION,
+        offer_token: offer_token.to_string(),
+        candidate_name,
+        admin_did: identity.did().to_string(),
+        issued_at: Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true),
+        nonce: Uuid::new_v4().simple().to_string(),
+        admin_sig: Vec::new(),
+    };
+    command.admin_sig = identity
+        .sign(&command.signing_payload())
+        .await
+        .context("signing enrollment candidate request command")?;
+    let response = gents_protocol::graphql::http_client_builder()?
+        .timeout(std::time::Duration::from_secs(30))
+        .build()?
+        .post(url)
+        .json(&command)
+        .send()
+        .await
+        .context("submitting signed enrollment request to live runtime")?;
+    let status = response.status();
+    let body: serde_json::Value = response
+        .json()
+        .await
+        .context("decoding enrollment request response")?;
+    anyhow::ensure!(
+        status.is_success(),
+        "runtime rejected enrollment request ({status}): {}",
+        body.get("error")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("unknown error")
+    );
+    Ok(body)
 }
 
 pub async fn load_pending_enrollments(
@@ -290,7 +340,46 @@ pub async fn approve_verified_client(
         pending.runtime.did(),
         &outcome,
     );
+    retire_rotated_peer_overlays(
+        &pending.approver,
+        &pending.request.candidate_did,
+        &pending.request.candidate_peer,
+    )
+    .await;
     Ok(Some(decided))
+}
+
+/// When a member re-enrolls with a rotated transport peer ID, retire any
+/// superseded application overlays bound to its old peer IDs as the Node
+/// administrator (`Identity.ApplicationPairingAccess.node_administration_reads_and_deletes`).
+async fn retire_rotated_peer_overlays(
+    approver: &gents_store::config_client::ConfigAccess,
+    member_did: &str,
+    current_peer_id: &str,
+) {
+    let Ok(overlays) = approver.list_application_pairings().await else {
+        return;
+    };
+    let mut stale_peers = std::collections::BTreeSet::new();
+    for row in overlays {
+        let same_member = row["enrollment_member_did"].as_str() == Some(member_did);
+        if let Some(peer_id) = row["peer_id"]
+            .as_str()
+            .filter(|peer_id| same_member && *peer_id != current_peer_id)
+        {
+            stale_peers.insert(peer_id.to_owned());
+        }
+    }
+    for peer_id in stale_peers {
+        if let Err(error) = approver.remove_application_pairing(&peer_id).await {
+            tracing::warn!(
+                member_did,
+                stale_peer_id = %peer_id,
+                error = %error,
+                "failed to retire superseded application overlay after peer-ID rotation"
+            );
+        }
+    }
 }
 
 /// Deny or revoke an enrollment as the home's User through the one

@@ -12,9 +12,23 @@ use gents_documents::InferenceBackend;
 use super::oauth::{oauth_credential_for_probe, OAuthProbeContext};
 use super::{
     bounded_probe_error, probe_configuration_fingerprint, probe_event, step_backend,
-    AdmittedCallProgress, BackendHealthEntry, BackendHealthMap, BackendProberOptions, ProbeEvent,
-    ProbeOutcome,
+    AdmittedCallProgress, BackendHealthEntry, BackendHealthMap, BackendHealthSnapshot,
+    BackendProberOptions, ProbeEvent, ProbeOutcome,
 };
+
+/// Upper bound on periodic re-probe backoff for backends awaiting account
+/// recovery (`credentials_required` / `subscription_not_entitled`). A
+/// credential or configuration change still probes immediately.
+const MAX_RECOVERY_BACKOFF: Duration = Duration::from_secs(3600);
+
+pub(super) fn recovery_backoff_interval(base_interval: Duration, failure_count: u32) -> Duration {
+    let shift = failure_count.saturating_sub(1).min(6);
+    let multiplier = 1u32 << shift;
+    base_interval
+        .saturating_mul(5)
+        .saturating_mul(multiplier)
+        .min(MAX_RECOVERY_BACKOFF)
+}
 
 #[derive(Debug, Default)]
 pub struct ProbeCycleOutcome {
@@ -28,20 +42,72 @@ pub(super) struct ProbeSchedule {
 }
 
 impl ProbeSchedule {
+    /// Lean `Proofs.BackendHealth.shouldProbeWithRecovery`.
+    pub(super) fn should_probe_with_recovery(
+        known_present: bool,
+        enabled: bool,
+        periodic: bool,
+        needs_recovery: bool,
+        credentials_changed: bool,
+        recovery_backoff_due: bool,
+    ) -> bool {
+        enabled
+            && (!known_present
+                || credentials_changed
+                || (periodic && (!needs_recovery || recovery_backoff_due)))
+    }
+
+    #[cfg(test)]
     pub(super) fn select(
         &mut self,
         backends: &[InferenceBackend],
         periodic: bool,
     ) -> RapidHashSet<String> {
+        self.select_for_cycle(
+            backends,
+            periodic,
+            false,
+            &RapidHashMap::default(),
+            Utc::now(),
+            Duration::from_secs(60),
+        )
+    }
+
+    pub(super) fn select_for_cycle(
+        &mut self,
+        backends: &[InferenceBackend],
+        periodic: bool,
+        credentials_changed: bool,
+        health: &RapidHashMap<String, BackendHealthSnapshot>,
+        now: DateTime<Utc>,
+        base_interval: Duration,
+    ) -> RapidHashSet<String> {
         let due = backends
             .iter()
-            .filter(|backend| backend.enabled)
             .filter(|backend| {
-                periodic
-                    || self
-                        .known
-                        .get(&backend.backend_id)
-                        .is_none_or(|previous| !same_probe_inputs(previous, backend))
+                let known_present = self
+                    .known
+                    .get(&backend.backend_id)
+                    .is_some_and(|previous| same_probe_inputs(previous, backend));
+                let measured = health.get(&backend.backend_id);
+                let needs_recovery =
+                    measured.is_some_and(|entry| entry.state.needs_account_recovery());
+                let recovery_backoff_due = measured.is_none_or(|entry| {
+                    let backoff = recovery_backoff_interval(base_interval, entry.failure_count);
+                    now.signed_duration_since(entry.last_probe_at)
+                        .to_std()
+                        .is_ok_and(|elapsed| elapsed >= backoff)
+                });
+                let backend_credentials_changed =
+                    credentials_changed && backend.auth.uses_node_oauth();
+                Self::should_probe_with_recovery(
+                    known_present,
+                    backend.enabled,
+                    periodic,
+                    needs_recovery,
+                    backend_credentials_changed,
+                    recovery_backoff_due,
+                )
             })
             .map(|backend| backend.backend_id.clone())
             .collect();

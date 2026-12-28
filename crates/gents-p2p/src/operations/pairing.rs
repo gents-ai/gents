@@ -2,7 +2,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
 use gents_protocol::document_query::{
-    fields::{peer_pairing_applied, peer_pairing_desired},
+    fields::{
+        network_authorization_revision, peer_pairing_applied, peer_pairing_desired, peer_registry,
+    },
     Query, QuerySet, Selection,
 };
 use gents_protocol::enrollment::AuthorizationLease;
@@ -79,12 +81,100 @@ pub async fn list_pairings(
         .await
         .map(|response| graphql_rows_from_response(&response, "PeerPairingApplied"))
         .unwrap_or_default();
+    let peer_dids = load_remote_peer_dids(access).await;
+    let overlays = load_active_overlays_by_peer(access).await;
     Ok(observed_pairings(
         desired,
         &canonical_applied(applied),
+        &peer_dids,
+        &overlays,
         connected_peers,
         now,
     ))
+}
+
+#[derive(Default)]
+struct ActiveOverlaySummary {
+    collections: BTreeSet<String>,
+    profiles: BTreeSet<String>,
+}
+
+async fn load_remote_peer_dids(access: &ConfigAccess) -> BTreeMap<String, String> {
+    let mut by_peer = BTreeMap::<String, String>::new();
+    let registry = Query::select(
+        Selection::new()
+            .field(peer_registry::PEER_ID)
+            .field(peer_registry::NODE_DID),
+    )
+    .render();
+    if let Ok(response) = access.read(&registry).await {
+        for row in graphql_rows_from_response(&response, "PeerRegistry") {
+            if let (Some(peer_id), Some(node_did)) = (
+                optional_string(&row, "peer_id"),
+                optional_string(&row, "node_did"),
+            ) {
+                by_peer.entry(peer_id).or_insert(node_did);
+            }
+        }
+    }
+    let revisions = Query::select(
+        Selection::new()
+            .field(network_authorization_revision::MEMBER_PEER)
+            .field(network_authorization_revision::MEMBER_DID)
+            .field(network_authorization_revision::SEQUENCE)
+            .field(network_authorization_revision::KIND),
+    )
+    .render();
+    if let Ok(response) = access.read(&revisions).await {
+        let mut best = BTreeMap::<String, (i64, String)>::new();
+        for row in graphql_rows_from_response(&response, "NetworkAuthorizationRevision") {
+            if row.get("kind").and_then(Value::as_str) != Some("active") {
+                continue;
+            }
+            let Some(member_peer) = optional_string(&row, "member_peer") else {
+                continue;
+            };
+            let Some(member_did) = optional_string(&row, "member_did") else {
+                continue;
+            };
+            let sequence = row.get("sequence").and_then(Value::as_i64).unwrap_or(0);
+            let replace = best
+                .get(&member_peer)
+                .is_none_or(|(current, _)| sequence >= *current);
+            if replace {
+                best.insert(member_peer, (sequence, member_did));
+            }
+        }
+        for (peer_id, (_, member_did)) in best {
+            by_peer.insert(peer_id, member_did);
+        }
+    }
+    by_peer
+}
+
+async fn load_active_overlays_by_peer(
+    access: &ConfigAccess,
+) -> BTreeMap<String, ActiveOverlaySummary> {
+    let mut by_peer = BTreeMap::<String, ActiveOverlaySummary>::new();
+    let Ok(rows) = operator_pairing_statuses(access).await else {
+        return by_peer;
+    };
+    for row in rows {
+        if row.get("status").and_then(Value::as_str) != Some("active") {
+            continue;
+        }
+        let Some(peer_id) = optional_string(&row, "peer_id") else {
+            continue;
+        };
+        let entry = by_peer.entry(peer_id).or_default();
+        for collection in string_list(&row, "collections") {
+            entry.collections.insert(collection);
+        }
+        if let Some(template) = optional_string(&row, "template") {
+            entry.profiles.insert(template);
+        }
+    }
+    by_peer
 }
 
 fn canonical_applied(rows: Vec<Value>) -> Vec<Applied> {
@@ -120,6 +210,8 @@ fn canonical_applied(rows: Vec<Value>) -> Vec<Applied> {
 fn observed_pairings(
     rows: Vec<Value>,
     applied: &[Applied],
+    peer_dids: &BTreeMap<String, String>,
+    overlays: &BTreeMap<String, ActiveOverlaySummary>,
     connected_peers: &[String],
     now: DateTime<Utc>,
 ) -> Vec<Pairing> {
@@ -181,14 +273,31 @@ fn observed_pairings(
                             remaining_days: lease.remaining_days(),
                         }
                     });
+            let peer_did = peer_dids.get(&peer_id).cloned().or_else(|| {
+                transport_peer_ids
+                    .iter()
+                    .find_map(|id| peer_dids.get(id).cloned())
+            });
+            let (overlay_collections, overlay_profiles) = overlays
+                .get(&peer_id)
+                .map(|summary| {
+                    (
+                        summary.collections.iter().cloned().collect(),
+                        summary.profiles.iter().cloned().collect(),
+                    )
+                })
+                .unwrap_or_default();
             Some(Pairing {
                 peer_id,
                 transport_peer_ids,
+                peer_did,
                 node_did: optional_string(&row, "node_did"),
                 actor_did,
                 collections,
                 replicator_addresses,
                 profiles: string_list(&row, "profiles"),
+                overlay_collections,
+                overlay_profiles,
                 template,
                 created_at: optional_string(&row, "created_at"),
                 updated_at: optional_string(&row, "updated_at"),
@@ -289,4 +398,47 @@ pub async fn remove_application_pairing(
         peer_id: peer_id.to_owned(),
         removed,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn observed_pairings_resolves_remote_peer_did_and_active_overlays() {
+        let now = Utc::now();
+        let rows = vec![json!({
+            "peer_id": "remote-peer-id",
+            "node_did": "did:key:local-owner",
+            "actor_did": "did:key:local-owner",
+            "collections": ["PeerRegistry"],
+            "replicator_addresses": [],
+            "profiles": ["discovery"],
+            "template": "client",
+        })];
+        let peer_dids = BTreeMap::from([(
+            "remote-peer-id".to_string(),
+            "did:key:remote-member".to_string(),
+        )]);
+        let overlays = BTreeMap::from([(
+            "remote-peer-id".to_string(),
+            ActiveOverlaySummary {
+                collections: BTreeSet::from(["Notes".to_string()]),
+                profiles: BTreeSet::from(["app_collections".to_string()]),
+            },
+        )]);
+        let pairings = observed_pairings(rows, &[], &peer_dids, &overlays, &[], now);
+        assert_eq!(pairings.len(), 1);
+        assert_eq!(pairings[0].node_did.as_deref(), Some("did:key:local-owner"));
+        assert_eq!(
+            pairings[0].peer_did.as_deref(),
+            Some("did:key:remote-member")
+        );
+        assert_eq!(pairings[0].overlay_collections, vec!["Notes".to_string()]);
+        assert_eq!(
+            pairings[0].overlay_profiles,
+            vec!["app_collections".to_string()]
+        );
+    }
 }

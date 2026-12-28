@@ -148,7 +148,9 @@ pub(super) async fn publish_registry_heartbeat(
     entry: &RegistryEntry,
     now: &str,
 ) -> Result<()> {
-    use gents_protocol::document_query::{fields::peer_registry as fields, Filter, Input, Update};
+    use gents_protocol::document_query::{
+        fields::peer_registry as fields, Delete, Filter, Input, Update,
+    };
     let mutation = registry_upsert_mutation_for_publisher(
         entry,
         now,
@@ -169,6 +171,11 @@ pub(super) async fn publish_registry_heartbeat(
         Input::new().set(fields::REGISTERED_AT, now),
     )
     .render();
+    let retire_stale_peers = Delete::matching(
+        Filter::eq(fields::NODE_DID, &entry.node_did)
+            .and(Filter::ne(fields::PEER_ID, &entry.peer_id)),
+    )
+    .render();
     gents_store::config_client::ConfigAccess::transact_local_write(
         node,
         None,
@@ -177,10 +184,12 @@ pub(super) async fn publish_registry_heartbeat(
             let mutation = &mutation;
             let network = &network;
             let registered = &registered;
+            let retire_stale_peers = &retire_stale_peers;
             Box::pin(async move {
                 txn.execute(mutation).await?;
                 txn.run(network).await?;
                 txn.run(registered).await?;
+                txn.run(retire_stale_peers).await?;
                 Ok(())
             })
         },

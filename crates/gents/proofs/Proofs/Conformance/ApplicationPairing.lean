@@ -27,30 +27,39 @@ private def bindingCase (name : String) (history : List Revision) (binding : Bin
     (current : Current) : BindingInput :=
   { name, history, binding, current }
 
-/-- Revision histories that renew, revoke, lapse, skip a sequence, change member
-or network, or conflict at one sequence, replayed through the Rust
-`binding_is_current`. -/
+/-- Revision histories that renew, revoke, lapse, rotate peer ID, skip a
+sequence, change member or network, or conflict at one sequence, replayed
+through the Rust `binding_is_current`. -/
 @[conformance_family]
 def bindingCases : Family BindingInput Bool where
   inputs :=
-    [bindingCase "same-generation" [approval 1 0 100] ⟨"net", "m", 1⟩ ⟨"net", "m", 1⟩,
-     bindingCase "renewed" [approval 1 0 100, approval 2 90 200] ⟨"net", "m", 1⟩ ⟨"net", "m", 2⟩,
+    [bindingCase "same-generation" [approval 1 0 100] ⟨"net", "m", "peer-1", 1⟩ ⟨"net", "m", "peer-1", 1⟩,
+     bindingCase "renewed" [approval 1 0 100, approval 2 90 200] ⟨"net", "m", "peer-1", 1⟩ ⟨"net", "m", "peer-1", 2⟩,
      bindingCase "renewed-twice" [approval 1 0 100, approval 2 90 200, approval 3 190 300]
-       ⟨"net", "m", 1⟩ ⟨"net", "m", 3⟩,
+       ⟨"net", "m", "peer-1", 1⟩ ⟨"net", "m", "peer-1", 3⟩,
+     bindingCase "peer-rotated" [approval 1 0 100 "peer-1", approval 2 90 200 "peer-2"]
+       ⟨"net", "m", "peer-1", 1⟩ ⟨"net", "m", "peer-2", 2⟩,
+     bindingCase "peer-rotated-then-returned"
+       [approval 1 0 100 "peer-1", approval 2 90 200 "peer-2", approval 3 190 300 "peer-1"]
+       ⟨"net", "m", "peer-1", 1⟩ ⟨"net", "m", "peer-1", 3⟩,
+     bindingCase "rebound-after-peer-rotation"
+       [approval 1 0 100 "peer-1", approval 2 90 200 "peer-2"]
+       ⟨"net", "m", "peer-2", 2⟩ ⟨"net", "m", "peer-2", 2⟩,
      bindingCase "revoked-then-reapproved" [approval 1 0 100, revocation 2 50, approval 3 60 200]
-       ⟨"net", "m", 1⟩ ⟨"net", "m", 3⟩,
+       ⟨"net", "m", "peer-1", 1⟩ ⟨"net", "m", "peer-1", 3⟩,
      bindingCase "expired-then-reapproved" [approval 1 0 100, approval 2 150 300]
-       ⟨"net", "m", 1⟩ ⟨"net", "m", 2⟩,
+       ⟨"net", "m", "peer-1", 1⟩ ⟨"net", "m", "peer-1", 2⟩,
      bindingCase "rebound-after-reapproval" [approval 1 0 100, revocation 2 50, approval 3 60 200]
-       ⟨"net", "m", 3⟩ ⟨"net", "m", 3⟩,
-     bindingCase "other-member" [approval 1 0 100] ⟨"net", "m", 1⟩ ⟨"net", "n", 1⟩,
-     bindingCase "bound-ahead" [approval 1 0 100] ⟨"net", "m", 2⟩ ⟨"net", "m", 1⟩,
+       ⟨"net", "m", "peer-1", 3⟩ ⟨"net", "m", "peer-1", 3⟩,
+     bindingCase "other-member" [approval 1 0 100] ⟨"net", "m", "peer-1", 1⟩ ⟨"net", "n", "peer-1", 1⟩,
+     bindingCase "other-peer" [approval 1 0 100] ⟨"net", "m", "peer-1", 1⟩ ⟨"net", "m", "peer-2", 1⟩,
+     bindingCase "bound-ahead" [approval 1 0 100] ⟨"net", "m", "peer-1", 2⟩ ⟨"net", "m", "peer-1", 1⟩,
      bindingCase "missing-sequence" [approval 1 0 100, approval 3 90 200]
-       ⟨"net", "m", 1⟩ ⟨"net", "m", 3⟩,
-     bindingCase "bound-revocation" [approval 1 0 100, revocation 2 50] ⟨"net", "m", 2⟩ ⟨"net", "m", 2⟩,
-     bindingCase "other-network" [approval 1 0 100] ⟨"old-net", "m", 1⟩ ⟨"net", "m", 1⟩,
+       ⟨"net", "m", "peer-1", 1⟩ ⟨"net", "m", "peer-1", 3⟩,
+     bindingCase "bound-revocation" [approval 1 0 100, revocation 2 50] ⟨"net", "m", "peer-1", 2⟩ ⟨"net", "m", "peer-1", 2⟩,
+     bindingCase "other-network" [approval 1 0 100] ⟨"old-net", "m", "peer-1", 1⟩ ⟨"net", "m", "peer-1", 1⟩,
      bindingCase "conflicting-revision" [approval 1 0 100, approval 2 90 200, revocation 2 95]
-       ⟨"net", "m", 1⟩ ⟨"net", "m", 2⟩]
+       ⟨"net", "m", "peer-1", 1⟩ ⟨"net", "m", "peer-1", 2⟩]
   model := fun i => bindingCurrent i.history i.binding i.current
 
 /-- Every combination of the facts one overlay is judged on, replayed through

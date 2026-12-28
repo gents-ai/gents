@@ -5,10 +5,13 @@ use anyhow::Result;
 use chrono::{DateTime, Utc};
 use gents_documents::inference_backend::UNKNOWN_PROBE_STATUS;
 use gents_inference::admission::call_state_holds_backend_slot;
+use gents_inference::backends::health::BackendHealthState;
+use gents_protocol::node_readiness::AgentReadinessUnavailableReason;
 use gents_protocol::row::{
     project_node_readiness_summary, AgentReadinessState, AgentRequestRow, NodeReadinessRow,
     ProjectedNodeReadinessSummary,
 };
+use rapidhash::RapidHashMap;
 
 use gents_toolcalls::call::lifecycle::deadline_is_expired;
 use serde::{Deserialize, Serialize};
@@ -195,6 +198,13 @@ struct SlotCounts {
 }
 
 pub async fn load_fleet_slot_snapshot(graphql: &GraphqlEndpoint) -> Result<FleetSlotSnapshot> {
+    load_fleet_slot_snapshot_with_health(graphql, None).await
+}
+
+pub async fn load_fleet_slot_snapshot_with_health(
+    graphql: &GraphqlEndpoint,
+    local_health: Option<(&str, RapidHashMap<String, BackendHealthState>)>,
+) -> Result<FleetSlotSnapshot> {
     let generated_at = Utc::now();
     let access = ConfigAccess::Graphql(graphql.clone());
     let envelope = access
@@ -269,12 +279,17 @@ pub async fn load_fleet_slot_snapshot(graphql: &GraphqlEndpoint) -> Result<Fleet
             })
         })
         .await?;
-    Ok(build_fleet_slot_snapshot(generated_at, envelope))
+    Ok(build_fleet_slot_snapshot(
+        generated_at,
+        envelope,
+        local_health.as_ref().map(|(did, map)| (*did, map)),
+    ))
 }
 
 fn build_fleet_slot_snapshot(
     generated_at: DateTime<Utc>,
     envelope: FleetSlotQueryEnvelope,
+    local_health: Option<(&str, &RapidHashMap<String, BackendHealthState>)>,
 ) -> FleetSlotSnapshot {
     let FleetSlotQueryEnvelope {
         agents,
@@ -333,8 +348,13 @@ fn build_fleet_slot_snapshot(
         .map(|row| (row.node_did.clone(), row))
         .collect::<BTreeMap<_, _>>();
 
-    let backend_accepting =
-        backend_admission_from_readiness(&agents, &readiness_by_agent, generated_at);
+    let backend_accepting = backend_admission_from_readiness(
+        &backends,
+        &agents,
+        &readiness_by_agent,
+        local_health,
+        generated_at,
+    );
 
     let mut backend_counts = BTreeMap::<(String, String), SlotCounts>::new();
     let mut agent_counts = BTreeMap::<(String, String), SlotCounts>::new();
@@ -392,14 +412,22 @@ fn build_fleet_slot_snapshot(
             .get(&backend_key)
             .copied()
             .unwrap_or(false);
+        let live_state = local_health
+            .filter(|(local_did, _)| *local_did == node_did.as_str())
+            .and_then(|(_, map)| map.get(&backend_id))
+            .copied();
+        let probe_status = match live_state {
+            Some(state) if state != BackendHealthState::Unknown => state.as_str().to_string(),
+            _ => configured
+                .map(BackendRow::display_probe_status)
+                .unwrap_or_else(|| UNKNOWN_PROBE_STATUS.to_string()),
+        };
         backend_snapshots.push(FleetBackendAdmissionCounters {
             backend_id,
             node_did,
             configured: configured.is_some(),
             enabled: configured.map(BackendRow::is_enabled).unwrap_or(false),
-            probe_status: configured
-                .map(BackendRow::display_probe_status)
-                .unwrap_or_else(|| UNKNOWN_PROBE_STATUS.to_string()),
+            probe_status,
             accepting_admission,
             running: counts.assigned,
             queued: counts.queued,
@@ -486,15 +514,33 @@ fn build_fleet_slot_snapshot(
     }
 }
 
-/// Per-backend "accepting admission" from the readiness rows of agents bound
-/// to it, never from `InferenceBackend`'s `enabled`/`probe_status` (measured
-/// health stays unpersisted); the runtime's admission owner stays authoritative.
+fn reason_blocks_backend_admission(reason: Option<AgentReadinessUnavailableReason>) -> bool {
+    matches!(
+        reason,
+        Some(
+            AgentReadinessUnavailableReason::BackendNotConfigured
+                | AgentReadinessUnavailableReason::BackendDisabled
+                | AgentReadinessUnavailableReason::BackendTemporarilyUnavailable
+                | AgentReadinessUnavailableReason::CredentialsRequired
+                | AgentReadinessUnavailableReason::SubscriptionNotEntitled
+        )
+    )
+}
+
+/// Per-backend "accepting admission": live local `BackendHealthMap` is
+/// authoritative for the serving node; for other nodes, readiness of bound
+/// agents governs when observed, and healthy configured backends with no bound
+/// agents (or bound agents unavailable only for non-backend reasons) reflect
+/// their enabled healthy observation.
 fn backend_admission_from_readiness(
+    backends: &BTreeMap<(String, String), BackendRow>,
     agents: &BTreeMap<(String, String), ResolvedAgentRow>,
     readiness_by_agent: &BTreeMap<String, NodeReadinessRow>,
+    local_health: Option<(&str, &RapidHashMap<String, BackendHealthState>)>,
     _observed_at: DateTime<Utc>,
 ) -> BTreeMap<(String, String), bool> {
     let mut accepting = BTreeMap::<(String, String), bool>::new();
+    let mut readiness_blocked = BTreeSet::<(String, String)>::new();
     for ((node_did, agent_did), agent_config) in agents {
         let backend_id = agent_config.normalized_backend_id();
         if backend_id.is_empty() {
@@ -502,18 +548,45 @@ fn backend_admission_from_readiness(
         }
         let readiness_row = readiness_by_agent.get(node_did);
         let projected = project_node_readiness_summary(readiness_row, node_did.as_str());
-        let ready = matches!(
-            &projected,
-            ProjectedNodeReadinessSummary::Observed(summary)
-                if summary.snapshot.agents.iter().any(|entry| {
-                    &entry.agent_did == agent_did
-                        && entry.state == AgentReadinessState::Ready
-                })
-        );
-        let entry = accepting
-            .entry((node_did.clone(), backend_id))
-            .or_insert(false);
-        *entry = *entry || ready;
+        let entry_readiness = match &projected {
+            ProjectedNodeReadinessSummary::Observed(summary) => summary
+                .snapshot
+                .agents
+                .iter()
+                .find(|entry| &entry.agent_did == agent_did),
+            ProjectedNodeReadinessSummary::Unknown(_) => None,
+        };
+        let key = (node_did.clone(), backend_id);
+        match entry_readiness {
+            Some(entry) if entry.state == AgentReadinessState::Ready => {
+                accepting.insert(key, true);
+            }
+            Some(entry) if reason_blocks_backend_admission(entry.reason) => {
+                readiness_blocked.insert(key.clone());
+                accepting.entry(key).or_insert(false);
+            }
+            _ => {}
+        }
+    }
+    for (key, backend) in backends {
+        let (node_did, backend_id) = key;
+        if let Some(live) = local_health
+            .filter(|(local_did, _)| *local_did == node_did.as_str())
+            .and_then(|(_, map)| map.get(backend_id))
+            .copied()
+        {
+            if live != BackendHealthState::Unknown {
+                accepting.insert(key.clone(), backend.is_enabled() && !live.blocks_routing());
+                continue;
+            }
+        }
+        if !accepting.contains_key(key) && !readiness_blocked.contains(key) {
+            let healthy = gents_inference::admission::document_configured_from_fields(
+                backend.is_enabled(),
+                &backend.display_probe_status(),
+            );
+            accepting.insert(key.clone(), healthy);
+        }
     }
     accepting
 }
@@ -672,6 +745,7 @@ mod tests {
                     ),
                 ],
             },
+            None,
         );
 
         let backend_a = find_backend(&snapshot, "did:test:a", "shared-backend");
@@ -701,5 +775,69 @@ mod tests {
         assert_eq!(snapshot.totals.queued, 1);
         assert_eq!(snapshot.totals.available, 5);
         assert_eq!(snapshot.totals.max, 6);
+    }
+
+    #[test]
+    fn live_health_overrides_stale_doc_and_healthy_unbound_backend_accepts_admission() {
+        let now = DateTime::parse_from_rfc3339("2026-05-20T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let mut local_health = RapidHashMap::default();
+        local_health.insert(
+            "claude-max".to_string(),
+            BackendHealthState::CredentialsRequired,
+        );
+        let snapshot = build_fleet_slot_snapshot(
+            now,
+            FleetSlotQueryEnvelope {
+                agents: vec![AgentRow {
+                    agent_did: "agent-a".to_string(),
+                    node_did: "did:test:local".to_string(),
+                    inference_profile_id: Some("profile-claude".to_string()),
+                    enabled: Some(true),
+                }],
+                profiles: vec![InferenceProfileRow {
+                    profile_id: "profile-claude".to_string(),
+                    node_did: "did:test:local".to_string(),
+                    backend_id: "claude-max".to_string(),
+                }],
+                backends: vec![
+                    BackendRow {
+                        backend_id: "claude-max".to_string(),
+                        node_did: "did:test:local".to_string(),
+                        enabled: Some(true),
+                        max_concurrent: Some(4),
+                        max_queue_depth: Some(8),
+                        probe_status: Some("healthy".to_string()),
+                    },
+                    BackendRow {
+                        backend_id: "workstation-2-18911".to_string(),
+                        node_did: "did:test:local".to_string(),
+                        enabled: Some(true),
+                        max_concurrent: Some(2),
+                        max_queue_depth: Some(4),
+                        probe_status: Some("healthy".to_string()),
+                    },
+                ],
+                calls: Vec::new(),
+                requests: Vec::new(),
+                node_readiness: vec![readiness_row(
+                    "did:test:local",
+                    "agent-a",
+                    &["agent-a"],
+                    "2026-05-20T11:59:50Z",
+                )],
+            },
+            Some(("did:test:local", &local_health)),
+        );
+        let claude = find_backend(&snapshot, "did:test:local", "claude-max");
+        assert!(!claude.accepting_admission);
+        assert_eq!(claude.available, 0);
+        assert_eq!(claude.probe_status, "credentials_required");
+
+        let workstation = find_backend(&snapshot, "did:test:local", "workstation-2-18911");
+        assert!(workstation.accepting_admission);
+        assert_eq!(workstation.available, 2);
+        assert_eq!(workstation.probe_status, "healthy");
     }
 }
