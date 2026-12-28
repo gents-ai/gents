@@ -232,7 +232,7 @@ fn env_var_nonempty(key: &str) -> Option<String> {
 }
 
 fn resolve_hostname() -> String {
-    hostname::get()
+    gents_protocol::host::hostname()
         .map(|host| host.to_string_lossy().to_string())
         .unwrap_or_else(|_| DEFAULT_HOSTNAME.to_string())
 }

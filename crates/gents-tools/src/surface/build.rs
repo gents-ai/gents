@@ -364,7 +364,7 @@ pub async fn measured_available_mcp_service_ids(
     let rows = access
         .read_view(&gents_documents::views::mcp::Health { node_did })
         .await?;
-    let hostname = hostname::get()
+    let hostname = gents_protocol::host::hostname()
         .ok()
         .and_then(|value| value.into_string().ok());
     project_measured_mcp_services(node_did, &services, &rows, hostname.as_deref())
@@ -383,7 +383,7 @@ pub async fn measured_mcp_services_for_access(
         .read_view(&gents_documents::views::mcp::Health { node_did })
         .await?;
     let hostname = match access {
-        gents_store::config_client::ConfigAccess::Local(_) => hostname::get()
+        gents_store::config_client::ConfigAccess::Local(_) => gents_protocol::host::hostname()
             .ok()
             .and_then(|value| value.into_string().ok()),
         gents_store::config_client::ConfigAccess::Graphql(_) => None,
