@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -316,8 +317,14 @@ describe("the Automations page", () => {
       api: { applyConfigComponents: changeConfig },
       snapshot: { bootstrap, client: { deployments: [deployment] } },
     });
+    const frames: boolean[] = [];
+    const asked = () => screen.queryByText("Choose when it runs.") !== null;
     renderRouted(app, { name: "automations", item: "new" }, (route) =>
-      route.name === "automations" ? <AutomationsScreen item={route.item} /> : null,
+      route.name === "automations" ? (
+        <Profiler id="automations" onRender={() => frames.push(asked())}>
+          <AutomationsScreen item={route.item} />
+        </Profiler>
+      ) : null,
     );
     for (const radio of screen.getAllByRole("radio")) expect(radio).not.toBeChecked();
     fireEvent.change(screen.getByLabelText("What the agent should do"), {
@@ -326,12 +333,13 @@ describe("the Automations page", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });
-    expect(screen.getByText("Choose when it runs.")).toBeInTheDocument();
+    expect(asked()).toBe(true);
     expect(changeConfig).not.toHaveBeenCalled();
+    frames.length = 0;
     await act(async () => {
       fireEvent.click(screen.getByRole("radio", { name: /Only when I start it/ }));
     });
-    expect(screen.queryByText("Choose when it runs.")).not.toBeInTheDocument();
+    expect([...new Set(frames)]).toEqual([false]);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Create" }));
     });

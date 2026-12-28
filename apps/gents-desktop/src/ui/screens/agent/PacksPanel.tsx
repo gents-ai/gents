@@ -30,7 +30,11 @@ import { usePackActions } from "./usePackActions";
 import { PackInstallReview } from "../packs/PackInstallReview";
 import { useRegistrySearch } from "./useRegistrySearch";
 import { usePackInventory } from "../packs/usePackInventory";
-import type { InstalledPackList } from "../packs/model";
+import {
+  readRegistryAccount,
+  useRegistryAccount,
+  type InstalledPackList,
+} from "../packs/model";
 
 const NO_SOURCES: PackWireSources = { plugins: [], target_packs: [] };
 
@@ -58,7 +62,7 @@ function LocalPacksPanel({
   const { actions } = useApp();
   const working = useWorkingNode();
   const installed = listing.packs;
-  const [account, setAccount] = useState<string | null>(null);
+  const account = useRegistryAccount();
   /* the registry pack whose page is open under its line */
   const [opened, setOpened] = useState<string | null>(null);
   const [token, setToken] = useState("");
@@ -85,12 +89,7 @@ function LocalPacksPanel({
       setSources(NO_SOURCES);
       toast.error(errorText(error));
     }
-    try {
-      const me = await actions.readPackAccount();
-      setAccount(me.account.username);
-    } catch {
-      setAccount(null);
-    }
+    await readRegistryAccount(actions, true);
   }, [actions]);
 
   useEffect(() => {

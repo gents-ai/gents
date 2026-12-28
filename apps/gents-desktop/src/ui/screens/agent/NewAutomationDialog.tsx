@@ -1,6 +1,6 @@
 import type { NodeView } from "../../../hooks/fleetStore";
 import { agentReadiness } from "@/lib/agent-readiness";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { ChevronRight, Hand, Timer, Zap } from "lucide-react";
 import type {
   ConfigComponentsApplyRequest,
@@ -261,22 +261,24 @@ export function AutomationForm({
       (!task && deployment.tasks.length > 0));
 
   // an answer to the last refusal clears it
-  useEffect(
-    () => setError(null),
-    [
-      prompt,
-      kind,
-      preset,
-      watch,
-      agentDid,
-      taskId,
-      goal,
-      goalBudget,
-      groupCount,
-      groupField,
-      groupWait,
-    ],
-  );
+  const answers = JSON.stringify([
+    prompt,
+    kind,
+    preset,
+    watch,
+    agentDid,
+    taskId,
+    goal,
+    goalBudget,
+    groupCount,
+    groupField,
+    groupWait,
+  ]);
+  const [errorFor, setErrorFor] = useState(answers);
+  if (errorFor !== answers) {
+    setErrorFor(answers);
+    setError(null);
+  }
 
   const create = async () => {
     setError(null);
