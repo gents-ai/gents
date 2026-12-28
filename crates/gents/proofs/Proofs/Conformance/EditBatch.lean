@@ -36,6 +36,7 @@ structure RefusalCase where
 
 structure BatchOutput where
   applied : Option String
+  skippedNoops : List Nat
   refusals : List RefusalCase
   deriving Lean.ToJson
 
@@ -84,6 +85,7 @@ def decide : Conformance.Family BatchInput BatchOutput where
     , { doc := "foobar", edits := [matchedEdit [(0, 3, "foobar")], matchedEdit [(3, 6, "")]] }
     , { doc := "abcc", edits := [matchedEdit [(0, 2, "abc"), (3, 4, "")]] }
     , { doc := "abcdef", edits := [matchedEdit [(1, 3, "bc")]] }
+    , { doc := "abcdef", edits := [matchedEdit [(0, 2, "ab")], matchedEdit [(4, 6, "ef")]] }
     , { doc := "abcdef", edits := [matchedEdit [(0, 3, "X")], matchedEdit [(3, 3, "Y")]] }
     , { doc := "abcdefghij"
       , edits :=
@@ -91,7 +93,9 @@ def decide : Conformance.Family BatchInput BatchOutput where
           , matchedEdit [(1, 3, "W")], matchedEdit [(8, 9, "V")] ] } ]
   model := fun input =>
     match decideBatch input.doc.toList (input.edits.map EditCase.result) with
-    | .applied result => { applied := some (String.mk result), refusals := [] }
-    | .refused refusals => { applied := none, refusals := refusals.map RefusalCase.of }
+    | .applied result skippedNoops =>
+        { applied := some (String.mk result), skippedNoops, refusals := [] }
+    | .refused refusals =>
+        { applied := none, skippedNoops := [], refusals := refusals.map RefusalCase.of }
 
 end Conformance.EditBatch

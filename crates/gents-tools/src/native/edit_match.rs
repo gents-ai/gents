@@ -84,8 +84,13 @@ pub enum Refusal {
 
 #[derive(Debug, PartialEq)]
 pub enum BatchOutcome {
-    Applied { result: String },
-    Refused { refusals: Vec<Refusal> },
+    Applied {
+        result: String,
+        skipped_noops: Vec<usize>,
+    },
+    Refused {
+        refusals: Vec<Refusal>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -143,9 +148,11 @@ pub fn match_edit(content: &str, req: &EditRequest<'_>) -> EditMatch {
 
 /// Splices of one edit must not conflict, and each must lie on char
 /// boundaries with `start <= end <= content.len()`; the matcher guarantees both.
+/// Lean: `Proofs.EditMatch.Batch.decideBatch`.
 pub fn decide_batch(content: &str, edits: &[EditMatch]) -> BatchOutcome {
     let mut refusals = Vec::new();
-    let mut matched = Vec::new();
+    let mut active = Vec::new();
+    let mut skipped_noops = Vec::new();
     for (index, edit) in edits.iter().enumerate() {
         match edit {
             EditMatch::Matched { splices, .. } => {
@@ -153,17 +160,18 @@ pub fn decide_batch(content: &str, edits: &[EditMatch]) -> BatchOutcome {
                     .iter()
                     .all(|splice| content[splice.start..splice.end] == splice.text)
                 {
-                    refusals.push(Refusal::Noop { index });
+                    skipped_noops.push(index);
+                } else {
+                    active.push((index, splices));
                 }
-                matched.push((index, splices));
             }
             EditMatch::NotFound { .. }
             | EditMatch::Ambiguous { .. }
             | EditMatch::InvalidRegex { .. } => refusals.push(Refusal::Failed { index }),
         }
     }
-    for (position, (first, a)) in matched.iter().enumerate() {
-        for (second, b) in &matched[position + 1..] {
+    for (position, (first, a)) in active.iter().enumerate() {
+        for (second, b) in &active[position + 1..] {
             if a.iter().any(|x| b.iter().any(|y| conflicts(x, y))) {
                 refusals.push(Refusal::Overlap {
                     first: *first,
@@ -175,16 +183,33 @@ pub fn decide_batch(content: &str, edits: &[EditMatch]) -> BatchOutcome {
     if !refusals.is_empty() {
         return BatchOutcome::Refused { refusals };
     }
+    if active.is_empty() {
+        return if skipped_noops.is_empty() {
+            BatchOutcome::Refused {
+                refusals: vec![Refusal::Unchanged],
+            }
+        } else {
+            BatchOutcome::Refused {
+                refusals: skipped_noops
+                    .into_iter()
+                    .map(|index| Refusal::Noop { index })
+                    .collect(),
+            }
+        };
+    }
     let result = apply(
         content,
-        matched.iter().flat_map(|(_, splices)| *splices).collect(),
+        active.iter().flat_map(|(_, splices)| *splices).collect(),
     );
     if result == content {
         BatchOutcome::Refused {
             refusals: vec![Refusal::Unchanged],
         }
     } else {
-        BatchOutcome::Applied { result }
+        BatchOutcome::Applied {
+            result,
+            skipped_noops,
+        }
     }
 }
 

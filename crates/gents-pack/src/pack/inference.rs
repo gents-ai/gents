@@ -13,6 +13,31 @@ use gents_store::config_client::ConfigAccess;
 
 pub(crate) use gents_documents::pack_origin::PackInferenceProfileOption;
 
+fn compatible_profiles_suffix(compatible: &[String]) -> String {
+    if compatible.is_empty() {
+        " (no compatible profiles found on this node; plugin model slots support OpenRouter, OpenAiCompatible, Vllm, ChatGptCodex, ClaudeCliSubscription, AnthropicApiKey, and AnthropicCompatible backends)".to_owned()
+    } else {
+        format!(
+            " (compatible profiles on this node: {}; supported backends: OpenRouter, OpenAiCompatible, Vllm, ChatGptCodex, ClaudeCliSubscription, AnthropicApiKey, AnthropicCompatible)",
+            compatible.join(", ")
+        )
+    }
+}
+
+fn provider_supports_plugin_slot(kind: gents_loop::backend_provider::BackendProviderKind) -> bool {
+    use gents_loop::backend_provider::BackendProviderKind::*;
+    matches!(
+        kind,
+        OpenRouter
+            | OpenAiCompatible
+            | Vllm
+            | ChatGptCodex
+            | ClaudeCliSubscription
+            | AnthropicApiKey
+            | AnthropicCompatible
+    )
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum SlotBindingError {
     /// More than one profile could serve these required slots, so the person installing picks:
@@ -26,11 +51,41 @@ pub enum SlotBindingError {
         slots: Vec<String>,
         profiles: Vec<PackInferenceProfileOption>,
     },
+    /// A requested profile cannot serve a plugin model slot (unsupported
+    /// backend wire/provider or unavailable profile/backend).
+    #[error(
+        "profile {profile_id:?} cannot serve plugin slot {slot:?}: {reason}{}",
+        compatible_profiles_suffix(.compatible_profiles)
+    )]
+    IncompatiblePluginSlot {
+        slot: String,
+        profile_id: String,
+        reason: String,
+        compatible_profiles: Vec<String>,
+    },
     #[error(fmt = gents_protocol::error_chain::held)]
     Other(#[from] anyhow::Error),
 }
 
 impl SlotBindingError {
+    pub fn incompatible_plugin_slot<'a>(
+        error: &'a (dyn std::error::Error + 'static),
+    ) -> Option<(&'a str, &'a str, &'a [String])> {
+        match gents_protocol::error_chain::find_source::<Self>(error) {
+            Some(Self::IncompatiblePluginSlot {
+                slot,
+                profile_id,
+                compatible_profiles,
+                ..
+            }) => Some((
+                slot.as_str(),
+                profile_id.as_str(),
+                compatible_profiles.as_slice(),
+            )),
+            _ => None,
+        }
+    }
+
     /// `Other` erases to its own error, as `PackChangeError::into_anyhow` says why.
     pub fn into_anyhow(self) -> anyhow::Error {
         match self {
@@ -231,15 +286,31 @@ pub(crate) async fn preview_pack_inference_bindings_with_node_binding(
         .filter_map(|plugin| plugin.model_slot.as_ref())
     {
         if let Some(profile_id) = requested.get(slot) {
-            models
+            if let Err(error) = models
                 .validate_binding(&ModelBinding {
                     node_did: node_did.to_owned(),
                     profile_id: profile_id.clone(),
                 })
                 .await
-                .with_context(|| {
-                    format!("profile {profile_id:?} cannot serve plugin slot {slot:?}")
-                })?;
+            {
+                let compatible_profiles = preview
+                    .profiles
+                    .iter()
+                    .filter(|profile| {
+                        profile.usable
+                            && profile
+                                .provider_kind
+                                .is_some_and(provider_supports_plugin_slot)
+                    })
+                    .map(|profile| profile.profile_id.clone())
+                    .collect();
+                return Err(SlotBindingError::IncompatiblePluginSlot {
+                    slot: slot.clone(),
+                    profile_id: profile_id.clone(),
+                    reason: gents_protocol::error_chain::ErrorChain(error.as_ref()).to_string(),
+                    compatible_profiles,
+                });
+            }
         }
     }
     let required = preview

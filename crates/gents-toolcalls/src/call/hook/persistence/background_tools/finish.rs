@@ -120,7 +120,10 @@ async fn settle_native_terminal(
         Some(gents_loop::tool_call_lifecycle::ToolOutcome::TimedOut { .. }) => {
             crate::call::hook::background_executions::RetainedStopReceipt::Timeout
         }
-        Some(outcome @ gents_loop::tool_call_lifecycle::ToolOutcome::Failed { .. }) => {
+        Some(
+            outcome @ (gents_loop::tool_call_lifecycle::ToolOutcome::Failed { .. }
+            | gents_loop::tool_call_lifecycle::ToolOutcome::CommandTimedOut { .. }),
+        ) => {
             crate::call::hook::background_executions::RetainedStopReceipt::Failure(outcome.clone())
         }
         None => crate::call::hook::background_executions::RetainedStopReceipt::Failure(
@@ -548,6 +551,34 @@ pub(in crate::call::hook::persistence) async fn finish_background_execution(
         Ok(outcome) => match outcome {
             gents_loop::tool_call_lifecycle::ToolOutcome::TimedOut { .. } => {
                 finish_timed_out(ctx, &mut lifecycle).await
+            }
+            gents_loop::tool_call_lifecycle::ToolOutcome::CommandTimedOut { text } => {
+                let presentation = match ctx
+                    .live_outputs
+                    .registry
+                    .take_prepared_presentation(execution_tool_doc_id, &text)
+                    .await
+                {
+                    Ok(presentation) => presentation,
+                    Err(error) => {
+                        tracing::warn!(
+                            tool_call_doc_id = %execution_tool_doc_id,
+                            %error,
+                            "failed to resolve timed-out background command presentation"
+                        );
+                        None
+                    }
+                };
+                if let Err(error) = lifecycle
+                    .timeout_with_presentation(&text, presentation)
+                    .await
+                {
+                    tracing::warn!(
+                        tool_call_doc_id = %execution_tool_doc_id,
+                        %error,
+                        "failed to persist timed-out background command output"
+                    );
+                }
             }
             gents_loop::tool_call_lifecycle::ToolOutcome::Cancelled => {
                 finish_cancelled(ctx, &mut lifecycle).await

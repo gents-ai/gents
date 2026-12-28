@@ -149,7 +149,7 @@ async fn pack_list_pages_the_packs_the_home_store_holds() {
     let error = config_call(&tools, &["pack", "list", "--limit", "51"])
         .await
         .unwrap_err();
-    assert!(error.contains("between 1 and 50"), "{error}");
+    assert!(error.contains("between 1 and 100"), "{error}");
 
     let (_fixture, homeless) = signed_pack_tool("pack-list-homeless", test_plugins()).await;
     let page: Value =

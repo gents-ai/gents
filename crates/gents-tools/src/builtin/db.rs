@@ -969,6 +969,13 @@ impl Tool for DbTool {
             }
         }
     }
+
+    fn into_dyn_error(error: Self::Error) -> gents_loop::tool::ToolError {
+        gents_loop::tool::ToolError::ReportedFailure {
+            class: gents_loop::tool_call_lifecycle::FailureClass::ToolReturnedError,
+            text: error.0,
+        }
+    }
 }
 
 #[cfg(test)]

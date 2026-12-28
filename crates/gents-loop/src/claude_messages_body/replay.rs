@@ -269,7 +269,7 @@ fn turn_groups(rows: &[TaggedAssistantRow]) -> Vec<TurnGroup<'_>> {
         .collect()
 }
 
-fn replayable_reasoning(wire: ReplayWire, parts: &[ReasoningContent]) -> bool {
+pub(crate) fn replayable_reasoning(wire: ReplayWire, parts: &[ReasoningContent]) -> bool {
     if parts.is_empty() {
         return false;
     }

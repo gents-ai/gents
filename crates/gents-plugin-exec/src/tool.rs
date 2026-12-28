@@ -295,11 +295,21 @@ impl PluginTool {
                     deferred_writes = self.defer_writes(context, &mut call.outcome.output)?;
                     Ok((call.outcome.output, call.binding_note))
                 }
-                _ => Err(tool_error(
-                    call.outcome
+                _ => {
+                    let mut summary = call
+                        .outcome
                         .failure_summary(&call.coordinate)
-                        .expect("non-success plugin outcome has a failure summary"),
-                )),
+                        .expect("non-success plugin outcome has a failure summary");
+                    if self.record.declaration.imports_host_call()
+                        && (summary.contains("unexpected token: 'object'")
+                            || summary.contains("[object Object]"))
+                    {
+                        summary.push_str(
+                            "\nHint: `await tools.NAME(...)` already returns a parsed JS object/array when the tool returns JSON (and auto-enables `raw_json: true`). Access fields directly instead of passing the result to `JSON.parse()` (check `typeof res === 'string'` first).",
+                        );
+                    }
+                    Err(tool_error(summary))
+                }
             });
         Invoked {
             result,

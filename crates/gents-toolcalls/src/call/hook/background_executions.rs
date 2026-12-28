@@ -24,7 +24,8 @@ impl RetainedStopReceipt {
                 Self::Cancel(CancelCause::Interrupted, "request interrupted".to_owned())
             }
             gents_loop::tool_call_lifecycle::ToolOutcome::TimedOut { .. } => Self::Timeout,
-            gents_loop::tool_call_lifecycle::ToolOutcome::Failed { .. } => {
+            gents_loop::tool_call_lifecycle::ToolOutcome::Failed { .. }
+            | gents_loop::tool_call_lifecycle::ToolOutcome::CommandTimedOut { .. } => {
                 Self::Failure(outcome.clone())
             }
             gents_loop::tool_call_lifecycle::ToolOutcome::Completed(_) => {
@@ -959,6 +960,23 @@ impl BackgroundExecutionRegistry {
                 } => {
                     lifecycle
                         .fail_with_command_denial(outcome.model_facing_text(), denial)
+                        .await?
+                }
+                gents_loop::tool_call_lifecycle::ToolOutcome::CommandTimedOut { .. } => {
+                    let presentation = match self
+                        .live_outputs
+                        .registry
+                        .prepared_presentation(&doc, outcome.model_facing_text())
+                        .await
+                    {
+                        Ok(presentation) => presentation,
+                        Err(error) => {
+                            tracing::warn!(tool_call_doc_id = %doc, %error, "failed to resolve timed-out command tool presentation");
+                            None
+                        }
+                    };
+                    lifecycle
+                        .timeout_with_presentation(outcome.model_facing_text(), presentation)
                         .await?
                 }
                 gents_loop::tool_call_lifecycle::ToolOutcome::Failed { class, .. } => {

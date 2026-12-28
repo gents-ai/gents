@@ -810,6 +810,37 @@ def validReasoningCandidate (issuer : ReplayIssuer) (wire : ReplayWire)
         | _ => false
   | _, _ => false
 
+/-- A row needs canonical replay evidence on `wire` only if it carries at least
+one reasoning block whose payload shape is replayable on `wire`. Cross-provider
+or summary-only reasoning rows are always stripped without consulting storage. -/
+def rowNeedsReplayEvidence (wire : ReplayWire) (row : TaggedReplayRow) : Bool :=
+  row.blocks.any fun block =>
+    match block with
+    | .reasoning _ parts => replayableReasoning wire parts
+    | _ => false
+
+theorem nonReplayableCandidate_never_valid (issuer : ReplayIssuer) (wire : ReplayWire)
+    (resolve : ReplayTag → List ResolvedReplayEvidence)
+    (candidate : ReasoningCandidate)
+    (h : replayableReasoning wire candidate.parts = false) :
+    validReasoningCandidate issuer wire resolve candidate = false := by
+  unfold validReasoningCandidate
+  cases candidate.source with
+  | none => rfl
+  | some tag =>
+      cases candidate.physicalHeader with
+      | none => rfl
+      | some header =>
+          by_cases htag : providerReplayTag tag
+          · simp only [htag, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+            cases resolve tag with
+            | nil => rfl
+            | cons e rest =>
+                cases rest with
+                | nil => simp [h]
+                | cons _ _ => rfl
+          · simp [htag]
+
 def validForReplayProjection (issuer : ReplayIssuer) (wire : ReplayWire)
     (resolve : ReplayTag → List ResolvedReplayEvidence)
     (candidates : List ReasoningCandidate) (candidate : ReasoningCandidate) : Bool :=

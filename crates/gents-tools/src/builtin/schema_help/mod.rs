@@ -503,7 +503,7 @@ impl SchemaTool {
             ["collection", "update"] => &["patch", "migration"],
             ["view", "create"] => &["query", "sdl"],
             ["migration", "set"] => &["config"],
-            ["collection", "list"] => &["scope"],
+            ["collection", "list"] => &["scope", "limit"],
             ["collection", "get" | "materialize" | "empty" | "remove"]
             | ["version", "list" | "get" | "activate"]
             | ["view", "list"] => &[],
@@ -558,9 +558,24 @@ impl SchemaTool {
                         "options.scope {other} is not a scope; use \"app\" (default) or \"all\""
                     ),
                 };
+                let limit = match args.options.get("limit") {
+                    None | Some(Value::Null) => None,
+                    Some(value) => {
+                        let parsed = value
+                            .as_u64()
+                            .and_then(|n| usize::try_from(n).ok())
+                            .filter(|n| (1..=1000).contains(n))
+                            .ok_or_else(|| {
+                                anyhow::anyhow!(
+                                    "options.limit must be an integer between 1 and 1000"
+                                )
+                            })?;
+                        Some(parsed)
+                    }
+                };
                 let names = access.collection_names().await?;
-                let total = names.len();
-                let collections: Vec<String> = names
+                let total_all = names.len();
+                let mut collections: Vec<String> = names
                     .into_iter()
                     .filter(|name| {
                         lists_collection(
@@ -569,9 +584,18 @@ impl SchemaTool {
                         )
                     })
                     .collect();
+                let visible_total = collections.len();
+                let truncated = limit.is_some_and(|max| visible_total > max);
+                if let Some(max) = limit {
+                    collections.truncate(max);
+                }
                 let mut listed = json!({"collections":collections});
-                if collections.len() < total {
-                    listed["runtime_collections_hidden"] = json!(total - collections.len());
+                if truncated {
+                    listed["total"] = json!(visible_total);
+                    listed["truncated"] = json!(true);
+                }
+                if visible_total < total_all {
+                    listed["runtime_collections_hidden"] = json!(total_all - visible_total);
                     listed["next_call"] = json!({"tool":DB_TOOL_NAME,"args":{"argv":["schema","collection","list"],"options":{"scope":"all"}}});
                 }
                 return Ok(Ok(listed));

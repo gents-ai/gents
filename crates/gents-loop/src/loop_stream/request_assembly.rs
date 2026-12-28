@@ -69,7 +69,7 @@ pub(super) fn replay_resolution_error(error: ReplayEvidenceResolveError) -> Stre
         }
         ReplayEvidenceResolveError::Storage { source } => {
             StreamingError::Completion(CompletionError::ProviderError(format!(
-                "loading canonical Claude replay evidence failed: {}",
+                "loading canonical provider replay evidence failed: {}",
                 ErrorChain(source.as_ref()),
             )))
         }
@@ -357,8 +357,22 @@ pub async fn assemble_provider_request(
             .iter()
             .any(|block| matches!(block, AssistantContent::Reasoning(_)))
     });
+    let row_has_replayable =
+        |row: &TaggedAssistantRow, wire: crate::claude_messages_body::ReplayWire| {
+            row.content.iter().any(|block| match block {
+                AssistantContent::Reasoning(reasoning) => {
+                    crate::claude_messages_body::replayable_reasoning(wire, &reasoning.content)
+                }
+                _ => false,
+            })
+        };
     let selection = match (has_reasoning, profile_wire, replay.issuer.as_ref()) {
-        (true, Some(wire), Some(issuer)) if replay.wire == Some(wire) => Some((wire, issuer)),
+        (true, Some(wire), Some(issuer))
+            if replay.wire == Some(wire)
+                && rows.iter().any(|row| row_has_replayable(row, wire)) =>
+        {
+            Some((wire, issuer))
+        }
         _ => None,
     };
     let Some((wire, issuer)) = selection else {
@@ -370,13 +384,11 @@ pub async fn assemble_provider_request(
         drop_empty_assistants_preserving_prompt(history, new_messages)?;
         return build_core(history, new_messages, tools, config).await;
     };
+    // Lean `PromptAssembly.ClaudeMap.rowNeedsReplayEvidence`: only request
+    // canonical evidence for rows carrying reasoning replayable on `wire`.
     let tags = rows
         .iter()
-        .filter(|row| {
-            row.content
-                .iter()
-                .any(|block| matches!(block, AssistantContent::Reasoning(_)))
-        })
+        .filter(|row| row_has_replayable(row, wire))
         .filter_map(|row| row.source.clone())
         .collect::<Vec<_>>();
     let evidence = resolve_replay_evidence(replay, &tags).await?;

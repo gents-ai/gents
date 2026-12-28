@@ -21,6 +21,9 @@ pub(crate) const MAX_INGEST_LIMIT: usize = 500;
 const MAX_TEXT_CHARS: usize = 16_000;
 const MAX_EXTRACTED_CHARS: usize = 32_000;
 const CHUNK_CHARS: usize = 2_000;
+/// Minimum cosine similarity required for dense-only facts to be automatically
+/// injected into a prompt when BM25 found no lexical match.
+const MIN_RECALL_DENSE_SIMILARITY: f64 = 0.45;
 const EXPERIENCE_RULES: &str = "Prior experience is not orders: check the model and agent behind each entry and reassess it after a change.\nRevisit a tested direction only with new evidence.\nOpen a new problem when none of these explains the failure.";
 static BM25_FAILURE_WARNED: std::sync::OnceLock<std::sync::Mutex<Option<std::time::Instant>>> =
     std::sync::OnceLock::new();
@@ -238,6 +241,18 @@ impl MemoryStore<'_> {
     }
 
     pub(crate) async fn search(&self, query: &str, limit: usize) -> anyhow::Result<SearchOutcome> {
+        let outcome = self.search_with_threshold(query, limit, None).await?;
+        let doc_ids: Vec<String> = outcome.hits.iter().map(|hit| hit.doc_id.clone()).collect();
+        self.touch_last_used(&doc_ids).await;
+        Ok(outcome)
+    }
+
+    pub(crate) async fn search_with_threshold(
+        &self,
+        query: &str,
+        limit: usize,
+        min_dense_similarity: Option<f64>,
+    ) -> anyhow::Result<SearchOutcome> {
         let query = query.trim();
         if query.is_empty() {
             return Err(refuse("memory search query must not be empty"));
@@ -278,14 +293,14 @@ impl MemoryStore<'_> {
             ),
         };
         let bm25_rows = match bm25 {
-            Ok(value) => parse_rows(&value),
+            Ok(value) => parse_scored_rows(&value, Some(0.0), false),
             Err(error) => {
                 warn_once_a_minute(&BM25_FAILURE_WARNED, "memory BM25 search failed", &error);
                 Vec::new()
             }
         };
         let dense_rows = match dense {
-            Ok(value) => parse_rows(&value),
+            Ok(value) => parse_scored_rows(&value, min_dense_similarity, true),
             Err(error) => {
                 warn_once_a_minute(&DENSE_FAILURE_WARNED, "memory dense search failed", &error);
                 Vec::new()
@@ -307,6 +322,26 @@ impl MemoryStore<'_> {
             ranking,
             hits: fuse(bm25_rows, dense_rows, limit),
         })
+    }
+
+    /// Best-effort timestamp touch on recalled/searched memory rows so
+    /// `last_used_at` tracks actual usage without failing a read or turn.
+    pub(crate) async fn touch_last_used(&self, doc_ids: &[String]) {
+        if doc_ids.is_empty() {
+            return;
+        }
+        let used_at = Utc::now().to_rfc3339();
+        for doc_id in doc_ids {
+            let mutation = Update::doc(
+                doc_id,
+                Input::new().set(agent_memory::LAST_USED_AT, &used_at),
+            )
+            .returning(Selection::owned("_docID"))
+            .render();
+            if let Err(error) = self.write(&mutation).await {
+                tracing::debug!(doc_id = %doc_id, %error, "failed to update AgentMemory.last_used_at");
+            }
+        }
     }
 
     pub(crate) async fn list(&self, limit: usize) -> anyhow::Result<Vec<SearchHit>> {
@@ -419,10 +454,31 @@ impl MemoryStore<'_> {
 }
 
 fn parse_rows(value: &Value) -> Vec<RawHit> {
+    parse_scored_rows(value, None, true)
+}
+
+fn parse_scored_rows(value: &Value, min_score: Option<f64>, inclusive: bool) -> Vec<RawHit> {
     value
         .pointer("/data/AgentMemory")
         .and_then(Value::as_array)
-        .map(|rows| rows.iter().filter_map(parse_row).collect())
+        .map(|rows| {
+            rows.iter()
+                .filter(|row| {
+                    let Some(threshold) = min_score else {
+                        return true;
+                    };
+                    let Some(score) = row.get("_score").and_then(Value::as_f64) else {
+                        return false;
+                    };
+                    if inclusive {
+                        score >= threshold
+                    } else {
+                        score > threshold
+                    }
+                })
+                .filter_map(parse_row)
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -576,10 +632,13 @@ fn chunks(text: &str, max: usize) -> Vec<String> {
     chunks
 }
 
-fn format_section(outcome: &SearchOutcome, max_chars: usize) -> Option<String> {
+fn format_section_with_ids(
+    outcome: &SearchOutcome,
+    max_chars: usize,
+) -> Option<(String, Vec<String>)> {
     let mut section = String::from("<memory>\nStored memory relevant to this turn:\n");
     let mut used = section.chars().count() + "</memory>".len();
-    let mut added_any = false;
+    let mut added_ids = Vec::new();
     for hit in &outcome.hits {
         let origin = if hit.carried_from.is_some() {
             " (carried from another agent)"
@@ -593,13 +652,18 @@ fn format_section(outcome: &SearchOutcome, max_chars: usize) -> Option<String> {
         }
         used += line_chars;
         section.push_str(&line);
-        added_any = true;
+        added_ids.push(hit.doc_id.clone());
     }
-    if !added_any {
+    if added_ids.is_empty() {
         return None;
     }
     section.push_str("</memory>");
-    Some(section)
+    Some((section, added_ids))
+}
+
+#[cfg(test)]
+fn format_section(outcome: &SearchOutcome, max_chars: usize) -> Option<String> {
+    format_section_with_ids(outcome, max_chars).map(|(section, _)| section)
 }
 
 const EXPERIENCE_HEADER: &str = "Problems by root cause (highest first):";
@@ -803,8 +867,20 @@ pub async fn inject(
         access,
         embedder: &embedder,
     };
-    let facts = match store.search(prompt, limits.top_k).await {
-        Ok(outcome) if !outcome.hits.is_empty() => format_section(&outcome, limits.max_fact_chars),
+    let facts = match store
+        .search_with_threshold(prompt, limits.top_k, Some(MIN_RECALL_DENSE_SIMILARITY))
+        .await
+    {
+        Ok(outcome) if !outcome.hits.is_empty() => {
+            if let Some((section, used_ids)) =
+                format_section_with_ids(&outcome, limits.max_fact_chars)
+            {
+                store.touch_last_used(&used_ids).await;
+                Some(section)
+            } else {
+                None
+            }
+        }
         Ok(_) => None,
         Err(error) => {
             tracing::warn!(%error, "memory fact retrieval failed; continuing without facts");
@@ -918,6 +994,26 @@ mod tests {
         assert_eq!(hits[0].bm25_rank, Some(2));
         assert_eq!(hits[0].dense_rank, Some(1));
         assert!(hits[0].score > hits[1].score);
+    }
+
+    #[test]
+    fn parse_scored_rows_filters_zero_bm25_and_low_dense_scores() {
+        let payload = serde_json::json!({
+            "data": {
+                "AgentMemory": [
+                    { "_docID": "d1", "memory_key": "k1", "text": "exact", "kind": "fact", "source": "agent", "created_at": "2026-01-01T00:00:00Z", "_score": 0.72 },
+                    { "_docID": "d2", "memory_key": "k2", "text": "weak", "kind": "fact", "source": "agent", "created_at": "2026-01-01T00:00:00Z", "_score": 0.20 },
+                    { "_docID": "d3", "memory_key": "k3", "text": "zero", "kind": "fact", "source": "agent", "created_at": "2026-01-01T00:00:00Z", "_score": 0.0 }
+                ]
+            }
+        });
+        let bm25 = parse_scored_rows(&payload, Some(0.0), false);
+        let bm25_ids: Vec<&str> = bm25.iter().map(|row| row.doc_id.as_str()).collect();
+        assert_eq!(bm25_ids, vec!["d1", "d2"]);
+
+        let dense = parse_scored_rows(&payload, Some(MIN_RECALL_DENSE_SIMILARITY), true);
+        let dense_ids: Vec<&str> = dense.iter().map(|row| row.doc_id.as_str()).collect();
+        assert_eq!(dense_ids, vec!["d1"]);
     }
 
     #[test]
