@@ -14,6 +14,8 @@ import {
 } from "./draft";
 import { profileLabel } from "./automation";
 import { Group } from "./rows";
+import { usersOf } from "./behaviorDraft";
+import { UsedByAgents } from "./UsedByAgents";
 
 type Strategy = NonNullable<CompactionConfig["strategy"]>;
 
@@ -161,6 +163,14 @@ export function CompactionEditor({
   const runtime = (value: string | number) => `Runtime default (${value})`;
   return (
     <>
+      {draftMode === undefined && (
+        <UsedByAgents
+          deployment={deployment}
+          agents={deployment.contexts
+            .filter((c) => c.compaction_id === compaction.compaction_id)
+            .flatMap((c) => usersOf(deployment, c.context_id))}
+        />
+      )}
       <Group>
         <TextRow
           id={id("name")}

@@ -17,8 +17,20 @@ import { CrudPanel, sectionRoute, type ItemDraft } from "./CrudPanel";
 import { DeleteButton } from "./ListDetail";
 import { Group } from "./rows";
 import { RowMenu } from "./RowMenu";
+import { toolsUsers } from "./ToolsSummary";
+import { UsedByAgents } from "./UsedByAgents";
 import { useApp } from "@/app/AppContext";
 import { errorText } from "../../../lib/errorText";
+
+/** The agents a remote service reaches, through the tool sets that use it. */
+function serviceUsers(deployment: NodeView, serviceId: string) {
+  const reached = deployment.tools
+    .filter((t) =>
+      (t.remote?.services ?? []).some((s) => s.mcp_service_id === serviceId),
+    )
+    .flatMap((t) => toolsUsers(deployment, t.tools_id));
+  return deployment.agents.filter((agent) => reached.includes(agent));
+}
 
 function Editor({
   deployment,
@@ -110,6 +122,12 @@ function Editor({
   const id = (f: string) => `${service.service_id}-${f}`;
   return (
     <>
+      {!draft && (
+        <UsedByAgents
+          deployment={deployment}
+          agents={serviceUsers(deployment, service.service_id)}
+        />
+      )}
       <Group title={service.display_name ?? service.service_id}>
         <FactRow label="Service ID" mono>
           {service.service_id}
