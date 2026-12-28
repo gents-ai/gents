@@ -29,15 +29,35 @@ import { packContents } from "./packContents";
 import { usePackActions } from "./usePackActions";
 import { PackInstallReview } from "../packs/PackInstallReview";
 import { useRegistrySearch } from "./useRegistrySearch";
+import { usePackInventory } from "../packs/usePackInventory";
+import type { InstalledPackList } from "../packs/model";
 
 const NO_SOURCES: PackWireSources = { plugins: [], target_packs: [] };
 
 export function PacksPanel({ deployment }: { deployment: NodeView }) {
+  const { local, listing, refresh } = usePackInventory(deployment);
+  if (!local) return <InstalledRows deployment={deployment} listing={listing} />;
+  return (
+    <LocalPacksPanel
+      deployment={deployment}
+      listing={listing}
+      refreshInventory={refresh}
+    />
+  );
+}
+
+function LocalPacksPanel({
+  deployment,
+  listing,
+  refreshInventory,
+}: {
+  deployment: NodeView;
+  listing: InstalledPackList;
+  refreshInventory: () => Promise<void>;
+}) {
   const { actions } = useApp();
-  /* every pack command acts on the desktop's own node, whichever node the
-     panel is open on, so a removal asks its agents */
   const working = useWorkingNode();
-  const [installed, setInstalled] = useState<InstalledPack[] | null>(null);
+  const installed = listing.packs;
   const [account, setAccount] = useState<string | null>(null);
   /* the registry pack whose page is open under its line */
   const [opened, setOpened] = useState<string | null>(null);
@@ -50,17 +70,7 @@ export function PacksPanel({ deployment }: { deployment: NodeView }) {
     "agents" | "agent" | "onClose"
   > | null>(null);
 
-  /* a failed read is not an empty one */
-  const [unread, setUnread] = useState<string | null>(null);
-  const refresh = useCallback(async () => {
-    try {
-      const report = await actions.listInstalledPacks();
-      setInstalled(report.packs);
-      setUnread(null);
-    } catch (error) {
-      setInstalled([]);
-      setUnread(errorText(error));
-    }
+  const refreshSettings = useCallback(async () => {
     try {
       const report = await actions.listPackPluginSlots();
       setSlots(report.plugins);
@@ -84,8 +94,12 @@ export function PacksPanel({ deployment }: { deployment: NodeView }) {
   }, [actions]);
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void refreshSettings();
+  }, [refreshSettings]);
+  async function refresh() {
+    await refreshInventory();
+    await refreshSettings();
+  }
   const {
     busy,
     setBusy,
@@ -190,56 +204,32 @@ export function PacksPanel({ deployment }: { deployment: NodeView }) {
           }}
         />
       )}
-      <Group title="Installed">
-        {installed === null && <Row label="Loading" />}
-        {unread !== null && (
-          <Row label="Couldn't read the installed packs" description={unread} />
-        )}
-        {unread === null && installed?.length === 0 && (
-          <Row label="No packs installed" />
-        )}
-        {installed?.map((pack) => (
-          <Row
-            key={pack.pack}
-            label={pack.pack}
-            description={
-              <>
-                {pack.outdated ? (
-                  `${pack.installed}, ${pack.latest} available`
-                ) : pack.error ? (
-                  <span title={pack.error}>
-                    {pack.installed} · couldn't check for updates
-                  </span>
-                ) : (
-                  pack.installed
-                )}
-                <PackAdds deployment={deployment} pack={pack.pack} />
-              </>
-            }
-          >
-            <div className="flex gap-2">
-              {enableFor(pack.pack)}
-              {pack.outdated && (
-                <Button
-                  size="sm"
-                  disabled={busy !== null}
-                  onClick={() => update(pack.pack)}
-                >
-                  Update
-                </Button>
-              )}
+      <InstalledRows
+        deployment={deployment}
+        listing={listing}
+        controls={(pack) => (
+          <div className="flex gap-2">
+            {enableFor(pack.pack)}
+            {pack.outdated && (
               <Button
                 size="sm"
-                variant="outline"
                 disabled={busy !== null}
-                onClick={() => void remove(pack.pack, working)}
+                onClick={() => update(pack.pack)}
               >
-                Remove
+                Update
               </Button>
-            </div>
-          </Row>
-        ))}
-      </Group>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy !== null}
+              onClick={() => void remove(pack.pack, working)}
+            >
+              Remove
+            </Button>
+          </div>
+        )}
+      />
 
       {slots.length > 0 && (
         <Group title="Model calls">
@@ -368,6 +358,48 @@ export function PacksPanel({ deployment }: { deployment: NodeView }) {
         )}
       </Group>
     </div>
+  );
+}
+
+function InstalledRows({
+  deployment,
+  listing: { packs: installed, unread },
+  controls,
+}: {
+  deployment: NodeView;
+  listing: InstalledPackList;
+  controls?: (pack: InstalledPack) => React.ReactNode;
+}) {
+  return (
+    <Group title="Installed">
+      {installed === null && <Row label="Loading" />}
+      {unread !== null && (
+        <Row label="Couldn't read the installed packs" description={unread} />
+      )}
+      {unread === null && installed?.length === 0 && <Row label="No packs installed" />}
+      {installed?.map((pack) => (
+        <Row
+          key={pack.pack}
+          label={pack.pack}
+          description={
+            <>
+              {pack.outdated ? (
+                `${pack.installed}, ${pack.latest} available`
+              ) : pack.error ? (
+                <span title={pack.error}>
+                  {pack.installed} · couldn't check for updates
+                </span>
+              ) : (
+                pack.installed
+              )}
+              <PackAdds deployment={deployment} pack={pack.pack} />
+            </>
+          }
+        >
+          {controls?.(pack)}
+        </Row>
+      ))}
+    </Group>
   );
 }
 

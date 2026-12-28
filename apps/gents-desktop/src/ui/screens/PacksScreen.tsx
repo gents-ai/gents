@@ -27,10 +27,10 @@ import { useApp } from "@/app/AppContext";
 import { useUxPluginRecords } from "@/contrib/plugins-store";
 import { useContributions } from "@/contrib/react/use-contributions";
 import { PLUGIN_PAGE_AREA } from "@/contrib/types";
-import { isLocalNode } from "@/lib/firstRun";
+import { usePackInventory } from "./packs/usePackInventory";
 import { href, navigate, pathFor, type Route } from "@/lib/router";
 import { SEARCH_FIELD } from "@/lib/textAssist";
-import { useHomeDid, useSelectedNode } from "@/hooks/useClient";
+import { useSelectedNode } from "@/hooks/useClient";
 import { inNativeShell, listenFileDrop, pickPackFile } from "../../lib/nativeShell";
 import { errorText } from "../../lib/errorText";
 import { usePackActions } from "./agent/usePackActions";
@@ -67,7 +67,6 @@ import {
   partLabel,
   partsOf,
   publisherBadge,
-  readInstalledPacks,
   readRegistryAccount,
   rememberPacksAuthor,
   rememberPacksQuery,
@@ -75,7 +74,6 @@ import {
   statusOf,
   text,
   type InstalledPackList,
-  useNodeInstalledPacks,
   usePacksListView,
   usePacksAuthors,
   useRegistryAccount,
@@ -96,18 +94,9 @@ export function PacksScreen({
   doc?: string;
 }) {
   const node = useSelectedNode();
-  const homeDid = useHomeDid();
-  const { actions } = useApp();
-  const local = node ? isLocalNode(node, homeDid) : false;
+  const { local, listing, refresh } = usePackInventory(node);
   const name = node ? (node.node.displayName ?? node.label) : "this node";
-  const remoteDid = local ? undefined : node?.nodeDid;
-  const refresh = useCallback(() => readInstalledPacks(actions), [actions]);
-  useEffect(() => {
-    if (local) void refresh();
-    else if (remoteDid) void readInstalledPacks(actions, remoteDid);
-  }, [actions, local, refresh, remoteDid]);
   const packs = usePackActions(refresh);
-  const listing = useNodeInstalledPacks(remoteDid);
   const installed = node ? listing.packs : null;
   const reviewed = usePackPreviewRequest(review);
   const aside = useSetAsideReview();
