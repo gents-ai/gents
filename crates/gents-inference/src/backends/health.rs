@@ -30,7 +30,7 @@ pub use probe::{probe_backends_cycle, ProbeCycleOutcome};
 #[cfg(feature = "embedded-node")]
 pub use prober::{run_backend_probe_cycle, spawn_backend_prober};
 
-pub(super) fn probe_configuration_fingerprint(backend: &InferenceBackend) -> String {
+pub fn probe_configuration_fingerprint(backend: &InferenceBackend) -> String {
     let connection = crate::admission::backend_connection_fingerprint(
         &crate::backends::registry::backend_fields(backend),
     );
@@ -38,6 +38,17 @@ pub(super) fn probe_configuration_fingerprint(backend: &InferenceBackend) -> Str
         "{connection}:connect={:?}:discovery={:?}",
         backend.connect_timeout_secs, backend.discovery_timeout_secs
     )
+}
+
+/// Whether a JSON runtime probe report from `/status` matches `backend`'s
+/// current connection and discovery configuration. Reports without a
+/// `configuration_fingerprint` field remain accepted for compatibility with
+/// synthetic fixtures and older runtimes.
+pub fn probe_matches_backend(backend: &InferenceBackend, probe: &serde_json::Value) -> bool {
+    probe
+        .get("configuration_fingerprint")
+        .and_then(serde_json::Value::as_str)
+        .is_none_or(|measured| measured == probe_configuration_fingerprint(backend))
 }
 
 /// Node-local health observation settings, independent of an agent's
@@ -162,7 +173,7 @@ pub struct BackendHealthSnapshot {
     pub failure_count: u32,
     pub last_probe_at: DateTime<Utc>,
     pub last_error: Option<String>,
-    configuration_fingerprint: Option<String>,
+    pub configuration_fingerprint: Option<String>,
 }
 
 impl BackendHealthSnapshot {
@@ -175,6 +186,7 @@ impl BackendHealthSnapshot {
             "failure_count": self.failure_count,
             "last_probe_at": self.last_probe_at.to_rfc3339(),
             "last_error": self.last_error,
+            "configuration_fingerprint": self.configuration_fingerprint,
         })
     }
 

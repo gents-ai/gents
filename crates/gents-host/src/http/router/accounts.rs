@@ -82,6 +82,7 @@ pub(super) async fn enrollment_decision_handler(
                 "state": outcome.state,
                 "decision_doc_id": outcome.decision_doc_id,
                 "revision_doc_id": outcome.revision_doc_id,
+                "authorization_sequence": outcome.authorization_sequence,
                 "delivery_pending": outcome.delivery_pending,
                 "administration_removal_pending": outcome.administration_removal_pending,
             })),

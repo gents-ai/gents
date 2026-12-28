@@ -216,15 +216,7 @@ pub(super) async fn fleet_slots_handler(
             Err(refused) => return *refused,
         };
     let local_health = match &state.backend_health {
-        Some(health) => Some((
-            state.node_did.as_str(),
-            health
-                .snapshot()
-                .await
-                .into_iter()
-                .map(|(backend_id, snapshot)| (backend_id, snapshot.state))
-                .collect(),
-        )),
+        Some(health) => Some((state.node_did.as_str(), health.snapshot().await)),
         None => None,
     };
     crate::http::private_reader::private(fleet_slots_response(&reader, local_health).await)
@@ -234,7 +226,7 @@ async fn fleet_slots_response(
     reader: &gents_store::config_client::GraphqlEndpoint,
     local_health: Option<(
         &str,
-        rapidhash::RapidHashMap<String, gents_inference::backends::health::BackendHealthState>,
+        rapidhash::RapidHashMap<String, gents_inference::backends::health::BackendHealthSnapshot>,
     )>,
 ) -> Response {
     match load_fleet_slot_snapshot_with_health(reader, local_health).await {

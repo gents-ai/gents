@@ -141,23 +141,6 @@ fn provider_kind_name(backend: &InferenceBackend) -> String {
         .unwrap_or_default()
 }
 
-/// Lean `AccountListing.accountStatus`.
-pub(crate) fn account_status(
-    enabled: bool,
-    token_fresh: bool,
-    probe_credentials_required: bool,
-) -> &'static str {
-    if !enabled {
-        "disabled"
-    } else if probe_credentials_required {
-        "credentials_required"
-    } else if !token_fresh {
-        "expired"
-    } else {
-        "enabled"
-    }
-}
-
 pub(crate) async fn account_rows(
     access: &ConfigAccess,
     node_did: &str,
@@ -181,6 +164,7 @@ async fn account_rows_with_probes(
     now: chrono::DateTime<chrono::Utc>,
     runtime_probes: &std::collections::BTreeMap<String, Value>,
 ) -> Result<Vec<AccountRow>> {
+    use gents_inference::backends::health::{probe_matches_backend, BackendHealthState};
     let snapshot = snapshot(access, node_did).await?;
     let refusals = standing_refusals(access, node_did, &snapshot.profiles, now).await?;
     let refused_on = |backend_ids: &[&str]| {
@@ -203,20 +187,21 @@ async fn account_rows_with_probes(
             .filter(|_| account.enabled)
             .map(|kind| usage_view(None, kind, now));
         let bound_backends = snapshot.account_backends(account);
-        let probe_credentials_required = bound_backends.iter().any(|backend_id| {
-            runtime_probes
-                .get(*backend_id)
-                .and_then(|probe| probe.get("state"))
-                .and_then(Value::as_str)
-                == Some(
-                    gents_inference::backends::health::BackendHealthState::CredentialsRequired
-                        .as_str(),
-                )
-        });
-        let status = account_status(
+        let serving_backends = snapshot.account_serving_backends(account);
+        let matching_probe_state = |target: BackendHealthState| {
+            serving_backends.iter().any(|backend| {
+                runtime_probes
+                    .get(backend.backend_id.as_str())
+                    .filter(|probe| probe_matches_backend(backend, probe))
+                    .and_then(|probe| probe.get("state"))
+                    .and_then(Value::as_str)
+                    == Some(target.as_str())
+            })
+        };
+        let status = gents_inference::auth::credential::account_status(
             account.enabled,
-            account.access_token_expires_at > now,
-            probe_credentials_required,
+            matching_probe_state(BackendHealthState::CredentialsRequired),
+            matching_probe_state(BackendHealthState::SubscriptionNotEntitled),
         );
         rows.push(AccountRow {
             provider: account.provider.clone(),
@@ -716,17 +701,5 @@ mod tests {
             ..snapshot
         };
         assert_eq!(unserved.client_versions_sent(&unserved.accounts[0]), [None]);
-    }
-
-    #[test]
-    fn account_listing_status_follows_the_lean_model() {
-        gents_lean_vocab::families::account_listing_contracts_status::replay(|input| {
-            account_status(
-                input.enabled,
-                input.token_fresh,
-                input.probe_credentials_required,
-            )
-            .to_owned()
-        });
     }
 }

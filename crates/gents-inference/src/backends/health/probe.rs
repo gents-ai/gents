@@ -57,31 +57,16 @@ impl ProbeSchedule {
                 || (periodic && (!needs_recovery || recovery_backoff_due)))
     }
 
-    #[cfg(test)]
-    pub(super) fn select(
-        &mut self,
-        backends: &[InferenceBackend],
-        periodic: bool,
-    ) -> RapidHashSet<String> {
-        self.select_for_cycle(
-            backends,
-            periodic,
-            false,
-            &RapidHashMap::default(),
-            Utc::now(),
-            Duration::from_secs(60),
-        )
-    }
-
     pub(super) fn select_for_cycle(
         &mut self,
         backends: &[InferenceBackend],
         periodic: bool,
-        credentials_changed: bool,
+        changed_oauth_providers: &RapidHashSet<String>,
         health: &RapidHashMap<String, BackendHealthSnapshot>,
         now: DateTime<Utc>,
         base_interval: Duration,
     ) -> RapidHashSet<String> {
+        use crate::backends::provider::BackendProviderOauthExt;
         let due = backends
             .iter()
             .filter(|backend| {
@@ -98,8 +83,11 @@ impl ProbeSchedule {
                         .to_std()
                         .is_ok_and(|elapsed| elapsed >= backoff)
                 });
-                let backend_credentials_changed =
-                    credentials_changed && backend.auth.uses_node_oauth();
+                let backend_credentials_changed = backend.auth.uses_node_oauth()
+                    && backend
+                        .provider_kind
+                        .oauth_provider()
+                        .is_some_and(|provider| changed_oauth_providers.contains(provider));
                 Self::should_probe_with_recovery(
                     known_present,
                     backend.enabled,

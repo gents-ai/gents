@@ -115,13 +115,25 @@ fn generated_backend_probe_schedule_cases_match_runtime_selection() {
     gents_lean_vocab::families::backend_probe_schedule_select::replay(
         |input: &wire::SelectInput| {
             let mut schedule = ProbeSchedule::default();
-            schedule.select(
+            let empty_providers = RapidHashSet::default();
+            let empty_health = RapidHashMap::default();
+            let now = Utc::now();
+            let base = Duration::from_secs(60);
+            schedule.select_for_cycle(
                 &input.known.iter().map(configuration).collect::<Vec<_>>(),
                 true,
+                &empty_providers,
+                &empty_health,
+                now,
+                base,
             );
-            let selected = schedule.select(
+            let selected = schedule.select_for_cycle(
                 &input.current.iter().map(configuration).collect::<Vec<_>>(),
                 input.periodic,
+                &empty_providers,
+                &empty_health,
+                now,
+                base,
             );
             let mut due = selected
                 .iter()
@@ -184,10 +196,35 @@ fn backend_fields_refine_the_modeled_probe_revision() {
                 other => panic!("unknown modeled backend field {other:?}"),
             }
             let mut schedule = ProbeSchedule::default();
-            schedule.select(std::slice::from_ref(&base), true);
-            let mut selected = schedule.select(std::slice::from_ref(&changed), false);
+            let empty_providers = RapidHashSet::default();
+            let empty_health = RapidHashMap::default();
+            let now = Utc::now();
+            let base_interval = Duration::from_secs(60);
+            schedule.select_for_cycle(
+                std::slice::from_ref(&base),
+                true,
+                &empty_providers,
+                &empty_health,
+                now,
+                base_interval,
+            );
+            let mut selected = schedule.select_for_cycle(
+                std::slice::from_ref(&changed),
+                false,
+                &empty_providers,
+                &empty_health,
+                now,
+                base_interval,
+            );
             if input.repeated {
-                selected = schedule.select(std::slice::from_ref(&changed), false);
+                selected = schedule.select_for_cycle(
+                    std::slice::from_ref(&changed),
+                    false,
+                    &empty_providers,
+                    &empty_health,
+                    now,
+                    base_interval,
+                );
             }
             let mut due = selected
                 .iter()
@@ -208,14 +245,58 @@ fn recovery_probe_schedule_follows_the_lean_model() {
     use gents_lean_vocab::families::backend_probe_schedule_recovery_select as wire;
 
     wire::replay(|input: &wire::RecoverySelectInput| {
-        ProbeSchedule::should_probe_with_recovery(
-            input.known_present,
-            input.enabled,
+        let mut oauth = backend("backend-0", "https://api.anthropic.com".into());
+        oauth.provider_kind = crate::backends::provider::BackendProviderKind::ClaudeCliSubscription;
+        oauth.auth = gents_documents::BackendAuth::NodeOAuth { account_ref: None };
+        oauth.enabled = input.enabled;
+
+        let mut schedule = ProbeSchedule::default();
+        let now = Utc::now();
+        let base = Duration::from_secs(60);
+        let empty_providers = RapidHashSet::default();
+        let empty_health = RapidHashMap::default();
+        if input.known_present && input.enabled {
+            schedule.select_for_cycle(
+                std::slice::from_ref(&oauth),
+                false,
+                &empty_providers,
+                &empty_health,
+                now,
+                base,
+            );
+        }
+        let mut health = RapidHashMap::default();
+        if input.needs_recovery {
+            let elapsed = if input.recovery_backoff_due {
+                chrono::Duration::minutes(10)
+            } else {
+                chrono::Duration::seconds(30)
+            };
+            health.insert(
+                oauth.backend_id.clone(),
+                BackendHealthSnapshot {
+                    backend_id: oauth.backend_id.clone(),
+                    state: BackendHealthState::CredentialsRequired,
+                    failure_count: 1,
+                    last_probe_at: now - elapsed,
+                    last_error: Some("refresh token revoked".into()),
+                    configuration_fingerprint: None,
+                },
+            );
+        }
+        let mut changed_providers = RapidHashSet::default();
+        if input.credentials_changed {
+            changed_providers.insert(crate::auth::claude::CLAUDE_OAUTH_PROVIDER.to_owned());
+        }
+        let selected = schedule.select_for_cycle(
+            std::slice::from_ref(&oauth),
             input.periodic,
-            input.needs_recovery,
-            input.credentials_changed,
-            input.recovery_backoff_due,
-        )
+            &changed_providers,
+            &health,
+            now,
+            base,
+        );
+        selected.contains("backend-0")
     });
 }
 
@@ -228,6 +309,7 @@ fn credentials_required_backend_backs_off_until_interval_or_credential_change() 
     let mut schedule = ProbeSchedule::default();
     let now = Utc::now();
     let base = Duration::from_secs(60);
+    let empty_providers = RapidHashSet::default();
     let mut health = RapidHashMap::default();
     health.insert(
         oauth.backend_id.clone(),
@@ -245,7 +327,7 @@ fn credentials_required_backend_backs_off_until_interval_or_credential_change() 
     let _ = schedule.select_for_cycle(
         std::slice::from_ref(&oauth),
         false,
-        false,
+        &empty_providers,
         &health,
         now,
         base,
@@ -255,7 +337,7 @@ fn credentials_required_backend_backs_off_until_interval_or_credential_change() 
     let skipped = schedule.select_for_cycle(
         std::slice::from_ref(&oauth),
         true,
-        false,
+        &empty_providers,
         &health,
         now,
         base,
@@ -265,11 +347,26 @@ fn credentials_required_backend_backs_off_until_interval_or_credential_change() 
         "credentials_required must skip 1/min periodic tick"
     );
 
-    // Credential change wakes immediately.
+    // Unrelated provider credential change does not wake Claude.
+    let mut other_provider = RapidHashSet::default();
+    other_provider.insert(crate::clients::chatgpt_codex::CHATGPT_CODEX_PROVIDER.to_owned());
+    let unrelated = schedule.select_for_cycle(
+        std::slice::from_ref(&oauth),
+        false,
+        &other_provider,
+        &health,
+        now,
+        base,
+    );
+    assert!(unrelated.is_empty());
+
+    // Matching provider credential change wakes immediately.
+    let mut claude_provider = RapidHashSet::default();
+    claude_provider.insert(crate::auth::claude::CLAUDE_OAUTH_PROVIDER.to_owned());
     let cred_wake = schedule.select_for_cycle(
         std::slice::from_ref(&oauth),
         false,
-        true,
+        &claude_provider,
         &health,
         now,
         base,
@@ -281,12 +378,26 @@ fn credentials_required_backend_backs_off_until_interval_or_credential_change() 
     let backoff_due = schedule.select_for_cycle(
         std::slice::from_ref(&oauth),
         true,
-        false,
+        &empty_providers,
         &health,
         later,
         base,
     );
     assert!(backoff_due.contains("claude-max"));
+
+    // Backoff progresses exponentially and caps at 1 hour.
+    assert_eq!(
+        super::probe::recovery_backoff_interval(base, 1),
+        Duration::from_secs(300)
+    );
+    assert_eq!(
+        super::probe::recovery_backoff_interval(base, 2),
+        Duration::from_secs(600)
+    );
+    assert_eq!(
+        super::probe::recovery_backoff_interval(base, 10),
+        Duration::from_secs(3600)
+    );
 }
 
 fn backend(backend_id: &str, endpoint: String) -> InferenceBackend {

@@ -90,23 +90,29 @@ theorem write_without_email_keeps_the_listing (stored : Stored) (token : String)
     summary (write stored token claim) = summary stored := by
   simp [write, summary, none]
 
-/-- What status a listing shows for an OAuth account: disabled stays disabled,
-a live runtime probe reporting credentials required overrides enabled, an
-expired access token on an enabled account reports expired, otherwise enabled. -/
-def accountStatus (enabled tokenFresh probeCredentialsRequired : Bool) : String :=
+/-- What status a listing shows for an OAuth account: disabled stays disabled;
+a live runtime probe reporting `credentials_required` or
+`subscription_not_entitled` overrides `enabled`; otherwise an enabled account
+stays `enabled` even when its short-lived access token will refresh on next
+use. -/
+def accountStatus (enabled probeCredentialsRequired probeSubscriptionNotEntitled : Bool) :
+    String :=
   if !enabled then "disabled"
   else if probeCredentialsRequired then "credentials_required"
-  else if !tokenFresh then "expired"
+  else if probeSubscriptionNotEntitled then "subscription_not_entitled"
   else "enabled"
 
-theorem disabled_account_is_disabled (tokenFresh probeCredentialsRequired : Bool) :
-    accountStatus false tokenFresh probeCredentialsRequired = "disabled" := rfl
+theorem disabled_account_is_disabled
+    (probeCredentialsRequired probeSubscriptionNotEntitled : Bool) :
+    accountStatus false probeCredentialsRequired probeSubscriptionNotEntitled = "disabled" := rfl
 
-theorem expired_enabled_account_is_expired :
-    accountStatus true false false = "expired" := rfl
+theorem enabled_healthy_account_is_enabled :
+    accountStatus true false false = "enabled" := rfl
 
-theorem credentials_required_overrides_fresh_token (tokenFresh : Bool) :
-    accountStatus true tokenFresh true = "credentials_required" := by
-  cases tokenFresh <;> rfl
+theorem credentials_required_overrides_enabled (probeSubscriptionNotEntitled : Bool) :
+    accountStatus true true probeSubscriptionNotEntitled = "credentials_required" := rfl
+
+theorem subscription_not_entitled_overrides_enabled :
+    accountStatus true false true = "subscription_not_entitled" := rfl
 
 end AccountListing

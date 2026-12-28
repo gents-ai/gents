@@ -43,12 +43,12 @@ fn reason_next_step(
             home.display()
         )),
         Reason::CredentialsRequired => Some(format!(
-            "Re-authenticate the provider account for this node with `gents accounts login <provider> --home {}` (check `gents accounts list --home {}` for expired accounts).",
+            "Re-authenticate the provider account for this node with `gents accounts login <claude|codex|grok|claude-gateway> --home {}` (check `gents accounts list --home {}` for affected accounts).",
             home.display(),
             home.display()
         )),
         Reason::SubscriptionNotEntitled => Some(format!(
-            "Check account eligibility with `gents accounts list --home {}` and sign in with an entitled account using `gents accounts login <provider> --home {}`.",
+            "Check account eligibility with `gents accounts list --home {}` and sign in with an entitled account using `gents accounts login <claude|codex|grok|claude-gateway> --home {}`.",
             home.display(),
             home.display()
         )),
@@ -621,7 +621,9 @@ mod tests {
             reason_next_step(AgentReadinessUnavailableReason::CredentialsRequired, home)
                 .expect("credentials_required names a re-auth step");
         assert!(
-            creds_step.contains("gents accounts login <provider> --home /Users/someone/.gents-one"),
+            creds_step.contains(
+                "gents accounts login <claude|codex|grok|claude-gateway> --home /Users/someone/.gents-one"
+            ),
             "{creds_step}"
         );
         let sub_step = reason_next_step(

@@ -26,7 +26,11 @@ pub(super) async fn diagnose_backends(
         let required = models
             .remove(backend.backend_id.as_str())
             .unwrap_or_default();
-        let runtime_probe = runtime_probes.get(backend.backend_id.as_str());
+        let runtime_probe = runtime_probes
+            .get(backend.backend_id.as_str())
+            .filter(|probe| {
+                gents_inference::backends::health::probe_matches_backend(backend, probe)
+            });
         let result = backend_check(access, backend, &required, runtime_probe).await;
         let mut report = json!({
             "backend_id": backend.backend_id,

@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use gents_protocol::{
     client_access::{
         admit_request, ClientAccessDecision, ClientAccessReceipt, ClientAccessRequest,
-        ClientAccessState, DecideClientAccess, RequestAdmission,
+        ClientAccessState, DecideClientAccess, RequestAdmission, RequestAdmissionInput,
     },
     document_query::{
         fields::{client_runtime_access_request as fields, node as node_fields},
@@ -330,21 +330,53 @@ impl ClientAccessOwner {
             &request.signature,
         )
         .unwrap_or(false);
+        let retained_pending = existing.as_ref().is_some_and(|row| row.state == "pending");
         if request.request_id.is_empty() || request.label.trim().is_empty() {
             return Err(ClientAccessError::Refused);
         }
-        match admit_request(
-            caller.actor().as_str() == request.client_did,
-            request.node_did == self.identity.did(),
-            signature,
-            existing.is_some(),
-            same,
+        match admit_request(RequestAdmissionInput {
+            caller_matches: caller.actor().as_str() == request.client_did,
+            node_matches: request.node_did == self.identity.did(),
+            signature_verified: signature,
+            retained_exists: existing.is_some(),
+            retained_same: same,
+            retained_pending,
             fresh,
             expired,
-        ) {
+        }) {
             RequestAdmission::Accepted => {}
             RequestAdmission::Refused => return Err(ClientAccessError::Refused),
-            RequestAdmission::Expired => return Err(ClientAccessError::ExpiredUnretained),
+            RequestAdmission::Expired => {
+                if let Some(existing) = existing {
+                    let node_doc_id = self.node_document(&runtime).await?;
+                    if existing.node_doc_id != node_doc_id {
+                        return Err(ClientAccessError::Refused);
+                    }
+                    let grants =
+                        load_enrollment_grant_receipts(&runtime, &request.client_did).await?;
+                    let has_live_grant = grants
+                        .iter()
+                        .any(|grant| !grant.withdrawn && grant.request_id == request.request_id);
+                    if !has_live_grant {
+                        let retire = Update::doc(
+                            &existing.doc_id,
+                            Input::new().set(fields::STATE, "rejected"),
+                        )
+                        .render();
+                        runtime
+                            .transact_write("client_access.retire_expired", |txn| {
+                                let retire = &retire;
+                                Box::pin(async move {
+                                    txn.run(retire).await?;
+                                    Ok::<_, ClientAccessError>(())
+                                })
+                            })
+                            .await?;
+                    }
+                    return Err(ClientAccessError::Expired);
+                }
+                return Err(ClientAccessError::ExpiredUnretained);
+            }
         }
         let node_doc_id = self.node_document(&runtime).await?;
         if let Some(existing) = existing {
@@ -361,13 +393,34 @@ impl ClientAccessOwner {
                 ))
                 .await?,
         )?;
-        let supersede_queries: Vec<_> = prior_pending
-            .iter()
-            .filter(|row| row.node_doc_id == node_doc_id)
-            .map(|row| {
-                Update::doc(&row.doc_id, Input::new().set(fields::STATE, "rejected")).render()
-            })
-            .collect();
+        let live_grants = load_enrollment_grant_receipts(&runtime, &request.client_did).await?;
+        let mut supersede_queries = Vec::new();
+        for row in &prior_pending {
+            if row.node_doc_id != node_doc_id {
+                continue;
+            }
+            let Ok(prior) = row.request() else {
+                continue;
+            };
+            let Ok(prior_state) = serde_json::from_value::<ClientAccessState>(json!(row.state))
+            else {
+                continue;
+            };
+            let has_live_grant = live_grants
+                .iter()
+                .any(|grant| !grant.withdrawn && grant.request_id == prior.request_id);
+            let next = prior_state.supersede_on_new_request(
+                prior.client_did == request.client_did,
+                prior.request_id != request.request_id,
+                has_live_grant,
+            );
+            if next != prior_state {
+                let token = state_token(next)?;
+                supersede_queries.push(
+                    Update::doc(&row.doc_id, Input::new().set(fields::STATE, token)).render(),
+                );
+            }
+        }
         let input = json!({
             "request_id": request.request_id, "node_did": request.node_did, "client_did": request.client_did,
             "intent_json": serde_json::to_string(&request)?, "state": "pending", "node_doc_id": node_doc_id, "parent_linked": true,
@@ -445,37 +498,22 @@ impl ClientAccessOwner {
         }
         let now = Utc::now();
         let (request_fresh, _) = request_freshness(&signed, now);
+        let grant_receipts = load_enrollment_grant_receipts(&runtime, &receipt.client_did).await?;
+        let grant_recorded = grant_receipts
+            .iter()
+            .any(|grant| !grant.withdrawn && grant.request_id == receipt.request_id);
         if receipt.state == ClientAccessState::Pending
             && decision.decision == ClientAccessDecision::Approve
             && !request_fresh
+            && !grant_recorded
         {
             return Err(ClientAccessError::Expired);
         }
-        let next = receipt
-            .state
-            .settle(decision.decision, request_fresh, true, true);
-        let sibling_updates = self
-            .sibling_settlement_updates(&runtime, &existing, &receipt, decision.decision, now)
-            .await?;
+        let next =
+            receipt
+                .state
+                .settle(decision.decision, request_fresh, grant_recorded, true, true);
         if next == receipt.state {
-            if !sibling_updates.is_empty()
-                && ((decision.decision == ClientAccessDecision::Approve
-                    && receipt.state == ClientAccessState::Approved)
-                    || (decision.decision == ClientAccessDecision::Revoke
-                        && receipt.state == ClientAccessState::Revoked))
-            {
-                runtime
-                    .transact_write("client_access.settle_siblings", |txn| {
-                        let sibling_updates = &sibling_updates;
-                        Box::pin(async move {
-                            for update in sibling_updates {
-                                txn.run(update).await?;
-                            }
-                            Ok::<_, ClientAccessError>(())
-                        })
-                    })
-                    .await?;
-            }
             return Ok(receipt);
         }
         let member = receipt.client_did.parse()?;
@@ -492,15 +530,26 @@ impl ClientAccessOwner {
                 .await?;
             }
             ClientAccessDecision::Reject | ClientAccessDecision::Revoke => {
-                let receipts =
-                    load_enrollment_grant_receipts(&runtime, &receipt.client_did).await?;
                 if let Some(withdrawal) =
-                    EnrollmentGrantWithdrawal::plan(&receipt.request_id, &receipts)?
+                    EnrollmentGrantWithdrawal::plan(&receipt.request_id, &grant_receipts)?
                 {
                     withdrawal
                         .withdraw_as(&approver, &runtime, &runtime, &existing.node_doc_id)
                         .await?;
                 }
+            }
+        }
+        let sibling_settlements = self
+            .sibling_settlement_updates(&runtime, &existing, &receipt, decision.decision, now)
+            .await?;
+        let post_receipts = load_enrollment_grant_receipts(&runtime, &receipt.client_did).await?;
+        for (sibling_request_id, _) in &sibling_settlements {
+            if let Some(withdrawal) =
+                EnrollmentGrantWithdrawal::plan(sibling_request_id, &post_receipts)?
+            {
+                withdrawal
+                    .withdraw_as(&approver, &runtime, &runtime, &existing.node_doc_id)
+                    .await?;
             }
         }
         let next_token = state_token(next)?;
@@ -512,10 +561,10 @@ impl ClientAccessOwner {
         let response = runtime
             .transact_write("client_access.settle", |txn| {
                 let query = &query;
-                let sibling_updates = &sibling_updates;
+                let sibling_settlements = &sibling_settlements;
                 Box::pin(async move {
                     let response = txn.run(query).await?;
-                    for update in sibling_updates {
+                    for (_, update) in sibling_settlements {
                         txn.run(update).await?;
                     }
                     Ok::<_, ClientAccessError>(response)
@@ -542,7 +591,7 @@ impl ClientAccessOwner {
         receipt: &ClientAccessReceipt,
         decision: ClientAccessDecision,
         now: DateTime<Utc>,
-    ) -> Result<Vec<gents_protocol::document_query::Rendered>, ClientAccessError> {
+    ) -> Result<Vec<(String, gents_protocol::document_query::Rendered)>, ClientAccessError> {
         let pending_siblings = retained_many(
             &runtime
                 .read_for_decision(&client_pending_requests_query(
@@ -566,6 +615,7 @@ impl ClientAccessOwner {
             };
             let (sibling_fresh, _) = request_freshness(&sibling_request, now);
             let next_sibling = sibling_state.settle_sibling(
+                true,
                 sibling_request.client_did == receipt.client_did,
                 sibling_request.request_id != receipt.request_id,
                 decision,
@@ -573,9 +623,10 @@ impl ClientAccessOwner {
             );
             if next_sibling != sibling_state {
                 let token = state_token(next_sibling)?;
-                updates.push(
+                updates.push((
+                    sibling_request.request_id,
                     Update::doc(&sibling.doc_id, Input::new().set(fields::STATE, token)).render(),
-                );
+                ));
             }
         }
         Ok(updates)

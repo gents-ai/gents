@@ -216,7 +216,7 @@ impl EnrollmentCandidateRequestCommand {
 
     pub fn validate_at(&self, now: DateTime<Utc>) -> Result<()> {
         if self.protocol_version != ENROLLMENT_PROTOCOL_VERSION {
-            return Err(EnrollmentError::UnsupportedOperatorQueryVersion {
+            return Err(EnrollmentError::UnsupportedOperatorRequestVersion {
                 version: self.protocol_version,
             });
         }
@@ -227,32 +227,30 @@ impl EnrollmentCandidateRequestCommand {
             ("nonce", self.nonce.as_str()),
         ] {
             if value.trim().is_empty() || value.chars().any(char::is_control) {
-                return Err(EnrollmentError::OperatorQueryControlCharacters { name });
+                return Err(EnrollmentError::OperatorRequestControlCharacters { name });
             }
         }
         if self.offer_token.len() > super::MAX_OFFER_TOKEN_BYTES {
-            return Err(EnrollmentError::OperatorQueryControlCharacters {
-                name: "offer_token",
-            });
+            return Err(EnrollmentError::OperatorRequestOfferTooLarge);
         }
         if let Some(name) = self.candidate_name.as_deref() {
             validate_exact_field("candidate_name", name)?;
             if name.chars().any(char::is_control) {
-                return Err(EnrollmentError::OperatorQueryControlCharacters {
+                return Err(EnrollmentError::OperatorRequestControlCharacters {
                     name: "candidate_name",
                 });
             }
         }
         if self.admin_sig.len() != 64 {
-            return Err(EnrollmentError::OperatorQuerySignatureLength);
+            return Err(EnrollmentError::OperatorRequestSignatureLength);
         }
         let issued = parse_canonical_timestamp("operator request issued_at", &self.issued_at)?
             .with_timezone(&Utc);
         match signed_command_staleness(issued, now) {
             Some(SignedCommandStaleness::FromFuture) => {
-                Err(EnrollmentError::OperatorQueryFromFuture)
+                Err(EnrollmentError::OperatorRequestFromFuture)
             }
-            Some(SignedCommandStaleness::Expired) => Err(EnrollmentError::OperatorQueryExpired),
+            Some(SignedCommandStaleness::Expired) => Err(EnrollmentError::OperatorRequestExpired),
             None => Ok(()),
         }
     }

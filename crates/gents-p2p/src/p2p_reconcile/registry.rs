@@ -171,11 +171,6 @@ pub(super) async fn publish_registry_heartbeat(
         Input::new().set(fields::REGISTERED_AT, now),
     )
     .render();
-    let retire_stale_peers = Delete::matching(
-        Filter::eq(fields::NODE_DID, &entry.node_did)
-            .and(Filter::ne(fields::PEER_ID, &entry.peer_id)),
-    )
-    .render();
     gents_store::config_client::ConfigAccess::transact_local_write(
         node,
         None,
@@ -184,17 +179,42 @@ pub(super) async fn publish_registry_heartbeat(
             let mutation = &mutation;
             let network = &network;
             let registered = &registered;
-            let retire_stale_peers = &retire_stale_peers;
             Box::pin(async move {
                 txn.execute(mutation).await?;
                 txn.run(network).await?;
                 txn.run(registered).await?;
+                Ok::<(), anyhow::Error>(())
+            })
+        },
+    )
+    .await?;
+    let retire_stale_peers = Delete::matching(
+        Filter::eq(fields::NODE_DID, &entry.node_did)
+            .and(Filter::ne(fields::PEER_ID, &entry.peer_id)),
+    )
+    .render();
+    if let Err(error) = gents_store::config_client::ConfigAccess::transact_local_write(
+        node,
+        None,
+        "p2p.retire_stale_peer_registry",
+        |txn| {
+            let retire_stale_peers = &retire_stale_peers;
+            Box::pin(async move {
                 txn.run(retire_stale_peers).await?;
-                Ok(())
+                Ok::<(), anyhow::Error>(())
             })
         },
     )
     .await
+    {
+        tracing::warn!(
+            node_did = %entry.node_did,
+            peer_id = %entry.peer_id,
+            error = %error,
+            "registry heartbeat: failed to retire stale PeerRegistry rows for rotated peer IDs"
+        );
+    }
+    Ok(())
 }
 
 struct RegistryHeartbeatContext {

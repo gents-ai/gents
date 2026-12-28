@@ -47,6 +47,7 @@ structure AccessDecisionInput where
   before : String
   decision : String
   requestFresh : Bool
+  grantRecorded : Bool
   nativeAuthority : Bool
   effectsComplete : Bool
   deriving ToJson
@@ -56,9 +57,10 @@ def accessDecision : Family AccessDecisionInput String where
   inputs := ["pending", "approved", "rejected", "revoked"].flatMap fun before =>
     ["approve", "reject", "revoke"].flatMap fun decision =>
       [false, true].flatMap fun requestFresh =>
-        [false, true].flatMap fun nativeAuthority =>
-          [false, true].map fun effectsComplete =>
-            { before, decision, requestFresh, nativeAuthority, effectsComplete }
+        [false, true].flatMap fun grantRecorded =>
+          [false, true].flatMap fun nativeAuthority =>
+            [false, true].map fun effectsComplete =>
+              { before, decision, requestFresh, grantRecorded, nativeAuthority, effectsComplete }
   model := fun i =>
     let before := match i.before with
       | "approved" => ClientRuntimeAccess.AccessRequestState.approved
@@ -67,11 +69,12 @@ def accessDecision : Family AccessDecisionInput String where
       | "approve" => ClientRuntimeAccess.AccessDecision.approve
       | "reject" => .reject | _ => .revoke
     ClientRuntimeAccess.requestStateToken <|
-      ClientRuntimeAccess.settleRequest before decision i.requestFresh i.nativeAuthority
-        i.effectsComplete
+      ClientRuntimeAccess.settleRequest before decision i.requestFresh i.grantRecorded
+        i.nativeAuthority i.effectsComplete
 
 structure AccessSiblingInput where
   siblingState : String
+  targetChanged : Bool
   sameClient : Bool
   differentRequest : Bool
   decision : String
@@ -81,11 +84,12 @@ structure AccessSiblingInput where
 @[conformance_family]
 def accessSiblingSettlement : Family AccessSiblingInput String where
   inputs := ["pending", "approved", "rejected", "revoked"].flatMap fun siblingState =>
-    [false, true].flatMap fun sameClient =>
-      [false, true].flatMap fun differentRequest =>
-        ["approve", "reject", "revoke"].flatMap fun decision =>
-          [false, true].map fun siblingFresh =>
-            { siblingState, sameClient, differentRequest, decision, siblingFresh }
+    [false, true].flatMap fun targetChanged =>
+      [false, true].flatMap fun sameClient =>
+        [false, true].flatMap fun differentRequest =>
+          ["approve", "reject", "revoke"].flatMap fun decision =>
+            [false, true].map fun siblingFresh =>
+              { siblingState, targetChanged, sameClient, differentRequest, decision, siblingFresh }
   model := fun i =>
     let siblingState := match i.siblingState with
       | "approved" => ClientRuntimeAccess.AccessRequestState.approved
@@ -94,8 +98,30 @@ def accessSiblingSettlement : Family AccessSiblingInput String where
       | "approve" => ClientRuntimeAccess.AccessDecision.approve
       | "reject" => .reject | _ => .revoke
     ClientRuntimeAccess.requestStateToken <|
-      ClientRuntimeAccess.settleSibling siblingState i.sameClient i.differentRequest decision
-        i.siblingFresh
+      ClientRuntimeAccess.settleSibling siblingState i.targetChanged i.sameClient
+        i.differentRequest decision i.siblingFresh
+
+structure AccessSupersedeInput where
+  existingState : String
+  sameClient : Bool
+  differentRequest : Bool
+  hasLiveGrant : Bool
+  deriving ToJson
+
+@[conformance_family]
+def accessSupersedeOnNewRequest : Family AccessSupersedeInput String where
+  inputs := ["pending", "approved", "rejected", "revoked"].flatMap fun existingState =>
+    [false, true].flatMap fun sameClient =>
+      [false, true].flatMap fun differentRequest =>
+        [false, true].map fun hasLiveGrant =>
+          { existingState, sameClient, differentRequest, hasLiveGrant }
+  model := fun i =>
+    let existingState := match i.existingState with
+      | "approved" => ClientRuntimeAccess.AccessRequestState.approved
+      | "rejected" => .rejected | "revoked" => .revoked | _ => .pending
+    ClientRuntimeAccess.requestStateToken <|
+      ClientRuntimeAccess.supersedeOnNewRequest existingState i.sameClient i.differentRequest
+        i.hasLiveGrant
 
 structure AccessListedInput where
   state : String

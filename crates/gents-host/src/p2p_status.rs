@@ -170,24 +170,11 @@ pub async fn load_runtime_http_p2p_status(
             .await;
         }
     }
-    let mut p2p =
-        match fetch_transport_p2p_status(state.home.as_deref().map(Path::new), reader).await {
-            Ok(status) => status,
-            Err(error) => {
-                let runtime_state =
-                    recorded_runtime_state(state.home.as_deref().map(Path::new), reader)
-                        .await
-                        .ok()
-                        .flatten();
-                let mut status = persisted_p2p_status(runtime_state.as_ref());
-                if let Some(map) = status.as_object_mut() {
-                    map.insert("p2p_broadcast_state".to_string(), Value::Null);
-                    map.insert("p2p_broadcast_note".to_string(), Value::Null);
-                    map.insert("p2p_error".to_string(), Value::String(error.to_string()));
-                }
-                status
-            }
-        };
+    let home = state.home.as_deref().map(Path::new);
+    let mut p2p = match fetch_transport_p2p_status(home, reader).await {
+        Ok(status) => status,
+        Err(error) => persisted_p2p_error_fallback(home, reader, error).await,
+    };
     if let Some(admission) = state.p2p_admission.as_ref() {
         if let Some(map) = p2p.as_object_mut() {
             map.insert("p2p_admission".to_string(), admission.to_json());
@@ -304,19 +291,25 @@ fn overlay_runtime_broadcast_state(state: &RuntimeHttpState, p2p: &mut Value) {
     }
 }
 
+async fn persisted_p2p_error_fallback(
+    home: Option<&Path>,
+    graphql: &GraphqlEndpoint,
+    error: anyhow::Error,
+) -> Value {
+    let runtime_state = recorded_runtime_state(home, graphql).await.ok().flatten();
+    let mut status = persisted_p2p_status(runtime_state.as_ref());
+    if let Some(map) = status.as_object_mut() {
+        map.insert("p2p_broadcast_state".to_string(), Value::Null);
+        map.insert("p2p_broadcast_note".to_string(), Value::Null);
+        map.insert("p2p_error".to_string(), Value::String(error.to_string()));
+    }
+    status
+}
+
 pub async fn load_live_http_p2p_status(home: Option<&Path>, graphql: &GraphqlEndpoint) -> Value {
     match fetch_live_http_p2p_status(home, graphql).await {
         Ok(status) => status,
-        Err(error) => {
-            let runtime_state = recorded_runtime_state(home, graphql).await.ok().flatten();
-            let mut status = persisted_p2p_status(runtime_state.as_ref());
-            if let Some(map) = status.as_object_mut() {
-                map.insert("p2p_broadcast_state".to_string(), Value::Null);
-                map.insert("p2p_broadcast_note".to_string(), Value::Null);
-                map.insert("p2p_error".to_string(), Value::String(error.to_string()));
-            }
-            status
-        }
+        Err(error) => persisted_p2p_error_fallback(home, graphql, error).await,
     }
 }
 
@@ -380,7 +373,7 @@ pub async fn fetch_live_http_p2p_status(
     fetch_transport_p2p_status(home, graphql).await
 }
 
-async fn fetch_transport_p2p_status(
+pub(crate) async fn fetch_transport_p2p_status(
     home: Option<&Path>,
     graphql: &GraphqlEndpoint,
 ) -> Result<Value> {

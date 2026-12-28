@@ -76,25 +76,16 @@ impl EnrollmentDecisionService {
     ) -> Result<EnrollmentRequestRecord> {
         gents_store::local::document_acp::ensure_enrollment(
             &self.node,
-            gents_store::local::document_acp::EnrollmentRequest::Decision,
+            gents_store::local::document_acp::EnrollmentRequest::Request,
         )
         .await?;
         let now = Utc::now();
-        command.validate_at(now)?;
-        anyhow::ensure!(
-            command.admin_did == self.identity.did(),
-            "operator request signer does not own this runtime"
-        );
-        anyhow::ensure!(
-            self.identity
-                .verify(
-                    &command.admin_did,
-                    &command.signing_payload(),
-                    &command.admin_sig,
-                )
-                .await?,
-            "operator request signature is invalid"
-        );
+        gents_p2p::p2p_reconcile::authenticate_operator_candidate_request(
+            self.identity.as_ref(),
+            command,
+            now,
+        )
+        .await?;
         gents_p2p::p2p_reconcile::consume_operator_nonce(
             &self.node,
             &command.admin_did,

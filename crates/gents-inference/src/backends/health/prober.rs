@@ -1,9 +1,11 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use defra_node::Node as EmbeddedNode;
 use nuclei::sync::mpsc;
 use nuclei::sync::CancellationToken;
+use rapidhash::{RapidHashMap, RapidHashSet};
 
 use crate::backends::registry::{
     capture_backend_document, list_enabled_backends_for_runtime,
@@ -20,7 +22,7 @@ use super::{AdmittedCallProgress, BackendHealthMap, BackendProberOptions};
 #[derive(Default)]
 pub(super) struct CycleControl<'a> {
     pub(super) schedule: Option<(&'a mut ProbeSchedule, bool)>,
-    pub(super) credentials_changed: bool,
+    pub(super) changed_oauth_providers: RapidHashSet<String>,
     pub(super) cancel: Option<&'a CancellationToken>,
     pub(super) progress: Option<&'a dyn AdmittedCallProgress>,
 }
@@ -53,7 +55,7 @@ pub(super) async fn run_scheduled_backend_probe_cycle(
 ) -> ProbeCycleOutcome {
     let CycleControl {
         schedule,
-        credentials_changed,
+        changed_oauth_providers,
         cancel,
         progress,
     } = control;
@@ -68,7 +70,7 @@ pub(super) async fn run_scheduled_backend_probe_cycle(
         }
     };
 
-    let mut documents = std::collections::BTreeMap::new();
+    let mut documents = BTreeMap::new();
     for backend in &backends {
         if let Ok(doc) = capture_backend_document(&node, backend).await {
             documents.insert(backend.backend_id.clone(), doc);
@@ -81,7 +83,7 @@ pub(super) async fn run_scheduled_backend_probe_cycle(
             Some(schedule.select_for_cycle(
                 &backends,
                 periodic,
-                credentials_changed,
+                &changed_oauth_providers,
                 &health_snapshot,
                 now,
                 options.probe_interval,
@@ -138,6 +140,49 @@ pub(super) async fn run_scheduled_backend_probe_cycle(
     outcome
 }
 
+type ProviderCredentialFingerprint = Vec<(String, bool, DateTime<Utc>, Option<DateTime<Utc>>)>;
+
+async fn snapshot_oauth_credentials(
+    node: &Arc<EmbeddedNode>,
+    node_did: &str,
+) -> Option<RapidHashMap<String, ProviderCredentialFingerprint>> {
+    let access = crate::auth::credential::runtime_credential_access(node, node_did).ok()?;
+    let accounts = crate::auth::credential::list_accounts(&access, node_did)
+        .await
+        .ok()?;
+    let mut grouped = RapidHashMap::<String, ProviderCredentialFingerprint>::default();
+    for account in accounts {
+        grouped.entry(account.provider).or_default().push((
+            account.credential_id,
+            account.enabled,
+            account.access_token_expires_at,
+            account.connected_at,
+        ));
+    }
+    for rows in grouped.values_mut() {
+        rows.sort();
+    }
+    Some(grouped)
+}
+
+fn diff_changed_oauth_providers(
+    previous: &RapidHashMap<String, ProviderCredentialFingerprint>,
+    current: &RapidHashMap<String, ProviderCredentialFingerprint>,
+) -> RapidHashSet<String> {
+    let mut changed = RapidHashSet::default();
+    for (provider, rows) in current {
+        if previous.get(provider) != Some(rows) {
+            changed.insert(provider.clone());
+        }
+    }
+    for provider in previous.keys() {
+        if !current.contains_key(provider) {
+            changed.insert(provider.clone());
+        }
+    }
+    changed
+}
+
 pub fn spawn_backend_prober(
     node: Arc<EmbeddedNode>,
     health_map: BackendHealthMap,
@@ -176,26 +221,46 @@ pub fn spawn_backend_prober(
         let mut ticker = nuclei::time::interval(options.probe_interval);
         ticker.set_missed_tick_behavior(nuclei::time::MissedTickBehavior::Skip);
         let mut schedule = ProbeSchedule::default();
+        let mut oauth_snapshot = snapshot_oauth_credentials(&node, &node_did)
+            .await
+            .unwrap_or_default();
 
         loop {
-            let (periodic, credentials_changed) = nuclei::select! {
+            let (periodic, changed_oauth_providers) = nuclei::select! {
                 biased;
                 _ = cancel.cancelled() => {
                     tracing::debug!("backend prober cancelled");
                     return;
                 }
-                _ = ticker.tick() => (true, false),
+                _ = ticker.tick() => (true, RapidHashSet::default()),
                 batch = changes.recv() => {
                     if batch.is_none() {
                         return;
                     }
-                    (false, false)
+                    (false, RapidHashSet::default())
                 }
                 batch = credential_changes.recv() => {
-                    if batch.is_none() {
+                    let Some(batch) = batch else {
                         return;
+                    };
+                    // Ignore unrelated ACP/relationship wakeups carrying no
+                    // OAuthCredential document updates so recovery backoff is
+                    // not bypassed by ambient access-state churn.
+                    if batch.updates == 0 && batch.changes.is_empty() {
+                        continue;
                     }
-                    (false, true)
+                    let changed = match snapshot_oauth_credentials(&node, &node_did).await {
+                        Some(current) => {
+                            let diff = diff_changed_oauth_providers(&oauth_snapshot, &current);
+                            oauth_snapshot = current;
+                            diff
+                        }
+                        None => continue,
+                    };
+                    if changed.is_empty() {
+                        continue;
+                    }
+                    (false, changed)
                 }
             };
             let outcome = run_scheduled_backend_probe_cycle(
@@ -206,7 +271,7 @@ pub fn spawn_backend_prober(
                 &node_did,
                 CycleControl {
                     schedule: Some((&mut schedule, periodic)),
-                    credentials_changed,
+                    changed_oauth_providers,
                     cancel: Some(&cancel),
                     progress: Some(progress.as_ref()),
                 },

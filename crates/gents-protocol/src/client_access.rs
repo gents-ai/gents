@@ -37,26 +37,32 @@ pub enum RequestAdmission {
     Expired,
 }
 
-pub fn admit_request(
-    caller_matches: bool,
-    node_matches: bool,
-    signature_verified: bool,
-    retained_exists: bool,
-    retained_same: bool,
-    fresh: bool,
-    expired: bool,
-) -> RequestAdmission {
-    if !caller_matches || !node_matches || !signature_verified {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RequestAdmissionInput {
+    pub caller_matches: bool,
+    pub node_matches: bool,
+    pub signature_verified: bool,
+    pub retained_exists: bool,
+    pub retained_same: bool,
+    pub retained_pending: bool,
+    pub fresh: bool,
+    pub expired: bool,
+}
+
+pub fn admit_request(input: RequestAdmissionInput) -> RequestAdmission {
+    if !input.caller_matches || !input.node_matches || !input.signature_verified {
         RequestAdmission::Refused
-    } else if retained_exists {
-        if retained_same {
-            RequestAdmission::Accepted
-        } else {
+    } else if input.retained_exists {
+        if !input.retained_same {
             RequestAdmission::Refused
+        } else if input.retained_pending && input.expired {
+            RequestAdmission::Expired
+        } else {
+            RequestAdmission::Accepted
         }
-    } else if fresh {
+    } else if input.fresh {
         RequestAdmission::Accepted
-    } else if expired {
+    } else if input.expired {
         RequestAdmission::Expired
     } else {
         RequestAdmission::Refused
@@ -86,6 +92,7 @@ impl ClientAccessState {
         self,
         decision: ClientAccessDecision,
         request_fresh: bool,
+        grant_recorded: bool,
         native_authority: bool,
         effects_complete: bool,
     ) -> Self {
@@ -94,7 +101,7 @@ impl ClientAccessState {
         }
         match (self, decision) {
             (Self::Pending, ClientAccessDecision::Approve) => {
-                if request_fresh {
+                if request_fresh || grant_recorded {
                     Self::Approved
                 } else {
                     Self::Pending
@@ -108,17 +115,17 @@ impl ClientAccessState {
 
     pub fn settle_sibling(
         self,
+        target_changed: bool,
         same_client: bool,
         different_request: bool,
         decision: ClientAccessDecision,
         sibling_fresh: bool,
     ) -> Self {
-        if !same_client || !different_request || self != Self::Pending {
+        if !target_changed || !same_client || !different_request || self != Self::Pending {
             return self;
         }
         match decision {
-            ClientAccessDecision::Approve => Self::Rejected,
-            ClientAccessDecision::Revoke => Self::Revoked,
+            ClientAccessDecision::Approve | ClientAccessDecision::Revoke => Self::Rejected,
             ClientAccessDecision::Reject => {
                 if sibling_fresh {
                     Self::Pending
@@ -126,6 +133,19 @@ impl ClientAccessState {
                     Self::Rejected
                 }
             }
+        }
+    }
+
+    pub fn supersede_on_new_request(
+        self,
+        same_client: bool,
+        different_request: bool,
+        has_live_grant: bool,
+    ) -> Self {
+        if same_client && different_request && self == Self::Pending && !has_live_grant {
+            Self::Rejected
+        } else {
+            self
         }
     }
 

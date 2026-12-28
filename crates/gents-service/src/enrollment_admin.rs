@@ -340,45 +340,47 @@ pub async fn approve_verified_client(
         pending.runtime.did(),
         &outcome,
     );
-    retire_rotated_peer_overlays(
-        &pending.approver,
-        &pending.request.candidate_did,
-        &pending.request.candidate_peer,
-    )
-    .await;
+    if let Some(sequence) = decided["authorization_sequence"].as_u64() {
+        retire_rotated_peer_overlays(
+            &pending.approver,
+            &pending.request.network_id,
+            &pending.request.candidate_did,
+            &pending.request.candidate_peer,
+            sequence,
+        )
+        .await;
+    }
     Ok(Some(decided))
 }
 
-/// When a member re-enrolls with a rotated transport peer ID, retire any
-/// superseded application overlays bound to its old peer IDs as the Node
-/// administrator (`Identity.ApplicationPairingAccess.node_administration_reads_and_deletes`).
+/// When a member re-enrolls with a rotated transport peer ID, atomically
+/// retire superseded application overlays bound to its old peer IDs in the
+/// same network and older authorization generation as the Node administrator
+/// (`Identity.ApplicationPairingAccess.node_administration_reads_and_deletes`).
 async fn retire_rotated_peer_overlays(
     approver: &gents_store::config_client::ConfigAccess,
+    network_id: &str,
     member_did: &str,
     current_peer_id: &str,
+    current_sequence: u64,
 ) {
-    let Ok(overlays) = approver.list_application_pairings().await else {
-        return;
-    };
-    let mut stale_peers = std::collections::BTreeSet::new();
-    for row in overlays {
-        let same_member = row["enrollment_member_did"].as_str() == Some(member_did);
-        if let Some(peer_id) = row["peer_id"]
-            .as_str()
-            .filter(|peer_id| same_member && *peer_id != current_peer_id)
-        {
-            stale_peers.insert(peer_id.to_owned());
-        }
-    }
-    for peer_id in stale_peers {
-        if let Err(error) = approver.remove_application_pairing(&peer_id).await {
-            tracing::warn!(
-                member_did,
-                stale_peer_id = %peer_id,
-                error = %error,
-                "failed to retire superseded application overlay after peer-ID rotation"
-            );
-        }
+    if let Err(error) = approver
+        .retire_rotated_application_pairings(
+            network_id,
+            member_did,
+            current_peer_id,
+            current_sequence,
+        )
+        .await
+    {
+        tracing::warn!(
+            network_id,
+            member_did,
+            current_peer_id,
+            current_sequence,
+            error = %error,
+            "failed to retire superseded application overlays after peer-ID rotation"
+        );
     }
 }
 

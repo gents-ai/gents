@@ -2,12 +2,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Utc};
 use gents_protocol::document_query::{
-    fields::{
-        network_authorization_revision, peer_pairing_applied, peer_pairing_desired, peer_registry,
-    },
+    fields::{network_authorization_revision, peer_pairing_applied, peer_pairing_desired},
     Query, QuerySet, Selection,
 };
-use gents_protocol::enrollment::AuthorizationLease;
+use gents_protocol::enrollment::{authorization_lease_is_fresh_at, AuthorizationLease};
 use gents_protocol::graphql::graphql_rows_from_response;
 use gents_protocol::operations::p2p::{
     pairing_connected, pairing_replicating, pairing_subscribed, ApplicationPairing,
@@ -81,7 +79,7 @@ pub async fn list_pairings(
         .await
         .map(|response| graphql_rows_from_response(&response, "PeerPairingApplied"))
         .unwrap_or_default();
-    let peer_dids = load_remote_peer_dids(access).await;
+    let peer_dids = load_remote_peer_dids(access, now).await;
     let overlays = load_active_overlays_by_peer(access).await;
     Ok(observed_pairings(
         desired,
@@ -99,54 +97,83 @@ struct ActiveOverlaySummary {
     profiles: BTreeSet<String>,
 }
 
-async fn load_remote_peer_dids(access: &ConfigAccess) -> BTreeMap<String, String> {
-    let mut by_peer = BTreeMap::<String, String>::new();
-    let registry = Query::select(
-        Selection::new()
-            .field(peer_registry::PEER_ID)
-            .field(peer_registry::NODE_DID),
-    )
-    .render();
-    if let Ok(response) = access.read(&registry).await {
-        for row in graphql_rows_from_response(&response, "PeerRegistry") {
-            if let (Some(peer_id), Some(node_did)) = (
-                optional_string(&row, "peer_id"),
-                optional_string(&row, "node_did"),
-            ) {
-                by_peer.entry(peer_id).or_insert(node_did);
-            }
-        }
-    }
+/// Resolves each currently authorized peer ID to its member DID from the
+/// highest-sequence revision per `(network_id, member_did)` that is active and
+/// fresh at `now`. Unverified `PeerRegistry` rows and revoked/expired
+/// historical revisions never supply an authoritative peer DID.
+async fn load_remote_peer_dids(
+    access: &ConfigAccess,
+    now: DateTime<Utc>,
+) -> BTreeMap<String, String> {
     let revisions = Query::select(
         Selection::new()
+            .field(network_authorization_revision::NETWORK_ID)
             .field(network_authorization_revision::MEMBER_PEER)
             .field(network_authorization_revision::MEMBER_DID)
             .field(network_authorization_revision::SEQUENCE)
-            .field(network_authorization_revision::KIND),
+            .field(network_authorization_revision::KIND)
+            .field(network_authorization_revision::AUTHORIZATION_EXPIRES_AT),
     )
     .render();
-    if let Ok(response) = access.read(&revisions).await {
-        let mut best = BTreeMap::<String, (i64, String)>::new();
-        for row in graphql_rows_from_response(&response, "NetworkAuthorizationRevision") {
-            if row.get("kind").and_then(Value::as_str) != Some("active") {
-                continue;
-            }
-            let Some(member_peer) = optional_string(&row, "member_peer") else {
-                continue;
-            };
-            let Some(member_did) = optional_string(&row, "member_did") else {
-                continue;
-            };
-            let sequence = row.get("sequence").and_then(Value::as_i64).unwrap_or(0);
-            let replace = best
-                .get(&member_peer)
-                .is_none_or(|(current, _)| sequence >= *current);
-            if replace {
-                best.insert(member_peer, (sequence, member_did));
-            }
+    let Ok(response) = access.read(&revisions).await else {
+        return BTreeMap::new();
+    };
+    active_peer_dids_from_revisions(
+        graphql_rows_from_response(&response, "NetworkAuthorizationRevision"),
+        now,
+    )
+}
+
+fn active_peer_dids_from_revisions(
+    rows: Vec<Value>,
+    now: DateTime<Utc>,
+) -> BTreeMap<String, String> {
+    struct LatestRevision {
+        sequence: i64,
+        active: bool,
+        member_peer: String,
+        expires_at: String,
+    }
+    let mut latest_by_member = BTreeMap::<(String, String), LatestRevision>::new();
+    for row in rows {
+        let Some(network_id) = optional_string(&row, "network_id") else {
+            continue;
+        };
+        let Some(member_did) = optional_string(&row, "member_did") else {
+            continue;
+        };
+        let Some(member_peer) = optional_string(&row, "member_peer") else {
+            continue;
+        };
+        let Some(sequence) = row.get("sequence").and_then(Value::as_i64) else {
+            continue;
+        };
+        let active = match row.get("kind").and_then(Value::as_str) {
+            Some("active") => true,
+            Some("revoked") => false,
+            _ => continue,
+        };
+        let expires_at = optional_string(&row, "authorization_expires_at").unwrap_or_default();
+        let key = (network_id, member_did);
+        let replace = latest_by_member.get(&key).is_none_or(|current| {
+            sequence > current.sequence || (sequence == current.sequence && !active)
+        });
+        if replace {
+            latest_by_member.insert(
+                key,
+                LatestRevision {
+                    sequence,
+                    active,
+                    member_peer,
+                    expires_at,
+                },
+            );
         }
-        for (peer_id, (_, member_did)) in best {
-            by_peer.insert(peer_id, member_did);
+    }
+    let mut by_peer = BTreeMap::<String, String>::new();
+    for ((_, member_did), latest) in latest_by_member {
+        if latest.active && authorization_lease_is_fresh_at(&latest.expires_at, now) {
+            by_peer.insert(latest.member_peer, member_did);
         }
     }
     by_peer
@@ -439,6 +466,63 @@ mod tests {
         assert_eq!(
             pairings[0].overlay_profiles,
             vec!["app_collections".to_string()]
+        );
+    }
+
+    #[test]
+    fn active_peer_dids_ignores_revoked_and_expired_revisions() {
+        let now = DateTime::parse_from_rfc3339("2026-05-20T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let rows = vec![
+            // Member A: sequence 1 active, sequence 2 revoked -> must NOT resolve.
+            json!({
+                "network_id": "net-1",
+                "member_did": "did:key:member-a",
+                "member_peer": "peer-a-old",
+                "sequence": 1,
+                "kind": "active",
+                "authorization_expires_at": "2026-05-20T13:00:00Z",
+            }),
+            json!({
+                "network_id": "net-1",
+                "member_did": "did:key:member-a",
+                "member_peer": "peer-a-old",
+                "sequence": 2,
+                "kind": "revoked",
+                "authorization_expires_at": "2026-05-20T13:00:00Z",
+            }),
+            // Member B: sequence 1 active but expired -> must NOT resolve.
+            json!({
+                "network_id": "net-1",
+                "member_did": "did:key:member-b",
+                "member_peer": "peer-b-expired",
+                "sequence": 1,
+                "kind": "active",
+                "authorization_expires_at": "2026-05-20T11:59:00Z",
+            }),
+            // Member C: sequence 1 old peer, sequence 2 rotated peer active & fresh -> only seq 2 resolves.
+            json!({
+                "network_id": "net-1",
+                "member_did": "did:key:member-c",
+                "member_peer": "peer-c-old",
+                "sequence": 1,
+                "kind": "active",
+                "authorization_expires_at": "2026-05-20T13:00:00Z",
+            }),
+            json!({
+                "network_id": "net-1",
+                "member_did": "did:key:member-c",
+                "member_peer": "peer-c-current",
+                "sequence": 2,
+                "kind": "active",
+                "authorization_expires_at": "2026-05-20T13:00:00Z",
+            }),
+        ];
+        let resolved = active_peer_dids_from_revisions(rows, now);
+        assert_eq!(
+            resolved,
+            BTreeMap::from([("peer-c-current".to_string(), "did:key:member-c".to_string())])
         );
     }
 }
