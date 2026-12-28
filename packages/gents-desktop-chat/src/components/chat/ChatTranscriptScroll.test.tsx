@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { afterEach, test, expect, vi } from "vitest";
 import type {
   DesktopSessionSnapshot,
@@ -357,4 +363,41 @@ test("keeps a reader in place for a replicated send and follows a local send", (
     />,
   );
   expect(panel.scrollTop).toBe(1200);
+});
+
+test("a pending retry only blocks its own request across chat switches", async () => {
+  Object.defineProperty(HTMLElement.prototype, "scrollTo", {
+    configurable: true,
+    value: vi.fn(),
+  });
+  const pending = new Map<string, () => void>();
+  const retry = vi.fn(
+    (id: string) => new Promise<void>((resolve) => pending.set(id, resolve)),
+  );
+  const panel = (id: string) => (
+    <ChatTranscriptPanel
+      selectedSessionId={id}
+      session={{
+        ...snapshot([]),
+        sessionId: id,
+        latestRequestId: id,
+        retryEligibility: { eligible: true, denialReason: null },
+        latestRequestOutcome: { failureReason: "Interrupted" },
+      }}
+      onRetryMessage={retry}
+    />
+  );
+  const view = render(panel("first"));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  view.rerender(panel("second"));
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(retry.mock.calls).toEqual([["first"], ["second"]]);
+  view.rerender(panel("first"));
+  expect(screen.getByText("Retrying…")).toBeTruthy();
+  await act(async () => pending.get("first")!());
+  expect(screen.getByText("Retry")).toBeTruthy();
+  view.rerender(panel("second"));
+  expect(screen.getByText("Retrying…")).toBeTruthy();
+  await act(async () => pending.get("second")!());
+  expect(screen.getByText("Retry")).toBeTruthy();
 });
