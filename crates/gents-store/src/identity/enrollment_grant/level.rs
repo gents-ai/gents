@@ -1,7 +1,10 @@
 use gents_protocol::operations::p2p::EnrollmentLevel;
+#[cfg(feature = "embedded-node")]
 use rapidhash::RapidHashMap;
 
 use super::{EnrollmentGrantError, EnrollmentGrantReceipt, EnrollmentGrantTuple};
+#[cfg(feature = "embedded-node")]
+use crate::config_client::ConfigApplyTxn;
 use crate::config_client::{ConfigAccess, ConfigClientError};
 
 /// Lean `Identity.EnrollmentGrant.LevelStep`.
@@ -131,8 +134,11 @@ pub enum EnrollmentLevelError {
          reaches one that does; create an Agent that does not, or approve as operator"
     )]
     NoShareableAgent,
+    #[error("participant approval requires an embedded runtime that can check Agent ownership and relations in one snapshot; use the runtime’s p2p tool")]
+    SnapshotRequired,
 }
 
+#[cfg(feature = "embedded-node")]
 #[derive(serde::Deserialize)]
 struct AgentRow {
     #[serde(rename = "_docID")]
@@ -143,6 +149,7 @@ struct AgentRow {
     enabled: Option<bool>,
 }
 
+#[cfg(feature = "embedded-node")]
 impl AgentRow {
     fn named(&self, name: &str) -> bool {
         self.doc_id == name || self.agent_did == name || self.display_name.as_deref() == Some(name)
@@ -151,6 +158,7 @@ impl AgentRow {
 
 /// The relations of a document through which an Agent uses, configures or
 /// administers it.
+#[cfg(feature = "embedded-node")]
 const CONTROLLING_RELATIONS: [&str; 5] = [
     "session_writer",
     "executor",
@@ -160,31 +168,37 @@ const CONTROLLING_RELATIONS: [&str; 5] = [
 ];
 
 /// Whom `relationships` give control, by DID, `*` being everyone.
-fn controllers(relationships: Vec<acp::DocumentRelationship>) -> impl Iterator<Item = String> {
-    relationships
-        .into_iter()
-        .filter(|relationship| CONTROLLING_RELATIONS.contains(&relationship.relation.as_str()))
-        .map(|relationship| relationship.subject)
+#[cfg(feature = "embedded-node")]
+async fn controllers(
+    txn: &ConfigApplyTxn<'_>,
+    manager: &identity::Did,
+    collection: &str,
+    doc_id: &str,
+) -> Result<Vec<String>, ConfigClientError> {
+    let (owner, relationships) = txn.managed_relations(manager, collection, doc_id).await?;
+    Ok(std::iter::once(owner.to_string())
+        .chain(
+            relationships
+                .into_iter()
+                .filter(|relationship| {
+                    CONTROLLING_RELATIONS.contains(&relationship.relation.as_str())
+                })
+                .map(|relationship| relationship.subject),
+        )
+        .collect())
 }
 
+#[cfg(feature = "embedded-node")]
 async fn agent_reaches(
-    approver: &ConfigAccess,
+    txn: &ConfigApplyTxn<'_>,
+    manager: &identity::Did,
     node_doc_id: &str,
     agents: &[AgentRow],
 ) -> Result<Vec<AgentReach>, ConfigClientError> {
-    let administrators: Vec<String> = controllers(
-        approver
-            .list_document_relationships("Node", node_doc_id)
-            .await?,
-    )
-    .collect();
+    let administrators = controllers(txn, manager, "Node", node_doc_id).await?;
     let mut controls: RapidHashMap<String, Vec<String>> = RapidHashMap::default();
     for agent in agents {
-        for subject in controllers(
-            approver
-                .list_document_relationships("Agent", &agent.doc_id)
-                .await?,
-        ) {
+        for subject in controllers(txn, manager, "Agent", &agent.doc_id).await? {
             controls
                 .entry(subject)
                 .or_default()
@@ -211,6 +225,21 @@ async fn agent_reaches(
         .collect())
 }
 
+impl From<ConfigClientError> for EnrollmentLevelError {
+    fn from(error: ConfigClientError) -> Self {
+        Self::Read(error)
+    }
+}
+
+impl crate::config_client::TransactionFailure for EnrollmentLevelError {
+    fn config_client_error(&self) -> Option<&ConfigClientError> {
+        match self {
+            Self::Read(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
 /// The native tuples an approval at `level` grants on this Node, a
 /// participant's Agents resolved to documents as the approver reads them: the
 /// named ones, or every shareable Agent of the Node when none is named.
@@ -220,10 +249,41 @@ pub async fn resolve_level(
     node_doc_id: &str,
     level: &EnrollmentLevel,
 ) -> Result<Vec<EnrollmentGrantTuple>, EnrollmentLevelError> {
-    use gents_protocol::document_query::{fields::agent as fields, Filter, Query, Selection};
     let EnrollmentLevel::Participant { agents: named } = level else {
         return Ok(EnrollmentGrantTuple::of_level(level));
     };
+    #[cfg(not(feature = "embedded-node"))]
+    let _ = (approver, node_did, node_doc_id, named);
+    #[cfg(feature = "embedded-node")]
+    if approver.local_node().is_none() {
+        return Err(EnrollmentLevelError::SnapshotRequired);
+    }
+    #[cfg(feature = "embedded-node")]
+    return approver
+        .transact_readonly("enrollment_grant.level", |txn| {
+            Box::pin(async move {
+                let manager = txn
+                    .actor_did()
+                    .ok_or(ConfigClientError::RelationshipActorRequired)?
+                    .parse()
+                    .map_err(ConfigClientError::RelationshipTargetIdentity)?;
+                resolve_participant(txn, &manager, node_did, node_doc_id, named).await
+            })
+        })
+        .await;
+    #[cfg(not(feature = "embedded-node"))]
+    Err(EnrollmentLevelError::SnapshotRequired)
+}
+
+#[cfg(feature = "embedded-node")]
+pub(super) async fn resolve_participant(
+    txn: &ConfigApplyTxn<'_>,
+    manager: &identity::Did,
+    node_did: &str,
+    node_doc_id: &str,
+    named: &[String],
+) -> Result<Vec<EnrollmentGrantTuple>, EnrollmentLevelError> {
+    use gents_protocol::document_query::{fields::agent as fields, Filter, Query, Selection};
     let query = Query::select(
         Selection::doc_id()
             .field(fields::AGENT_DID)
@@ -236,10 +296,7 @@ pub async fn resolve_level(
         Filter::is_null(fields::TENANT_ID),
     ])))
     .render();
-    let response = approver
-        .read_for_decision(&query)
-        .await
-        .map_err(EnrollmentLevelError::Read)?;
+    let response = txn.run(&query).await.map_err(EnrollmentLevelError::Read)?;
     let rows = gents_protocol::graphql::graphql_rows_from_response(&response, "Agent")
         .iter()
         .cloned()
@@ -247,7 +304,7 @@ pub async fn resolve_level(
         .collect::<Result<Vec<_>, _>>()
         .map_err(EnrollmentLevelError::Malformed)?;
     let shareable = shareable_agents(
-        &agent_reaches(approver, node_doc_id, &rows)
+        &agent_reaches(txn, manager, node_doc_id, &rows)
             .await
             .map_err(EnrollmentLevelError::Read)?,
     );

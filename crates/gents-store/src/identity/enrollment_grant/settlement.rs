@@ -338,6 +338,8 @@ pub async fn settle_owed_withdrawals(
         )
         .await;
     }
+    #[cfg(not(feature = "embedded-node"))]
+    let _ = (caller, runtime, node_doc_id);
     Err(EnrollmentGrantError::SettlementRequiresLocal)
 }
 

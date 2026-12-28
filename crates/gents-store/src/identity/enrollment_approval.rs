@@ -233,16 +233,21 @@ pub async fn grant_as_approver(
     };
     verify_node_administrator_standing(&standing).await?;
     let node_doc_id = read_node_doc_id(approval.approver, approval.node.did()).await?;
-    let want = resolve_level(
-        approval.approver,
-        approval.node.did(),
-        &node_doc_id,
-        approval.level,
-    )
-    .await
-    .map_err(EnrollmentApprovalError::Level)?;
+    #[cfg(feature = "embedded-node")]
+    let bound = if let Some(node) = approval.runtime.local_node() {
+        super::enrollment_gate::on_node(node, approval.approver)
+            .await
+            .map_err(EnrollmentApprovalError::Grant)?
+    } else {
+        approval.approver.clone()
+    };
+    #[cfg(not(feature = "embedded-node"))]
+    let bound = approval.approver.clone();
+    let want = resolve_level(&bound, approval.node.did(), &node_doc_id, approval.level)
+        .await
+        .map_err(EnrollmentApprovalError::Level)?;
     grant_enrollment_authority(
-        approval.approver,
+        &bound,
         approval.runtime,
         approval.nac_owner,
         &node_doc_id,

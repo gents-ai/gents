@@ -492,6 +492,8 @@ pub enum EnrollmentGrantError {
          then approve this one"
     )]
     LevelExceeded,
+    #[error("the requested Agents could not be verified in the enrollment transaction")]
+    LevelCheck(#[source] EnrollmentLevelError),
     #[error("observing what the enrollment member already holds failed; nothing was granted")]
     Observe(#[source] ConfigClientError),
     #[error("recording the enrollment grant receipt failed; nothing was granted")]
@@ -533,6 +535,7 @@ pub enum EnrollmentGrantError {
 impl crate::config_client::TransactionFailure for EnrollmentGrantError {
     fn config_client_error(&self) -> Option<&ConfigClientError> {
         match self {
+            Self::LevelCheck(error) => error.config_client_error(),
             Self::Read(error)
             | Self::Observe(error)
             | Self::Record(error)
@@ -733,6 +736,42 @@ async fn document_deleted(
     Ok(gents_protocol::graphql::graphql_rows_from_response(&response, "Agent").is_empty())
 }
 
+/// Recheck the exact Agents selected before any receipt is written or reissued.
+async fn check_shareable(
+    txn: &ConfigApplyTxn<'_>,
+    owner: &ConfigAccess,
+    runtime: &identity::Did,
+    node_doc_id: &str,
+    want: &[EnrollmentGrantTuple],
+) -> Result<(), EnrollmentGrantError> {
+    #[cfg(not(feature = "embedded-node"))]
+    let _ = (txn, owner, runtime, node_doc_id);
+    let agents: Vec<_> = want
+        .iter()
+        .filter_map(|tuple| match tuple {
+            EnrollmentGrantTuple::AgentInvoker(doc_id) => Some(doc_id.clone()),
+            _ => None,
+        })
+        .collect();
+    if agents.is_empty() {
+        return Ok(());
+    }
+    #[cfg(feature = "embedded-node")]
+    {
+        let manager = principal(owner)?;
+        let checked =
+            level::resolve_participant(txn, &manager, runtime.as_str(), node_doc_id, &agents)
+                .await
+                .map_err(EnrollmentGrantError::LevelCheck)?;
+        if checked == want {
+            return Ok(());
+        }
+    }
+    Err(EnrollmentGrantError::LevelCheck(
+        EnrollmentLevelError::SnapshotRequired,
+    ))
+}
+
 /// [`grant_enrollment_authority`] issuing through `tuples`.
 pub(crate) async fn grant_with<T>(
     tuples: &T,
@@ -748,6 +787,8 @@ where
 {
     let receipts = load_enrollment_grant_receipts(runtime, member.as_str()).await?;
     level_step(&receipts, request_id, member.as_str(), want).admitted(request_id)?;
+    let query = receipt_query(member.as_str());
+    let runtime_did = principal(runtime)?;
     let mut held = Vec::new();
     for tuple in want {
         let Some(relation) = tuple.relation(node_doc_id) else {
@@ -784,6 +825,12 @@ where
                 request_id: request_id.to_owned(),
             });
         }
+        runtime
+            .transact_readonly("enrollment_grant.retry", |txn| {
+                let runtime_did = &runtime_did;
+                Box::pin(check_shareable(txn, owner, runtime_did, node_doc_id, want))
+            })
+            .await?;
         if !retry_admitted(&existing.requested, &existing.tuples, &held) {
             return Err(EnrollmentGrantError::IndependentAccessLost {
                 request_id: request_id.to_owned(),
@@ -797,8 +844,6 @@ where
     }
     let accounted = plan_grant(member.as_str(), want, &held, &receipts);
     held.retain(|tuple| !accounted.contains(tuple));
-    let query = receipt_query(member.as_str());
-    let runtime_did = principal(runtime)?;
     let (doc_id, recorded, mut receipts) = runtime
         .transact_signed_conflict_rebuild("enrollment_grant.record", |txn| {
             let (query, held, runtime_did) = (&query, &held, &runtime_did);
@@ -807,6 +852,7 @@ where
                     keep_runtime_owned_in_txn(txn, runtime_did, &txn.run(query).await?)
                         .await?;
                 level_step(&receipts, request_id, member.as_str(), want).admitted(request_id)?;
+                check_shareable(txn, owner, runtime_did, node_doc_id, want).await?;
                 let recorded = plan_grant(member.as_str(), want, held, &receipts);
                 let names: Vec<_> = recorded.iter().map(|tuple| tuple.name()).collect();
                 let input = json!({

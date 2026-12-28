@@ -522,6 +522,24 @@ async fn an_approval_never_shares_node_administration_or_narrows_a_live_member()
     let administrator = home.runtime_home.binding.agent_did.clone();
 
     let request = home.request_to_join(&member, "first").await;
+    let remote = gents_store::identity::grant_as_approver(&EnrollmentApproval {
+        approver: owner,
+        runtime: owner,
+        nac_owner: owner,
+        node: home.runtime_home.home.store.node_identity.as_ref(),
+        request: &request,
+        level: &every,
+        expected: None,
+    })
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(
+            remote,
+            EnrollmentApprovalError::Level(EnrollmentLevelError::SnapshotRequired)
+        ),
+        "{remote:?}"
+    );
     let refused = home
         .approve(&request, &naming(&administrator))
         .await
