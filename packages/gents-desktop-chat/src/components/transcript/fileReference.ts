@@ -9,7 +9,9 @@ export function fileReference(
   )
     return null;
   const location =
-    /^(.*?)(?:#L(\d+)(?:C\d+)?(?:-L?\d+)?|:(\d+)(?::\d+)?)$/.exec(value);
+    /^(.*?)(?:#L(\d+)(?:C\d+)?(?:-L?\d+(?:C\d+)?)?|:(\d+)(?::\d+)?)$/.exec(
+      value,
+    );
   const path = location?.[1] ?? value;
   if (!path || /[?#]/.test(path)) return null;
   const line = location ? Number(location[2] ?? location[3]) : undefined;

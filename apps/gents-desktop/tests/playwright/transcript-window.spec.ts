@@ -1,5 +1,5 @@
 import type { Page } from "@playwright/test";
-import { expect, framesDrawn, gotoHarness, scrollAtRest, test } from "./desktopTest";
+import { expect, gotoHarness, scrollAtRest, test } from "./desktopTest";
 
 /* The transcript draws only the rows near the view. Wherever the list
    shows in the view, a drawn row must cover it: a gap is a row the list
@@ -8,6 +8,7 @@ declare global {
   interface Window {
     __blankInView?: () => number;
     __painted?: number[];
+    __transcriptWheel: (delta: number) => Promise<void>;
   }
 }
 
@@ -55,21 +56,27 @@ async function watchBlank(page: Page) {
   });
 }
 
-/* a reader's pace, and never faster than the page draws: each wheel is
-   given frames to draw before the next, so the frames sampled do not shrink
-   with a slower or busier browser */
+/* Playwright snapshots the page around every evaluation. Keep the frame
+   waits in the page so only the native wheel inputs cross the bridge. */
 async function loadHistory(page: Page) {
   const panel = page.getByTestId("transcript-panel");
   await panel.hover();
-  for (let i = 0; i < 40; i += 1) {
-    await page.mouse.wheel(0, -1500);
-    await Promise.all([page.waitForTimeout(150), framesDrawn(page, 2)]);
-  }
-  for (let i = 0; i < 40; i += 1) {
-    await page.mouse.wheel(0, 1500);
-    await Promise.all([page.waitForTimeout(100), framesDrawn(page, 1)]);
-  }
-  await Promise.all([page.waitForTimeout(500), framesDrawn(page, 10)]);
+  await page.exposeFunction("__transcriptWheel", (delta: number) =>
+    page.mouse.wheel(0, delta),
+  );
+  await page.evaluate(async () => {
+    const frames = async (count: number) => {
+      for (let i = 0; i < count; i += 1)
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+    };
+    for (const delta of [-1500, 1500]) {
+      for (let i = 0; i < 40; i += 1) {
+        await window.__transcriptWheel(delta);
+        await frames(delta < 0 ? 2 : 1);
+      }
+    }
+    await frames(10);
+  });
 }
 
 const loadedRows = (page: Page) =>

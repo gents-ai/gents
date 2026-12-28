@@ -143,6 +143,45 @@ describe("ux plugin context", () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
+  it("keeps two installations of a page on their own nodes across a selection change and unload", async () => {
+    let selected = "local";
+    host.shell.selectedDeployment = () => ({ nodeDid: selected }) as never;
+    const stops = new Map<string, () => void>();
+    const call = vi.fn(async () => ({ kind: "query" as const, output: {} }));
+    host.data = {
+      call,
+      surfaces: async (_, node) => [node],
+      watch: async (_, node) => {
+        const stop = vi.fn();
+        stops.set(node, stop);
+        return stop;
+      },
+    };
+    const listing = "example/pack/board";
+    const open = async (dataNodeDid: string) => {
+      const context = createUxContext("board", {
+        listing,
+        dataNodeDid,
+        onDispose: (dispose) => collected.push(dispose),
+      });
+      await context.data.watch("board", "list", {}, () => {});
+      return context.data;
+    };
+    const local = await open("local");
+    const peer = await open("peer");
+    selected = "peer";
+    expect(await local.surfaces()).toEqual(["local"]);
+    await local.call("board", "list");
+    expect(call).toHaveBeenCalledWith(listing, "local", "board", "list", {});
+    collected.shift()!();
+    expect(stops.get("local")).toHaveBeenCalledTimes(1);
+    expect(stops.get("peer")).not.toHaveBeenCalled();
+    selected = "local";
+    expect(await peer.surfaces()).toEqual(["peer"]);
+    await peer.call("board", "list");
+    expect(call).toHaveBeenLastCalledWith(listing, "peer", "board", "list", {});
+  });
+
   it("releases stopped watches without accumulating plugin disposers", async () => {
     const disposers: Array<() => void> = [];
     const stop = vi.fn();
