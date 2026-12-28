@@ -235,7 +235,9 @@ export function AutomationForm({
   const [groupCount, setGroupCount] = useState("");
   const [groupField, setGroupField] = useState("");
   const [groupWait, setGroupWait] = useState("");
-  const [taskId, setTaskId] = useState(task ?? NEW);
+  const [chosenTask, setChosenTask] = useState(task ?? NEW);
+  /* one only started by hand is its task, so there is nothing to reuse */
+  const taskId = kind === "manual" ? NEW : chosenTask;
   const [enable, setEnable] = useState(false);
   const [more, setMore] = useState(false);
   const ids = useRef<Record<string, string>>({});
@@ -253,7 +255,6 @@ export function AutomationForm({
   const agentOff = readiness !== null && !readiness.ready;
   const fromPrompt = prompt.trim().split("\n")[0].slice(0, 60);
 
-  const hasMore = () => taskId === NEW || kind !== "manual" || canReuse;
   const canReuse =
     !forTask &&
     (deployment.schedules.length > 0 ||
@@ -262,10 +263,16 @@ export function AutomationForm({
 
   // an answer to the last refusal clears it
   const answers = JSON.stringify([
+    name,
+    description,
     prompt,
     kind,
     preset,
+    cron,
+    scheduleId,
+    eventId,
     watch,
+    filter,
     agentDid,
     taskId,
     goal,
@@ -544,20 +551,18 @@ export function AutomationForm({
             />
           </>
         )}
-        {hasMore() && (
-          <button
-            type="button"
-            aria-expanded={more}
-            onClick={() => setMore(!more)}
-            className="ml-auto inline-flex cursor-pointer items-center gap-1 text-xs hover:text-foreground"
-          >
-            More options
-            <ChevronRight
-              aria-hidden
-              className={cn("size-3.5 transition-transform", more && "rotate-90")}
-            />
-          </button>
-        )}
+        <button
+          type="button"
+          aria-expanded={more}
+          onClick={() => setMore(!more)}
+          className="ml-auto inline-flex cursor-pointer items-center gap-1 text-xs hover:text-foreground"
+        >
+          More options
+          <ChevronRight
+            aria-hidden
+            className={cn("size-3.5 transition-transform", more && "rotate-90")}
+          />
+        </button>
       </div>
       {more && (
         <div className="divide-y divide-border/60 rounded-xl bg-raised/50">
@@ -697,12 +702,12 @@ export function AutomationForm({
               />
             </OptionRow>
           )}
-          {canReuse && !task && (
+          {canReuse && !task && kind !== "manual" && (
             <OptionRow label="Task" htmlFor="auto-task">
               <Choice
                 id="auto-task"
                 value={taskId}
-                onChange={setTaskId}
+                onChange={setChosenTask}
                 items={deployment.tasks.map((t) => ({
                   value: t.taskId,
                   label: t.name ?? t.taskId,
